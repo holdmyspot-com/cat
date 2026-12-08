@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Transitions;
 import com.holdmyspot.cat.common.optimizer.campaign.ContractIdentity;
 import com.holdmyspot.cat.common.optimizer.campaign.Outcome;
 import com.holdmyspot.cat.common.optimizer.contract.AddedTestCases;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorSetting;
 import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
@@ -98,6 +99,7 @@ public final class Proposal
 	private final BlockedEditReport blockedEdits;
 	private final String goal;
 	private final LintState lint;
+	private final SelectionPlan selection;
 
 	/**
 	 * Creates a proposal.
@@ -121,13 +123,14 @@ public final class Proposal
 	 * @param referencedFiles the files that the contract declares the target refers to
 	 * @param blockedEdits the proposal's blocked edits with what the inventory says about each file
 	 * @param goal what the user wants the target to achieve, or {@code null} if the user stated no goal
+	 * @param selection which evaluated assertions keep a recorded evaluator selection and which have none that is valid
 	 */
 	private Proposal(DerivedProposal derived, Contract contract, LinkReport links, Path controlFile,
 		ProposalSchema schema, int ceiling, Map<CertificationScope, Campaign> previews,
 		List<String> caps, CertificationStatus incumbent, Map<String, PilotResult> pilots,
 		Map<String, DeliveredTest> delivered, PluginCheck plugin, List<String> controlRefusals,
 		List<String> trialFiles, HookReport hooks, ReferencedFiles referencedFiles,
-		BlockedEditReport blockedEdits, String goal)
+		BlockedEditReport blockedEdits, String goal, SelectionPlan selection)
 	{
 		this.derived = derived;
 		this.contract = contract;
@@ -147,6 +150,7 @@ public final class Proposal
 		this.referencedFiles = referencedFiles;
 		this.blockedEdits = blockedEdits;
 		this.goal = goal;
+		this.selection = selection;
 		this.lint = null;
 	}
 
@@ -176,6 +180,7 @@ public final class Proposal
 		this.referencedFiles = proposal.referencedFiles;
 		this.blockedEdits = proposal.blockedEdits;
 		this.goal = proposal.goal;
+		this.selection = proposal.selection;
 		this.lint = lint;
 	}
 
@@ -449,6 +454,45 @@ public final class Proposal
 		Map<String, PilotResult> pilots, PluginCheck plugin, List<String> controlRefusals, List<String> trialFiles,
 		HookReport hooks, ReferencedFiles referencedFiles, BlockedEditReport blockedEdits)
 	{
+		return of(derived, campaign, links, controlFile, calibrator, schema, incumbent, pilots, plugin,
+			controlRefusals, trialFiles, hooks, referencedFiles, blockedEdits, SelectionPlan.NONE);
+	}
+
+	/**
+	 * Completes a contract author's proposal for presentation, showing everything that the shorter form shows, the
+	 * evaluator selection that earlier work recorded and the assertions that have no valid selection.
+	 * <p>
+	 * The contract records the evaluator setting of each valid selection.
+	 *
+	 * @param derived the contract author's proposal
+	 * @param campaign the campaign that the proposal is for, which has no confirmed contract or has a revision
+	 *   requested
+	 * @param links the symbolic links of the prompt system
+	 * @param controlFile the target prompt file, which the control source empties, relative to the project directory
+	 * @param calibrator calibrates the caps of the first certification attempts
+	 * @param schema the proposal schema, which identifies the contract
+	 * @param incumbent the target's delivered certification and whether it applies to what CAT knows when it
+	 *   proposes, or null if the target has none
+	 * @param pilots the guard pilot of each prompt test that has one, by prompt test
+	 * @param plugin the check of the campaign's trial plugins
+	 * @param controlRefusals the reasons why the control source cannot remove the contract's dependents, which block
+	 *   confirmation; empty if it can
+	 * @param trialFiles the files that every trial receives from the incumbent besides its prompt test's workspace
+	 *   files, relative to the project, in the order to list them
+	 * @param hooks what running the hooks that run before the model acts showed
+	 * @param referencedFiles the files that the contract declares the target refers to
+	 * @param blockedEdits the proposal's blocked edits with what the inventory says about each file
+	 * @param selection which evaluated assertions keep a recorded evaluator selection and which have none that is valid
+	 * @return the proposal
+	 * @throws NullPointerException if any argument other than {@code incumbent} is null
+	 * @throws IllegalStateException if the campaign cannot accept a confirmation
+	 */
+	public static Proposal of(DerivedProposal derived, Campaign campaign, LinkReport links, Path controlFile,
+		CapCalibrator calibrator, ProposalSchema schema, CertificationStatus incumbent,
+		Map<String, PilotResult> pilots, PluginCheck plugin, List<String> controlRefusals, List<String> trialFiles,
+		HookReport hooks, ReferencedFiles referencedFiles, BlockedEditReport blockedEdits, SelectionPlan selection)
+	{
+		requireThat(selection, "selection").isNotNull();
 		requireThat(blockedEdits, "blockedEdits").isNotNull();
 		requireThat(referencedFiles, "referencedFiles").isNotNull();
 		requireThat(plugin, "plugin").isNotNull();
@@ -470,9 +514,11 @@ public final class Proposal
 		if (!links.entries().isEmpty())
 			limitations.add(LinkReport.STAGING_CONSEQUENCE);
 		limitations.addAll(pluginHooksLimits(plugin));
+		List<AssertionEvaluatorSetting> settings = selection.valid().stream().map(RecordedSelection::setting).
+			toList();
 		Contract contract = new Contract(proposed.requirements(), proposed.tests(), proposed.profiles(),
 			proposed.evaluator(), limitations, proposed.minimumPassRate(), proposed.salt(),
-			proposed.dependents(), proposed.referencedFiles());
+			proposed.dependents(), proposed.referencedFiles(), settings);
 		Map<CertificationScope, Campaign> previews = new LinkedHashMap<>();
 		if (contract.profiles().testsWithoutRankedCell().isEmpty())
 		{
@@ -507,7 +553,7 @@ public final class Proposal
 			delivered.put(test.id(), test);
 		return new Proposal(derived, contract, links, controlFile, schema, campaign.ceiling(), previews,
 			caps, incumbent, pilots, delivered, plugin, controlRefusals, trialFiles, hooks, referencedFiles,
-			blockedEdits, campaign.header().goal());
+			blockedEdits, campaign.header().goal(), selection);
 	}
 
 	/**
@@ -758,7 +804,8 @@ public final class Proposal
 	public String render()
 	{
 		return new Markdown(derived, contract, links, controlFile, ceiling, previews, caps, incumbent, pilots,
-			delivered, plugin, controlRefusals, trialFiles, hooks, referencedFiles, blockedEdits, goal, lint).render();
+			delivered, plugin, controlRefusals, trialFiles, hooks, referencedFiles, blockedEdits, goal, lint,
+			selection).render();
 	}
 
 	/**

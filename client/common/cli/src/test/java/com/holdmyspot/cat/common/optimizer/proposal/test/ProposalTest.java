@@ -90,8 +90,10 @@ import com.holdmyspot.cat.common.optimizer.proposal.PluginMapping;
 import com.holdmyspot.cat.common.optimizer.proposal.ProfileEvidence;
 import com.holdmyspot.cat.common.optimizer.proposal.PromptTemplate;
 import com.holdmyspot.cat.common.optimizer.proposal.Proposal;
+import com.holdmyspot.cat.common.optimizer.proposal.RecordedSelection;
 import com.holdmyspot.cat.common.optimizer.proposal.RegressionScenarios;
 import com.holdmyspot.cat.common.optimizer.proposal.ScopeCondition;
+import com.holdmyspot.cat.common.optimizer.proposal.SelectionPlan;
 import com.holdmyspot.cat.common.optimizer.report.CellTierReport;
 import com.holdmyspot.cat.common.optimizer.report.RemainingWork;
 import com.holdmyspot.cat.common.optimizer.report.ReportEvidence;
@@ -6157,5 +6159,154 @@ public final class ProposalTest
 				"  - Check assertion preparation: passed\n  - Check sufficiency: passed\n" +
 				"  - Check assertion examples: passed\n").
 			doesNotContain("Check new test cases: passed");
+	}
+
+	/**
+	 * Verifies that the evaluator selection section shows, for each evaluated assertion and harness, the certified
+	 * tier with its model and effort, each rewrite beside the original, each measurable condition, each changed
+	 * expected verdict, each voided trial with its reason, each pilot trial on which the two cheapest verdicts
+	 * differed, and each used cache entry's pair, reuse, first-round count and altered-assertion check result.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void selectionSectionShowsEveryChoice() throws InvalidProposalException
+	{
+		// Requirement: R-L28
+		// Requirement: R-C2
+		RecordedSelection selection = SelectionFixtures.certified(ContractFixtures.contract(),
+			SelectionFixtures.ASSERTION_ID, 4);
+
+		String text = proposalSelecting(new SelectionPlan(List.of(selection), List.of(), List.of())).render();
+
+		requireThat(text, "text").contains("## Evaluator selection").
+			contains("`formatting` / `uses_requested_tone` on claude: the medium tier certified " +
+				"(model `model-medium`, effort `medium`)").
+			contains("Your text: " + SelectionFixtures.ORIGINAL_TEXT).
+			contains("Text the evaluator reads: " + SelectionFixtures.TUNED_TEXT).
+			contains("Rewrite at the low tier:").
+			contains("Original: " + SelectionFixtures.ORIGINAL_TEXT).
+			contains("Rewritten: " + SelectionFixtures.TUNED_TEXT).
+			contains("Measurable condition: \"requested\" becomes \"the first sentence names the tone\"").
+			contains("Expected verdict changed for trial `t3`: the summary never states a tone").
+			contains("Trial `t7` voided: the requirement does not decide a summary of two tones").
+			contains("Pilot trial `p2`: the two cheapest verdicts differed (pass, fail)").
+			contains("Cache entry for model `model-medium`, effort `medium`: reused; first-round disagreements: 4 " +
+				"(decides nothing); altered-assertion check: passed");
+		requireThat(text.indexOf("## Evaluator selection"), "sectionStart").
+			isLessThan(text.indexOf("## Evaluator\n"));
+	}
+
+	/**
+	 * Verifies that the evaluator selection section warns, with the reason, for each assertion that the xhigh tier
+	 * decides.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void selectionSectionWarnsForXhigh() throws InvalidProposalException
+	{
+		// Requirement: R-L28
+		Contract contract = ContractFixtures.contract();
+		RecordedSelection exhausted = SelectionFixtures.fellBack(contract, SelectionFixtures.ASSERTION_ID,
+			"refinement_exhausted", Harness.CODEX);
+		RecordedSelection failed = SelectionFixtures.fellBack(contract, SelectionFixtures.ASSERTION_ID,
+			"validation_failed", Harness.CLAUDE);
+
+		String text = proposalSelecting(new SelectionPlan(List.of(exhausted, failed), List.of(), List.of())).render();
+
+		requireThat(text, "text").
+			contains("`formatting` / `uses_requested_tone` on codex: WARNING: the xhigh tier decides this " +
+				"assertion because no earlier tier agreed with every assertion tuning trial (refinement_exhausted)").
+			contains("`formatting` / `uses_requested_tone` on claude: WARNING: the xhigh tier decides this " +
+				"assertion because no earlier tier passed validation on the assertion certification trials " +
+				"(validation_failed)");
+	}
+
+	/**
+	 * Verifies that the contract records the evaluator setting of each valid selection.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void contractRecordsValidSelections() throws InvalidProposalException
+	{
+		// Requirement: R-L28
+		Contract contract = ContractFixtures.contract();
+		RecordedSelection certified = SelectionFixtures.certified(contract, SelectionFixtures.ASSERTION_ID, 0);
+		RecordedSelection exhausted = SelectionFixtures.fellBack(contract, SelectionFixtures.ASSERTION_ID,
+			"refinement_exhausted", Harness.CODEX);
+
+		Proposal proposal = proposalSelecting(new SelectionPlan(List.of(certified, exhausted), List.of(), List.of()));
+
+		requireThat(proposal.contract().evaluatorSetting(Harness.CLAUDE, SelectionFixtures.TEST_ID,
+			SelectionFixtures.ASSERTION_ID).orElseThrow().resolution(), "claude").isEqualTo(SelectionFixtures.MEDIUM);
+		requireThat(proposal.contract().evaluatorSetting(Harness.CODEX, SelectionFixtures.TEST_ID,
+			SelectionFixtures.ASSERTION_ID).orElseThrow().reason(), "codexReason").isEqualTo("refinement_exhausted");
+	}
+
+	/**
+	 * Verifies that a first-round disagreement count of any size changes no tier's result.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void firstRoundCountDecidesNothing() throws InvalidProposalException
+	{
+		// Requirement: R-L28
+		Contract contract = ContractFixtures.contract();
+		RecordedSelection none = SelectionFixtures.certified(contract, SelectionFixtures.ASSERTION_ID, 0);
+		RecordedSelection many = SelectionFixtures.certified(contract, SelectionFixtures.ASSERTION_ID, 50);
+
+		Proposal withNone = proposalSelecting(new SelectionPlan(List.of(none), List.of(), List.of()));
+		Proposal withMany = proposalSelecting(new SelectionPlan(List.of(many), List.of(), List.of()));
+
+		requireThat(withMany.contract().evaluatorSettings(), "settings").
+			isEqualTo(withNone.contract().evaluatorSettings());
+		requireThat(withMany.contract().evaluatorSettings(), "settings").isNotEmpty();
+		requireThat(withNone.render(), "none").contains("first-round disagreements: 0 (decides nothing)");
+		requireThat(withMany.render(), "many").contains("first-round disagreements: 50 (decides nothing)");
+	}
+
+	/**
+	 * Verifies that the section lists each assertion that has no valid selection, with the reason and the consequence,
+	 * and that the contract records no setting for it.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void selectionSectionListsPending() throws InvalidProposalException
+	{
+		// Requirement: R-L28
+		// Requirement: R-L32
+		Contract contract = ContractFixtures.contract();
+		RecordedSelection stale = SelectionFixtures.certified(contract, SelectionFixtures.ASSERTION_ID, 0);
+		SelectionPlan.Pending pending = new SelectionPlan.Pending(Harness.CLAUDE, SelectionFixtures.TEST_ID,
+			SelectionFixtures.ASSERTION_ID, "the certified agent assertion-evaluator-medium no longer resolves to " +
+			"the model and effort that it was certified under");
+
+		Proposal proposal = proposalSelecting(new SelectionPlan(List.of(), List.of(stale), List.of(pending)));
+
+		requireThat(proposal.contract().evaluatorSettings(), "settings").isEmpty();
+		requireThat(proposal.render(), "render").
+			contains("`formatting` / `uses_requested_tone` on claude: no valid evaluator selection: the certified " +
+				"agent assertion-evaluator-medium no longer resolves to the model and effort that it was " +
+				"certified under. The xhigh tier decides it until an evaluator selection for it is recorded");
+	}
+
+	/**
+	 * Returns the proposal of the valid contract author output with an evaluator selection.
+	 *
+	 * @param selection the recorded selections and the assertions that have none
+	 * @return the proposal
+	 * @throws InvalidProposalException if the fixture is invalid
+	 */
+	private Proposal proposalSelecting(SelectionPlan selection) throws InvalidProposalException
+	{
+		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
+			Set.of(), SALT);
+		return Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
+			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema, null, Map.of(), PluginCheck.NONE, List.of(),
+			List.of(), HookReport.NONE, ReferencedFiles.NONE, BlockedEditReport.NONE, selection);
 	}
 }

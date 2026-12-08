@@ -1,0 +1,151 @@
+package com.holdmyspot.cat.common.optimizer.proposal.test;
+
+import com.holdmyspot.cat.common.optimizer.campaign.Harness;
+import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
+import com.holdmyspot.cat.common.optimizer.contract.Assertion;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
+import com.holdmyspot.cat.common.optimizer.contract.Contract;
+import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
+import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
+import com.holdmyspot.cat.common.optimizer.execution.AlteredAssertionCheckResult;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionRewrite;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionRewrite.MeasurableCondition;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionRewrite.Settlement;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult.CacheUse;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult.Change;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult.Rewrite;
+import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
+import com.holdmyspot.cat.common.optimizer.proposal.PilotDisagreement;
+import com.holdmyspot.cat.common.optimizer.proposal.RecordedSelection;
+import com.holdmyspot.cat.common.optimizer.proposal.SelectionPlan;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Builds the contracts and recorded selections that the evaluator selection tests share.
+ */
+public final class SelectionFixtures
+{
+	/**
+	 * The test whose assertions the fixtures select for.
+	 */
+	public static final String TEST_ID = "formatting";
+	/**
+	 * The assertion that the selection fixtures certify.
+	 */
+	public static final String ASSERTION_ID = "uses_requested_tone";
+	/**
+	 * The text of {@link #ASSERTION_ID}.
+	 */
+	public static final String ORIGINAL_TEXT = "The summary uses the requested tone.";
+	/**
+	 * The tuned text of the certified evaluator.
+	 */
+	public static final String TUNED_TEXT = "The summary names the requested tone in its first sentence.";
+	/**
+	 * The evaluator that the medium tier resolves to.
+	 */
+	public static final AssertionEvaluatorTierResolution MEDIUM =
+		new AssertionEvaluatorTierResolution("assertion-evaluator-medium", "model-medium", "medium");
+	/**
+	 * The evaluator that the xhigh tier resolves to.
+	 */
+	public static final AssertionEvaluatorTierResolution XHIGH =
+		new AssertionEvaluatorTierResolution(AssertionEvaluatorTiers.XHIGH_AGENT, "model-xhigh", "xhigh");
+
+	/**
+	 * Prevents instantiation.
+	 */
+	private SelectionFixtures()
+	{
+	}
+
+	/**
+	 * Returns the contract in which the {@code formatting} test has a second assertion.
+	 *
+	 * @param secondText the text of the second assertion
+	 * @return the contract
+	 */
+	public static Contract contractWithSecondAssertion(String secondText)
+	{
+		Contract contract = ContractFixtures.contract();
+		PromptTest test = contract.findTest(TEST_ID).orElseThrow();
+		List<MappedAssertion> assertions = new ArrayList<>(test.assertions());
+		assertions.add(ContractFixtures.evaluated("states_the_tone", AssertionKind.EFFECT, secondText, "r1"));
+		return ContractFixtures.withAssertions(contract, Map.of(TEST_ID, assertions));
+	}
+
+	/**
+	 * Returns a contract whose first assertion of the {@code formatting} test says something else.
+	 *
+	 * @param contract the contract
+	 * @param text     the new text
+	 * @return the contract
+	 */
+	public static Contract withFirstAssertionText(Contract contract, String text)
+	{
+		PromptTest test = contract.findTest(TEST_ID).orElseThrow();
+		List<MappedAssertion> assertions = new ArrayList<>(test.assertions());
+		MappedAssertion first = assertions.getFirst();
+		assertions.set(0, ContractFixtures.evaluated(first.assertion().id(), first.assertion().kind(), text,
+			first.requirementId()));
+		return ContractFixtures.withAssertions(contract, Map.of(TEST_ID, assertions));
+	}
+
+	/**
+	 * Returns the identity of an assertion in a contract.
+	 *
+	 * @param contract    the contract
+	 * @param assertionId the assertion's identifier
+	 * @return the identity
+	 */
+	public static String identity(Contract contract, String assertionId)
+	{
+		PromptTest test = contract.findTest(TEST_ID).orElseThrow();
+		Assertion assertion = test.allAssertions().stream().filter(candidate -> candidate.id().equals(assertionId)).
+			findFirst().orElseThrow();
+		return SelectionPlan.identity(contract, test, assertion);
+	}
+
+	/**
+	 * Returns a selection that certified the medium tier, with a rewrite, a measurable condition, a changed expected
+	 * verdict, a voided trial, a reused cache entry and a pilot disagreement.
+	 *
+	 * @param contract    the contract that holds the assertion
+	 * @param assertionId the assertion's identifier
+	 * @param firstRound  the first-round disagreement count of the cache entry
+	 * @return the selection
+	 */
+	public static RecordedSelection certified(Contract contract, String assertionId, int firstRound)
+	{
+		return new RecordedSelection(Harness.CLAUDE, TEST_ID, assertionId, identity(contract, assertionId),
+			ORIGINAL_TEXT, MEDIUM, null, TUNED_TEXT,
+			List.of(new Rewrite("low", ORIGINAL_TEXT, TUNED_TEXT,
+				List.of(new MeasurableCondition("requested", "the first sentence names the tone")))),
+			List.of(new Change("low", new Settlement("t3", AssertionRewrite.Kind.CHANGE_EXPECTED_VERDICT,
+					"the summary never states a tone")),
+				new Change("low", new Settlement("t7", AssertionRewrite.Kind.VOID,
+					"the requirement does not decide a summary of two tones"))),
+			List.of(new CacheUse(MEDIUM, true, firstRound, AlteredAssertionCheckResult.PASSED)),
+			List.of(new PilotDisagreement("p2", Verdict.PASS, Verdict.FAIL)));
+	}
+
+	/**
+	 * Returns a selection that fell back to the xhigh tier.
+	 *
+	 * @param contract    the contract that holds the assertion
+	 * @param assertionId the assertion's identifier
+	 * @param reason      why the xhigh tier decides
+	 * @param harness     the harness
+	 * @return the selection
+	 */
+	public static RecordedSelection fellBack(Contract contract, String assertionId, String reason, Harness harness)
+	{
+		return new RecordedSelection(harness, TEST_ID, assertionId, identity(contract, assertionId),
+			ORIGINAL_TEXT, XHIGH, reason, ORIGINAL_TEXT, List.of(), List.of(), List.of(), List.of());
+	}
+}

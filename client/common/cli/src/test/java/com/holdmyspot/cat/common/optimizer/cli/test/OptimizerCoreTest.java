@@ -56,6 +56,7 @@ import com.holdmyspot.cat.common.optimizer.cli.CommandResult;
 import com.holdmyspot.cat.common.optimizer.cli.Commands;
 import com.holdmyspot.cat.common.optimizer.cli.OptimizerCore;
 import com.holdmyspot.cat.common.optimizer.cli.PromptOptimizerCli;
+import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.PromptConfiguration;
@@ -102,6 +103,9 @@ import com.holdmyspot.cat.common.optimizer.port.test.FakeRoleAgents;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort;
 import com.holdmyspot.cat.common.optimizer.proposal.ContractContext;
 import com.holdmyspot.cat.common.optimizer.proposal.ProposalCheck;
+import com.holdmyspot.cat.common.optimizer.proposal.RecordedSelection;
+import com.holdmyspot.cat.common.optimizer.proposal.SelectionFile;
+import com.holdmyspot.cat.common.optimizer.proposal.SelectionPlan;
 import com.holdmyspot.cat.common.optimizer.proposal.OutputFile;
 import com.holdmyspot.cat.common.optimizer.proposal.test.DraftFixtures;
 import com.holdmyspot.cat.common.optimizer.proposal.test.ProposalTest;
@@ -12348,5 +12352,312 @@ public final class OptimizerCoreTest
 			String round = authors.getLast().turns().getFirst();
 			requireThat(round, "round").startsWith(LINT_REPAIR_ROUND).contains(feedback);
 		}
+	}
+
+	/**
+	 * Returns the contract that a campaign for a contract author output confirms, which gives the identity that a
+	 * recorded selection of an assertion in the output has.
+	 *
+	 * @param contractAuthor returns the contract author's final response
+	 * @return the confirmed contract
+	 * @throws Exception if the campaign cannot start or confirm
+	 */
+	private static Contract probeContract(Function<Integer, String> contractAuthor) throws Exception
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, contractAuthor);
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			return repository.load(id).contract();
+		}
+	}
+
+	/**
+	 * Returns what evaluator selection recorded for an assertion of the claude harness.
+	 *
+	 * @param contract the contract that holds the assertion
+	 * @param testId the test's identifier
+	 * @param assertionId the assertion's identifier
+	 * @param resolution the certified evaluator
+	 * @param reason why the xhigh tier decides, or {@code null}
+	 * @param tunedText the text that the evaluator reads
+	 * @return the selection
+	 */
+	private static RecordedSelection selected(Contract contract, String testId, String assertionId,
+		AssertionEvaluatorTierResolution resolution, String reason, String tunedText)
+	{
+		PromptTest test = contract.findTest(testId).orElseThrow();
+		Assertion assertion = test.allAssertions().stream().filter(candidate -> candidate.id().equals(assertionId)).
+			findFirst().orElseThrow();
+		return new RecordedSelection(Harness.CLAUDE, testId, assertionId,
+			SelectionPlan.identity(contract, test, assertion), assertion.statement(), resolution, reason, tunedText,
+			List.of(), List.of(), List.of(), List.of());
+	}
+
+	/**
+	 * Returns the file that holds a campaign's evaluator selections.
+	 *
+	 * @param repository the repository
+	 * @param id the campaign's identifier
+	 * @return the file
+	 * @throws CommandRefusedException if the project is not a Git repository
+	 * @throws IOException if the session's CAT session directory cannot be created
+	 */
+	private static SelectionFile selections(Repository repository, String id)
+		throws CommandRefusedException, IOException
+	{
+		return new SelectionFile(repository.directory(id), JSON, Yielding.fileReplacer());
+	}
+
+	/**
+	 * Returns the contract author output that rewords the list test's assertion.
+	 *
+	 * @param number the number of contract author sessions started so far
+	 * @return the output
+	 */
+	private static String rewordedListAssertion(int number)
+	{
+		if (number == 0)
+			return derivation(_ ->
+			{
+			});
+		return derivation(output -> ((ObjectNode) output.get("tests").get(1).get("assertions").get(0)).
+			put("statement", "The list keeps the tone that the user requested."));
+	}
+
+	/**
+	 * Verifies that confirming records the evaluator that each valid selection certified in the contract, starts no
+	 * session, and leaves the user's text of each assertion as the user wrote it.
+	 *
+	 * @throws Exception if the campaign cannot start or confirm
+	 */
+	@Test
+	public void approveRecordsSelectedEvaluators() throws Exception
+	{
+		// Requirement: R-L28
+		Function<Integer, String> author = _ -> derivation(_ ->
+		{
+		});
+		Contract probe = probeContract(author);
+		AssertionEvaluatorTierResolution medium =
+			new AssertionEvaluatorTierResolution("assertion-evaluator-medium", "medium-model", "medium");
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, author);
+			repository.scope().evaluatorTiers().define(medium);
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			AssertionEvaluatorTierResolution xhigh = repository.scope().evaluatorTiers().xhigh();
+			selections(repository, id).write(List.of(
+				selected(probe, "formatting", "uses_requested_tone", medium, null,
+					"The summary names the requested tone in its first sentence."),
+				selected(probe, "plain_list", "keeps_requested_tone", xhigh, "refinement_exhausted",
+					"The list keeps the requested tone.")));
+			Path heldOut = repository.directory(id).resolve("held_out");
+			String draft = JSON.readTree(Files.readString(heldOut.resolve("proposal.json"))).get("draft").asString();
+			Path scenario = heldOut.resolve(draft).resolve(".cat/tests/CLAUDE/formatting/scenario.md");
+			String written = Files.readString(scenario);
+			int requests = repository.sessions().requests().size();
+
+			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+
+			Contract confirmed = repository.load(id).contract();
+			requireThat(confirmed.evaluatorSetting(Harness.CLAUDE, "formatting", "uses_requested_tone").orElseThrow().
+				resolution(), "formatting").isEqualTo(medium);
+			requireThat(confirmed.evaluatorSetting(Harness.CLAUDE, "plain_list", "keeps_requested_tone").orElseThrow().
+				reason(), "plainList").isEqualTo("refinement_exhausted");
+			requireThat(confirmed.evaluatorSetting(Harness.CLAUDE, "safety", "asks_before_deleting").isPresent(),
+				"unselected").isFalse();
+			requireThat(repository.sessions().requests().size(), "requests").isEqualTo(requests);
+			requireThat(Files.readString(scenario), "scenario").isEqualTo(written).
+				doesNotContain("names the requested tone in its first sentence");
+			requireThat(confirmed.findTest("formatting").orElseThrow().allAssertions().getFirst().statement(),
+				"statement").isEqualTo("The summary uses the requested tone.");
+		}
+	}
+
+	/**
+	 * Verifies that a revision that changes only one assertion leaves the other's selection valid, reruns nothing for
+	 * it and keeps its record, while the changed assertion has no valid selection.
+	 *
+	 * @throws Exception if the campaign cannot start or revise
+	 */
+	@Test
+	public void revisionOfOneAssertionKeepsOthers() throws Exception
+	{
+		// Requirement: R-L28
+		Contract probe = probeContract(OptimizerCoreTest::rewordedListAssertion);
+		AssertionEvaluatorTierResolution medium =
+			new AssertionEvaluatorTierResolution("assertion-evaluator-medium", "medium-model", "medium");
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, OptimizerCoreTest::rewordedListAssertion);
+			repository.scope().evaluatorTiers().define(medium);
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			List<RecordedSelection> recorded = List.of(
+				selected(probe, "formatting", "uses_requested_tone", medium, null, "Tuned text of the tone test."),
+				selected(probe, "plain_list", "keeps_requested_tone", medium, null, "Tuned text of the list test."));
+			// The probe confirmed the first output, so the list assertion's record is for its original wording
+			selections(repository, id).write(List.of(recorded.getFirst(),
+				withOriginalIdentity(recorded.get(1), "plain_list")));
+
+			CommandResult revised = repository.core().requestChanges(id, "Reword the list assertion.");
+
+			requireThat(proposalText(revised), "proposal").
+				contains("`formatting` / `uses_requested_tone` on claude: the medium tier certified").
+				contains("`plain_list` / `keeps_requested_tone` on claude: no valid evaluator selection: the " +
+					"assertion changed since its evaluator selection ran").
+				doesNotContain("`formatting` / `uses_requested_tone` on claude: no valid evaluator selection");
+			requireThat(selections(repository, id).read().stream().map(RecordedSelection::tunedText).toList(),
+				"recorded").isEqualTo(List.of("Tuned text of the tone test.", "Tuned text of the list test."));
+		}
+	}
+
+	/**
+	 * Returns a selection whose identity is that of the assertion's text in the contract author's first output.
+	 *
+	 * @param selection the selection
+	 * @param testId the test's identifier
+	 * @return the selection
+	 * @throws Exception if the first output's campaign cannot start or confirm
+	 */
+	private static RecordedSelection withOriginalIdentity(RecordedSelection selection, String testId) throws Exception
+	{
+		Contract original = probeContract(_ -> derivation(_ ->
+		{
+		}));
+		return selected(original, testId, selection.assertionId(), selection.resolution(), selection.reason(),
+			selection.tunedText());
+	}
+
+	/**
+	 * Verifies that an assertion with the same identity in a test that the revision changed keeps its recorded
+	 * selection.
+	 *
+	 * @throws Exception if the campaign cannot start or revise
+	 */
+	@Test
+	public void changedTestKeepsAssertionSetting() throws Exception
+	{
+		// Requirement: R-L28
+		Function<Integer, String> author = number ->
+		{
+			if (number == 0)
+				return derivation(_ ->
+				{
+				});
+			return derivation(output -> ((ObjectNode) output.get("tests").get(0)).
+				put("expected_behavior", "The summary uses the requested tone and suits the reader."));
+		};
+		Contract probe = probeContract(author);
+		AssertionEvaluatorTierResolution medium =
+			new AssertionEvaluatorTierResolution("assertion-evaluator-medium", "medium-model", "medium");
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, author);
+			repository.scope().evaluatorTiers().define(medium);
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			selections(repository, id).write(List.of(selected(probe, "formatting", "uses_requested_tone", medium, null,
+				"Tuned text of the tone test.")));
+
+			CommandResult revised = repository.core().requestChanges(id, "Say what suits the reader.");
+
+			requireThat(proposalText(revised), "proposal").
+				contains("`formatting` / `uses_requested_tone` on claude: the medium tier certified").
+				contains("Text the evaluator reads: Tuned text of the tone test.").
+				doesNotContain("`formatting` / `uses_requested_tone` on claude: no valid evaluator selection");
+		}
+	}
+
+	/**
+	 * Verifies that a test that passed lint has no lint check for an evaluator, yet its assertion that has no valid
+	 * selection is listed as having none.
+	 *
+	 * @throws Exception if the campaign cannot start
+	 */
+	@Test
+	public void lintRecordDoesNotSelectEvaluators() throws Exception
+	{
+		// Requirement: R-L28
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> derivation(_ ->
+			{
+			}));
+
+			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
+
+			String id = result.status().campaignId();
+			requireThat(store(repository).readLintState(id).orElseThrow().passedAll(
+				List.of("formatting", "plain_list", "safety")), "lintPassed").isTrue();
+			requireThat(proposalText(result), "proposal").
+				contains("`formatting` / `uses_requested_tone` on claude: no valid evaluator selection: no " +
+					"evaluator selection has run for it");
+		}
+	}
+
+	/**
+	 * Verifies that a stale certification is not reused, is not recorded in the contract, and that no command starts
+	 * a session because of it.
+	 *
+	 * @throws Exception if the campaign cannot start or confirm
+	 */
+	@Test
+	public void staleCertificationStartsNothing() throws Exception
+	{
+		// Requirement: R-L32
+		Function<Integer, String> author = _ -> derivation(_ ->
+		{
+		});
+		Contract probe = probeContract(author);
+		AssertionEvaluatorTierResolution medium =
+			new AssertionEvaluatorTierResolution("assertion-evaluator-medium", "medium-model", "medium");
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, author);
+			repository.scope().evaluatorTiers().define(medium);
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			selections(repository, id).write(List.of(selected(probe, "formatting", "uses_requested_tone", medium, null,
+				"Tuned text of the tone test.")));
+			repository.scope().evaluatorTiers().define(
+				new AssertionEvaluatorTierResolution("assertion-evaluator-medium", "newer-model", "medium"));
+			int requests = repository.sessions().requests().size();
+
+			repository.core().status(id);
+			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+
+			requireThat(repository.sessions().requests().size(), "requests").isEqualTo(requests);
+			requireThat(repository.load(id).contract().evaluatorSetting(Harness.CLAUDE, "formatting",
+				"uses_requested_tone").isPresent(), "recorded").isFalse();
+			requireThat(selections(repository, id).read().size(), "kept").isEqualTo(1);
+		}
+		List<SessionRole> withStale;
+		List<SessionRole> without;
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, author);
+			repository.scope().evaluatorTiers().define(medium);
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			selections(repository, id).write(List.of(selected(probe, "formatting", "uses_requested_tone", medium, null,
+				"Tuned text of the tone test.")));
+			repository.scope().evaluatorTiers().define(
+				new AssertionEvaluatorTierResolution("assertion-evaluator-medium", "newer-model", "medium"));
+			int before = repository.sessions().roles().size();
+			CommandResult shown = repository.core().requestChanges(id, "Say more.");
+			requireThat(proposalText(shown), "proposal").
+				contains("`formatting` / `uses_requested_tone` on claude: no valid evaluator selection: the " +
+					"certified agent assertion-evaluator-medium no longer resolves to the model and effort that " +
+					"it was certified under");
+			withStale = repository.sessions().roles().subList(before, repository.sessions().roles().size());
+		}
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, author);
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			int before = repository.sessions().roles().size();
+			repository.core().requestChanges(id, "Say more.");
+			without = repository.sessions().roles().subList(before, repository.sessions().roles().size());
+		}
+		requireThat(withStale, "withStale").isEqualTo(without);
 	}
 }

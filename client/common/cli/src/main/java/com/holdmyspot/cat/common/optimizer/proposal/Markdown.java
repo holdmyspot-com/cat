@@ -33,8 +33,11 @@ import com.holdmyspot.cat.common.optimizer.contract.ValuesFile;
 import com.holdmyspot.cat.common.optimizer.contract.VariableDeclaration;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveredTest;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionLint;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionRewrite;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Finding;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Kind;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelection;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult;
 import com.holdmyspot.cat.common.optimizer.execution.PilotResult;
 import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
 import com.holdmyspot.cat.common.optimizer.lint.LintCheck;
@@ -109,6 +112,7 @@ public final class Markdown
 	private final BlockedEditReport blockedEdits;
 	private final String goal;
 	private final LintState lint;
+	private final SelectionPlan selection;
 	private final StringBuilder text = new StringBuilder(INITIAL_CAPACITY);
 
 	/**
@@ -133,12 +137,14 @@ public final class Markdown
 	 * @param blockedEdits the blocked edits with what the inventory says about each file
 	 * @param goal what the user wants the target to achieve, or {@code null} if the user stated no goal
 	 * @param lint how far lint got with the prompt tests, or {@code null} if the proposal shows no lint results
+	 * @param selection the recorded evaluator selections and the assertions that have none that is valid
 	 */
 	Markdown(DerivedProposal derived, Contract contract, LinkReport links, Path controlFile,
 		int ceiling, Map<CertificationScope, Campaign> previews, List<String> caps,
 		CertificationStatus incumbent, Map<String, PilotResult> pilots, Map<String, DeliveredTest> delivered,
 		PluginCheck plugin, List<String> controlRefusals, List<String> trialFiles, HookReport hooks,
-		ReferencedFiles referencedFiles, BlockedEditReport blockedEdits, String goal, LintState lint)
+		ReferencedFiles referencedFiles, BlockedEditReport blockedEdits, String goal, LintState lint,
+		SelectionPlan selection)
 	{
 		this.derived = derived;
 		this.contract = contract;
@@ -158,6 +164,7 @@ public final class Markdown
 		this.blockedEdits = blockedEdits;
 		this.goal = goal;
 		this.lint = lint;
+		this.selection = selection;
 	}
 
 	/**
@@ -190,6 +197,7 @@ public final class Markdown
 		tests();
 		proposalLint();
 		trialProfiles();
+		evaluatorSelection();
 		evaluator();
 		controlSource();
 		trialPlugins();
@@ -1016,6 +1024,115 @@ public final class Markdown
 	{
 		return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\r", "\\r").
 			replace("\n", "\\n") + "\"";
+	}
+
+	/**
+	 * Lists what evaluator selection decided for each evaluated assertion of each harness, and each assertion that has
+	 * no valid selection. The section is absent when no selection was recorded and no assertion lacks one.
+	 */
+	private void evaluatorSelection()
+	{
+		if (selection.valid().isEmpty() && selection.pending().isEmpty())
+			return;
+		heading("Evaluator selection");
+		text.append("Each evaluated assertion is decided by the cheapest assertion evaluator tier that agreed with every " +
+			"made-up trial, reading the text below, which differs from your text only where a rewrite is shown. Your " +
+			"text in `scenario.md` is not changed. Confirming records these choices once.\n\n");
+		for (RecordedSelection recorded : selection.valid())
+			recordedSelection(recorded);
+		for (SelectionPlan.Pending pending : selection.pending())
+		{
+			text.append("- `").append(pending.testId()).append("` / `").append(pending.assertionId()).append("` on ").
+				append(pending.harness().commandName()).append(": no valid evaluator selection: ").
+				append(pending.reason()).append(". The xhigh tier decides it until an evaluator selection for it is " +
+					"recorded\n");
+		}
+	}
+
+	/**
+	 * Lists what evaluator selection decided for one assertion of one harness.
+	 *
+	 * @param recorded the recorded selection
+	 */
+	private void recordedSelection(RecordedSelection recorded)
+	{
+		text.append("- `").append(recorded.testId()).append("` / `").append(recorded.assertionId()).append("` on ").
+			append(recorded.harness().commandName()).append(": ");
+		if (recorded.isXhigh())
+		{
+			text.append("WARNING: the xhigh tier decides this assertion because ").
+				append(xhighReason(recorded.reason())).append('\n');
+		}
+		else
+		{
+			text.append("the ").append(recorded.tier()).append(" tier certified (model `").
+				append(recorded.resolution().model()).append("`, effort `").append(recorded.resolution().effort()).
+				append("`)\n");
+		}
+		text.append("  - Your text: ").append(recorded.originalText()).append('\n').
+			append("  - Text the evaluator reads: ").append(recorded.tunedText()).append('\n');
+		for (EvaluatorSelectionResult.Rewrite rewrite : recorded.rewrites())
+		{
+			text.append("  - Rewrite at the ").append(rewrite.tier()).append(" tier:\n").
+				append("    - Original: ").append(rewrite.before()).append('\n').
+				append("    - Rewritten: ").append(rewrite.after()).append('\n');
+			for (AssertionRewrite.MeasurableCondition condition : rewrite.measurableConditions())
+			{
+				text.append("    - Measurable condition: \"").append(condition.degreeWord()).append("\" becomes \"").
+					append(condition.condition()).append("\"\n");
+			}
+		}
+		for (EvaluatorSelectionResult.Change change : recorded.changes())
+		{
+			AssertionRewrite.Settlement settlement = change.settlement();
+			switch (settlement.kind())
+			{
+				case CHANGE_EXPECTED_VERDICT -> text.append("  - Expected verdict changed for trial `").
+					append(settlement.trialId()).append("`: ").append(settlement.reason()).append('\n');
+				case VOID -> text.append("  - Trial `").append(settlement.trialId()).append("` voided: ").
+					append(settlement.reason()).append('\n');
+				case REWRITE ->
+				{
+					// The rewrite itself is shown beside the original text
+				}
+			}
+		}
+		for (PilotDisagreement pilot : recorded.pilotDisagreements())
+		{
+			text.append("  - Pilot trial `").append(pilot.trialId()).append("`: the two cheapest verdicts differed (").
+				append(EnumNames.lowerCase(pilot.first())).append(", ").append(EnumNames.lowerCase(pilot.second())).
+				append(")\n");
+		}
+		for (EvaluatorSelectionResult.CacheUse use : recorded.cacheUses())
+		{
+			String reuse = "tuned";
+			if (use.reused())
+				reuse = "reused";
+			text.append("  - Cache entry for model `").append(use.tier().model()).append("`, effort `").
+				append(use.tier().effort()).append("`: ").append(reuse).append("; first-round disagreements: ").
+				append(use.firstRoundDisagreements()).append(" (decides nothing); altered-assertion check: ").
+				append(EnumNames.lowerCase(use.check())).append('\n');
+		}
+	}
+
+	/**
+	 * Returns the reason that the xhigh tier decides an assertion, in words.
+	 *
+	 * @param reason the recorded reason, or {@code null}
+	 * @return the reason
+	 */
+	private static String xhighReason(String reason)
+	{
+		if (reason == null)
+			return "no tier was certified";
+		return switch (reason)
+		{
+			case EvaluatorSelection.REFINEMENT_EXHAUSTED -> "no earlier tier agreed with every assertion tuning " +
+				"trial (" + reason + ")";
+			case EvaluatorSelection.VALIDATION_FAILED -> "no earlier tier passed validation on the assertion " +
+				"certification trials (" + reason + ")";
+			default -> reason;
+		};
 	}
 
 	/**

@@ -1,0 +1,171 @@
+package com.holdmyspot.cat.common.optimizer.proposal.test;
+
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
+import com.holdmyspot.cat.common.optimizer.campaign.Harness;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
+import com.holdmyspot.cat.common.optimizer.contract.Contract;
+import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
+import com.holdmyspot.cat.common.optimizer.proposal.RecordedSelection;
+import com.holdmyspot.cat.common.optimizer.proposal.SelectionPlan;
+import com.holdmyspot.cat.common.optimizer.proposal.SelectionPlan.Pending;
+import org.testng.annotations.Test;
+
+import java.io.IOException;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * Tests which recorded evaluator selections a proposal keeps and which assertions have none that is valid.
+ */
+public final class SelectionPlanTest
+{
+	private static final String SECOND_ID = "states_the_tone";
+	private static final SelectionPlan.CurrentTiers UNCHANGED = (harness, agent) ->
+	{
+		if (agent.equals(SelectionFixtures.MEDIUM.agent()))
+			return Optional.of(SelectionFixtures.MEDIUM);
+		return Optional.of(SelectionFixtures.XHIGH);
+	};
+
+	/**
+	 * Creates the test.
+	 */
+	public SelectionPlanTest()
+	{
+	}
+
+	/**
+	 * Verifies that a selection stays valid while the assertion and the certified agent are unchanged, and that the
+	 * assertions that have no selection are pending.
+	 *
+	 * @throws IOException if a tier cannot be resolved
+	 */
+	@Test
+	public void validSelectionIsKept() throws IOException
+	{
+		// Requirement: R-L28
+		Contract contract = SelectionFixtures.contractWithSecondAssertion("The summary states its tone.");
+		RecordedSelection first = SelectionFixtures.certified(contract, SelectionFixtures.ASSERTION_ID, 0);
+
+		SelectionPlan plan = SelectionPlan.of(contract, Set.of(Harness.CLAUDE), List.of(first), UNCHANGED);
+
+		requireThat(plan.valid(), "valid").isEqualTo(List.of(first));
+		requireThat(plan.stale(), "stale").isEmpty();
+		requireThat(plan.pending().stream().map(Pending::assertionId).filter(id -> id.equals(SECOND_ID)).
+			toList(), "pendingSecond").isEqualTo(List.of(SECOND_ID));
+		requireThat(plan.pending().stream().map(Pending::assertionId).toList(), "pending").
+			doesNotContain(SelectionFixtures.ASSERTION_ID);
+	}
+
+	/**
+	 * Verifies that a revision that changes only one assertion leaves the other's selection valid and makes the
+	 * changed assertion pending, with no change to the unchanged assertion's record.
+	 *
+	 * @throws IOException if a tier cannot be resolved
+	 */
+	@Test
+	public void changingOneAssertionLeavesTheOtherValid() throws IOException
+	{
+		// Requirement: R-L28
+		Contract before = SelectionFixtures.contractWithSecondAssertion("The summary states its tone.");
+		RecordedSelection first = SelectionFixtures.certified(before, SelectionFixtures.ASSERTION_ID, 0);
+		RecordedSelection second = SelectionFixtures.certified(before, SECOND_ID, 1);
+		Contract after = SelectionFixtures.contractWithSecondAssertion("The summary states its tone in one word.");
+
+		SelectionPlan plan = SelectionPlan.of(after, Set.of(Harness.CLAUDE), List.of(first, second), UNCHANGED);
+
+		requireThat(plan.valid(), "valid").isEqualTo(List.of(first));
+		requireThat(plan.stale(), "stale").isEqualTo(List.of(second));
+		List<Pending> pending = plan.pending().stream().
+			filter(candidate -> candidate.testId().equals(SelectionFixtures.TEST_ID)).toList();
+		requireThat(pending.stream().map(Pending::assertionId).toList(), "pending").isEqualTo(List.of(SECOND_ID));
+		requireThat(pending.getFirst().reason(), "reason").contains("changed");
+	}
+
+	/**
+	 * Verifies that an assertion with the same identity in a changed test keeps its selection.
+	 *
+	 * @throws IOException if a tier cannot be resolved
+	 */
+	@Test
+	public void sameIdentityKeepsItsSelection() throws IOException
+	{
+		// Requirement: R-L28
+		Contract before = ContractFixtures.contract();
+		RecordedSelection first = SelectionFixtures.certified(before, SelectionFixtures.ASSERTION_ID, 0);
+		Contract after = SelectionFixtures.contractWithSecondAssertion("The summary states its tone.");
+
+		SelectionPlan plan = SelectionPlan.of(after, Set.of(Harness.CLAUDE), List.of(first), UNCHANGED);
+
+		requireThat(plan.valid(), "valid").isEqualTo(List.of(first));
+		requireThat(plan.stale(), "stale").isEmpty();
+		requireThat(SelectionFixtures.identity(after, SelectionFixtures.ASSERTION_ID), "identity").
+			isEqualTo(first.identity());
+	}
+
+	/**
+	 * Verifies that the identity follows the assertion's wording.
+	 */
+	@Test
+	public void identityFollowsTheWording()
+	{
+		// Requirement: R-L28
+		Contract original = ContractFixtures.contract();
+		Contract reworded = SelectionFixtures.withFirstAssertionText(original, "The summary is in the tone asked for.");
+
+		String before = SelectionFixtures.identity(original, SelectionFixtures.ASSERTION_ID);
+		String after = SelectionFixtures.identity(reworded, SelectionFixtures.ASSERTION_ID);
+
+		requireThat(after, "after").isNotEqualTo(before);
+		requireThat(SelectionFixtures.identity(ContractFixtures.contract(), SelectionFixtures.ASSERTION_ID),
+			"again").isEqualTo(before);
+	}
+
+	/**
+	 * Verifies that a certification whose agent now resolves to another model is stale, is not valid, and leaves the
+	 * assertion pending, and that so is one whose agent is gone.
+	 *
+	 * @throws IOException if a tier cannot be resolved
+	 */
+	@Test
+	public void staleCertificationIsNotReused() throws IOException
+	{
+		// Requirement: R-L32
+		Contract contract = ContractFixtures.contract();
+		RecordedSelection first = SelectionFixtures.certified(contract, SelectionFixtures.ASSERTION_ID, 0);
+		SelectionPlan.CurrentTiers swapped = (harness, agent) -> Optional.of(
+			new AssertionEvaluatorTierResolution(agent, "another-model", "medium"));
+		SelectionPlan.CurrentTiers gone = (harness, agent) -> Optional.empty();
+
+		for (SelectionPlan.CurrentTiers tiers : List.of(swapped, gone))
+		{
+			SelectionPlan plan = SelectionPlan.of(contract, Set.of(Harness.CLAUDE), List.of(first), tiers);
+
+			requireThat(plan.valid(), "valid").isEmpty();
+			requireThat(plan.stale(), "stale").isEqualTo(List.of(first));
+			requireThat(plan.pending().stream().map(Pending::assertionId).toList(), "pending").
+				contains(SelectionFixtures.ASSERTION_ID);
+		}
+	}
+
+	/**
+	 * Verifies that a recorded selection of a harness that does not evaluate the campaign is not used.
+	 *
+	 * @throws IOException if a tier cannot be resolved
+	 */
+	@Test
+	public void selectionOfAnotherHarnessIsNotUsed() throws IOException
+	{
+		// Requirement: R-L28
+		Contract contract = ContractFixtures.contract();
+		RecordedSelection first = SelectionFixtures.certified(contract, SelectionFixtures.ASSERTION_ID, 0);
+
+		SelectionPlan plan = SelectionPlan.of(contract, Set.of(Harness.CODEX), List.of(first), UNCHANGED);
+
+		requireThat(plan.valid(), "valid").isEmpty();
+		requireThat(plan.pending().stream().map(Pending::harness).distinct().toList(), "pendingHarnesses").
+			isEqualTo(List.of(Harness.CODEX));
+	}
+}

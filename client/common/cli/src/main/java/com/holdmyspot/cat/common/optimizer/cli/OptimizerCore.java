@@ -40,6 +40,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.TestRevision;
 import com.holdmyspot.cat.common.optimizer.campaign.TestRevisionRequest;
 import com.holdmyspot.cat.common.optimizer.campaign.Transitions;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialFiles;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.Dependent;
@@ -137,8 +138,11 @@ import com.holdmyspot.cat.common.optimizer.proposal.PluginCheck;
 import com.holdmyspot.cat.common.optimizer.proposal.PluginMapping;
 import com.holdmyspot.cat.common.optimizer.proposal.ProfileEvidence;
 import com.holdmyspot.cat.common.optimizer.proposal.Proposal;
+import com.holdmyspot.cat.common.optimizer.proposal.RecordedSelection;
 import com.holdmyspot.cat.common.optimizer.proposal.RegressionScenarios;
 import com.holdmyspot.cat.common.optimizer.proposal.ScopeCondition;
+import com.holdmyspot.cat.common.optimizer.proposal.SelectionFile;
+import com.holdmyspot.cat.common.optimizer.proposal.SelectionPlan;
 import com.holdmyspot.cat.common.optimizer.proposal.TestRevisionProtocol;
 import com.holdmyspot.cat.common.optimizer.report.CertificationStatus;
 import com.holdmyspot.cat.common.optimizer.report.CertifiedEnvironment;
@@ -5345,7 +5349,51 @@ public final class OptimizerCore implements Core
 			scope.calibrator(), schema, incumbent, pilots, plugin, controlRefusals(campaign, fork, derived, plugin),
 			trialFiles, new HookReportFile(campaignDirectory(campaign.header().id()), scope.json(),
 			scope.fileReplacer()).read(), ReferencedFiles.of(derived.contract().referencedFiles(), inventory,
-			editableFiles), BlockedEditReport.of(derived.blockedEdits(), inventory, editableFiles));
+			editableFiles), BlockedEditReport.of(derived.blockedEdits(), inventory, editableFiles),
+			selectionPlan(campaign, derived.contract()));
+	}
+
+	/**
+	 * Decides which evaluated assertions of a proposal keep the evaluator selection that is recorded for the campaign,
+	 * and which have none that is valid. Deciding starts no session: an assertion whose certification is stale or whose
+	 * identity changed is only listed.
+	 *
+	 * @param campaign the campaign
+	 * @param contract the proposed contract
+	 * @return the plan
+	 * @throws IOException if the recorded selections or an evaluator agent cannot be read
+	 */
+	private SelectionPlan selectionPlan(Campaign campaign, Contract contract) throws IOException
+	{
+		List<RecordedSelection> recorded = new SelectionFile(campaignDirectory(campaign.header().id()), scope.json(),
+			scope.fileReplacer()).read();
+		return SelectionPlan.of(contract, campaign.header().evaluationHarnesses(), recorded, this::currentTier);
+	}
+
+	/**
+	 * Resolves an assertion evaluator agent of a harness to the model and effort that its definition names now.
+	 * Only the host session's harness can be resolved, so a certification of any other harness counts as stale.
+	 *
+	 * @param harness the harness whose agent to resolve
+	 * @param agent the agent's name
+	 * @return the resolution, or empty if the agent is gone or its harness is not the host session's
+	 * @throws IOException if the agent cannot be resolved
+	 */
+	private Optional<AssertionEvaluatorTierResolution> currentTier(Harness harness, String agent) throws IOException
+	{
+		if (harness != scope.harness())
+			return Optional.empty();
+		try
+		{
+			return scope.evaluatorTiers().resolve(agent);
+		}
+		catch (InterruptedException e)
+		{
+			Thread.currentThread().interrupt();
+			InterruptedIOException interrupted = new InterruptedIOException("Interrupted while it resolved " + agent);
+			interrupted.initCause(e);
+			throw interrupted;
+		}
 	}
 
 	/**
