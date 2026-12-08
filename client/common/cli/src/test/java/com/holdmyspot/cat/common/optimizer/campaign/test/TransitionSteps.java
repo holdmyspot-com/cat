@@ -191,11 +191,12 @@ final class TransitionSteps
 	}
 
 	/**
-	 * Completes a running development trial as a failure with an impact, under the campaign's measurement identity.
+	 * Completes a running development trial as a failure with a trial failure class, under the campaign's measurement
+	 * identity.
 	 *
 	 * @param campaign the campaign
 	 * @param key the trial
-	 * @param classification the failure's impact
+	 * @param classification the failure's trial failure class
 	 * @return the updated campaign
 	 */
 	static Campaign fail(Campaign campaign, TrialKey key, TrialFailureClassification classification)
@@ -205,11 +206,11 @@ final class TransitionSteps
 	}
 
 	/**
-	 * Assigns, runs and fails one development trial with an impact.
+	 * Assigns, runs and fails one development trial with a trial failure class.
 	 *
 	 * @param campaign the campaign
 	 * @param cell the trial's cell identifier
-	 * @param classification the failure's impact
+	 * @param classification the failure's trial failure class
 	 * @return the updated campaign
 	 */
 	static Campaign fail(Campaign campaign, String cell, TrialFailureClassification classification)

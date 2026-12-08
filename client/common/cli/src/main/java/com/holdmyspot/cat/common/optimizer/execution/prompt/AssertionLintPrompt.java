@@ -19,7 +19,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Renders a lint of the evidence scope and split of each evaluated assertion in one prompt test.
+ * Renders a lint of the evidence scope and decomposition of each evaluated assertion in one prompt test.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */

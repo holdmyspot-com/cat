@@ -12,8 +12,12 @@ import com.holdmyspot.cat.common.optimizer.execution.AssertionLint;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.AssertionLintPrompt;
 import com.holdmyspot.cat.common.optimizer.proposal.PromptTemplate;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
@@ -45,6 +49,31 @@ public final class AssertionLintPromptTest
 		requireThat(prompt, "prompt").contains("\"id\":\"ask_first\"").
 			contains("response_depends_on_actions").contains("actions_depends_only_on_replies").
 			contains("action_decidable_by_tool").contains("assistant messages").contains("test case");
+	}
+
+	/**
+	 * Checks that the lint instructions ask the linter to decompose an assertion and never use the word of the earlier
+	 * name for that, and that every finding name that the instructions tell the linter to report is one that the
+	 * result schema lists.
+	 */
+	@Test
+	public void directsDecomposition()
+	{
+		JsonMapper json = JsonMapper.builder().build();
+		String pattern = json.readTree(AssertionLint.resultSchema()).get("properties").get("reviews").get("items").
+			get("properties").get("kind").get("pattern").asString();
+		Set<String> listed = Set.of(pattern.substring(2, pattern.length() - 2).split("\\|"));
+		String prompt = PromptTemplate.load("/optimizer/assertions/assertion-lint.md").fill(Map.of(
+			"assertions", "[]", "result_schema", "{}")).replaceAll("\\s+", " ");
+		requireThat(prompt, "prompt").contains("decompose");
+		requireThat(Pattern.compile("(?i)\\bsplit").matcher(prompt).find(), "mentionsSplit").isFalse();
+		Set<String> reported = new HashSet<>();
+		Matcher matcher = Pattern.compile("report `([a-z_]+)`").matcher(prompt);
+		while (matcher.find())
+			reported.add(matcher.group(1));
+		requireThat(reported, "reported").isNotEmpty();
+		requireThat(listed.containsAll(reported), "reportedAreListed").withContext(reported, "reported").
+			withContext(listed, "listed").isTrue();
 	}
 
 	/**

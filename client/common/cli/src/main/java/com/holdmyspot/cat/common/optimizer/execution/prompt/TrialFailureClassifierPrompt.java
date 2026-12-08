@@ -2,7 +2,7 @@ package com.holdmyspot.cat.common.optimizer.execution.prompt;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
-import com.holdmyspot.cat.common.optimizer.campaign.Impact;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClass;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClassification;
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
@@ -33,8 +33,8 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Builds requests that decide the impact of one failed development trial, and reads the impact from the classifier
- * session's final response.
+ * Builds requests that decide the trial failure class of one failed development trial, and reads the trial failure
+ * class from the classifier session's final response.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -42,7 +42,7 @@ public final class TrialFailureClassifierPrompt implements TrialFailureClassifie
 {
 	private static final Duration TIME_LIMIT = Duration.ofMinutes(10);
 	private static final String PROMPT_RESOURCE = "/optimizer/trial-failure-classifier/trial-failure-classifier.md";
-	private static final String SCHEMA_RESOURCE = "/optimizer/trial-failure-classifier/impact.schema.json";
+	private static final String SCHEMA_RESOURCE = "/optimizer/trial-failure-classifier/trial-failure-class.schema.json";
 	private final JsonMapper json;
 	private final Path classifierDirectory;
 	private final JsonResponse responses;
@@ -72,9 +72,10 @@ public final class TrialFailureClassifierPrompt implements TrialFailureClassifie
 	/**
 	 * {@inheritDoc}
 	 * <p>
-	 * The prompt defines both impacts and gives the result schema, then the evidence as data: the failure record, the
-	 * test case, every message of the reply and the built-in tool results as JSON, and the rendered trial activity and
-	 * file changes. The effects directory and the directory that holds the trial's transcript are readable.
+	 * The prompt defines both trial failure classes and gives the result schema, then the evidence as data: the failure
+	 * record, the test case, every message of the reply and the built-in tool results as JSON, and the rendered trial
+	 * activity and file changes. The effects directory and the directory that holds the trial's transcript are
+	 * readable.
 	 */
 	@Override
 	public SessionRequest request(TrialProfile profile, DrawnTestCase testCase, SessionResult.Completed evidence,
@@ -137,8 +138,9 @@ public final class TrialFailureClassifierPrompt implements TrialFailureClassifie
 	 * {@inheritDoc}
 	 * <p>
 	 * The output is the final response when it is exactly one JSON object, bare or alone inside one Markdown code
-	 * fence, that holds exactly an {@code impact} of {@code blocking} or {@code self_recovering} and a non-blank
-	 * {@code rationale}, as the result schema requires. The classifier keeps the rationale as the session wrote it.
+	 * fence, that holds exactly an {@code trial_failure_class} of {@code blocking} or {@code self_recovering} and a
+	 * non-blank {@code rationale}, as the result schema requires. The classifier keeps the rationale as the session
+	 * wrote it.
 	 */
 	@Override
 	public Optional<TrialFailureClassification> classification(SessionResult.Completed result)
@@ -147,16 +149,16 @@ public final class TrialFailureClassifierPrompt implements TrialFailureClassifie
 		Optional<ObjectNode> output = responses.parseFinalResponse(result);
 		if (output.isEmpty() || output.get().size() != 2)
 			return Optional.empty();
-		JsonNode impact = output.get().get("impact");
+		JsonNode trialFailureClass = output.get().get("trial_failure_class");
 		JsonNode rationale = output.get().get("rationale");
-		if (impact == null || !impact.isString() || rationale == null || !rationale.isString() ||
+		if (trialFailureClass == null || !trialFailureClass.isString() || rationale == null || !rationale.isString() ||
 			rationale.asString().isBlank())
 		{
 			return Optional.empty();
 		}
-		for (Impact candidate : Impact.values())
+		for (TrialFailureClass candidate : TrialFailureClass.values())
 		{
-			if (candidate.label().equals(impact.asString()))
+			if (candidate.label().equals(trialFailureClass.asString()))
 				return Optional.of(new TrialFailureClassification(candidate, rationale.asString()));
 		}
 		return Optional.empty();

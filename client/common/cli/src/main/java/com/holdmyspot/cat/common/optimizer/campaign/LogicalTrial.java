@@ -24,8 +24,8 @@ import java.util.Optional;
  *   built-in tools, or {@code null} if the trial is not evaluated
  * @param failedAssertions the assertions that a failed trial failed, each with its behavior: those of its failed
  *   built-in tools, then those that its evaluator named; empty unless the trial failed
- * @param classification the impact of a failed development trial, or {@code null} if the trial passed, is not
- *   evaluated, has another purpose or was evaluated by a build that did not decide impacts
+ * @param classification the trial failure class of a failed development trial, or {@code null} if the trial passed, is
+ *   not evaluated, has another purpose or was evaluated by a build that did not decide trial failure classes
  * @param infrastructureFailures the attempts that ended without an outcome and count toward
  *   {@link Campaign#INFRASTRUCTURE_FAILURE_LIMIT}; a {@link Choice#RETRY} resets it to 0
  * @param infrastructureAttempts every attempt that ended without an outcome, in the order the attempts ended
@@ -56,8 +56,8 @@ public record LogicalTrial(TrialKey key, DrawnTestCase testCase, MeasurementIden
 	 *   trial's built-in tools, or {@code null} if the trial is not evaluated
 	 * @param failedAssertions the assertions that a failed trial failed, each with its behavior: those of its failed
 	 *   built-in tools, then those that its evaluator named; empty unless the trial failed
-	 * @param classification the impact of a failed development trial, or {@code null} if the trial passed, is not
-	 *   evaluated, has another purpose or was evaluated by a build that did not decide impacts
+	 * @param classification the trial failure class of a failed development trial, or {@code null} if the trial passed,
+	 *   is not evaluated, has another purpose or was evaluated by a build that did not decide trial failure classes
 	 * @param infrastructureFailures the attempts that ended without an outcome and count toward
 	 *   {@link Campaign#INFRASTRUCTURE_FAILURE_LIMIT}
 	 * @param infrastructureAttempts every attempt that ended without an outcome, in the order the attempts ended
@@ -126,7 +126,7 @@ public record LogicalTrial(TrialKey key, DrawnTestCase testCase, MeasurementIden
 	 * @param verdict the evaluated outcome, or {@code null} if the trial is not evaluated
 	 * @param rationale the evaluator's explanation of {@code verdict}, or {@code null} if the trial is not evaluated
 	 * @param failedAssertions the assertions that a failed trial failed, each with its behavior
-	 * @param classification the impact of a failed development trial, or {@code null}
+	 * @param classification the trial failure class of a failed development trial, or {@code null}
 	 * @param infrastructureFailures the attempts that ended without an outcome and count toward the limit
 	 * @param infrastructureAttempts every attempt that ended without an outcome, in the order the attempts ended
 	 * @param observations the attempts that ended under conditions that differ from the trial's identity

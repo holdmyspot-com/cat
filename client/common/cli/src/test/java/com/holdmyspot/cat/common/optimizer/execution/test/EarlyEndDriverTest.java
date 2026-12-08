@@ -6,7 +6,7 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.FailedAssertion;
 import com.holdmyspot.cat.common.optimizer.campaign.Failure;
-import com.holdmyspot.cat.common.optimizer.campaign.Impact;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClass;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
@@ -105,7 +105,7 @@ public final class EarlyEndDriverTest
 				new Builder().confirmed(contract(), 1).working(1).readyBaseline().
 					development(TEST, 10, 0).window(1).build());
 			harness.trials(_ -> earlyResult(harness, "fail"));
-			harness.classifiers(_ -> harness.classified(Impact.BLOCKING));
+			harness.classifiers(_ -> harness.classified(TrialFailureClass.BLOCKING));
 			TrialKey key;
 			try (Driver driver = harness.open())
 			{

@@ -205,7 +205,7 @@ evaluator session. Each assertion holds these pairs:
 	An assertion that needs both, or whose scope is unclear, is `actions`. Leave the pair out when a tool decides the
 	assertion under `fail`.
 
-Where a requirement is about what the agent does, split its assertions wherever you can:
+Where a requirement is about what the agent does, decompose its assertions wherever you can:
 a built-in tool decides whether the action happened, from the files that the trial left, its tool calls and their
 inputs, or a command's exit status, and a narrow evaluated assertion decides only the part that needs meaning, such as
 whether a brief that the agent gave a child agent was sufficient. That evaluated assertion's description states only that

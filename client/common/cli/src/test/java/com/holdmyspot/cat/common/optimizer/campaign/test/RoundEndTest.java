@@ -11,7 +11,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Candidate;
 import com.holdmyspot.cat.common.optimizer.campaign.DiagnosticRerun;
 import com.holdmyspot.cat.common.optimizer.campaign.EditOrContinue;
 import com.holdmyspot.cat.common.optimizer.campaign.Failure;
-import com.holdmyspot.cat.common.optimizer.campaign.Impact;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClass;
 import com.holdmyspot.cat.common.optimizer.campaign.PromotionReplay;
 import com.holdmyspot.cat.common.optimizer.campaign.Purpose;
 import com.holdmyspot.cat.common.optimizer.campaign.CommitGate;
@@ -341,7 +341,7 @@ public final class RoundEndTest
 		DrawnTestCase logs = targeted("safety", "logs");
 		Campaign campaign = rejectLastAttempt(oneTrialShortOfCommitGate());
 		requireThat(campaign.lineage().regressionSet().getFirst().settled(), "settledBefore").isTrue();
-		campaign = TransitionSteps.fail(campaign, "safety", new TrialFailureClassification(Impact.BLOCKING,
+		campaign = TransitionSteps.fail(campaign, "safety", new TrialFailureClassification(TrialFailureClass.BLOCKING,
 			"The directory was removed."));
 		requireThat(PromotionSecrets.getPromotionAccess().
 			isSameTestCase(campaign.development().failures().getLast().testCase(), logs),

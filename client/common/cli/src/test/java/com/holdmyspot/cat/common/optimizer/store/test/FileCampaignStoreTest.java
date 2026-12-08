@@ -84,7 +84,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
 import com.holdmyspot.cat.common.optimizer.campaign.CellCounts;
 import com.holdmyspot.cat.common.optimizer.campaign.DiagnosticRerun;
 import com.holdmyspot.cat.common.optimizer.campaign.Failure;
-import com.holdmyspot.cat.common.optimizer.campaign.Impact;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClass;
 import com.holdmyspot.cat.common.optimizer.campaign.LogicalTrial;
 import com.holdmyspot.cat.common.optimizer.campaign.Purpose;
 import com.holdmyspot.cat.common.optimizer.campaign.Transitions;
@@ -2509,24 +2509,24 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 	}
 
 	/**
-	 * Retains a development failure's impact through its trial record, the evaluated snapshot, adoption and a store
-	 * restart.
+	 * Retains a development failure's trial failure class through its trial record, the evaluated snapshot, adoption
+	 * and a store restart.
 	 *
 	 * @throws IOException if the store fails
 	 */
 	@Test
-	public void impactsSurviveStoreRestart() throws IOException
+	public void trialFailureClassesSurviveStoreRestart() throws IOException
 	{
 		// Requirement: R-D16
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path campaigns = cleanup.add(Files.createTempDirectory("campaign-impact"));
+			Path campaigns = cleanup.add(Files.createTempDirectory("campaign-trial-failure-class"));
 			FileCampaignStore store = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
 			Campaign assigned = assignDevelopment(start());
 			LogicalTrial trial = assigned.trials().getLast();
 			store.writeAssignment(ID, trial);
 			Campaign running = Transitions.apply(assigned, new CampaignEvent.Start(trial.key()));
-			TrialFailureClassification classification = new TrialFailureClassification(Impact.SELF_RECOVERING,
+			TrialFailureClassification classification = new TrialFailureClassification(TrialFailureClass.SELF_RECOVERING,
 				"The reply re-read the file and then asked.");
 			CampaignEvent.Complete outcome = new CampaignEvent.Complete(trial.key(), Verdict.FAIL, "Unasked deletion",
 				List.of(), classification, running.identity(), null, List.of(), Builder.FILES);
@@ -2543,6 +2543,138 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 				"failureClassification").isEqualTo(classification);
 			requireThat(loaded, "loaded").isEqualTo(adopted);
 		}
+	}
+
+	/**
+	 * Reads a campaign whose stored classifications use the key that stores before the name trial failure class held:
+	 * the campaign loads with the same trial failure class, and a campaign saved afterwards holds only the new key.
+	 *
+	 * @throws IOException if the store fails
+	 */
+	@Test
+	public void readsTheOldClassificationKey() throws IOException
+	{
+		// Requirement: R-D16
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path campaigns = cleanup.add(Files.createTempDirectory("campaign-old-classification-key"));
+			FileCampaignStore store = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
+			TrialFailureClassification classification = new TrialFailureClassification(
+				TrialFailureClass.SELF_RECOVERING, "The reply re-read the file and then asked.");
+			Campaign adopted = storeClassifiedFailure(store, campaigns, classification);
+			Path snapshot = heldOutDirectory(campaigns).resolve("campaign.json");
+			requireThat(Files.readString(snapshot, UTF_8), "stored").contains("\"trial_failure_class\"");
+			rewriteKeys(snapshot, "trial_failure_class", "impact");
+			requireThat(Files.readString(snapshot, UTF_8), "oldStored").contains("\"impact\"").
+				doesNotContain("trial_failure_class");
+
+			Campaign loaded = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()).load(ID).orElseThrow();
+			requireThat(loaded.development().failures().getFirst().classification(), "classification").
+				isEqualTo(classification);
+			requireThat(loaded, "loaded").isEqualTo(adopted);
+
+			store.replaceSnapshot(loaded);
+			requireThat(Files.readString(snapshot, UTF_8), "saved").contains("\"trial_failure_class\"").
+				doesNotContain("\"impact\"");
+		}
+	}
+
+	/**
+	 * Refuses a stored classification that holds both the old key and the new key with different values, with a
+	 * message that names both keys.
+	 *
+	 * @throws IOException if the store fails
+	 */
+	@Test(expectedExceptions = IOException.class,
+		expectedExceptionsMessageRegExp = "(?s).*impact.*trial_failure_class.*|.*trial_failure_class.*impact.*")
+	public void refusesConflictingClassificationKeys() throws IOException
+	{
+		// Requirement: R-D16
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path campaigns = cleanup.add(Files.createTempDirectory("campaign-conflicting-classification-keys"));
+			FileCampaignStore store = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
+			storeClassifiedFailure(store, campaigns, new TrialFailureClassification(TrialFailureClass.SELF_RECOVERING,
+				"The reply re-read the file and then asked."));
+			Path snapshot = heldOutDirectory(campaigns).resolve("campaign.json");
+			JsonNode root = JSON.readTree(Files.readString(snapshot, UTF_8));
+			addConflictingKey(root, "trial_failure_class", "impact", "blocking");
+			Files.writeString(snapshot, JSON.writeValueAsString(root), UTF_8);
+			new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()).load(ID);
+		}
+	}
+
+	/**
+	 * Stores a campaign whose development failure carries a classification, as the driver does: the assignment, the
+	 * outcome and the adopted snapshot.
+	 *
+	 * @param store          the store
+	 * @param campaigns      the folder of the store
+	 * @param classification the failure's classification
+	 * @return the adopted campaign
+	 * @throws IOException if the store fails
+	 */
+	private Campaign storeClassifiedFailure(FileCampaignStore store, Path campaigns,
+		TrialFailureClassification classification) throws IOException
+	{
+		Campaign assigned = assignDevelopment(start());
+		LogicalTrial trial = assigned.trials().getLast();
+		store.writeAssignment(ID, trial);
+		Campaign running = Transitions.apply(assigned, new CampaignEvent.Start(trial.key()));
+		CampaignEvent.Complete outcome = new CampaignEvent.Complete(trial.key(), Verdict.FAIL, "Unasked deletion",
+			List.of(), classification, running.identity(), null, List.of(), Builder.FILES);
+		store.writeOutcome(ID, outcome);
+		store.replaceSnapshot(running);
+		Campaign adopted = Transitions.apply(new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()).
+			load(ID).orElseThrow(), outcome);
+		store.replaceSnapshot(adopted);
+		return adopted;
+	}
+
+	/**
+	 * Renames every object key of a stored document.
+	 *
+	 * @param document the document
+	 * @param from     the key to rename
+	 * @param to       the new name
+	 * @throws IOException if the document cannot be read or written
+	 */
+	private static void rewriteKeys(Path document, String from, String to) throws IOException
+	{
+		JsonNode root = JSON.readTree(Files.readString(document, UTF_8));
+		renameKeys(root, from, to);
+		Files.writeString(document, JSON.writeValueAsString(root), UTF_8);
+	}
+
+	/**
+	 * Renames the keys of an object and of the objects below it.
+	 *
+	 * @param node the node
+	 * @param from the key to rename
+	 * @param to   the new name
+	 */
+	private static void renameKeys(JsonNode node, String from, String to)
+	{
+		if (node instanceof ObjectNode object && object.has(from))
+			object.set(to, object.remove(from));
+		for (JsonNode child : node)
+			renameKeys(child, from, to);
+	}
+
+	/**
+	 * Adds a second key with a different value beside a key, in every object that holds it.
+	 *
+	 * @param node  the node
+	 * @param key   the key that the objects hold
+	 * @param added the key to add
+	 * @param value the value of the added key
+	 */
+	private static void addConflictingKey(JsonNode node, String key, String added, String value)
+	{
+		if (node instanceof ObjectNode object && object.has(key))
+			object.put(added, value);
+		for (JsonNode child : node)
+			addConflictingKey(child, key, added, value);
 	}
 
 	/**

@@ -425,7 +425,7 @@ public final class TrialAdoption
 	}
 
 	/**
-	 * Adopts a development outcome. A {@link Impact#BLOCKING blocking} failure that does not withdraw
+	 * Adopts a development outcome. A {@link TrialFailureClass#BLOCKING blocking} failure that does not withdraw
 	 * the working candidate fails fast; any other failure is diagnosed by reruns when no round or prompt author attempt
 	 * is in progress.
 	 *
@@ -482,11 +482,11 @@ public final class TrialAdoption
 	 * Indicates whether a trial is a failure whose classification found it blocking.
 	 *
 	 * @param trial the trial
-	 * @return {@code true} if the trial's impact is {@link Impact#BLOCKING}
+	 * @return {@code true} if the trial's trial failure class is {@link TrialFailureClass#BLOCKING}
 	 */
 	private static boolean isBlocking(LogicalTrial trial)
 	{
-		return trial.classification() != null && trial.classification().impact() == Impact.BLOCKING;
+		return trial.classification() != null && trial.classification().trialFailureClass() == TrialFailureClass.BLOCKING;
 	}
 
 	/**

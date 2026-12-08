@@ -260,7 +260,7 @@ public sealed interface CampaignEvent
 	 *   built-in tools when any failed, or that record of its built-in tools when no evaluator ran
 	 * @param failedAssertions the assertions that a failed trial failed, each with its behavior: those of its
 	 *   failed built-in tools, then those that its evaluator named; empty for a pass
-	 * @param classification the impact of a failed development trial, or {@code null} for any other trial
+	 * @param classification the trial failure class of a failed development trial, or {@code null} for any other trial
 	 * @param observed the conditions that the trial session and, if one ran, the evaluator session observed
 	 * @param inputTokens the trial session's input tokens, or {@code null} if unavailable
 	 * @param responses each completed turn's assistant messages in order, ending with its final response
@@ -282,7 +282,8 @@ public sealed interface CampaignEvent
 		 *   built-in tools when any failed, or that record of its built-in tools when no evaluator ran
 		 * @param failedAssertions the assertions that a failed trial failed, each with its behavior: those of its
 		 *   failed built-in tools, then those that its evaluator named; empty for a pass
-		 * @param classification the impact of a failed development trial, or {@code null} for any other trial
+		 * @param classification the trial failure class of a failed development trial, or {@code null} for any other
+		 *   trial
 		 * @param observed the conditions that the trial session and, if one ran, the evaluator session observed
 		 * @param inputTokens the trial session's input tokens, or {@code null} if unavailable
 		 * @param responses each completed turn's assistant messages in order, ending with its final response
@@ -328,7 +329,7 @@ public sealed interface CampaignEvent
 		 * @param verdict the trial's label
 		 * @param rationale the evaluator's explanation of the label
 		 * @param failedAssertions the assertions that a failed trial failed
-		 * @param classification the impact of a failed development trial, or {@code null}
+		 * @param classification the trial failure class of a failed development trial, or {@code null}
 		 * @param observed the conditions that the trial session observed
 		 * @param inputTokens the trial session's input tokens, or {@code null}
 		 * @param responses each completed turn's assistant messages
@@ -353,7 +354,8 @@ public sealed interface CampaignEvent
 		 * @param rationale the evaluator's explanation of the label, preceded by the record of the trial's failed
 		 *   built-in tools when any failed, or that record of its built-in tools when no evaluator ran
 		 * @param failedAssertions the assertions that a failed trial failed, each with its behavior
-		 * @param classification the impact of a failed development trial, or {@code null} for any other trial
+		 * @param classification the trial failure class of a failed development trial, or {@code null} for any other
+		 *   trial
 		 * @param observed the conditions that the trial session and, if one ran, the evaluator session observed
 		 * @param inputTokens the trial session's input tokens, or {@code null} if unavailable
 		 * @param responses each completed turn's assistant messages in order, ending with its final response

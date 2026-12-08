@@ -34,7 +34,7 @@ public final class FailureJson
 	 * @return the failing test case with its {@code boundary_class}, an empty string if it is untagged, and the reason
 	 *   for its failure in {@code rationale}: the evaluator's rationale,
 	 *   preceded by the record of each failed built-in tool, if any; each assertion that it failed with its behavior
-	 *   in {@code failed_assertions}; the failure's {@code impact}, or {@code null} if no classification
+	 *   in {@code failed_assertions}; the failure's {@code trial_failure_class}, or {@code null} if no classification
 	 *   decided one; and the trial's {@code evidence_section}, or {@code null} if its events are no longer retained
 	 * @throws NullPointerException if any of the arguments other than {@code evidenceSection} are null
 	 */
@@ -52,9 +52,9 @@ public final class FailureJson
 		for (FailedAssertion failed : failure.failedAssertions())
 			failedAssertions.addObject().put("assertion_id", failed.assertionId()).put("behavior", failed.behavior());
 		if (failure.classification() == null)
-			node.putNull("impact");
+			node.putNull("trial_failure_class");
 		else
-			node.put("impact", failure.classification().impact().label());
+			node.put("trial_failure_class", failure.classification().trialFailureClass().label());
 		ArrayNode responses = node.putArray("responses");
 		for (List<String> turn : failure.responses())
 		{

@@ -28,7 +28,7 @@ The source paths in the table are relative to `/home/gili/cat/worktrees`.
 | [guard-pilot-text-evaluator-turn-1.jsonl](guard-pilot-text-evaluator-turn-1.jsonl) | evaluator | development guard pilot | not recorded | `--model opus --effort high` | 132 |
 
 The role of each session is shown by its reply: the evaluator replies with per-assertion verdicts, the trial failure classifier
-session with an `impact` decision, the prompt author with a report of needed edits and failure kinds, and the contract author
+session with a `trial_failure_class` decision, the prompt author with a report of needed edits and failure kinds, and the contract author
 with the revised proposal it wrote. Every session completed except the interrupted evaluator's: CAT asked Claude to
 interrupt that turn while it was thinking after a tool call, and the recording holds Claude's answer to that request, a
 `control_response` line, followed by the `error_during_execution` result that ended the turn.

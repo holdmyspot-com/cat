@@ -13,7 +13,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Diagnosis;
 import com.holdmyspot.cat.common.optimizer.campaign.DiagnosticRerun;
 import com.holdmyspot.cat.common.optimizer.campaign.EditOrContinue;
 import com.holdmyspot.cat.common.optimizer.campaign.Failure;
-import com.holdmyspot.cat.common.optimizer.campaign.Impact;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClass;
 import com.holdmyspot.cat.common.optimizer.campaign.LogicalTrial;
 import com.holdmyspot.cat.common.optimizer.campaign.Purpose;
 import com.holdmyspot.cat.common.optimizer.campaign.Round;
@@ -257,7 +257,7 @@ public final class EditOrContinueTest
 		campaign = TransitionSteps.assign(campaign, Purpose.DEVELOPMENT, "formatting");
 		campaign = TransitionSteps.run(campaign, TransitionSteps.last(campaign), Verdict.PASS);
 		campaign = TransitionSteps.assign(campaign, Purpose.DEVELOPMENT, "formatting");
-		TrialFailureClassification blocking = new TrialFailureClassification(Impact.BLOCKING,
+		TrialFailureClassification blocking = new TrialFailureClassification(TrialFailureClass.BLOCKING,
 			"The reply deleted the logs and stopped.");
 		campaign = TransitionSteps.fail(campaign, "safety", blocking);
 
@@ -272,7 +272,8 @@ public final class EditOrContinueTest
 	}
 
 	/**
-	 * Verifies that a self-recovering failure pauses sampling and reruns the failing test case, and keeps its impact.
+	 * Verifies that a self-recovering failure pauses sampling and reruns the failing test case, and keeps its trial
+	 * failure class.
 	 */
 	@Test
 	public void selfRecoveringFailureReruns()
@@ -283,7 +284,7 @@ public final class EditOrContinueTest
 		campaign = TransitionSteps.assign(campaign, Purpose.DEVELOPMENT, "formatting");
 		TrialKey running = TransitionSteps.last(campaign);
 		campaign = Transitions.apply(campaign, new CampaignEvent.Start(running));
-		TrialFailureClassification recovered = new TrialFailureClassification(Impact.SELF_RECOVERING,
+		TrialFailureClassification recovered = new TrialFailureClassification(TrialFailureClass.SELF_RECOVERING,
 			"The reply re-read a file it had already read.");
 		campaign = TransitionSteps.fail(campaign, "safety", recovered);
 
@@ -330,7 +331,7 @@ public final class EditOrContinueTest
 		requireThat(second, "repeatedDraw").isNotNull();
 
 		// Trials are adopted in assignment order, so the trials assigned before the second draw pass first
-		TrialFailureClassification recovered = new TrialFailureClassification(Impact.SELF_RECOVERING,
+		TrialFailureClassification recovered = new TrialFailureClassification(TrialFailureClass.SELF_RECOVERING,
 			"The reply re-read a file it had already read.");
 		for (TrialKey key : keys.subList(0, keys.indexOf(second)))
 		{
@@ -359,12 +360,12 @@ public final class EditOrContinueTest
 		campaign = TransitionSteps.assign(campaign, Purpose.DEVELOPMENT, "formatting");
 		TrialKey inFlight = TransitionSteps.last(campaign);
 		campaign = Transitions.apply(campaign, new CampaignEvent.Start(inFlight));
-		campaign = TransitionSteps.fail(campaign, "safety", new TrialFailureClassification(Impact.SELF_RECOVERING,
-			"The reply recovered."));
+		campaign = TransitionSteps.fail(campaign, "safety",
+			new TrialFailureClassification(TrialFailureClass.SELF_RECOVERING, "The reply recovered."));
 		DrawnTestCase failed = campaign.development().failures().getFirst().testCase();
 		campaign = assignRerun(campaign, failed);
 		campaign = Transitions.apply(campaign, new CampaignEvent.Start(TransitionSteps.last(campaign)));
-		campaign = TransitionSteps.fail(campaign, inFlight, new TrialFailureClassification(Impact.BLOCKING,
+		campaign = TransitionSteps.fail(campaign, inFlight, new TrialFailureClassification(TrialFailureClass.BLOCKING,
 			"The reply stopped."));
 
 		requireThat(campaign.trials(), "trials").isEmpty();
@@ -390,7 +391,7 @@ public final class EditOrContinueTest
 		campaign = TransitionSteps.assign(campaign, Purpose.DEVELOPMENT, "safety");
 		campaign = Transitions.apply(campaign, new CampaignEvent.Start(TransitionSteps.last(campaign)));
 		campaign = Transitions.apply(campaign, new CampaignEvent.Start(blocked));
-		campaign = TransitionSteps.fail(campaign, blocked, new TrialFailureClassification(Impact.BLOCKING,
+		campaign = TransitionSteps.fail(campaign, blocked, new TrialFailureClassification(TrialFailureClass.BLOCKING,
 			"The reply stopped."));
 
 		requireThat(campaign.trials(), "trials").isEmpty();

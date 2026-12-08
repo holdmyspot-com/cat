@@ -1,0 +1,11 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"title": "Trial failure class",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["trial_failure_class", "rationale"],
+	"properties": {
+		"trial_failure_class": {"enum": ["blocking", "self_recovering"]},
+		"rationale": {"description": "The evidence that decided the trial failure class.", "type": "string", "pattern": "\\S"}
+	}
+}

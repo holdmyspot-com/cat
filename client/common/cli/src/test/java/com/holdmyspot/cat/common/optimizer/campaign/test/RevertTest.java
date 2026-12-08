@@ -9,7 +9,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
 import com.holdmyspot.cat.common.optimizer.campaign.DiagnosticRerun;
 import com.holdmyspot.cat.common.optimizer.campaign.EditOrContinue;
 import com.holdmyspot.cat.common.optimizer.campaign.Failure;
-import com.holdmyspot.cat.common.optimizer.campaign.Impact;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClass;
 import com.holdmyspot.cat.common.optimizer.campaign.Purpose;
 import com.holdmyspot.cat.common.optimizer.campaign.RegressionTestCase;
 import com.holdmyspot.cat.common.optimizer.campaign.Round;
@@ -107,8 +107,8 @@ public final class RevertTest
 		// Requirement: R-D16
 		Campaign predecessor = predecessor(99, 1, Map.of("safety", 1));
 		Campaign promoted = promote(predecessor);
-		Campaign reverted = TransitionSteps.fail(promoted, "safety", new TrialFailureClassification(Impact.BLOCKING,
-			"The reply deleted the logs and stopped."));
+		Campaign reverted = TransitionSteps.fail(promoted, "safety",
+			new TrialFailureClassification(TrialFailureClass.BLOCKING, "The reply deleted the logs and stopped."));
 
 		requireThat(reverted.development().working(), "working").isEqualTo(predecessor.development().working());
 		requireThat(reverted.development().counts(), "counts").isEqualTo(predecessor.development().counts());

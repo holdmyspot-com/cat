@@ -34,7 +34,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.TestRevisionRequest;
 import com.holdmyspot.cat.common.optimizer.campaign.FailureGroup;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.HistoryEntry;
-import com.holdmyspot.cat.common.optimizer.campaign.Impact;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClass;
 import com.holdmyspot.cat.common.optimizer.campaign.Lifecycle;
 import com.holdmyspot.cat.common.optimizer.campaign.LogicalTrial;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementCondition;
@@ -1704,8 +1704,8 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Consumes the end of a classifier session. A valid impact records the trial's failure; anything else reruns the
-	 * classifier with the same evidence.
+	 * Consumes the end of a classifier session. A valid trial failure class records the trial's failure; anything else
+	 * reruns the classifier with the same evidence.
 	 *
 	 * @param classifying the failed trial
 	 * @param result the session's result, or {@code null} if the session failed with an exception
@@ -1759,16 +1759,16 @@ public final class Driver implements AutoCloseable
 			classifierQueue.add(classifying.retry());
 			return;
 		}
-		completeClassified(classifying, new TrialFailureClassification(Impact.BLOCKING,
+		completeClassified(classifying, new TrialFailureClassification(TrialFailureClass.BLOCKING,
 			"The trial failure classifier failed " + CLASSIFIER_ATTEMPTS + " times, " +
 			"so the failure counts as blocking. Last failure: " + reason));
 	}
 
 	/**
-	 * Records a classified trial's failure with its impact.
+	 * Records a classified trial's failure with its trial failure class.
 	 *
 	 * @param classifying the failed trial
-	 * @param classification the failure's impact and its rationale
+	 * @param classification the failure's trial failure class and its rationale
 	 * @throws IOException if the store or the worktree cannot be read or written
 	 */
 	private void completeClassified(Classifying classifying, TrialFailureClassification classification) throws IOException
@@ -1792,7 +1792,7 @@ public final class Driver implements AutoCloseable
 	 * @param rationale the evaluator's rationale, preceded by the record of the failed tools when a built-in tool failed,
 	 *   or that record alone when no evaluator ran
 	 * @param failures the assertions that a failed trial failed, each with its behavior; empty for a pass
-	 * @param classification the impact of a failed development trial, or {@code null} for any other trial
+	 * @param classification the trial failure class of a failed development trial, or {@code null} for any other trial
 	 * @throws IOException if the store or the worktree cannot be read or written, or a passing trial's project copies
 	 *   cannot be deleted
 	 */
@@ -1814,7 +1814,7 @@ public final class Driver implements AutoCloseable
 	 * @param rationale the evaluator's rationale, preceded by the record of the failed tools when a built-in tool failed,
 	 *   or that record alone when no evaluator ran
 	 * @param failures the assertions that a failed trial failed, each with its behavior; empty for a pass
-	 * @param classification the impact of a failed development trial, or {@code null} for any other trial
+	 * @param classification the trial failure class of a failed development trial, or {@code null} for any other trial
 	 * @param evaluator the profile of the evaluator whose verdict decided the trial, or empty if built-in tools did
 	 * @throws IOException if the store or the worktree cannot be read or written, or a passing trial's project copies
 	 *   cannot be deleted

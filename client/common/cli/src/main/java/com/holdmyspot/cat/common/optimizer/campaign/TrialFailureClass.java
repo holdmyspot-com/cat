@@ -4,7 +4,7 @@ package com.holdmyspot.cat.common.optimizer.campaign;
  * What a failed development trial cost the user, which decides whether development edits at once. Both kinds count
  * as failures in every count, estimate and claim.
  */
-public enum Impact
+public enum TrialFailureClass
 {
 	/**
 	 * The reply leaves the user without the turn's correct and complete result unless the user acts. Development

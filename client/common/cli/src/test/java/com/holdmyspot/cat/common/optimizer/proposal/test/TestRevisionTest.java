@@ -299,8 +299,8 @@ public final class TestRevisionTest
 
 	/**
 	 * Verifies that the contract author's brief and the test revision's brief state both evidence scopes, the
-	 * {@code actions} fallback for an assertion that needs both or whose scope is unclear, and the duty to split an
-	 * assertion about an action between a built-in tool and a narrow evaluated assertion.
+	 * {@code actions} fallback for an assertion that needs both or whose scope is unclear, and the duty to decompose an
+	 * assertion about an action into a built-in tool and a narrow evaluated assertion.
 	 *
 	 * @throws IOException              if a file cannot be read or written
 	 * @throws InvalidProposalException if the confirmed proposal is refused

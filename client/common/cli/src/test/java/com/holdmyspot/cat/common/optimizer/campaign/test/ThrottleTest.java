@@ -7,7 +7,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
 import com.holdmyspot.cat.common.optimizer.campaign.ConcurrencyPolicy;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
-import com.holdmyspot.cat.common.optimizer.campaign.Impact;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClass;
 import com.holdmyspot.cat.common.optimizer.campaign.LogicalTrial;
 import com.holdmyspot.cat.common.optimizer.campaign.Purpose;
 import com.holdmyspot.cat.common.optimizer.campaign.Scheduler;
@@ -236,7 +236,7 @@ public final class ThrottleTest
 		campaign = Transitions.apply(campaign, new CampaignEvent.ObserveRateLimit(List.of(window(0.50)), NOW));
 		requireThat(ConcurrencyPolicy.window(campaign), "sustained").isEqualTo(8);
 
-		campaign = TransitionSteps.fail(campaign, "safety", new TrialFailureClassification(Impact.BLOCKING,
+		campaign = TransitionSteps.fail(campaign, "safety", new TrialFailureClassification(TrialFailureClass.BLOCKING,
 			"The reply stopped."));
 		requireThat(ConcurrencyPolicy.window(campaign), "afterBlocking").isEqualTo(1);
 		campaign = Transitions.apply(campaign, new CampaignEvent.ObserveRateLimit(List.of(window(0.80)), NOW));

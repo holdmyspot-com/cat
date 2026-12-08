@@ -99,9 +99,9 @@ evaluator's rationale, preceded when a built-in tool failed by the record of CAT
 the assertion, its `tool`, the behavior and the value that the tool observed. The record stands alone when built-in
 tools decided every assertion. A failed built-in tool fails only its own assertion, so the evaluator still decides the
 other assertions; a tool whose `on_tool_failure` is `evaluator` never fails its assertion. The
-`impact` is `blocking` when the reply left the user without the turn's correct and complete result, `self_recovering`
-when the reply still delivered that result and the failure cost only extra work, and `null` when no impact was
-decided. The `responses` array holds one ordered array of assistant messages per turn, including interim messages
+`trial_failure_class` is `blocking` when the reply left the user without the turn's correct and complete result,
+`self_recovering` when the reply still delivered that result and the failure cost only extra work, and `null` when no
+trial failure class was decided. The `responses` array holds one ordered array of assistant messages per turn, including interim messages
 and ending with the final response; every message is part of the reply. The `evidence_section` holds the failing
 trial's tool calls, each with its input, its exit status when the harness reported one, the size of its output and,
 for a command, whether the agent received all of the output or only part of it, and its child activity and hook

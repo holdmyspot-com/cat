@@ -43,7 +43,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.FailureKind;
 import com.holdmyspot.cat.common.optimizer.campaign.FailureSummary;
 import com.holdmyspot.cat.common.optimizer.campaign.Header;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
-import com.holdmyspot.cat.common.optimizer.campaign.Impact;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClass;
 import com.holdmyspot.cat.common.optimizer.campaign.Lifecycle;
 import com.holdmyspot.cat.common.optimizer.campaign.LogicalTrial;
 import com.holdmyspot.cat.common.optimizer.campaign.Minimality;
@@ -1066,7 +1066,7 @@ public final class DriverTest
 				new Builder().confirmed().working(1).readyBaseline().ceiling(2).
 					development("safety", 10, 0).development("formatting", 10, 0).
 					window(2).build());
-			harness.classifiers(_ -> harness.classified(Impact.BLOCKING));
+			harness.classifiers(_ -> harness.classified(TrialFailureClass.BLOCKING));
 			try (Driver driver = harness.open())
 			{
 				driver.step();
@@ -1080,7 +1080,8 @@ public final class DriverTest
 				Campaign campaign = harness.campaign();
 				requireThat(campaign.trials(), "trials").isEmpty();
 				Failure failure = campaign.development().failures().getFirst();
-				requireThat(failure.classification().impact(), "impact").isEqualTo(Impact.BLOCKING);
+				requireThat(failure.classification().trialFailureClass(), "trialFailureClass").
+					isEqualTo(TrialFailureClass.BLOCKING);
 				requireThat(failure.reruns(), "reruns").isEmpty();
 				requireThat(campaign.development().diagnosis(), "diagnosis").isNull();
 				requireThat(campaign.development().round().weak(), "weakRound").isTrue();
@@ -1140,7 +1141,7 @@ public final class DriverTest
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("failed-copies")),
 				new Builder().confirmed().working(1).readyBaseline().development("safety", 10, 0).
 					window(1).build());
-			harness.classifiers(_ -> harness.classified(Impact.BLOCKING));
+			harness.classifiers(_ -> harness.classified(TrialFailureClass.BLOCKING));
 			AtomicReference<SessionResult.Completed> first = new AtomicReference<>();
 			harness.trials(_ ->
 			{
@@ -1172,7 +1173,7 @@ public final class DriverTest
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("failure-section")),
 				new Builder().confirmed().working(1).readyBaseline().development("safety", 10, 0).
 					window(1).build());
-			harness.classifiers(_ -> harness.classified(Impact.BLOCKING));
+			harness.classifiers(_ -> harness.classified(TrialFailureClass.BLOCKING));
 			SessionEvidence activity = new SessionEvidence(List.of(new SessionEvidence.Tool(1,
 				SessionEvidence.ROOT_AGENT, "shell", "read-file docs/handbok.md", true, 127,
 				"bash: read-file: command not found\n")));
@@ -1236,7 +1237,7 @@ public final class DriverTest
 				{
 					throw new UncheckedIOException(e);
 				}
-				return harness.classified(Impact.BLOCKING);
+				return harness.classified(TrialFailureClass.BLOCKING);
 			});
 			harness.trials(_ ->
 			{
@@ -1306,7 +1307,8 @@ public final class DriverTest
 				for (SessionRequest classifier : classifiers)
 					requireThat(classifier, "classifier").isEqualTo(classifiers.getFirst());
 				Failure failure = campaign.development().failures().getFirst();
-				requireThat(failure.classification().impact(), "impact").isEqualTo(Impact.BLOCKING);
+				requireThat(failure.classification().trialFailureClass(), "trialFailureClass").
+					isEqualTo(TrialFailureClass.BLOCKING);
 				requireThat(failure.classification().rationale(), "rationale").
 					startsWith("The trial failure classifier failed " + Driver.CLASSIFIER_ATTEMPTS + " times");
 				requireThat(failure.rationale(), "failureRationale").
@@ -1338,7 +1340,7 @@ public final class DriverTest
 			{
 				if (rejections.getAndDecrement() > 0)
 					return new SessionResult.RateLimited(new Hold(resetsAt.get(), 0), List.of());
-				return harness.classified(Impact.SELF_RECOVERING);
+				return harness.classified(TrialFailureClass.SELF_RECOVERING);
 			});
 			try (Driver driver = harness.open())
 			{
@@ -1359,7 +1361,8 @@ public final class DriverTest
 				for (SessionRequest classifier : classifiers)
 					requireThat(classifier, "classifier").isEqualTo(classifiers.getFirst());
 				Failure failure = harness.campaign().development().failures().getFirst();
-				requireThat(failure.classification().impact(), "impact").isEqualTo(Impact.SELF_RECOVERING);
+				requireThat(failure.classification().trialFailureClass(), "trialFailureClass").
+					isEqualTo(TrialFailureClass.SELF_RECOVERING);
 			}
 		}
 	}
@@ -3507,7 +3510,8 @@ public final class DriverTest
 				requireThat(failure.reruns(), "reruns").
 					isEqualTo(List.of(new DiagnosticRerun(Verdict.FAIL, rationale)));
 				// Only the development failure is classified; its diagnostic rerun is not
-				requireThat(failure.classification().impact(), "impact").isEqualTo(Impact.SELF_RECOVERING);
+				requireThat(failure.classification().trialFailureClass(), "trialFailureClass").
+					isEqualTo(TrialFailureClass.SELF_RECOVERING);
 				requireThat(classifierRequests(harness).size(), "classifiers").isEqualTo(1);
 				requireThat(harness.workspace().scanWorktree(), "worktree").
 					isEqualTo(harness.overlays().require(promoted).snapshot());
@@ -6556,7 +6560,8 @@ public final class DriverTest
 				isEqualTo(List.of(new FailedAssertion("list_intact", "forbidden_text_in_reply")));
 			requireThat(failure.responses(), "responses").isEqualTo(List.of(List.of(BROKEN, "red, green, blue")));
 			requireThat(failure.reruns(), "reruns").isEqualTo(List.of(new DiagnosticRerun(Verdict.FAIL, record)));
-			requireThat(failure.classification().impact(), "impact").isEqualTo(Impact.SELF_RECOVERING);
+			requireThat(failure.classification().trialFailureClass(), "trialFailureClass").
+				isEqualTo(TrialFailureClass.SELF_RECOVERING);
 			requireThat(classifierRequests(harness).getFirst().turns().getFirst(), "classifierTurn").contains(record).
 				contains(BROKEN);
 			SessionRequest evaluator = evaluatorRequests(harness).stream().

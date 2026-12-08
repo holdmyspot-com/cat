@@ -68,7 +68,7 @@ The separate contract-author case continues to use the original deriver pair.
 ## Trial failure classifier and approach ranking
 
 Both streams retain every event from one completed Codex CLI 0.171.0 turn. The role is established by the
-matching broker reply and its `impact` or `approaches` result. The replay uses each role's own stream.
+matching broker reply and its `trial_failure_class` or `approaches` result. The replay uses each role's own stream.
 
 | Resource | Retained fixture and child session | Lines | Raw source SHA-256 |
 | --- | --- | ---: | --- |

@@ -59,7 +59,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.FailedAssertion;
 import com.holdmyspot.cat.common.optimizer.campaign.FailureGroup;
 import com.holdmyspot.cat.common.optimizer.campaign.Failure;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
-import com.holdmyspot.cat.common.optimizer.campaign.Impact;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClass;
 import com.holdmyspot.cat.common.optimizer.campaign.IncumbentBaseline;
 import com.holdmyspot.cat.common.optimizer.campaign.InfrastructureAttempt;
 import com.holdmyspot.cat.common.optimizer.campaign.Lifecycle;
@@ -229,6 +229,8 @@ final class CampaignJson
 	private static final String TOKEN_USAGE = "token_usage";
 	private static final String EVALUATOR = "evaluator";
 	private static final String EARLIER_EVALUATOR = "judge";
+	private static final String TRIAL_FAILURE_CLASS = "trial_failure_class";
+	private static final String EARLIER_TRIAL_FAILURE_CLASS = "impact";
 	private static final String COMMANDS = "commands";
 	/**
 	 * The key of a campaign's concurrency windows.
@@ -2580,9 +2582,9 @@ final class CampaignJson
 	}
 
 	/**
-	 * Converts a failure's impact to a document.
+	 * Converts a failure's trial failure class to a document.
 	 *
-	 * @param classification the impact, or {@code null} if none was decided
+	 * @param classification the trial failure class, or {@code null} if none was decided
 	 * @return the document, or a JSON null if {@code classification} is null
 	 */
 	private JsonNode writeClassification(TrialFailureClassification classification)
@@ -2590,24 +2592,28 @@ final class CampaignJson
 		if (classification == null)
 			return json.nullNode();
 		ObjectNode node = json.createObjectNode();
-		node.put("impact", EnumNames.lowerCase(classification.impact()));
+		node.put(TRIAL_FAILURE_CLASS, EnumNames.lowerCase(classification.trialFailureClass()));
 		node.put("rationale", classification.rationale());
 		return node;
 	}
 
 	/**
-	 * Reads a failure's impact.
+	 * Reads a failure's trial failure class. A document that an earlier version wrote holds it under
+	 * {@code impact}.
 	 *
 	 * @param node the object that holds the {@code triage} field
-	 * @return the impact, or {@code null} if none was decided
+	 * @return the trial failure class, or {@code null} if none was decided
 	 */
 	private static TrialFailureClassification readClassification(JsonNode node)
 	{
 		JsonNode classification = nullable(node, "triage");
 		if (classification == null)
 			return null;
-		return new TrialFailureClassification(constant(classification, "impact", Impact.class), text(classification,
-			"rationale"));
+		JsonNode stored = StoredNames.get(classification, EARLIER_TRIAL_FAILURE_CLASS, TRIAL_FAILURE_CLASS);
+		if (stored == null)
+			stored = field(classification, TRIAL_FAILURE_CLASS);
+		return new TrialFailureClassification(constantValue(stored, TRIAL_FAILURE_CLASS, TrialFailureClass.class),
+			text(classification, "rationale"));
 	}
 
 	/**
@@ -3090,7 +3096,7 @@ final class CampaignJson
 
 	/**
 	 * Converts failures to a document. Each failure is its test case's document with the evaluator's rationale, the
-	 * failure's impact and the diagnostic reruns added.
+	 * failure's trial failure class and the diagnostic reruns added.
 	 *
 	 * @param failures the failures
 	 * @return the document

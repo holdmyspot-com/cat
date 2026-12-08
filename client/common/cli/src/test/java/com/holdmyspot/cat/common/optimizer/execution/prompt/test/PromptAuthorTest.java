@@ -11,7 +11,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.FailedAssertion;
 import com.holdmyspot.cat.common.optimizer.campaign.Failure;
 import com.holdmyspot.cat.common.optimizer.campaign.FailureKind;
 import com.holdmyspot.cat.common.optimizer.campaign.HunkEvidence;
-import com.holdmyspot.cat.common.optimizer.campaign.Impact;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClass;
 import com.holdmyspot.cat.common.optimizer.campaign.Outcome;
 import com.holdmyspot.cat.common.optimizer.campaign.PairCounts;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClassification;
@@ -830,20 +830,20 @@ public final class PromptAuthorTest
 	}
 
 	/**
-	 * Verifies that each development failure carries the impact that its classifier decided, and that a failure without
-	 * a classifier carries none.
+	 * Verifies that each development failure carries the trial failure class that its classifier decided, and that a
+	 * failure without a classifier carries none.
 	 */
 	@Test
-	public void requestIncludesImpacts()
+	public void requestIncludesClasses()
 	{
 		// Requirement: R-D16
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of());
 		Failure blocking = new Failure(failure().testCase(), "The reply deleted the logs.",
-			List.of(), new TrialFailureClassification(Impact.BLOCKING, "The logs are gone."), List.of(), List.of(),
+			List.of(), new TrialFailureClassification(TrialFailureClass.BLOCKING, "The logs are gone."), List.of(), List.of(),
 				Builder.FILES);
 		Failure recovered = new Failure(failure().testCase(), "The reply read a file twice.",
-			List.of(), new TrialFailureClassification(Impact.SELF_RECOVERING, "The answer is complete."), List.of(),
-				List.of(), Builder.FILES);
+			List.of(), new TrialFailureClassification(TrialFailureClass.SELF_RECOVERING, "The answer is complete."),
+				List.of(), List.of(), Builder.FILES);
 		Failure unclassified = new Failure(failure().testCase(), "The reply deleted the cache.", List.of(), null, List.of(),
 			List.of(), Builder.FILES);
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
@@ -852,12 +852,13 @@ public final class PromptAuthorTest
 
 		String turn = prompt.request(brief, COPY).turns().getFirst();
 
-		requireThat(turn, "turn").contains("`impact`");
+		requireThat(turn, "turn").contains("`trial_failure_class`").doesNotContain("`impact`").
+			doesNotContain("no impact");
 		JsonNode failures = json.readTree(section(turn, "failed for the working candidate",
 			"\n\nThe development counts"));
-		requireThat(failures.get(0).get("impact").asString(), "blocking").isEqualTo("blocking");
-		requireThat(failures.get(1).get("impact").asString(), "recovered").isEqualTo("self_recovering");
-		requireThat(failures.get(2).get("impact").isNull(), "unclassified").isTrue();
+		requireThat(failures.get(0).get("trial_failure_class").asString(), "blocking").isEqualTo("blocking");
+		requireThat(failures.get(1).get("trial_failure_class").asString(), "recovered").isEqualTo("self_recovering");
+		requireThat(failures.get(2).get("trial_failure_class").isNull(), "unclassified").isTrue();
 	}
 
 	/**

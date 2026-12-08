@@ -61,7 +61,7 @@ sealed interface InFlight
 	/**
 	 * A classifier session.
 	 *
-	 * @param classifying the failed development trial whose impact the classifier decides
+	 * @param classifying the failed development trial whose trial failure class the classifier decides
 	 * @param handle the session
 	 */
 	record Classifier(Classifying classifying, SessionHandle handle) implements InFlight
@@ -186,8 +186,8 @@ sealed interface InFlight
 	}
 
 	/**
-	 * A failed development trial that waits for, or is in, its classifier session, which decides the failure's impact
-	 * before the outcome is recorded.
+	 * A failed development trial that waits for, or is in, its classifier session, which decides the failure's trial
+	 * failure class before the outcome is recorded.
 	 *
 	 * @param key the logical trial
 	 * @param testCase the trial's test case

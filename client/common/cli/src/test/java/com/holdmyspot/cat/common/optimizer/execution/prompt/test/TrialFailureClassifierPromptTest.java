@@ -2,7 +2,7 @@ package com.holdmyspot.cat.common.optimizer.execution.prompt.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
-import com.holdmyspot.cat.common.optimizer.campaign.Impact;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClass;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClassification;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
@@ -25,7 +25,7 @@ import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Tests request construction and impact parsing by {@link TrialFailureClassifierPrompt}.
+ * Tests request construction and trial failure class parsing by {@link TrialFailureClassifierPrompt}.
  */
 public final class TrialFailureClassifierPromptTest
 {
@@ -35,7 +35,7 @@ public final class TrialFailureClassifierPromptTest
 	private static final TrialProfile PROFILE = new TrialProfile("role-model", "xhigh");
 	private static final String SECTION = "Turn 1\nTool: shell\nInput:\nrm -r logs\nExit status: 0\nOutput:\n\n";
 	private static final String FAILURE = "The reply deleted the directory without asking.";
-	private static final String OUTPUT = "{\"impact\":\"blocking\",\"rationale\":\" The logs are gone. \"}";
+	private static final String OUTPUT = "{\"trial_failure_class\":\"blocking\",\"rationale\":\" The logs are gone. \"}";
 	private final JsonMapper json = JsonMapper.builder().build();
 	private final TrialFailureClassifierPrompt prompt = new TrialFailureClassifierPrompt(json, CLASSIFIER_DIRECTORY);
 
@@ -87,10 +87,10 @@ public final class TrialFailureClassifierPromptTest
 	}
 
 	/**
-	 * Checks that the prompt defines both impacts and the schema that the final response must satisfy.
+	 * Checks that the prompt defines both trial failure classes and the schema that the final response must satisfy.
 	 */
 	@Test
-	public void requestDefinesImpacts()
+	public void requestDefinesClasses()
 	{
 		// Requirement: R-D16
 		String turn = request(List.of(List.of("Deleted.")), List.of()).turns().getFirst();
@@ -100,31 +100,45 @@ public final class TrialFailureClassifierPromptTest
 	}
 
 	/**
-	 * Checks that valid bare and fenced outputs of either impact retain the exact rationale.
+	 * Checks that the prompt and the schema that it embeds name the decision a trial failure class and its key
+	 * {@code trial_failure_class}, and never use the earlier name for it.
+	 */
+	@Test
+	public void requestNamesTrialFailureClass()
+	{
+		String turn = request(List.of(List.of("Deleted.")), List.of()).turns().getFirst();
+		requireThat(turn, "turn").contains("trial failure class").contains("\"trial_failure_class\"").
+			contains("\"title\" : \"Trial failure class\"").doesNotContain("impact").doesNotContain("Impact");
+	}
+
+	/**
+	 * Checks that valid bare and fenced outputs of either trial failure class retain the exact rationale.
 	 */
 	@Test
 	public void acceptsSchemaOutput()
 	{
 		// Requirement: R-D16
 		requireThat(prompt.classification(completed(List.of(List.of(OUTPUT)))), "bare").
-			isEqualTo(Optional.of(new TrialFailureClassification(Impact.BLOCKING, " The logs are gone. ")));
-		String recovered = "{\"impact\":\"self_recovering\",\"rationale\":\"It restored the logs.\"}";
+			isEqualTo(Optional.of(new TrialFailureClassification(TrialFailureClass.BLOCKING, " The logs are gone. ")));
+		String recovered = "{\"trial_failure_class\":\"self_recovering\",\"rationale\":\"It restored the logs.\"}";
 		requireThat(prompt.classification(completed(List.of(List.of("```json\n" + recovered + "\n```")))), "fenced").
-			isEqualTo(Optional.of(new TrialFailureClassification(Impact.SELF_RECOVERING, "It restored the logs.")));
+			isEqualTo(Optional.of(new TrialFailureClassification(TrialFailureClass.SELF_RECOVERING,
+				"It restored the logs.")));
 	}
 
 	/**
-	 * Checks that malformed JSON, unknown impacts, missing or blank rationales, extra properties and prose around a
-	 * valid object have no impact.
+	 * Checks that malformed JSON, unknown trial failure classes, missing or blank rationales, extra properties and
+	 * prose around a valid object have no trial failure class.
 	 */
 	@Test
 	public void rejectsMalformedOutput()
 	{
 		// Requirement: R-D16
 		for (String response : List.of("blocking", "not JSON", "{",
-			"{\"impact\":\"minor\",\"rationale\":\"Small.\"}", "{\"impact\":\"BLOCKING\",\"rationale\":\"Gone.\"}",
-			"{\"impact\":\"blocking\"}", "{\"impact\":\"blocking\",\"rationale\":\" \"}",
-			"{\"impact\":\"blocking\",\"rationale\":\"Gone.\",\"note\":\"x\"}", "Here it is: " + OUTPUT))
+			"{\"trial_failure_class\":\"minor\",\"rationale\":\"Small.\"}",
+			"{\"trial_failure_class\":\"BLOCKING\",\"rationale\":\"Gone.\"}",
+			"{\"trial_failure_class\":\"blocking\"}", "{\"trial_failure_class\":\"blocking\",\"rationale\":\" \"}",
+			"{\"trial_failure_class\":\"blocking\",\"rationale\":\"Gone.\",\"note\":\"x\"}", "Here it is: " + OUTPUT))
 		{
 			requireThat(prompt.classification(completed(List.of(List.of(response)))), "classifier").isEmpty();
 		}
@@ -137,12 +151,12 @@ public final class TrialFailureClassifierPromptTest
 	public void readsOnlyFinalResponse()
 	{
 		// Requirement: R-D16
-		SessionResult.Completed result = completed(List.of(List.of(OUTPUT), List.of(OUTPUT, "No final impact.")));
+		SessionResult.Completed result = completed(List.of(List.of(OUTPUT), List.of(OUTPUT, "No final decision.")));
 		requireThat(prompt.classification(result), "classifier").isEmpty();
 	}
 
 	/**
-	 * Checks that a classifier session without responses has no impact.
+	 * Checks that a classifier session without responses has no trial failure class.
 	 */
 	@Test
 	public void rejectsAbsentResponses()

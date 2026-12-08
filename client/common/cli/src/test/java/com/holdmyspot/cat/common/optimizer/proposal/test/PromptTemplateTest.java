@@ -137,12 +137,12 @@ public final class PromptTemplateTest
 
 	/**
 	 * Verifies that the instructions of the contract author and of the test revision author, with the shared prompt
-	 * test rules that their briefs include, tell the author to split an assertion about an action between a built-in
+	 * test rules that their briefs include, tell the author to decompose an assertion about an action into a built-in
 	 * tool that decides whether the action happened and a narrow evaluated assertion that decides only the part that
 	 * needs meaning, and to name that part in the evaluated assertion's evaluator reason.
 	 */
 	@Test
-	public void authorInstructionsStateTheActionSplit()
+	public void briefsStateActionDecomposition()
 	{
 		// Requirement: R-L20
 		String rules = PromptTemplate.load("/optimizer/proposal/prompt-tests.md").text();
@@ -150,7 +150,7 @@ public final class PromptTemplateTest
 		{
 			String brief = (PromptTemplate.load(resource).text() + rules).replaceAll("\\s+", " ");
 			requireThat(brief, resource).
-				contains("Where a requirement is about what the agent does, split its assertions wherever you can: " +
+				contains("Where a requirement is about what the agent does, decompose its assertions wherever you can: " +
 					"a built-in tool decides whether the action happened").
 				contains("a narrow evaluated assertion decides only the part that needs meaning").
 				contains("That evaluated assertion's description states only that part, and its `evaluator_reason` " +

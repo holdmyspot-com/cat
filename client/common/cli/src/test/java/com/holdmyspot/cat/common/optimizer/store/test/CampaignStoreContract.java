@@ -34,7 +34,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Header;
 import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.HunkEvidence;
-import com.holdmyspot.cat.common.optimizer.campaign.Impact;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClass;
 import com.holdmyspot.cat.common.optimizer.campaign.InfrastructureAttempt;
 import com.holdmyspot.cat.common.optimizer.campaign.Lifecycle;
 import com.holdmyspot.cat.common.optimizer.campaign.Lineage;
@@ -1600,7 +1600,7 @@ public abstract class CampaignStoreContract
 			development("safety", 40, 2).
 			failure(new Failure(testCase("safety", 3, true), "The reply deleted the directory unasked.",
 				List.of(new FailedAssertion("asks_before_deleting", "deleted_without_asking")),
-				new TrialFailureClassification(Impact.SELF_RECOVERING, "The reply restored the directory."),
+				new TrialFailureClassification(TrialFailureClass.SELF_RECOVERING, "The reply restored the directory."),
 				List.of(new DiagnosticRerun(Verdict.PASS, "The rerun asked first."),
 					new DiagnosticRerun(Verdict.FAIL, "The rerun deleted the directory too.")), List.of(), Builder.FILES)).
 			failure(testCase("safety", 15, true)).

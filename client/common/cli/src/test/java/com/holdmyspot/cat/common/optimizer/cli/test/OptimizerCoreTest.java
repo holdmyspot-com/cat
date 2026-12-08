@@ -1921,7 +1921,7 @@ public final class OptimizerCoreTest
 				initialProject, "model", null, null, List.of(), "CLAUDE.md", List.of());
 			case PROMPT_APPROACH_RANKER -> new SessionResult.Failed("Ranking unavailable in this fixture", List.of());
 			case TRIAL_FAILURE_CLASSIFIER -> new SessionResult.Completed(transcript, List.of(List.of(
-				"{\"impact\": \"blocking\", \"rationale\": \"The answer is incomplete.\"}")), effects,
+				"{\"trial_failure_class\": \"blocking\", \"rationale\": \"The answer is incomplete.\"}")), effects,
 				initialProject, "model", null, null, List.of(), "CLAUDE.md", List.of());
 			case PROMPT_AUTHOR -> new SessionResult.Completed(transcript,
 				List.of(List.of("{\"needed_edits\": []}")), effects, initialProject, "model", null, null,

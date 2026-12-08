@@ -35,7 +35,7 @@ import tools.jackson.databind.json.JsonMapper;
  * @param clock the clock
  * @param overlays the candidates' overlays
  * @param evaluator builds evaluator requests and reads their verdicts
- * @param classifier builds classifier requests and reads the impacts of failed development trials
+ * @param classifier builds classifier requests and reads the trial failure classes of failed development trials
  * @param ranking ranks a cell's approaches before its round reserves prompt authors
  * @param promptAuthor builds prompt author requests and reads their reports
  * @param values builds the requests of the sessions that add development values after a certification
@@ -83,7 +83,7 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 	 * @param clock the clock
 	 * @param overlays the candidates' overlays
 	 * @param evaluator builds evaluator requests and reads their verdicts
-	 * @param classifier builds classifier requests and reads the impacts of failed development trials
+	 * @param classifier builds classifier requests and reads the trial failure classes of failed development trials
 	 * @param ranking builds and validates approach rankings
 	 * @param promptAuthor builds prompt author requests and reads their reports
 	 * @param values builds the requests of the sessions that add development values after a certification
@@ -157,7 +157,7 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 	 * @param clock the clock
 	 * @param overlays the candidates' overlays
 	 * @param evaluator builds evaluator requests and reads their verdicts
-	 * @param classifier builds classifier requests and reads the impacts of failed development trials
+	 * @param classifier builds classifier requests and reads the trial failure classes of failed development trials
 	 * @param ranking builds and validates approach rankings
 	 * @param promptAuthor builds prompt author requests and reads their reports
 	 * @param values builds the requests of the sessions that add development values

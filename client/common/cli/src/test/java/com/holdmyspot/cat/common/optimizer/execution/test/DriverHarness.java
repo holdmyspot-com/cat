@@ -13,7 +13,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.CertificationRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.DeliveryRequest;
 import com.holdmyspot.cat.common.optimizer.campaign.FailedAssertion;
 import com.holdmyspot.cat.common.optimizer.campaign.HistoryEntry;
-import com.holdmyspot.cat.common.optimizer.campaign.Impact;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClass;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementCondition;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementIdentity;
 import com.holdmyspot.cat.common.optimizer.campaign.PromptAuthorApproach;
@@ -180,7 +180,7 @@ public final class DriverHarness
 	private final FakeAssertionEvaluatorTiers evaluatorTiers = new FakeAssertionEvaluatorTiers();
 	private Function<SessionRequest, SessionResult> evaluators = this::scriptedEvaluation;
 	private Function<SessionRequest, SessionResult> rankings = _ -> ranked();
-	private Function<SessionRequest, SessionResult> classifiers = _ -> classified(Impact.SELF_RECOVERING);
+	private Function<SessionRequest, SessionResult> classifiers = _ -> classified(TrialFailureClass.SELF_RECOVERING);
 	private Function<SessionRequest, SessionResult> contractAuthors = this::newValues;
 	private final Map<MeasurementCondition, String> environmentChanges = new EnumMap<>(MeasurementCondition.class);
 	private final CapCalibrator calibrator = new FixedCalibrator(FixedCalibrator.STANDARD_CAP);
@@ -656,13 +656,13 @@ public final class DriverHarness
 	/**
 	 * Returns a classifier session's schema-valid final response.
 	 *
-	 * @param impact the failure's impact
+	 * @param trialFailureClass the failure's trial failure class
 	 * @return the completed classifier session
 	 */
-	public SessionResult.Completed classified(Impact impact)
+	public SessionResult.Completed classified(TrialFailureClass trialFailureClass)
 	{
-		return classified(json.createObjectNode().put("impact", impact.label()).
-			put("rationale", "The reply " + impact.label() + ".").toString());
+		return classified(json.createObjectNode().put("trial_failure_class", trialFailureClass.label()).
+			put("rationale", "The reply " + trialFailureClass.label() + ".").toString());
 	}
 
 	/**

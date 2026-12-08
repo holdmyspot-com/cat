@@ -19,8 +19,8 @@ import java.util.List;
  *   any
  * @param failedAssertions the assertions that the failure failed, each with its behavior: those of its failed built-in
  *   tools, then those that its evaluator named
- * @param classification the impact of a development failure, or {@code null} for a certification failure or a
- *   development failure that a build without impacts recorded
+ * @param classification the trial failure class of a development failure, or {@code null} for a certification failure
+ *   or a development failure that a build without trial failure classes recorded
  * @param reruns the targeted diagnostic reruns of the test case, in the order they were adopted; empty if none ran
  * @param responses each turn's assistant messages in order, ending with its final response
  * @param files where the failing trial session's harness events and file changes were retained
@@ -37,8 +37,8 @@ public record Failure(DrawnTestCase testCase, String rationale, List<FailedAsser
 	 * @param rationale the evaluator's explanation of the failure, preceded by the record of each failed tool
 	 * @param failedAssertions the assertions that the failure failed, each with its behavior: those of its failed
 	 *   built-in tools, then those that its evaluator named
-	 * @param classification the impact of a development failure, or {@code null} for a certification failure or a
-	 *   development failure that a build without impacts recorded
+	 * @param classification the trial failure class of a development failure, or {@code null} for a certification
+	 *   failure or a development failure that a build without trial failure classes recorded
 	 * @param reruns the targeted diagnostic reruns of the test case, in the order they were adopted; empty if none ran
 	 * @param responses each turn's assistant messages in order, ending with its final response
 	 * @param files where the failing trial session's harness events and file changes were retained
