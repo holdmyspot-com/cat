@@ -15,7 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The selected evaluator's local loader differences and hook registrations.
+ * The selected harness's local loader differences and hook registrations.
  *
  * @param projectSources direct project sources when plugin mappings are absent
  * @param productionOnly the prompt source files loaded only in the user's sessions
@@ -24,16 +24,16 @@ import java.util.List;
  * @param hookRegistrations hooks from the staged project and each selected trial plugin
  * @param unapprovedHooks hooks from selected trial plugin bases that the native harness disables
  */
-public record EvaluatorObservations(List<DerivedSource> projectSources, List<String> productionOnly,
+public record HarnessObservations(List<DerivedSource> projectSources, List<String> productionOnly,
 	List<String> homeOnly,
 	List<UnreachableReference> unreachable, List<HookRegistration> hookRegistrations, List<String> unapprovedHooks)
 {
 	/**
-	 * Creates a snapshot of the evaluator's observations.
+	 * Creates a snapshot of the harness's observations.
 	 *
 	 * @throws NullPointerException when a list or element is null
 	 */
-	public EvaluatorObservations
+	public HarnessObservations
 	{
 		projectSources = List.copyOf(projectSources);
 		productionOnly = List.copyOf(productionOnly);
@@ -44,7 +44,7 @@ public record EvaluatorObservations(List<DerivedSource> projectSources, List<Str
 	}
 
 	/**
-	 * Reads the native evaluator's effects without executing any hook.
+	 * Reads the native harness's effects without executing any hook.
 	 *
 	 * @param sessions the read-only native adapter
 	 * @param staged the staged trial project
@@ -53,7 +53,7 @@ public record EvaluatorObservations(List<DerivedSource> projectSources, List<Str
 	 * @return the observations that support proposal review
 	 * @throws IOException if native metadata cannot be read
 	 */
-	static EvaluatorObservations inspect(SessionPort sessions, Path staged, List<PluginBase> plugins,
+	static HarnessObservations inspect(SessionPort sessions, Path staged, List<PluginBase> plugins,
 		LoadedSources loaded) throws IOException
 	{
 		List<String> unapproved = new ArrayList<>();
@@ -63,7 +63,7 @@ public record EvaluatorObservations(List<DerivedSource> projectSources, List<Str
 				unapproved.add(base.plugin().name() + " " + hook);
 		}
 		List<DerivedSource> direct = directSources(sessions, staged, plugins, loaded);
-		return new EvaluatorObservations(direct, loaded.productionOnly(), loaded.homeOnly(), loaded.unreachable(),
+		return new HarnessObservations(direct, loaded.productionOnly(), loaded.homeOnly(), loaded.unreachable(),
 			sessions.hookRegistrations(staged, plugins), unapproved);
 	}
 

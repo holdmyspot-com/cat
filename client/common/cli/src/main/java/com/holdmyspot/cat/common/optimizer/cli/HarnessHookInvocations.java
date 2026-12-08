@@ -23,9 +23,9 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * The bounded response of the evaluator's read-only startup-hook inspection.
+ * The bounded response of the harness's read-only startup-hook inspection.
  */
-final class EvaluatorHookInvocations
+final class HarnessHookInvocations
 {
 	private static final int MAXIMUM_BYTES = 1_048_576;
 	// The Windows mapping supplies every home key the wire format allows, regardless of the current host.
@@ -40,18 +40,18 @@ final class EvaluatorHookInvocations
 	 *
 	 * @param json the protocol mapper
 	 * @param out receives the report
-	 * @param evaluator the evaluator producing the report
+	 * @param harness the harness producing the report
 	 * @param hooks read-only descriptors of the native hooks
 	 * @throws IOException if the report exceeds its bound or cannot be written
 	 */
-	static void write(JsonMapper json, PrintStream out, Harness evaluator, List<HookInvocation> hooks)
+	static void write(JsonMapper json, PrintStream out, Harness harness, List<HookInvocation> hooks)
 		throws IOException
 	{
-		ObjectNode report = json.createObjectNode().put("harness", evaluator.commandName());
+		ObjectNode report = json.createObjectNode().put("harness", harness.commandName());
 		ArrayNode entries = report.putArray("hooks");
 		for (HookInvocation hook : hooks)
 		{
-			checkOverlay(evaluator, hook.environment().keySet());
+			checkOverlay(harness, hook.environment().keySet());
 			ObjectNode entry = entries.addObject().put("name", hook.name()).put("input", hook.input()).
 				put("timeout", hook.timeout().toString());
 			ArrayNode command = entry.putArray("command");
@@ -61,35 +61,35 @@ final class EvaluatorHookInvocations
 		}
 		byte[] bytes = json.writeValueAsBytes(report);
 		if (bytes.length >= MAXIMUM_BYTES)
-			throw new IOException("Evaluator hook report exceeds its size limit");
+			throw new IOException("Harness hook report exceeds its size limit");
 		out.write(bytes);
 		out.write('\n');
 		if (out.checkError())
-			throw new IOException("Cannot write evaluator hook report");
+			throw new IOException("Cannot write harness hook report");
 	}
 
 	/**
-	 * Reads the requested evaluator's report and closes the process output stream.
+	 * Reads the requested harness's report and closes the process output stream.
 	 *
 	 * @param json the protocol mapper
 	 * @param input the process output
-	 * @param evaluator the requested peer identity
+	 * @param harness the requested peer identity
 	 * @return its startup-hook descriptors
 	 * @throws IOException if the response exceeds its bound or does not identify the requested peer
 	 */
-	static List<HookInvocation> read(JsonMapper json, InputStream input, Harness evaluator) throws IOException
+	static List<HookInvocation> read(JsonMapper json, InputStream input, Harness harness) throws IOException
 	{
-		byte[] bytes = BoundedInput.readBytes(input, evaluator.productName(), MAXIMUM_BYTES, "Evaluator hook report");
+		byte[] bytes = BoundedInput.readBytes(input, harness.productName(), MAXIMUM_BYTES, "Harness hook report");
 		JsonNode report = json.readerFor(JsonNode.class).with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
 			DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readValue(bytes);
-		if (!evaluator.commandName().equals(EvaluatorPluginBases.text(report, "harness")))
-			throw new IOException("The hook report identifies a different evaluator");
+		if (!harness.commandName().equals(HarnessPluginBases.text(report, "harness")))
+			throw new IOException("The hook report identifies a different harness");
 		JsonNode hooks = report.path("hooks");
 		if (!hooks.isArray())
-			throw new IOException("Expected evaluator startup-hook descriptors");
+			throw new IOException("Expected harness startup-hook descriptors");
 		List<HookInvocation> result = new ArrayList<>();
 		for (JsonNode hook : hooks)
-			result.add(readHook(hook, evaluator));
+			result.add(readHook(hook, harness));
 		return List.copyOf(result);
 	}
 
@@ -97,45 +97,45 @@ final class EvaluatorHookInvocations
 	 * Copies one typed hook descriptor out of the wire response.
 	 *
 	 * @param hook the serialized descriptor
-	 * @param evaluator the native adapter that supplied it
+	 * @param harness the native adapter that supplied it
 	 * @return immutable native hook data
 	 * @throws IOException if a command or environment value has the wrong type
 	 */
-	private static HookInvocation readHook(JsonNode hook, Harness evaluator) throws IOException
+	private static HookInvocation readHook(JsonNode hook, Harness harness) throws IOException
 	{
 		JsonNode command = hook.path("command");
 		JsonNode environment = hook.path("environment");
 		if (!command.isArray() || !environment.isObject())
-			throw new IOException("Invalid evaluator hook descriptor");
+			throw new IOException("Invalid harness hook descriptor");
 		List<String> arguments = new ArrayList<>();
 		for (JsonNode argument : command)
 		{
 			if (!argument.isString())
-				throw new IOException("Expected an evaluator hook argument");
+				throw new IOException("Expected a harness hook argument");
 			arguments.add(argument.stringValue());
 		}
 		Map<String, String> overlay = new HashMap<>();
 		for (Map.Entry<String, JsonNode> variable : environment.properties())
 		{
 			if (!variable.getValue().isString())
-				throw new IOException("Expected an evaluator hook environment value");
+				throw new IOException("Expected a harness hook environment value");
 			overlay.put(variable.getKey(), variable.getValue().stringValue());
 		}
-		checkOverlay(evaluator, overlay.keySet());
-		return new HookInvocation(EvaluatorPluginBases.text(hook, "name"), arguments, overlay,
-			EvaluatorPluginBases.text(hook, "input"), Duration.parse(EvaluatorPluginBases.text(hook, "timeout")));
+		checkOverlay(harness, overlay.keySet());
+		return new HookInvocation(HarnessPluginBases.text(hook, "name"), arguments, overlay,
+			HarnessPluginBases.text(hook, "input"), Duration.parse(HarnessPluginBases.text(hook, "timeout")));
 	}
 
 	/**
 	 * Rejects any variable outside the path-only environment defined for the native adapter.
 	 *
-	 * @param evaluator which adapter generated the keys
+	 * @param harness which adapter generated the keys
 	 * @param names the descriptor's environment keys
 	 * @throws IOException if the overlay includes data outside the descriptor contract
 	 */
-	private static void checkOverlay(Harness evaluator, Set<String> names) throws IOException
+	private static void checkOverlay(Harness harness, Set<String> names) throws IOException
 	{
-		Set<String> nativeOverlay = switch (evaluator)
+		Set<String> nativeOverlay = switch (harness)
 		{
 			case CODEX -> CODEX_OVERLAY;
 			case CLAUDE -> CLAUDE_OVERLAY;
@@ -143,14 +143,14 @@ final class EvaluatorHookInvocations
 		for (String name : names)
 		{
 			if (!PROCESS_HOME.contains(name) && !nativeOverlay.contains(name))
-				throw new IOException("Unexpected variable in evaluator hook environment overlay");
+				throw new IOException("Unexpected variable in harness hook environment overlay");
 		}
 	}
 
 	/**
 	 * Prevents construction.
 	 */
-	private EvaluatorHookInvocations()
+	private HarnessHookInvocations()
 	{
 	}
 }

@@ -116,7 +116,7 @@ public abstract class AbstractOptimizerCommandScope extends AbstractJvmScope imp
 
 	/**
 	 * Returns the command's choice of the source home, which every session that the scope's ports start
-	 * receives, and which the metadata command of a peer evaluator receives, so that it reads the same source home.
+	 * receives, and which the metadata command of a peer harness receives, so that it reads the same source home.
 	 *
 	 * @return the choice, which is {@link AuthenticationOptions#DEFAULT} unless the scope was opened with another
 	 */
@@ -126,9 +126,9 @@ public abstract class AbstractOptimizerCommandScope extends AbstractJvmScope imp
 	}
 
 	/**
-	 * Reads metadata from the installed peer evaluator within this command's sandbox.
+	 * Reads metadata from the installed peer harness within this command's sandbox.
 	 *
-	 * @param evaluator the requested peer harness
+	 * @param harness the requested peer harness
 	 * @param project   the absolute original project directory
 	 * @param staged    the absolute existing staged source
 	 * @param target    the target relative to both directories
@@ -136,18 +136,18 @@ public abstract class AbstractOptimizerCommandScope extends AbstractJvmScope imp
 	 * @throws IOException          if the peer cannot be selected or does not produce a valid report
 	 * @throws InterruptedException if this command is interrupted while waiting for the peer
 	 */
-	public final EvaluatorMetadata peerEvaluatorMetadata(Harness evaluator, Path project, Path staged, Path target)
+	public final HarnessMetadata peerHarnessMetadata(Harness harness, Path project, Path staged, Path target)
 		throws IOException, InterruptedException
 	{
 		ensureOpen();
-		return PeerEvaluator.read(json(), executableFiles(), peerEvaluatorArtifact(evaluator), evaluator,
+		return PeerHarness.read(json(), executableFiles(), peerHarnessArtifact(harness), harness,
 			project, staged, target, authentication());
 	}
 
 	/**
-	 * Reads metadata using the selected evaluator's ordered trial plugin bases.
+	 * Reads metadata using the selected harness's ordered trial plugin bases.
 	 *
-	 * @param evaluator the requested peer harness
+	 * @param harness the requested peer harness
 	 * @param project the absolute original project directory
 	 * @param staged the absolute existing staged source
 	 * @param target the target relative to both directories
@@ -156,90 +156,90 @@ public abstract class AbstractOptimizerCommandScope extends AbstractJvmScope imp
 	 * @throws IOException if the peer cannot be selected or does not produce a valid report
 	 * @throws InterruptedException if this command is interrupted while waiting for the peer
 	 */
-	public final EvaluatorMetadata peerEvaluatorMetadata(Harness evaluator, Path project, Path staged, Path target,
+	public final HarnessMetadata peerHarnessMetadata(Harness harness, Path project, Path staged, Path target,
 		List<PluginBase> plugins) throws IOException, InterruptedException
 	{
 		if (plugins.isEmpty())
-			return peerEvaluatorMetadata(evaluator, project, staged, target);
+			return peerHarnessMetadata(harness, project, staged, target);
 		ensureOpen();
-		return PeerEvaluator.read(json(), executableFiles(), peerEvaluatorArtifact(evaluator), evaluator,
+		return PeerHarness.read(json(), executableFiles(), peerHarnessArtifact(harness), harness,
 			project, staged, target, plugins, temporaryDirectory(), authentication());
 	}
 
 	/**
-	 * Reads the selected peer evaluator's installed copies for a configured plugin name.
+	 * Reads the selected peer harness's installed copies for a configured plugin name.
 	 *
-	 * @param evaluator the requested peer harness
+	 * @param harness the requested peer harness
 	 * @param project the absolute original project directory
 	 * @param name the configured plugin name
 	 * @return the directories reported by that harness's installation
 	 * @throws IOException if the peer or its installation cannot be inspected
 	 * @throws InterruptedException if this command is interrupted while waiting for the peer
 	 */
-	public final List<Path> peerInstalledPlugins(Harness evaluator, Path project, String name)
+	public final List<Path> peerInstalledPlugins(Harness harness, Path project, String name)
 		throws IOException, InterruptedException
 	{
 		ensureOpen();
-		return PeerEvaluator.installed(json(), executableFiles(), peerEvaluatorArtifact(evaluator), evaluator,
+		return PeerHarness.installed(json(), executableFiles(), peerHarnessArtifact(harness), harness,
 			project, name);
 	}
 
 	/**
-	 * Resolves the installed artifact of the requested peer evaluator.
+	 * Resolves the installed artifact of the requested peer harness.
 	 *
-	 * @param evaluator the requested peer harness
+	 * @param harness the requested peer harness
 	 * @return the installed artifact directory
 	 * @throws IOException if no supported installed artifact can be selected
 	 */
-	protected Path peerEvaluatorArtifact(Harness evaluator) throws IOException
+	protected Path peerHarnessArtifact(Harness harness) throws IOException
 	{
-		throw new IOException("No installed evaluator route is available for " + evaluator.productName());
+		throw new IOException("No installed harness route is available for " + harness.productName());
 	}
 
 	/**
-	 * Returns the port that runs the installed evaluator's trials through the owner.
+	 * Returns the port that runs the installed harness's trials through the owner.
 	 *
-	 * @param evaluator the selected peer harness
-	 * @param metadata  the metadata from the selected installed evaluator
+	 * @param harness the selected peer harness
+	 * @param metadata  the metadata from the selected installed harness
 	 * @return the peer's trial port
-	 * @throws IOException if no installed evaluator can launch through the owner
+	 * @throws IOException if no installed harness can launch through the owner
 	 */
-	protected SessionPort peerTrialSessions(Harness evaluator, EvaluatorMetadata metadata) throws IOException
+	protected SessionPort peerTrialSessions(Harness harness, HarnessMetadata metadata) throws IOException
 	{
-		throw new IOException("No installed trial evaluator is available for " + evaluator.productName());
+		throw new IOException("No installed trial harness is available for " + harness.productName());
 	}
 
 	/**
-	 * Opens a read-only adapter for this evaluator's installed harness and user configuration.
+	 * Opens a read-only adapter for this harness's installed harness and user configuration.
 	 *
 	 * @param project the original project
 	 * @param results a temporary path for inspection bookkeeping
 	 * @return the native inspection adapter
 	 * @throws IOException if the adapter cannot be initialized
 	 */
-	protected SessionPort evaluatorInspection(Path project, Path results) throws IOException
+	protected SessionPort harnessInspection(Path project, Path results) throws IOException
 	{
 		return sessions();
 	}
 
 	/**
-	 * Returns why the selected evaluator's startup-hook comparison cannot run.
+	 * Returns why the selected harness's startup-hook comparison cannot run.
 	 *
-	 * @param evaluator the harness that normally delivers the hook
-	 * @return the reason when the evaluator's native hook authority cannot be verified
+	 * @param harness the harness that normally delivers the hook
+	 * @return the reason when the harness's native hook authority cannot be verified
 	 */
-	protected Optional<String> hookComparisonRefusal(Harness evaluator)
+	protected Optional<String> hookComparisonRefusal(Harness harness)
 	{
 		return Optional.empty();
 	}
 
 	/**
-	 * Finds the broker route for a peer evaluator's native hook comparison.
+	 * Finds the broker route for a peer harness's native hook comparison.
 	 *
-	 * @param evaluator the harness that normally delivers the hook
+	 * @param harness the harness that normally delivers the hook
 	 * @return the peer comparison when supported by this scope
 	 */
-	Optional<HookCheck.PeerComparator> peerHookComparison(Harness evaluator)
+	Optional<HookCheck.PeerComparator> peerHookComparison(Harness harness)
 	{
 		return Optional.empty();
 	}
@@ -247,18 +247,18 @@ public abstract class AbstractOptimizerCommandScope extends AbstractJvmScope imp
 	/**
 	 * Finds the native approval resolver for a startup-hook comparison.
 	 *
-	 * @param evaluator the harness that normally delivers the hook
+	 * @param harness the harness that normally delivers the hook
 	 * @param project the owner's original project
 	 * @param prompt the fixed user prompt for the comparison
-	 * @return the native resolver, or empty when this scope has no native route for the evaluator
+	 * @return the native resolver, or empty when this scope has no native route for the harness
 	 */
-	protected Optional<HookPairResolver> nativeHookComparison(Harness evaluator, Path project, String prompt)
+	protected Optional<HookPairResolver> nativeHookComparison(Harness harness, Path project, String prompt)
 	{
 		return Optional.empty();
 	}
 
 	/**
-	 * Selects and resolves both invocations using the evaluator's native approval rules.
+	 * Selects and resolves both invocations using the harness's native approval rules.
 	 */
 	@FunctionalInterface
 	protected interface HookPairResolver

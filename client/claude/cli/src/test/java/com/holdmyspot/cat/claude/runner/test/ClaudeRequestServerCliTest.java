@@ -77,7 +77,7 @@ public final class ClaudeRequestServerCliTest
 	}
 
 	/**
-	 * Verifies that on macOS the server brokers a Claude Code optimizer's comparison of a Codex evaluator's startup
+	 * Verifies that on macOS the server brokers a Claude Code optimizer's comparison of a Codex harness's startup
 	 * hooks to the Codex runner, naming {@code codex} on its {@code PATH} as the Codex executable and as the program
 	 * that starts the sandbox, so that the comparison runs under {@code codex sandbox} without bubblewrap, which macOS
 	 * lacks.
@@ -175,7 +175,7 @@ public final class ClaudeRequestServerCliTest
 	}
 
 	/**
-	 * Asks the macOS server, whose {@code PATH} is {@code bin}, to compare the startup hooks of a Codex evaluator
+	 * Asks the macOS server, whose {@code PATH} is {@code bin}, to compare the startup hooks of a Codex harness
 	 * with a runner that answers {@code expected}.
 	 *
 	 * @param root     the fixture's folder

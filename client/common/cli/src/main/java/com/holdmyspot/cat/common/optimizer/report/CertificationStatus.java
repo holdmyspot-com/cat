@@ -232,9 +232,9 @@ public record CertificationStatus(List<Latest> latest, List<HistoryEntry> earlie
 	{
 		if (entry instanceof CertificationRecord record)
 		{
-			Set<String> evaluators = record.evaluatorCells().keySet();
-			if (!evaluators.isEmpty())
-				return String.join(" and ", evaluators);
+			Set<String> harnesses = record.harnessCells().keySet();
+			if (!harnesses.isEmpty())
+				return String.join(" and ", harnesses);
 		}
 		return entry.harness().orElse("an unrecorded harness");
 	}

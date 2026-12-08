@@ -195,17 +195,17 @@ public abstract class RunnerSessions implements SessionPort
 	}
 
 	/**
-	 * Creates a bridge for an installed evaluator to submit sessions to the campaign owner's existing broker.
+	 * Creates a bridge for an installed harness to submit sessions to the campaign owner's existing broker.
 	 *
-	 * @param settings      the evaluator's settings, including the evaluator's installed CAT artifact
-	 * @param harness       the evaluator's harness
+	 * @param settings      the harness's settings, including the harness's installed CAT artifact
+	 * @param harness       the harness's command name
 	 * @param ownerRoute    the owner's already resolved request route
 	 * @param ownerRequests the trusted request directory for that route, resolved by the owner
 	 * @return the bridge
 	 * @throws NullPointerException     if any argument is null
 	 * @throws IllegalArgumentException if the harness identifier is blank or the request directory is relative
 	 */
-	public static Bridge evaluatorBridge(Settings settings, String harness, SessionRequestForwarder.Route ownerRoute,
+	public static Bridge harnessBridge(Settings settings, String harness, SessionRequestForwarder.Route ownerRoute,
 		Path ownerRequests)
 	{
 		requireThat(settings, "settings").isNotNull();

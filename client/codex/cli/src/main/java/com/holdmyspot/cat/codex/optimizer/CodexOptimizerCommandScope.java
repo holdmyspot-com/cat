@@ -159,10 +159,10 @@ public final class CodexOptimizerCommandScope extends MainOptimizerCommandScope
 	}
 
 	@Override
-	protected Optional<HookPairResolver> nativeHookComparison(Harness evaluator, Path project, String prompt)
+	protected Optional<HookPairResolver> nativeHookComparison(Harness harness, Path project, String prompt)
 	{
 		Platform platform = Platform.current();
-		if (evaluator != Harness.CODEX || (platform.isLinux() && CodexRunner.bubblewrap(environment).isEmpty()))
+		if (harness != Harness.CODEX || (platform.isLinux() && CodexRunner.bubblewrap(environment).isEmpty()))
 			return Optional.empty();
 		return Optional.of((production, trial, trialHome, inputs) ->
 		{
@@ -225,15 +225,15 @@ public final class CodexOptimizerCommandScope extends MainOptimizerCommandScope
 	}
 
 	@Override
-	protected SessionPort evaluatorSessions(RunnerSessions.Settings settings, Bridge bridge)
+	protected SessionPort harnessSessions(RunnerSessions.Settings settings, Bridge bridge)
 	{
 		return new CodexSessions(settings, bridge);
 	}
 
 	@Override
-	protected Path peerEvaluatorArtifact(Harness evaluator) throws IOException
+	protected Path peerHarnessArtifact(Harness harness) throws IOException
 	{
-		return CodexRunnerCli.requestedRunner(this, artifact, evaluator.commandName(), environment).artifact();
+		return CodexRunnerCli.requestedRunner(this, artifact, harness.commandName(), environment).artifact();
 	}
 
 	@Override

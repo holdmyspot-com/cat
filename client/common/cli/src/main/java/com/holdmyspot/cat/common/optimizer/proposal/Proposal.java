@@ -522,9 +522,9 @@ public final class Proposal
 	{
 		List<String> unverified = new ArrayList<>();
 		List<String> built = new ArrayList<>();
-		if (plugin.byEvaluator().isEmpty())
+		if (plugin.byHarness().isEmpty())
 			classifyUnapprovedHooks(plugin, "", unverified, built);
-		for (Map.Entry<Harness, PluginCheck> local : plugin.byEvaluator().entrySet())
+		for (Map.Entry<Harness, PluginCheck> local : plugin.byHarness().entrySet())
 		{
 			classifyUnapprovedHooks(local.getValue(), local.getKey().productName() + " — ", unverified, built);
 		}

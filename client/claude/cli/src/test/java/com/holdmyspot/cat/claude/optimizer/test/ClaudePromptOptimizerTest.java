@@ -150,7 +150,7 @@ public final class ClaudePromptOptimizerTest
 			Files.createDirectories(records.getParent());
 			Files.writeString(records, "{\"version\":2,\"plugins\":{\"docs@fixture\":[]}}");
 			ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-			String[] args = {"evaluator-info", "installed-plugins", setup.root().toString(), "docs"};
+			String[] args = {"harness-info", "installed-plugins", setup.root().toString(), "docs"};
 			int exit;
 			try (PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8))
 			{

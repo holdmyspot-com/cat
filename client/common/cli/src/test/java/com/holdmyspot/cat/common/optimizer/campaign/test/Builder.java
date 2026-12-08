@@ -917,10 +917,10 @@ public final class Builder
 		AddedTestCases addedTestCases)
 	{
 		Contract recorded = contract;
-		if (contract.profiles().byEvaluator().isEmpty() && header.evaluationHarnesses().size() == 1)
+		if (contract.profiles().byHarness().isEmpty() && header.evaluationHarnesses().size() == 1)
 		{
-			Harness evaluator = header.evaluationHarnesses().iterator().next();
-			TrialProfiles profiles = TrialProfiles.forEvaluators(Map.of(evaluator, contract.profiles()));
+			Harness harness = header.evaluationHarnesses().iterator().next();
+			TrialProfiles profiles = TrialProfiles.forHarnesses(Map.of(harness, contract.profiles()));
 			recorded = new Contract(contract.requirements(), contract.tests(), profiles, contract.judge(),
 				contract.limitations(), contract.minimumPassRate(), contract.salt(), contract.dependents(),
 				contract.referencedFiles());

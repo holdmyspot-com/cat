@@ -195,7 +195,7 @@ public final class Driver implements AutoCloseable
 	 * driver opened, for each harness whose port reports one. A resumed campaign may name another source home, so each
 	 * trial session's record holds the authentication of the driver that ended it.
 	 */
-	private final Map<Harness, AuthenticationEvidence> evaluatorAuthentications;
+	private final Map<Harness, AuthenticationEvidence> harnessAuthentications;
 	private final SessionEvents events = new SessionEvents();
 	/**
 	 * One future per session that the driver started, which completes when the session ends, whatever its outcome.
@@ -204,7 +204,7 @@ public final class Driver implements AutoCloseable
 	private final Map<Long, InFlight> inFlight = new LinkedHashMap<>();
 	private final Map<TrialKey, TrialRecovery> trialRequests;
 	private final Map<TrialKey, FailedContinuation> failedContinuations = new HashMap<>();
-	private final Map<Harness, Instant> evaluatorHolds = new EnumMap<>(Harness.class);
+	private final Map<Harness, Instant> harnessHolds = new EnumMap<>(Harness.class);
 	private final Set<Harness> refusedHarnesses = EnumSet.noneOf(Harness.class);
 	private final Set<TrialKey> heldContinuations = new HashSet<>();
 	private final Object trialProgressLock = new Object();
@@ -234,10 +234,10 @@ public final class Driver implements AutoCloseable
 	 * @param lock the campaign's write lock
 	 * @param recovery the reconciled campaign and the launches that the broker still owns
 	 * @param sliceStart when the slice started
-	 * @param evaluatorAuthentications the authentication of each trial evaluator whose port reports one
+	 * @param harnessAuthentications the authentication of each trial harness whose port reports one
 	 */
 	private Driver(DriverContext context, CampaignLock lock, Reconciler.Recovery recovery, Instant sliceStart,
-		Map<Harness, AuthenticationEvidence> evaluatorAuthentications)
+		Map<Harness, AuthenticationEvidence> harnessAuthentications)
 	{
 		this.context = context;
 		this.lock = lock;
@@ -248,7 +248,7 @@ public final class Driver implements AutoCloseable
 		this.sliceStart = sliceStart;
 		this.deadline = context.settings().deadline(sliceStart);
 		this.graceEnd = context.settings().graceEnd(sliceStart);
-		this.evaluatorAuthentications = Map.copyOf(evaluatorAuthentications);
+		this.harnessAuthentications = Map.copyOf(harnessAuthentications);
 	}
 
 	/**
@@ -313,7 +313,7 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Reconciles the campaign and applies user events without starting a slice or resolving evaluator authentications.
+	 * Reconciles the campaign and applies user events without starting a slice or resolving harness authentications.
 	 * Takes ownership of the lock and releases it when done or on failure.
 	 *
 	 * @param context the driver's context with the campaign's stored measurement conditions
@@ -341,9 +341,9 @@ public final class Driver implements AutoCloseable
 	 * @param campaignId the campaign's identifier
 	 * @param lock the campaign's write lock, released if opening fails
 	 * @param sliceStart when the slice began, or {@code null} if it begins now
-	 * @param runningSlice whether to resolve the selected evaluators' authentication for trial launches
+	 * @param runningSlice whether to resolve the selected harnesses' authentication for trial launches
 	 * @return the reconciled driver
-	 * @throws IOException if the campaign cannot be reconciled or a required evaluator's source home cannot be read
+	 * @throws IOException if the campaign cannot be reconciled or a required harness's source home cannot be read
 	 */
 	private static Driver open(DriverContext context, String campaignId, CampaignLock lock, Instant sliceStart,
 		boolean runningSlice) throws IOException
@@ -355,8 +355,8 @@ public final class Driver implements AutoCloseable
 			Map<Harness, AuthenticationEvidence> authentications = Map.of();
 			if (runningSlice)
 			{
-				Map<Harness, SessionPort> ports = evaluatorPorts(context, campaign.header());
-				authentications = evaluatorAuthentications(ports);
+				Map<Harness, SessionPort> ports = harnessPorts(context, campaign.header());
+				authentications = harnessAuthentications(ports);
 			}
 			Reconciler.Recovery recovery = Reconciler.reconcile(context, campaign, now);
 			if (runningSlice)
@@ -380,31 +380,31 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Returns the ports of the trial evaluators that the campaign selected.
+	 * Returns the ports of the trial harnesses that the campaign selected.
 	 *
-	 * @param context the driver's context with the evaluator ports
-	 * @param header the campaign's header with the selected evaluators
-	 * @return the port of each selected evaluator
+	 * @param context the driver's context with the harness ports
+	 * @param header the campaign's header with the selected harnesses
+	 * @return the port of each selected harness
 	 * @throws IOException if the ports do not match the selection
 	 */
-	private static Map<Harness, SessionPort> evaluatorPorts(DriverContext context, Header header) throws IOException
+	private static Map<Harness, SessionPort> harnessPorts(DriverContext context, Header header) throws IOException
 	{
 		Map<Harness, SessionPort> ports = context.evaluationSessions();
 		if (ports.isEmpty())
 			ports = Map.of(header.harness(), context.sessions());
 		if (!header.evaluationHarnesses().equals(ports.keySet()))
-			throw new IOException("Evaluator session ports do not match the campaign's evaluation harnesses");
+			throw new IOException("Harness session ports do not match the campaign's evaluation harnesses");
 		return ports;
 	}
 
 	/**
-	 * Looks up the authentication that the sessions of trial evaluators take from the command's source home.
+	 * Looks up the authentication that the sessions of trial harnesses take from the command's source home.
 	 *
-	 * @param ports the port of each evaluator
-	 * @return the authentication of each evaluator whose port reports one
+	 * @param ports the port of each harness
+	 * @return the authentication of each harness whose port reports one
 	 * @throws IOException if a source home refuses the sessions' launches or cannot be read
 	 */
-	private static Map<Harness, AuthenticationEvidence> evaluatorAuthentications(Map<Harness, SessionPort> ports)
+	private static Map<Harness, AuthenticationEvidence> harnessAuthentications(Map<Harness, SessionPort> ports)
 		throws IOException
 	{
 		Map<Harness, AuthenticationEvidence> authentications = new EnumMap<>(Harness.class);
@@ -550,7 +550,7 @@ public final class Driver implements AutoCloseable
 		if (!isDrained() && isPending(PendingDecision.MeasurementChanged.class))
 			cancel("The measurement conditions changed", now);
 
-		refreshEvaluatorHolds(now);
+		refreshHarnessHolds(now);
 		boolean started = startTriages(now);
 		started |= startJudges(now);
 		discardRemovedTrials(now);
@@ -747,32 +747,32 @@ public final class Driver implements AutoCloseable
 		Instant global = campaign.throttle().holdUntil();
 		if (global.isAfter(now))
 			return global;
-		return evaluatorHolds.values().stream().filter(end -> end.isAfter(now)).min(Instant::compareTo).orElse(now);
+		return harnessHolds.values().stream().filter(end -> end.isAfter(now)).min(Instant::compareTo).orElse(now);
 	}
 
 	/**
-	 * Reads active holds from the evaluator capacity ledgers and the owner's ledger for campaign support sessions.
+	 * Reads active holds from the harness capacity ledgers and the owner's ledger for campaign support sessions.
 	 *
 	 * @param now the time of this step
 	 * @throws IOException if a capacity ledger cannot be read
 	 */
-	private void refreshEvaluatorHolds(Instant now) throws IOException
+	private void refreshHarnessHolds(Instant now) throws IOException
 	{
-		Map<Harness, SessionPort> evaluators = context.evaluationSessions();
-		if (evaluators.isEmpty())
+		Map<Harness, SessionPort> harnesses = context.evaluationSessions();
+		if (harnesses.isEmpty())
 			return;
-		evaluatorHolds.clear();
-		for (Map.Entry<Harness, SessionPort> evaluator : evaluators.entrySet())
+		harnessHolds.clear();
+		for (Map.Entry<Harness, SessionPort> harness : harnesses.entrySet())
 		{
-			if (!refusedHarnesses.contains(evaluator.getKey()))
+			if (!refusedHarnesses.contains(harness.getKey()))
 			{
-				evaluator.getValue().sharedHoldUntil(now).
-					ifPresent(until -> evaluatorHolds.put(evaluator.getKey(), until));
+				harness.getValue().sharedHoldUntil(now).
+					ifPresent(until -> harnessHolds.put(harness.getKey(), until));
 			}
 		}
 		Harness owner = campaign.header().harness();
-		if (!evaluators.containsKey(owner) && !refusedHarnesses.contains(owner))
-			context.sessions().sharedHoldUntil(now).ifPresent(until -> evaluatorHolds.put(owner, until));
+		if (!harnesses.containsKey(owner) && !refusedHarnesses.contains(owner))
+			context.sessions().sharedHoldUntil(now).ifPresent(until -> harnessHolds.put(owner, until));
 	}
 
 	/**
@@ -787,14 +787,14 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Returns whether the assigned evaluator can start a trial of a cell.
+	 * Returns whether the assigned harness can start a trial of a cell.
 	 *
 	 * @param cellId the cell identifier
-	 * @return whether the assigned evaluator admits sessions
+	 * @return whether the assigned harness admits sessions
 	 */
-	private boolean evaluatorAllowsAdmission(String cellId)
+	private boolean cellHarnessAllowsAdmission(String cellId)
 	{
-		return harnessAllowsAdmission(evaluatorOf(cellId));
+		return harnessAllowsAdmission(harnessOf(cellId));
 	}
 
 	/**
@@ -805,7 +805,7 @@ public final class Driver implements AutoCloseable
 	 */
 	private boolean harnessAllowsAdmission(Harness harness)
 	{
-		return !evaluatorHolds.containsKey(harness) && !refusedHarnesses.contains(harness);
+		return !harnessHolds.containsKey(harness) && !refusedHarnesses.contains(harness);
 	}
 
 	/**
@@ -882,7 +882,7 @@ public final class Driver implements AutoCloseable
 		{
 			Harness harness = campaign.header().harness();
 			if (session instanceof InFlight.Trial trial)
-				harness = evaluatorOf(trial.key().cell());
+				harness = harnessOf(trial.key().cell());
 			refusedHarnesses.add(harness);
 		}
 		// Every later session is refused the same way until the user acts, so the slice stops with the refusal
@@ -977,8 +977,8 @@ public final class Driver implements AutoCloseable
 			usage = completed.usage();
 			commands = trialPort(trial.key().cell()).readEvidence(completed.transcript()).commands();
 		}
-		Harness evaluator = evaluatorOf(trial.key().cell());
-		AuthenticationEvidence authentication = evaluatorAuthentications.get(evaluator);
+		Harness harness = harnessOf(trial.key().cell());
+		AuthenticationEvidence authentication = harnessAuthentications.get(harness);
 		context.store().writeTrialSession(campaignId, trial.key(), new TrialSession(trial.startedAt(), now,
 			trial.concurrency(), campaign.throttle(), windows, usage, commands, authentication));
 		if (result instanceof SessionResult.Completed)
@@ -1812,7 +1812,7 @@ public final class Driver implements AutoCloseable
 
 	/**
 	 * Returns the trial's observed conditions. Shared campaigns record the trial's loaded sources alongside the
-	 * assigned evaluator's other conditions in that cell. A campaign with an implicit evaluator records its loaded
+	 * assigned harness's other conditions in that cell. A campaign with an implicit harness records its loaded
 	 * sources campaign-wide. Model, reasoning, and a configured tool-output limit belong to the trial's cell.
 	 *
 	 * @param testCase the trial's test case
@@ -2226,10 +2226,11 @@ public final class Driver implements AutoCloseable
 			return TrialSelection.base(harness, context.promptSources(), loaderConfiguration,
 				campaign.pluginsFor(harness).orElse(List.of()));
 		}
-		Set<Harness> evaluators = campaign.header().evaluationHarnesses();
-		List<TrialPlugin> plugins = evaluators.stream().
-			flatMap(evaluator -> campaign.pluginsFor(evaluator).orElse(List.of()).stream()).distinct().toList();
-		return TrialSelection.base(evaluators, context.promptSources(), loaderConfiguration, campaign.contract(), plugins);
+		Set<Harness> harnesses = campaign.header().evaluationHarnesses();
+		List<TrialPlugin> plugins = harnesses.stream().
+			flatMap(evaluationHarness -> campaign.pluginsFor(evaluationHarness).orElse(List.of()).stream()).
+			distinct().toList();
+		return TrialSelection.base(harnesses, context.promptSources(), loaderConfiguration, campaign.contract(), plugins);
 	}
 
 	/**
@@ -2619,7 +2620,7 @@ public final class Driver implements AutoCloseable
 		if (free <= 0)
 			return false;
 		List<LogicalTrial> admitted = new ArrayList<>();
-		for (Admission admission : Scheduler.plan(campaign, now, free, this::evaluatorAllowsAdmission, heldContinuations))
+		for (Admission admission : Scheduler.plan(campaign, now, free, this::cellHarnessAllowsAdmission, heldContinuations))
 		{
 			Campaign next = campaign;
 			LogicalTrial trial = switch (admission)
@@ -2690,7 +2691,7 @@ public final class Driver implements AutoCloseable
 				int completed = response.completedTurns().orElseThrow();
 				if (saved.canResumePrefix(trial, completed))
 				{
-					if (!evaluatorAllowsAdmission(key.cell()))
+					if (!cellHarnessAllowsAdmission(key.cell()))
 					{
 						heldContinuations.add(key);
 						continue;
@@ -2865,9 +2866,9 @@ public final class Driver implements AutoCloseable
 		SessionRequest request;
 		try
 		{
-			Harness evaluator = evaluatorOf(key.cell());
-			List<TrialPlugin> selected = campaign.pluginsFor(evaluator).orElse(List.of());
-			List<TrialPluginInput> plugins = TrialPlugins.of(evaluator, selected, campaign.contract(), context.workspace(),
+			Harness harness = harnessOf(key.cell());
+			List<TrialPlugin> selected = campaign.pluginsFor(harness).orElse(List.of());
+			List<TrialPluginInput> plugins = TrialPlugins.of(harness, selected, campaign.contract(), context.workspace(),
 				source, control, context.json());
 			request = new SessionRequest(SessionRole.TRIAL, key.purpose().part(), source,
 				trial.testCase().turns(), List.of(), test.timeLimit(), profile,
@@ -2894,7 +2895,7 @@ public final class Driver implements AutoCloseable
 			if (session instanceof InFlight.Trial)
 				++concurrency;
 		}
-		trackUsage(handle, request, OptimizationStage.of(key.purpose()), evaluatorOf(key.cell()));
+		trackUsage(handle, request, OptimizationStage.of(key.purpose()), harnessOf(key.cell()));
 		register(new InFlight.Trial(key, trial.testCase(), now, concurrency, handle, claim));
 	}
 
@@ -2941,28 +2942,28 @@ public final class Driver implements AutoCloseable
 	 * Returns the port that starts and reads trials in a contract cell.
 	 *
 	 * @param cellId the identifier of the cell, including its stress setting if present
-	 * @return the assigned evaluator's port
+	 * @return the assigned harness's port
 	 */
 	private SessionPort trialPort(String cellId)
 	{
-		Map<Harness, SessionPort> evaluators = context.evaluationSessions();
-		if (evaluators.isEmpty())
+		Map<Harness, SessionPort> harnesses = context.evaluationSessions();
+		if (harnesses.isEmpty())
 			return context.sessions();
-		return evaluators.get(evaluatorOf(cellId));
+		return harnesses.get(harnessOf(cellId));
 	}
 
 	/**
-	 * Returns the harness assigned to a trial, using the owner for an implicit evaluator.
+	 * Returns the harness assigned to a trial, using the owner for an implicit harness.
 	 *
 	 * @param cellId the identifier of the trial's cell, including its stress setting if present
-	 * @return the assigned evaluator
+	 * @return the assigned harness
 	 */
-	private Harness evaluatorOf(String cellId)
+	private Harness harnessOf(String cellId)
 	{
 		if (context.evaluationSessions().isEmpty())
 			return campaign.header().harness();
 		Cell cell = campaign.contract().findCell(cellId).orElseThrow();
-		return cell.evaluator().orElse(campaign.header().harness());
+		return cell.harness().orElse(campaign.header().harness());
 	}
 
 	/**

@@ -162,7 +162,7 @@ public final class ContractAuthorProtocol
 	 *                          the user stated no goal
 	 * @param reportsExitStatus {@code true} if the harness reports the exit status of commands, so that a built-in
 	 *                          check that needs it can be decided
-	 * @param trialPlugins      the ordered trial plugins of each evaluator, including empty lists
+	 * @param trialPlugins      the ordered trial plugins of each harness, including empty lists
 	 * @param launcher          the absolute path of the launcher that provides the contract tools
 	 * @param toolOutputBytes   returns the number of bytes of each tool output that a trial of a profile receives
 	 *                          whole, or empty if the harness's limit is not known
@@ -189,7 +189,7 @@ public final class ContractAuthorProtocol
 	 * @param scenarios the recorded scenarios
 	 * @param target the absolute path of the campaign's target
 	 * @param goal the user's goal, or {@code null}
-	 * @param reportsExitStatus whether the target evaluator reports command exit status
+	 * @param reportsExitStatus whether the target harness reports command exit status
 	 * @param trialPlugins the Markdown description of all plugin inputs
 	 * @param launcher the absolute launcher path
 	 * @param toolOutputBytes the tool output limit by trial profile
@@ -299,11 +299,11 @@ public final class ContractAuthorProtocol
 	}
 
 	/**
-	 * Returns the initial request for a proposal whose evaluator registrations differ.
+	 * Returns the initial request for a proposal whose harness registrations differ.
 	 *
 	 * @param promptSystem the staged project
-	 * @param profiles the offered trial profiles by evaluator
-	 * @param hooks the native registrations by evaluator
+	 * @param profiles the offered trial profiles by harness
+	 * @param hooks the native registrations by harness
 	 * @param loadedFiles the files that load in trials
 	 * @param editablePaths the paths, relative to the project, that the campaign can edit
 	 * @param salt the proposal's salt
@@ -347,11 +347,11 @@ public final class ContractAuthorProtocol
 	}
 
 	/**
-	 * Returns the feedback request for a proposal whose evaluator registrations differ.
+	 * Returns the feedback request for a proposal whose harness registrations differ.
 	 *
 	 * @param promptSystem the staged project
-	 * @param profiles the offered trial profiles by evaluator
-	 * @param hooks the native registrations by evaluator
+	 * @param profiles the offered trial profiles by harness
+	 * @param hooks the native registrations by harness
 	 * @param loadedFiles the files that load in trials
 	 * @param editablePaths the paths, relative to the project, that the campaign can edit
 	 * @param previous the proposal that the user reviewed
@@ -423,14 +423,14 @@ public final class ContractAuthorProtocol
 	{
 		StringJoiner lines = new StringJoiner("\n");
 		StringJoiner rankings = new StringJoiner("\n");
-		if (profiles.byEvaluator().isEmpty())
+		if (profiles.byHarness().isEmpty())
 		{
 			appendInventory(lines, profiles.inventory());
 			rankings.add(profiles.ranking().describe());
 		}
 		else
 		{
-			new EnumMap<>(profiles.byEvaluator()).forEach((harness, evidence) ->
+			new EnumMap<>(profiles.byHarness()).forEach((harness, evidence) ->
 			{
 				lines.add(harness.productName() + " trial profiles");
 				appendInventory(lines, evidence.inventory());
@@ -457,10 +457,10 @@ public final class ContractAuthorProtocol
 	}
 
 	/**
-	 * Adds the offered trial profiles from one evaluator's inventory.
+	 * Adds the offered trial profiles from one harness's inventory.
 	 *
 	 * @param lines the lines of profile inventory in the author's prompt
-	 * @param inventory the evaluator's profile inventory
+	 * @param inventory the harness's profile inventory
 	 */
 	private static void appendInventory(StringJoiner lines, ProfileCatalog inventory)
 	{
@@ -588,17 +588,17 @@ public final class ContractAuthorProtocol
 	}
 
 	/**
-	 * Returns the trial plugins grouped by evaluator, naming each evaluator as it appears in the output schema.
+	 * Returns the trial plugins grouped by harness, naming each harness as it appears in the output schema.
 	 *
-	 * @param plugins the ordered trial plugin list of each evaluator
-	 * @return a Markdown block for each evaluator, or {@code none} if no evaluator is listed
+	 * @param plugins the ordered trial plugin list of each harness
+	 * @return a Markdown block for each harness, or {@code none} if no harness is listed
 	 */
 	private static String trialPlugins(Map<Harness, List<TrialPlugin>> plugins)
 	{
 		Map<Harness, List<TrialPlugin>> ordered = new EnumMap<>(Harness.class);
 		ordered.putAll(Map.copyOf(plugins));
 		StringJoiner groups = new StringJoiner("\n\n").setEmptyValue(NONE);
-		ordered.forEach((evaluator, local) -> groups.add("Evaluator `" + evaluator.commandName() + "`\n\n" +
+		ordered.forEach((harness, local) -> groups.add("Harness `" + harness.commandName() + "`\n\n" +
 			trialPlugins(local)));
 		return groups.toString();
 	}
@@ -631,10 +631,10 @@ public final class ContractAuthorProtocol
 	}
 
 	/**
-	 * Shows registrations under the evaluator whose native loader supplied them.
+	 * Shows registrations under the harness whose native loader supplied them.
 	 *
-	 * @param hooks the native registrations by evaluator
-	 * @return the registrations for each evaluator
+	 * @param hooks the native registrations by harness
+	 * @return the registrations for each harness
 	 */
 	private static String hookRegistrations(Map<Harness, List<HookRegistration>> hooks)
 	{

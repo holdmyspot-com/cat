@@ -51,7 +51,7 @@ import java.util.Set;
  * @param testRevisions the pending test revision requests, the applied test revisions and the tests reported sound
  * @param plugins the trial plugins that every trial installs, in configuration order; empty until {@code start} has
  *   built them and copied their bases
- * @param evaluatorPlugins the ordered trial plugins of each evaluator, or an empty map without a scoped list
+ * @param harnessPlugins the ordered trial plugins of each harness, or an empty map without a scoped list
  */
 public record Campaign(Header header, int ceiling, List<Lineage> lineages, MeasurementIdentity identity,
 	Candidate incumbent, int candidates, int promptAuthorAttempts, Development development,
@@ -60,7 +60,7 @@ public record Campaign(Header header, int ceiling, List<Lineage> lineages, Measu
 	List<PendingDecision> pendingDecisions, boolean revisionRequested, Outcome outcome,
 	DeliveryRequest delivery, OptimizationEvidence optimization, List<BlockedEdit> answeredWarnings,
 	TestRevisions testRevisions, Optional<List<TrialPlugin>> plugins,
-	Map<Harness, List<TrialPlugin>> evaluatorPlugins)
+	Map<Harness, List<TrialPlugin>> harnessPlugins)
 {
 	/**
 	 * The default maximum number of concurrent nested sessions.
@@ -111,7 +111,7 @@ public record Campaign(Header header, int ceiling, List<Lineage> lineages, Measu
 	 *   sound
 	 * @param plugins the trial plugins that every trial installs, in configuration order; empty until {@code start}
 	 *   has built them and copied their bases
-	 * @param evaluatorPlugins the ordered lists of every selected evaluator, or empty without a scoped list
+	 * @param harnessPlugins the ordered lists of every selected harness, or empty without a scoped list
 	 * @throws NullPointerException if a component other than {@code baseline}, {@code outcome} or
 	 *   {@code delivery} is null, {@code baseline} is null after a confirmation, or {@code answeredWarnings} contains
 	 *   null
@@ -167,16 +167,16 @@ public record Campaign(Header header, int ceiling, List<Lineage> lineages, Measu
 		requireThat(testRevisions, "testRevisions").isNotNull();
 		requireThat(plugins, "plugins").isNotNull();
 		plugins = plugins.map(List::copyOf);
-		requireThat(evaluatorPlugins, "evaluatorPlugins").isNotNull();
-		if (!evaluatorPlugins.isEmpty())
+		requireThat(harnessPlugins, "harnessPlugins").isNotNull();
+		if (!harnessPlugins.isEmpty())
 		{
-			requireThat(header.evaluationHarnesses().size(), "evaluatorCount").isGreaterThan(1);
-			requireThat(evaluatorPlugins.keySet(), "pluginEvaluators").isEqualTo(header.evaluationHarnesses());
+			requireThat(header.evaluationHarnesses().size(), "harnessCount").isGreaterThan(1);
+			requireThat(harnessPlugins.keySet(), "pluginHarnesses").isEqualTo(header.evaluationHarnesses());
 			requireThat(plugins.isPresent(), "hasCampaignPlugins").isFalse();
 		}
 		Map<Harness, List<TrialPlugin>> copiedPlugins = new EnumMap<>(Harness.class);
-		evaluatorPlugins.forEach((evaluator, list) -> copiedPlugins.put(evaluator, List.copyOf(list)));
-		evaluatorPlugins = Map.copyOf(copiedPlugins);
+		harnessPlugins.forEach((harness, list) -> copiedPlugins.put(harness, List.copyOf(list)));
+		harnessPlugins = Map.copyOf(copiedPlugins);
 	}
 
 	/**
@@ -264,7 +264,7 @@ public record Campaign(Header header, int ceiling, List<Lineage> lineages, Measu
 		return new Campaign(header, ceiling, lineages, identity, candidate, candidates, promptAuthorAttempts,
 			Development.start(candidate, 0), baseline, attempts, trials, sequences, evidenceRevision, windows, throttle,
 			pendingDecisions, revisionRequested, outcome, delivery, optimization, answeredWarnings, testRevisions,
-			plugins, evaluatorPlugins);
+			plugins, harnessPlugins);
 	}
 
 	/**
@@ -288,14 +288,14 @@ public record Campaign(Header header, int ceiling, List<Lineage> lineages, Measu
 	}
 
 	/**
-	 * Returns this shared campaign with every evaluator's trial plugins recorded.
+	 * Returns this shared campaign with every harness's trial plugins recorded.
 	 *
-	 * @param value each selected evaluator's trial plugins in configuration order, including empty lists
+	 * @param value each selected harness's trial plugins in configuration order, including empty lists
 	 * @return the campaign with the scoped plugin lists
 	 * @throws NullPointerException if {@code value} or any list or element is null
-	 * @throws IllegalArgumentException if the campaign has one evaluator or the map does not cover the exact scope
+	 * @throws IllegalArgumentException if the campaign has one harness or the map does not cover the exact scope
 	 */
-	public Campaign withEvaluatorPlugins(Map<Harness, List<TrialPlugin>> value)
+	public Campaign withHarnessPlugins(Map<Harness, List<TrialPlugin>> value)
 	{
 		requireThat(value, "value").isNotEmpty();
 		return new Campaign(header, ceiling, lineages, identity, incumbent, candidates, promptAuthorAttempts,
@@ -305,19 +305,19 @@ public record Campaign(Header header, int ceiling, List<Lineage> lineages, Measu
 	}
 
 	/**
-	 * Returns one selected evaluator's trial plugins, in configuration order.
+	 * Returns one selected harness's trial plugins, in configuration order.
 	 *
-	 * @param evaluator the evaluator
-	 * @return the recorded list, or an empty optional before recording or for an evaluator outside the scope
-	 * @throws NullPointerException if {@code evaluator} is null
+	 * @param harness the harness
+	 * @return the recorded list, or an empty optional before recording or for a harness outside the scope
+	 * @throws NullPointerException if {@code harness} is null
 	 */
-	public Optional<List<TrialPlugin>> pluginsFor(Harness evaluator)
+	public Optional<List<TrialPlugin>> pluginsFor(Harness harness)
 	{
-		requireThat(evaluator, "evaluator").isNotNull();
-		if (!header.evaluationHarnesses().contains(evaluator))
+		requireThat(harness, "harness").isNotNull();
+		if (!header.evaluationHarnesses().contains(harness))
 			return Optional.empty();
-		if (!evaluatorPlugins.isEmpty())
-			return Optional.of(evaluatorPlugins.get(evaluator));
+		if (!harnessPlugins.isEmpty())
+			return Optional.of(harnessPlugins.get(harness));
 		return plugins;
 	}
 

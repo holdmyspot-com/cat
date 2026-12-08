@@ -152,8 +152,8 @@ public final class CellTierTest
 	}
 
 	/**
-	 * Verifies that shared development and certification keep each evaluator's weakest test cells and that stress
-	 * settings follow the assigned evaluator even when the other evaluator offers the same model and effort.
+	 * Verifies that shared development and certification keep each harness's weakest test cells and that stress
+	 * settings follow the assigned harness even when the other harness offers the same model and effort.
 	 */
 	@Test
 	public void sharedCandidateUsesLocalCellTiers()
@@ -162,10 +162,10 @@ public final class CellTierTest
 		// Requirement: R-L8
 		Contract codex = TierFixtures.tieredContract().withScope(CertificationScope.WEAKEST_CELL);
 		CapabilityRanking claudeRanking = new CapabilityRanking(List.of("small", "big"),
-			"the Claude evaluator's ranking");
+			"the Claude harness's ranking");
 		TrialProfiles claude = TierFixtures.contract(TierFixtures.TIERED_PROFILES, claudeRanking, List.of(),
 			new TrialProfile("big", "high")).withScope(CertificationScope.WEAKEST_CELL).profiles();
-		TrialProfiles shared = TrialProfiles.forEvaluators(Map.of(Harness.CLAUDE, claude, Harness.CODEX,
+		TrialProfiles shared = TrialProfiles.forHarnesses(Map.of(Harness.CLAUDE, claude, Harness.CODEX,
 			codex.profiles()));
 		Contract contract = new Contract(codex.requirements(), codex.tests(), shared, codex.judge(),
 			codex.limitations(), codex.minimumPassRate(), codex.salt());

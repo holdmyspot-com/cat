@@ -289,14 +289,14 @@ public final class DriverHarness
 	}
 
 	/**
-	 * Returns the driver's context with the owner and evaluator ports of a shared campaign.
+	 * Returns the driver's context with the owner and harness ports of a shared campaign.
 	 *
 	 * @param sessions the owner port
-	 * @param evaluators the evaluator ports
+	 * @param harnesses the harness ports
 	 * @param cellConditions the conditions recorded separately for each cell
 	 * @return the context
 	 */
-	DriverContext context(SessionPort sessions, Map<Harness, SessionPort> evaluators,
+	DriverContext context(SessionPort sessions, Map<Harness, SessionPort> harnesses,
 		Map<String, Map<MeasurementCondition, String>> cellConditions)
 	{
 		WorkspacePort workspace = new WorkspacePort()
@@ -433,7 +433,7 @@ public final class DriverHarness
 			new EditableFiles(Set.of(PROMPT), Set.of(), fork), promptSources,
 			new MeasurementIdentity(environment, cellConditions), directory.resolve("campaign.lock"), new Random(7),
 			settings, json,
-			evaluators, temporaryDirectory);
+			harnesses, temporaryDirectory);
 	}
 
 	/**

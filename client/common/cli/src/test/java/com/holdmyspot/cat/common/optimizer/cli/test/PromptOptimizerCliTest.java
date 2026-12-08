@@ -18,8 +18,8 @@ import com.holdmyspot.cat.common.optimizer.campaign.Purpose;
 import com.holdmyspot.cat.common.optimizer.campaign.Transitions;
 import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
 import com.holdmyspot.cat.common.optimizer.cli.CommandRefusedException;
-import com.holdmyspot.cat.common.optimizer.cli.EvaluatorMetadata;
-import com.holdmyspot.cat.common.optimizer.cli.EvaluatorObservations;
+import com.holdmyspot.cat.common.optimizer.cli.HarnessMetadata;
+import com.holdmyspot.cat.common.optimizer.cli.HarnessObservations;
 import com.holdmyspot.cat.common.optimizer.cli.PromptOptimizerCli;
 import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
 import com.holdmyspot.cat.common.optimizer.contract.PromptConfiguration;
@@ -84,11 +84,11 @@ public final class PromptOptimizerCliTest
 	 * @throws IOException if the fixture cannot be created
 	 */
 	@Test
-	public void reportsStagedEvaluatorMetadata() throws IOException
+	public void reportsStagedHarnessMetadata() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path project = cleanup.add(Files.createTempDirectory("prompt-optimizer-evaluator-"));
+			Path project = cleanup.add(Files.createTempDirectory("prompt-optimizer-harness-"));
 			Path staged = Files.createDirectory(project.resolve("staged"));
 			String target = "rules.md";
 			Files.writeString(project.resolve(target), "Working tree contents");
@@ -107,13 +107,13 @@ public final class PromptOptimizerCliTest
 						List.of(), List.of(), List.of());
 				});
 
-				int exit = PromptOptimizerCli.run(new String[]{"evaluator-info", project.toString(), staged.toString(),
+				int exit = PromptOptimizerCli.run(new String[]{"harness-info", project.toString(), staged.toString(),
 					target}, _ -> scope, ZoneOffset.UTC, out);
 
 				requireThat(exit, "exit").isEqualTo(0);
 				String report = bytes.toString(StandardCharsets.UTF_8);
 				requireThat(report, "report").doesNotContain("private fixture setting");
-				EvaluatorMetadata result = EvaluatorMetadata.read(JsonMapper.builder().build(),
+				HarnessMetadata result = HarnessMetadata.read(JsonMapper.builder().build(),
 					new ByteArrayInputStream(bytes.toByteArray()));
 				requireThat(result.harness(), "harness").isEqualTo(harness);
 				requireThat(result.roleProfile(), "roleProfile").isEqualTo(FakeProfileInventory.ROLE);
@@ -129,28 +129,28 @@ public final class PromptOptimizerCliTest
 	}
 
 	/**
-	 * Verifies that the report identifies an evaluator whose trial sources omit the target.
+	 * Verifies that the report identifies a harness whose trial sources omit the target.
 	 *
 	 * @throws IOException if the fixture cannot be created
 	 */
 	@Test
-	public void reportsUnloadedEvaluatorTarget() throws IOException
+	public void reportsUnloadedHarnessTarget() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path project = cleanup.add(Files.createTempDirectory("prompt-optimizer-evaluator-"));
+			Path project = cleanup.add(Files.createTempDirectory("prompt-optimizer-harness-"));
 			String target = "other.md";
-			Files.writeString(project.resolve(target), "Existing file the evaluator does not load");
+			Files.writeString(project.resolve(target), "Existing file the harness does not load");
 			Harness harness = Harness.values()[0];
 			ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 			try (TestOptimizerCommandScope<?> scope = TestOptimizerCommandScope.of(harness, project);
 				PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8))
 			{
-				int exit = PromptOptimizerCli.run(new String[]{"evaluator-info", project.toString(), project.toString(),
+				int exit = PromptOptimizerCli.run(new String[]{"harness-info", project.toString(), project.toString(),
 					target}, _ -> scope, ZoneOffset.UTC, out);
 
 				requireThat(exit, "exit").isEqualTo(0);
-				EvaluatorMetadata result = EvaluatorMetadata.read(JsonMapper.builder().build(),
+				HarnessMetadata result = HarnessMetadata.read(JsonMapper.builder().build(),
 					new ByteArrayInputStream(bytes.toByteArray()));
 				requireThat(result.refusal().orElseThrow(), "refusal").contains(harness.productName()).contains(target).
 					contains("trial loaders do not load that file");
@@ -159,14 +159,14 @@ public final class PromptOptimizerCliTest
 	}
 
 	/**
-	 * Verifies that oversized evaluator output is rejected before JSON parsing.
+	 * Verifies that oversized harness output is rejected before JSON parsing.
 	 *
 	 * @throws IOException if the bounded reader refuses the report
 	 */
 	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp = ".*exceeds the maximum.*")
-	public void rejectsOversizedEvaluatorOutput() throws IOException
+	public void rejectsOversizedHarnessOutput() throws IOException
 	{
-		EvaluatorMetadata.read(JsonMapper.builder().build(), new ByteArrayInputStream(new byte[1_048_577]));
+		HarnessMetadata.read(JsonMapper.builder().build(), new ByteArrayInputStream(new byte[1_048_577]));
 	}
 
 	/**
@@ -195,7 +195,7 @@ public final class PromptOptimizerCliTest
 				UnreachableReference.Problem.MISSING);
 			DerivedSource trial = new DerivedSource(target.toString(), "Loaded by the Codex fixture plugin");
 			DerivedSource direct = new DerivedSource("AGENTS.md", "Loaded by the Codex project loader");
-			EvaluatorObservations expected = new EvaluatorObservations(List.of(direct), List.of("user-sources.md"),
+			HarnessObservations expected = new HarnessObservations(List.of(direct), List.of("user-sources.md"),
 				List.of("the MCP server `fixture`"), List.of(reference), List.of(hook),
 				List.of(plugin.name() + " PostToolUse check"));
 			try (TestOptimizerCommandScope<?> owner = TestOptimizerCommandScope.of(Harness.CLAUDE, project))
@@ -205,7 +205,7 @@ public final class PromptOptimizerCliTest
 				{
 					List<String> command = builder.command();
 					requireThat(command.size(), "commandSize").isEqualTo(6);
-					requireThat(command.get(1), "command").isEqualTo("evaluator-info");
+					requireThat(command.get(1), "command").isEqualTo("harness-info");
 					requireThat(command.getFirst(), "launcher").contains("codex-artifact");
 					ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 					FakeSessionPort nativePeer = new FakeSessionPort()
@@ -248,7 +248,7 @@ public final class PromptOptimizerCliTest
 						return new ExitedProcess(builder, exit, bytes.toString(StandardCharsets.UTF_8), "");
 					}
 				});
-				EvaluatorMetadata report = owner.peerEvaluatorMetadata(Harness.CODEX, project, project, target,
+				HarnessMetadata report = owner.peerHarnessMetadata(Harness.CODEX, project, project, target,
 					List.of(selected));
 				requireThat(report.harness(), "peerHarness").isEqualTo(Harness.CODEX);
 				requireThat(report.refusal().isEmpty(), "targetLoads").isTrue();
@@ -269,7 +269,7 @@ public final class PromptOptimizerCliTest
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path project = cleanup.add(Files.createTempDirectory("prompt-optimizer-evaluator-"));
+			Path project = cleanup.add(Files.createTempDirectory("prompt-optimizer-harness-"));
 			Path sourceHome = Files.createDirectory(project.resolve("source-home"));
 			String target = "rules.md";
 			Files.writeString(project.resolve(target), "Fixture instructions");
@@ -277,7 +277,7 @@ public final class PromptOptimizerCliTest
 			ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 			try (PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8))
 			{
-				int exit = PromptOptimizerCli.run(new String[]{"evaluator-info", project.toString(), project.toString(),
+				int exit = PromptOptimizerCli.run(new String[]{"harness-info", project.toString(), project.toString(),
 					target, AuthenticationOptions.HOME_OPTION, sourceHome.toString()}, authentication ->
 				{
 					received.set(authentication);
@@ -288,14 +288,14 @@ public final class PromptOptimizerCliTest
 			}
 			requireThat(received.get(), "authentication").isEqualTo(new AuthenticationOptions(Optional.of(sourceHome),
 				false));
-			EvaluatorMetadata report = EvaluatorMetadata.read(JsonMapper.builder().build(),
+			HarnessMetadata report = HarnessMetadata.read(JsonMapper.builder().build(),
 				new ByteArrayInputStream(bytes.toByteArray()));
 			requireThat(report.harness(), "harness").isEqualTo(Harness.CODEX);
 		}
 	}
 
 	/**
-	 * Verifies that a peer evaluator whose source home sends requests to a gateway reports its metadata when the owner
+	 * Verifies that a peer harness whose source home sends requests to a gateway reports its metadata when the owner
 	 * names no class of login, and that the peer receives the owner's source home.
 	 *
 	 * @throws IOException if the fixture or report cannot be read
@@ -333,7 +333,7 @@ public final class PromptOptimizerCliTest
 					}
 				});
 
-				EvaluatorMetadata report = owner.peerEvaluatorMetadata(Harness.CODEX, project, project, target);
+				HarnessMetadata report = owner.peerHarnessMetadata(Harness.CODEX, project, project, target);
 
 				requireThat(report.harness(), "peerHarness").isEqualTo(Harness.CODEX);
 				requireThat(received.get(), "peerAuthentication").isEqualTo(choice);
@@ -344,11 +344,11 @@ public final class PromptOptimizerCliTest
 	/**
 	 * Verifies that a report naming a different harness is rejected after launching the selected peer artifact.
 	 *
-	 * @throws IOException          when the report fails evaluator validation
+	 * @throws IOException          when the report fails harness validation
 	 * @throws InterruptedException if interrupted while waiting for the report
 	 */
-	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp = ".*reported evaluator.*")
-	public void refusesMismatchedPeerEvaluator() throws IOException, InterruptedException
+	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp = ".*reported harness.*")
+	public void refusesMismatchedPeerHarness() throws IOException, InterruptedException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -360,7 +360,7 @@ public final class PromptOptimizerCliTest
 			ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 			try (PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8))
 			{
-				int exit = PromptOptimizerCli.run(new String[]{"evaluator-info", project.toString(), project.toString(),
+				int exit = PromptOptimizerCli.run(new String[]{"harness-info", project.toString(), project.toString(),
 					target.toString()}, _ -> TestOptimizerCommandScope.of(owner, project), ZoneOffset.UTC, out);
 				requireThat(exit, "exit").isEqualTo(0);
 			}
@@ -375,7 +375,7 @@ public final class PromptOptimizerCliTest
 					if (Platform.current().isWindows())
 						launcher += ".cmd";
 					requireThat(builder.command(), "command").isEqualTo(List.of(
-						artifact.resolve("bin").resolve(launcher).toString(), "evaluator-info",
+						artifact.resolve("bin").resolve(launcher).toString(), "harness-info",
 						project.toString(), project.toString(), target.toString()));
 					requireThat(builder.directory().toPath(), "directory").isEqualTo(project);
 					requireThat(builder.environment().containsKey(SessionRequestAccess.REQUESTS_VARIABLE), "requests").
@@ -383,7 +383,7 @@ public final class PromptOptimizerCliTest
 					return new ExitedProcess(builder, 0, bytes.toString(StandardCharsets.UTF_8), "private fixture setting");
 				});
 
-				scope.peerEvaluatorMetadata(requested, project, project, target);
+				scope.peerHarnessMetadata(requested, project, project, target);
 			}
 		}
 	}
@@ -667,7 +667,7 @@ public final class PromptOptimizerCliTest
 			Files.createDirectory(project.resolve(".git"));
 			Files.writeString(project.resolve("AGENTS.md"), "Be brief.\n");
 			List<List<String>> commands = List.of(List.of("start", "AGENTS.md"),
-				List.of("evaluator-info", project.toString(), project.toString(), "AGENTS.md"));
+				List.of("harness-info", project.toString(), project.toString(), "AGENTS.md"));
 			for (List<String> command : commands)
 			{
 				List<String> arguments = new ArrayList<>(command);

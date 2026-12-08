@@ -6,17 +6,17 @@ import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import java.util.Optional;
 
 /**
- * One prompt test under one evaluator, model and reasoning-effort combination. CAT measures its pass rate
+ * One prompt test under one harness, model and reasoning-effort combination. CAT measures its pass rate
  * separately.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
- * @param id        the durable address unique within the contract, prefixed by the evaluator in a shared contract
+ * @param id        the durable address unique within the contract, prefixed by the harness in a shared contract
  * @param testId    the identifier of the prompt test whose test cases the cell draws
  * @param profile   the profile that the cell's trial sessions start under
- * @param evaluator the assigned harness, or empty before the profiles are assigned to an evaluator
+ * @param harness the assigned harness, or empty before the profiles are assigned to a harness
  */
-public record Cell(String id, String testId, TrialProfile profile, Optional<Harness> evaluator)
+public record Cell(String id, String testId, TrialProfile profile, Optional<Harness> harness)
 {
 	/**
 	 * Creates a cell.
@@ -24,7 +24,7 @@ public record Cell(String id, String testId, TrialProfile profile, Optional<Harn
 	 * @param id        the identifier that is unique within the contract
 	 * @param testId    the identifier of the prompt test whose test cases the cell draws
 	 * @param profile   the profile that the cell's trial sessions start under
-	 * @param evaluator the assigned harness, or empty before assignment
+	 * @param harness the assigned harness, or empty before assignment
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code id} or {@code testId} are blank, or {@code profile} does not name both
 	 *   a model and an effort
@@ -35,7 +35,7 @@ public record Cell(String id, String testId, TrialProfile profile, Optional<Harn
 		requireThat(testId, "testId").isNotBlank();
 		requireThat(profile, "profile").isNotNull();
 		requireThat(profile.isComplete(), "profile.isComplete()").withContext(profile, "profile").isTrue();
-		requireThat(evaluator, "evaluator").isNotNull();
+		requireThat(harness, "harness").isNotNull();
 	}
 
 	/**
@@ -66,6 +66,6 @@ public record Cell(String id, String testId, TrialProfile profile, Optional<Harn
 		if (profile.toolOutputTokenLimit() != 0)
 			throw new IllegalStateException("The cell already limits tool output: " + this);
 		return new Cell(id + "/" + TrialProfile.TOOL_OUTPUT_LABEL + tokens, testId,
-			profile.withToolOutputTokenLimit(tokens), evaluator);
+			profile.withToolOutputTokenLimit(tokens), harness);
 	}
 }

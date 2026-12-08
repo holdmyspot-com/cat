@@ -64,20 +64,20 @@ public final class CommitTest
 	}
 
 	/**
-	 * Returns a shared candidate with passing development and baseline evidence for both evaluators.
+	 * Returns a shared candidate with passing development and baseline evidence for both harnesses.
 	 *
 	 * @return the campaign builder
 	 */
 	static Builder readyShared()
 	{
 		Contract local = ContractFixtures.contract();
-		TrialProfiles profiles = TrialProfiles.forEvaluators(Map.of(Harness.CLAUDE, local.profiles(),
+		TrialProfiles profiles = TrialProfiles.forHarnesses(Map.of(Harness.CLAUDE, local.profiles(),
 			Harness.CODEX, local.profiles()));
 		Contract contract = new Contract(local.requirements(), local.tests(), profiles, local.judge(),
 			local.limitations(), local.minimumPassRate(), local.salt());
 		Header owner = new Builder().build().header();
 		Header shared = new Header(owner.id(), owner.root(), owner.target(), owner.harness(), owner.lifecycle(),
-			owner.goal(), owner.extraPermissions(), profiles.byEvaluator().keySet());
+			owner.goal(), owner.extraPermissions(), profiles.byHarness().keySet());
 		return new Builder().header(shared).confirmed(contract, 1).working(1).readyDevelopment().readyBaseline();
 	}
 
@@ -336,7 +336,7 @@ public final class CommitTest
 	}
 
 	/**
-	 * Committing a shared candidate freezes its snapshot and spends one attempt's budget across both evaluators.
+	 * Committing a shared candidate freezes its snapshot and spends one attempt's budget across both harnesses.
 	 */
 	@Test
 	public void commitFreezesSharedScopeAndBudget()
@@ -367,7 +367,7 @@ public final class CommitTest
 
 	/**
 	 * A new shared candidate that enters certification gets the next attempt index and the next attempt's budget, and
-	 * the formal passes that one evaluator recorded for the previous candidate's ended attempt do not count toward it.
+	 * the formal passes that one harness recorded for the previous candidate's ended attempt do not count toward it.
 	 */
 	@Test
 	public void newSharedCandidateStartsEmptyAttempt()

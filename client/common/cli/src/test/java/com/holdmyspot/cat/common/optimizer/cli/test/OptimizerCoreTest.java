@@ -4167,13 +4167,13 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * A public start command refuses a different evaluator scope before changing the campaign or starting a session.
+	 * A public start command refuses a different harness scope before changing the campaign or starting a session.
 	 *
 	 * @throws IOException             if the project or campaign cannot be read or written
 	 * @throws CommandRefusedException if the campaign directory cannot be resolved
 	 */
 	@Test
-	public void resumeRefusesChangedEvaluatorScope() throws IOException, CommandRefusedException
+	public void resumeRefusesChangedHarnessScope() throws IOException, CommandRefusedException
 	{
 		// Requirement: R-L6
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -4224,7 +4224,7 @@ public final class OptimizerCoreTest
 			AtomicInteger probes = new AtomicInteger();
 			repository.scope().launchProcesses(builder ->
 			{
-				requireThat(builder.command().get(1), "command").isEqualTo("evaluator-info");
+				requireThat(builder.command().get(1), "command").isEqualTo("harness-info");
 				Path staged = Path.of(builder.command().get(3));
 				requireThat(Files.readString(staged.resolve(entry)), "peerEntry").
 					isEqualTo("Instructions loaded by the peer.");
@@ -4244,16 +4244,16 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Exercises one shared prompt, through the CLI, from the evaluator probes through pilot and development.
+	 * Exercises one shared prompt, through the CLI, from the harness probes through pilot and development.
 	 * <p>
 	 * Confirmation consumes two 20-trial pilots. Starting and confirming the campaign through the CLI also exercises
-	 * how each evaluator's configured plugin and the owner's judge are recorded for development. A change to
+	 * how each harness's configured plugin and the owner's judge are recorded for development. A change to
 	 * the owner's loader settings prevents confirmation and development until the recorded settings are restored.
 	 *
 	 * @throws Exception if a fixture or command fails
 	 */
 	@Test
-	public void measuresBothEvaluatorsFromCli() throws Exception
+	public void measuresBothHarnessesFromCli() throws Exception
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -4293,11 +4293,11 @@ public final class OptimizerCoreTest
 
 			String changedLoaderSettings = "instructionFiles=agents-md";
 			repository.scope().userLoaderSettings(changedLoaderSettings);
-			sharedEvaluatorDriftRefusal(repository, peer, id, "approve", Harness.CLAUDE);
+			sharedHarnessDriftRefusal(repository, peer, id, "approve", Harness.CLAUDE);
 			repository.scope().userLoaderSettings(loaderSettings);
 			output(repository, List.of("approve", id));
 			Campaign confirmed = repository.load(id);
-			requireThat(confirmed.header().evaluationHarnesses(), "evaluators").
+			requireThat(confirmed.header().evaluationHarnesses(), "harnesses").
 				isEqualTo(Set.of(Harness.CODEX, Harness.CLAUDE));
 			requireThat(confirmed.identity().values().containsKey(MeasurementCondition.PROVIDER), "globalProvider").
 				isFalse();
@@ -4308,10 +4308,10 @@ public final class OptimizerCoreTest
 				requireThat(confirmed.identity().valueOf(cell.id(), MeasurementCondition.JUDGE), "judgeVersion").
 					isEqualTo(String.valueOf(judgeVersion));
 				requireThat(confirmed.identity().valueOf(cell.id(), MeasurementCondition.PROVIDER), "cellProvider").
-					isEqualTo(cell.evaluator().orElseThrow().commandName());
-				Harness evaluator = cell.evaluator().orElseThrow();
+					isEqualTo(cell.harness().orElseThrow().commandName());
+				Harness harness = cell.harness().orElseThrow();
 				String version = "owner-tools 1.2";
-				if (evaluator == Harness.CODEX)
+				if (harness == Harness.CODEX)
 					version = "peer-tools@market 2.3";
 				requireThat(confirmed.identity().valueOf(cell.id(), MeasurementCondition.PLUGIN_VERSIONS),
 					"pluginVersions").isEqualTo(version);
@@ -4319,7 +4319,7 @@ public final class OptimizerCoreTest
 
 			Files.writeString(installedManifest, "{\"name\":\"peer-tools\",\"version\":\"3.4\"}");
 			repository.scope().userLoaderSettings(changedLoaderSettings);
-			sharedEvaluatorDriftRefusal(repository, peer, id, "continue", Harness.CLAUDE);
+			sharedHarnessDriftRefusal(repository, peer, id, "continue", Harness.CLAUDE);
 			repository.scope().userLoaderSettings(loaderSettings);
 			repository.sessions().sessionDuration(Duration.ofSeconds(8));
 			peer.sessionDuration(Duration.ofSeconds(8));
@@ -4336,7 +4336,7 @@ public final class OptimizerCoreTest
 			resumeSharedCampaign(reopened, target, peer, measured);
 			sharedTrialPlugins(reopened, peer, id);
 			peer.port().sessionEnvironmentVersion(peer.port().sessionEnvironmentVersion() + 1);
-			sharedEvaluatorDriftRefusal(reopened, peer, id, "continue", Harness.CODEX);
+			sharedHarnessDriftRefusal(reopened, peer, id, "continue", Harness.CODEX);
 			cancelSharedCampaignWithoutPeer(reopened, peer, id);
 		}
 	}
@@ -4345,7 +4345,7 @@ public final class OptimizerCoreTest
 	 * Starts and resumes a Codex-only evaluation from its Claude Code owner, with the configured peer plugin.
 	 * <p>
 	 * The initial start records all 20 pilot trials through Codex. Reopening the campaign and confirming it verifies
-	 * that the CLI uses those saved trials and preserves the selected evaluator.
+	 * that the CLI uses those saved trials and preserves the selected harness.
 	 *
 	 * @throws Exception if a fixture or command fails
 	 */
@@ -4372,7 +4372,7 @@ public final class OptimizerCoreTest
 			String id = started.path("campaign").asString();
 			Campaign campaign = repository.load(id);
 			requireThat(campaign.header().harness(), "owner").isEqualTo(Harness.CLAUDE);
-			requireThat(campaign.header().evaluationHarnesses(), "evaluators").isEqualTo(Set.of(Harness.CODEX));
+			requireThat(campaign.header().evaluationHarnesses(), "harnesses").isEqualTo(Set.of(Harness.CODEX));
 			requireThat(campaign.pluginsFor(Harness.CLAUDE), "ownerPlugins").isEmpty();
 			requireThat(campaign.pluginsFor(Harness.CODEX).orElseThrow().stream().map(TrialPlugin::name).toList(),
 				"peerPlugins").isEqualTo(List.of("peer-tools@market"));
@@ -4394,7 +4394,7 @@ public final class OptimizerCoreTest
 			requireThat(JSON.readTree(Files.readString(pilotFile)), "resumedPilot").isEqualTo(pilots);
 			output(reopened, List.of("approve", id));
 			Cell cell = reopened.load(id).contract().findCell(pilot.path("cell").asString()).orElseThrow();
-			requireThat(cell.evaluator(), "confirmedCellEvaluator").isEqualTo(Optional.of(Harness.CODEX));
+			requireThat(cell.harness(), "confirmedCellHarness").isEqualTo(Optional.of(Harness.CODEX));
 		}
 	}
 
@@ -4467,7 +4467,7 @@ public final class OptimizerCoreTest
 	{
 		List<String> start = List.of("start", target.toString(), "--harness", "codex", "--harness", "claude");
 		ObjectNode refused = output(repository, start, 1);
-		requireThat(refused.path("reason").asString(), "reason").isEqualTo("evaluator_unavailable");
+		requireThat(refused.path("reason").asString(), "reason").isEqualTo("harness_unavailable");
 		requireThat(refused.path("message").asString(), "message").contains("peer-tools@market");
 
 		Path manifest = installSharedPeerPlugin(peer, cleanup);
@@ -4476,7 +4476,7 @@ public final class OptimizerCoreTest
 
 		ObjectNode unloaded = output(repository, start, 1);
 
-		requireThat(unloaded.path("reason").asString(), "unloadedReason").isEqualTo("evaluator_unavailable");
+		requireThat(unloaded.path("reason").asString(), "unloadedReason").isEqualTo("harness_unavailable");
 		requireThat(unloaded.path("message").asString(), "unloadedMessage").contains(Harness.CODEX.productName()).
 			contains(target.toString());
 		requireThat(repository.sessions().requests(), "ownerRequests").isEmpty();
@@ -4531,15 +4531,15 @@ public final class OptimizerCoreTest
 	 * Checks the manifest that a trial's prepared source supplies.
 	 *
 	 * @param request a trial request
-	 * @param evaluator the evaluator's manifest convention
+	 * @param harness the harness's manifest convention
 	 * @param expected the expected manifest content
 	 * @throws IOException if the prepared plugin cannot be read
 	 */
-	private static void checkSharedPluginRequest(SessionRequest request, Harness evaluator, String expected)
+	private static void checkSharedPluginRequest(SessionRequest request, Harness harness, String expected)
 		throws IOException
 	{
 		requireThat(request.plugins().size(), "plugins").isEqualTo(1);
-		String manifest = Files.readString(request.plugins().getFirst().resolve(evaluator.pluginManifest()));
+		String manifest = Files.readString(request.plugins().getFirst().resolve(harness.pluginManifest()));
 		requireThat(manifest, "manifest").contains(expected);
 	}
 
@@ -4563,7 +4563,7 @@ public final class OptimizerCoreTest
 
 		requireThat(resumed.path("campaign").asString(), "resumedCampaign").isEqualTo(id);
 		Campaign loaded = repository.load(id);
-		requireThat(loaded.header().evaluationHarnesses(), "resumedEvaluators").
+		requireThat(loaded.header().evaluationHarnesses(), "resumedHarnesses").
 			isEqualTo(measured.header().evaluationHarnesses());
 		requireThat(loaded.development(), "resumedEvidence").isEqualTo(measured.development());
 		requireThat(repository.sessions().requests().size(), "ownerRequests").isEqualTo(ownerRequests);
@@ -4571,17 +4571,17 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Checks that the CLI refuses a changed evaluator without updating the campaign or requesting sessions.
+	 * Checks that the CLI refuses a changed harness without updating the campaign or requesting sessions.
 	 *
 	 * @param repository the shared campaign's project and owner
 	 * @param peer the peer trial script
 	 * @param id the campaign
 	 * @param command the CLI operation attempted against the campaign
-	 * @param changedEvaluator the evaluator whose configuration changed
+	 * @param changedHarness the harness whose configuration changed
 	 * @throws Exception if the campaign cannot be read
 	 */
-	private static void sharedEvaluatorDriftRefusal(Repository repository, SessionScript peer, String id,
-		String command, Harness changedEvaluator)
+	private static void sharedHarnessDriftRefusal(Repository repository, SessionScript peer, String id,
+		String command, Harness changedHarness)
 		throws Exception
 	{
 		Path snapshot = repository.directory(id).resolve("held_out/campaign.json");
@@ -4591,8 +4591,8 @@ public final class OptimizerCoreTest
 
 		ObjectNode refused = output(repository, List.of(command, id), 1);
 
-		requireThat(refused.path("reason").asString(), "reason").isEqualTo("evaluator_conditions_changed");
-		requireThat(refused.path("message").asString(), "message").contains(changedEvaluator.productName());
+		requireThat(refused.path("reason").asString(), "reason").isEqualTo("harness_conditions_changed");
+		requireThat(refused.path("message").asString(), "message").contains(changedHarness.productName());
 		requireThat(Files.readAllBytes(snapshot), "snapshot").isEqualTo(before);
 		requireThat(repository.sessions().requests().size(), "ownerRequests").isEqualTo(ownerRequests);
 		requireThat(peer.requests().size(), "peerRequests").isEqualTo(peerRequests);
@@ -6533,8 +6533,8 @@ public final class OptimizerCoreTest
 
 	/**
 	 * Verifies that a selected peer's startup hook is compared against the shared campaign's trial sources
-	 * before the contract author or either evaluator starts, and that a successful comparison is persisted by
-	 * evaluator. Two public starts and the guard pilots can take more than one second.
+	 * before the contract author or either harness starts, and that a successful comparison is persisted by
+	 * harness. Two public starts and the guard pilots can take more than one second.
 	 *
 	 * @throws Exception if a project fixture or command fails
 	 */

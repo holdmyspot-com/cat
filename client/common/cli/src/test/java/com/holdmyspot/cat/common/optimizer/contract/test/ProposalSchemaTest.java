@@ -59,45 +59,45 @@ public final class ProposalSchemaTest
 	}
 
 	/**
-	 * An evaluated contract reads identical test profiles with distinct evaluator-qualified addresses.
+	 * An evaluated contract reads identical test profiles with distinct harness-qualified addresses.
 	 *
 	 * @throws InvalidProposalException if the stored contract cannot be read
 	 */
 	@Test
-	public void storedContractWithTwoEvaluators() throws InvalidProposalException
+	public void storedContractWithTwoHarnesses() throws InvalidProposalException
 	{
 		// Requirement: R-L8
 		ProposalSchema schema = schema();
 		Contract originalContract = ContractFixtures.contract();
 		ObjectNode stored = (ObjectNode) json.readTree(schema.toJson(originalContract));
 		ObjectNode original = (ObjectNode) stored.get("trial_profiles");
-		ArrayNode evaluators = stored.putObject("trial_profiles").putArray("evaluators");
-		for (Harness evaluator : Harness.values())
+		ArrayNode harnesses = stored.putObject("trial_profiles").putArray("evaluators");
+		for (Harness harness : Harness.values())
 		{
 			ObjectNode local = original.deepCopy();
-			local.put("inventory_source", evaluator.commandName() + " profile fixture");
-			((ObjectNode) local.get("ranking")).put("source", evaluator.commandName() + " ranking fixture");
+			local.put("inventory_source", harness.commandName() + " profile fixture");
+			((ObjectNode) local.get("ranking")).put("source", harness.commandName() + " ranking fixture");
 			for (JsonNode element : local.get("cells"))
 			{
 				ObjectNode cell = (ObjectNode) element;
-				cell.put("id", evaluator.commandName() + ":" + cell.get("id").asString());
+				cell.put("id", harness.commandName() + ":" + cell.get("id").asString());
 			}
-			evaluators.addObject().put("evaluator", evaluator.commandName()).set("profiles", local);
+			harnesses.addObject().put("evaluator", harness.commandName()).set("profiles", local);
 		}
 
 		Contract loaded = schema.parse(json.writeValueAsString(stored));
 
-		for (Harness evaluator : Harness.values())
+		for (Harness harness : Harness.values())
 		{
-			String id = evaluator.commandName() + ":plain_list";
+			String id = harness.commandName() + ":plain_list";
 			Cell cell = loaded.findCell(id).orElseThrow();
-			TrialProfiles local = loaded.profiles().forEvaluator(evaluator);
-			requireThat(cell.evaluator(), "evaluator").isEqualTo(Optional.of(evaluator));
+			TrialProfiles local = loaded.profiles().forHarness(harness);
+			requireThat(cell.harness(), "harness").isEqualTo(Optional.of(harness));
 			requireThat(cell.profile(), "trialProfile").isEqualTo(originalContract.findCell("plain_list").
 				orElseThrow().profile());
 			requireThat(local.inventory().source(), "inventorySource").
-				isEqualTo(evaluator.commandName() + " profile fixture");
-			requireThat(local.ranking().source(), "rankingSource").isEqualTo(evaluator.commandName() + " ranking fixture");
+				isEqualTo(harness.commandName() + " profile fixture");
+			requireThat(local.ranking().source(), "rankingSource").isEqualTo(harness.commandName() + " ranking fixture");
 			requireThat(local.cellsOf("plain_list"), "localCells").isEqualTo(List.of(cell));
 		}
 		requireThat(json.readTree(schema.toJson(loaded)), "roundTrip").isEqualTo(stored);
@@ -106,11 +106,11 @@ public final class ProposalSchemaTest
 	/**
 	 * A shared campaign cannot read profile evidence from a bare singleton contract.
 	 *
-	 * @throws InvalidProposalException when the contract fails to supply each evaluator's profiles
+	 * @throws InvalidProposalException when the contract fails to supply each harness's profiles
 	 */
 	@Test(expectedExceptions = InvalidProposalException.class,
-		expectedExceptionsMessageRegExp = ".*must record every evaluator's profiles.*")
-	public void sharedScopeNeedsEvaluatorProfiles() throws InvalidProposalException
+		expectedExceptionsMessageRegExp = ".*must record every harness's profiles.*")
+	public void sharedScopeNeedsHarnessProfiles() throws InvalidProposalException
 	{
 		// Requirement: R-L8
 		ProposalSchema schema = schema();
@@ -118,7 +118,7 @@ public final class ProposalSchemaTest
 	}
 
 	/**
-	 * Assigns identical computed cells to two evaluators and keeps bare addresses for an individual evaluator.
+	 * Assigns identical computed cells to two harnesses and keeps bare addresses for an individual harness.
 	 */
 	@Test
 	public void computedProfilesQualifySharedCells()
@@ -126,13 +126,13 @@ public final class ProposalSchemaTest
 		// Requirement: R-L8
 		TrialProfiles individual = ContractFixtures.contract().profiles();
 		Cell raw = individual.findCell("plain_list").orElseThrow();
-		TrialProfiles scoped = TrialProfiles.forEvaluators(Map.of(Harness.CLAUDE, individual, Harness.CODEX, individual));
+		TrialProfiles scoped = TrialProfiles.forHarnesses(Map.of(Harness.CLAUDE, individual, Harness.CODEX, individual));
 		requireThat(scoped.cellsOf(raw.testId()), "sharedCells").isEqualTo(List.of(
 			new Cell(Harness.CLAUDE.commandName() + ":" + raw.id(), raw.testId(), raw.profile(), Optional.of(Harness.CLAUDE)),
 			new Cell(Harness.CODEX.commandName() + ":" + raw.id(), raw.testId(), raw.profile(), Optional.of(Harness.CODEX))));
 		requireThat(String.join("\n", scoped.describe()), "description").
 			contains("named `" + Harness.CODEX.commandName() + ":<test>`");
-		TrialProfiles singleton = TrialProfiles.forEvaluators(Map.of(Harness.CLAUDE, individual));
+		TrialProfiles singleton = TrialProfiles.forHarnesses(Map.of(Harness.CLAUDE, individual));
 		requireThat(singleton.cellsOf(raw.testId()), "singletonCell").isEqualTo(List.of(
 			new Cell(raw.id(), raw.testId(), raw.profile(), Optional.of(Harness.CLAUDE))));
 	}
@@ -1409,7 +1409,7 @@ public final class ProposalSchemaTest
 	}
 
 	/**
-	 * A packaged dependent can name one evaluator, even when both evaluators' builds have the same plugin and path.
+	 * A packaged dependent can name one harness, even when both harnesses' builds have the same plugin and path.
 	 *
 	 * @throws InvalidProposalException if the fixture cannot be parsed
 	 */
@@ -1432,8 +1432,8 @@ public final class ProposalSchemaTest
 		Dependent claude = contract.dependents().get(1);
 		Dependent project = contract.dependents().get(2);
 		Dependent mapped = project.inPlugin("cat", project.path());
-		requireThat(codex.evaluator(), "codexScope").isEqualTo(Optional.of(Harness.CODEX));
-		requireThat(claude.evaluator(), "claudeScope").isEqualTo(Optional.of(Harness.CLAUDE));
+		requireThat(codex.harness(), "codexScope").isEqualTo(Optional.of(Harness.CODEX));
+		requireThat(claude.harness(), "claudeScope").isEqualTo(Optional.of(Harness.CLAUDE));
 		requireThat(contract.pluginRemovals(plugin, Harness.CODEX), "codexRemovals").isEqualTo(List.of(codex, mapped));
 		requireThat(contract.pluginRemovals(plugin, Harness.CLAUDE), "claudeRemovals").isEqualTo(List.of(claude, mapped));
 		requireThat(contract.pluginRemovals(plugin), "unqualifiedRemovals").isEqualTo(List.of(mapped));

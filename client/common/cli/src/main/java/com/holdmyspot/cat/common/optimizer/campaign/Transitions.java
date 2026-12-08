@@ -849,7 +849,7 @@ public final class Transitions
 	{
 		int index = indexOfRunningTrial(draft, fail.key());
 		LogicalTrial trial = draft.trials.get(index);
-		// Evaluator capacity already applies the rate-limit hold to that evaluator's next sessions
+		// Harness capacity already applies the rate-limit hold to that harness's next sessions
 		boolean scopedRateLimit = fail.failure() == TrialAttemptFailure.RATE_LIMITED &&
 			!draft.header.evaluationHarnesses().equals(Set.of(draft.header.harness()));
 		if (fail.failure() != TrialAttemptFailure.INTERRUPTED && !scopedRateLimit)

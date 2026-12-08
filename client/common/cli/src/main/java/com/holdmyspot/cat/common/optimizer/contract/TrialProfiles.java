@@ -25,20 +25,20 @@ import java.util.regex.Pattern;
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
- * @param inventory   the profile inventory and its source for the individual or first evaluator
- * @param ranking     the model families ranked by capability for the individual or first evaluator
- * @param bindings    the prompt files that bind a model or an effort for the individual or first evaluator
- * @param restriction the selected profile patterns for the individual or first evaluator, or empty
- * @param described   the certification scope patterns for the individual or first evaluator, or empty
+ * @param inventory   the profile inventory and its source for the individual or first harness
+ * @param ranking     the model families ranked by capability for the individual or first harness
+ * @param bindings    the prompt files that bind a model or an effort for the individual or first harness
+ * @param restriction the selected profile patterns for the individual or first harness, or empty
+ * @param described   the certification scope patterns for the individual or first harness, or empty
  * @param scope       the certification scope, or null until the user chooses it at confirmation
- * @param cells       every cell, in evaluator order and then test order
+ * @param cells       every cell, in harness order and then test order
  * @param dropped     the tests that have no cell because no model of their several profiles is ranked while another
  *                    test has a ranked cell, in test order
- * @param byEvaluator the assigned evaluator profile sets, or empty for an individual profile set
+ * @param byHarness the assigned harness profile sets, or empty for an individual profile set
  */
 public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking, List<ProfileBinding> bindings,
 	List<TrialProfile> restriction, List<TrialProfile> described, CertificationScope scope, List<Cell> cells,
-	List<String> dropped, Map<Harness, TrialProfiles> byEvaluator)
+	List<String> dropped, Map<Harness, TrialProfiles> byHarness)
 {
 	/**
 	 * The identifier of a contract cell under a tool-output token limit: the contract cell's identifier, then
@@ -50,26 +50,26 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 	/**
 	 * Combines independently computed profile sets into the cells of one contract.
 	 *
-	 * @param evaluators a nonempty map of harnesses to their individual profile sets
-	 * @return the combined profile sets; each cell names its evaluator and shared contracts qualify their addresses
+	 * @param harnesses a nonempty map of harnesses to their individual profile sets
+	 * @return the combined profile sets; each cell names its harness and shared contracts qualify their addresses
 	 * @throws NullPointerException     if the map or one of its keys or values is null
-	 * @throws IllegalArgumentException if a profile set is itself combined, a cell is assigned to another evaluator,
+	 * @throws IllegalArgumentException if a profile set is itself combined, a cell is assigned to another harness,
 	 *   or the profile sets use different certification scopes
 	 */
-	public static TrialProfiles forEvaluators(Map<Harness, TrialProfiles> evaluators)
+	public static TrialProfiles forHarnesses(Map<Harness, TrialProfiles> harnesses)
 	{
-		requireThat(evaluators, "evaluators").isNotEmpty();
+		requireThat(harnesses, "harnesses").isNotEmpty();
 		Map<Harness, TrialProfiles> assigned = new EnumMap<>(Harness.class);
 		List<Cell> cells = new ArrayList<>();
-		boolean shared = evaluators.size() > 1;
-		for (Map.Entry<Harness, TrialProfiles> entry : new EnumMap<>(Map.copyOf(evaluators)).entrySet())
+		boolean shared = harnesses.size() > 1;
+		for (Map.Entry<Harness, TrialProfiles> entry : new EnumMap<>(Map.copyOf(harnesses)).entrySet())
 		{
-			Harness evaluator = entry.getKey();
+			Harness harness = entry.getKey();
 			TrialProfiles local = entry.getValue();
-			if (!local.byEvaluator().isEmpty())
-				throw new IllegalArgumentException("Expected an individual profile set for " + evaluator.commandName());
-			List<Cell> localCells = local.cells().stream().map(cell -> assign(cell, evaluator, shared)).toList();
-			assigned.put(evaluator, new TrialProfiles(local.inventory(), local.ranking(), local.bindings(),
+			if (!local.byHarness().isEmpty())
+				throw new IllegalArgumentException("Expected an individual profile set for " + harness.commandName());
+			List<Cell> localCells = local.cells().stream().map(cell -> assign(cell, harness, shared)).toList();
+			assigned.put(harness, new TrialProfiles(local.inventory(), local.ranking(), local.bindings(),
 				local.restriction(), local.described(), local.scope(), localCells, local.dropped()));
 			cells.addAll(localCells);
 		}
@@ -79,16 +79,16 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 	}
 
 	/**
-	 * Returns the tests that every evaluator's profile set dropped, which are the tests without a cell in the combined
+	 * Returns the tests that every harness's profile set dropped, which are the tests without a cell in the combined
 	 * contract.
 	 *
-	 * @param evaluators the assigned evaluator profile sets
-	 * @return the identifiers, in the first evaluator's order
+	 * @param harnesses the assigned harness profile sets
+	 * @return the identifiers, in the first harness's order
 	 */
-	private static List<String> droppedByAll(Map<Harness, TrialProfiles> evaluators)
+	private static List<String> droppedByAll(Map<Harness, TrialProfiles> harnesses)
 	{
-		List<String> dropped = new ArrayList<>(evaluators.values().iterator().next().dropped());
-		for (TrialProfiles local : evaluators.values())
+		List<String> dropped = new ArrayList<>(harnesses.values().iterator().next().dropped());
+		for (TrialProfiles local : harnesses.values())
 			dropped.retainAll(local.dropped());
 		return dropped;
 	}
@@ -96,15 +96,15 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 	/**
 	 * Creates the trial profiles.
 	 *
-	 * @param inventory   the inventory and its source for the individual or first evaluator
-	 * @param ranking     the capability ranking for the individual or first evaluator
-	 * @param bindings    the model and effort bindings for the individual or first evaluator
+	 * @param inventory   the inventory and its source for the individual or first harness
+	 * @param ranking     the capability ranking for the individual or first harness
+	 * @param bindings    the model and effort bindings for the individual or first harness
 	 * @param restriction the patterns that the user restricted the profile set to, or empty
 	 * @param described   the patterns of the profiles that the user described as the certification scope, or empty
 	 * @param scope       the certification scope, or null until the user chooses it
-	 * @param cells       every cell, in evaluator order and then test order
+	 * @param cells       every cell, in harness order and then test order
 	 * @param dropped     the tests without a cell because no model of their profiles is ranked
-	 * @param byEvaluator the assigned evaluator profile sets, or empty for an individual profile set
+	 * @param byHarness the assigned harness profile sets, or empty for an individual profile set
 	 * @throws NullPointerException     if any of the arguments other than {@code scope} are null
 	 * @throws IllegalArgumentException if {@code cells} is empty, a dropped test is listed twice or has a cell, two cells
 	 *   share an identifier, two bindings name the same file, a restriction or described pattern binds nothing or
@@ -136,18 +136,18 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 					cell.id() + "'");
 			}
 		}
-		byEvaluator = Map.copyOf(byEvaluator);
-		if (!byEvaluator.isEmpty())
+		byHarness = Map.copyOf(byHarness);
+		if (!byHarness.isEmpty())
 		{
-			byEvaluator = Collections.unmodifiableMap(new EnumMap<>(byEvaluator));
-			verifyCombined(scope, cells, dropped, byEvaluator);
+			byHarness = Collections.unmodifiableMap(new EnumMap<>(byHarness));
+			verifyCombined(scope, cells, dropped, byHarness);
 		}
 		else
 			verifyLocal(inventory, ranking, bindings, restriction, described, scope, cells);
 	}
 
 	/**
-	 * Creates one evaluator's profile set before assignment.
+	 * Creates one harness's profile set before assignment.
 	 *
 	 * @param inventory   the inventory and its source
 	 * @param ranking     the model families ranked by capability
@@ -166,7 +166,7 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 	}
 
 	/**
-	 * Creates one evaluator's profile set before assignment, with dropped tests.
+	 * Creates one harness's profile set before assignment, with dropped tests.
 	 *
 	 * @param inventory   the inventory and its source
 	 * @param ranking     the model families ranked by capability
@@ -187,61 +187,61 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 	}
 
 	/**
-	 * Assigns an individual cell and checks the evaluator of a previously assigned cell.
+	 * Assigns an individual cell and checks the harness of a previously assigned cell.
 	 *
 	 * @param cell      the cell to assign
-	 * @param evaluator the evaluator of the cell
-	 * @param shared    whether the address includes an evaluator prefix
+	 * @param harness the harness of the cell
+	 * @param shared    whether the address includes a harness prefix
 	 * @return the assigned cell
-	 * @throws IllegalArgumentException if a recorded cell belongs to another evaluator or has an invalid prefix
+	 * @throws IllegalArgumentException if a recorded cell belongs to another harness or has an invalid prefix
 	 */
-	private static Cell assign(Cell cell, Harness evaluator, boolean shared)
+	private static Cell assign(Cell cell, Harness harness, boolean shared)
 	{
 		String id = cell.id();
-		String prefix = evaluator.commandName() + ":";
-		if (shared && cell.evaluator().isEmpty())
+		String prefix = harness.commandName() + ":";
+		if (shared && cell.harness().isEmpty())
 			id = prefix + id;
-		if (cell.evaluator().orElse(evaluator) != evaluator || shared && !id.startsWith(prefix))
-			throw new IllegalArgumentException("The cell '" + id + "' is not qualified for " + evaluator.commandName());
-		return new Cell(id, cell.testId(), cell.profile(), Optional.of(evaluator));
+		if (cell.harness().orElse(harness) != harness || shared && !id.startsWith(prefix))
+			throw new IllegalArgumentException("The cell '" + id + "' is not qualified for " + harness.commandName());
+		return new Cell(id, cell.testId(), cell.profile(), Optional.of(harness));
 	}
 
 	/**
-	 * Checks that the combined cells and scope agree with the evaluator profile sets.
+	 * Checks that the combined cells and scope agree with the harness profile sets.
 	 *
 	 * @param scope       the shared certification scope
-	 * @param cells       the combined cells in evaluator order
+	 * @param cells       the combined cells in harness order
 	 * @param dropped     the combined dropped tests
-	 * @param byEvaluator the evaluator profile sets in evaluator order
+	 * @param byHarness the harness profile sets in harness order
 	 * @throws IllegalArgumentException if the profile sets do not account for each cell and agree on scope
 	 */
 	private static void verifyCombined(CertificationScope scope, List<Cell> cells, List<String> dropped,
-		Map<Harness, TrialProfiles> byEvaluator)
+		Map<Harness, TrialProfiles> byHarness)
 	{
 		List<Cell> combined = new ArrayList<>();
 		Set<String> addresses = new HashSet<>();
-		for (Map.Entry<Harness, TrialProfiles> entry : byEvaluator.entrySet())
+		for (Map.Entry<Harness, TrialProfiles> entry : byHarness.entrySet())
 		{
-			Harness evaluator = entry.getKey();
+			Harness harness = entry.getKey();
 			TrialProfiles local = entry.getValue();
-			if (local.scope() != scope || !local.byEvaluator().isEmpty())
-				throw new IllegalArgumentException("The profile set for " + evaluator.commandName() +
+			if (local.scope() != scope || !local.byHarness().isEmpty())
+				throw new IllegalArgumentException("The profile set for " + harness.commandName() +
 					" must use the shared certification scope");
 			for (Cell cell : local.cells())
 			{
-				if (cell.evaluator().orElse(null) != evaluator || !addresses.add(cell.id()))
-					throw new IllegalArgumentException("The cell '" + cell.id() + "' does not have one evaluator");
+				if (cell.harness().orElse(null) != harness || !addresses.add(cell.id()))
+					throw new IllegalArgumentException("The cell '" + cell.id() + "' does not have one harness");
 				combined.add(cell);
 			}
 		}
 		if (!cells.equals(combined))
-			throw new IllegalArgumentException("Combined cells differ from the evaluator profile sets");
-		if (!dropped.equals(droppedByAll(byEvaluator)))
-			throw new IllegalArgumentException("Combined dropped tests differ from the evaluator profile sets");
+			throw new IllegalArgumentException("Combined cells differ from the harness profile sets");
+		if (!dropped.equals(droppedByAll(byHarness)))
+			throw new IllegalArgumentException("Combined dropped tests differ from the harness profile sets");
 	}
 
 	/**
-	 * Checks profile selections within an individual evaluator's inventory.
+	 * Checks profile selections within an individual harness's inventory.
 	 *
 	 * @param inventory   the inventory and its source
 	 * @param ranking     the model families ranked by capability
@@ -368,8 +368,8 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 	public boolean isDescribed(Cell cell)
 	{
 		requireThat(cell, "cell").isNotNull();
-		if (!byEvaluator.isEmpty())
-			return forEvaluator(cell.evaluator().orElseThrow()).isDescribed(cell);
+		if (!byHarness.isEmpty())
+			return forHarness(cell.harness().orElseThrow()).isDescribed(cell);
 		return isDescribed(cell.profile(), described);
 	}
 
@@ -400,17 +400,17 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 	 */
 	public List<String> describe()
 	{
-		if (byEvaluator.size() == 1)
-			return byEvaluator.values().iterator().next().describe();
-		if (!byEvaluator.isEmpty())
+		if (byHarness.size() == 1)
+			return byHarness.values().iterator().next().describe();
+		if (!byHarness.isEmpty())
 		{
-			List<String> byHarness = new ArrayList<>();
-			for (Map.Entry<Harness, TrialProfiles> entry : byEvaluator.entrySet())
+			List<String> described = new ArrayList<>();
+			for (Map.Entry<Harness, TrialProfiles> entry : byHarness.entrySet())
 			{
-				byHarness.add("Evaluation harness: " + entry.getKey().commandName());
-				byHarness.addAll(entry.getValue().describe());
+				described.add("Evaluation harness: " + entry.getKey().commandName());
+				described.addAll(entry.getValue().describe());
 			}
-			return byHarness;
+			return described;
 		}
 		List<String> lines = new ArrayList<>();
 		lines.add("Trial profile inventory (" + inventory.source() + "): " + labels(inventory.profiles()));
@@ -447,16 +447,16 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 	}
 
 	/**
-	 * Finds the common evaluator prefix for the displayed addresses of an individual profile set.
+	 * Finds the common harness prefix for the displayed addresses of an individual profile set.
 	 *
-	 * @return the evaluator prefix, or empty for unqualified addresses
+	 * @return the harness prefix, or empty for unqualified addresses
 	 */
 	private String addressPrefix()
 	{
 		Cell first = cells.getFirst();
-		if (first.evaluator().isEmpty())
+		if (first.harness().isEmpty())
 			return "";
-		String prefix = first.evaluator().orElseThrow().commandName() + ":";
+		String prefix = first.harness().orElseThrow().commandName() + ":";
 		if (first.id().startsWith(prefix))
 			return prefix;
 		return "";
@@ -468,7 +468,7 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 	 *
 	 * @param testIds  the identifiers of the tests
 	 * @param profiles the profiles of each test's cells
-	 * @param prefix   the evaluator prefix of the cell addresses, or empty
+	 * @param prefix   the harness prefix of the cell addresses, or empty
 	 * @return the description
 	 */
 	private static String describeGroup(List<String> testIds, List<TrialProfile> profiles, String prefix)
@@ -801,8 +801,8 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 	 */
 	public List<String> unranked()
 	{
-		if (!byEvaluator.isEmpty())
-			return byEvaluator.values().stream().flatMap(local -> local.unranked().stream()).distinct().toList();
+		if (!byHarness.isEmpty())
+			return byHarness.values().stream().flatMap(local -> local.unranked().stream()).distinct().toList();
 		return ranking.unranked(inventory);
 	}
 
@@ -814,9 +814,9 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 	 */
 	public List<String> testsWithoutRankedCell()
 	{
-		if (!byEvaluator.isEmpty())
+		if (!byHarness.isEmpty())
 		{
-			return byEvaluator.values().stream().flatMap(local -> local.testsWithoutRankedCell().stream()).distinct().
+			return byHarness.values().stream().flatMap(local -> local.testsWithoutRankedCell().stream()).distinct().
 				toList();
 		}
 		return List.copyOf(withoutRankedCell(cells, ranking).keySet());
@@ -835,11 +835,11 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 	public TrialProfiles withScope(CertificationScope scope)
 	{
 		requireThat(scope, "scope").isNotNull();
-		if (!byEvaluator.isEmpty())
+		if (!byHarness.isEmpty())
 		{
 			Map<Harness, TrialProfiles> scoped = new EnumMap<>(Harness.class);
-			byEvaluator.forEach((evaluator, local) -> scoped.put(evaluator, local.withScope(scope)));
-			return forEvaluators(scoped);
+			byHarness.forEach((harness, local) -> scoped.put(harness, local.withScope(scope)));
+			return forHarnesses(scoped);
 		}
 		List<TrialProfile> kept = described;
 		if (scope != CertificationScope.DESCRIBED)
@@ -848,21 +848,21 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 	}
 
 	/**
-	 * Looks up an evaluator's inventory, ranking and cells within these profiles.
+	 * Looks up a harness's inventory, ranking and cells within these profiles.
 	 *
-	 * @param evaluator the requested evaluator
-	 * @return the evaluator's profile set, or this set if assignment has not happened yet
-	 * @throws NullPointerException     if {@code evaluator} is null
-	 * @throws IllegalArgumentException if assigned profiles do not contain the requested evaluator
+	 * @param harness the requested harness
+	 * @return the harness's profile set, or this set if assignment has not happened yet
+	 * @throws NullPointerException     if {@code harness} is null
+	 * @throws IllegalArgumentException if assigned profiles do not contain the requested harness
 	 */
-	public TrialProfiles forEvaluator(Harness evaluator)
+	public TrialProfiles forHarness(Harness harness)
 	{
-		requireThat(evaluator, "evaluator").isNotNull();
-		if (byEvaluator.isEmpty() && cells.getFirst().evaluator().orElse(evaluator) == evaluator)
+		requireThat(harness, "harness").isNotNull();
+		if (byHarness.isEmpty() && cells.getFirst().harness().orElse(harness) == harness)
 			return this;
-		TrialProfiles local = byEvaluator.get(evaluator);
+		TrialProfiles local = byHarness.get(harness);
 		if (local == null)
-			throw new IllegalArgumentException("No profile set for evaluation harness " + evaluator.commandName());
+			throw new IllegalArgumentException("No profile set for evaluation harness " + harness.commandName());
 		return local;
 	}
 

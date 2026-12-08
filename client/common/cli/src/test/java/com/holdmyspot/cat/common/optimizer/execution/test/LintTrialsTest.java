@@ -136,7 +136,7 @@ public final class LintTrialsTest
 		// Requirement: R-I91
 		Contract tiered = TierFixtures.tieredContract();
 		Contract contract = new Contract(tiered.requirements(), tiered.tests(),
-			TrialProfiles.forEvaluators(Map.of(Harness.CODEX, tiered.profiles())), tiered.judge(),
+			TrialProfiles.forHarnesses(Map.of(Harness.CODEX, tiered.profiles())), tiered.judge(),
 			tiered.limitations(), tiered.minimumPassRate(), tiered.salt());
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{

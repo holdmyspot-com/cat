@@ -905,21 +905,21 @@ public final class SessionRequestForwarderTest
 	}
 
 	/**
-	 * Verifies that an installed peer evaluator uses the owner's broker and request identifier with the evaluator's
+	 * Verifies that an installed peer harness uses the owner's broker and request identifier with the harness's
 	 * harness and artifact.
 	 *
 	 * @throws IOException if the fixture request or response cannot be read or written
 	 */
 	@Test(expectedExceptions = LaunchRefusedException.class, expectedExceptionsMessageRegExp = "The fixture stopped")
-	public void servesPeerEvaluatorThroughOwnerRoute() throws IOException
+	public void servesPeerHarnessThroughOwnerRoute() throws IOException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(),
-				"forward-evaluator-")).toRealPath());
+				"forward-harness-")).toRealPath());
 			UUID requestId = UUID.randomUUID();
-			Path evaluatorArtifact = Files.createDirectory(fixture.root.resolve("claude-artifact"));
+			Path harnessArtifact = Files.createDirectory(fixture.root.resolve("claude-artifact"));
 			Path results = fixture.root.resolve("results");
 			JsonMapper json = jvm.json();
 			Pause respond = () ->
@@ -927,8 +927,8 @@ public final class SessionRequestForwarderTest
 				requireThat(fixture.requests.resolve(requestId + ".tar"), "ownerRequest").isRegularFile();
 				fixture.readRequest();
 				JsonNode request = json.readTree(fixture.entries.get("request.json"));
-				requireThat(request.path("harness").asString(), "evaluatorHarness").isEqualTo("claude");
-				requireThat(request.path("agent").asString(), "evaluatorAgent").isEqualTo("evaluator-agent");
+				requireThat(request.path("harness").asString(), "harnessHarness").isEqualTo("claude");
+				requireThat(request.path("agent").asString(), "harnessAgent").isEqualTo("harness-agent");
 				requireThat(request.path("install_cat").asBoolean(false), "installCat").isTrue();
 				requireThat(request.path("plugins").size(), "extraPlugins").isEqualTo(0);
 				Path response = Files.createDirectories(fixture.responseDirectory());
@@ -939,15 +939,15 @@ public final class SessionRequestForwarderTest
 			{
 			})
 			{
-				RunnerSessions.Settings settings = new RunnerSessions.Settings(scope, evaluatorArtifact, results,
+				RunnerSessions.Settings settings = new RunnerSessions.Settings(scope, harnessArtifact, results,
 					List::of, false, Map.of(), fixture.root, HarnessCapacity.unlimited(), Clock.systemUTC(),
 					Yielding.fileReplacer());
-				Bridge bridge = RunnerSessions.evaluatorBridge(settings, "claude",
+				Bridge bridge = RunnerSessions.harnessBridge(settings, "claude",
 					SessionRequestForwarder.Route.SERVER, fixture.requests);
 				bridge.serveTrial(requestId, Optional.empty(), fixture.project, List.of("--project",
 					fixture.project.toString(), "--results", results.toString(), "--model", "model-a", "--effort",
-					"effort-a", "--agent", "evaluator-agent", "--install-cat", "--artifact",
-					evaluatorArtifact.toString()), new StringReader(""), new StringWriter());
+					"effort-a", "--agent", "harness-agent", "--install-cat", "--artifact",
+					harnessArtifact.toString()), new StringReader(""), new StringWriter());
 			}
 		}
 	}

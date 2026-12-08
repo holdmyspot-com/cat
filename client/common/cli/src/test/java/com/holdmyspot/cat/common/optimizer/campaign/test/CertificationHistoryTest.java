@@ -108,12 +108,12 @@ public final class CertificationHistoryTest
 	}
 
 	/**
-	 * A joint receipt remains the latest entry for one evaluator after the other delivers again.
+	 * A joint receipt remains the latest entry for one harness after the other delivers again.
 	 *
 	 * @throws IOException if the history cannot be written or read
 	 */
 	@Test
-	public void indexesJointReceiptByEachEvaluator() throws IOException
+	public void indexesJointReceiptByEachHarness() throws IOException
 	{
 		// Requirement: R-M6, R-L9
 		CertificationRecord joint = jointRecord();
@@ -138,10 +138,10 @@ public final class CertificationHistoryTest
 	}
 
 	/**
-	 * Observing one evaluator's current environment leaves the other evaluator's conditions unchecked.
+	 * Observing one harness's current environment leaves the other harness's conditions unchecked.
 	 */
 	@Test
-	public void observesOnlyTheMatchingEvaluator()
+	public void observesOnlyTheMatchingHarness()
 	{
 		// Requirement: R-M7, R-L9
 		CertificationRecord joint = jointRecord();
@@ -210,9 +210,9 @@ public final class CertificationHistoryTest
 		requireThat(changed.status(), "ownerJudgeStatus").isEqualTo(Applicability.Status.HISTORICAL);
 		requireThat(changed.changed(), "changed").isEqualTo(List.of(MeasurementCondition.JUDGE));
 
-		MeasurementIdentity evaluator = new MeasurementIdentity(Map.of(MeasurementCondition.PROVIDER, "claude",
+		MeasurementIdentity harness = new MeasurementIdentity(Map.of(MeasurementCondition.PROVIDER, "claude",
 			MeasurementCondition.JUDGE, "3"));
-		Applicability unchecked = peer.applicability(peer.promptFiles(), evaluator, Contract.DEFAULT_MINIMUM_PASS_RATE);
+		Applicability unchecked = peer.applicability(peer.promptFiles(), harness, Contract.DEFAULT_MINIMUM_PASS_RATE);
 		requireThat(unchecked.status(), "peerJudgeStatus").isEqualTo(Applicability.Status.CURRENT);
 		requireThat(unchecked.unchecked(), "unchecked").contains(MeasurementCondition.JUDGE);
 	}
@@ -728,7 +728,7 @@ public final class CertificationHistoryTest
 	}
 
 	/**
-	 * Returns one attempt's certification with evidence from two evaluators and an unused inventory cell.
+	 * Returns one attempt's certification with evidence from two harnesses and an unused inventory cell.
 	 *
 	 * @return the certification record
 	 */

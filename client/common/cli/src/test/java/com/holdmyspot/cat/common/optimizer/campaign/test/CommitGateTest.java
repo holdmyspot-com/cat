@@ -243,11 +243,11 @@ public final class CommitGateTest
 	}
 
 	/**
-	 * Extra development passes from one evaluator cannot make up a shortfall in another evaluator's cell for the
+	 * Extra development passes from one harness cannot make up a shortfall in another harness's cell for the
 	 * same test.
 	 */
 	@Test
-	public void sharedGateNeedsBothEvaluators()
+	public void sharedGateNeedsBothHarnesses()
 	{
 		// Requirement: R-L8
 		Builder shared = CommitTest.readyShared();
@@ -260,8 +260,8 @@ public final class CommitGateTest
 	}
 
 	/**
-	 * Verifies that one evaluator's development regression keeps the shared candidate from being committed although the
-	 * other evaluator passes it.
+	 * Verifies that one harness's development regression keeps the shared candidate from being committed although the
+	 * other harness passes it.
 	 */
 	@Test
 	public void sharedRegressionBlocksCommit()
@@ -277,8 +277,8 @@ public final class CommitGateTest
 	}
 
 	/**
-	 * Verifies that a development outcome measured on a shared candidate's predecessor, or in the other evaluator,
-	 * does not count toward the commit gate of an evaluator's cell.
+	 * Verifies that a development outcome measured on a shared candidate's predecessor, or in the other harness,
+	 * does not count toward the commit gate of a harness's cell.
 	 */
 	@Test
 	public void sharedGateCountsWorkingCellOnly()
@@ -302,7 +302,7 @@ public final class CommitGateTest
 			isEqualTo(Builder.counts(101, 0));
 		requireThat(replaced.development().count("codex:safety"), "codexAfterClaudePass").
 			isEqualTo(Builder.counts(99, 0));
-		requireThat(CommitGate.isCommitDue(replaced), "otherEvaluatorPass").isFalse();
+		requireThat(CommitGate.isCommitDue(replaced), "otherHarnessPass").isFalse();
 
 		replaced = TransitionSteps.assign(replaced, Purpose.DEVELOPMENT, "codex:safety");
 		replaced = TransitionSteps.run(replaced, TransitionSteps.last(replaced), Verdict.PASS);

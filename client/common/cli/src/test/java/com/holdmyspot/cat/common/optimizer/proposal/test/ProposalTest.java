@@ -1402,12 +1402,12 @@ public final class ProposalTest
 	}
 
 	/**
-	 * Verifies that restoring a shared proposal keeps its evaluator profiles and shows the weakest cells of both.
+	 * Verifies that restoring a shared proposal keeps its harness profiles and shows the weakest cells of both.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected
 	 */
 	@Test
-	public void derivesProfilesForEachEvaluator() throws InvalidProposalException
+	public void derivesProfilesForEachHarness() throws InvalidProposalException
 	{
 		TrialProfile peerProfile = TrialProfile.stored("haiku", "low");
 		ProfileEvidence peer = evidence(new ProfileCatalog("peer catalog", List.of(peerProfile)), Map.of());
@@ -1424,12 +1424,12 @@ public final class ProposalTest
 
 		requireThat(restored, "evidence").isEqualTo(shared);
 		requireThat(reopened.contract().profiles(), "reopenedProfiles").isEqualTo(proposal.contract().profiles());
-		requireThat(reopened.contract().profiles().forEvaluator(Harness.CLAUDE).inventory(), "peerInventory").
+		requireThat(reopened.contract().profiles().forHarness(Harness.CLAUDE).inventory(), "peerInventory").
 			isEqualTo(peer.inventory());
-		requireThat(reopened.contract().profiles().forEvaluator(Harness.CODEX).inventory(), "ownerInventory").
+		requireThat(reopened.contract().profiles().forHarness(Harness.CODEX).inventory(), "ownerInventory").
 			isEqualTo(PROFILES.inventory());
 		for (Cell cell : reopened.contract().cells())
-			requireThat(cell.id(), "cellId").contains(cell.evaluator().orElseThrow().commandName());
+			requireThat(cell.id(), "cellId").contains(cell.harness().orElseThrow().commandName());
 
 		Proposal rendered = Proposal.of(reopened, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
@@ -2113,10 +2113,10 @@ public final class ProposalTest
 	}
 
 	/**
-	 * Each evaluator's author input keeps its own plugin source and names an explicitly empty configuration.
+	 * Each harness's author input keeps its own plugin source and names an explicitly empty configuration.
 	 */
 	@Test
-	public void requestListsPluginsByEvaluator()
+	public void requestListsPluginsByHarness()
 	{
 		// Requirement: R-L6, R-W10
 		ContractAuthorProtocol author = new ContractAuthorProtocol(json, schema, judge,
@@ -2128,7 +2128,7 @@ public final class ProposalTest
 
 		String input = author.request(PROMPT_SYSTEM, PROFILES, hooks, List.of(), Set.of(), SALT).turns().getFirst();
 
-		requireThat(input, "input").contains("Evaluator `claude`\n\nnone\n\nEvaluator `codex`\n\n" +
+		requireThat(input, "input").contains("Harness `claude`\n\nnone\n\nHarness `codex`\n\n" +
 			"- `cat`, built by the project, with these project paths written over it: `source/rules` → `rules/codex`\n" +
 			"- `tools@market`, installed by the user\n");
 		requireThat(input, "hooks").contains("Claude Code hook registrations\nnone\n\nCodex hook registrations\n" +
@@ -2137,17 +2137,17 @@ public final class ProposalTest
 	}
 
 	/**
-	 * A shared proposal keeps plugin sources, coverage warnings and unapproved hooks qualified by evaluator.
+	 * A shared proposal keeps plugin sources, coverage warnings and unapproved hooks qualified by harness.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected
 	 */
 	@Test
-	public void proposalListsPluginsByEvaluator() throws InvalidProposalException
+	public void proposalListsPluginsByHarness() throws InvalidProposalException
 	{
 		// Requirement: R-L6, R-W12
 		PluginCheck codex = new PluginCheck(List.of(builtPlugin()), List.of(Path.of("rules/codex-only.md")), List.of(),
 			List.of(), List.of(), List.of("cat SessionStart ./start.sh"), Map.of());
-		PluginCheck shared = PluginCheck.forEvaluators(Map.of(Harness.CODEX, codex, Harness.CLAUDE, PluginCheck.NONE));
+		PluginCheck shared = PluginCheck.forHarnesses(Map.of(Harness.CODEX, codex, Harness.CLAUDE, PluginCheck.NONE));
 
 		String text = pluginProposal(shared).render();
 

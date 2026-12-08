@@ -15,7 +15,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * The cells of a confirmed campaign: its certification scope and, per test and evaluator, the weakest cell and
+ * The cells of a confirmed campaign: its certification scope and, per test and harness, the weakest cell and
  * development cells.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
@@ -57,7 +57,7 @@ public record CellTierReport(CertificationScope scope, int scopeCells, List<Test
 		Contract contract = campaign.contract();
 		List<Cell> development = CellTier.developmentCells(campaign);
 		List<TestCells> tests = new ArrayList<>();
-		boolean shared = contract.profiles().byEvaluator().size() > 1;
+		boolean shared = contract.profiles().byHarness().size() > 1;
 		List<Cell> weakestCells = CellTier.weakestCells(contract);
 		for (PromptTest test : contract.tests())
 		{
@@ -66,27 +66,27 @@ public record CellTierReport(CertificationScope scope, int scopeCells, List<Test
 				if (!weakest.testId().equals(test.id()))
 					continue;
 				List<String> cells = development.stream().filter(cell ->
-					cell.testId().equals(test.id()) && cell.evaluator().equals(weakest.evaluator())).map(Cell::id).toList();
-				Optional<Harness> evaluator = Optional.empty();
+					cell.testId().equals(test.id()) && cell.harness().equals(weakest.harness())).map(Cell::id).toList();
+				Optional<Harness> harness = Optional.empty();
 				if (shared)
-					evaluator = weakest.evaluator();
-				tests.add(new TestCells(test.id(), weakest.id(), cells, evaluator));
+					harness = weakest.harness();
+				tests.add(new TestCells(test.id(), weakest.id(), cells, harness));
 			}
 		}
 		return new CellTierReport(contract.profiles().scope(), CellTier.scopeCells(contract).size(), tests);
 	}
 
 	/**
-	 * One test and evaluator's weakest cell and development cells.
+	 * One test and harness's weakest cell and development cells.
 	 * <p>
 	 * <b>Thread Safety:</b> This class is thread-safe.
 	 *
 	 * @param test             the test's identifier
 	 * @param weakestCell      the identifier of the test's weakest cell
 	 * @param developmentCells the identifiers of the test's development cells, in contract order
-	 * @param evaluator        the evaluator if the report covers more than one harness
+	 * @param harness        the harness if the report covers more than one harness
 	 */
-	public record TestCells(String test, String weakestCell, List<String> developmentCells, Optional<Harness> evaluator)
+	public record TestCells(String test, String weakestCell, List<String> developmentCells, Optional<Harness> harness)
 	{
 		/**
 		 * Creates a test's cells.
@@ -94,7 +94,7 @@ public record CellTierReport(CertificationScope scope, int scopeCells, List<Test
 		 * @param test             the test's identifier
 		 * @param weakestCell      the identifier of the test's weakest cell
 		 * @param developmentCells the identifiers of the test's development cells, in contract order
-		 * @param evaluator        the evaluator if the report covers more than one harness
+		 * @param harness        the harness if the report covers more than one harness
 		 * @throws NullPointerException     if any of the arguments are null
 		 * @throws IllegalArgumentException if {@code test} or {@code weakestCell} are blank, or
 		 *   {@code developmentCells} is empty
@@ -104,7 +104,7 @@ public record CellTierReport(CertificationScope scope, int scopeCells, List<Test
 			requireThat(test, "test").isNotBlank();
 			requireThat(weakestCell, "weakestCell").isNotBlank();
 			requireThat(developmentCells, "developmentCells").isNotEmpty();
-			requireThat(evaluator, "evaluator").isNotNull();
+			requireThat(harness, "harness").isNotNull();
 			developmentCells = List.copyOf(developmentCells);
 		}
 	}

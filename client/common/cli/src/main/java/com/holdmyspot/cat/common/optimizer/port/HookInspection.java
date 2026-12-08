@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * The result of resolving an evaluator's startup hook comparison and inspecting its trial approvals.
+ * The result of resolving a harness's startup hook comparison and inspecting its trial approvals.
  *
  * @param pairs the hooks eligible to run in both workspaces
  * @param unapproved the trial plugin hooks that lack verified approval, present only when approvals were inspected

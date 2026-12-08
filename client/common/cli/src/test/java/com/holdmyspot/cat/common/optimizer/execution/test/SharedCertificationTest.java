@@ -52,7 +52,7 @@ import java.util.Set;
 import org.testng.annotations.Test;
 
 /**
- * Tests a shared certification and its delivery through the driver's evaluator ports.
+ * Tests a shared certification and its delivery through the driver's harness ports.
  */
 public final class SharedCertificationTest
 {
@@ -72,13 +72,13 @@ public final class SharedCertificationTest
 	}
 
 	/**
-	 * Reopening after one evaluator passes preserves that decision and queues only the unfinished trial. The driver
-	 * appends one certification after both evaluators pass the same frozen candidate.
+	 * Reopening after one harness passes preserves that decision and queues only the unfinished trial. The driver
+	 * appends one certification after both harnesses pass the same frozen candidate.
 	 *
 	 * @throws IOException if the fixture cannot be used
 	 */
 	@Test
-	public void deliversOnlyAfterBothEvaluatorsPass() throws IOException
+	public void deliversOnlyAfterBothHarnessesPass() throws IOException
 	{
 		// Requirement: R-L9
 		Campaign initial = onePassShort();
@@ -92,8 +92,8 @@ public final class SharedCertificationTest
 				InventoryScanner.scan(project, Set.of()), project);
 			List<Sha256> codex = new ArrayList<>();
 			List<Sha256> claude = new ArrayList<>();
-			DriverContext context = harness.context(harness.sessions(), Map.of(Harness.CODEX, evaluator(harness, codex),
-				Harness.CLAUDE, evaluator(harness, claude)), LOADER_CONDITIONS);
+			DriverContext context = harness.context(harness.sessions(), Map.of(Harness.CODEX, harness(harness, codex),
+				Harness.CLAUDE, harness(harness, claude)), LOADER_CONDITIONS);
 			CertificationAttempt partialAttempt;
 			TrialKey interrupted;
 			try (Driver driver = Driver.open(context, initial.header().id()).orElseThrow())
@@ -144,7 +144,7 @@ public final class SharedCertificationTest
 				requireThat(delivered.entries().size(), "historySize").isEqualTo(1);
 				CertificationRecord record = delivered.records().getFirst();
 				requireThat(record.snapshot(), "snapshot").isEqualTo(Optional.of(snapshot));
-				requireThat(record.evaluatorCells(), "measuredCells").
+				requireThat(record.harnessCells(), "measuredCells").
 					isEqualTo(Map.of("claude", List.of(CLAUDE_CELL), "codex", List.of(CODEX_CELL)));
 				requireThat(record.identity().valueOf(CODEX_CELL, MeasurementCondition.LOADER_CONFIGURATION),
 					"codexLoader").isEqualTo("codex-loader");
@@ -155,13 +155,13 @@ public final class SharedCertificationTest
 	}
 
 	/**
-	 * Formal failures in one evaluator end the joint attempt uncertified although the other evaluator's cell has already
+	 * Formal failures in one harness end the joint attempt uncertified although the other harness's cell has already
 	 * certified the same frozen candidate, and nothing is delivered or certified.
 	 *
 	 * @throws IOException if the fixture cannot be used
 	 */
 	@Test
-	public void oneEvaluatorBelowMinimumBlocksDelivery() throws IOException
+	public void oneHarnessBelowMinimumBlocksDelivery() throws IOException
 	{
 		// Requirement: R-L9
 		DecisionBoundaries boundaries = Boundaries.standard(2);
@@ -183,8 +183,8 @@ public final class SharedCertificationTest
 					return harness.failed();
 				return harness.passed();
 			});
-			DriverContext context = harness.context(harness.sessions(), Map.of(Harness.CODEX, evaluator(harness, codex),
-				Harness.CLAUDE, evaluator(harness, claude, claudeRequests)), LOADER_CONDITIONS);
+			DriverContext context = harness.context(harness.sessions(), Map.of(Harness.CODEX, harness(harness, codex),
+				Harness.CLAUDE, harness(harness, claude, claudeRequests)), LOADER_CONDITIONS);
 			Campaign ended;
 			try (Driver driver = Driver.open(context, initial.header().id()).orElseThrow())
 			{
@@ -227,7 +227,7 @@ public final class SharedCertificationTest
 	}
 
 	/**
-	 * Returns a two-evaluator attempt that needs one more formal pass per cell.
+	 * Returns a two-harness attempt that needs one more formal pass per cell.
 	 *
 	 * @return the campaign
 	 */
@@ -239,7 +239,7 @@ public final class SharedCertificationTest
 	}
 
 	/**
-	 * Returns a running two-evaluator attempt on one frozen candidate with no formal failures.
+	 * Returns a running two-harness attempt on one frozen candidate with no formal failures.
 	 *
 	 * @param boundaries   the attempt's decision boundaries
 	 * @param codexPasses  the Codex cell's adopted formal passes
@@ -254,7 +254,7 @@ public final class SharedCertificationTest
 			filter(requirement -> requirement.id().equals("r2")).toList();
 		TrialProfiles local = TrialProfiles.compute(fixture.profiles().inventory(), fixture.profiles().ranking(),
 			List.of(), List.of(), List.of(), requirements, tests);
-		TrialProfiles shared = TrialProfiles.forEvaluators(Map.of(Harness.CODEX, local, Harness.CLAUDE, local));
+		TrialProfiles shared = TrialProfiles.forHarnesses(Map.of(Harness.CODEX, local, Harness.CLAUDE, local));
 		Contract contract = new Contract(requirements, tests, shared, fixture.judge(), fixture.limitations(),
 			fixture.minimumPassRate(), fixture.salt());
 		Header old = new Builder().build().header();
@@ -267,26 +267,26 @@ public final class SharedCertificationTest
 	}
 
 	/**
-	 * Records the staged snapshot of requests routed to an evaluator.
+	 * Records the staged snapshot of requests routed to a harness.
 	 *
 	 * @param harness the driver fixture
-	 * @param snapshots the snapshots recorded in this evaluator
-	 * @return the evaluator's fake session port
+	 * @param snapshots the snapshots recorded in this harness
+	 * @return the harness's fake session port
 	 */
-	private static SessionPort evaluator(DriverHarness harness, List<Sha256> snapshots)
+	private static SessionPort harness(DriverHarness harness, List<Sha256> snapshots)
 	{
-		return evaluator(harness, snapshots, Collections.newSetFromMap(new IdentityHashMap<>()));
+		return harness(harness, snapshots, Collections.newSetFromMap(new IdentityHashMap<>()));
 	}
 
 	/**
-	 * Records the staged snapshot and the request of each session routed to an evaluator.
+	 * Records the staged snapshot and the request of each session routed to a harness.
 	 *
 	 * @param harness the driver fixture
-	 * @param snapshots the snapshots recorded in this evaluator
-	 * @param requests the requests recorded in this evaluator
-	 * @return the evaluator's fake session port
+	 * @param snapshots the snapshots recorded in this harness
+	 * @param requests the requests recorded in this harness
+	 * @return the harness's fake session port
 	 */
-	private static SessionPort evaluator(DriverHarness harness, List<Sha256> snapshots, Set<SessionRequest> requests)
+	private static SessionPort harness(DriverHarness harness, List<Sha256> snapshots, Set<SessionRequest> requests)
 	{
 		return new FakeSessionPort()
 		{

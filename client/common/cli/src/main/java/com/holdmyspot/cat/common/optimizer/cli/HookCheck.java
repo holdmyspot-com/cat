@@ -82,14 +82,14 @@ public final class HookCheck
 	}
 
 	/**
-	 * Sends prepared project copies to the peer evaluator through the owning session.
+	 * Sends prepared project copies to the peer harness through the owning session.
 	 *
 	 * @param comparator the authenticated peer comparison
 	 * @param trialSource the staged source for trial workspaces
 	 * @param forkSource the full project staged for production
 	 * @param plugins the staged plugin inputs for the trial
 	 * @param scratch the parent of the temporary workspace copies
-	 * @return the observations returned by the evaluator
+	 * @return the observations returned by the harness
 	 * @throws IOException if the workspace copies or the peer comparison fail
 	 * @throws InterruptedException if the comparison is interrupted
 	 */
@@ -137,9 +137,9 @@ public final class HookCheck
 	}
 
 	/**
-	 * Runs hooks already paired by the evaluator against two prepared workspace copies.
+	 * Runs hooks already paired by the harness against two prepared workspace copies.
 	 *
-	 * @param inspection the paired invocations and any unapproved hooks observed by the evaluator
+	 * @param inspection the paired invocations and any unapproved hooks observed by the harness
 	 * @param launcher starts each invocation within the owner's tool policy
 	 * @param production the prepared production workspace
 	 * @param trial the prepared trial workspace
@@ -164,9 +164,9 @@ public final class HookCheck
 	}
 
 	/**
-	 * Matches declarations for an evaluator whose hooks run without separate native approvals.
+	 * Matches declarations for a harness whose hooks run without separate native approvals.
 	 *
-	 * @param hooks the evaluator's declaration reader
+	 * @param hooks the harness's declaration reader
 	 * @return the source that pairs matching declarations in their original order
 	 */
 	static HookPairResolver matchingDeclarations(InvocationSource hooks)
@@ -280,18 +280,18 @@ public final class HookCheck
 	}
 
 	/**
-	 * Obtains an evaluator's declarations without executing a hook.
+	 * Obtains a harness's declarations without executing a hook.
 	 */
 	@FunctionalInterface
 	interface InvocationSource
 	{
 		/**
-		 * Returns the commands the evaluator declares for the fixed comparison prompt.
+		 * Returns the commands the harness declares for the fixed comparison prompt.
 		 *
 		 * @param project the copied workspace
 		 * @param trialHome the fresh trial home, or empty for a production comparison
-		 * @return the evaluator's hook invocations
-		 * @throws IOException if the evaluator cannot inspect its configuration
+		 * @return the harness's hook invocations
+		 * @throws IOException if the harness cannot inspect its configuration
 		 * @throws InterruptedException if the inspection is interrupted
 		 */
 		List<HookInvocation> read(Path project, Optional<Path> trialHome) throws IOException, InterruptedException;
@@ -315,7 +315,7 @@ public final class HookCheck
 	}
 
 	/**
-	 * Invokes the peer evaluator through the owner's request server.
+	 * Invokes the peer harness through the owner's request server.
 	 */
 	@FunctionalInterface
 	interface PeerComparator

@@ -534,27 +534,27 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Returns a protocol that validates exit-status evidence against every selected evaluator.
+	 * Returns a protocol that validates exit-status evidence against every selected harness.
 	 *
 	 * @param root the project root
 	 * @param campaign the campaign
-	 * @param evaluators the staged evaluator reports
+	 * @param harnesses the staged harness reports
 	 * @return the owner's contract-author protocol
 	 * @throws IOException if an installed role profile or recorded scenario cannot be read
 	 */
 	private ContractAuthorProtocol contractAuthor(Path root, Campaign campaign,
-		Map<Harness, EvaluatorMetadata> evaluators) throws IOException
+		Map<Harness, HarnessMetadata> harnesses) throws IOException
 	{
 		Header header = campaign.header();
 		boolean reportsExitStatus = scope.sessions().reportsExitStatus();
-		if (!evaluators.isEmpty())
-			reportsExitStatus = evaluators.values().stream().allMatch(evaluator -> evaluator.runtime().reportsExitStatus());
+		if (!harnesses.isEmpty())
+			reportsExitStatus = harnesses.values().stream().allMatch(harness -> harness.runtime().reportsExitStatus());
 		JudgeTemplate judge = new JudgeTemplate(scope.json(), scope.profiles().roleProfile());
 		RegressionScenarios scenarios = regressionScenarios(root);
-		if (!evaluators.isEmpty())
+		if (!harnesses.isEmpty())
 		{
 			return new ContractAuthorProtocol(scope.json(), schema, judge, scenarios, header.target(), header.goal(),
-				reportsExitStatus, evaluatorPlugins(campaign), scope.launcher(), scope.profiles()::toolOutputBytes);
+				reportsExitStatus, harnessPlugins(campaign), scope.launcher(), scope.profiles()::toolOutputBytes);
 		}
 		return new ContractAuthorProtocol(scope.json(), schema, judge, scenarios, header.target(), header.goal(),
 			reportsExitStatus, campaign.plugins().orElseThrow(), scope.launcher(), scope.profiles()::toolOutputBytes);
@@ -679,7 +679,7 @@ public final class OptimizerCore implements Core
 	 * @param extraPermissions the file of extra permissions for a new campaign, or {@code null} if the user named
 	 *   none. A resumed campaign keeps the permissions it was started with, so a file whose permissions differ from
 	 *   them is refused.
-	 * @param requested the explicit evaluator set, or empty to use the default for a new or resumed campaign
+	 * @param requested the explicit harness set, or empty to use the default for a new or resumed campaign
 	 * @param sliceStart when the command started, which bounds the guard pilot that the command runs
 	 * @return the result
 	 * @throws CommandRefusedException if the command is refused
@@ -703,7 +703,7 @@ public final class OptimizerCore implements Core
 		}
 		CampaignStore store = scope.store();
 		Registry.Opening opening = Registry.open(headers(), ownerSession, root, absolute, scope.harness());
-		Set<Harness> evaluators = switch (opening)
+		Set<Harness> harnesses = switch (opening)
 		{
 			case Registry.Opening.Refuse refuse -> throw refused(refuse.owner());
 			case Registry.Opening.Resume resume ->
@@ -713,7 +713,7 @@ public final class OptimizerCore implements Core
 				if (!requested.isEmpty() && !requested.equals(recorded))
 				{
 					throw new CommandRefusedException("Campaign " + header.id() + " evaluates with " +
-						evaluatorNames(recorded) + ". The start command requests " + evaluatorNames(requested) +
+						harnessNames(recorded) + ". The start command requests " + harnessNames(requested) +
 						". To change evaluation harnesses, start a new campaign.");
 				}
 				yield recorded;
@@ -736,21 +736,21 @@ public final class OptimizerCore implements Core
 				requireUnchangedInputs(resume.header(), goal, extraPermissions);
 				return resume(root, store, resume.header(), sliceStart);
 			}
-			return create(root, store, absolute, ceiling, goal, extraPermissions, evaluators, sliceStart);
+			return create(root, store, absolute, ceiling, goal, extraPermissions, harnesses, sliceStart);
 		});
 	}
 
 	/**
-	 * Verifies that each selected evaluator can read the initial target before creating an optimizer campaign.
+	 * Verifies that each selected harness can read the initial target before creating an optimizer campaign.
 	 *
 	 * @param root the project root
 	 * @param target the project-relative target
 	 * @param selected the requested evaluation harnesses
 	 * @param cleanup the owner of any temporary source and frozen bases
 	 * @return the preflight fork and frozen plugins, if a new shared campaign needs plugins
-	 * @throws CommandRefusedException if the shared configuration or an evaluator cannot be used
+	 * @throws CommandRefusedException if the shared configuration or a harness cannot be used
 	 * @throws IOException if the command cannot prepare the temporary source
-	 * @throws InterruptedException if the command is interrupted waiting for an evaluator
+	 * @throws InterruptedException if the command is interrupted waiting for a harness
 	 */
 	private Optional<ForkInputs> prepareStart(Path root, Path target, Set<Harness> selected,
 		TemporaryDirectories cleanup)
@@ -759,18 +759,18 @@ public final class OptimizerCore implements Core
 		if (selected.equals(Set.of(scope.harness())))
 			return Optional.empty();
 		Map<Harness, List<PromptConfiguration.ConfiguredPlugin>> configured = new EnumMap<>(Harness.class);
-		for (Harness evaluator : new TreeSet<>(selected))
+		for (Harness harness : new TreeSet<>(selected))
 		{
 			try
 			{
-				configured.put(evaluator, configuredPlugins(root, target, evaluator));
+				configured.put(harness, configuredPlugins(root, target, harness));
 			}
 			catch (CommandRefusedException e)
 			{
-				throw evaluatorUnavailable(evaluator, e.getMessage(), e);
+				throw harnessUnavailable(harness, e.getMessage(), e);
 			}
 		}
-		Path scratch = cleanup.add(Files.createTempDirectory(scope.temporaryDirectory(), "evaluator-preflight-"));
+		Path scratch = cleanup.add(Files.createTempDirectory(scope.temporaryDirectory(), "harness-preflight-"));
 		if (configured.values().stream().anyMatch(plugins -> !plugins.isEmpty()))
 			return Optional.of(prepareSharedPlugins(root, target, scratch, configured));
 		Set<Path> paths = new HashSet<>();
@@ -782,7 +782,7 @@ public final class OptimizerCore implements Core
 		}
 		ForkTree tree = ForkTree.record(root, scratch, paths);
 		Path staged = new StagedSources(tree, scratch.resolve("stage")).stage(Overlay.of(tree.inventory()), Set.of());
-		verifyTrialRoutes(evaluatorReports(root, staged, target, selected, Map.of()));
+		verifyTrialRoutes(harnessReports(root, staged, target, selected, Map.of()));
 		return Optional.empty();
 	}
 
@@ -790,7 +790,7 @@ public final class OptimizerCore implements Core
 	 * A fork and the ordered plugin lists frozen in its workspace.
 	 *
 	 * @param fork the verified project files and base copies
-	 * @param plugins the plugins prepared for each selected evaluator in configuration order
+	 * @param plugins the plugins prepared for each selected harness in configuration order
 	 */
 	private record ForkInputs(ForkView fork, Map<Harness, List<TrialPlugin>> plugins)
 	{
@@ -882,9 +882,9 @@ public final class OptimizerCore implements Core
 	 * @param root the project root
 	 * @param target the project-relative target
 	 * @param scratch the temporary directory to own this worktree and its pinned copies
-	 * @param configured the ordered trial plugin configurations by evaluator
+	 * @param configured the ordered trial plugin configurations by harness
 	 * @return the frozen inputs
-	 * @throws CommandRefusedException if the fork, a plugin or an evaluator is unavailable
+	 * @throws CommandRefusedException if the fork, a plugin or a harness is unavailable
 	 * @throws IOException if the source or plugin bases cannot be created or removed
 	 * @throws InterruptedException if a build or a peer process is interrupted
 	 */
@@ -906,18 +906,18 @@ public final class OptimizerCore implements Core
 			Map<Harness, List<TrialPlugin>> prepared = new EnumMap<>(Harness.class);
 			for (Map.Entry<Harness, List<PromptConfiguration.ConfiguredPlugin>> entry : configured.entrySet())
 			{
-				Harness evaluator = entry.getKey();
+				Harness harness = entry.getKey();
 				try
 				{
 					SortedSet<Path> prompts = new TreeSet<>(Set.of(target));
-					prepared.put(evaluator, prepareTrialPlugins(root, fork, target, prompts, entry.getValue(), evaluator));
+					prepared.put(harness, prepareTrialPlugins(root, fork, target, prompts, entry.getValue(), harness));
 				}
 				catch (CommandRefusedException | IOException e)
 				{
-					throw evaluatorUnavailable(evaluator, e.getMessage(), e);
+					throw harnessUnavailable(harness, e.getMessage(), e);
 				}
 			}
-			verifyPreparedEvaluators(root, target, fork, prepared);
+			verifyPreparedHarnesses(root, target, fork, prepared);
 			return new ForkInputs(fork, Map.copyOf(prepared));
 		}
 		finally
@@ -927,33 +927,33 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Checks that every selected evaluator loads the target with its own frozen plugin copies.
+	 * Checks that every selected harness loads the target with its own frozen plugin copies.
 	 *
 	 * @param root the project root
 	 * @param target the project-relative target
 	 * @param fork the project files and frozen bases
-	 * @param plugins the trial plugins of each evaluator
-	 * @throws CommandRefusedException if an evaluator cannot load the target or start trials
+	 * @param plugins the trial plugins of each harness
+	 * @throws CommandRefusedException if a harness cannot load the target or start trials
 	 * @throws IOException if the source cannot be staged
-	 * @throws InterruptedException if an evaluator probe is interrupted
+	 * @throws InterruptedException if a harness probe is interrupted
 	 */
-	private void verifyPreparedEvaluators(Path root, Path target, ForkView fork,
+	private void verifyPreparedHarnesses(Path root, Path target, ForkView fork,
 		Map<Harness, List<TrialPlugin>> plugins) throws CommandRefusedException, IOException, InterruptedException
 	{
 		WorkspacePort workspace = fork.workspace();
 		Path staged = workspace.stage(Overlay.of(fork.inventory()), Set.of());
-		verifyTrialRoutes(evaluatorReports(root, staged, target, plugins.keySet(), evaluatorBases(plugins, workspace)));
+		verifyTrialRoutes(harnessReports(root, staged, target, plugins.keySet(), harnessBases(plugins, workspace)));
 	}
 
 	/**
 	 * Checks whether the serving owner can launch each peer that successfully probed its loader.
 	 *
-	 * @param observed the evaluator evidence
+	 * @param observed the harness evidence
 	 * @throws CommandRefusedException if a peer cannot launch through the owner
 	 */
-	private void verifyTrialRoutes(Map<Harness, EvaluatorMetadata> observed) throws CommandRefusedException
+	private void verifyTrialRoutes(Map<Harness, HarnessMetadata> observed) throws CommandRefusedException
 	{
-		for (EvaluatorMetadata metadata : observed.values())
+		for (HarnessMetadata metadata : observed.values())
 		{
 			if (metadata.harness() != scope.harness())
 				requirePeerPort(metadata);
@@ -961,45 +961,45 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Observes loader and profile evidence for each selected evaluator, or names the evaluator that cannot run.
+	 * Observes loader and profile evidence for each selected harness, or names the harness that cannot run.
 	 *
 	 * @param root the project root
 	 * @param staged the existing staged source
 	 * @param target the project-relative target
 	 * @param selected the requested evaluation harnesses
-	 * @param plugins the pinned plugin bases the evaluator will install, with absent keys meaning no plugins
-	 * @return the evaluator reports
-	 * @throws CommandRefusedException if a report cannot be read or its evaluator does not load the target
-	 * @throws InterruptedException if the command is interrupted waiting for an evaluator
+	 * @param plugins the pinned plugin bases the harness will install, with absent keys meaning no plugins
+	 * @return the harness reports
+	 * @throws CommandRefusedException if a report cannot be read or its harness does not load the target
+	 * @throws InterruptedException if the command is interrupted waiting for a harness
 	 */
-	private Map<Harness, EvaluatorMetadata> evaluatorReports(Path root, Path staged, Path target, Set<Harness> selected,
+	private Map<Harness, HarnessMetadata> harnessReports(Path root, Path staged, Path target, Set<Harness> selected,
 		Map<Harness, List<PluginBase>> plugins)
 		throws CommandRefusedException, InterruptedException
 	{
-		Map<Harness, EvaluatorMetadata> observed = new EnumMap<>(Harness.class);
-		for (Harness evaluator : new TreeSet<>(selected))
+		Map<Harness, HarnessMetadata> observed = new EnumMap<>(Harness.class);
+		for (Harness harness : new TreeSet<>(selected))
 		{
-			EvaluatorMetadata metadata;
+			HarnessMetadata metadata;
 			try
 			{
-				List<PluginBase> bases = plugins.getOrDefault(evaluator, List.of());
-				if (evaluator == scope.harness())
-					metadata = EvaluatorInfo.inspect(scope, root, staged, target, bases);
+				List<PluginBase> bases = plugins.getOrDefault(harness, List.of());
+				if (harness == scope.harness())
+					metadata = HarnessInfo.inspect(scope, root, staged, target, bases);
 				else
-					metadata = scope.peerEvaluatorMetadata(evaluator, root, staged, target, bases);
+					metadata = scope.peerHarnessMetadata(harness, root, staged, target, bases);
 			}
 			catch (IOException e)
 			{
-				throw evaluatorUnavailable(evaluator, e.getMessage(), e);
+				throw harnessUnavailable(harness, e.getMessage(), e);
 			}
 			if (metadata.refusal().isPresent())
 				throw new CommandRefusedException(metadata.refusal().get(), null,
-					CommandRefusedException.Reason.EVALUATOR_UNAVAILABLE);
-			List<UnreachableReference> unreachable = metadata.observations().map(EvaluatorObservations::unreachable).
+					CommandRefusedException.Reason.HARNESS_UNAVAILABLE);
+			List<UnreachableReference> unreachable = metadata.observations().map(HarnessObservations::unreachable).
 				orElse(List.of());
 			if (!unreachable.isEmpty())
-				throw evaluatorUnavailable(evaluator, unreachableNotice(unreachable), null);
-			observed.put(evaluator, metadata);
+				throw harnessUnavailable(harness, unreachableNotice(unreachable), null);
+			observed.put(harness, metadata);
 		}
 		return observed;
 	}
@@ -1009,44 +1009,44 @@ public final class OptimizerCore implements Core
 	 *
 	 * @param metadata the peer observation
 	 * @return the trial port
-	 * @throws CommandRefusedException if the owner cannot dispatch to this evaluator
+	 * @throws CommandRefusedException if the owner cannot dispatch to this harness
 	 */
-	private SessionPort requirePeerPort(EvaluatorMetadata metadata) throws CommandRefusedException
+	private SessionPort requirePeerPort(HarnessMetadata metadata) throws CommandRefusedException
 	{
-		Harness evaluator = metadata.harness();
+		Harness harness = metadata.harness();
 		try
 		{
-			return scope.peerTrialSessions(evaluator, metadata);
+			return scope.peerTrialSessions(harness, metadata);
 		}
 		catch (IOException e)
 		{
-			throw evaluatorUnavailable(evaluator, e.getMessage(), e);
+			throw harnessUnavailable(harness, e.getMessage(), e);
 		}
 	}
 
 	/**
-	 * Reports why a particular evaluator cannot participate.
+	 * Reports why a particular harness cannot participate.
 	 *
-	 * @param evaluator the unavailable evaluator
+	 * @param harness the unavailable harness
 	 * @param reason what prevented evaluation
 	 * @param cause the underlying exception
 	 * @return the typed refusal
 	 */
-	private static CommandRefusedException evaluatorUnavailable(Harness evaluator, String reason, Exception cause)
+	private static CommandRefusedException harnessUnavailable(Harness harness, String reason, Exception cause)
 	{
-		return new CommandRefusedException("Could not validate the " + evaluator.productName() + " evaluator. " +
-			reason, cause, CommandRefusedException.Reason.EVALUATOR_UNAVAILABLE);
+		return new CommandRefusedException("Could not validate the " + harness.productName() + " harness. " +
+			reason, cause, CommandRefusedException.Reason.HARNESS_UNAVAILABLE);
 	}
 
 	/**
 	 * Lists the selected harnesses in command-name order.
 	 *
-	 * @param evaluators the selected harnesses
+	 * @param harnesses the selected harnesses
 	 * @return their command names
 	 */
-	private static String evaluatorNames(Set<Harness> evaluators)
+	private static String harnessNames(Set<Harness> harnesses)
 	{
-		return evaluators.stream().map(Harness::commandName).sorted().collect(Collectors.joining(", "));
+		return harnesses.stream().map(Harness::commandName).sorted().collect(Collectors.joining(", "));
 	}
 
 	/**
@@ -1375,9 +1375,9 @@ public final class OptimizerCore implements Core
 		if (campaign.pending() instanceof PendingDecision.AssertionCheckFailure)
 			return report(root, campaign, null, assertionChecksPaused(campaign.header().id()));
 		ForkView fork = openFork(root, campaign);
-		verifyEvaluatorConditions(root, campaign, fork);
+		verifyHarnessConditions(root, campaign, fork);
 		// A build that failed left the trial plugins unrecorded, so start builds them again
-		if (campaign.plugins().isEmpty() && campaign.evaluatorPlugins().isEmpty())
+		if (campaign.plugins().isEmpty() && campaign.harnessPlugins().isEmpty())
 		{
 			List<PromptConfiguration.ConfiguredPlugin> configured = List.of();
 			if (campaign.header().evaluationHarnesses().equals(Set.of(scope.harness())))
@@ -1453,7 +1453,7 @@ public final class OptimizerCore implements Core
 	 * @param goal what the user wants the target to achieve, or {@code null} if the user stated no goal
 	 * @param extraPermissions the file that lists the writes and hosts that the campaign's sessions need beyond their
 	 *   own, or {@code null} if the user named none
-	 * @param evaluators the validated evaluation harnesses
+	 * @param harnesses the validated evaluation harnesses
 	 * @param sliceStart when the command started, which bounds the guard pilot that the command runs
 	 * @return the result
 	 * @throws CommandRefusedException if the file of extra permissions is missing or invalid, the prompt test
@@ -1463,7 +1463,7 @@ public final class OptimizerCore implements Core
 	 * @throws InterruptedException if the thread is interrupted while it waits for a session or a build
 	 */
 	private CommandResult create(Path root, CampaignStore store, Path target, int ceiling, String goal,
-		Path extraPermissions, Set<Harness> evaluators, Instant sliceStart)
+		Path extraPermissions, Set<Harness> harnesses, Instant sliceStart)
 		throws CommandRefusedException, IOException, InterruptedException
 	{
 		ExtraPermissions extra = readExtraPermissions(extraPermissions);
@@ -1474,12 +1474,12 @@ public final class OptimizerCore implements Core
 		// The configuration and the prompt system's references are checked before anything is created, so a refusal
 		// leaves nothing behind
 		List<PromptConfiguration.ConfiguredPlugin> configured = List.of();
-		if (evaluators.equals(Set.of(scope.harness())))
+		if (harnesses.equals(Set.of(scope.harness())))
 		{
 			configured = configuredPlugins(root, relative);
 			requireReachableReferences(root);
 		}
-		ForkInputs inputs = prepareFork(root, directory, relative, evaluators);
+		ForkInputs inputs = prepareFork(root, directory, relative, harnesses);
 		ForkView fork = inputs.fork();
 		CommandResult result;
 		boolean recorded = false;
@@ -1491,9 +1491,9 @@ public final class OptimizerCore implements Core
 				FileInventory inventory = fork.inventory();
 				Overlay incumbent = Overlay.of(inventory);
 				new FileCandidateOverlays(directory, inventory, scope.json(), scope.fileReplacer()).save(incumbent);
-				Header header = new Header(id, root, target, scope.harness(), Lifecycle.ACTIVE, goal, extra, evaluators);
+				Header header = new Header(id, root, target, scope.harness(), Lifecycle.ACTIVE, goal, extra, harnesses);
 				MeasurementIdentity identity = campaignEnvironment();
-				if (evaluators.equals(Set.of(scope.harness())))
+				if (harnesses.equals(Set.of(scope.harness())))
 					identity = environment(inventory::entry);
 				Campaign campaign = Campaign.start(header, ceiling, incumbent.identity(), identity);
 				if (inputs.plugins().isEmpty())
@@ -1531,18 +1531,18 @@ public final class OptimizerCore implements Core
 	 * @param root the project root
 	 * @param directory the intended campaign directory
 	 * @param target the project-relative target
-	 * @param evaluators the selected scope
-	 * @return the prepared fork and any evaluator-specific plugins
-	 * @throws CommandRefusedException if the fork or a shared evaluator is unavailable
+	 * @param harnesses the selected scope
+	 * @return the prepared fork and any harness-specific plugins
+	 * @throws CommandRefusedException if the fork or a shared harness is unavailable
 	 * @throws IOException if a worktree or a plugin base cannot be created or read
 	 * @throws InterruptedException if a plugin build or a peer probe is interrupted
 	 */
-	private ForkInputs prepareFork(Path root, Path directory, Path target, Set<Harness> evaluators)
+	private ForkInputs prepareFork(Path root, Path directory, Path target, Set<Harness> harnesses)
 		throws CommandRefusedException, IOException, InterruptedException
 	{
 		try (TemporaryDirectories temporary = new TemporaryDirectories())
 		{
-			Optional<ForkInputs> prepared = prepareStart(root, target, evaluators, temporary);
+			Optional<ForkInputs> prepared = prepareStart(root, target, harnesses, temporary);
 			scope.createdSessionDirectory();
 			ForkView fork;
 			try
@@ -1553,11 +1553,11 @@ public final class OptimizerCore implements Core
 			{
 				throw new CommandRefusedException(e.getMessage(), e);
 			}
-			if (evaluators.equals(Set.of(scope.harness())))
+			if (harnesses.equals(Set.of(scope.harness())))
 				return new ForkInputs(fork, Map.of());
 			try
 			{
-				return new ForkInputs(fork, installPreparedPlugins(root, target, prepared, fork, evaluators));
+				return new ForkInputs(fork, installPreparedPlugins(root, target, prepared, fork, harnesses));
 			}
 			catch (CommandRefusedException | IOException | InterruptedException e)
 			{
@@ -1595,22 +1595,22 @@ public final class OptimizerCore implements Core
 	 * @param target the project-relative target
 	 * @param prepared the provisional fork and its pinned bases, empty for plugin-free evaluation
 	 * @param fork the final fork
-	 * @param evaluators the selected scope
-	 * @return the ordered, frozen plugins for each selected evaluator
+	 * @param harnesses the selected scope
+	 * @return the ordered, frozen plugins for each selected harness
 	 * @throws CommandRefusedException if the project changed or the final sources do not load the target
 	 * @throws IOException if the bases or staged sources cannot be read or written
-	 * @throws InterruptedException if an evaluator probe is interrupted
+	 * @throws InterruptedException if a harness probe is interrupted
 	 */
 	private Map<Harness, List<TrialPlugin>> installPreparedPlugins(Path root, Path target,
-		Optional<ForkInputs> prepared, ForkView fork, Set<Harness> evaluators)
+		Optional<ForkInputs> prepared, ForkView fork, Set<Harness> harnesses)
 		throws CommandRefusedException, IOException, InterruptedException
 	{
 		if (prepared.isEmpty())
 		{
 			Map<Harness, List<TrialPlugin>> empty = new EnumMap<>(Harness.class);
-			for (Harness evaluator : evaluators)
-				empty.put(evaluator, List.of());
-			verifyPreparedEvaluators(root, target, fork, empty);
+			for (Harness harness : harnesses)
+				empty.put(harness, List.of());
+			verifyPreparedHarnesses(root, target, fork, empty);
 			return empty;
 		}
 		ForkInputs inputs = prepared.get();
@@ -1626,7 +1626,7 @@ public final class OptimizerCore implements Core
 					throw new IOException("The prepared trial plugin " + plugin.name() + " changed while it was copied");
 			}
 		}
-		verifyPreparedEvaluators(root, target, fork, inputs.plugins());
+		verifyPreparedHarnesses(root, target, fork, inputs.plugins());
 		return inputs.plugins();
 	}
 
@@ -1803,26 +1803,26 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Reads the trial plugins that the target configures for one evaluator.
+	 * Reads the trial plugins that the target configures for one harness.
 	 *
 	 * @param root the project root
 	 * @param target the target, relative to the project
-	 * @param evaluator the harness whose configuration is required
+	 * @param harness the harness whose configuration is required
 	 * @return the plugins, in configuration order
-	 * @throws CommandRefusedException if the configuration for this evaluator is invalid or missing
+	 * @throws CommandRefusedException if the configuration for this harness is invalid or missing
 	 * @throws IOException if the configuration or tracked files cannot be read
 	 */
-	private List<PromptConfiguration.ConfiguredPlugin> configuredPlugins(Path root, Path target, Harness evaluator)
+	private List<PromptConfiguration.ConfiguredPlugin> configuredPlugins(Path root, Path target, Harness harness)
 		throws CommandRefusedException, IOException
 	{
 		Path file = PromptConfiguration.location(target);
 		Path absolute = root.resolve(file);
-		String harness = evaluator.commandName();
+		String harnessName = harness.commandName();
 		String retry = "Run `start` again once the configuration names the plugins that trials install.";
 		if (!Files.isRegularFile(absolute))
 		{
 			throw new CommandRefusedException("The prompt test configuration " + PortablePaths.text(file) + " does " +
-				"not exist. It lists the plugins that trials install, such as {\"" + harness + "\": {\"plugins\": " +
+				"not exist. It lists the plugins that trials install, such as {\"" + harnessName + "\": {\"plugins\": " +
 				"[]}} for trials that install none.\n" + pluginChoices(root) + retry);
 		}
 		PromptConfiguration configuration;
@@ -1836,15 +1836,16 @@ public final class OptimizerCore implements Core
 			throw new CommandRefusedException("The prompt test configuration " + PortablePaths.text(file) + " is " +
 				"invalid: " + String.join("; ", e.problems()) + ". Correct it and run `start` again.", e);
 		}
-		Optional<List<PromptConfiguration.ConfiguredPlugin>> plugins = configuration.plugins(harness);
+		Optional<List<PromptConfiguration.ConfiguredPlugin>> plugins = configuration.plugins(harnessName);
 		if (plugins.isEmpty())
 		{
 			throw new CommandRefusedException("The prompt test configuration " + PortablePaths.text(file) + " has " +
-				"no \"" + harness + "\" key, so it does not say which plugins trials in " + harness + " install. Add " +
-				"the key, with an empty plugin list if trials install none.\n" + configurationsWithKey(root, file, harness) +
+				"no \"" + harnessName + "\" key, so it does not say which plugins trials in " + harnessName +
+				" install. Add the key, with an empty plugin list if trials install none.\n" +
+				configurationsWithKey(root, file, harnessName) +
 				pluginChoices(root) + retry);
 		}
-		requireBuiltWhenTracked(root, file, plugins.get(), evaluator);
+		requireBuiltWhenTracked(root, file, plugins.get(), harness);
 		return plugins.get();
 	}
 
@@ -1858,7 +1859,7 @@ public final class OptimizerCore implements Core
 	 *
 	 * @param root the project root
 	 * @param excluded the configuration that the refusal is about, relative to the project
-	 * @param harness the evaluator's command name
+	 * @param harness the harness's command name
 	 * @return the heading and one line per configuration, in order of configuration path, each ending with a line
 	 *   break, or an empty string if no other configuration has the key
 	 */
@@ -2033,16 +2034,16 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Returns the selected evaluator's plugin manifests that Git tracks.
+	 * Returns the selected harness's plugin manifests that Git tracks.
 	 *
 	 * @param root the project root
-	 * @param evaluator the harness whose manifests to look for
+	 * @param harness the harness whose manifests to look for
 	 * @return the project-relative manifests in path order
 	 * @throws IOException if Git cannot list the tracked files
 	 */
-	private List<Path> trackedManifests(Path root, Harness evaluator) throws IOException
+	private List<Path> trackedManifests(Path root, Harness harness) throws IOException
 	{
-		Path manifest = evaluator.pluginManifest();
+		Path manifest = harness.pluginManifest();
 		List<Path> manifests = new ArrayList<>();
 		for (Path tracked : new TreeSet<>(scope.forks().tracked(root)))
 		{
@@ -2074,12 +2075,12 @@ public final class OptimizerCore implements Core
 	 * @param root the project root
 	 * @param file the configuration, relative to the project
 	 * @param plugins the configured plugins
-	 * @param evaluator the harness that installs the plugins
+	 * @param harness the harness that installs the plugins
 	 * @throws CommandRefusedException if such a plugin exists
 	 * @throws IOException if Git cannot list the tracked files
 	 */
 	private void requireBuiltWhenTracked(Path root, Path file, List<PromptConfiguration.ConfiguredPlugin> plugins,
-		Harness evaluator)
+		Harness harness)
 		throws CommandRefusedException, IOException
 	{
 		Map<String, String> unbuilt = new HashMap<>();
@@ -2090,8 +2091,8 @@ public final class OptimizerCore implements Core
 		}
 		if (unbuilt.isEmpty())
 			return;
-		Path manifest = evaluator.pluginManifest();
-		for (Path tracked : trackedManifests(root, evaluator))
+		Path manifest = harness.pluginManifest();
+		for (Path tracked : trackedManifests(root, harness))
 		{
 			Path directory = pluginDirectory(root, tracked, manifest);
 			String name;
@@ -2144,9 +2145,9 @@ public final class OptimizerCore implements Core
 		if (!campaign.header().evaluationHarnesses().equals(Set.of(scope.harness())))
 		{
 			if (!configured.isEmpty())
-				throw new IllegalArgumentException("Shared evaluation requires its evaluator-specific configurations");
+				throw new IllegalArgumentException("Shared evaluation requires its harness-specific configurations");
 			Map<Harness, List<TrialPlugin>> empty = new EnumMap<>(Harness.class);
-			campaign.header().evaluationHarnesses().forEach(evaluator -> empty.put(evaluator, List.of()));
+			campaign.header().evaluationHarnesses().forEach(harness -> empty.put(harness, List.of()));
 			Campaign withoutPlugins = withPreparedPlugins(campaign, fork.workspace(), empty);
 			store.replaceSnapshot(withoutPlugins);
 			return withoutPlugins;
@@ -2165,7 +2166,7 @@ public final class OptimizerCore implements Core
 	 *
 	 * @param campaign the campaign's recorded evaluation scope
 	 * @param workspace the workspace holding the frozen plugin bases
-	 * @param plugins the prepared plugin list for every selected evaluator
+	 * @param plugins the prepared plugin list for every selected harness
 	 * @return the campaign with the prepared plugin lists recorded
 	 * @throws IOException if a base's manifest cannot be read
 	 */
@@ -2174,29 +2175,29 @@ public final class OptimizerCore implements Core
 	{
 		if (plugins.size() == 1)
 		{
-			Map.Entry<Harness, List<TrialPlugin>> evaluator = plugins.entrySet().iterator().next();
-			return campaign.withPlugins(evaluator.getValue(),
-				pluginVersions(workspace, evaluator.getKey(), evaluator.getValue()));
+			Map.Entry<Harness, List<TrialPlugin>> harness = plugins.entrySet().iterator().next();
+			return campaign.withPlugins(harness.getValue(),
+				pluginVersions(workspace, harness.getKey(), harness.getValue()));
 		}
-		return campaign.withEvaluatorPlugins(plugins);
+		return campaign.withHarnessPlugins(plugins);
 	}
 
 	/**
-	 * Builds or copies and maps one evaluator's plugins, restoring the worktree after the build.
+	 * Builds or copies and maps one harness's plugins, restoring the worktree after the build.
 	 *
 	 * @param root the project root
 	 * @param fork the source and temporary build worktree
 	 * @param target the project-relative target
 	 * @param promptFiles the project prompt files that may require mapping
-	 * @param configured the ordered plugins of the evaluator
-	 * @param evaluator the harness that installs the plugins
+	 * @param configured the ordered plugins of the harness
+	 * @param harness the harness that installs the plugins
 	 * @return the mapped plugins backed by frozen copies
 	 * @throws CommandRefusedException if a plugin cannot be built, installed or mapped
 	 * @throws IOException if the source or a plugin base cannot be read or written
-	 * @throws InterruptedException if a build or evaluator probe is interrupted
+	 * @throws InterruptedException if a build or harness probe is interrupted
 	 */
 	private List<TrialPlugin> prepareTrialPlugins(Path root, ForkView fork, Path target, SortedSet<Path> promptFiles,
-		List<PromptConfiguration.ConfiguredPlugin> configured, Harness evaluator)
+		List<PromptConfiguration.ConfiguredPlugin> configured, Harness harness)
 		throws CommandRefusedException, IOException, InterruptedException
 	{
 		WorkspacePort workspace = fork.workspace();
@@ -2209,9 +2210,9 @@ public final class OptimizerCore implements Core
 			for (PromptConfiguration.ConfiguredPlugin plugin : configured)
 			{
 				if (plugin.build().isPresent())
-					copied.add(builtPlugin(workspace, plugin.name(), plugin.build().get(), evaluator));
+					copied.add(builtPlugin(workspace, plugin.name(), plugin.build().get(), harness));
 				else
-					copied.add(installedPlugin(root, workspace, plugin.name(), evaluator));
+					copied.add(installedPlugin(root, workspace, plugin.name(), harness));
 			}
 		}
 		finally
@@ -2221,13 +2222,13 @@ public final class OptimizerCore implements Core
 		}
 		List<PluginBase> bases = bases(copied, workspace);
 		Set<Path> fromProject;
-		if (evaluator == scope.harness())
+		if (harness == scope.harness())
 			fromProject = loadsFromProject(root, bases, promptFiles);
 		else
 		{
 			Path staged = workspace.stage(Overlay.of(inventory), Set.of());
-			EvaluatorMetadata report = scope.peerEvaluatorMetadata(evaluator, root, staged, target, unmappedBases(bases));
-			fromProject = projectSources(evaluator, report.loadedSources(), promptFiles);
+			HarnessMetadata report = scope.peerHarnessMetadata(harness, root, staged, target, unmappedBases(bases));
+			fromProject = projectSources(harness, report.loadedSources(), promptFiles);
 		}
 		List<TrialPlugin> mapped = new ArrayList<>();
 		Map<String, FileInventory> baseFiles = new HashMap<>();
@@ -2251,19 +2252,19 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Reads the versions recorded by the evaluator's exact plugin bases.
+	 * Reads the versions recorded by the harness's exact plugin bases.
 	 *
 	 * @param workspace the workspace that holds the frozen bases
-	 * @param evaluator the harness that installs the listed plugins
-	 * @param plugins the evaluator's ordered frozen plugins
+	 * @param harness the harness that installs the listed plugins
+	 * @param plugins the harness's ordered frozen plugins
 	 * @return the versions by plugin name
 	 * @throws IOException if a base's manifest cannot be read
 	 */
-	private static Map<String, String> pluginVersions(WorkspacePort workspace, Harness evaluator,
+	private static Map<String, String> pluginVersions(WorkspacePort workspace, Harness harness,
 		List<TrialPlugin> plugins) throws IOException
 	{
 		Map<String, String> versions = new HashMap<>();
-		Path manifest = evaluator.pluginManifest();
+		Path manifest = harness.pluginManifest();
 		for (TrialPlugin plugin : plugins)
 		{
 			PluginManifest.version(workspace.pluginBase(plugin.baseDigest()), manifest).
@@ -2278,14 +2279,14 @@ public final class OptimizerCore implements Core
 	 * @param workspace the campaign's workspace, whose optimization worktree the build runs in
 	 * @param name the plugin's name
 	 * @param build the plugin's build
-	 * @param evaluator the harness that installs the plugin
+	 * @param harness the harness that installs the plugin
 	 * @return the plugin, without mappings, with the repository that the output's manifest states
 	 * @throws CommandRefusedException if the build cannot start, exits with a status other than zero, or its output
 	 *   holds no harness manifest or one of another name
 	 * @throws IOException if the base cannot be copied or its manifest cannot be read
 	 * @throws InterruptedException if the thread is interrupted while it waits for the build
 	 */
-	private TrialPlugin builtPlugin(WorkspacePort workspace, String name, TrialPlugin.Build build, Harness evaluator)
+	private TrialPlugin builtPlugin(WorkspacePort workspace, String name, TrialPlugin.Build build, Harness harness)
 		throws CommandRefusedException, IOException, InterruptedException
 	{
 		String command = "`" + String.join(" ", build.command()) + "`";
@@ -2312,7 +2313,7 @@ public final class OptimizerCore implements Core
 					" failed." + outcome);
 			}
 		}
-		Path manifest = evaluator.pluginManifest();
+		Path manifest = harness.pluginManifest();
 		Path output = workspace.worktree().resolve(build.output());
 		String built;
 		try
@@ -2345,30 +2346,30 @@ public final class OptimizerCore implements Core
 	 * @param root the project root
 	 * @param workspace the campaign's workspace
 	 * @param name the plugin's name, {@code <plugin>@<marketplace>}
-	 * @param evaluator the harness that installs the plugin
+	 * @param harness the harness that installs the plugin
 	 * @return the plugin, with the repository that the installed copy's manifest states
 	 * @throws CommandRefusedException if the harness's install records do not name exactly one installed copy
 	 * @throws IOException if the install records cannot be read, or the copy cannot be copied or its manifest read
-	 * @throws InterruptedException if the evaluator's install lookup is interrupted
+	 * @throws InterruptedException if the harness's install lookup is interrupted
 	 */
-	private TrialPlugin installedPlugin(Path root, WorkspacePort workspace, String name, Harness evaluator)
+	private TrialPlugin installedPlugin(Path root, WorkspacePort workspace, String name, Harness harness)
 		throws CommandRefusedException, IOException, InterruptedException
 	{
-		String harness = evaluator.commandName();
+		String harnessName = harness.commandName();
 		List<Path> copies;
-		if (evaluator == scope.harness())
+		if (harness == scope.harness())
 			copies = scope.sessions().installedPlugins(name);
 		else
-			copies = scope.peerInstalledPlugins(evaluator, root, name);
+			copies = scope.peerInstalledPlugins(harness, root, name);
 		if (copies.isEmpty())
 		{
-			throw new CommandRefusedException("The trial plugin " + name + " is not installed in " + harness + ": its " +
+			throw new CommandRefusedException("The trial plugin " + name + " is not installed in " + harnessName + ": its " +
 				"install records name no copy that holds the plugin's manifest. Install the plugin, or give it a build " +
 				"in the prompt test configuration, and run `start` again.");
 		}
 		if (copies.size() > 1)
 		{
-			throw new CommandRefusedException("The install records of " + harness + " name " + copies.size() +
+			throw new CommandRefusedException("The install records of " + harnessName + " name " + copies.size() +
 				" copies of the trial plugin " + name + ": " + copies.stream().map(Path::toString).
 				collect(Collectors.joining(", ")) + ". Trials install one, so keep one installed copy and run " +
 				"`start` again.");
@@ -2376,7 +2377,7 @@ public final class OptimizerCore implements Core
 		Path copy = copies.getFirst();
 		String digest = workspace.copyPluginBase(copy);
 		return new TrialPlugin(name, digest, new TrialPlugin.Installed(), List.of(),
-			PluginManifest.repository(workspace.pluginBase(digest), evaluator.pluginManifest()).orElse(null));
+			PluginManifest.repository(workspace.pluginBase(digest), harness.pluginManifest()).orElse(null));
 	}
 
 	/**
@@ -2395,17 +2396,17 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Returns the exact base directories of each evaluator's ordered plugin list.
+	 * Returns the exact base directories of each harness's ordered plugin list.
 	 *
-	 * @param plugins the evaluator's plugins
+	 * @param plugins the harness's plugins
 	 * @param workspace the workspace that holds their bases
-	 * @return the bases by evaluator
+	 * @return the bases by harness
 	 */
-	private static Map<Harness, List<PluginBase>> evaluatorBases(Map<Harness, List<TrialPlugin>> plugins,
+	private static Map<Harness, List<PluginBase>> harnessBases(Map<Harness, List<TrialPlugin>> plugins,
 		WorkspacePort workspace)
 	{
 		Map<Harness, List<PluginBase>> result = new EnumMap<>(Harness.class);
-		plugins.forEach((evaluator, configured) -> result.put(evaluator, bases(configured, workspace)));
+		plugins.forEach((harness, configured) -> result.put(harness, bases(configured, workspace)));
 		return result;
 	}
 
@@ -2413,15 +2414,15 @@ public final class OptimizerCore implements Core
 	 * Returns all ordered plugin lists of a shared campaign, including empty lists stored by its old schema.
 	 *
 	 * @param campaign the shared campaign
-	 * @return the prepared plugins by evaluator
+	 * @return the prepared plugins by harness
 	 */
-	private static Map<Harness, List<TrialPlugin>> evaluatorPlugins(Campaign campaign)
+	private static Map<Harness, List<TrialPlugin>> harnessPlugins(Campaign campaign)
 	{
-		if (!campaign.evaluatorPlugins().isEmpty())
-			return campaign.evaluatorPlugins();
+		if (!campaign.harnessPlugins().isEmpty())
+			return campaign.harnessPlugins();
 		Map<Harness, List<TrialPlugin>> result = new EnumMap<>(Harness.class);
-		for (Harness evaluator : campaign.header().evaluationHarnesses())
-			result.put(evaluator, campaign.pluginsFor(evaluator).orElse(List.of()));
+		for (Harness harness : campaign.header().evaluationHarnesses())
+			result.put(harness, campaign.pluginsFor(harness).orElse(List.of()));
 		return result;
 	}
 
@@ -2429,11 +2430,11 @@ public final class OptimizerCore implements Core
 	 * Returns the plugins for the purpose of including every mapped source in the common staged project.
 	 *
 	 * @param campaign the campaign
-	 * @return the relevant mappings across its selected evaluator lists
+	 * @return the relevant mappings across its selected harness lists
 	 */
 	private static List<TrialPlugin> sourcePlugins(Campaign campaign)
 	{
-		return evaluatorPlugins(campaign).values().stream().flatMap(List::stream).distinct().toList();
+		return harnessPlugins(campaign).values().stream().flatMap(List::stream).distinct().toList();
 	}
 
 	/**
@@ -2456,7 +2457,7 @@ public final class OptimizerCore implements Core
 	/**
 	 * Hides the project mappings so the native loader reports files of a plugin's base as plugin sources.
 	 *
-	 * @param bases the evaluator's frozen bases and mappings
+	 * @param bases the harness's frozen bases and mappings
 	 * @return the same bases without mappings
 	 */
 	private static List<PluginBase> unmappedBases(List<PluginBase> bases)
@@ -2474,14 +2475,14 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Returns the project sources that were discovered directly or that the evaluator's loader recognizes.
+	 * Returns the project sources that were discovered directly or that the harness's loader recognizes.
 	 *
-	 * @param evaluator the harness whose loader is used
+	 * @param harness the harness whose loader is used
 	 * @param loaded the native loader observations with unmapped bases
 	 * @param promptFiles the editable prompt files from the project
 	 * @return the project-relative source paths
 	 */
-	private static Set<Path> projectSources(Harness evaluator, List<DerivedSource> loaded, Set<Path> promptFiles)
+	private static Set<Path> projectSources(Harness harness, List<DerivedSource> loaded, Set<Path> promptFiles)
 	{
 		Set<Path> paths = new HashSet<>();
 		for (DerivedSource source : loaded)
@@ -2493,7 +2494,7 @@ public final class OptimizerCore implements Core
 		Path projectRules = ProjectRuleLoader.rulesDirectory(Path.of(""));
 		for (Path promptFile : promptFiles)
 		{
-			if (evaluator.readsFromProject(promptFile) || promptFile.startsWith(projectRules))
+			if (harness.readsFromProject(promptFile) || promptFile.startsWith(projectRules))
 				paths.add(promptFile);
 		}
 		return paths;
@@ -2562,9 +2563,9 @@ public final class OptimizerCore implements Core
 			if (missingExamples.isPresent() && loaded.pendingDecisions().stream().
 				anyMatch(PendingDecision.TestRevisionBlocked.class::isInstance))
 				return report(root, loaded, null, null);
-			Map<Harness, EvaluatorMetadata> evaluators = Map.of();
+			Map<Harness, HarnessMetadata> harnesses = Map.of();
 			if (loaded.lifecycle() == Lifecycle.ACTIVE && !reports(loaded).isEmpty())
-				evaluators = verifyEvaluatorConditions(root, loaded, openFork(root, loaded), missingExamples.isPresent());
+				harnesses = verifyHarnessConditions(root, loaded, openFork(root, loaded), missingExamples.isPresent());
 			if (missingExamples.isPresent())
 				loaded = requestExampleRevision(root, loaded, missingExamples.get(), lock);
 			if (loaded.lifecycle() == Lifecycle.ACTIVE && loaded.awaitsTestRevision() && !loaded.revisionRequested())
@@ -2573,7 +2574,7 @@ public final class OptimizerCore implements Core
 					return report(root, loaded, null, pilotPausedNotice(loaded));
 				if (loaded.pending() instanceof PendingDecision.LintPaused)
 					return report(root, loaded, null, lintPausedNotice(loaded));
-				Optional<String> unfinished = reviseTests(root, loaded, evaluators, lock, started);
+				Optional<String> unfinished = reviseTests(root, loaded, harnesses, lock, started);
 				loaded = require(scope.store(), id, true);
 				if (unfinished.isPresent())
 					return report(root, loaded, null, unfinished.get());
@@ -2654,7 +2655,7 @@ public final class OptimizerCore implements Core
 	 *
 	 * @param root the project root
 	 * @param campaign the campaign, which awaits a test revision and no contract revision
-	 * @param evaluators the verified evaluator reports, including any judge upgrade for example migration
+	 * @param harnesses the verified harness reports, including any judge upgrade for example migration
 	 * @param lock the campaign's write lock, which the caller holds
 	 * @param sliceStart when the command started, which bounds the guard pilot of the revised contract
 	 * @return a notice for the user if a session failed or its result is invalid, so that the remaining requests stay
@@ -2665,7 +2666,7 @@ public final class OptimizerCore implements Core
 	 * @throws IOException if the store, the workspace, the stored proposal or a session fails
 	 * @throws InterruptedException if the thread is interrupted while it waits for a session
 	 */
-	private Optional<String> reviseTests(Path root, Campaign campaign, Map<Harness, EvaluatorMetadata> evaluators,
+	private Optional<String> reviseTests(Path root, Campaign campaign, Map<Harness, HarnessMetadata> harnesses,
 		CampaignLock lock, Instant sliceStart)
 		throws CommandRefusedException, IOException, InterruptedException
 	{
@@ -2698,13 +2699,13 @@ public final class OptimizerCore implements Core
 		List<CampaignEvent> events = new ArrayList<>();
 		if (!examined.revisions().isEmpty())
 		{
-			Map<Harness, EvaluatorMetadata> revisedEvaluators = evaluators;
-			if (revisedEvaluators.isEmpty())
-				revisedEvaluators = stored.evaluators();
+			Map<Harness, HarnessMetadata> revisedHarnesses = harnesses;
+			if (revisedHarnesses.isEmpty())
+				revisedHarnesses = stored.harnesses();
 			List<TestRevision> corrections = examined.revisions();
 			List<CampaignEvent.BlockTestRevision> blockedTests = examined.blocked();
 			RevisedContract revised = revisedContract(root, campaign, fork, examined.current(), stored.profiles(),
-				revisedEvaluators, examined.revisions(), sliceStart,
+				revisedHarnesses, examined.revisions(), sliceStart,
 				linted -> revisionFile.write(linted, stored, corrections, blockedTests));
 			// A blocked revision is examined again with the next run, which also continues the pilot
 			if (revised.unfinished() != null)
@@ -2747,7 +2748,7 @@ public final class OptimizerCore implements Core
 	 * @param lock the campaign's write lock, which the caller holds
 	 * @param contractAuthor the contract author's protocol
 	 * @param fork the campaign's fork
-	 * @param stored the confirmed contract's saved proposal and evaluator evidence
+	 * @param stored the confirmed contract's saved proposal and harness evidence
 	 * @param examined the decisions kept from previous sessions
 	 * @param sliceStart when the command started
 	 * @return what the sessions decided, or a notice that a session failed or its result is invalid
@@ -2823,7 +2824,7 @@ public final class OptimizerCore implements Core
 					else
 						earlier = earlier.restarted(request.test());
 					linted = lintFlow(root, store, campaign, fork, staged, stored.profiles(),
-						stored.evaluators(), null, sliceStart, "Run `continue` again", null).
+						stored.harnesses(), null, sliceStart, "Run `continue` again", null).
 						check(revised.proposal(), earlier, checks, Set.of(request.test()));
 				}
 			}
@@ -2984,7 +2985,7 @@ public final class OptimizerCore implements Core
 	 * @param fork the campaign's fork
 	 * @param revised the confirmed proposal with the corrected tests
 	 * @param profiles the confirmed proposal's profile evidence
-	 * @param evaluators the evaluator reports to persist with the revised contract
+	 * @param harnesses the harness reports to persist with the revised contract
 	 * @param revisions the changes, one per corrected test
 	 * @param sliceStart when the command started, which bounds the pilot
 	 * @param proposals keeps the corrected contract when lint repairs it
@@ -2995,7 +2996,7 @@ public final class OptimizerCore implements Core
 	 * @throws InterruptedException if the thread is interrupted while it waits for a pilot session
 	 */
 	private RevisedContract revisedContract(Path root, Campaign campaign, ForkView fork,
-		DerivedProposal revised, ProfileEvidence profiles, Map<Harness, EvaluatorMetadata> evaluators,
+		DerivedProposal revised, ProfileEvidence profiles, Map<Harness, HarnessMetadata> harnesses,
 		List<TestRevision> revisions, Instant sliceStart, LintFlow.Proposals proposals)
 		throws CommandRefusedException, IOException, InterruptedException
 	{
@@ -3009,7 +3010,7 @@ public final class OptimizerCore implements Core
 		// its next test revision
 		if (lintState.isPresent())
 		{
-			LintFlow.Outcome outcome = lintFlow(root, store, campaign, fork, null, profiles, evaluators, plugin,
+			LintFlow.Outcome outcome = lintFlow(root, store, campaign, fork, null, profiles, harnesses, plugin,
 				sliceStart, "Run `continue` again", proposals).run(revised, lintState.get());
 			if (!(outcome instanceof LintFlow.Outcome.Passed) && background && stopRequested())
 				return new RevisedContract(List.of(new CampaignEvent.Cancel()), null);
@@ -3035,7 +3036,7 @@ public final class OptimizerCore implements Core
 			campaign = require(store, campaign.header().id(), true);
 		}
 		Map<String, PilotResult> pilots = pilot(root, campaign, fork, revised, plugin,
-			new PilotSlice(scope.clock(), runSettings(), runInterrupts(), sliceStart), evaluators);
+			new PilotSlice(scope.clock(), runSettings(), runInterrupts(), sliceStart), harnesses);
 		if (background && stopRequested())
 			return new RevisedContract(List.of(new CampaignEvent.Cancel()), null);
 		Optional<String> pause = GuardPilot.pauseReason(pilots);
@@ -3055,13 +3056,13 @@ public final class OptimizerCore implements Core
 		requireParticipantsHeld(root, fork, revised, trialSelection(root, campaign, revised));
 		// The stored proposal changes only once nothing blocks confirming it, so it stays the confirmed contract's
 		new ProposalFile(heldOutDirectory(campaign.header().id()), scope.json(), scope.fileReplacer()).write(revised,
-			profiles, evaluators);
+			profiles, harnesses);
 
 		List<CampaignEvent> events = new ArrayList<>();
 		events.add(revise);
 		events.addAll(moveOnto(campaign, fork));
 		boolean migratingExamples = exampleRevision(campaign).isPresent();
-		events.addAll(confirmation(proposal, certificationScope, evaluators, campaign, fork.workspace(),
+		events.addAll(confirmation(proposal, certificationScope, harnesses, campaign, fork.workspace(),
 			migratingExamples));
 		return new RevisedContract(events, null);
 	}
@@ -3436,12 +3437,12 @@ public final class OptimizerCore implements Core
 		}
 		try
 		{
-			verifyEvaluatorConditions(root, loaded, fork);
+			verifyHarnessConditions(root, loaded, fork);
 		}
 		catch (InterruptedException e)
 		{
 			Thread.currentThread().interrupt();
-			InterruptedIOException interrupted = new InterruptedIOException("Interrupted while validating evaluators");
+			InterruptedIOException interrupted = new InterruptedIOException("Interrupted while validating harnesses");
 			interrupted.initCause(e);
 			throw interrupted;
 		}
@@ -3462,8 +3463,8 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Verifies that the first proposal's pilot in each evaluator still matches the current judge and trial conditions.
-	 * The evaluator probe alone does not verify the owner judge version that a sole evaluator's pilot used.
+	 * Verifies that the first proposal's pilot in each harness still matches the current judge and trial conditions.
+	 * The harness probe alone does not verify the owner judge version that a sole harness's pilot used.
 	 *
 	 * @param campaign the campaign awaiting confirmation
 	 * @param fork the proposal's frozen sources
@@ -3481,12 +3482,12 @@ public final class OptimizerCore implements Core
 		if (campaign.isConfirmed() || pilots.isEmpty())
 			return;
 		Map<Harness, List<TrialPlugin>> plugins = new EnumMap<>(Harness.class);
-		for (Harness evaluator : campaign.header().evaluationHarnesses())
+		for (Harness harness : campaign.header().evaluationHarnesses())
 		{
-			if (plugin.byEvaluator().isEmpty())
-				plugins.put(evaluator, plugin.plugins());
+			if (plugin.byHarness().isEmpty())
+				plugins.put(harness, plugin.plugins());
 			else
-				plugins.put(evaluator, evaluatorPlugins(campaign).get(evaluator));
+				plugins.put(harness, harnessPlugins(campaign).get(harness));
 		}
 		if (!guardPilot(campaign, fork).matchesStored(derived.contract(), plugins,
 			pilotControl(campaign, fork, derived), selection, pilots))
@@ -4258,32 +4259,32 @@ public final class OptimizerCore implements Core
 		String unsupported = unsupportedBindings(profiles);
 		if (!unsupported.isEmpty())
 			throw new DerivationFailed(DerivationFailure.unrepeatable(unsupported, ""));
-		Map<Harness, EvaluatorMetadata> evaluators = Map.of();
+		Map<Harness, HarnessMetadata> harnesses = Map.of();
 		Set<Harness> selected = campaign.header().evaluationHarnesses();
 		if (!selected.equals(Set.of(scope.harness())))
 		{
 			try
 			{
-				evaluators = evaluatorReports(root, staged, relativeTarget(campaign), selected,
-					evaluatorBases(evaluatorPlugins(campaign), fork.workspace()));
+				harnesses = harnessReports(root, staged, relativeTarget(campaign), selected,
+					harnessBases(harnessPlugins(campaign), fork.workspace()));
 			}
 			catch (CommandRefusedException e)
 			{
 				throw new DerivationFailed(DerivationFailure.unrepeatable(e.getMessage(), ""));
 			}
 			Map<Harness, ProfileEvidence> observations = new EnumMap<>(Harness.class);
-			evaluators.forEach((harness, metadata) -> observations.put(harness, metadata.profiles()));
+			harnesses.forEach((harness, metadata) -> observations.put(harness, metadata.profiles()));
 			profiles = new ProfileEvidence(profiles.inventory(), profiles.ranking(), profiles.bindings(), observations);
 		}
-		ContractAuthorProtocol protocol = contractAuthor(root, campaign, evaluators);
+		ContractAuthorProtocol protocol = contractAuthor(root, campaign, harnesses);
 		List<PluginBase> bases = bases(campaign.pluginsFor(scope.harness()).orElse(List.of()), fork.workspace());
 		List<HookRegistration> hooks = List.of();
 		if (selected.contains(scope.harness()))
 			hooks = scope.sessions().hookRegistrations(staged, bases);
-		Map<Harness, List<HookRegistration>> scopedHooks = scopedHooks(evaluators, hooks);
-		List<DerivedSource> loaded = proposalSources(root, bases, evaluators);
-		Set<Path> editablePaths = editablePaths(root, campaign, fork.inventory(), loaded, evaluators);
-		Optional<String> failedHooks = checkHooks(root, campaign, fork, incumbent, staged, loaded, evaluators);
+		Map<Harness, List<HookRegistration>> scopedHooks = scopedHooks(harnesses, hooks);
+		List<DerivedSource> loaded = proposalSources(root, bases, harnesses);
+		Set<Path> editablePaths = editablePaths(root, campaign, fork.inventory(), loaded, harnesses);
+		Optional<String> failedHooks = checkHooks(root, campaign, fork, incumbent, staged, loaded, harnesses);
 		if (failedHooks.isPresent())
 			throw new DerivationFailed(DerivationFailure.unrepeatable(failedHooks.get(), ""));
 		SessionPort port = sessions(campaign);
@@ -4383,7 +4384,7 @@ public final class OptimizerCore implements Core
 				tests.add(test.id());
 			String id = campaign.header().id();
 			LintState earlier = store.readLintState(id).orElseGet(LintState::start);
-			linted = lintFlow(root, store, campaign, fork, staged, profiles, evaluators, null, sliceStart,
+			linted = lintFlow(root, store, campaign, fork, staged, profiles, harnesses, null, sliceStart,
 				"Run `start` again", null).check(derived, earlier.renewed(Set.of()), checks, tests);
 			Map<String, DerivedProposal.TestReport> reports = new LinkedHashMap<>();
 			if (previous != null)
@@ -4424,13 +4425,13 @@ public final class OptimizerCore implements Core
 			return report(root, campaign, null, lintPausedNotice(campaign));
 		}
 		campaign = recordAuthorUsage(store, campaign, completed);
-		derived = derived.withDerivedSources(proposalSources(root, bases, evaluators));
+		derived = derived.withDerivedSources(proposalSources(root, bases, harnesses));
 		// The draft's values files hold the expected outcomes of both parts, so it moves into the held-out directory
 		Path heldOut = heldOutDirectory(campaign.header().id());
 		derived = derived.withDraft(DraftDirectory.store(derived.draft(), heldOut), derived.changes());
 		// A new proposal replaces the revised contract of a test revision, whose draft directory the write removes
 		revisionFile(campaign.header().id()).delete();
-		new ProposalFile(heldOut, scope.json(), scope.fileReplacer()).write(derived, profiles, evaluators);
+		new ProposalFile(heldOut, scope.json(), scope.fileReplacer()).write(derived, profiles, harnesses);
 		store.writeLintState(campaign.header().id(), linted.state());
 		draft.delete();
 		if (campaign.pending() instanceof PendingDecision.ContractRevision)
@@ -4446,48 +4447,48 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Returns the native hook declarations for the proposal's explicitly scoped evaluators.
+	 * Returns the native hook declarations for the proposal's explicitly scoped harnesses.
 	 *
-	 * @param evaluators the native evaluator reports
+	 * @param harnesses the native harness reports
 	 * @param ownerHooks the owner's declarations when its report omitted the optional observations
-	 * @return the hook declarations by evaluator, empty for a legacy singleton
+	 * @return the hook declarations by harness, empty for a legacy singleton
 	 */
-	private Map<Harness, List<HookRegistration>> scopedHooks(Map<Harness, EvaluatorMetadata> evaluators,
+	private Map<Harness, List<HookRegistration>> scopedHooks(Map<Harness, HarnessMetadata> harnesses,
 		List<HookRegistration> ownerHooks)
 	{
 		Map<Harness, List<HookRegistration>> hooks = new EnumMap<>(Harness.class);
-		for (EvaluatorMetadata evaluator : evaluators.values())
+		for (HarnessMetadata harness : harnesses.values())
 		{
 			List<HookRegistration> fallback = List.of();
-			if (evaluator.harness() == scope.harness())
+			if (harness.harness() == scope.harness())
 				fallback = ownerHooks;
-			hooks.put(evaluator.harness(),
-				evaluator.observations().map(EvaluatorObservations::hookRegistrations).orElse(fallback));
+			hooks.put(harness.harness(),
+				harness.observations().map(HarnessObservations::hookRegistrations).orElse(fallback));
 		}
 		return hooks;
 	}
 
 	/**
-	 * Reports the files each evaluator loads, labeled where a proposal covers multiple harnesses.
+	 * Reports the files each harness loads, labeled where a proposal covers multiple harnesses.
 	 *
 	 * @param root the project root
 	 * @param bases the owner's trial plugin bases
-	 * @param evaluators the observations of explicitly assigned evaluators
+	 * @param harnesses the observations of explicitly assigned harnesses
 	 * @return the loaded sources of the proposal
 	 * @throws IOException if the owner's loading settings cannot be read
 	 */
 	private List<DerivedSource> proposalSources(Path root, List<PluginBase> bases,
-		Map<Harness, EvaluatorMetadata> evaluators) throws IOException
+		Map<Harness, HarnessMetadata> harnesses) throws IOException
 	{
-		if (evaluators.isEmpty())
+		if (harnesses.isEmpty())
 			return scope.sessions().loadedSources(root, bases).trials();
 		List<DerivedSource> sources = new ArrayList<>();
-		for (EvaluatorMetadata evaluator : new EnumMap<>(evaluators).values())
+		for (HarnessMetadata harness : new EnumMap<>(harnesses).values())
 		{
-			for (DerivedSource source : evaluator.loadedSources())
+			for (DerivedSource source : harness.loadedSources())
 			{
 				sources.add(new DerivedSource(source.path(),
-					evaluator.harness().productName() + " loads this source. " + source.rule()));
+					harness.harness().productName() + " loads this source. " + source.rule()));
 			}
 		}
 		return sources;
@@ -4503,45 +4504,45 @@ public final class OptimizerCore implements Core
 	 * @param incumbent the incumbent's overlay on the fork
 	 * @param staged    a staged source that holds every file of the fork
 	 * @param loaded    the prompt files that load in trials
-	 * @param evaluators the current native observations for explicitly selected evaluators
+	 * @param harnesses the current native observations for explicitly selected harnesses
 	 * @return the reason to refuse the campaign if a hook succeeds in the user's sessions and fails in trials
 	 * @throws IOException          if a source cannot be staged or copied, a hook cannot be started or the result
 	 *                              cannot be stored
 	 * @throws InterruptedException if the thread is interrupted while it waits for a hook
 	 */
 	private Optional<String> checkHooks(Path root, Campaign campaign, ForkView fork, Overlay incumbent, Path staged,
-		List<DerivedSource> loaded, Map<Harness, EvaluatorMetadata> evaluators) throws IOException, InterruptedException
+		List<DerivedSource> loaded, Map<Harness, HarnessMetadata> harnesses) throws IOException, InterruptedException
 	{
 		Path directory = campaignDirectory(campaign.header().id());
 		HookReportFile file = new HookReportFile(directory, scope.json(), scope.fileReplacer());
 		Set<Harness> selected = campaign.header().evaluationHarnesses();
-		Map<Harness, List<PluginBase>> plugins = evaluatorBases(evaluatorPlugins(campaign), fork.workspace());
+		Map<Harness, List<PluginBase>> plugins = harnessBases(harnessPlugins(campaign), fork.workspace());
 		Map<Harness, HookReport> reports = new EnumMap<>(Harness.class);
 		Map<Harness, List<String>> unapproved = new EnumMap<>(Harness.class);
 		List<String> failures = new ArrayList<>();
 		Path trialSource = null;
-		for (Harness evaluator : new TreeSet<>(selected))
+		for (Harness harness : new TreeSet<>(selected))
 		{
-			List<PluginBase> bases = plugins.getOrDefault(evaluator, List.of());
-			HookCheck.InvocationSource hooks = hookInvocations(evaluator, root, bases);
+			List<PluginBase> bases = plugins.getOrDefault(harness, List.of());
+			HookCheck.InvocationSource hooks = hookInvocations(harness, root, bases);
 			Optional<AbstractOptimizerCommandScope.HookPairResolver> nativeComparison =
-				scope.nativeHookComparison(evaluator, root, HookCheck.PROMPT);
-			Optional<HookCheck.PeerComparator> peerComparison = scope.peerHookComparison(evaluator);
+				scope.nativeHookComparison(harness, root, HookCheck.PROMPT);
+			Optional<HookCheck.PeerComparator> peerComparison = scope.peerHookComparison(harness);
 			boolean inspectPlugins = (nativeComparison.isPresent() || peerComparison.isPresent()) && !bases.isEmpty();
 			if (!inspectPlugins && hooks.read(staged, Optional.empty()).isEmpty())
 			{
-				reports.put(evaluator, HookReport.NONE);
+				reports.put(harness, HookReport.NONE);
 				continue;
 			}
 			if (nativeComparison.isEmpty() && peerComparison.isEmpty())
 			{
-				Optional<String> refused = scope.hookComparisonRefusal(evaluator);
+				Optional<String> refused = scope.hookComparisonRefusal(harness);
 				if (refused.isPresent())
 					return refused;
 			}
 			if (trialSource == null)
 				trialSource = fork.workspace().stage(incumbent, Set.of(),
-					hookSourceSelection(root, campaign, loaded, evaluators));
+					hookSourceSelection(root, campaign, loaded, harnesses));
 			List<TrialPluginInput> inputs = new ArrayList<>();
 			if (inspectPlugins)
 			{
@@ -4564,20 +4565,20 @@ public final class OptimizerCore implements Core
 					nativeComparison.orElseGet(() -> HookCheck.matchingDeclarations(hooks));
 				result = HookCheck.run(pairs, scope::startHookProcess, trialSource, staged, inputs, directory);
 			}
-			reports.put(evaluator, result.report());
-			result.unapproved().ifPresent(values -> unapproved.put(evaluator, values));
+			reports.put(harness, result.report());
+			result.unapproved().ifPresent(values -> unapproved.put(harness, values));
 			for (String failure : result.failures())
 			{
-				if (evaluators.isEmpty())
+				if (harnesses.isEmpty())
 					failures.add(failure);
 				else
-					failures.add(evaluator.productName() + ": " + failure);
+					failures.add(harness.productName() + ": " + failure);
 			}
 		}
-		if (evaluators.isEmpty())
+		if (harnesses.isEmpty())
 			file.write(reports.get(scope.harness()), Optional.ofNullable(unapproved.get(scope.harness())));
 		else
-			file.writeByEvaluator(reports, unapproved);
+			file.writeByHarness(reports, unapproved);
 		if (failures.isEmpty())
 			return Optional.empty();
 		return Optional.of("These hooks succeed in your sessions but fail in a trial's workspace, which holds only " +
@@ -4586,18 +4587,18 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Resolves hook invocations in the selected evaluator's native configuration.
+	 * Resolves hook invocations in the selected harness's native configuration.
 	 *
-	 * @param evaluator the selected harness
+	 * @param harness the selected harness
 	 * @param root the original project
-	 * @param plugins the selected evaluator's frozen plugin bases
+	 * @param plugins the selected harness's frozen plugin bases
 	 * @return a reader for the two copies of the project
 	 */
-	private HookCheck.InvocationSource hookInvocations(Harness evaluator, Path root, List<PluginBase> plugins)
+	private HookCheck.InvocationSource hookInvocations(Harness harness, Path root, List<PluginBase> plugins)
 	{
-		if (evaluator == scope.harness())
+		if (harness == scope.harness())
 			return (project, home) -> scope.sessions().earlyHooks(project, plugins, home, HookCheck.PROMPT);
-		return (project, home) -> PeerEvaluator.earlyHooks(scope, evaluator, root, project, plugins, home);
+		return (project, home) -> PeerHarness.earlyHooks(scope, harness, root, project, plugins, home);
 	}
 
 	/**
@@ -4605,12 +4606,12 @@ public final class OptimizerCore implements Core
 	 *
 	 * @param root the original project
 	 * @param campaign the campaign being prepared
-	 * @param loaded the prompt files observed by the selected evaluators
-	 * @param evaluators the current native observations for explicitly selected evaluators
+	 * @param loaded the prompt files observed by the selected harnesses
+	 * @param harnesses the current native observations for explicitly selected harnesses
 	 * @return the trial source selection to compare against the complete staged fork
 	 */
 	private SourceSelection hookSourceSelection(Path root, Campaign campaign, List<DerivedSource> loaded,
-		Map<Harness, EvaluatorMetadata> evaluators)
+		Map<Harness, HarnessMetadata> harnesses)
 	{
 		Set<Path> sources = new LinkedHashSet<>();
 		sources.add(relativeTarget(campaign));
@@ -4620,8 +4621,8 @@ public final class OptimizerCore implements Core
 				sources.add(path);
 		}
 		Set<Path> loaders = new HashSet<>(scope.loaderConfiguration());
-		for (EvaluatorMetadata evaluator : evaluators.values())
-			loaders.addAll(evaluator.loaderFiles());
+		for (HarnessMetadata harness : harnesses.values())
+			loaders.addAll(harness.loaderFiles());
 		return TrialSelection.base(campaign.header().evaluationHarnesses(), sources, loaders, sourcePlugins(campaign));
 	}
 
@@ -4682,8 +4683,8 @@ public final class OptimizerCore implements Core
 				"Campaign " + id + " has no stored proposal"));
 			ProposalFile file = new ProposalFile(heldOutDirectory(id), scope.json(), scope.fileReplacer());
 			LintFlow flow = lintFlow(root, store, campaign, fork, null, proposalFile.profiles(),
-				proposalFile.evaluators(), plugin, sliceStart, "Run `start` again with the target prompt file",
-				linted -> file.write(linted, proposalFile.profiles(), proposalFile.evaluators()));
+				proposalFile.harnesses(), plugin, sliceStart, "Run `start` again with the target prompt file",
+				linted -> file.write(linted, proposalFile.profiles(), proposalFile.harnesses()));
 			LintFlow.Outcome outcome = flow.run(derived, stored.orElseGet(LintState::start));
 			campaign = store.load(id).orElseThrow(() -> new IOException("Campaign " + id + " no longer exists"));
 			if (!(outcome instanceof LintFlow.Outcome.Passed) && background && stopRequested())
@@ -4758,7 +4759,7 @@ public final class OptimizerCore implements Core
 	 * @param fork the campaign's fork
 	 * @param staged the staged prompt system, or {@code null} to stage it when a contract author session needs it
 	 * @param profiles the profile evidence that the proposal was derived with
-	 * @param evaluators the verified evaluator reports
+	 * @param harnesses the verified harness reports
 	 * @param plugin the check of the campaign's trial plugins, or {@code null} if the lint only runs its checks
 	 * @param sliceStart when the command started, which bounds the lint trials
 	 * @param again the instruction that runs the command again, without the final period
@@ -4767,13 +4768,13 @@ public final class OptimizerCore implements Core
 	 * @throws IOException if the store, the fork or the trial ports cannot be read
 	 */
 	private LintFlow lintFlow(Path root, CampaignStore store, Campaign campaign, ForkView fork, Path staged,
-		ProfileEvidence profiles, Map<Harness, EvaluatorMetadata> evaluators, PluginCheck plugin, Instant sliceStart,
+		ProfileEvidence profiles, Map<Harness, HarnessMetadata> harnesses, PluginCheck plugin, Instant sliceStart,
 		String again, LintFlow.Proposals proposals) throws IOException
 	{
 		String id = campaign.header().id();
 		Harness starting = campaign.header().harness();
 		SessionPort owner = sessions(campaign);
-		Map<Harness, SessionPort> trialPorts = trialSessions(campaign, owner, evaluators);
+		Map<Harness, SessionPort> trialPorts = trialSessions(campaign, owner, harnesses);
 		JudgePrompt judge = judgePrompt(campaign);
 		Path relative = relativeTarget(campaign);
 		Overlay incumbent = new FileCandidateOverlays(campaignDirectory(id), fork.inventory(), fork::version,
@@ -4784,10 +4785,10 @@ public final class OptimizerCore implements Core
 		if (plugin != null)
 		{
 			Map<Harness, List<TrialPlugin>> plugins;
-			if (plugin.byEvaluator().isEmpty())
+			if (plugin.byHarness().isEmpty())
 				plugins = Map.of(starting, plugin.plugins());
 			else
-				plugins = evaluatorPlugins(campaign);
+				plugins = harnessPlugins(campaign);
 			trialCheck = new LintFlow.TrialCheck()
 			{
 				@Override
@@ -4840,7 +4841,7 @@ public final class OptimizerCore implements Core
 			Harness harness = LintTrials.lintHarness(contract, starting, test).orElse(starting);
 			return trialPorts.getOrDefault(harness, owner).judgeVersion();
 		};
-		return new LintFlow(new LintFlow.Inputs(scope.json(), schema, contractAuthor(root, campaign, evaluators),
+		return new LintFlow(new LintFlow.Inputs(scope.json(), schema, contractAuthor(root, campaign, harnesses),
 			store, id, root, relative, staging, profiles, checks, heldOutLayout(id, owner), trials, trialCheck,
 			new PilotSlice(scope.clock(), runSettings(), runInterrupts(), sliceStart), judgeVersions, sessions,
 			proposals, again));
@@ -5085,7 +5086,7 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Runs the pilot under the evaluator reports verified for its proposed lineage.
+	 * Runs the pilot under the harness reports verified for its proposed lineage.
 	 *
 	 * @param root the project root
 	 * @param campaign the campaign
@@ -5093,13 +5094,13 @@ public final class OptimizerCore implements Core
 	 * @param derived the proposal
 	 * @param plugin the trial plugin check
 	 * @param slice the command time bound, or null if unbounded
-	 * @param evaluators the verified evaluator reports
+	 * @param harnesses the verified harness reports
 	 * @return the pilot results by test
 	 * @throws IOException if the stored pilot or workspace cannot be accessed
 	 * @throws InterruptedException if waiting for a pilot session is interrupted
 	 */
 	private Map<String, PilotResult> pilot(Path root, Campaign campaign, ForkView fork, DerivedProposal derived,
-		PluginCheck plugin, PilotSlice slice, Map<Harness, EvaluatorMetadata> evaluators)
+		PluginCheck plugin, PilotSlice slice, Map<Harness, HarnessMetadata> harnesses)
 		throws IOException, InterruptedException
 	{
 		boolean hasIneligibleTrialEffect = derived.scopeConditions().stream().
@@ -5111,20 +5112,20 @@ public final class OptimizerCore implements Core
 			return Map.of();
 		PilotFile file = pilotFile(campaign);
 		Overlay control = pilotControl(campaign, fork, derived);
-		GuardPilot pilot = guardPilot(campaign, fork, evaluators);
+		GuardPilot pilot = guardPilot(campaign, fork, harnesses);
 		Set<Path> excluded = PromptTestLocations.excluded(derived.contract(), relativeTarget(campaign), root);
 		// Each decided trial is stored as soon as it is decided, so that a command that ends before the pilot does
 		// loses only the trials in flight
 		SourceSelection selection = trialSelection(root, campaign, derived);
 		Map<String, PilotResult> pilots;
-		if (plugin.byEvaluator().isEmpty())
+		if (plugin.byHarness().isEmpty())
 		{
 			pilots = pilot.run(derived.contract(), plugin.plugins(), control, excluded, selection, file.read(),
 				scope.random(), file::write, slice);
 		}
 		else
 		{
-			pilots = pilot.run(derived.contract(), evaluatorPlugins(campaign), control, excluded, selection,
+			pilots = pilot.run(derived.contract(), harnessPlugins(campaign), control, excluded, selection,
 				file.read(), scope.random(), file::write, slice);
 		}
 		file.write(pilots);
@@ -5147,7 +5148,7 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Binds the pilot to the owning judge and each selected evaluator's trial port.
+	 * Binds the pilot to the owning judge and each selected harness's trial port.
 	 *
 	 * @param campaign the campaign
 	 * @param fork the proposal's frozen sources
@@ -5160,15 +5161,15 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Binds a pilot to the evaluator reports verified for its proposed lineage.
+	 * Binds a pilot to the harness reports verified for its proposed lineage.
 	 *
 	 * @param campaign the campaign
 	 * @param fork the frozen sources
-	 * @param evaluators the verified evaluator reports
+	 * @param harnesses the verified harness reports
 	 * @return the guard pilot
 	 * @throws IOException if the trial ports or judge prompt cannot be read
 	 */
-	private GuardPilot guardPilot(Campaign campaign, ForkView fork, Map<Harness, EvaluatorMetadata> evaluators)
+	private GuardPilot guardPilot(Campaign campaign, ForkView fork, Map<Harness, HarnessMetadata> harnesses)
 		throws IOException
 	{
 		SessionPort owner = sessions(campaign);
@@ -5184,7 +5185,7 @@ public final class OptimizerCore implements Core
 		}
 		VerdictRecords verdicts = new VerdictRecords(store, campaign.header().id(), campaign.header().harness(),
 			owner.judgeVersion());
-		return new GuardPilot(owner, trialSessions(campaign, owner, evaluators), fork.workspace(), relativeTarget(campaign),
+		return new GuardPilot(owner, trialSessions(campaign, owner, harnesses), fork.workspace(), relativeTarget(campaign),
 			judgePrompt(campaign), verdicts, schema, scope.json(), campaign.ceiling());
 	}
 
@@ -5353,7 +5354,7 @@ public final class OptimizerCore implements Core
 		Path target = relativeTarget(campaign);
 		List<String> problems = new ArrayList<>(ControlSource.problems(fork.workspace(), fork.inventory(), target,
 			contract.projectRemovals(), scope.json()));
-		Map<Harness, PluginCheck> checks = plugin.byEvaluator();
+		Map<Harness, PluginCheck> checks = plugin.byHarness();
 		if (checks.isEmpty())
 			checks = Map.of(campaign.header().harness(), plugin);
 		for (Map.Entry<Harness, PluginCheck> entry : checks.entrySet())
@@ -5380,23 +5381,23 @@ public final class OptimizerCore implements Core
 	 * Validates that a packaged dependent identifies the intended project-built trial plugin.
 	 *
 	 * @param dependent a packaged dependent
-	 * @param checks the selected evaluators' plugin checks
+	 * @param checks the selected harnesses' plugin checks
 	 * @return why the reference cannot be applied to a control trial, if applicable
 	 */
 	private static Optional<String> controlPluginRefusal(Dependent dependent, Map<Harness, PluginCheck> checks)
 	{
 		List<TrialPlugin> built = checks.entrySet().stream().
-			filter(entry -> dependent.evaluator().isEmpty() || dependent.evaluator().get() == entry.getKey()).
+			filter(entry -> dependent.harness().isEmpty() || dependent.harness().get() == entry.getKey()).
 			flatMap(entry -> entry.getValue().plugins().stream()).filter(TrialPlugin::isProjectBuilt).
 			filter(plugin -> plugin.name().equals(dependent.plugin())).distinct().toList();
 		String subject = "the dependent " + PortablePaths.text(dependent.path()) + " lies in the plugin " +
 			dependent.plugin();
-		if (dependent.evaluator().isPresent())
-			subject += " for " + dependent.evaluator().get().productName();
+		if (dependent.harness().isPresent())
+			subject += " for " + dependent.harness().get().productName();
 		if (built.isEmpty())
 			return Optional.of(subject + ", which is not a trial plugin that the project builds");
 		if (built.size() > 1)
-			return Optional.of(subject + ", which has different builds across evaluators. Name its evaluator");
+			return Optional.of(subject + ", which has different builds across harnesses. Name its harness");
 		return Optional.empty();
 	}
 
@@ -5414,58 +5415,58 @@ public final class OptimizerCore implements Core
 	 */
 	private PluginCheck pluginCheck(Path root, Campaign campaign, ForkView fork) throws IOException
 	{
-		Map<Harness, EvaluatorMetadata> reports = reports(campaign);
+		Map<Harness, HarnessMetadata> reports = reports(campaign);
 		if (reports.isEmpty())
 		{
 			return pluginCheck(root, campaign, fork, scope.harness(), campaign.plugins().orElseThrow(),
 				Optional.empty());
 		}
 		Map<Harness, PluginCheck> checks = new EnumMap<>(Harness.class);
-		for (Map.Entry<Harness, List<TrialPlugin>> entry : evaluatorPlugins(campaign).entrySet())
+		for (Map.Entry<Harness, List<TrialPlugin>> entry : harnessPlugins(campaign).entrySet())
 		{
-			Harness evaluator = entry.getKey();
-			checks.put(evaluator, pluginCheck(root, campaign, fork, evaluator, entry.getValue(),
-				Optional.of(reports.get(evaluator))));
+			Harness harness = entry.getKey();
+			checks.put(harness, pluginCheck(root, campaign, fork, harness, entry.getValue(),
+				Optional.of(reports.get(harness))));
 		}
-		return PluginCheck.forEvaluators(checks);
+		return PluginCheck.forHarnesses(checks);
 	}
 
 	/**
-	 * Checks one evaluator's plugin coverage using only its native loading observations and frozen bases.
+	 * Checks one harness's plugin coverage using only its native loading observations and frozen bases.
 	 *
 	 * @param root the project root
 	 * @param campaign the campaign
 	 * @param fork its source and frozen bases
-	 * @param evaluator the harness that uses these plugins
+	 * @param harness the harness that uses these plugins
 	 * @param plugins the harness's ordered plugins
-	 * @param observed the persisted native loader evidence for a shared evaluator
-	 * @return the evaluator's coverage
+	 * @param observed the persisted native loader evidence for a shared harness
+	 * @return the harness's coverage
 	 * @throws IOException if the recorded source, plugin base or loader data cannot be read
 	 */
-	private PluginCheck pluginCheck(Path root, Campaign campaign, ForkView fork, Harness evaluator,
-		List<TrialPlugin> plugins, Optional<EvaluatorMetadata> observed) throws IOException
+	private PluginCheck pluginCheck(Path root, Campaign campaign, ForkView fork, Harness harness,
+		List<TrialPlugin> plugins, Optional<HarnessMetadata> observed) throws IOException
 	{
 		FileInventory inventory = fork.inventory();
 		SortedSet<Path> promptFiles = editableFiles(root, campaign, inventory).promptFiles(inventory);
 		List<PluginBase> bases = bases(plugins, fork.workspace());
-		Optional<EvaluatorObservations> observations = observed.flatMap(EvaluatorMetadata::observations);
+		Optional<HarnessObservations> observations = observed.flatMap(HarnessMetadata::observations);
 		LoadedSources loaded;
 		if (observations.isPresent())
 		{
-			EvaluatorObservations facts = observations.get();
+			HarnessObservations facts = observations.get();
 			loaded = new LoadedSources(List.of(), facts.projectSources(), facts.productionOnly(), facts.homeOnly(),
 				facts.unreachable());
 		}
-		else if (evaluator == scope.harness())
+		else if (harness == scope.harness())
 			loaded = scope.sessions().loadedSources(root, bases);
 		else
 			loaded = new LoadedSources(List.of(), observed.orElseThrow().loadedSources(), List.of(), List.of(),
 				List.of());
 		Map<String, FileInventory> baseFiles = new HashMap<>();
 		Optional<List<String>> nativeHooks = new HookReportFile(campaignDirectory(campaign.header().id()), scope.json(),
-			scope.fileReplacer()).unapproved(evaluator);
+			scope.fileReplacer()).unapproved(harness);
 		List<String> hooks = new ArrayList<>(nativeHooks.orElseGet(() ->
-			observations.map(EvaluatorObservations::unapprovedHooks).orElse(List.of())));
+			observations.map(HarnessObservations::unapprovedHooks).orElse(List.of())));
 		Map<String, Path> baseDirectories = new HashMap<>();
 		for (PluginBase base : bases)
 		{
@@ -5473,17 +5474,17 @@ public final class OptimizerCore implements Core
 			baseDirectories.put(name, base.directory());
 			if (base.plugin().isProjectBuilt())
 				baseFiles.put(name, InventoryScanner.scan(base.directory(), Set.of()));
-			if (nativeHooks.isEmpty() && observations.isEmpty() && evaluator == scope.harness())
+			if (nativeHooks.isEmpty() && observations.isEmpty() && harness == scope.harness())
 			{
 				for (String hook : scope.sessions().unapprovedHooks(base.directory()))
 					hooks.add(name + " " + hook);
 			}
 		}
 		Set<Path> projectSources;
-		if (observations.isEmpty() && evaluator == scope.harness())
+		if (observations.isEmpty() && harness == scope.harness())
 			projectSources = loadsFromProject(root, bases, promptFiles);
 		else
-			projectSources = projectSources(evaluator, loaded.trials(), promptFiles);
+			projectSources = projectSources(harness, loaded.trials(), promptFiles);
 		PluginMapping.Coverage coverage = PluginMapping.check(inventory, promptFiles, projectSources, plugins, baseFiles);
 		return new PluginCheck(plugins, coverage.uncovered(), coverage.differing(), loaded.productionOnly(),
 			loaded.homeOnly(), hooks, baseDirectories);
@@ -5545,9 +5546,9 @@ public final class OptimizerCore implements Core
 		if (stored.isPresent())
 		{
 			Set<Harness> selected = campaign.header().evaluationHarnesses();
-			Set<Harness> observed = stored.get().evaluators().keySet();
+			Set<Harness> observed = stored.get().harnesses().keySet();
 			if (!selected.equals(observed) && !(observed.isEmpty() && selected.equals(Set.of(campaign.header().harness()))))
-				throw new IOException("The stored proposal does not hold evidence for " + evaluatorNames(selected));
+				throw new IOException("The stored proposal does not hold evidence for " + harnessNames(selected));
 		}
 		return stored;
 	}
@@ -5556,14 +5557,14 @@ public final class OptimizerCore implements Core
 	 * Returns the staged observations needed by a shared evaluation.
 	 *
 	 * @param campaign the campaign
-	 * @return the evaluator observations, or none when only the owner evaluates
+	 * @return the harness observations, or none when only the owner evaluates
 	 * @throws IOException if the stored evidence cannot be read
 	 */
-	private Map<Harness, EvaluatorMetadata> reports(Campaign campaign) throws IOException
+	private Map<Harness, HarnessMetadata> reports(Campaign campaign) throws IOException
 	{
 		if (campaign.header().evaluationHarnesses().equals(Set.of(campaign.header().harness())))
 			return Map.of();
-		return storedProposal(campaign).map(ProposalFile.Stored::evaluators).orElse(Map.of());
+		return storedProposal(campaign).map(ProposalFile.Stored::harnesses).orElse(Map.of());
 	}
 
 	/**
@@ -5572,59 +5573,59 @@ public final class OptimizerCore implements Core
 	 * @param root the project root
 	 * @param campaign the campaign
 	 * @param fork the existing fork
-	 * @throws CommandRefusedException if an evaluator cannot launch or its observations changed
+	 * @throws CommandRefusedException if a harness cannot launch or its observations changed
 	 * @throws IOException if the stored evidence or staged source cannot be read
-	 * @throws InterruptedException if the evaluator probe is interrupted
+	 * @throws InterruptedException if the harness probe is interrupted
 	 */
-	private void verifyEvaluatorConditions(Path root, Campaign campaign, ForkView fork)
+	private void verifyHarnessConditions(Path root, Campaign campaign, ForkView fork)
 		throws CommandRefusedException, IOException, InterruptedException
 	{
-		verifyEvaluatorConditions(root, campaign, fork, false);
+		verifyHarnessConditions(root, campaign, fork, false);
 	}
 
 	/**
-	 * Verifies the evaluator pins and allows only a newer judge version while migrating assertion examples.
+	 * Verifies the harness pins and allows only a newer judge version while migrating assertion examples.
 	 *
 	 * @param root the project root
 	 * @param campaign the campaign
 	 * @param fork the existing fork
 	 * @param migratingExamples whether the confirmed tests require example migration
 	 * @return the verified pins to use for a revised contract
-	 * @throws CommandRefusedException if an evaluator cannot launch or its observations changed
+	 * @throws CommandRefusedException if a harness cannot launch or its observations changed
 	 * @throws IOException if the stored evidence or staged source cannot be read
-	 * @throws InterruptedException if the evaluator probe is interrupted
+	 * @throws InterruptedException if the harness probe is interrupted
 	 */
-	private Map<Harness, EvaluatorMetadata> verifyEvaluatorConditions(Path root, Campaign campaign, ForkView fork,
+	private Map<Harness, HarnessMetadata> verifyHarnessConditions(Path root, Campaign campaign, ForkView fork,
 		boolean migratingExamples) throws CommandRefusedException, IOException, InterruptedException
 	{
-		Map<Harness, EvaluatorMetadata> pinned = reports(campaign);
+		Map<Harness, HarnessMetadata> pinned = reports(campaign);
 		if (pinned.isEmpty())
 			return pinned;
 		Path directory = campaignDirectory(campaign.header().id());
 		Overlay incumbent = new FileCandidateOverlays(directory, fork.inventory(), fork::version, scope.json(),
 			scope.fileReplacer()).require(campaign.incumbent().snapshot());
 		Path staged = fork.workspace().stage(incumbent, Set.of());
-		Map<Harness, EvaluatorMetadata> current = evaluatorReports(root, staged, relativeTarget(campaign), pinned.keySet(),
-			evaluatorBases(evaluatorPlugins(campaign), fork.workspace()));
-		Map<Harness, EvaluatorMetadata> verified = new EnumMap<>(Harness.class);
-		for (Map.Entry<Harness, EvaluatorMetadata> entry : current.entrySet())
+		Map<Harness, HarnessMetadata> current = harnessReports(root, staged, relativeTarget(campaign), pinned.keySet(),
+			harnessBases(harnessPlugins(campaign), fork.workspace()));
+		Map<Harness, HarnessMetadata> verified = new EnumMap<>(Harness.class);
+		for (Map.Entry<Harness, HarnessMetadata> entry : current.entrySet())
 		{
-			Harness evaluator = entry.getKey();
-			EvaluatorMetadata observed = entry.getValue();
-			EvaluatorMetadata expected = pinned.get(evaluator);
+			Harness harness = entry.getKey();
+			HarnessMetadata observed = entry.getValue();
+			HarnessMetadata expected = pinned.get(harness);
 			int judgeVersion = observed.runtime().judgeVersion();
 			if (migratingExamples && judgeVersion > expected.runtime().judgeVersion())
 				expected = expected.withJudgeVersion(judgeVersion);
 			if (!observed.matchesPinned(expected))
 			{
-				throw new CommandRefusedException(evaluator.productName() +
+				throw new CommandRefusedException(harness.productName() +
 					" no longer supplies the loader, profiles or runtime recorded in this proposal. Restore its " +
 					"recorded configuration before continuing.", null,
-					CommandRefusedException.Reason.EVALUATOR_CONDITIONS_CHANGED);
+					CommandRefusedException.Reason.HARNESS_CONDITIONS_CHANGED);
 			}
-			if (evaluator != scope.harness())
+			if (harness != scope.harness())
 				requirePeerPort(observed);
-			verified.put(evaluator, expected);
+			verified.put(harness, expected);
 		}
 		return verified;
 	}
@@ -5634,7 +5635,7 @@ public final class OptimizerCore implements Core
 	 *
 	 * @param campaign the campaign
 	 * @param owner the owner's session port
-	 * @return the evaluator trial ports, or empty for the ordinary owner-only route
+	 * @return the harness trial ports, or empty for the ordinary owner-only route
 	 * @throws IOException if a required peer port cannot be built
 	 */
 	private Map<Harness, SessionPort> trialSessions(Campaign campaign, SessionPort owner) throws IOException
@@ -5643,38 +5644,38 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Returns trial ports bound to the specified evaluator metadata.
+	 * Returns trial ports bound to the specified harness metadata.
 	 *
 	 * @param campaign the campaign
 	 * @param owner the owner's session port
-	 * @param evaluators the verified evaluator reports
-	 * @return the evaluator trial ports, or empty for the ordinary owner-only route
+	 * @param harnesses the verified harness reports
+	 * @return the harness trial ports, or empty for the ordinary owner-only route
 	 * @throws IOException if a required peer port cannot be built
 	 */
 	private Map<Harness, SessionPort> trialSessions(Campaign campaign, SessionPort owner,
-		Map<Harness, EvaluatorMetadata> evaluators) throws IOException
+		Map<Harness, HarnessMetadata> harnesses) throws IOException
 	{
 		Map<Harness, SessionPort> sessions = new EnumMap<>(Harness.class);
-		for (EvaluatorMetadata metadata : evaluators.values())
+		for (HarnessMetadata metadata : harnesses.values())
 		{
-			Harness evaluator = metadata.harness();
+			Harness harness = metadata.harness();
 			SessionPort port = owner;
-			if (evaluator != scope.harness())
+			if (harness != scope.harness())
 			{
-				port = new ExtraPermissionSessions(scope.peerTrialSessions(evaluator, metadata),
+				port = new ExtraPermissionSessions(scope.peerTrialSessions(harness, metadata),
 					campaign.header().extraPermissions());
 			}
-			sessions.put(evaluator, port);
+			sessions.put(harness, port);
 		}
 		return sessions;
 	}
 
 	/**
-	 * Returns the loader files that the campaign requires, including those of each selected evaluator.
+	 * Returns the loader files that the campaign requires, including those of each selected harness.
 	 *
 	 * @param campaign the campaign
 	 * @return the files that configure loading
-	 * @throws IOException if the evaluator evidence cannot be read
+	 * @throws IOException if the harness evidence cannot be read
 	 */
 	private Set<Path> loaderFiles(Campaign campaign) throws IOException
 	{
@@ -5682,16 +5683,16 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Returns the loader files that the campaign requires, from the evidence of its evaluators.
+	 * Returns the loader files that the campaign requires, from the evidence of its harnesses.
 	 *
-	 * @param evaluators the evidence of each selected evaluator that is not the owner
+	 * @param harnesses the evidence of each selected harness that is not the owner
 	 * @return the files that configure loading
 	 */
-	private Set<Path> loaderFiles(Map<Harness, EvaluatorMetadata> evaluators)
+	private Set<Path> loaderFiles(Map<Harness, HarnessMetadata> harnesses)
 	{
 		Set<Path> files = new HashSet<>(scope.loaderConfiguration());
-		for (EvaluatorMetadata evaluator : evaluators.values())
-			files.addAll(evaluator.loaderPaths().orElseGet(evaluator::loaderFiles));
+		for (HarnessMetadata harness : harnesses.values())
+			files.addAll(harness.loaderPaths().orElseGet(harness::loaderFiles));
 		return files;
 	}
 
@@ -5700,7 +5701,7 @@ public final class OptimizerCore implements Core
 	 *
 	 * @param proposal the displayed proposal
 	 * @param certificationScope the chosen certification scope
-	 * @param evaluators the evaluator runtime and loader evidence
+	 * @param harnesses the harness runtime and loader evidence
 	 * @param campaign the campaign with pinned trial plugins
 	 * @param workspace the frozen plugin bases
 	 * @param migratingExamples whether the new lineage incorporates the current judge version
@@ -5708,11 +5709,11 @@ public final class OptimizerCore implements Core
 	 * @throws IOException if a plugin manifest cannot be read
 	 */
 	private List<CampaignEvent> confirmation(Proposal proposal, CertificationScope certificationScope,
-		Map<Harness, EvaluatorMetadata> evaluators, Campaign campaign, WorkspacePort workspace,
+		Map<Harness, HarnessMetadata> harnesses, Campaign campaign, WorkspacePort workspace,
 		boolean migratingExamples) throws IOException
 	{
 		List<CampaignEvent> events = proposal.confirmation(certificationScope, scope.random().nextLong());
-		if (evaluators.isEmpty() && !migratingExamples)
+		if (harnesses.isEmpty() && !migratingExamples)
 			return events;
 		List<CampaignEvent> scoped = new ArrayList<>();
 		for (CampaignEvent event : events)
@@ -5720,13 +5721,13 @@ public final class OptimizerCore implements Core
 			if (event instanceof CampaignEvent.Confirm confirm)
 			{
 				MeasurementIdentity environment;
-				if (evaluators.isEmpty())
+				if (harnesses.isEmpty())
 				{
 					environment = new MeasurementIdentity(Map.of(MeasurementCondition.JUDGE,
 						String.valueOf(scope.sessions().judgeVersion())));
 				}
 				else
-					environment = evaluatorEnvironment(confirm.contract(), evaluators, evaluatorPlugins(campaign), workspace);
+					environment = harnessEnvironment(confirm.contract(), harnesses, harnessPlugins(campaign), workspace);
 				scoped.add(new CampaignEvent.Confirm(confirm.contract(), confirm.contractHash(), confirm.seed(), environment));
 			}
 			else
@@ -6517,7 +6518,7 @@ public final class OptimizerCore implements Core
 	 *
 	 * @param root the project root
 	 * @param campaign the campaign
-	 * @param runningSlice whether the driver must open evaluator trial sessions
+	 * @param runningSlice whether the driver must open harness trial sessions
 	 * @return the context
 	 * @throws CommandRefusedException if the campaign holds no fork
 	 * @throws IOException if the fork cannot be read
@@ -6543,9 +6544,9 @@ public final class OptimizerCore implements Core
 			new SplittableRandom(scope.random().nextLong()));
 		MeasurementIdentity known = driverEnvironment(campaign, fork);
 		SessionPort owner = sessions(campaign);
-		Map<Harness, SessionPort> evaluators = Map.of();
+		Map<Harness, SessionPort> harnesses = Map.of();
 		if (runningSlice)
-			evaluators = trialSessions(campaign, owner);
+			harnesses = trialSessions(campaign, owner);
 		return new DriverContext(scope.fileLocks(), store, owner, fork.workspace(), runInterrupts(),
 			scope.clock(),
 			new FileCandidateOverlays(directory, inventory, fork::version, scope.json(), scope.fileReplacer()), judge, triage,
@@ -6556,7 +6557,7 @@ public final class OptimizerCore implements Core
 			scope.calibrator(),
 			new ProcessHandleTerminator(), new LeftoverNestedSessions(scope.sessions(), scope.json()), editableFiles,
 			promptSources, known, lockFile(campaign.header().id()), scope.random(),
-			runSettings(), scope.json(), evaluators, scope.temporaryDirectory());
+			runSettings(), scope.json(), harnesses, scope.temporaryDirectory());
 	}
 
 	/**
@@ -6565,7 +6566,7 @@ public final class OptimizerCore implements Core
 	 * @param campaign the campaign
 	 * @param fork the fork's file inventory and plugin bases
 	 * @return the driver environment
-	 * @throws IOException if the loader inputs or the stored evaluator evidence cannot be read
+	 * @throws IOException if the loader inputs or the stored harness evidence cannot be read
 	 */
 	private MeasurementIdentity driverEnvironment(Campaign campaign, ForkView fork) throws IOException
 	{
@@ -6573,14 +6574,14 @@ public final class OptimizerCore implements Core
 			return environment(fork.inventory()::entry);
 		if (!campaign.isConfirmed())
 			return campaignEnvironment();
-		Map<Harness, EvaluatorMetadata> evaluators = reports(campaign);
-		if (evaluators.isEmpty())
-			throw new IOException("The confirmed shared campaign has no evaluator evidence");
-		return evaluatorEnvironment(campaign.contract(), evaluators, evaluatorPlugins(campaign), fork.workspace());
+		Map<Harness, HarnessMetadata> harnesses = reports(campaign);
+		if (harnesses.isEmpty())
+			throw new IOException("The confirmed shared campaign has no harness evidence");
+		return harnessEnvironment(campaign.contract(), harnesses, harnessPlugins(campaign), fork.workspace());
 	}
 
 	/**
-	 * Returns conditions that apply equally to each selected evaluator in the same CAT release.
+	 * Returns conditions that apply equally to each selected harness in the same CAT release.
 	 *
 	 * @return the common conditions
 	 */
@@ -6594,30 +6595,30 @@ public final class OptimizerCore implements Core
 	 * Projects proposal observations onto every configured and stress cell of the confirmed contract.
 	 *
 	 * @param contract the confirmed contract
-	 * @param evaluators the evaluator observations
-	 * @param pluginsByEvaluator the ordered frozen plugins by evaluator
+	 * @param harnesses the harness observations
+	 * @param pluginsByHarness the ordered frozen plugins by harness
 	 * @param workspace the workspace that holds those bases
 	 * @return the common conditions and the conditions assigned to each cell
 	 * @throws IOException if a plugin manifest cannot be read
 	 */
-	private MeasurementIdentity evaluatorEnvironment(Contract contract, Map<Harness, EvaluatorMetadata> evaluators,
-		Map<Harness, List<TrialPlugin>> pluginsByEvaluator, WorkspacePort workspace) throws IOException
+	private MeasurementIdentity harnessEnvironment(Contract contract, Map<Harness, HarnessMetadata> harnesses,
+		Map<Harness, List<TrialPlugin>> pluginsByHarness, WorkspacePort workspace) throws IOException
 	{
 		Map<Harness, Map<MeasurementCondition, String>> conditions = new EnumMap<>(Harness.class);
-		for (Map.Entry<Harness, EvaluatorMetadata> entry : evaluators.entrySet())
+		for (Map.Entry<Harness, HarnessMetadata> entry : harnesses.entrySet())
 		{
-			Harness evaluator = entry.getKey();
-			List<TrialPlugin> plugins = pluginsByEvaluator.get(evaluator);
-			Map<String, String> versions = pluginVersions(workspace, evaluator, plugins);
-			Map<MeasurementCondition, String> local = new EnumMap<>(evaluatorConditions(entry.getValue()));
+			Harness harness = entry.getKey();
+			List<TrialPlugin> plugins = pluginsByHarness.get(harness);
+			Map<String, String> versions = pluginVersions(workspace, harness, plugins);
+			Map<MeasurementCondition, String> local = new EnumMap<>(harnessConditions(entry.getValue()));
 			local.putAll(MeasurementIdentity.ofPlugins(plugins, versions).values());
-			conditions.put(evaluator, local);
+			conditions.put(harness, local);
 		}
 		Map<String, Map<MeasurementCondition, String>> cells = new HashMap<>();
 		for (Cell cell : contract.cells())
 		{
-			Harness evaluator = cell.evaluator().orElseThrow();
-			Map<MeasurementCondition, String> local = conditions.get(evaluator);
+			Harness harness = cell.harness().orElseThrow();
+			Map<MeasurementCondition, String> local = conditions.get(harness);
 			cells.put(cell.id(), local);
 			for (Cell stress : CellTier.stressCells(contract, scope.harness(), cell.id()))
 				cells.put(stress.id(), local);
@@ -6629,14 +6630,14 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Returns the installed evaluator and staged loader conditions that are known before trials run.
+	 * Returns the installed harness and staged loader conditions that are known before trials run.
 	 *
-	 * @param report the observation of the evaluator
-	 * @return the conditions for that evaluator
+	 * @param report the observation of the harness
+	 * @return the conditions for that harness
 	 */
-	private static Map<MeasurementCondition, String> evaluatorConditions(EvaluatorMetadata report)
+	private static Map<MeasurementCondition, String> harnessConditions(HarnessMetadata report)
 	{
-		EvaluatorRuntime runtime = report.runtime();
+		HarnessRuntime runtime = report.runtime();
 		StringJoiner files = new StringJoiner("\n").setEmptyValue("none");
 		for (Path path : report.loaderFiles())
 			files.add(PortablePaths.text(path));
@@ -6665,8 +6666,8 @@ public final class OptimizerCore implements Core
 	/**
 	 * Returns the paths at which the campaign can edit a file, as the proposal that the contract author is about to
 	 * write will be checked against: the editable files of the campaign's target, the files that load in trials and
-	 * the loader files, over the fork's inventory. The stored proposal does not hold the evaluators' evidence yet, so
-	 * the loader files come from the evaluators that this derivation observed, which the proposal stores. The fork
+	 * the loader files, over the fork's inventory. The stored proposal does not hold the harnesses' evidence yet, so
+	 * the loader files come from the harnesses that this derivation observed, which the proposal stores. The fork
 	 * does not hold a Git-ignored derived source yet, so each file that loads in trials is judged as confirmation will
 	 * judge it, at the file that it resolves to: a symbolic link on disk is followed. A link to a file outside the
 	 * project stays read-only. A link to a file inside the project is editable, as is its target, unless the target
@@ -6677,11 +6678,11 @@ public final class OptimizerCore implements Core
 	 * @param campaign the campaign
 	 * @param inventory the campaign fork's inventory
 	 * @param loaded the files that load in trials
-	 * @param evaluators the evidence of each selected evaluator that is not the owner
+	 * @param harnesses the evidence of each selected harness that is not the owner
 	 * @return the paths relative to the project
 	 */
 	private Set<Path> editablePaths(Path root, Campaign campaign, FileInventory inventory, List<DerivedSource> loaded,
-		Map<Harness, EvaluatorMetadata> evaluators)
+		Map<Harness, HarnessMetadata> harnesses)
 	{
 		Path realRoot;
 		try
@@ -6711,7 +6712,7 @@ public final class OptimizerCore implements Core
 		}
 		Set<Path> promptSources = new HashSet<>(promptSources(root, campaign, loaded));
 		promptSources.addAll(targets.values());
-		EditableFiles editableFiles = new EditableFiles(promptSources, loaderFiles(evaluators), inventory);
+		EditableFiles editableFiles = new EditableFiles(promptSources, loaderFiles(harnesses), inventory);
 		Set<Path> editable = new LinkedHashSet<>(editableFiles.editablePaths(inventory, extra));
 		targets.forEach((path, target) ->
 		{

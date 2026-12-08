@@ -70,7 +70,7 @@ public final class PromptOptimizerCli
 	 * A command that starts sessions may name {@value AuthenticationOptions#HOME_OPTION} anywhere after its name; the
 	 * scope passes it to every session that the command starts, so that each takes its credential from that source
 	 * home. A command that starts no session and names it is refused as invalid input before a scope opens, except for
-	 * {@code evaluator-info}, which reads the source home that the evaluator's trials use.
+	 * {@code harness-info}, which reads the source home that the harness's trials use.
 	 *
 	 * @param args the command and its arguments
 	 * @param factory opens the selected harness's command scope
@@ -88,10 +88,10 @@ public final class PromptOptimizerCli
 		List<String> arguments = List.of(args);
 		if (Commands.isContractTool(arguments))
 			return Commands.executeContractTool(JsonMapper.builder().build(), arguments, out);
-		boolean evaluatorInfo = !arguments.isEmpty() && arguments.getFirst().equals(EvaluatorInfo.COMMAND);
-		boolean evaluatorTrial = arguments.size() == 1 && arguments.getFirst().equals(EvaluatorTrial.COMMAND);
+		boolean harnessInfo = !arguments.isEmpty() && arguments.getFirst().equals(HarnessInfo.COMMAND);
+		boolean harnessTrial = arguments.size() == 1 && arguments.getFirst().equals(HarnessTrial.COMMAND);
 		AuthenticationOptions authentication = AuthenticationOptions.DEFAULT;
-		if (!evaluatorTrial)
+		if (!harnessTrial)
 		{
 			try
 			{
@@ -103,7 +103,7 @@ public final class PromptOptimizerCli
 				return 2;
 			}
 			arguments = withoutAuthenticationOptions(arguments);
-			if (!evaluatorInfo && !authentication.equals(AuthenticationOptions.DEFAULT) &&
+			if (!harnessInfo && !authentication.equals(AuthenticationOptions.DEFAULT) &&
 				!Commands.mayStartSessions(arguments))
 			{
 				out.println(Commands.statusMessage(JsonMapper.builder().build(), "refused",
@@ -114,17 +114,17 @@ public final class PromptOptimizerCli
 		}
 		try (AbstractOptimizerCommandScope scope = factory.open(authentication))
 		{
-			if (evaluatorInfo)
-				return EvaluatorInfo.run(scope, arguments, out);
-			if (evaluatorTrial && scope instanceof MainOptimizerCommandScope installed)
-				return EvaluatorTrial.run(installed, System.in, out);
+			if (harnessInfo)
+				return HarnessInfo.run(scope, arguments, out);
+			if (harnessTrial && scope instanceof MainOptimizerCommandScope installed)
+				return HarnessTrial.run(installed, System.in, out);
 			return run(scope, arguments, zone, Platform.current(), out);
 		}
 		catch (IOException e)
 		{
 			// Scope creation failed before a scope-owned mapper became available.
-			if (evaluatorInfo || evaluatorTrial)
-				return fail(JsonMapper.builder().build(), out, "Could not initialize the installed evaluator.");
+			if (harnessInfo || harnessTrial)
+				return fail(JsonMapper.builder().build(), out, "Could not initialize the installed harness.");
 			return fail(JsonMapper.builder().build(), out, e.getMessage());
 		}
 	}

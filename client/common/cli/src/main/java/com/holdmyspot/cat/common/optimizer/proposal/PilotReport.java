@@ -60,12 +60,12 @@ final class PilotReport
 		requireThat(contract, "contract").isNotNull();
 		requireThat(pilots, "pilots").isNotNull();
 		StringBuilder text = new StringBuilder(INITIAL_CAPACITY);
-		Map<Harness, TrialProfiles> scopes = contract.profiles().byEvaluator();
+		Map<Harness, TrialProfiles> scopes = contract.profiles().byHarness();
 		boolean shared = scopes.size() > 1;
 		text.append("The guard pilot targets at least ").append(GuardPilot.TRIALS).
 			append(" control trials for each applicable prompt test in its weakest cell");
 		if (shared)
-			text.append(" on each applicable evaluator");
+			text.append(" on each applicable harness");
 		text.append(", with at least ").append(GuardPilot.TRIALS_PER_CLASS).
 			append(" trials of each boundary class. The pilot uses the proposed checks and judge, drawing only " +
 				"development test cases. Control trials run the incumbent with the target prompt files emptied. " +
@@ -82,9 +82,9 @@ final class PilotReport
 				TrialProfiles local = scope.getValue();
 				if (local.cellsOf(test.id()).isEmpty())
 					continue;
-				Harness evaluator = scope.getKey();
-				PilotResult pilot = pilots.get(PilotResult.key(test.id(), evaluator));
-				scopedTest(text, contract, test, local, pilot, evaluator, controlRefused);
+				Harness harness = scope.getKey();
+				PilotResult pilot = pilots.get(PilotResult.key(test.id(), harness));
+				scopedTest(text, contract, test, local, pilot, harness, controlRefused);
 			}
 		}
 		return text.toString();
@@ -96,13 +96,13 @@ final class PilotReport
 	 * @param text the text to append to
 	 * @param contract the proposed contract
 	 * @param test the prompt test
-	 * @param profiles the evaluator's trial profiles
+	 * @param profiles the harness's trial profiles
 	 * @param pilot the result, or {@code null} if the pilot has no result
-	 * @param evaluator the evaluator that qualifies a shared result, or {@code null} for a single evaluator
+	 * @param harness the harness that qualifies a shared result, or {@code null} for a single harness
 	 * @param controlRefused {@code true} if the control source cannot be built
 	 */
 	private static void scopedTest(StringBuilder text, Contract contract, PromptTest test, TrialProfiles profiles,
-		PilotResult pilot, Harness evaluator, boolean controlRefused)
+		PilotResult pilot, Harness harness, boolean controlRefused)
 	{
 		if (pilot != null)
 		{
@@ -110,8 +110,8 @@ final class PilotReport
 			return;
 		}
 		text.append("\n### `").append(test.id()).append('`');
-		if (evaluator != null)
-			text.append(" on ").append(evaluator.productName());
+		if (harness != null)
+			text.append(" on ").append(harness.productName());
 		text.append("\n\nNo pilot: ").append(whyNoPilot(contract, test, profiles, controlRefused)).append('\n');
 	}
 
@@ -217,7 +217,7 @@ final class PilotReport
 	 *
 	 * @param contract the proposed contract
 	 * @param test the prompt test
-	 * @param profiles the evaluator's trial profiles
+	 * @param profiles the harness's trial profiles
 	 * @param controlRefused {@code true} if the control source cannot be built, so no control trial could run
 	 * @return the reason, as a sentence
 	 */

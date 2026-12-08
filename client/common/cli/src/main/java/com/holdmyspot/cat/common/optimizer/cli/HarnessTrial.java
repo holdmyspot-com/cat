@@ -26,16 +26,16 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Runs one tracked trial from the installed evaluator's own adapter.
+ * Runs one tracked trial from the installed harness's own adapter.
  */
-final class EvaluatorTrial
+final class HarnessTrial
 {
-	static final String COMMAND = "evaluator-trial";
+	static final String COMMAND = "harness-trial";
 
 	/**
-	 * Serves the owner's trial through stdin and stdout, with all platform behavior in the installed evaluator.
+	 * Serves the owner's trial through stdin and stdout, with all platform behavior in the installed harness.
 	 *
-	 * @param scope  the installed evaluator's scope
+	 * @param scope  the installed harness's scope
 	 * @param input  the owner control pipe
 	 * @param output the peer event pipe
 	 * @return 0 if the exchange delivered its typed result, or 1 if the result pipe failed
@@ -52,8 +52,8 @@ final class EvaluatorTrial
 				throw new IOException("The owner sent no trial");
 			Launch launch = protocol.start(first);
 			if (launch.harness() != scope.harness())
-				throw new IOException("The trial targeted another evaluator");
-			SessionPort sessions = scope.evaluatorTrialSessions(launch);
+				throw new IOException("The trial targeted another harness");
+			SessionPort sessions = scope.harnessTrialSessions(launch);
 			serve(new Trial(scope, sessions, protocol, fromOwner, toOwner), launch);
 			return 0;
 		}
@@ -79,7 +79,7 @@ final class EvaluatorTrial
 	private static int failure(PeerTrialProtocol protocol, Writer output, String reason, boolean unresumable)
 	{
 		if (reason == null || reason.isBlank())
-			reason = "The evaluator trial failed";
+			reason = "The harness trial failed";
 		try
 		{
 			protocol.send(output, protocol.record("failure").put("unresumable", unresumable).put("reason", reason));
@@ -107,7 +107,7 @@ final class EvaluatorTrial
 			request = request.withTurnObserver(trial);
 		}
 		SessionHandle handle = trial.sessions.startTrial(request, launch.requestId(), Optional.ofNullable(launch.claim()));
-		Thread control = Thread.ofVirtual().name("evaluator-trial-owner").start(() -> trial.readControl(handle));
+		Thread control = Thread.ofVirtual().name("harness-trial-owner").start(() -> trial.readControl(handle));
 		try
 		{
 			SessionResult result = handle.completion().toCompletableFuture().get();
@@ -124,13 +124,13 @@ final class EvaluatorTrial
 		{
 			if (e.getCause() instanceof IOException problem)
 				throw problem;
-			throw new IOException("The evaluator could not complete the trial", e.getCause());
+			throw new IOException("The harness could not complete the trial", e.getCause());
 		}
 		catch (InterruptedException e)
 		{
 			handle.interrupt();
 			Thread.currentThread().interrupt();
-			throw new IOException("Interrupted while awaiting the evaluator trial", e);
+			throw new IOException("Interrupted while awaiting the harness trial", e);
 		}
 		finally
 		{
@@ -139,7 +139,7 @@ final class EvaluatorTrial
 	}
 
 	/**
-	 * Keeps the turn gate in the evaluator while the owner records the decisions.
+	 * Keeps the turn gate in the harness while the owner records the decisions.
 	 */
 	private static final class Trial implements TurnObserver
 	{
@@ -155,11 +155,11 @@ final class EvaluatorTrial
 		/**
 		 * Creates a trial exchange.
 		 *
-		 * @param scope    the installed evaluator's scope
-		 * @param sessions the installed evaluator's adapter
+		 * @param scope    the installed harness's scope
+		 * @param sessions the installed harness's adapter
 		 * @param protocol the trial protocol
 		 * @param input    the owner records
-		 * @param output   the evaluator records
+		 * @param output   the harness records
 		 */
 		private Trial(MainOptimizerCommandScope scope, SessionPort sessions, PeerTrialProtocol protocol,
 			BufferedReader input, Writer output)
@@ -190,7 +190,7 @@ final class EvaluatorTrial
 			}
 			catch (ExecutionException e)
 			{
-				throw new IOException("The owner did not decide the evaluator turn", e.getCause());
+				throw new IOException("The owner did not decide the harness turn", e.getCause());
 			}
 			catch (InterruptedException e)
 			{
@@ -230,7 +230,7 @@ final class EvaluatorTrial
 		/**
 		 * Accepts only turn decisions and interruption requests until the owner closes its pipe.
 		 *
-		 * @param handle the running evaluator trial
+		 * @param handle the running harness trial
 		 */
 		private void readControl(SessionHandle handle)
 		{
@@ -245,7 +245,7 @@ final class EvaluatorTrial
 						default -> throw new IOException("Unknown owner trial control record");
 					}
 				}
-				throw new IOException("The owner disconnected from the evaluator trial");
+				throw new IOException("The owner disconnected from the harness trial");
 			}
 			catch (IOException | RuntimeException e)
 			{
@@ -278,7 +278,7 @@ final class EvaluatorTrial
 			if (decision == null || answer.completedTurn() != decision.turn() ||
 				!decision.completion().complete(answer))
 			{
-				throw new IOException("The owner answered an unexpected evaluator trial turn");
+				throw new IOException("The owner answered an unexpected harness trial turn");
 			}
 		}
 	}
@@ -296,7 +296,7 @@ final class EvaluatorTrial
 	/**
 	 * Prevents construction.
 	 */
-	private EvaluatorTrial()
+	private HarnessTrial()
 	{
 	}
 }

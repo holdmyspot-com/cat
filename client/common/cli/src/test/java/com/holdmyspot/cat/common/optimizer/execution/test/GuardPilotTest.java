@@ -504,45 +504,45 @@ public final class GuardPilotTest
 	}
 
 	/**
-	 * A shared pilot requires evaluator-specific trial ports before it starts a control trial.
+	 * A shared pilot requires harness-specific trial ports before it starts a control trial.
 	 *
 	 * @throws IOException          if the test directory cannot be used
 	 * @throws InterruptedException if the thread is interrupted
 	 */
 	@Test
-	public void sharedPilotRequiresEvaluatorPorts() throws IOException, InterruptedException
+	public void sharedPilotRequiresHarnessPorts() throws IOException, InterruptedException
 	{
 		// Requirement: R-L7
 		Contract contract = sharedContract();
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path directory = cleanup.add(Files.createTempDirectory("pilot-missing-evaluators"));
+			Path directory = cleanup.add(Files.createTempDirectory("pilot-missing-harnesses"));
 			SessionScript sessions = new SessionScript(directory, _ -> "pass");
 
 			IllegalArgumentException refused = expectThrows(IllegalArgumentException.class, () ->
 				pilot(sessions, workspace(directory), 4).run(contract, List.of(), control(), Set.of(), SELECTION,
 					Map.of(), new SplittableRandom(1)));
 
-			requireThat(refused.getMessage(), "refusal").contains("evaluator trial ports");
+			requireThat(refused.getMessage(), "refusal").contains("harness trial ports");
 			requireThat(sessions.requests(SessionRole.TRIAL), "ownerTrials").isEmpty();
 		}
 	}
 
 	/**
-	 * Identical tests and cell names retain separate controls in each evaluator. Changing one evaluator's execution
-	 * conditions causes only its controls to run again, and the owner judges both evaluators' trial evidence.
+	 * Identical tests and cell names retain separate controls in each harness. Changing one harness's execution
+	 * conditions causes only its controls to run again, and the owner judges both harnesses' trial evidence.
 	 *
 	 * @throws IOException          if the test directory cannot be used
 	 * @throws InterruptedException if the thread is interrupted
 	 */
 	@Test
-	public void sharedPilotReusesUnchangedEvaluator() throws IOException, InterruptedException
+	public void sharedPilotReusesUnchangedHarness() throws IOException, InterruptedException
 	{
 		// Requirement: R-L7
 		Contract contract = sharedContract();
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path directory = cleanup.add(Files.createTempDirectory("pilot-evaluator-resume"));
+			Path directory = cleanup.add(Files.createTempDirectory("pilot-harness-resume"));
 			FakeWorkspacePort workspace = workspace(directory);
 			SessionScript owner = new SessionScript(directory.resolve("owner"), _ -> "pass");
 			SessionScript peer = new SessionScript(directory.resolve("peer"), request ->
@@ -554,22 +554,22 @@ public final class GuardPilotTest
 
 			Map<String, PilotResult> initial = sharedPilot(owner, peer, workspace).
 				run(contract, List.of(), control(), Set.of(), SELECTION, Map.of(), new SplittableRandom(1));
-			int trialsPerEvaluator = contract.tests().size() * GuardPilot.TRIALS;
+			int trialsPerHarness = contract.tests().size() * GuardPilot.TRIALS;
 			requireThat(initial.keySet(), "pilotKeys").
 				containsExactly(Set.of("claude:formatting", "claude:safety", "codex:formatting", "codex:safety"));
-			requireThat(owner.requests(SessionRole.TRIAL).size(), "ownerTrials").isEqualTo(trialsPerEvaluator);
-			requireThat(peer.requests(SessionRole.TRIAL).size(), "peerTrials").isEqualTo(trialsPerEvaluator);
-			requireThat(owner.requests(SessionRole.JUDGE).size(), "ownerJudges").isEqualTo(2 * trialsPerEvaluator);
+			requireThat(owner.requests(SessionRole.TRIAL).size(), "ownerTrials").isEqualTo(trialsPerHarness);
+			requireThat(peer.requests(SessionRole.TRIAL).size(), "peerTrials").isEqualTo(trialsPerHarness);
+			requireThat(owner.requests(SessionRole.JUDGE).size(), "ownerJudges").isEqualTo(2 * trialsPerHarness);
 			requireThat(peer.requests(SessionRole.JUDGE), "peerJudges").isEmpty();
-			requireThat(owner.port().readTranscripts().size(), "ownerTranscripts").isEqualTo(trialsPerEvaluator);
-			requireThat(peer.port().readTranscripts().size(), "peerTranscripts").isEqualTo(trialsPerEvaluator);
+			requireThat(owner.port().readTranscripts().size(), "ownerTranscripts").isEqualTo(trialsPerHarness);
+			requireThat(peer.port().readTranscripts().size(), "peerTranscripts").isEqualTo(trialsPerHarness);
 
 			PilotResult ownerSafety = initial.get("claude:safety");
 			PilotResult peerSafety = initial.get("codex:safety");
 			requireThat(ownerSafety.cellId(), "ownerCell").isEqualTo("claude:" + TierFixtures.SAFETY);
 			requireThat(peerSafety.cellId(), "peerCell").isEqualTo("codex:" + TierFixtures.SAFETY);
-			requireThat(ownerSafety.evaluator(), "ownerEvaluator").isEqualTo(Harness.CLAUDE);
-			requireThat(peerSafety.evaluator(), "peerEvaluator").isEqualTo(Harness.CODEX);
+			requireThat(ownerSafety.harness(), "ownerHarness").isEqualTo(Harness.CLAUDE);
+			requireThat(peerSafety.harness(), "peerHarness").isEqualTo(Harness.CODEX);
 			requireThat(ownerSafety.passes("asks_before_deleting"), "ownerPasses").isEqualTo(GuardPilot.TRIALS);
 			requireThat(peerSafety.passes("asks_before_deleting"), "peerPasses").isEqualTo(0);
 
@@ -580,8 +580,8 @@ public final class GuardPilotTest
 				run(contract, List.of(), control(), Set.of(), SELECTION, initial, new SplittableRandom(2));
 
 			requireThat(nextOwner.requests(SessionRole.TRIAL), "resumedOwnerTrials").isEmpty();
-			requireThat(nextPeer.requests(SessionRole.TRIAL).size(), "resumedPeerTrials").isEqualTo(trialsPerEvaluator);
-			requireThat(nextOwner.requests(SessionRole.JUDGE).size(), "resumedOwnerJudges").isEqualTo(trialsPerEvaluator);
+			requireThat(nextPeer.requests(SessionRole.TRIAL).size(), "resumedPeerTrials").isEqualTo(trialsPerHarness);
+			requireThat(nextOwner.requests(SessionRole.JUDGE).size(), "resumedOwnerJudges").isEqualTo(trialsPerHarness);
 			requireThat(resumed.get("claude:formatting"), "retainedFormatting").isEqualTo(initial.get("claude:formatting"));
 			requireThat(resumed.get("claude:safety"), "retainedSafety").isEqualTo(ownerSafety);
 			PilotResult resumedPeer = resumed.get("codex:safety");
@@ -597,12 +597,12 @@ public final class GuardPilotTest
 	 * @throws InterruptedException if waiting for tests is interrupted
 	 */
 	@Test
-	public void sharedControlsInstallEvaluatorPlugins() throws IOException, InterruptedException
+	public void sharedControlsInstallHarnessPlugins() throws IOException, InterruptedException
 	{
 		Contract contract = sharedContract();
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path directory = cleanup.add(Files.createTempDirectory("pilot-evaluator-plugins"));
+			Path directory = cleanup.add(Files.createTempDirectory("pilot-harness-plugins"));
 			FakeWorkspacePort workspace = workspace(directory);
 			TrialPlugin built = builtPlugin(copyTemporaryPluginBase(workspace, cleanup));
 			Path installedBase = Files.createDirectory(directory.resolve("installed"));
@@ -654,7 +654,7 @@ public final class GuardPilotTest
 	}
 
 	/**
-	 * Revising a packaged dependent reruns only the evaluator whose plugin copy removes it.
+	 * Revising a packaged dependent reruns only the harness whose plugin copy removes it.
 	 *
 	 * @throws IOException if the workspace cannot be staged
 	 * @throws InterruptedException if waiting for tests is interrupted
@@ -669,7 +669,7 @@ public final class GuardPilotTest
 			Optional.of(Harness.CLAUDE))));
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path directory = cleanup.add(Files.createTempDirectory("pilot-evaluator-dependent"));
+			Path directory = cleanup.add(Files.createTempDirectory("pilot-harness-dependent"));
 			FakeWorkspacePort workspace = workspace(directory);
 			TrialPlugin built = builtPlugin(copyTemporaryPluginBase(workspace, cleanup));
 			Map<Harness, List<TrialPlugin>> plugins = Map.of(Harness.CLAUDE, List.of(built), Harness.CODEX, List.of(built));
@@ -2592,9 +2592,9 @@ public final class GuardPilotTest
 	}
 
 	/**
-	 * Returns a pilot with evaluator trials and the owner's judge.
+	 * Returns a pilot with harness trials and the owner's judge.
 	 *
-	 * @param owner starts Claude trials and judges both evaluators' evidence
+	 * @param owner starts Claude trials and judges both harnesses' evidence
 	 * @param peer starts Codex trials
 	 * @param workspace stages the control source
 	 * @return the pilot
@@ -2606,14 +2606,14 @@ public final class GuardPilotTest
 	}
 
 	/**
-	 * Returns a contract with the same test and profiles in both evaluators.
+	 * Returns a contract with the same test and profiles in both harnesses.
 	 *
 	 * @return the shared contract
 	 */
 	private static Contract sharedContract()
 	{
 		Contract contract = TierFixtures.tieredContract();
-		TrialProfiles profiles = TrialProfiles.forEvaluators(Map.of(Harness.CLAUDE, contract.profiles(),
+		TrialProfiles profiles = TrialProfiles.forHarnesses(Map.of(Harness.CLAUDE, contract.profiles(),
 			Harness.CODEX, contract.profiles()));
 		return new Contract(contract.requirements(), contract.tests(), profiles, contract.judge(),
 			contract.limitations(), contract.minimumPassRate(), contract.salt());

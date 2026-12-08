@@ -22,7 +22,7 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * Encodes the ordered plugin bases given to a peer's read-only loader inspection.
  */
-final class EvaluatorPluginBases
+final class HarnessPluginBases
 {
 	private static final int MAXIMUM_BYTES = 1_048_576;
 	private static final String DIRECTORY = "directory";
@@ -63,7 +63,7 @@ final class EvaluatorPluginBases
 		}
 		byte[] content = json.writeValueAsBytes(plugins);
 		if (content.length > MAXIMUM_BYTES)
-			throw new IOException("Evaluator plugin input exceeds the maximum supported size");
+			throw new IOException("Harness plugin input exceeds the maximum supported size");
 		Files.write(file, content);
 	}
 
@@ -78,10 +78,10 @@ final class EvaluatorPluginBases
 	static List<PluginBase> read(JsonMapper json, Path file) throws IOException
 	{
 		if (!file.isAbsolute() || !Files.isRegularFile(file, NOFOLLOW_LINKS))
-			throw new IOException("Expected an absolute evaluator plugin input file");
-		JsonNode plugins = json.readTree(BoundedInput.readUtf8(file, MAXIMUM_BYTES, "Evaluator plugin input"));
+			throw new IOException("Expected an absolute harness plugin input file");
+		JsonNode plugins = json.readTree(BoundedInput.readUtf8(file, MAXIMUM_BYTES, "Harness plugin input"));
 		if (!plugins.isArray())
-			throw new IOException("Expected an evaluator plugin array");
+			throw new IOException("Expected a harness plugin array");
 		List<PluginBase> bases = new ArrayList<>();
 		for (JsonNode node : plugins)
 			bases.add(base(node));
@@ -99,11 +99,11 @@ final class EvaluatorPluginBases
 	{
 		Path directory = Path.of(text(node, DIRECTORY));
 		if (!directory.isAbsolute())
-			throw new IOException("Expected an absolute evaluator plugin base path");
+			throw new IOException("Expected an absolute harness plugin base path");
 		JsonNode built = node.path(PROJECT_BUILT);
 		JsonNode files = node.path(MAPPINGS);
 		if (!built.isBoolean() || !files.isArray())
-			throw new IOException("Expected evaluator plugin build and mapping fields");
+			throw new IOException("Expected harness plugin build and mapping fields");
 		List<TrialPlugin.Mapping> mappings = new ArrayList<>();
 		for (JsonNode mapping : files)
 			mappings.add(new TrialPlugin.Mapping(Path.of(text(mapping, "source")), Path.of(text(mapping, "target"))));
@@ -129,9 +129,9 @@ final class EvaluatorPluginBases
 		for (PluginBase base : bases)
 		{
 			if (!base.directory().isAbsolute() || !Files.isDirectory(base.directory(), NOFOLLOW_LINKS))
-				throw new IOException("Missing evaluator plugin base");
+				throw new IOException("Missing harness plugin base");
 			if (!InventoryScanner.scan(base.directory(), Set.of()).identity().hex().equals(base.plugin().baseDigest()))
-				throw new IOException("Changed evaluator plugin base");
+				throw new IOException("Changed harness plugin base");
 		}
 	}
 
@@ -147,14 +147,14 @@ final class EvaluatorPluginBases
 	{
 		JsonNode field = node.path(name);
 		if (!field.isString())
-			throw new IOException("Expected evaluator text field " + name);
+			throw new IOException("Expected harness text field " + name);
 		return field.stringValue();
 	}
 
 	/**
 	 * Prevents construction.
 	 */
-	private EvaluatorPluginBases()
+	private HarnessPluginBases()
 	{
 	}
 }

@@ -129,7 +129,7 @@ public final class ClaudeRequestServerCli
 	}
 
 	/**
-	 * Returns what serves a Claude Code optimizer's comparison of a Codex evaluator's startup hooks, which the server
+	 * Returns what serves a Claude Code optimizer's comparison of a Codex harness's startup hooks, which the server
 	 * brokers to the Codex runner.
 	 *
 	 * @param platform    the platform that runs the server

@@ -283,7 +283,7 @@ final class ReportJson
 	private static void cell(ObjectNode node, CellReport report)
 	{
 		node.put("cell", report.cell());
-		report.evaluator().ifPresent(evaluator -> node.put("evaluator", evaluator.commandName()));
+		report.harness().ifPresent(harness -> node.put("evaluator", harness.commandName()));
 		node.put("passes", report.passes());
 		node.put("trials", report.trials());
 		ObjectNode passRate = node.putObject("pass_rate");
@@ -397,19 +397,19 @@ final class ReportJson
 			return;
 		}
 		ObjectNode node = root.putObject("trial_profiles");
-		if (profiles.byEvaluator().size() > 1)
+		if (profiles.byHarness().size() > 1)
 		{
-			ArrayNode evaluators = node.putArray("evaluators");
-			for (Map.Entry<Harness, TrialProfiles> entry : profiles.byEvaluator().entrySet())
+			ArrayNode harnesses = node.putArray("evaluators");
+			for (Map.Entry<Harness, TrialProfiles> entry : profiles.byHarness().entrySet())
 			{
-				ObjectNode evaluator = evaluators.addObject();
-				evaluator.put("evaluator", entry.getKey().commandName());
+				ObjectNode harness = harnesses.addObject();
+				harness.put("evaluator", entry.getKey().commandName());
 				TrialProfiles local = entry.getValue();
-				ObjectNode ranking = evaluator.putObject("ranking");
+				ObjectNode ranking = harness.putObject("ranking");
 				ranking.put("source", local.ranking().source());
 				ArrayNode families = ranking.putArray("families");
 				local.ranking().families().forEach(families::add);
-				localTrialProfiles(evaluator, local);
+				localTrialProfiles(harness, local);
 			}
 			return;
 		}
@@ -417,7 +417,7 @@ final class ReportJson
 	}
 
 	/**
-	 * Writes the inventory and cells of an individual evaluator.
+	 * Writes the inventory and cells of an individual harness.
 	 *
 	 * @param node     the object that receives the profile set
 	 * @param profiles the individual profile set
@@ -470,7 +470,7 @@ final class ReportJson
 		{
 			ObjectNode test = tests.addObject();
 			test.put("test", cells.test());
-			cells.evaluator().ifPresent(evaluator -> test.put("evaluator", evaluator.commandName()));
+			cells.harness().ifPresent(harness -> test.put("evaluator", harness.commandName()));
 			test.put("weakest_cell", cells.weakestCell());
 			ArrayNode development = test.putArray("development_cells");
 			for (String cell : cells.developmentCells())

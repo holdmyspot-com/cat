@@ -147,15 +147,15 @@ public final class ClaudeOptimizerCommandScope extends MainOptimizerCommandScope
 	}
 
 	@Override
-	protected SessionPort evaluatorSessions(RunnerSessions.Settings settings, Bridge bridge)
+	protected SessionPort harnessSessions(RunnerSessions.Settings settings, Bridge bridge)
 	{
 		return new ClaudeSessions(settings, bridge);
 	}
 
 	@Override
-	protected Path peerEvaluatorArtifact(Harness evaluator) throws IOException
+	protected Path peerHarnessArtifact(Harness harness) throws IOException
 	{
-		return ClaudeRunnerCli.requestedRunner(this, artifact, evaluator.commandName(), environment).artifact();
+		return ClaudeRunnerCli.requestedRunner(this, artifact, harness.commandName(), environment).artifact();
 	}
 
 	@Override

@@ -150,17 +150,17 @@ public final class CodexPromptOptimizerTest
 	}
 
 	/**
-	 * Verifies that a metadata query resolves the plugin through the Codex installation for this evaluator.
+	 * Verifies that a metadata query resolves the plugin through the Codex installation for this harness.
 	 *
 	 * @throws IOException if the installation fixture cannot be created
 	 */
 	@Test
-	public void findsInstalledEvaluatorPluginInCodexHome() throws IOException
+	public void findsInstalledHarnessPluginInCodexHome() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path project = cleanup.add(Files.createTempDirectory("codex-evaluator-project")).toRealPath();
-			Path home = cleanup.add(Files.createTempDirectory("codex-evaluator-home")).toRealPath();
+			Path project = cleanup.add(Files.createTempDirectory("codex-harness-project")).toRealPath();
+			Path home = cleanup.add(Files.createTempDirectory("codex-harness-home")).toRealPath();
 			Path codexHome = Files.createDirectory(home.resolve("custom-codex-home"));
 			Path base = codexHome.resolve("plugins/cache/fixture/docs/1.0");
 			Path manifest = base.resolve(".codex-plugin/plugin.json");
@@ -168,7 +168,7 @@ public final class CodexPromptOptimizerTest
 			Files.writeString(manifest, "{\"name\":\"docs\"}");
 			Files.writeString(codexHome.resolve("config.toml"), "[plugins.\"docs@fixture\"]\nenabled = true\n");
 			ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-			String[] args = {"evaluator-info", "installed-plugins", project.toString(), "docs@fixture"};
+			String[] args = {"harness-info", "installed-plugins", project.toString(), "docs@fixture"};
 			try (PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8))
 			{
 				int exit = PromptOptimizerCli.run(args, _ ->
@@ -196,8 +196,8 @@ public final class CodexPromptOptimizerTest
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path project = cleanup.add(Files.createTempDirectory("codex-evaluator-project")).toRealPath();
-			Path home = cleanup.add(Files.createTempDirectory("codex-evaluator-home")).toRealPath();
+			Path project = cleanup.add(Files.createTempDirectory("codex-harness-project")).toRealPath();
+			Path home = cleanup.add(Files.createTempDirectory("codex-harness-home")).toRealPath();
 			Path codexHome = Files.createDirectory(home.resolve("custom-codex-home"));
 			Files.writeString(codexHome.resolve("config.toml"), "[plugins.\"docs@fixture\"]\nenabled = true\n");
 			StringBuilder output = new StringBuilder();
@@ -221,8 +221,8 @@ public final class CodexPromptOptimizerTest
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path project = cleanup.add(Files.createTempDirectory("codex-evaluator-project")).toRealPath();
-			Path home = cleanup.add(Files.createTempDirectory("codex-evaluator-home")).toRealPath();
+			Path project = cleanup.add(Files.createTempDirectory("codex-harness-project")).toRealPath();
+			Path home = cleanup.add(Files.createTempDirectory("codex-harness-home")).toRealPath();
 			Path codexHome = Files.createDirectory(home.resolve("custom-codex-home"));
 			Path configuration = Files.writeString(codexHome.resolve("config.toml"), "token = \"secret-value\n[plugins");
 			StringBuilder output = new StringBuilder();
@@ -236,7 +236,7 @@ public final class CodexPromptOptimizerTest
 	}
 
 	/**
-	 * Runs {@code evaluator-info installed-plugins} against a Codex home.
+	 * Runs {@code harness-info installed-plugins} against a Codex home.
 	 *
 	 * @param project the project
 	 * @param home the user's home directory
@@ -249,7 +249,7 @@ public final class CodexPromptOptimizerTest
 		StringBuilder output)
 	{
 		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-		String[] args = {"evaluator-info", "installed-plugins", project.toString(), name};
+		String[] args = {"harness-info", "installed-plugins", project.toString(), name};
 		int exit;
 		try (PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8))
 		{
@@ -268,11 +268,11 @@ public final class CodexPromptOptimizerTest
 	 * @throws IOException if the fixture cannot be created or read
 	 */
 	@Test
-	public void describesEvaluatorStartupHooks() throws IOException
+	public void describesHarnessStartupHooks() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path root = cleanup.add(Files.createTempDirectory("codex-evaluator-hooks")).toRealPath();
+			Path root = cleanup.add(Files.createTempDirectory("codex-harness-hooks")).toRealPath();
 			Path project = Files.createDirectory(root.resolve("project"));
 			Path codex = Files.createDirectories(project.resolve(".codex"));
 			Files.writeString(codex.resolve("hooks.json"), """
@@ -288,7 +288,7 @@ public final class CodexPromptOptimizerTest
 			JsonMapper json = JsonMapper.builder().build();
 			for (Path selectedHome : List.of(home, trialHome))
 			{
-				List<String> args = new ArrayList<>(List.of("evaluator-info", "early-hooks", project.toString(),
+				List<String> args = new ArrayList<>(List.of("harness-info", "early-hooks", project.toString(),
 					project.toString(), plugins.toString()));
 				Path configuration = codexHome;
 				if (selectedHome.equals(trialHome))

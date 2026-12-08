@@ -21,7 +21,7 @@ cleanup, and retained-evidence ownership. Pass the fresh CAT_TEMP child to a nes
 temporary-directory setting before it starts, and grant write authority only to that child. A test-only fixture that is
 not CAT workflow state may use the test framework's isolated temporary directory, provided its test owns and cleans it
 up. Classify by the resource's consumer, not by the source file that creates it: a unit-test fixture may use the test
-framework's directory, while a test that starts a CAT runner, evaluator, nested harness, or other CAT workflow must give
+framework's directory, while a test that starts a CAT runner, harness, nested harness, or other CAT workflow must give
 that workflow a fresh CAT_TEMP child.
 
 Do not rely on process exit, operating-system cleanup, a successful run, or an unspecified later operation to remove

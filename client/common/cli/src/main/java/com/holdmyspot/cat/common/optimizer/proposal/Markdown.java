@@ -321,18 +321,18 @@ public final class Markdown
 	 */
 	private Optional<String> pluginFile(String path)
 	{
-		if (plugin.byEvaluator().isEmpty())
+		if (plugin.byHarness().isEmpty())
 			return pluginFile(path, plugin.baseDirectories());
 		StringJoiner matches = new StringJoiner(", ");
-		plugin.byEvaluator().forEach((evaluator, check) -> pluginFile(path, check.baseDirectories()).
-			ifPresent(file -> matches.add(evaluator.productName() + " " + file)));
+		plugin.byHarness().forEach((harness, check) -> pluginFile(path, check.baseDirectories()).
+			ifPresent(file -> matches.add(harness.productName() + " " + file)));
 		if (matches.length() == 0)
 			return Optional.empty();
 		return Optional.of(matches.toString());
 	}
 
 	/**
-	 * Names a file relative to one evaluator's plugin base.
+	 * Names a file relative to one harness's plugin base.
 	 *
 	 * @param path the file's recorded path
 	 * @param baseDirectories the plugin base directories
@@ -1118,7 +1118,7 @@ public final class Markdown
 				case PLUGIN ->
 				{
 					text.append("The file of the trial plugin `").append(dependent.plugin()).append('`');
-					dependent.evaluator().ifPresent(evaluator -> text.append(" for ").append(evaluator.productName()));
+					dependent.harness().ifPresent(harness -> text.append(" for ").append(harness.productName()));
 					text.append(" `");
 				}
 			}
@@ -1154,23 +1154,23 @@ public final class Markdown
 	private void trialPlugins()
 	{
 		heading("Trial plugins");
-		if (plugin.byEvaluator().isEmpty())
+		if (plugin.byHarness().isEmpty())
 		{
 			trialPlugins(plugin);
 			return;
 		}
-		plugin.byEvaluator().forEach((evaluator, check) ->
+		plugin.byHarness().forEach((harness, check) ->
 		{
-			text.append("### ").append(evaluator.productName()).append("\n\n");
+			text.append("### ").append(harness.productName()).append("\n\n");
 			trialPlugins(check);
 			text.append('\n');
 		});
 	}
 
 	/**
-	 * Shows one evaluator's installed plugins and observations.
+	 * Shows one harness's installed plugins and observations.
 	 *
-	 * @param check the evaluator's check
+	 * @param check the harness's check
 	 */
 	private void trialPlugins(PluginCheck check)
 	{
@@ -1395,9 +1395,9 @@ public final class Markdown
 	private void certificationScope()
 	{
 		heading("Certification scope");
-		text.append("Certification covers each test's weakest cell in each evaluator unless you choose another scope. " +
+		text.append("Certification covers each test's weakest cell in each harness unless you choose another scope. " +
 			"`approve <campaign>` approves those cells, and `approve <campaign> <choice>` approves a choice. " +
-			"Development runs in each evaluator's weakest cells, at the lowest effort of the least capable models " +
+			"Development runs in each harness's weakest cells, at the lowest effort of the least capable models " +
 			"that the choice covers, and in every cell where a certification attempt fails. The choice sets the " +
 			"cells that the incumbent baseline and every certification attempt run in, and the cells that the " +
 			"claim covers. A test with one cell is certified in that cell under every choice. To certify " +
@@ -1471,8 +1471,8 @@ public final class Markdown
 	 * Names cells exactly as groups of tests and profiles, each group holding every pairing of its tests with its
 	 * profiles, such as {@code tests `a`, `b` × profiles `big/high`, `small/high`}. The tests whose cells have the
 	 * same set of profiles form one group. The groups are in the order of their first cell, and the tests and
-	 * profiles of a group are in the order of their first cell. A cell with an assigned evaluator prefixes its
-	 * profile with the evaluator name.
+	 * profiles of a group are in the order of their first cell. A cell with an assigned harness prefixes its
+	 * profile with the harness name.
 	 *
 	 * @param cells the cells
 	 * @return the groups, separated by semicolons
@@ -1483,7 +1483,7 @@ public final class Markdown
 		for (Cell cell : cells)
 		{
 			String profile = cell.profile().label();
-			String label = cell.evaluator().map(harness -> harness.commandName() + "/" + profile).orElse(profile);
+			String label = cell.harness().map(harness -> harness.commandName() + "/" + profile).orElse(profile);
 			profilesByTest.computeIfAbsent(cell.testId(), _ -> new LinkedHashSet<>()).add(label);
 		}
 		// Set equality ignores order, so tests whose profiles appear in different orders still share a group

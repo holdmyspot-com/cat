@@ -52,7 +52,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Runs the guard pilot of a proposed contract before CAT presents it: at least {@value #TRIALS} control trials of each
- * prompt test in each applicable evaluator's weakest cell, and at least {@value #TRIALS_PER_CLASS} of each boundary
+ * prompt test in each applicable harness's weakest cell, and at least {@value #TRIALS_PER_CLASS} of each boundary
  * class of the test, on development test cases only, decided by the proposed built-in tools and judge. The results
  * show how often the agent already passes each assertion without the target prompts, so that the user can see a guard
  * that the agent fails even before any prompt is optimized.
@@ -107,7 +107,7 @@ public final class GuardPilot
 	 */
 	private static final String UNFINISHED = "The process that ran the pilot ended before every trial did";
 	private final SessionPort sessions;
-	private final Map<Harness, SessionPort> evaluators;
+	private final Map<Harness, SessionPort> harnesses;
 	private final WorkspacePort workspace;
 	private final Path target;
 	private final DirectoryRemoval directoryRemoval;
@@ -140,10 +140,10 @@ public final class GuardPilot
 	}
 
 	/**
-	 * Creates a guard pilot with an owner judge and evaluator-specific trial sessions.
+	 * Creates a guard pilot with an owner judge and harness-specific trial sessions.
 	 *
-	 * @param sessions starts the owner judge and settles broker launches for removed evaluators
-	 * @param evaluators starts trial sessions for each selected evaluator
+	 * @param sessions starts the owner judge and settles broker launches for removed harnesses
+	 * @param harnesses starts trial sessions for each selected harness
 	 * @param workspace stages the control source that the trials work in
 	 * @param target the normalized relative path of the target prompt
 	 * @param judge writes the judge requests and reads their verdicts
@@ -151,13 +151,13 @@ public final class GuardPilot
 	 * @param schema writes the definition of each prompt test
 	 * @param json reads and writes the hook configurations from which control trials remove the target's dependents
 	 * @param ceiling the maximum number of sessions that run at the same time
-	 * @throws NullPointerException     if any argument or evaluator entry is null
+	 * @throws NullPointerException     if any argument or harness entry is null
 	 * @throws IllegalArgumentException if {@code target} is absolute or {@code ceiling} is not positive
 	 */
-	public GuardPilot(SessionPort sessions, Map<Harness, SessionPort> evaluators, WorkspacePort workspace,
+	public GuardPilot(SessionPort sessions, Map<Harness, SessionPort> harnesses, WorkspacePort workspace,
 		Path target, JudgeProtocol judge, VerdictRecords verdicts, ProposalSchema schema, JsonMapper json, int ceiling)
 	{
-		this(sessions, evaluators, workspace, target, judge, verdicts, schema, json, ceiling,
+		this(sessions, harnesses, workspace, target, judge, verdicts, schema, json, ceiling,
 			TemporaryDirectories::deleteRecursively);
 	}
 
@@ -184,10 +184,10 @@ public final class GuardPilot
 	}
 
 	/**
-	 * Creates a guard pilot with evaluator sessions and a supplied project-directory remover.
+	 * Creates a guard pilot with harness sessions and a supplied project-directory remover.
 	 *
 	 * @param sessions starts the owner judge and provides the default trial sessions
-	 * @param evaluators starts trial sessions for the selected evaluators
+	 * @param harnesses starts trial sessions for the selected harnesses
 	 * @param workspace stages the control source that the trials work in
 	 * @param target the normalized relative path of the target prompt
 	 * @param judge writes the judge requests and reads their verdicts
@@ -197,7 +197,7 @@ public final class GuardPilot
 	 * @param ceiling the maximum number of sessions that run at the same time
 	 * @param directoryRemoval deletes project directories of passing trials
 	 */
-	private GuardPilot(SessionPort sessions, Map<Harness, SessionPort> evaluators, WorkspacePort workspace,
+	private GuardPilot(SessionPort sessions, Map<Harness, SessionPort> harnesses, WorkspacePort workspace,
 		Path target, JudgeProtocol judge, VerdictRecords verdicts, ProposalSchema schema, JsonMapper json, int ceiling,
 		DirectoryRemoval directoryRemoval)
 	{
@@ -212,7 +212,7 @@ public final class GuardPilot
 		requireThat(json, "json").isNotNull();
 		requireThat(ceiling, "ceiling").isPositive();
 		this.sessions = sessions;
-		this.evaluators = Map.copyOf(evaluators);
+		this.harnesses = Map.copyOf(harnesses);
 		this.workspace = workspace;
 		this.target = target;
 		this.directoryRemoval = directoryRemoval;
@@ -259,20 +259,20 @@ public final class GuardPilot
 	}
 
 	/**
-	 * Returns a prompt test's pilot cell for a single-evaluator contract.
+	 * Returns a prompt test's pilot cell for a single-harness contract.
 	 *
 	 * @param contract the proposed contract
 	 * @param testId the prompt test
 	 * @return the cell, or empty if it depends on an unranked model family
 	 * @throws NullPointerException if an argument is null
-	 * @throws IllegalArgumentException if the test has no cell or the contract has multiple evaluators
+	 * @throws IllegalArgumentException if the test has no cell or the contract has multiple harnesses
 	 */
 	public static Optional<Cell> pilotCell(Contract contract, String testId)
 	{
 		requireThat(contract, "contract").isNotNull();
 		TrialProfiles profiles = contract.profiles();
-		if (profiles.byEvaluator().size() > 1)
-			throw new IllegalArgumentException("Choose an evaluator before selecting a pilot cell");
+		if (profiles.byHarness().size() > 1)
+			throw new IllegalArgumentException("Choose a harness before selecting a pilot cell");
 		return pilotCell(profiles, testId);
 	}
 
@@ -280,7 +280,7 @@ public final class GuardPilot
 	 * Returns the cell that a prompt test's pilot runs in: the test's weakest cell when every model is allowed, since
 	 * the certification scope is known only at confirmation.
 	 *
-	 * @param profiles the trial profiles of one evaluator
+	 * @param profiles the trial profiles of one harness
 	 * @param testId the prompt test
 	 * @return the cell, or empty if it depends on a model whose family is unranked
 	 * @throws NullPointerException if any of the arguments are null
@@ -309,11 +309,11 @@ public final class GuardPilot
 	}
 
 	/**
-	 * Checks whether the stored controls of each evaluator ran under the proposed conditions, without starting any
+	 * Checks whether the stored controls of each harness ran under the proposed conditions, without starting any
 	 * sessions. A result that recorded failed trials can still match its conditions.
 	 *
 	 * @param contract the proposal's contract
-	 * @param plugins the prepared trial plugins of each evaluator, in installation order
+	 * @param plugins the prepared trial plugins of each harness, in installation order
 	 * @param control the control overlay
 	 * @param selection the files the control trials receive
 	 * @param stored the previously presented pilot results
@@ -324,31 +324,31 @@ public final class GuardPilot
 		SourceSelection selection, Map<String, PilotResult> stored)
 	{
 		requireThat(plugins, "plugins").isNotEmpty();
-		// The pilot of a shared contract is keyed by evaluator, so each stored result names its own
+		// The pilot of a shared contract is keyed by harness, so each stored result names its own
 		boolean shared = plugins.size() > 1;
 		Harness sole = plugins.keySet().iterator().next();
 		Sha256 files = control.snapshot().identity();
 		for (PilotResult result : stored.values())
 		{
-			Harness evaluator = sole;
+			Harness harness = sole;
 			if (shared)
-				evaluator = result.evaluator();
-			if (evaluator == null || !plugins.containsKey(evaluator))
+				harness = result.harness();
+			if (harness == null || !plugins.containsKey(harness))
 				return false;
-			TrialProfiles profiles = contract.profiles().forEvaluator(evaluator);
+			TrialProfiles profiles = contract.profiles().forHarness(harness);
 			Optional<PromptTest> test = contract.findTest(result.testId());
 			if (test.isEmpty() || profiles.cellsOf(result.testId()).isEmpty())
 				return false;
 			Optional<Cell> cell = pilotCell(profiles, result.testId());
 			if (cell.isEmpty() || !conditionsFor(contract, test.orElseThrow(), cell.orElseThrow(), shared, files,
-				selection, plugins.get(evaluator)).matches(result))
+				selection, plugins.get(harness)).matches(result))
 				return false;
 		}
 		return true;
 	}
 
 	/**
-	 * Runs each applicable test and evaluator whose stored pilot needs more trials.
+	 * Runs each applicable test and harness whose stored pilot needs more trials.
 	 * <p>
 	 * A stored pilot is reused when it ran every trial, every trial ended with a decision, and its test's definition,
 	 * its cell, the control source's files, the selection, the session environment version and the judge version are
@@ -378,11 +378,11 @@ public final class GuardPilot
 	 * @param excluded the project-relative paths that the staged control source leaves out, so that a trial cannot
 	 *   read the prompt tests
 	 * @param selection the files of the control source that the staged control source holds
-	 * @param stored the pilots previously stored for the campaign, by test and evaluator
+	 * @param stored the pilots previously stored for the campaign, by test and harness
 	 * @param random draws the seed of each test's development stream
-	 * @return the pilots by test and evaluator, in contract order
+	 * @return the pilots by test and harness, in contract order
 	 * @throws NullPointerException if any of the arguments are null
-	 * @throws IllegalArgumentException if evaluator trial ports are missing or disagree with the assigned profiles
+	 * @throws IllegalArgumentException if harness trial ports are missing or disagree with the assigned profiles
 	 * @throws IOException if the control source or its copies of the trial plugins cannot be staged, or the project
 	 *   copies of a control trial that passes every assertion cannot be deleted
 	 * @throws InterruptedException if the thread is interrupted while it waits for a session. Every running session
@@ -398,7 +398,7 @@ public final class GuardPilot
 	}
 
 	/**
-	 * Runs each applicable test and evaluator whose stored pilot needs more trials, as
+	 * Runs each applicable test and harness whose stored pilot needs more trials, as
 	 * {@link #run(Contract, List, Overlay, Set, SourceSelection, Map, RandomGenerator)} does, and hands the pilots to a
 	 * checkpoint before a new trial launches, after each observer decision and when a trial is decided.
 	 *
@@ -409,13 +409,13 @@ public final class GuardPilot
 	 * @param excluded the project-relative paths that the staged control source leaves out, so that a trial cannot
 	 *   read the prompt tests
 	 * @param selection the files of the control source that the staged control source holds
-	 * @param stored the pilots previously stored for the campaign, by test and evaluator
+	 * @param stored the pilots previously stored for the campaign, by test and harness
 	 * @param random draws the seed of each test's development stream
 	 * @param checkpoint keeps the pilots' in-progress launches, observer decisions and trial results. A pilot that has
 	 *   more trials to run at that point has a stop reason that says so.
-	 * @return the pilots by test and evaluator, in contract order
+	 * @return the pilots by test and harness, in contract order
 	 * @throws NullPointerException if any of the arguments are null
-	 * @throws IllegalArgumentException if evaluator trial ports are missing or disagree with the assigned profiles
+	 * @throws IllegalArgumentException if harness trial ports are missing or disagree with the assigned profiles
 	 * @throws IOException if the control source or its copies of the trial plugins cannot be staged, the project
 	 *   copies of a control trial that passes every assertion cannot be deleted, or the checkpoint fails. A failed
 	 *   checkpoint starts no further session and interrupts the running ones.
@@ -430,7 +430,7 @@ public final class GuardPilot
 	}
 
 	/**
-	 * Runs each applicable test and evaluator whose stored pilot needs more trials, as
+	 * Runs each applicable test and harness whose stored pilot needs more trials, as
 	 * {@link #run(Contract, List, Overlay, Set, SourceSelection, Map, RandomGenerator, PilotCheckpoint)} does, within
 	 * a slice's time bound.
 	 * <p>
@@ -448,13 +448,13 @@ public final class GuardPilot
 	 * @param excluded the project-relative paths that the staged control source leaves out, so that a trial cannot
 	 *   read the prompt tests
 	 * @param selection the files of the control source that the staged control source holds
-	 * @param stored the pilots previously stored for the campaign, by test and evaluator
+	 * @param stored the pilots previously stored for the campaign, by test and harness
 	 * @param random draws the seed of each test's development stream
 	 * @param checkpoint keeps the pilots' in-progress launches, observer decisions and trial results
 	 * @param slice the time bound, or {@code null} if the pilot runs until every trial ends or the pilot stops
-	 * @return the pilots by test and evaluator, in contract order
+	 * @return the pilots by test and harness, in contract order
 	 * @throws NullPointerException if any of the arguments other than {@code slice} are null
-	 * @throws IllegalArgumentException if evaluator trial ports are missing or disagree with the assigned profiles
+	 * @throws IllegalArgumentException if harness trial ports are missing or disagree with the assigned profiles
 	 * @throws IOException if the control source or its copies of the trial plugins cannot be staged, the project
 	 *   copies of a control trial that passes every assertion cannot be deleted, the host's interrupt record cannot
 	 *   be read, a session cannot be interrupted, or the checkpoint fails. A failure starts no further session and
@@ -471,37 +471,37 @@ public final class GuardPilot
 	}
 
 	/**
-	 * Runs controls from one staged source with each evaluator's ordered plugin copies.
+	 * Runs controls from one staged source with each harness's ordered plugin copies.
 	 *
 	 * @param contract the proposed contract
-	 * @param plugins the prepared plugin lists, keyed by the selected evaluator
+	 * @param plugins the prepared plugin lists, keyed by the selected harness
 	 * @param control the common control overlay
 	 * @param excluded the project-relative paths that the staged source leaves out
-	 * @param selection the union of files that the evaluator trial projects receive
-	 * @param stored the previous pilots, by test and evaluator
+	 * @param selection the union of files that the harness trial projects receive
+	 * @param stored the previous pilots, by test and harness
 	 * @param random draws the seed of each test's development stream
 	 * @param checkpoint persists the pilots
 	 * @param slice the time bound, or null for a full pilot
-	 * @return the pilots by test and evaluator, in contract order
+	 * @return the pilots by test and harness, in contract order
 	 * @throws IOException if the source or plugins cannot be staged or the pilots cannot be stored
 	 * @throws InterruptedException if the thread is interrupted while waiting for a session
-	 * @throws IllegalArgumentException if plugin lists are missing or do not match the evaluator scope
+	 * @throws IllegalArgumentException if plugin lists are missing or do not match the harness scope
 	 */
 	public Map<String, PilotResult> run(Contract contract, Map<Harness, List<TrialPlugin>> plugins, Overlay control,
 		Set<Path> excluded, SourceSelection selection, Map<String, PilotResult> stored, RandomGenerator random,
 		PilotCheckpoint checkpoint, PilotSlice slice) throws IOException, InterruptedException
 	{
-		Set<Harness> scope = contract.profiles().byEvaluator().keySet();
+		Set<Harness> scope = contract.profiles().byHarness().keySet();
 		if (scope.isEmpty() || !scope.equals(plugins.keySet()))
-			throw new IllegalArgumentException("Provide trial plugin lists for the evaluator scope " + scope);
+			throw new IllegalArgumentException("Provide trial plugin lists for the harness scope " + scope);
 		return runPilot(contract, plugins::get, control, excluded, selection, stored, random, checkpoint, slice);
 	}
 
 	/**
-	 * Runs or resumes the controls for each selected evaluator and test whose pilot remains pending.
+	 * Runs or resumes the controls for each selected harness and test whose pilot remains pending.
 	 *
 	 * @param contract the proposed contract
-	 * @param pluginSelection selects the prepared plugins for an evaluator
+	 * @param pluginSelection selects the prepared plugins for a harness
 	 * @param control the common control overlay
 	 * @param excluded the project-relative paths that the staged source leaves out
 	 * @param selection the project files that trial projects receive
@@ -524,10 +524,10 @@ public final class GuardPilot
 		requireThat(selection, "selection").isNotNull();
 		requireThat(stored, "stored").isNotNull();
 		requireThat(random, "random").isNotNull();
-		Map<Harness, TrialProfiles> scopes = contract.profiles().byEvaluator();
+		Map<Harness, TrialProfiles> scopes = contract.profiles().byHarness();
 		boolean shared = scopes.size() > 1;
-		if ((shared || !evaluators.isEmpty()) && !evaluators.keySet().equals(scopes.keySet()))
-			throw new IllegalArgumentException("Provide evaluator trial ports for " + scopes.keySet());
+		if ((shared || !harnesses.isEmpty()) && !harnesses.keySet().equals(scopes.keySet()))
+			throw new IllegalArgumentException("Provide harness trial ports for " + scopes.keySet());
 		List<TrialProfiles> localProfiles = List.copyOf(scopes.values());
 		if (localProfiles.isEmpty())
 			localProfiles = List.of(contract.profiles());
@@ -548,9 +548,9 @@ public final class GuardPilot
 				if (selected.isEmpty())
 					continue;
 				Cell cell = selected.orElseThrow();
-				List<TrialPlugin> plugins = List.copyOf(pluginSelection.apply(cell.evaluator().orElse(null)));
+				List<TrialPlugin> plugins = List.copyOf(pluginSelection.apply(cell.harness().orElse(null)));
 				PilotConditions conditions = conditionsFor(contract, test, cell, shared, files, selection, plugins);
-				String key = PilotResult.key(test.id(), conditions.evaluator());
+				String key = PilotResult.key(test.id(), conditions.harness());
 				PilotResult earlier = stored.get(key);
 				if (earlier != null && conditions.matches(earlier))
 				{
@@ -565,7 +565,7 @@ public final class GuardPilot
 					earlier = null;
 				pending.add(preparePilot(test, boundaryClasses(contract, test), trialCount(contract, test), conditions, earlier,
 					random));
-				// Reserves the test and evaluator's place in contract order
+				// Reserves the test and harness's place in contract order
 				pilots.put(key, null);
 			}
 		}
@@ -593,13 +593,13 @@ public final class GuardPilot
 			Map<Optional<Harness>, List<TrialPluginInput>> directories = new HashMap<>();
 			for (Pilot pilot : pending)
 			{
-				Optional<Harness> evaluator = pilot.conditions.cell().evaluator();
-				if (!directories.containsKey(evaluator))
+				Optional<Harness> harness = pilot.conditions.cell().harness();
+				if (!directories.containsKey(harness))
 				{
-					directories.put(evaluator, TrialPlugins.of(evaluator.orElse(null), pilot.conditions.plugins(),
+					directories.put(harness, TrialPlugins.of(harness.orElse(null), pilot.conditions.plugins(),
 						contract, workspace, source, true, json));
 				}
-				pilot.stagedOn(new TrialSource(source, control.snapshot(), true, directories.get(evaluator)));
+				pilot.stagedOn(new TrialSource(source, control.snapshot(), true, directories.get(harness)));
 			}
 			Map<String, PilotResult> places = pilots;
 			new TrialRun(sessions, target, judge, verdicts, directoryRemoval, ceiling, "pilot", contract, pending,
@@ -613,9 +613,9 @@ public final class GuardPilot
 	/**
 	 * Returns the pilots as they stand while they run.
 	 *
-	 * @param places  the pilots by test and evaluator in contract order, with {@code null} for pending pilots
+	 * @param places  the pilots by test and harness in contract order, with {@code null} for pending pilots
 	 * @param pending the pilots that run
-	 * @return the pilots by test and evaluator, in contract order
+	 * @return the pilots by test and harness, in contract order
 	 */
 	private static Map<String, PilotResult> snapshot(Map<String, PilotResult> places, List<Pilot> pending)
 	{
@@ -631,7 +631,7 @@ public final class GuardPilot
 	 * @param contract the proposal's contract
 	 * @param test the prompt test
 	 * @param cell the selected pilot cell
-	 * @param shared whether the persisted pilot key includes the evaluator
+	 * @param shared whether the persisted pilot key includes the harness
 	 * @param files the control snapshot's identity
 	 * @param selection the files the control trials receive
 	 * @param plugins the trial plugins in installation order
@@ -640,14 +640,14 @@ public final class GuardPilot
 	private PilotConditions conditionsFor(Contract contract, PromptTest test, Cell cell, boolean shared, Sha256 files,
 		SourceSelection selection, List<TrialPlugin> plugins)
 	{
-		Harness evaluator = cell.evaluator().orElse(null);
-		Sha256 definition = Sha256.of(schema.toJson(contract, test, evaluator).getBytes(UTF_8));
-		SessionPort trials = trialSessions(evaluator);
-		Harness pilotEvaluator = null;
+		Harness harness = cell.harness().orElse(null);
+		Sha256 definition = Sha256.of(schema.toJson(contract, test, harness).getBytes(UTF_8));
+		SessionPort trials = trialSessions(harness);
+		Harness pilotHarness = null;
 		if (shared)
-			pilotEvaluator = evaluator;
-		return new PilotConditions(cell, pilotEvaluator, trials, definition,
-			controlIdentity(files, selection, trials, evaluator, plugins), plugins);
+			pilotHarness = harness;
+		return new PilotConditions(cell, pilotHarness, trials, definition,
+			controlIdentity(files, selection, trials, harness, plugins), plugins);
 	}
 
 	/**
@@ -674,16 +674,16 @@ public final class GuardPilot
 	}
 
 	/**
-	 * Selects the trial sessions, or the owner's broker for an unassigned or removed evaluator.
+	 * Selects the trial sessions, or the owner's broker for an unassigned or removed harness.
 	 *
-	 * @param evaluator the assigned evaluator, or {@code null} for a legacy pilot
+	 * @param harness the assigned harness, or {@code null} for a legacy pilot
 	 * @return the session port
 	 */
-	private SessionPort trialSessions(Harness evaluator)
+	private SessionPort trialSessions(Harness harness)
 	{
-		if (evaluator == null)
+		if (harness == null)
 			return sessions;
-		return evaluators.getOrDefault(evaluator, sessions);
+		return harnesses.getOrDefault(harness, sessions);
 	}
 
 	/**
@@ -703,7 +703,7 @@ public final class GuardPilot
 			if (!pilot.paused() && !resetPositions)
 				return pilot;
 			return new PilotResult(pilot.testId(), pilot.definition(), pilot.cellId(), pilot.control(), pilot.seed(),
-				pilot.trials(), pilot.failedTrials(), UNFINISHED, false, recovery, pilot.evaluator(), pilot.trialCount());
+				pilot.trials(), pilot.failedTrials(), UNFINISHED, false, recovery, pilot.harness(), pilot.trialCount());
 		});
 		return reset;
 	}
@@ -741,7 +741,7 @@ public final class GuardPilot
 	 *
 	 * @param stored the previous pilots
 	 * @param matching the keys that will retain the previous pilot
-	 * @param scopes the selected evaluator profiles
+	 * @param scopes the selected harness profiles
 	 * @throws IOException if an obsolete launch cannot be settled
 	 */
 	private void discardObsolete(Map<String, PilotResult> stored, Set<String> matching,
@@ -751,10 +751,10 @@ public final class GuardPilot
 		{
 			if (matching.contains(previous.key()))
 				continue;
-			Harness evaluator = previous.evaluator();
-			if (evaluator == null && scopes.size() == 1)
-				evaluator = scopes.keySet().iterator().next();
-			SessionPort trials = trialSessions(evaluator);
+			Harness harness = previous.harness();
+			if (harness == null && scopes.size() == 1)
+				harness = scopes.keySet().iterator().next();
+			SessionPort trials = trialSessions(harness);
 			for (PilotTrialRecovery trial : previous.pendingTrials().values())
 			{
 				if (trial.requestId().isPresent())
@@ -766,7 +766,7 @@ public final class GuardPilot
 	/**
 	 * Returns why the pilots paused.
 	 *
-	 * @param pilots the pilots by test and evaluator
+	 * @param pilots the pilots by test and harness
 	 * @return the reason, which names the logical trial whose attempts ended without an outcome; empty if no pilot paused
 	 * @throws NullPointerException if {@code pilots} is null
 	 */
@@ -784,7 +784,7 @@ public final class GuardPilot
 	/**
 	 * Indicates whether the pilots stopped because the slice that ran them ended: a later command continues them.
 	 *
-	 * @param pilots the pilots by test and evaluator
+	 * @param pilots the pilots by test and harness
 	 * @return {@code true} if a pilot stopped because its slice ended before it ran every trial
 	 * @throws NullPointerException if {@code pilots} is null
 	 */
@@ -802,7 +802,7 @@ public final class GuardPilot
 	/**
 	 * Indicates whether the stored pilots include a checkpoint left while trials remained to run.
 	 *
-	 * @param pilots the pilots by test and evaluator
+	 * @param pilots the pilots by test and harness
 	 * @return whether a checkpoint was saved during execution or at the end of a slice
 	 * @throws NullPointerException if {@code pilots} is null
 	 */
@@ -812,16 +812,16 @@ public final class GuardPilot
 	}
 
 	/**
-	 * The conditions that distinguish the results of control trials for one evaluator.
+	 * The conditions that distinguish the results of control trials for one harness.
 	 *
 	 * @param cell the cell in which the trials run
-	 * @param evaluator the evaluator for a shared pilot, or {@code null} for a singleton
-	 * @param trialSessions starts and observes the evaluator's trials
+	 * @param harness the harness for a shared pilot, or {@code null} for a singleton
+	 * @param trialSessions starts and observes the harness's trials
 	 * @param definition the identity of the prompt test
 	 * @param control the identity of the control source and execution conditions
 	 * @param plugins the plugins installed by these control trials
 	 */
-	private record PilotConditions(Cell cell, Harness evaluator, SessionPort trialSessions, Sha256 definition,
+	private record PilotConditions(Cell cell, Harness harness, SessionPort trialSessions, Sha256 definition,
 		Sha256 control, List<TrialPlugin> plugins)
 	{
 		/**
@@ -884,7 +884,7 @@ public final class GuardPilot
 		@Override
 		public String key()
 		{
-			return PilotResult.key(test().id(), conditions.evaluator());
+			return PilotResult.key(test().id(), conditions.harness());
 		}
 
 		/**
@@ -941,10 +941,10 @@ public final class GuardPilot
 		public String trialName(int position)
 		{
 			String name = "pilot trial " + (position + 1) + " of test " + test().id();
-			Harness evaluator = conditions.evaluator();
-			if (evaluator == null)
+			Harness harness = conditions.harness();
+			if (harness == null)
 				return name;
-			return name + ", evaluator " + EnumNames.lowerCase(evaluator);
+			return name + ", harness " + EnumNames.lowerCase(harness);
 		}
 
 		@Override
@@ -1043,7 +1043,7 @@ public final class GuardPilot
 						decided.add(trial);
 				}
 				return new PilotResult(test().id(), conditions.definition(), conditions.cell().id(), conditions.control(),
-					seed, decided, failedTrials, reason, pause, pendingTrials(), conditions.evaluator(), trialCount());
+					seed, decided, failedTrials, reason, pause, pendingTrials(), conditions.harness(), trialCount());
 			}
 		}
 	}
@@ -1054,17 +1054,17 @@ public final class GuardPilot
 	 *
 	 * @param files the identity of the control source's files
 	 * @param selection the files of the control source that the staged control source holds
-	 * @param trials the trial sessions of the selected evaluator
-	 * @param evaluator the assigned evaluator, or null for an unassigned singleton
+	 * @param trials the trial sessions of the selected harness
+	 * @param harness the assigned harness, or null for an unassigned singleton
 	 * @param plugins the selected trial plugins
 	 * @return the identity
 	 */
-	private Sha256 controlIdentity(Sha256 files, SourceSelection selection, SessionPort trials, Harness evaluator,
+	private Sha256 controlIdentity(Sha256 files, SourceSelection selection, SessionPort trials, Harness harness,
 		List<TrialPlugin> plugins)
 	{
 		String conditions = files.hex() + "\nselection\n" + selection.describe() + "\nsession environment version " +
 			trials.sessionEnvironmentVersion() + "\njudge version " + sessions.judgeVersion();
-		if (evaluator != null && !plugins.isEmpty())
+		if (harness != null && !plugins.isEmpty())
 			conditions += "\ntrial plugins " + new TreeMap<>(MeasurementIdentity.ofPlugins(plugins, Map.of()).values());
 		return Sha256.of(conditions.getBytes(UTF_8));
 	}

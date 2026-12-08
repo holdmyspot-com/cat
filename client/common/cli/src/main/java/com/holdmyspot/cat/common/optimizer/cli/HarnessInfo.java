@@ -33,15 +33,15 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Observes one installed evaluator's metadata against an existing staged source.
+ * Observes one installed harness's metadata against an existing staged source.
  * <p>
- * The evaluator's source home, which the scope takes from the command's
+ * The harness's source home, which the scope takes from the command's
  * {@value com.holdmyspot.cat.common.runner.AuthenticationOptions#HOME_OPTION}, which the owner that runs the
  * command passes on from its own command line.
  */
-final class EvaluatorInfo
+final class HarnessInfo
 {
-	static final String COMMAND = "evaluator-info";
+	static final String COMMAND = "harness-info";
 	static final String INSTALLED = "installed-plugins";
 	static final String EARLY_HOOKS = "early-hooks";
 	private static final String USAGE = COMMAND +
@@ -63,7 +63,7 @@ final class EvaluatorInfo
 	/**
 	 * Runs metadata inspection with the supplied harness, before campaign and launch validation.
 	 *
-	 * @param scope the evaluator's scope
+	 * @param scope the harness's scope
 	 * @param args  the command and its inspection arguments
 	 * @param out   receives the report or the command error
 	 * @return 0 for a report, 1 for an observation failure, or 2 for invalid arguments, which include an option, that
@@ -119,7 +119,7 @@ final class EvaluatorInfo
 		{
 			List<PluginBase> bases = List.of();
 			if (args.size() == 5)
-				bases = EvaluatorPluginBases.read(scope.json(), Path.of(args.get(4)));
+				bases = HarnessPluginBases.read(scope.json(), Path.of(args.get(4)));
 			inspect(scope, project, staged, target, bases).write(scope.json(), out);
 			return 0;
 		}
@@ -127,14 +127,14 @@ final class EvaluatorInfo
 		{
 			// A parser can quote the user's configuration or command output in its exception.
 			return PromptOptimizerCli.fail(scope.json(), out, harness.productName() +
-				" could not read the evaluator's profiles or prompt sources.");
+				" could not read the harness's profiles or prompt sources.");
 		}
 	}
 
 	/**
 	 * Describes startup hooks for one staged project using the native adapter.
 	 *
-	 * @param scope the installed evaluator
+	 * @param scope the installed harness
 	 * @param args identifies the staged project, plugin input and optional trial home
 	 * @param out receives the descriptor report
 	 * @return the command exit status
@@ -155,13 +155,13 @@ final class EvaluatorInfo
 			{
 				return invalid(scope, out);
 			}
-			List<PluginBase> bases = EvaluatorPluginBases.read(scope.json(), Path.of(args.get(4)));
-			EvaluatorPluginBases.verify(bases);
-			SessionPort inspection = scope.evaluatorInspection(project, project.resolve("results"));
+			List<PluginBase> bases = HarnessPluginBases.read(scope.json(), Path.of(args.get(4)));
+			HarnessPluginBases.verify(bases);
+			SessionPort inspection = scope.harnessInspection(project, project.resolve("results"));
 			List<HookInvocation> hooks = inspection.earlyHooks(staged, bases, trialHome, HookCheck.PROMPT);
 			if (trialHome.isEmpty() && scope instanceof MainOptimizerCommandScope nativeScope)
 				hooks = withNativeHome(nativeScope, hooks);
-			EvaluatorHookInvocations.write(scope.json(), out, scope.harness(), hooks);
+			HarnessHookInvocations.write(scope.json(), out, scope.harness(), hooks);
 			return 0;
 		}
 		catch (InvalidPathException _)
@@ -189,7 +189,7 @@ final class EvaluatorInfo
 	/**
 	 * Supplies the peer's native resolved home when describing the production shape.
 	 *
-	 * @param scope the installed evaluator
+	 * @param scope the installed harness
 	 * @param hooks its adapter-defined descriptors
 	 * @return descriptors with the native process and harness home overlaid
 	 */
@@ -202,7 +202,7 @@ final class EvaluatorInfo
 			case CODEX -> "CODEX_HOME";
 			case CLAUDE -> "CLAUDE_CONFIG_DIR";
 		};
-		nativeHome.put(key, scope.evaluatorConfigurationDirectory().toString());
+		nativeHome.put(key, scope.harnessConfigurationDirectory().toString());
 		return hooks.stream().map(hook ->
 		{
 			Map<String, String> overlay = new TreeMap<>(nativeHome);
@@ -212,9 +212,9 @@ final class EvaluatorInfo
 	}
 
 	/**
-	 * Looks up a configured name in the native evaluator's installation.
+	 * Looks up a configured name in the native harness's installation.
 	 *
-	 * @param scope the evaluator's scope
+	 * @param scope the harness's scope
 	 * @param projectArgument the path of the original project
 	 * @param name the configured plugin name
 	 * @param out receives the installation report
@@ -244,7 +244,7 @@ final class EvaluatorInfo
 		}
 		try
 		{
-			List<Path> installed = scope.evaluatorInspection(project, project.resolve("results")).installedPlugins(name);
+			List<Path> installed = scope.harnessInspection(project, project.resolve("results")).installedPlugins(name);
 			ObjectNode report = scope.json().createObjectNode();
 			report.put("harness", harness.name());
 			ArrayNode directories = report.putArray("installed");
@@ -269,14 +269,14 @@ final class EvaluatorInfo
 	/**
 	 * Observes the profile and loader inputs of a staged project without requesting a session.
 	 *
-	 * @param scope the evaluator's scope
+	 * @param scope the harness's scope
 	 * @param project the original project
 	 * @param staged the staged project used for source discovery
 	 * @param target the target relative to the project and staged source
-	 * @return the evaluator's report, including any target loading refusal
-	 * @throws IOException if the evaluator's configuration cannot be read
+	 * @return the harness's report, including any target loading refusal
+	 * @throws IOException if the harness's configuration cannot be read
 	 */
-	static EvaluatorMetadata inspect(AbstractOptimizerCommandScope scope, Path project, Path staged, Path target)
+	static HarnessMetadata inspect(AbstractOptimizerCommandScope scope, Path project, Path staged, Path target)
 		throws IOException
 	{
 		return inspect(scope, project, staged, target, List.of());
@@ -285,23 +285,23 @@ final class EvaluatorInfo
 	/**
 	 * Observes the native loader with the selected ordered trial plugin bases.
 	 *
-	 * @param scope the evaluator's scope
+	 * @param scope the harness's scope
 	 * @param project the original project
 	 * @param staged the staged project used for source discovery
 	 * @param target the target relative to the project and staged source
 	 * @param bases the selected plugin bases in trial order
-	 * @return the evaluator's report, including any target loading refusal
-	 * @throws IOException if a base has changed or the evaluator's configuration cannot be read
+	 * @return the harness's report, including any target loading refusal
+	 * @throws IOException if a base has changed or the harness's configuration cannot be read
 	 */
-	static EvaluatorMetadata inspect(AbstractOptimizerCommandScope scope, Path project, Path staged, Path target,
+	static HarnessMetadata inspect(AbstractOptimizerCommandScope scope, Path project, Path staged, Path target,
 		List<PluginBase> bases) throws IOException
 	{
-		EvaluatorPluginBases.verify(bases);
+		HarnessPluginBases.verify(bases);
 		Harness harness = scope.harness();
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path temporary = cleanup.add(Files.createTempDirectory(scope.temporaryDirectory(), "evaluator-"));
-			SessionPort inspection = scope.evaluatorInspection(project, temporary.resolve("results"));
+			Path temporary = cleanup.add(Files.createTempDirectory(scope.temporaryDirectory(), "harness-"));
+			SessionPort inspection = scope.harnessInspection(project, temporary.resolve("results"));
 			LoadedSources loaded = inspection.loadedSources(staged, bases);
 			List<Path> loaderPaths = scope.loaderConfiguration();
 			LoaderIdentity loader = LoaderIdentity.read(loaderPaths,
@@ -309,9 +309,9 @@ final class EvaluatorInfo
 			ProfileInventory inventory = scope.profiles();
 			ProfileEvidence evidence = profiles(inventory, staged);
 			Optional<String> refusal = loadRefusal(harness, target, project, staged, loaded.trials());
-			EvaluatorRuntime runtime = EvaluatorRuntime.read(scope.harnessVersion(), inspection);
-			EvaluatorObservations observations = EvaluatorObservations.inspect(inspection, staged, bases, loaded);
-			return new EvaluatorMetadata(harness, evidence, inventory.roleProfile(), loader.files(), loader.digest(),
+			HarnessRuntime runtime = HarnessRuntime.read(scope.harnessVersion(), inspection);
+			HarnessObservations observations = HarnessObservations.inspect(inspection, staged, bases, loaded);
+			return new HarnessMetadata(harness, evidence, inventory.roleProfile(), loader.files(), loader.digest(),
 				loaded.trials(), runtime, refusal, Optional.of(observations), Optional.of(loaderPaths));
 		}
 	}
@@ -319,7 +319,7 @@ final class EvaluatorInfo
 	/**
 	 * Refuses malformed arguments without printing their values.
 	 *
-	 * @param scope the evaluator's scope
+	 * @param scope the harness's scope
 	 * @param out   the command output
 	 * @return the invalid-input exit code
 	 */
@@ -330,9 +330,9 @@ final class EvaluatorInfo
 	}
 
 	/**
-	 * Reads a bounded set of model and effort bindings using the evaluator's own prompt file recognition.
+	 * Reads a bounded set of model and effort bindings using the harness's own prompt file recognition.
 	 *
-	 * @param inventory the evaluator's profile inventory
+	 * @param inventory the harness's profile inventory
 	 * @param staged    the staged source containing the prompt binding files
 	 * @return the model inventory, ranking and bindings in that source
 	 * @throws IOException if the binding files or inventory cannot be read within the limits of the report
@@ -361,13 +361,13 @@ final class EvaluatorInfo
 	}
 
 	/**
-	 * Identifies a target the evaluator's inspected trial sources do not load.
+	 * Identifies a target the harness's inspected trial sources do not load.
 	 *
-	 * @param harness the evaluator's installed harness
+	 * @param harness the harness's installed harness
 	 * @param target  the target path relative to the project and the staged source
 	 * @param project the original project
 	 * @param staged  the staged project on which trials run
-	 * @param sources the paths that the evaluator loads in trials
+	 * @param sources the paths that the harness loads in trials
 	 * @return a named refusal, or empty if the target is in both projects and loads in trials
 	 */
 	private static Optional<String> loadRefusal(Harness harness, Path target, Path project, Path staged,
@@ -386,7 +386,7 @@ final class EvaluatorInfo
 	/**
 	 * Prevents construction.
 	 */
-	private EvaluatorInfo()
+	private HarnessInfo()
 	{
 	}
 }

@@ -44,7 +44,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Encodes one trial between a campaign owner and a same-release installed evaluator.
+ * Encodes one trial between a campaign owner and a same-release installed harness.
  */
 final class PeerTrialProtocol
 {
@@ -87,7 +87,7 @@ final class PeerTrialProtocol
 		if (request.role() != SessionRole.TRIAL || request.followUp().isPresent() ||
 			request.evidencePrompt().isPresent() || !(request.files() instanceof TestWorkspace workspace))
 		{
-			throw new IOException("The evaluator accepts only prompt test trials and their completed-turn observer");
+			throw new IOException("The harness accepts only prompt test trials and their completed-turn observer");
 		}
 		ObjectNode record = record("start").put("format_version", VERSION).
 			put("harness", launch.harness().commandName()).put("route", launch.route().name()).
@@ -129,9 +129,9 @@ final class PeerTrialProtocol
 	Launch start(JsonNode node) throws IOException
 	{
 		if (!type(node).equals("start") || number(node, "format_version") != VERSION)
-			throw new IOException("Expected an evaluator trial start record of the same CAT release");
+			throw new IOException("Expected a harness trial start record of the same CAT release");
 		Harness harness = Harness.fromCommandName(text(node, "harness")).orElseThrow(() ->
-			new IOException("Unknown evaluator harness"));
+			new IOException("Unknown harness"));
 		UUID id = UUID.fromString(text(node, "request_id"));
 		RetainedTrialClaim claim = null;
 		if (node.has("claim"))
@@ -148,7 +148,7 @@ final class PeerTrialProtocol
 			absolute(text(node, "source")), json.convertValue(node.path("turns"), STRINGS), paths(node.path("read_only")),
 			Duration.parse(text(node, "time_limit")), json.treeToValue(node.path("profile"), TrialProfile.class),
 			workspace(node.path("workspace")), Optional.empty(), flag(node, "control_source"),
-			ExtraPermissions.fromDocument(node.path("extra_permissions"), "evaluator trial"), Optional.empty(),
+			ExtraPermissions.fromDocument(node.path("extra_permissions"), "harness trial"), Optional.empty(),
 			Optional.empty(), TrialPluginInput.readProvenance(paths(node.path("plugins")),
 				node.path(TrialPluginInput.PROVENANCE_FIELD)));
 		return new Launch(harness, Route.valueOf(text(node, "route")), absolute(text(node, "requests")),
@@ -223,11 +223,11 @@ final class PeerTrialProtocol
 		List<RateLimitWindow> windows = new ArrayList<>();
 		JsonNode list = node.path("windows");
 		if (!list.isArray())
-			throw new IOException("Expected evaluator trial rate-limit windows");
+			throw new IOException("Expected harness trial rate-limit windows");
 		for (JsonNode item : list)
 		{
 			if (!item.path("utilization").isNumber())
-				throw new IOException("Expected evaluator trial rate-limit utilization");
+				throw new IOException("Expected harness trial rate-limit utilization");
 			Instant reset = null;
 			if (item.has("resets_at"))
 				reset = Instant.parse(text(item, "resets_at"));
@@ -241,7 +241,7 @@ final class PeerTrialProtocol
 			case "refused" -> new SessionResult.Refused(hold(node.path("hold")), flag(node, "after_longest_hold"), windows);
 			case "launch_refused" -> new SessionResult.LaunchRefused(text(node, "reason"), windows);
 			case "failed" -> new SessionResult.Failed(text(node, "reason"), windows);
-			default -> throw new IOException("Unknown evaluator trial result");
+			default -> throw new IOException("Unknown harness trial result");
 		};
 	}
 
@@ -267,7 +267,7 @@ final class PeerTrialProtocol
 	{
 		String line = json.writer().without(SerializationFeature.INDENT_OUTPUT).writeValueAsString(node);
 		if (line.length() > MAXIMUM_RECORD_CHARACTERS)
-			throw new IOException("Evaluator trial record exceeds its size limit");
+			throw new IOException("Harness trial record exceeds its size limit");
 		synchronized (output)
 		{
 			output.write(line);
@@ -297,15 +297,15 @@ final class PeerTrialProtocol
 				}
 				catch (JacksonException e)
 				{
-					throw new IOException("Malformed evaluator trial record", e);
+					throw new IOException("Malformed harness trial record", e);
 				}
 			}
 			if (line.length() == MAXIMUM_RECORD_CHARACTERS)
-				throw new IOException("Evaluator trial record exceeds its size limit");
+				throw new IOException("Harness trial record exceeds its size limit");
 			line.append((char) next);
 		}
 		if (!line.isEmpty())
-			throw new IOException("Incomplete evaluator trial record");
+			throw new IOException("Incomplete harness trial record");
 		return null;
 	}
 
@@ -333,7 +333,7 @@ final class PeerTrialProtocol
 	{
 		JsonNode value = node.path(name);
 		if (!value.isString())
-			throw new IOException("Expected evaluator trial text field " + name);
+			throw new IOException("Expected harness trial text field " + name);
 		return value.stringValue();
 	}
 
@@ -349,7 +349,7 @@ final class PeerTrialProtocol
 	{
 		JsonNode value = node.path(name);
 		if (!value.isIntegralNumber() || !value.canConvertToInt())
-			throw new IOException("Expected evaluator trial integer field " + name);
+			throw new IOException("Expected harness trial integer field " + name);
 		return value.intValue();
 	}
 
@@ -365,7 +365,7 @@ final class PeerTrialProtocol
 	{
 		JsonNode value = node.path(name);
 		if (!value.isBoolean())
-			throw new IOException("Expected evaluator trial boolean field " + name);
+			throw new IOException("Expected harness trial boolean field " + name);
 		return value.booleanValue();
 	}
 
@@ -441,13 +441,13 @@ final class PeerTrialProtocol
 	{
 		JsonNode entries = node.path("files");
 		if (!entries.isObject())
-			throw new IOException("Expected evaluator trial workspace files");
+			throw new IOException("Expected harness trial workspace files");
 		Map<String, WorkspaceFile> files = new LinkedHashMap<>();
 		for (String key : entries.propertyNames())
 		{
 			Path path = Path.of(key);
 			if (PortablePaths.isRooted(path) || !path.normalize().equals(path))
-				throw new IOException("Expected a workspace-relative evaluator trial path");
+				throw new IOException("Expected a workspace-relative harness trial path");
 			WorkspaceFile file = json.treeToValue(entries.path(key), WorkspaceFile.class);
 			// Validate the resolved path, which may differ from the file's template.
 			files.put(key, new WorkspaceFile(key, file.content(), file.source(), file.link(), file.binary()));
@@ -492,14 +492,14 @@ final class PeerTrialProtocol
 	{
 		Path path = Path.of(text);
 		if (!path.isAbsolute())
-			throw new IOException("Expected an absolute evaluator trial path");
+			throw new IOException("Expected an absolute harness trial path");
 		return path.normalize();
 	}
 
 	/**
 	 * The complete launch input for one tracked trial.
 	 *
-	 * @param harness   the selected evaluator
+	 * @param harness   the selected harness
 	 * @param route     the owner's resolved broker mode
 	 * @param requests  the owner's request directory
 	 * @param results   the owner's results directory

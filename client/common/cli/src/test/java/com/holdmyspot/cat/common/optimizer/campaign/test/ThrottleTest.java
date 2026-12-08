@@ -141,26 +141,26 @@ public final class ThrottleTest
 	}
 
 	/**
-	 * A held evaluator's assigned trial reserves no scheduler slot. Its sibling can take the available slot, and the
-	 * original assignment leads the next plan when its evaluator can start again. A retained continuation releases its
+	 * A held harness's assigned trial reserves no scheduler slot. Its sibling can take the available slot, and the
+	 * original assignment leads the next plan when its harness can start again. A retained continuation releases its
 	 * reservation only after the driver observes that the broker has a resumable prefix and no running session.
 	 */
 	@Test
-	public void heldEvaluatorReleasesQueueSlot()
+	public void heldHarnessReleasesQueueSlot()
 	{
 		// Requirement: R-L8
 		Contract base = ContractFixtures.contract();
-		TrialProfiles shared = TrialProfiles.forEvaluators(Map.of(Harness.CLAUDE, base.profiles(),
+		TrialProfiles shared = TrialProfiles.forHarnesses(Map.of(Harness.CLAUDE, base.profiles(),
 			Harness.CODEX, base.profiles()));
 		Contract contract = new Contract(base.requirements(), base.tests(), shared, base.judge(), base.limitations(),
 			base.minimumPassRate(), base.salt());
 		Campaign campaign = new Builder().confirmed(contract, 1).window(1).ceiling(1).build();
-		String heldCell = shared.forEvaluator(Harness.CLAUDE).cells().getFirst().id();
+		String heldCell = shared.forHarness(Harness.CLAUDE).cells().getFirst().id();
 		campaign = TransitionSteps.assign(campaign, Purpose.DEVELOPMENT, heldCell);
 		TrialKey heldTrial = TransitionSteps.last(campaign);
 
 		Predicate<String> runnable = cell -> shared.findCell(cell).orElseThrow().
-			evaluator().orElseThrow() == Harness.CODEX;
+			harness().orElseThrow() == Harness.CODEX;
 		List<Admission> whileHeld = Scheduler.plan(campaign, NOW, 1, runnable);
 		List<Admission> afterHold = Scheduler.plan(campaign, NOW.plusSeconds(60), 1, _ -> true);
 
@@ -168,7 +168,7 @@ public final class ThrottleTest
 		requireThat(whileHeld.getFirst(), "unheldAdmission").isInstanceOf(Admission.Assign.class);
 		Admission.Assign other = (Admission.Assign) whileHeld.getFirst();
 		requireThat(other.purpose(), "purpose").isEqualTo(Purpose.DEVELOPMENT);
-		requireThat(shared.findCell(other.cell()).orElseThrow().evaluator().orElseThrow(), "unheldEvaluator").
+		requireThat(shared.findCell(other.cell()).orElseThrow().harness().orElseThrow(), "unheldHarness").
 			isEqualTo(Harness.CODEX);
 		requireThat(afterHold, "afterHold").containsExactly(List.of(new Admission.Rerun(heldTrial)));
 		Campaign running = Transitions.apply(campaign, new CampaignEvent.Start(heldTrial));

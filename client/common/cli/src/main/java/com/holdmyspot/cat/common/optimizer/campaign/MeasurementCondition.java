@@ -27,7 +27,7 @@ public enum MeasurementCondition
 	 */
 	JUDGE,
 	/**
-	 * The owning harness that runs the judge when trials are dispatched to separately selected evaluators.
+	 * The owning harness that runs the judge when trials are dispatched to separately selected harnesses.
 	 */
 	JUDGE_HARNESS,
 	/**

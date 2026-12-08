@@ -177,44 +177,44 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 	}
 
 	/**
-	 * Returns the installed evaluator's already resolved native configuration directory.
+	 * Returns the installed harness's already resolved native configuration directory.
 	 *
-	 * @return the path that the native evaluator uses for its configuration
+	 * @return the path that the native harness uses for its configuration
 	 */
-	final Path evaluatorConfigurationDirectory()
+	final Path harnessConfigurationDirectory()
 	{
 		ensureOpen();
 		return configurationDirectory;
 	}
 
 	@Override
-	protected final SessionPort evaluatorInspection(Path project, Path results)
+	protected final SessionPort harnessInspection(Path project, Path results)
 	{
 		ensureOpen();
 		RunnerSessions.Settings settings = new RunnerSessions.Settings(this, plugin(), results, List::of, true,
 			environment, configurationDirectory, HarnessCapacity.unlimited(), clock(), fileReplacer(),
 			Optional.of(ProjectRuleLoader.rulesDirectory(home())), project, authentication);
-		return evaluatorSessions(settings, (_, _, _) ->
+		return harnessSessions(settings, (_, _, _) ->
 		{
 			throw new IOException("Metadata inspection cannot start a session");
 		});
 	}
 
 	@Override
-	protected final Optional<String> hookComparisonRefusal(Harness evaluator)
+	protected final Optional<String> hookComparisonRefusal(Harness peer)
 	{
 		ensureOpen();
-		if (evaluator == Harness.CODEX)
+		if (peer == Harness.CODEX)
 			return Optional.of("CAT could not verify native Codex approval for the exact startup hooks in the " +
 				"staged project. The comparison stopped before executing the hooks.");
 		return Optional.empty();
 	}
 
 	@Override
-	final Optional<HookCheck.PeerComparator> peerHookComparison(Harness evaluator)
+	final Optional<HookCheck.PeerComparator> peerHookComparison(Harness peer)
 	{
 		ensureOpen();
-		if (harness != Harness.CLAUDE || evaluator != Harness.CODEX || Platform.current().isWindows())
+		if (harness != Harness.CLAUDE || peer != Harness.CODEX || Platform.current().isWindows())
 			return Optional.empty();
 		return Optional.of(request ->
 		{
@@ -229,14 +229,14 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 	}
 
 	@Override
-	protected final SessionPort peerTrialSessions(Harness evaluator, EvaluatorMetadata metadata) throws IOException
+	protected final SessionPort peerTrialSessions(Harness peer, HarnessMetadata metadata) throws IOException
 	{
 		ensureOpen();
-		if (evaluator == harness || metadata.harness() != evaluator)
-			throw new IOException("The trial metadata does not identify the requested peer evaluator");
-		Path artifact = peerEvaluatorArtifact(evaluator);
+		if (peer == harness || metadata.harness() != peer)
+			throw new IOException("The trial metadata does not identify the requested peer harness");
+		Path artifact = peerHarnessArtifact(peer);
 		try (WorktreeRequestClient.Channel owner = worktreeChannel().orElseThrow(() ->
-			new IOException("The campaign owner has no request broker for the evaluator")))
+			new IOException("The campaign owner has no request broker for the harness")))
 		{
 			SessionRequestForwarder.Route route;
 			if (owner instanceof ServerChannel)
@@ -244,46 +244,46 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 			else
 				route = SessionRequestForwarder.Route.RUN;
 			return new PeerTrialSessions(this, artifact, metadata, route, owner.requests(), hostProject(),
-				resultsFolder(), this::heldOutDirectories, evaluatorCapacity(evaluator), retainedTrials());
+				resultsFolder(), this::heldOutDirectories, harnessCapacity(peer), retainedTrials());
 		}
 	}
 
 	/**
-	 * Creates the installed evaluator's trial adapter using the caller's trusted owner channel.
+	 * Creates the installed harness's trial adapter using the caller's trusted owner channel.
 	 *
 	 * @param launch the origin and results of the owner-selected trial
 	 * @return an adapter that launches from this installation
 	 */
-	final SessionPort evaluatorTrialSessions(PeerTrialProtocol.Launch launch)
+	final SessionPort harnessTrialSessions(PeerTrialProtocol.Launch launch)
 	{
 		ensureOpen();
 		RunnerSessions.Settings settings = new RunnerSessions.Settings(this, plugin(), launch.results(),
-			launch::heldOut, true, environment, configurationDirectory, evaluatorCapacity(harness), clock(),
+			launch::heldOut, true, environment, configurationDirectory, harnessCapacity(harness), clock(),
 			fileReplacer(), Optional.of(ProjectRuleLoader.rulesDirectory(home())), launch.project(), authentication);
-		Bridge bridge = RunnerSessions.evaluatorBridge(settings, harness.commandName(), launch.route(), launch.requests());
-		return evaluatorSessions(settings, bridge);
+		Bridge bridge = RunnerSessions.harnessBridge(settings, harness.commandName(), launch.route(), launch.requests());
+		return harnessSessions(settings, bridge);
 	}
 
 	/**
-	 * Finds the shared capacity and provider hold of the given native evaluator.
+	 * Finds the shared capacity and provider hold of the given native harness.
 	 *
-	 * @param evaluator the harness whose capacity is shared
+	 * @param harness the harness whose capacity is shared
 	 * @return its capacity ledger
 	 */
-	private HarnessCapacity evaluatorCapacity(Harness evaluator)
+	private HarnessCapacity harnessCapacity(Harness harness)
 	{
-		return HarnessCapacity.forHome(fileLocks(), home(), evaluator.commandName(), HarnessCapacity.MAXIMUM_CONCURRENCY,
+		return HarnessCapacity.forHome(fileLocks(), home(), harness.commandName(), HarnessCapacity.MAXIMUM_CONCURRENCY,
 			waiting());
 	}
 
 	/**
 	 * Creates the installed harness's adapter.
 	 *
-	 * @param settings the evaluator configuration
+	 * @param settings the harness configuration
 	 * @param bridge   the adapter's launch bridge
 	 * @return the native optimizer adapter
 	 */
-	protected abstract SessionPort evaluatorSessions(RunnerSessions.Settings settings, Bridge bridge);
+	protected abstract SessionPort harnessSessions(RunnerSessions.Settings settings, Bridge bridge);
 
 	/**
 	 * Returns the ID of the host session that the harness's session variable names.

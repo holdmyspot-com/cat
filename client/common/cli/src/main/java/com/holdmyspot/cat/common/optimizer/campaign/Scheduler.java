@@ -65,13 +65,13 @@ public final class Scheduler
 	}
 
 	/**
-	 * Plans admissions for cells whose evaluators can start work. An assigned trial for a held evaluator waits
+	 * Plans admissions for cells whose harnesses can start work. An assigned trial for a held harness waits
 	 * without reserving a slot in the plan. Running or judged trials still count toward the concurrency windows.
 	 *
 	 * @param campaign the campaign
 	 * @param now the current time
 	 * @param freeCapacity the maximum number of sessions that may start
-	 * @param runnableCell selects cells whose evaluators can start work
+	 * @param runnableCell selects cells whose harnesses can start work
 	 * @return the admissions in priority order
 	 * @throws NullPointerException if an argument is null
 	 */
@@ -88,7 +88,7 @@ public final class Scheduler
 	 * @param campaign the campaign
 	 * @param now the current time
 	 * @param freeCapacity the maximum number of sessions that may start
-	 * @param runnableCell selects cells whose evaluators can start work
+	 * @param runnableCell selects cells whose harnesses can start work
 	 * @param heldContinuations the recorded continuations with resumable prefixes and no active session
 	 * @return the admissions in priority order
 	 * @throws NullPointerException if an argument is null
@@ -865,8 +865,8 @@ public final class Scheduler
 	 *
 	 * @param evidenceRevision the campaign's evidence revision
 	 * @param now the assignment time
-	 * @param runnableCell selects cells whose evaluators can start work
-	 * @param deferred queued assignments and retained continuations waiting for their evaluator's hold to end
+	 * @param runnableCell selects cells whose harnesses can start work
+	 * @param deferred queued assignments and retained continuations waiting for their harness's hold to end
 	 */
 	private record Allocations(long evidenceRevision, Instant now, Predicate<String> runnableCell,
 		Set<TrialKey> deferred)

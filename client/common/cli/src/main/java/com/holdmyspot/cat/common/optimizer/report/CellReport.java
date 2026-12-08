@@ -25,10 +25,10 @@ import java.util.Optional;
  * @param comparison  the comparison with the minimum pass rate
  * @param errorBars   the error bars; the one-sided certification bound is kept apart from descriptive two-sided
  *   intervals
- * @param evaluator   the evaluator if the report covers more than one harness
+ * @param harness   the harness if the report covers more than one harness
  */
 public record CellReport(String cell, int passes, int trials, PassRate passRate, Improvement improvement,
-	Threshold comparison, List<ErrorBar> errorBars, Optional<Harness> evaluator)
+	Threshold comparison, List<ErrorBar> errorBars, Optional<Harness> harness)
 {
 	/**
 	 * The candidate's observed pass rate under the frozen judge.
@@ -318,7 +318,7 @@ public record CellReport(String cell, int passes, int trials, PassRate passRate,
 	 * @param improvement the improvement over the incumbent
 	 * @param comparison  the comparison with the minimum pass rate
 	 * @param errorBars   the error bars
-	 * @param evaluator   the evaluator if the report covers more than one harness
+	 * @param harness   the harness if the report covers more than one harness
 	 * @throws NullPointerException     if any argument is null
 	 * @throws IllegalArgumentException if {@code trials} is negative or {@code passes} is outside
 	 *   [0, {@code trials}]
@@ -332,7 +332,7 @@ public record CellReport(String cell, int passes, int trials, PassRate passRate,
 		requireThat(improvement, "improvement").isNotNull();
 		requireThat(comparison, "comparison").isNotNull();
 		requireThat(errorBars, "errorBars").isNotNull();
-		requireThat(evaluator, "evaluator").isNotNull();
+		requireThat(harness, "harness").isNotNull();
 		errorBars = List.copyOf(errorBars);
 	}
 }

@@ -2173,10 +2173,10 @@ public final class StatusReportTest
 	}
 
 	/**
-	 * A shared status reports each evaluator's weakest cell, trial results, inventory and capability ranking.
+	 * A shared status reports each harness's weakest cell, trial results, inventory and capability ranking.
 	 */
 	@Test
-	public void showsEachEvaluatorsWeakestCell()
+	public void showsEachHarnessesWeakestCell()
 	{
 		// Requirement: R-L8
 		// Requirement: R-L9
@@ -2184,7 +2184,7 @@ public final class StatusReportTest
 		CapabilityRanking claudeRanking = new CapabilityRanking(List.of("small", "big"), "Claude ranking fixture");
 		TrialProfiles claude = TierFixtures.contract(TierFixtures.TIERED_PROFILES, claudeRanking, List.of(),
 			new TrialProfile("big", "high")).withScope(CertificationScope.WEAKEST_CELL).profiles();
-		TrialProfiles profiles = TrialProfiles.forEvaluators(Map.of(Harness.CLAUDE, claude, Harness.CODEX,
+		TrialProfiles profiles = TrialProfiles.forHarnesses(Map.of(Harness.CLAUDE, claude, Harness.CODEX,
 			codex.profiles()));
 		Contract contract = new Contract(codex.requirements(), codex.tests(), profiles, codex.judge(),
 			codex.limitations(), codex.minimumPassRate(), codex.salt());
@@ -2192,7 +2192,7 @@ public final class StatusReportTest
 		String codexCell = Harness.CODEX.commandName() + ":" + TierFixtures.SMALL_HIGH;
 		Path root = Path.of("/project").toAbsolutePath();
 		Header header = new Header("shared-campaign", root, root.resolve("rules.md"), Harness.CODEX, Lifecycle.ACTIVE,
-			null, ExtraPermissions.NONE, profiles.byEvaluator().keySet());
+			null, ExtraPermissions.NONE, profiles.byHarness().keySet());
 		Campaign campaign = new Builder().header(header).confirmed(contract, 1).working(1).
 			development(claudeCell, 9, 1).development(codexCell, 7, 3).build();
 		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE);
@@ -2208,17 +2208,17 @@ public final class StatusReportTest
 			isEqualTo(claudeCell);
 		requireThat(tiers.getLast().path("development_cells").get(0).asString(), "codexDevelopment").
 			isEqualTo(codexCell);
-		requireThat(values(json.path("cells"), "evaluator"), "resultEvaluators").isEqualTo(List.of(
+		requireThat(values(json.path("cells"), "evaluator"), "resultHarnesses").isEqualTo(List.of(
 			Harness.CLAUDE.commandName(), Harness.CLAUDE.commandName(), Harness.CODEX.commandName(),
 			Harness.CODEX.commandName()));
 		requireThat(cell(report, claudeCell).passes(), "claudePasses").isEqualTo(9);
 		requireThat(cell(report, codexCell).passes(), "codexPasses").isEqualTo(7);
-		JsonNode evaluators = json.path("trial_profiles").path("evaluators");
-		requireThat(values(evaluators, "evaluator"), "profileEvaluators").
+		JsonNode harnesses = json.path("trial_profiles").path("evaluators");
+		requireThat(values(harnesses, "evaluator"), "profileHarnesses").
 			isEqualTo(List.of(Harness.CLAUDE.commandName(), Harness.CODEX.commandName()));
-		requireThat(evaluators.get(0).path("ranking").path("source").asString(), "claudeRanking").
+		requireThat(harnesses.get(0).path("ranking").path("source").asString(), "claudeRanking").
 			isEqualTo(claudeRanking.source());
-		requireThat(evaluators.get(1).path("inventory_source").asString(), "codexInventory").
+		requireThat(harnesses.get(1).path("inventory_source").asString(), "codexInventory").
 			isEqualTo(codex.profiles().inventory().source());
 		requireThat(report.summary(ZoneOffset.UTC), "summary").
 			contains("Test formatting (codex): weakest cell " + codexCell);
@@ -2246,8 +2246,8 @@ public final class StatusReportTest
 
 		requireThat(json.has("tests"), "tests").isFalse();
 		requireThat(values(json.path("cells"), "cell"), "cells").isEqualTo(cells);
-		requireThat(json.path("cells").get(0).has("evaluator"), "singletonCellEvaluator").isFalse();
-		requireThat(json.path("cell_tier").path("tests").get(0).has("evaluator"), "singletonTierEvaluator").isFalse();
+		requireThat(json.path("cells").get(0).has("evaluator"), "singletonCellHarness").isFalse();
+		requireThat(json.path("cell_tier").path("tests").get(0).has("evaluator"), "singletonTierHarness").isFalse();
 		requireThat(json.path("allocation").propertyNames(), "allocation").containsExactly(cells);
 		requireThat(json.path("benchmark").has("tests"), "benchmark.tests").isFalse();
 		requireThat(values(json.path("benchmark").path("cells"), "cell"), "benchmark.cells").isEqualTo(cells);

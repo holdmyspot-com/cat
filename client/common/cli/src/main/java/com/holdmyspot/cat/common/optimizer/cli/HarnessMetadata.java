@@ -26,24 +26,24 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * The profiles and project prompt sources observed by an installed evaluator.
+ * The profiles and project prompt sources observed by an installed harness.
  * <p>
  * <b>Thread Safety:</b> This class is immutable.
  *
- * @param harness        the installed evaluator's harness
+ * @param harness        the installed harness
  * @param profiles       the model inventory, ranking and staged prompt bindings
- * @param roleProfile    the evaluator's installed role profile
+ * @param roleProfile    the harness's installed role profile
  * @param loaderFiles    the project-relative loader files present in the staged source
  * @param loaderIdentity the digest of those files and the user's loader settings
- * @param loadedSources  the prompt sources the evaluator loads in trials
- * @param runtime        the evaluator's native runtime identity
- * @param refusal        the reason the evaluator cannot load the target, or empty if it loads
+ * @param loadedSources  the prompt sources the harness loads in trials
+ * @param runtime        the harness's native runtime identity
+ * @param refusal        the reason the harness cannot load the target, or empty if it loads
  * @param observations   native loader differences and hook registrations, when present in the report
  * @param loaderPaths    all project loader paths, including absent files, when recorded
  */
-public record EvaluatorMetadata(Harness harness, ProfileEvidence profiles, TrialProfile roleProfile,
-	List<Path> loaderFiles, String loaderIdentity, List<DerivedSource> loadedSources, EvaluatorRuntime runtime,
-	Optional<String> refusal, Optional<EvaluatorObservations> observations, Optional<List<Path>> loaderPaths)
+public record HarnessMetadata(Harness harness, ProfileEvidence profiles, TrialProfile roleProfile,
+	List<Path> loaderFiles, String loaderIdentity, List<DerivedSource> loadedSources, HarnessRuntime runtime,
+	Optional<String> refusal, Optional<HarnessObservations> observations, Optional<List<Path>> loaderPaths)
 {
 	private static final int FORMAT_VERSION = 2;
 	private static final int MAXIMUM_REPORT_BYTES = 1_048_576;
@@ -57,20 +57,20 @@ public record EvaluatorMetadata(Harness harness, ProfileEvidence profiles, Trial
 	/**
 	 * Creates a report.
 	 *
-	 * @param harness        the installed evaluator's harness
+	 * @param harness        the installed harness
 	 * @param profiles       the model inventory, ranking and staged prompt bindings
-	 * @param roleProfile    the evaluator's installed role profile
+	 * @param roleProfile    the harness's installed role profile
 	 * @param loaderFiles    the project-relative loader files present in the staged source
 	 * @param loaderIdentity the digest of the inputs that determine the loader
-	 * @param loadedSources  the prompt sources the evaluator loads in trials
-	 * @param runtime        the evaluator's native runtime identity
-	 * @param refusal        the reason the evaluator cannot load the target, or empty if it loads
+	 * @param loadedSources  the prompt sources the harness loads in trials
+	 * @param runtime        the harness's native runtime identity
+	 * @param refusal        the reason the harness cannot load the target, or empty if it loads
 	 * @param observations   native loader differences and hook registrations, when supplied
 	 * @param loaderPaths    all project loader paths, including absent files, when recorded
 	 * @throws NullPointerException     if any argument or list element is null
 	 * @throws IllegalArgumentException if the role profile is incomplete or the loader digest is invalid
 	 */
-	public EvaluatorMetadata
+	public HarnessMetadata
 	{
 		requireThat(harness, "harness").isNotNull();
 		requireThat(profiles, "profiles").isNotNull();
@@ -87,21 +87,21 @@ public record EvaluatorMetadata(Harness harness, ProfileEvidence profiles, Trial
 	}
 
 	/**
-	 * Creates a report with the original evaluator metadata fields only.
+	 * Creates a report with the original harness metadata fields only.
 	 *
 	 * @param harness the native harness
 	 * @param profiles model inventory, ranking and bindings
-	 * @param roleProfile the evaluator's role profile
+	 * @param roleProfile the harness's role profile
 	 * @param loaderFiles the staged loader files
 	 * @param loaderIdentity the loader digest
 	 * @param loadedSources the sources loaded in trials
-	 * @param runtime the evaluator's native runtime
+	 * @param runtime the harness's native runtime
 	 * @param refusal why the target cannot load, or empty if it loads
 	 * @throws NullPointerException if any argument or list entry is null
 	 * @throws IllegalArgumentException if the role or loader identity is invalid
 	 */
-	public EvaluatorMetadata(Harness harness, ProfileEvidence profiles, TrialProfile roleProfile,
-		List<Path> loaderFiles, String loaderIdentity, List<DerivedSource> loadedSources, EvaluatorRuntime runtime,
+	public HarnessMetadata(Harness harness, ProfileEvidence profiles, TrialProfile roleProfile,
+		List<Path> loaderFiles, String loaderIdentity, List<DerivedSource> loadedSources, HarnessRuntime runtime,
 		Optional<String> refusal)
 	{
 		this(harness, profiles, roleProfile, loaderFiles, loaderIdentity, loadedSources, runtime, refusal,
@@ -114,15 +114,15 @@ public record EvaluatorMetadata(Harness harness, ProfileEvidence profiles, Trial
 	 * @param pinned the report written when the campaign derived or revised its proposal
 	 * @return whether all recorded facts still hold
 	 */
-	boolean matchesPinned(EvaluatorMetadata pinned)
+	boolean matchesPinned(HarnessMetadata pinned)
 	{
-		Optional<EvaluatorObservations> comparedObservations = observations;
+		Optional<HarnessObservations> comparedObservations = observations;
 		if (pinned.observations().isEmpty())
 			comparedObservations = Optional.empty();
 		Optional<List<Path>> comparedPaths = loaderPaths;
 		if (pinned.loaderPaths().isEmpty())
 			comparedPaths = Optional.empty();
-		return new EvaluatorMetadata(harness, profiles, roleProfile, loaderFiles, loaderIdentity, loadedSources,
+		return new HarnessMetadata(harness, profiles, roleProfile, loaderFiles, loaderIdentity, loadedSources,
 			runtime, refusal, comparedObservations, comparedPaths).equals(pinned);
 	}
 
@@ -132,11 +132,11 @@ public record EvaluatorMetadata(Harness harness, ProfileEvidence profiles, Trial
 	 * @param version the version observed during example migration
 	 * @return the updated metadata
 	 */
-	EvaluatorMetadata withJudgeVersion(int version)
+	HarnessMetadata withJudgeVersion(int version)
 	{
-		EvaluatorRuntime updated = new EvaluatorRuntime(runtime.harnessVersion(), runtime.environmentVersion(),
+		HarnessRuntime updated = new HarnessRuntime(runtime.harnessVersion(), runtime.environmentVersion(),
 			runtime.environmentRelease(), version, runtime.reportsExitStatus());
-		return new EvaluatorMetadata(harness, profiles, roleProfile, loaderFiles, loaderIdentity, loadedSources,
+		return new HarnessMetadata(harness, profiles, roleProfile, loaderFiles, loaderIdentity, loadedSources,
 			updated, refusal, observations, loaderPaths);
 	}
 
@@ -144,16 +144,16 @@ public record EvaluatorMetadata(Harness harness, ProfileEvidence profiles, Trial
 	 * Reads one complete report and closes its stream.
 	 *
 	 * @param json  the report mapper
-	 * @param input the evaluator process's output stream
+	 * @param input the harness process's output stream
 	 * @return the validated report
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException          if the stream cannot be read or does not contain one bounded report
 	 */
-	public static EvaluatorMetadata read(JsonMapper json, InputStream input) throws IOException
+	public static HarnessMetadata read(JsonMapper json, InputStream input) throws IOException
 	{
 		requireThat(json, "json").isNotNull();
-		byte[] bytes = BoundedInput.readBytes(input, "evaluator output", MAXIMUM_REPORT_BYTES,
-			"The evaluator metadata report");
+		byte[] bytes = BoundedInput.readBytes(input, "harness output", MAXIMUM_REPORT_BYTES,
+			"The harness metadata report");
 		try
 		{
 			JsonNode root = json.readerFor(JsonNode.class).with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
@@ -162,7 +162,7 @@ public record EvaluatorMetadata(Harness harness, ProfileEvidence profiles, Trial
 		}
 		catch (JacksonException | IllegalArgumentException e)
 		{
-			throw new IOException("Invalid evaluator metadata report", e);
+			throw new IOException("Invalid harness metadata report", e);
 		}
 	}
 
@@ -174,18 +174,18 @@ public record EvaluatorMetadata(Harness harness, ProfileEvidence profiles, Trial
 	 * @return the validated report
 	 * @throws IllegalArgumentException if the report is invalid
 	 */
-	static EvaluatorMetadata read(JsonMapper json, JsonNode root)
+	static HarnessMetadata read(JsonMapper json, JsonNode root)
 	{
 		Set<String> expected = new HashSet<>(REPORT_FIELDS);
-		Optional<EvaluatorObservations> observations = Optional.empty();
+		Optional<HarnessObservations> observations = Optional.empty();
 		Optional<List<Path>> loaderPaths = Optional.empty();
 		if (root != null && root.has(OBSERVATIONS))
 		{
 			expected.add(OBSERVATIONS);
 			JsonNode observed = root.path(OBSERVATIONS);
 			if (!observed.isObject())
-				throw new IllegalArgumentException("Expected evaluator observations");
-			observations = Optional.of(json.treeToValue(observed, EvaluatorObservations.class));
+				throw new IllegalArgumentException("Expected harness observations");
+			observations = Optional.of(json.treeToValue(observed, HarnessObservations.class));
 		}
 		if (root != null && root.has(LOADER_PATHS))
 		{
@@ -194,17 +194,17 @@ public record EvaluatorMetadata(Harness harness, ProfileEvidence profiles, Trial
 		}
 		requireFields(root, expected);
 		if (!root.path("format_version").isInt() || root.path("format_version").intValue() != FORMAT_VERSION)
-			throw new IllegalArgumentException("Unsupported evaluator metadata format");
+			throw new IllegalArgumentException("Unsupported harness metadata format");
 
 		Harness harness = Harness.fromCommandName(text(root.path("harness"))).
-			orElseThrow(() -> new IllegalArgumentException("Unknown evaluator harness"));
+			orElseThrow(() -> new IllegalArgumentException("Unknown harness"));
 		JsonNode refusal = root.path("refusal");
 		Optional<String> reason = Optional.empty();
 		if (!refusal.isNull())
 			reason = Optional.of(text(refusal));
-		return new EvaluatorMetadata(harness, ProfileEvidence.read(root.path("profiles")),
+		return new HarnessMetadata(harness, ProfileEvidence.read(root.path("profiles")),
 			role(root.path("role_profile")), paths(root.path("loader_files")), text(root.path("loader_identity")),
-			sources(root.path("loaded_sources")), json.treeToValue(root.path("runtime"), EvaluatorRuntime.class), reason,
+			sources(root.path("loaded_sources")), json.treeToValue(root.path("runtime"), HarnessRuntime.class), reason,
 			observations, loaderPaths);
 	}
 
@@ -221,11 +221,11 @@ public record EvaluatorMetadata(Harness harness, ProfileEvidence profiles, Trial
 		write(json, root);
 		byte[] encoded = json.writeValueAsBytes(root);
 		if (encoded.length >= MAXIMUM_REPORT_BYTES)
-			throw new IOException("Evaluator metadata exceeds the report size limit");
+			throw new IOException("Harness metadata exceeds the report size limit");
 		out.write(encoded);
 		out.write('\n');
 		if (out.checkError())
-			throw new IOException("Cannot write the evaluator metadata report");
+			throw new IOException("Cannot write the harness metadata report");
 	}
 
 	/**
@@ -270,7 +270,7 @@ public record EvaluatorMetadata(Harness harness, ProfileEvidence profiles, Trial
 	private static void requireFields(JsonNode node, Set<String> fields)
 	{
 		if (node == null || !node.isObject() || !Set.copyOf(node.propertyNames()).equals(fields))
-			throw new IllegalArgumentException("Unexpected evaluator metadata fields");
+			throw new IllegalArgumentException("Unexpected harness metadata fields");
 	}
 
 	/**
@@ -282,12 +282,12 @@ public record EvaluatorMetadata(Harness harness, ProfileEvidence profiles, Trial
 	private static String text(JsonNode node)
 	{
 		if (!node.isString() || node.asString().isBlank())
-			throw new IllegalArgumentException("Expected evaluator metadata text");
+			throw new IllegalArgumentException("Expected harness metadata text");
 		return node.asString();
 	}
 
 	/**
-	 * Reads the evaluator's role profile.
+	 * Reads the harness's role profile.
 	 *
 	 * @param node the profile object
 	 * @return the role profile
@@ -297,7 +297,7 @@ public record EvaluatorMetadata(Harness harness, ProfileEvidence profiles, Trial
 		requireFields(node, ROLE_FIELDS);
 		JsonNode limit = node.path("tool_output_token_limit");
 		if (!limit.isInt())
-			throw new IllegalArgumentException("Expected an evaluator role token limit");
+			throw new IllegalArgumentException("Expected a harness role token limit");
 		return new TrialProfile(text(node.path("model")), text(node.path("effort")), limit.intValue());
 	}
 
@@ -310,20 +310,20 @@ public record EvaluatorMetadata(Harness harness, ProfileEvidence profiles, Trial
 	private static List<Path> paths(JsonNode node)
 	{
 		if (!node.isArray())
-			throw new IllegalArgumentException("Expected evaluator loader paths");
+			throw new IllegalArgumentException("Expected harness loader paths");
 		List<Path> paths = new ArrayList<>();
 		for (JsonNode value : node)
 		{
 			Path path = Path.of(text(value)).normalize();
 			if (PortablePaths.isRooted(path) || path.toString().isEmpty() || path.startsWith(".."))
-				throw new IllegalArgumentException("Expected a project-relative evaluator loader path");
+				throw new IllegalArgumentException("Expected a project-relative harness loader path");
 			paths.add(path);
 		}
 		return paths;
 	}
 
 	/**
-	 * Reads the evaluator's trial sources.
+	 * Reads the harness's trial sources.
 	 *
 	 * @param node the source array
 	 * @return the sources in loading order
@@ -331,7 +331,7 @@ public record EvaluatorMetadata(Harness harness, ProfileEvidence profiles, Trial
 	private static List<DerivedSource> sources(JsonNode node)
 	{
 		if (!node.isArray())
-			throw new IllegalArgumentException("Expected evaluator loaded sources");
+			throw new IllegalArgumentException("Expected harness loaded sources");
 		List<DerivedSource> sources = new ArrayList<>();
 		for (JsonNode value : node)
 		{

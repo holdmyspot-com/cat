@@ -145,33 +145,33 @@ public record CertificationRecord(Path target, int certificationIndex, Certifica
 	}
 
 	/**
-	 * Returns the measured cells of each evaluator recorded for this attempt.
+	 * Returns the measured cells of each harness recorded for this attempt.
 	 *
 	 * @return the cell identifiers in cell order, keyed by recorded harness in name order. An older record that
 	 *   names only a campaign-wide harness and has no cell results lists that harness with no cells.
 	 */
-	public Map<String, List<String>> evaluatorCells()
+	public Map<String, List<String>> harnessCells()
 	{
-		Map<String, List<String>> evaluators = new TreeMap<>();
+		Map<String, List<String>> harnesses = new TreeMap<>();
 		for (CellResult result : cells)
 		{
 			String cell = result.cell();
-			String evaluator = identity.valueOf(cell, MeasurementCondition.PROVIDER);
-			if (evaluator != null)
-				evaluators.computeIfAbsent(evaluator, _ -> new ArrayList<>()).add(cell);
+			String harness = identity.valueOf(cell, MeasurementCondition.PROVIDER);
+			if (harness != null)
+				harnesses.computeIfAbsent(harness, _ -> new ArrayList<>()).add(cell);
 		}
 		if (cells.isEmpty())
-			HistoryEntry.super.harness().ifPresent(harness -> evaluators.put(harness, List.of()));
-		evaluators.replaceAll((_, result) -> List.copyOf(result));
-		return Collections.unmodifiableMap(evaluators);
+			HistoryEntry.super.harness().ifPresent(harness -> harnesses.put(harness, List.of()));
+		harnesses.replaceAll((_, result) -> List.copyOf(result));
+		return Collections.unmodifiableMap(harnesses);
 	}
 
 	@Override
 	public Optional<String> harness()
 	{
-		Set<String> evaluators = evaluatorCells().keySet();
-		if (evaluators.size() == 1)
-			return Optional.of(evaluators.iterator().next());
+		Set<String> harnesses = harnessCells().keySet();
+		if (harnesses.size() == 1)
+			return Optional.of(harnesses.iterator().next());
 		return Optional.empty();
 	}
 
@@ -285,10 +285,10 @@ public record CertificationRecord(Path target, int certificationIndex, Certifica
 		String recordedProvider = entry.identity().values().get(MeasurementCondition.PROVIDER);
 		if (entry instanceof CertificationRecord record)
 		{
-			Map<String, List<String>> evaluatorCells = record.evaluatorCells();
-			if (evaluatorCells.size() > 1 || recordedProvider == null && !evaluatorCells.isEmpty())
+			Map<String, List<String>> harnessCells = record.harnessCells();
+			if (harnessCells.size() > 1 || recordedProvider == null && !harnessCells.isEmpty())
 			{
-				return observationsInCells(known, evaluatorCells.getOrDefault(knownProvider, List.of()),
+				return observationsInCells(known, harnessCells.getOrDefault(knownProvider, List.of()),
 					entry.identity().values().get(MeasurementCondition.JUDGE_HARNESS));
 			}
 		}
@@ -298,12 +298,12 @@ public record CertificationRecord(Path target, int certificationIndex, Certifica
 	}
 
 	/**
-	 * Assigns a single live evaluator's environment observations only to its own measured cells.
+	 * Assigns a single live harness's environment observations only to its own measured cells.
 	 *
-	 * @param known the observations from one live evaluator
-	 * @param matchingCells the measured cells for that evaluator
+	 * @param known the observations from one live harness
+	 * @param matchingCells the measured cells for that harness
 	 * @param judgeHarness the owning judge harness, or null for an earlier record without one
-	 * @return the shared observations and the matched evaluator's local observations
+	 * @return the shared observations and the matched harness's local observations
 	 */
 	private static MeasurementIdentity observationsInCells(MeasurementIdentity known, List<String> matchingCells,
 		String judgeHarness)

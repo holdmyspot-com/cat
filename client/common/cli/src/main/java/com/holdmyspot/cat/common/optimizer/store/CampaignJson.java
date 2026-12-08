@@ -203,7 +203,7 @@ final class CampaignJson
 	 * The version of the layout that this class writes.
 	 */
 	private static final int FORMAT_VERSION = 50;
-	private static final String EVALUATOR_PLUGINS = "evaluator_plugins";
+	private static final String HARNESS_PLUGINS = "evaluator_plugins";
 	private static final String BOUNDARY_CLASS = "boundary_class";
 	private static final int TRIAL_RECOVERY_VERSION = 1;
 	private static final String EVALUATION_HARNESSES = "evaluation_harnesses";
@@ -244,7 +244,7 @@ final class CampaignJson
 	private final ProposalSchema schema;
 	/**
 	 * The contracts that {@link #readLineage} parsed, by exact JSON text and evaluation scope. An earlier contract can
-	 * have identical text in two campaigns with different evaluators. The map resets when it reaches capacity.
+	 * have identical text in two campaigns with different harnesses. The map resets when it reaches capacity.
 	 */
 	private final Map<RecordedContract, Contract> contracts = new ConcurrentHashMap<>();
 
@@ -252,9 +252,9 @@ final class CampaignJson
 	 * Inputs that determine a stored contract's typed cells.
 	 *
 	 * @param text       the stored contract's JSON text
-	 * @param evaluators the saved campaign's evaluation harnesses
+	 * @param harnesses the saved campaign's evaluation harnesses
 	 */
-	private record RecordedContract(String text, Set<Harness> evaluators)
+	private record RecordedContract(String text, Set<Harness> harnesses)
 	{
 	}
 
@@ -349,14 +349,14 @@ final class CampaignJson
 		{
 			writePlugins(root.putArray("plugins"), campaign.plugins().get());
 		}
-		if (!campaign.evaluatorPlugins().isEmpty())
+		if (!campaign.harnessPlugins().isEmpty())
 		{
-			ObjectNode evaluators = root.putObject(EVALUATOR_PLUGINS);
-			for (Harness evaluator : Harness.values())
+			ObjectNode harnesses = root.putObject(HARNESS_PLUGINS);
+			for (Harness harness : Harness.values())
 			{
-				List<TrialPlugin> plugins = campaign.evaluatorPlugins().get(evaluator);
+				List<TrialPlugin> plugins = campaign.harnessPlugins().get(harness);
 				if (plugins != null)
-					writePlugins(evaluators.putArray(evaluator.commandName()), plugins);
+					writePlugins(harnesses.putArray(harness.commandName()), plugins);
 			}
 		}
 		putConstant(root, "outcome", campaign.outcome());
@@ -449,7 +449,7 @@ final class CampaignJson
 			readThrottle(field(root, "throttle")), pending, bool(root, "revision_requested"),
 			nullableConstant(root, "outcome", Outcome.class), delivery, readOptimization(field(root, "optimization")),
 			answered, readTestRevisions(field(root, "test_revisions")), plugins,
-			readEvaluatorPlugins(root, header));
+			readHarnessPlugins(root, header));
 	}
 
 	/**
@@ -483,23 +483,23 @@ final class CampaignJson
 	 * Reads the shared campaign's scoped trial plugin lists, if recorded.
 	 *
 	 * @param root the document
-	 * @param header the campaign's evaluator scope
+	 * @param header the campaign's harness scope
 	 * @return the plugin lists, or an empty map if the record has no scoped lists
 	 */
-	private static Map<Harness, List<TrialPlugin>> readEvaluatorPlugins(JsonNode root, Header header)
+	private static Map<Harness, List<TrialPlugin>> readHarnessPlugins(JsonNode root, Header header)
 	{
-		if (!root.has(EVALUATOR_PLUGINS))
+		if (!root.has(HARNESS_PLUGINS))
 			return Map.of();
-		JsonNode node = object(root, EVALUATOR_PLUGINS);
+		JsonNode node = object(root, HARNESS_PLUGINS);
 		Map<Harness, List<TrialPlugin>> plugins = new EnumMap<>(Harness.class);
 		for (String name : node.propertyNames())
 		{
-			Harness evaluator = Harness.fromCommandName(name).orElseThrow(() ->
-				new IllegalArgumentException(EVALUATOR_PLUGINS + ": unknown harness " + name));
-			plugins.put(evaluator, readPlugins(node, name));
+			Harness harness = Harness.fromCommandName(name).orElseThrow(() ->
+				new IllegalArgumentException(HARNESS_PLUGINS + ": unknown harness " + name));
+			plugins.put(harness, readPlugins(node, name));
 		}
 		if (plugins.isEmpty() || !plugins.keySet().equals(header.evaluationHarnesses()))
-			throw new IllegalArgumentException(EVALUATOR_PLUGINS + ": expected exactly " + header.evaluationHarnesses());
+			throw new IllegalArgumentException(HARNESS_PLUGINS + ": expected exactly " + header.evaluationHarnesses());
 		return plugins;
 	}
 
@@ -1521,9 +1521,9 @@ final class CampaignJson
 		node.put("root", header.root().toString());
 		node.put("target", ProjectPaths.write(header.target(), header.root()));
 		node.put("harness", EnumNames.lowerCase(header.harness()));
-		ArrayNode evaluators = node.putArray(EVALUATION_HARNESSES);
+		ArrayNode harnesses = node.putArray(EVALUATION_HARNESSES);
 		for (Harness harness : header.evaluationHarnesses().stream().sorted().toList())
-			evaluators.add(EnumNames.lowerCase(harness));
+			harnesses.add(EnumNames.lowerCase(harness));
 		node.put("lifecycle", EnumNames.lowerCase(header.lifecycle()));
 		node.put("goal", header.goal());
 		if (!header.extraPermissions().isEmpty())
@@ -1555,17 +1555,17 @@ final class CampaignJson
 		Path root = paths.current();
 		if (root == null)
 			root = Path.of(text(node, "root"));
-		Set<Harness> evaluators = EnumSet.noneOf(Harness.class);
+		Set<Harness> harnesses = EnumSet.noneOf(Harness.class);
 		for (JsonNode element : elements(node, EVALUATION_HARNESSES))
 		{
-			Harness evaluator = constantValue(element, EVALUATION_HARNESSES, Harness.class);
-			if (!evaluators.add(evaluator))
-				throw new IllegalArgumentException(EVALUATION_HARNESSES + ": evaluator appears twice: " +
-					evaluator.commandName());
+			Harness harness = constantValue(element, EVALUATION_HARNESSES, Harness.class);
+			if (!harnesses.add(harness))
+				throw new IllegalArgumentException(EVALUATION_HARNESSES + ": harness appears twice: " +
+					harness.commandName());
 		}
 		return new Header(text(node, "id"), root, paths.read(text(node, "target")),
 			constant(node, "harness", Harness.class), constant(node, "lifecycle", Lifecycle.class),
-			nullableText(node, "goal"), extra, evaluators);
+			nullableText(node, "goal"), extra, harnesses);
 	}
 
 	/**
@@ -1746,19 +1746,19 @@ final class CampaignJson
 	 * Converts a document to a contract lineage.
 	 *
 	 * @param node       the document
-	 * @param evaluators the evaluation scope from the recorded header
+	 * @param harnesses the evaluation scope from the recorded header
 	 * @return the lineage
 	 */
-	private Lineage readLineage(JsonNode node, Set<Harness> evaluators)
+	private Lineage readLineage(JsonNode node, Set<Harness> harnesses)
 	{
 		JsonNode contractNode = field(node, "contract");
-		RecordedContract recorded = new RecordedContract(json.writeValueAsString(contractNode), evaluators);
+		RecordedContract recorded = new RecordedContract(json.writeValueAsString(contractNode), harnesses);
 		Contract contract = contracts.get(recorded);
 		if (contract == null)
 		{
 			try
 			{
-				contract = schema.parseRecorded(recorded.text(), recorded.evaluators());
+				contract = schema.parseRecorded(recorded.text(), recorded.harnesses());
 			}
 			catch (InvalidProposalException e)
 			{

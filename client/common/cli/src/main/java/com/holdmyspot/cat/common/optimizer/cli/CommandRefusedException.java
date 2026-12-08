@@ -19,13 +19,13 @@ public final class CommandRefusedException extends Exception
 		 */
 		NO_CAMPAIGN_OR_CERTIFICATION_RECORD,
 		/**
-		 * A selected evaluator or its trial configuration cannot be used.
+		 * A selected harness or its trial configuration cannot be used.
 		 */
-		EVALUATOR_UNAVAILABLE,
+		HARNESS_UNAVAILABLE,
 		/**
-		 * A selected evaluator's loader, profile or runtime changed after the proposal.
+		 * A selected harness's loader, profile or runtime changed after the proposal.
 		 */
-		EVALUATOR_CONDITIONS_CHANGED
+		HARNESS_CONDITIONS_CHANGED
 	}
 
 	private final Reason reason;

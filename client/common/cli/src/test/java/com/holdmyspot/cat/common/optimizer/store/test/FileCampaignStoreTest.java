@@ -170,17 +170,17 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 	}
 
 	/**
-	 * A legacy campaign saves its recorded owner as its only evaluator when the snapshot is next written.
+	 * A legacy campaign saves its recorded owner as its only harness when the snapshot is next written.
 	 *
 	 * @throws IOException if the campaign cannot be stored or loaded
 	 */
 	@Test
-	public void upgradesLegacyEvaluatorScope() throws IOException
+	public void upgradesLegacyHarnessScope() throws IOException
 	{
 		// Requirement: R-L6
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path campaigns = cleanup.add(Files.createTempDirectory("cat-legacy-evaluator-"));
+			Path campaigns = cleanup.add(Files.createTempDirectory("cat-legacy-harness-"));
 			FileCampaignStore store = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
 			Campaign campaign = start();
 			store.replaceSnapshot(campaign);
@@ -203,36 +203,36 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			FileCampaignStore reopened = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
 			Campaign loaded = reopened.readSnapshot(ID).orElseThrow();
 			requireThat(reopened.listHeaders(), "listedHeaders").isEqualTo(List.of(loaded.header()));
-			requireThat(loaded.header().evaluationHarnesses(), "evaluators").isEqualTo(Set.of(Harness.CLAUDE));
-			requireThat(loaded.contract().findCell("safety").orElseThrow().evaluator(), "cellEvaluator").
+			requireThat(loaded.header().evaluationHarnesses(), "harnesses").isEqualTo(Set.of(Harness.CLAUDE));
+			requireThat(loaded.contract().findCell("safety").orElseThrow().harness(), "cellHarness").
 				isEqualTo(Optional.of(Harness.CLAUDE));
 			requireThat(reopened.readRecord(ID, trial.key()).orElseThrow().key(), "savedTrialKey").isEqualTo(trial.key());
 			requireThat(onlyRecord(campaigns), "savedTrialPath").isEqualTo(record);
 			reopened.replaceSnapshot(loaded);
 			JsonNode saved = JSON.readTree(Files.readString(snapshot, UTF_8));
 			ArrayNode expected = JSON.createArrayNode().add(Harness.CLAUDE.commandName());
-			requireThat(saved.get("header").get("evaluation_harnesses"), "savedEvaluators").isEqualTo(expected);
+			requireThat(saved.get("header").get("evaluation_harnesses"), "savedHarnesses").isEqualTo(expected);
 		}
 	}
 
 	/**
-	 * A snapshot and a header listing retain the starting harness and the evaluators after a lifecycle change.
+	 * A snapshot and a header listing retain the starting harness and the harnesses after a lifecycle change.
 	 *
 	 * @throws IOException if the campaign cannot be stored or loaded
 	 */
 	@Test
-	public void preservesExplicitEvaluatorScope() throws IOException
+	public void preservesExplicitHarnessScope() throws IOException
 	{
 		// Requirement: R-L6
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path campaigns = cleanup.add(Files.createTempDirectory("cat-explicit-evaluators-"));
+			Path campaigns = cleanup.add(Files.createTempDirectory("cat-explicit-harnesses-"));
 			FileCampaignStore store = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
 			Header owner = header(ID);
-			Set<Harness> evaluators = EnumSet.allOf(Harness.class);
+			Set<Harness> harnesses = EnumSet.allOf(Harness.class);
 			Header header = new Header(owner.id(), owner.root(), owner.target(), owner.harness(), owner.lifecycle(),
-				owner.goal(), owner.extraPermissions(), evaluators);
-			evaluators.clear();
+				owner.goal(), owner.extraPermissions(), harnesses);
+			harnesses.clear();
 			Header cancelled = header.withLifecycle(Lifecycle.CANCELLED);
 			Campaign snapshot = new Builder().header(cancelled).build();
 			store.replaceSnapshot(snapshot);
@@ -241,18 +241,18 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			Header loaded = reopened.readSnapshot(ID).orElseThrow().header();
 			requireThat(loaded.harness(), "owner").isEqualTo(owner.harness());
 			requireThat(loaded.lifecycle(), "lifecycle").isEqualTo(Lifecycle.CANCELLED);
-			requireThat(loaded.evaluationHarnesses(), "evaluators").isEqualTo(EnumSet.allOf(Harness.class));
+			requireThat(loaded.evaluationHarnesses(), "harnesses").isEqualTo(EnumSet.allOf(Harness.class));
 			requireThat(reopened.listHeaders(), "listedHeaders").isEqualTo(List.of(loaded));
 		}
 	}
 
 	/**
-	 * A shared campaign reloads each evaluator's cells from its saved lineage.
+	 * A shared campaign reloads each harness's cells from its saved lineage.
 	 *
 	 * @throws IOException if the campaign cannot be stored or loaded
 	 */
 	@Test
-	public void storesQualifiedEvaluatorCells() throws IOException
+	public void storesQualifiedHarnessCells() throws IOException
 	{
 		// Requirement: R-L8
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -261,23 +261,23 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			FileCampaignStore store = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
 			Contract fixture = ContractFixtures.contract();
 			TrialProfiles local = fixture.profiles();
-			TrialProfiles shared = TrialProfiles.forEvaluators(Map.of(Harness.CLAUDE, local, Harness.CODEX, local));
+			TrialProfiles shared = TrialProfiles.forHarnesses(Map.of(Harness.CLAUDE, local, Harness.CODEX, local));
 			Contract contract = new Contract(fixture.requirements(), fixture.tests(), shared, fixture.judge(),
 				fixture.limitations(), fixture.minimumPassRate(), fixture.salt());
 			Header owner = header(ID);
 			Header header = new Header(owner.id(), owner.root(), owner.target(), owner.harness(), owner.lifecycle(),
-				owner.goal(), owner.extraPermissions(), shared.byEvaluator().keySet());
+				owner.goal(), owner.extraPermissions(), shared.byHarness().keySet());
 			store.replaceSnapshot(new Builder().header(header).confirmed(contract, 1).build());
 
 			FileCampaignStore reopened = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
 			Campaign loaded = reopened.readSnapshot(ID).orElseThrow();
-			requireThat(loaded.contract().profiles().byEvaluator().keySet(), "evaluators").
+			requireThat(loaded.contract().profiles().byHarness().keySet(), "harnesses").
 				isEqualTo(header.evaluationHarnesses());
-			for (Harness evaluator : header.evaluationHarnesses())
+			for (Harness harness : header.evaluationHarnesses())
 			{
-				String id = evaluator.commandName() + ":safety";
-				requireThat(loaded.contract().findCell(id).orElseThrow().evaluator(), "cellEvaluator").
-					isEqualTo(Optional.of(evaluator));
+				String id = harness.commandName() + ":safety";
+				requireThat(loaded.contract().findCell(id).orElseThrow().harness(), "cellHarness").
+					isEqualTo(Optional.of(harness));
 			}
 		}
 	}
@@ -993,12 +993,12 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 	}
 
 	/**
-	 * Shared plugin snapshots retain configuration order and an explicitly empty evaluator.
+	 * Shared plugin snapshots retain configuration order and an explicitly empty harness.
 	 *
 	 * @throws IOException if the campaign cannot be stored or loaded
 	 */
 	@Test
-	public void storesEvaluatorPluginLists() throws IOException
+	public void storesHarnessPluginLists() throws IOException
 	{
 		// Requirement: R-L6, R-L8
 		TrialPlugin first = new TrialPlugin("second@local", "a".repeat(64), new TrialPlugin.Installed(), List.of(),
@@ -1009,12 +1009,12 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 		Header header = new Header(owner.id(), owner.root(), owner.target(), owner.harness(), owner.lifecycle(),
 			owner.goal(), owner.extraPermissions(), EnumSet.allOf(Harness.class));
 		Campaign original = new Builder().header(header).build();
-		Campaign configured = original.withEvaluatorPlugins(Map.of(Harness.CODEX, List.of(first, second),
+		Campaign configured = original.withHarnessPlugins(Map.of(Harness.CODEX, List.of(first, second),
 			Harness.CLAUDE, List.of()));
 		Campaign cancelled = Transitions.apply(configured, new CampaignEvent.Cancel());
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path campaigns = cleanup.add(Files.createTempDirectory("cat-evaluator-plugins-"));
+			Path campaigns = cleanup.add(Files.createTempDirectory("cat-harness-plugins-"));
 			FileCampaignStore store = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
 			store.replaceSnapshot(cancelled);
 			Campaign loaded = store.load(ID).orElseThrow();
@@ -1031,7 +1031,7 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			previous.putArray("plugins");
 			Files.writeString(snapshot, JSON.writeValueAsString(previous), UTF_8);
 			Campaign legacy = store.readSnapshot(ID).orElseThrow();
-			requireThat(legacy.header().evaluationHarnesses(), "legacyEvaluators").isEqualTo(EnumSet.allOf(Harness.class));
+			requireThat(legacy.header().evaluationHarnesses(), "legacyHarnesses").isEqualTo(EnumSet.allOf(Harness.class));
 			requireThat(legacy.pluginsFor(Harness.CODEX), "legacyCodex").isEqualTo(Optional.of(List.of()));
 			requireThat(legacy.pluginsFor(Harness.CLAUDE), "legacyClaude").isEqualTo(Optional.of(List.of()));
 		}

@@ -54,7 +54,7 @@ public final class ProposalSchema
 	 * The property that holds the trial profiles, which CAT computes rather than the contract author.
 	 */
 	public static final String TRIAL_PROFILES = "trial_profiles";
-	private static final String EVALUATORS = "evaluators";
+	private static final String HARNESSES = "evaluators";
 
 	/**
 	 * The proposal field holding the paths of recorded scenarios covered by a test.
@@ -139,11 +139,11 @@ public final class ProposalSchema
 	}
 
 	/**
-	 * Defines evaluator assignments in stored contracts using the individual profile schema for each evaluator.
+	 * Defines harness assignments in stored contracts using the individual profile schema for each harness.
 	 *
 	 * @param json       the operation-owned JSON mapper
 	 * @param schemaText the base contract schema
-	 * @return the schema for a contract with recorded evaluator assignments
+	 * @return the schema for a contract with recorded harness assignments
 	 */
 	private static ObjectNode evaluatedSchema(JsonMapper json, String schemaText)
 	{
@@ -169,8 +169,8 @@ public final class ProposalSchema
 			  }
 			}
 			""");
-		ObjectNode evaluator = (ObjectNode) assigned.get("properties").get(EVALUATORS).get("items").get("properties");
-		evaluator.set("profiles", local);
+		ObjectNode harness = (ObjectNode) assigned.get("properties").get(HARNESSES).get("items").get("properties");
+		harness.set("profiles", local);
 		properties.set(TRIAL_PROFILES, assigned);
 		return root;
 	}
@@ -370,17 +370,17 @@ public final class ProposalSchema
 	 * Reads a stored campaign's contract and checks its assignments against the campaign header.
 	 *
 	 * @param proposal   the contract's JSON form
-	 * @param evaluators the evaluation harnesses from the saved campaign header
-	 * @return the contract with its cells assigned to evaluators
+	 * @param harnesses the evaluation harnesses from the saved campaign header
+	 * @return the contract with its cells assigned to harnesses
 	 * @throws NullPointerException     if either argument is null
-	 * @throws IllegalArgumentException if the supplied evaluator set is empty
-	 * @throws InvalidProposalException if the contract is invalid or disagrees with the campaign's evaluators
+	 * @throws IllegalArgumentException if the supplied harness set is empty
+	 * @throws InvalidProposalException if the contract is invalid or disagrees with the campaign's harnesses
 	 */
-	public Contract parseRecorded(String proposal, Set<Harness> evaluators) throws InvalidProposalException
+	public Contract parseRecorded(String proposal, Set<Harness> harnesses) throws InvalidProposalException
 	{
 		requireThat(proposal, "proposal").isNotNull();
-		requireThat(evaluators, "evaluators").isNotEmpty();
-		return parse(proposal, null, null, null, Map.of(), Map.of(), Set.copyOf(evaluators));
+		requireThat(harnesses, "harnesses").isNotEmpty();
+		return parse(proposal, null, null, null, Map.of(), Map.of(), Set.copyOf(harnesses));
 	}
 
 	/**
@@ -541,12 +541,12 @@ public final class ProposalSchema
 	 * @param committed the committed test cases that CAT adds, by prompt test identifier, to tests whose JSON holds none
 	 * @param recorded the recorded workspace files that CAT adds, by prompt test identifier, to tests whose JSON holds
 	 *   none
-	 * @param evaluators the evaluation harnesses from the campaign header, or empty for a standalone proposal
+	 * @param harnesses the evaluation harnesses from the campaign header, or empty for a standalone proposal
 	 * @return the contract
 	 * @throws InvalidProposalException if the proposal is invalid
 	 */
 	private Contract parse(String proposal, ProfileRule profiles, Long salt, RandomGenerator seeds,
-		Map<String, List<TestCase>> committed, Map<String, List<WorkspaceFile>> recorded, Set<Harness> evaluators)
+		Map<String, List<TestCase>> committed, Map<String, List<WorkspaceFile>> recorded, Set<Harness> harnesses)
 		throws InvalidProposalException
 	{
 		JsonNode root;
@@ -565,11 +565,11 @@ public final class ProposalSchema
 		if (profiles == null)
 		{
 			schema = validator;
-			if (root.path(TRIAL_PROFILES).has(EVALUATORS))
+			if (root.path(TRIAL_PROFILES).has(HARNESSES))
 				schema = evaluated;
 		}
 		List<String> violations;
-		if (evaluators.isEmpty())
+		if (harnesses.isEmpty())
 			violations = authoredViolations(schema, root);
 		else
 		{
@@ -584,7 +584,7 @@ public final class ProposalSchema
 			throw new InvalidProposalException(violations);
 
 		List<String> problems = new ArrayList<>();
-		Contract contract = new Builder(problems, seeds, committed, recorded).contract(root, profiles, salt, evaluators);
+		Contract contract = new Builder(problems, seeds, committed, recorded).contract(root, profiles, salt, harnesses);
 		if (contract == null)
 			throw new InvalidProposalException(problems);
 		return contract;
@@ -637,15 +637,15 @@ public final class ProposalSchema
 	}
 
 	/**
-	 * Writes a prompt test definition for one evaluator's control trials.
+	 * Writes a prompt test definition for one harness's control trials.
 	 *
 	 * @param contract the contract
 	 * @param test a prompt test of {@code contract}
-	 * @param evaluator whose packaged dependents to retain, or null to retain every dependent
+	 * @param harness whose packaged dependents to retain, or null to retain every dependent
 	 * @return the definition with the test, checked requirements, judge, applicable dependents and referenced files
 	 * @throws NullPointerException if a required argument is null
 	 */
-	public String toJson(Contract contract, PromptTest test, Harness evaluator)
+	public String toJson(Contract contract, PromptTest test, Harness harness)
 	{
 		requireThat(contract, "contract").isNotNull();
 		requireThat(test, "test").isNotNull();
@@ -659,10 +659,10 @@ public final class ProposalSchema
 		}
 		write(contract.judge(), root.putObject("judge"));
 		List<Dependent> dependents = contract.dependents();
-		if (evaluator != null)
+		if (harness != null)
 		{
 			dependents = dependents.stream().
-				filter(dependent -> dependent.evaluator().isEmpty() || dependent.evaluator().orElseThrow() == evaluator).
+				filter(dependent -> dependent.harness().isEmpty() || dependent.harness().orElseThrow() == harness).
 				toList();
 		}
 		writeDependents(dependents, root);
@@ -753,7 +753,7 @@ public final class ProposalSchema
 				node.putNull("plugin");
 			else
 				node.put("plugin", dependent.plugin());
-			dependent.evaluator().ifPresent(evaluator -> node.put("evaluator", evaluator.commandName()));
+			dependent.harness().ifPresent(harness -> node.put("evaluator", harness.commandName()));
 			node.put("path", PortablePaths.text(dependent.path()));
 			node.putNull("text");
 			node.putNull("event");
@@ -801,22 +801,22 @@ public final class ProposalSchema
 	 */
 	private static void writeProfiles(TrialProfiles profiles, ObjectNode node)
 	{
-		if (profiles.byEvaluator().isEmpty())
+		if (profiles.byHarness().isEmpty())
 		{
 			write(profiles, node);
 			return;
 		}
-		ArrayNode evaluators = node.putArray(EVALUATORS);
-		profiles.byEvaluator().forEach((evaluator, local) ->
+		ArrayNode harnesses = node.putArray(HARNESSES);
+		profiles.byHarness().forEach((harness, local) ->
 		{
-			ObjectNode entry = evaluators.addObject();
-			entry.put("evaluator", evaluator.commandName());
+			ObjectNode entry = harnesses.addObject();
+			entry.put("evaluator", harness.commandName());
 			write(local, entry.putObject("profiles"));
 		});
 	}
 
 	/**
-	 * Writes one evaluator's trial profiles.
+	 * Writes one harness's trial profiles.
 	 *
 	 * @param profiles the trial profiles
 	 * @param node     the object that receives their properties
@@ -1072,10 +1072,10 @@ public final class ProposalSchema
 		 * @param root the proposal
 		 * @param rule computes the trial profiles, or {@code null} to read them from the proposal
 		 * @param salt the contract's salt, or {@code null} to read it from the proposal
-		 * @param evaluators the evaluation harnesses saved with the contract, or empty outside a campaign
+		 * @param harnesses the evaluation harnesses saved with the contract, or empty outside a campaign
 		 * @return the contract, or null if a problem was added
 		 */
-		Contract contract(JsonNode root, ProfileRule rule, Long salt, Set<Harness> evaluators)
+		Contract contract(JsonNode root, ProfileRule rule, Long salt, Set<Harness> harnesses)
 		{
 			if (seeds != null)
 				takeStatedSeeds(root);
@@ -1103,7 +1103,7 @@ public final class ProposalSchema
 				return null;
 			TrialProfiles profiles;
 			if (rule == null)
-				profiles = attempt("$." + TRIAL_PROFILES, () -> storedProfiles(root.get(TRIAL_PROFILES), evaluators));
+				profiles = attempt("$." + TRIAL_PROFILES, () -> storedProfiles(root.get(TRIAL_PROFILES), harnesses));
 			else
 				profiles = attempt("$." + TRIAL_PROFILES, () -> rule.profiles(requirements, tests));
 			if (profiles == null)
@@ -1192,11 +1192,11 @@ public final class ProposalSchema
 			String plugin = optionalText(node, "plugin");
 			if (plugin == null)
 				plugin = "";
-			Optional<Harness> evaluator = Optional.ofNullable(optionalText(node, "evaluator")).map(name ->
+			Optional<Harness> harness = Optional.ofNullable(optionalText(node, "evaluator")).map(name ->
 				Harness.fromCommandName(name).orElseThrow(() ->
-					new IllegalArgumentException("Unknown dependent evaluator '" + name + "'")));
+					new IllegalArgumentException("Unknown dependent harness '" + name + "'")));
 			return new Dependent(location, plugin, Path.of(text(node, "path")), removal, text(node, "serves"),
-				evaluator);
+				harness);
 		}
 
 		/**
@@ -1217,47 +1217,47 @@ public final class ProposalSchema
 		}
 
 		/**
-		 * Reads the profile sets, assigning an earlier individual set to the evaluator in its saved header.
+		 * Reads the profile sets, assigning an earlier individual set to the harness in its saved header.
 		 *
 		 * @param node       the {@value #TRIAL_PROFILES} object
-		 * @param evaluators the saved evaluation harnesses, or empty for a standalone profile document
+		 * @param harnesses the saved evaluation harnesses, or empty for a standalone profile document
 		 * @return the trial profiles
-		 * @throws IllegalArgumentException if an evaluator assignment conflicts with the recorded scope
+		 * @throws IllegalArgumentException if a harness assignment conflicts with the recorded scope
 		 */
-		private static TrialProfiles storedProfiles(JsonNode node, Set<Harness> evaluators)
+		private static TrialProfiles storedProfiles(JsonNode node, Set<Harness> harnesses)
 		{
-			if (!node.has(EVALUATORS))
+			if (!node.has(HARNESSES))
 			{
 				TrialProfiles local = profiles(node, Optional.empty());
-				if (evaluators.isEmpty())
+				if (harnesses.isEmpty())
 					return local;
-				if (evaluators.size() != 1)
-					throw new IllegalArgumentException("A shared campaign must record every evaluator's profiles");
-				return TrialProfiles.forEvaluators(Map.of(evaluators.iterator().next(), local));
+				if (harnesses.size() != 1)
+					throw new IllegalArgumentException("A shared campaign must record every harness's profiles");
+				return TrialProfiles.forHarnesses(Map.of(harnesses.iterator().next(), local));
 			}
 			Map<Harness, TrialProfiles> assigned = new EnumMap<>(Harness.class);
-			for (JsonNode entry : node.get(EVALUATORS))
+			for (JsonNode entry : node.get(HARNESSES))
 			{
 				String name = text(entry, "evaluator");
-				Harness evaluator = Harness.fromCommandName(name).orElseThrow(() ->
+				Harness harness = Harness.fromCommandName(name).orElseThrow(() ->
 					new IllegalArgumentException("Unknown evaluation harness '" + name + "'"));
-				if (assigned.put(evaluator, profiles(entry.get("profiles"), Optional.of(evaluator))) != null)
+				if (assigned.put(harness, profiles(entry.get("profiles"), Optional.of(harness))) != null)
 					throw new IllegalArgumentException("Repeated evaluation harness '" + name + "'");
 			}
-			if (!evaluators.isEmpty() && !assigned.keySet().equals(evaluators))
+			if (!harnesses.isEmpty() && !assigned.keySet().equals(harnesses))
 				throw new IllegalArgumentException("The stored profile sets do not match the campaign's evaluation harnesses");
-			return TrialProfiles.forEvaluators(assigned);
+			return TrialProfiles.forHarnesses(assigned);
 		}
 
 		/**
 		 * Builds the individual trial profiles that a proposal holds.
 		 *
 		 * @param node      the individual trial profiles object
-		 * @param evaluator the recorded evaluator, or empty before assignment
+		 * @param harness the recorded harness, or empty before assignment
 		 * @return the trial profiles
 		 * @throws IllegalArgumentException if a model constructor rejects a value
 		 */
-		private static TrialProfiles profiles(JsonNode node, Optional<Harness> evaluator)
+		private static TrialProfiles profiles(JsonNode node, Optional<Harness> harness)
 		{
 			List<TrialProfile> inventory = new ArrayList<>();
 			for (JsonNode profileNode : node.get("inventory"))
@@ -1279,7 +1279,7 @@ public final class ProposalSchema
 				scope = EnumNames.parse(node.get("scope").asString(), CertificationScope.class);
 			List<Cell> cells = new ArrayList<>();
 			for (JsonNode cellNode : node.get("cells"))
-				cells.add(new Cell(text(cellNode, "id"), text(cellNode, "test"), sessionProfile(cellNode), evaluator));
+				cells.add(new Cell(text(cellNode, "id"), text(cellNode, "test"), sessionProfile(cellNode), harness));
 			List<String> dropped = new ArrayList<>();
 			if (node.has("dropped"))
 				dropped.addAll(strings(node.get("dropped")));

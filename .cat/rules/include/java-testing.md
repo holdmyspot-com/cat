@@ -39,8 +39,8 @@ Java classes directly. Use Bats only to test the command-line interface, such as
 installer, and shell bootstrap; where that interface starts a harness, substitute a fake harness executable.
 
 No Java test, including an opt-in integration test, may invoke a Runner implementation, packaged runner or launcher,
-native harness process, or model. When a test verifies evaluator, CLI, policy, persistence, or status behavior, inject
-typed static evidence at the evaluator boundary. No Bats test may start a real harness or model either. Test how this
+native harness process, or model. When a test verifies harness, CLI, policy, persistence, or status behavior, inject
+typed static evidence at the harness boundary. No Bats test may start a real harness or model either. Test how this
 project reads a harness's output against output recorded from that harness, with its source and version documented.
 
 Do not disable or narrow configured test parallelism for a class, method, group, suite, or invocation. In particular,

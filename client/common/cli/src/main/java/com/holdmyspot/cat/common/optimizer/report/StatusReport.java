@@ -905,13 +905,13 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 		if (contract.profiles().scope() != CertificationScope.WEAKEST_CELL)
 			return claim;
 		List<String> profiles = new ArrayList<>();
-		boolean shared = contract.profiles().byEvaluator().size() > 1;
+		boolean shared = contract.profiles().byHarness().size() > 1;
 		for (Cell cell : scopeCells)
 		{
-			String evaluator = "";
+			String harness = "";
 			if (shared)
-				evaluator = " in " + cell.evaluator().orElseThrow().commandName();
-			profiles.add(cell.testId() + evaluator + " under " + cell.profile().label());
+				harness = " in " + cell.harness().orElseThrow().commandName();
+			profiles.add(cell.testId() + harness + " under " + cell.profile().label());
 		}
 		return claim + " Certification covered only each test's weakest cell: " + String.join(", ", profiles) +
 			". No other profile was certified.";

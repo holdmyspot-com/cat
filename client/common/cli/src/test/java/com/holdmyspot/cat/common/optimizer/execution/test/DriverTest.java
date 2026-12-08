@@ -335,7 +335,7 @@ public final class DriverTest
 			TrialPlugin codexPlugin = new TrialPlugin("guide@fixture",
 				InventoryScanner.scan(codexBase, Set.of()).identity().hex(), new TrialPlugin.Installed(), List.of(), null);
 			Campaign initial = new Builder().header(header).confirmed(shared, 1).working(1).readyBaseline().
-				ceiling(1).window(1).identity(new MeasurementIdentity(global)).build().withEvaluatorPlugins(
+				ceiling(1).window(1).identity(new MeasurementIdentity(global)).build().withHarnessPlugins(
 					Map.of(Harness.CLAUDE, List.of(claudePlugin), Harness.CODEX, List.of(codexPlugin)));
 			DriverHarness harness = new DriverHarness(directory, initial);
 			Path claudeCopy = harness.workspace().pluginBase(harness.workspace().copyPluginBase(claudeBase));
@@ -371,8 +371,9 @@ public final class DriverTest
 			Map<String, Map<MeasurementCondition, String>> cellConditions = new HashMap<>();
 			for (String cellId : shared.cellIds())
 			{
-				Harness evaluator = shared.findCell(cellId).orElseThrow().evaluator().orElseThrow();
-				cellConditions.put(cellId, Map.of(MeasurementCondition.LOADER_CONFIGURATION, evaluator.commandName()));
+				Harness cellHarness = shared.findCell(cellId).orElseThrow().harness().orElseThrow();
+				cellConditions.put(cellId, Map.of(MeasurementCondition.LOADER_CONFIGURATION,
+					cellHarness.commandName()));
 			}
 			DriverContext context = harness.context(harness.sessions(),
 				Map.of(Harness.CLAUDE, peer, Harness.CODEX, harness.sessions()), cellConditions);
@@ -404,15 +405,15 @@ public final class DriverTest
 	}
 
 	/**
-	 * A provider hold queues its rejected trial while the other evaluator uses the campaign's only slot.
+	 * A provider hold queues its rejected trial while the other harness uses the campaign's only slot.
 	 * <p>
-	 * The driver executes and persists three states in one campaign. One evaluator completes development during the
+	 * The driver executes and persists three states in one campaign. One harness completes development during the
 	 * peer's hold, the peer retries the assigned trial after expiry, and its later refusal ends the slice.
 	 *
 	 * @throws IOException if the fixture cannot be used
 	 */
 	@Test
-	public void sharedHoldLeavesOtherEvaluatorRunning() throws IOException
+	public void sharedHoldLeavesOtherHarnessRunning() throws IOException
 	{
 		// Requirement: R-L8
 		Contract contract = sharedContract();
@@ -420,7 +421,7 @@ public final class DriverTest
 		Campaign initial = new Builder().header(header).confirmed(contract, 1).working(1).readyBaseline().
 			ceiling(1).window(1).build();
 		String peerCell = CellTier.developmentCells(initial).stream().
-			filter(cell -> cell.evaluator().orElseThrow() == Harness.CLAUDE).findFirst().orElseThrow().id();
+			filter(cell -> cell.harness().orElseThrow() == Harness.CLAUDE).findFirst().orElseThrow().id();
 		Allocation allocation = new Allocation(AllocationRule.LOWEST_EXPLORATORY_BOUND, initial.evidenceRevision(),
 			DriverHarness.START);
 		Admission.Assign admission = new Admission.Assign(Purpose.DEVELOPMENT, initial.development().series(),
@@ -477,7 +478,7 @@ public final class DriverTest
 				List<LogicalTrial> running = trials(held, TrialState.RUNNING);
 				requireThat(running.size(), "running").isEqualTo(1);
 				Cell other = contract.findCell(running.getFirst().key().cell()).orElseThrow();
-				requireThat(other.evaluator().orElseThrow(), "activeEvaluator").isEqualTo(Harness.CODEX);
+				requireThat(other.harness().orElseThrow(), "activeHarness").isEqualTo(Harness.CODEX);
 				harness.runningTrials().getFirst().end(harness.passed());
 				harness.settle(driver);
 				requireThat(harness.campaign().development().count(other.id()).outcomes(), "outcomes").isPositive();
@@ -505,14 +506,14 @@ public final class DriverTest
 	}
 
 	/**
-	 * Returns a fixture contract with a local set of cells in each evaluator.
+	 * Returns a fixture contract with a local set of cells in each harness.
 	 *
 	 * @return the contract
 	 */
 	private static Contract sharedContract()
 	{
 		Contract base = ContractFixtures.contract();
-		TrialProfiles profiles = TrialProfiles.forEvaluators(Map.of(Harness.CLAUDE, base.profiles(),
+		TrialProfiles profiles = TrialProfiles.forHarnesses(Map.of(Harness.CLAUDE, base.profiles(),
 			Harness.CODEX, base.profiles()));
 		return new Contract(base.requirements(), base.tests(), profiles, base.judge(), base.limitations(),
 			base.minimumPassRate(), base.salt());

@@ -36,8 +36,8 @@ public record Header(String id, Path root, Path target, Harness harness, Lifecyc
 	 * @param goal                the user's goal for the target, or {@code null} if the user stated no goal
 	 * @param extraPermissions    the writes and hosts that every session of the campaign needs beyond its own
 	 * @param evaluationHarnesses the harnesses that evaluate the target
-	 * @throws NullPointerException     if any argument other than {@code goal} is null or an evaluator is null
-	 * @throws IllegalArgumentException if {@code id} or {@code goal} are blank or there are no evaluators
+	 * @throws NullPointerException     if any argument other than {@code goal} is null or a harness is null
+	 * @throws IllegalArgumentException if {@code id} or {@code goal} are blank or there are no harnesses
 	 */
 	public Header
 	{

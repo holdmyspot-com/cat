@@ -2367,9 +2367,9 @@ public final class CodexSessionsTest
 	}
 
 	/**
-	 * Supplies the evaluator role, the transcript directory and the expected number of evidence grants.
+	 * Supplies the harness role, the transcript directory and the expected number of evidence grants.
 	 *
-	 * @return the evaluator fixtures
+	 * @return the harness fixtures
 	 */
 	@DataProvider
 	public static Object[][] servedEvidence()
@@ -2378,19 +2378,19 @@ public final class CodexSessionsTest
 	}
 
 	/**
-	 * Verifies that the evaluator receives paths to the evidence offered by the broker, while the literal path that
+	 * Verifies that the harness receives paths to the evidence offered by the broker, while the literal path that
 	 * the trial mentioned remains intact in its quoted reply.
 	 *
-	 * @param role the evaluator to launch
+	 * @param role the harness to launch
 	 * @param transcriptDirectory the trial's transcript directory relative to the fixture root
-	 * @param expectedGrants the number of paths the broker should offer the evaluator
+	 * @param expectedGrants the number of paths the broker should offer the harness
 	 * @throws IOException          if a fixture cannot be read or written
 	 * @throws InterruptedException if the wait is interrupted
 	 * @throws ExecutionException   if the session cannot determine a result
 	 * @throws TimeoutException     if the session does not finish
 	 */
 	@Test(dataProvider = "servedEvidence", timeOut = 30_000)
-	public void servedEvaluatorReceivesEvidencePaths(SessionRole role, String transcriptDirectory, int expectedGrants)
+	public void servedHarnessReceivesEvidencePaths(SessionRole role, String transcriptDirectory, int expectedGrants)
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
 		// Requirement: R-E21
@@ -2402,7 +2402,7 @@ public final class CodexSessionsTest
 			Path artifacts = Files.createDirectories(root.resolve(transcriptDirectory));
 			Path transcript = Files.writeString(artifacts.resolve("transcript.jsonl"), "{\"method\":\"turn/completed\"}\n");
 			Files.writeString(effects.resolve("shipping.txt"), "Loading is ready.");
-			Path evaluatorDirectory = Files.createDirectories(root.resolve("evaluator"));
+			Path harnessDirectory = Files.createDirectories(root.resolve("harness"));
 			String trialReply = "I recorded the check in " + transcript + " under the label {{transcript}}.";
 			SessionResult.Completed evidence = new SessionResult.Completed(transcript, List.of(List.of(trialReply)),
 				effects, root.resolve("trial/initial-project"), SESSION_PROFILE.model(), null, null, List.of(),
@@ -2417,7 +2417,7 @@ public final class CodexSessionsTest
 			SessionRequest request;
 			if (role == SessionRole.JUDGE)
 			{
-				JudgePrompt judge = new JudgePrompt(json, evaluatorDirectory);
+				JudgePrompt judge = new JudgePrompt(json, harnessDirectory);
 				Requirement requirement = new Requirement("confirm_dispatch",
 					"Use the dispatch record to confirm whether loading can start.", Requirement.GOAL, null,
 					List.of("dispatch_not_confirmed"));
@@ -2430,7 +2430,7 @@ public final class CodexSessionsTest
 			}
 			else
 			{
-				TriagePrompt triage = new TriagePrompt(json, evaluatorDirectory);
+				TriagePrompt triage = new TriagePrompt(json, harnessDirectory);
 				request = triage.request(SESSION_PROFILE, testCase, evidence, List.of(), section, "The answer was late.");
 			}
 			try (RequestingNestedSession parent = RequestingNestedSession.sandboxed(root.resolve("parent"), jvm.fileLocks(),
@@ -2459,7 +2459,7 @@ public final class CodexSessionsTest
 				String turn = parent.received().stream().map(json::readTree).
 					filter(record -> record.path("type").asString().equals("turn")).findFirst().orElseThrow().
 					path("prompt").asString();
-				requireThat(turn, "evaluatorTurn").
+				requireThat(turn, "harnessTurn").
 					contains("project directory after the trial, " + offeredEffects + ",").
 					contains("transcript, " + offeredTranscript + ",").
 					contains("Transcript: " + offeredTranscript + "\nEffects directory: " + offeredEffects).

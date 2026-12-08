@@ -140,9 +140,9 @@ public record CertificationHistory(List<HistoryEntry> entries)
 	{
 		if (entry instanceof CertificationRecord record)
 		{
-			Set<String> evaluators = record.evaluatorCells().keySet();
-			if (!evaluators.isEmpty())
-				return evaluators.stream().map(Optional::of).toList();
+			Set<String> harnesses = record.harnessCells().keySet();
+			if (!harnesses.isEmpty())
+				return harnesses.stream().map(Optional::of).toList();
 		}
 		return List.of(entry.harness());
 	}

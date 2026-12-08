@@ -51,10 +51,10 @@ public final class ActivityFile
 		{
 			JsonNode document = json.readTree(input);
 			if (document == null || number(document, "format_version") != VERSION)
-				throw new IOException("Unsupported retained evaluator activity format");
+				throw new IOException("Unsupported retained harness activity format");
 			JsonNode records = document.path("entries");
 			if (!records.isArray())
-				throw new IOException("Expected retained evaluator activity entries");
+				throw new IOException("Expected retained harness activity entries");
 			List<SessionEvidence.Entry> entries = new ArrayList<>();
 			for (JsonNode record : records)
 				entries.add(readEntry(record, replace));
@@ -68,7 +68,7 @@ public final class ActivityFile
 		}
 		catch (JacksonException | IllegalArgumentException | DateTimeException e)
 		{
-			throw new IOException("Malformed retained evaluator activity in " + file, e);
+			throw new IOException("Malformed retained harness activity in " + file, e);
 		}
 	}
 
@@ -182,7 +182,7 @@ public final class ActivityFile
 			case "child_event" -> new SessionEvidence.ChildEvent(turn, agent, text(node, "child", replace),
 				text(node, "name", replace), SessionEvidence.ChildEvent.Kind.valueOf(text(node, "kind", replace)),
 				text(node, "text", replace));
-			default -> throw new IOException("Unknown retained evaluator activity type");
+			default -> throw new IOException("Unknown retained harness activity type");
 		};
 	}
 
@@ -212,7 +212,7 @@ public final class ActivityFile
 		throws IOException
 	{
 		if (!node.isArray())
-			throw new IOException("Expected retained evaluator questions");
+			throw new IOException("Expected retained harness questions");
 		List<SessionEvidence.Question> questions = new ArrayList<>();
 		for (JsonNode question : node)
 		{
@@ -235,12 +235,12 @@ public final class ActivityFile
 	{
 		JsonNode array = node.path(name);
 		if (!array.isArray())
-			throw new IOException("Expected retained evaluator activity array " + name);
+			throw new IOException("Expected retained harness activity array " + name);
 		List<String> result = new ArrayList<>();
 		for (JsonNode value : array)
 		{
 			if (!value.isString())
-				throw new IOException("Expected retained evaluator activity text in " + name);
+				throw new IOException("Expected retained harness activity text in " + name);
 			result.add(replace.apply(value.stringValue()));
 		}
 		return result;
@@ -259,7 +259,7 @@ public final class ActivityFile
 	{
 		JsonNode value = node.path(name);
 		if (!value.isString())
-			throw new IOException("Expected retained evaluator activity text field " + name);
+			throw new IOException("Expected retained harness activity text field " + name);
 		return replace.apply(value.stringValue());
 	}
 
@@ -275,7 +275,7 @@ public final class ActivityFile
 	{
 		JsonNode value = node.path(name);
 		if (!value.isIntegralNumber() || !value.canConvertToInt())
-			throw new IOException("Expected retained evaluator activity integer field " + name);
+			throw new IOException("Expected retained harness activity integer field " + name);
 		return value.intValue();
 	}
 

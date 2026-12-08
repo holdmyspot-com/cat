@@ -120,16 +120,16 @@ final class LintFixture
 	 * Returns a runner whose judges follow a script and whose harnesses start trials on their own ports.
 	 *
 	 * @param judges     the script of the judges
-	 * @param evaluators the port of each harness
+	 * @param harnesses the port of each harness
 	 * @param workspace  the workspace
 	 * @param ceiling    the most sessions that run at a time
 	 * @param store      the store that holds the campaign's verdicts
 	 * @return the runner
 	 */
-	static LintTrials lint(SessionScript judges, Map<Harness, SessionPort> evaluators, FakeWorkspacePort workspace,
+	static LintTrials lint(SessionScript judges, Map<Harness, SessionPort> harnesses, FakeWorkspacePort workspace,
 		int ceiling, InMemoryCampaignStore store)
 	{
-		return new LintTrials(judges.port(), evaluators, workspace, PROMPT, judges.judge(),
+		return new LintTrials(judges.port(), harnesses, workspace, PROMPT, judges.judge(),
 			new VerdictRecords(store, CAMPAIGN, Harness.CLAUDE, 1), JSON, ceiling);
 	}
 
@@ -141,7 +141,7 @@ final class LintFixture
 	static Contract sharedContract()
 	{
 		Contract contract = TierFixtures.tieredContract();
-		TrialProfiles profiles = TrialProfiles.forEvaluators(Map.of(Harness.CLAUDE, contract.profiles(),
+		TrialProfiles profiles = TrialProfiles.forHarnesses(Map.of(Harness.CLAUDE, contract.profiles(),
 			Harness.CODEX, contract.profiles()));
 		return new Contract(contract.requirements(), contract.tests(), profiles, contract.judge(),
 			contract.limitations(), contract.minimumPassRate(), contract.salt());

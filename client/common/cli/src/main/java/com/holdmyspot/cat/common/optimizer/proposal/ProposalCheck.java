@@ -676,7 +676,7 @@ public final class ProposalCheck
 	/**
 	 * Computes one profile set per evaluation harness, using only its inventory, bindings and model-family order.
 	 *
-	 * @param profiles the owner and evaluator profile evidence
+	 * @param profiles the owner and harness profile evidence
 	 * @param ranking a proposal-supplied capability ranking, if any
 	 * @param restriction the profile patterns that restrict trials
 	 * @param described the profile patterns for the described scope
@@ -688,43 +688,43 @@ public final class ProposalCheck
 		List<TrialProfile> restriction, List<TrialProfile> described, List<Requirement> requirements,
 		List<PromptTest> tests)
 	{
-		if (profiles.byEvaluator().isEmpty())
+		if (profiles.byHarness().isEmpty())
 		{
 			return TrialProfiles.compute(profiles.inventory(), ranking.orElse(profiles.ranking()),
 				profiles.bindingsOf(requirements), restriction, described, requirements, tests);
 		}
 		for (TrialProfile pattern : Stream.concat(restriction.stream(), described.stream()).toList())
 		{
-			if (profiles.byEvaluator().values().stream().noneMatch(local -> supports(local, pattern)))
-				throw new IllegalArgumentException("The profile " + pattern.label() + " matches no selected evaluator");
+			if (profiles.byHarness().values().stream().noneMatch(local -> supports(local, pattern)))
+				throw new IllegalArgumentException("The profile " + pattern.label() + " matches no selected harness");
 		}
 		Map<Harness, TrialProfiles> assigned = new EnumMap<>(Harness.class);
-		for (Map.Entry<Harness, ProfileEvidence> entry : new EnumMap<>(profiles.byEvaluator()).entrySet())
+		for (Map.Entry<Harness, ProfileEvidence> entry : new EnumMap<>(profiles.byHarness()).entrySet())
 		{
-			Harness evaluator = entry.getKey();
+			Harness harness = entry.getKey();
 			ProfileEvidence local = entry.getValue();
 			List<TrialProfile> selected = restriction.stream().filter(pattern -> supports(local, pattern)).toList();
 			List<TrialProfile> scoped = described.stream().filter(pattern -> supports(local, pattern)).toList();
 			if ((!restriction.isEmpty() && selected.isEmpty()) || (!described.isEmpty() && scoped.isEmpty()))
-				throw new IllegalArgumentException("The profile selection leaves " + evaluator.productName() +
+				throw new IllegalArgumentException("The profile selection leaves " + harness.productName() +
 					" without an eligible profile");
 			try
 			{
-				assigned.put(evaluator, TrialProfiles.compute(local.inventory(), localRanking(local, ranking),
+				assigned.put(harness, TrialProfiles.compute(local.inventory(), localRanking(local, ranking),
 					local.bindingsOf(requirements), selected, scoped, requirements, tests));
 			}
 			catch (IllegalArgumentException e)
 			{
-				throw new IllegalArgumentException(evaluator.productName() + ": " + e.getMessage(), e);
+				throw new IllegalArgumentException(harness.productName() + ": " + e.getMessage(), e);
 			}
 		}
-		return TrialProfiles.forEvaluators(assigned);
+		return TrialProfiles.forHarnesses(assigned);
 	}
 
 	/**
-	 * Returns whether the evaluator offers a profile matched by the pattern.
+	 * Returns whether the harness offers a profile matched by the pattern.
 	 *
-	 * @param profiles the evaluator profile evidence
+	 * @param profiles the harness profile evidence
 	 * @param pattern the requested profile pattern
 	 * @return whether the inventory contains a match
 	 */
@@ -734,11 +734,11 @@ public final class ProposalCheck
 	}
 
 	/**
-	 * Applies a supplied model-family order to the evaluator whose inventory offers those families.
+	 * Applies a supplied model-family order to the harness whose inventory offers those families.
 	 *
-	 * @param profiles the evaluator profile evidence
+	 * @param profiles the harness profile evidence
 	 * @param ranking a proposal-supplied ranking, if any
-	 * @return the evaluator's capability ranking
+	 * @return the harness's capability ranking
 	 */
 	private static CapabilityRanking localRanking(ProfileEvidence profiles, Optional<CapabilityRanking> ranking)
 	{

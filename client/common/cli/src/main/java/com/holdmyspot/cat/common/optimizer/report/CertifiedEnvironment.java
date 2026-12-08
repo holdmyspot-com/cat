@@ -33,11 +33,11 @@ import java.util.TreeMap;
  * @param cells       the identifiers of the cells of the certification scope, in cell order
  * @param promptFiles the certified prompt files, relative to the project, in the order that the block lists them
  * @param unchecked   the recorded conditions that the reporting session could not check
- * @param evaluators  the measured cells grouped by evaluator
+ * @param harnesses  the measured cells grouped by harness
  * @param snapshot    the measured snapshot digest, or empty for a record predating it
  */
 public record CertifiedEnvironment(MeasurementIdentity identity, List<String> cells, List<Path> promptFiles,
-	List<MeasurementCondition> unchecked, Map<String, List<String>> evaluators, Optional<Sha256> snapshot)
+	List<MeasurementCondition> unchecked, Map<String, List<String>> harnesses, Optional<Sha256> snapshot)
 {
 	/**
 	 * The text that stands for a condition that the measurement identity does not record.
@@ -64,7 +64,7 @@ public record CertifiedEnvironment(MeasurementIdentity identity, List<String> ce
 	 * @param cells       the identifiers of the cells of the certification scope, in cell order
 	 * @param promptFiles the certified prompt files, relative to the project, in the order that the block lists them
 	 * @param unchecked   the recorded conditions that the reporting session could not check
-	 * @param evaluators  the measured cells grouped by evaluator
+	 * @param harnesses  the measured cells grouped by harness
 	 * @param snapshot    the measured snapshot digest, or empty for a record predating it
 	 * @throws NullPointerException if any of the arguments are null or contain null
 	 */
@@ -74,14 +74,14 @@ public record CertifiedEnvironment(MeasurementIdentity identity, List<String> ce
 		requireThat(cells, "cells").isNotNull();
 		requireThat(promptFiles, "promptFiles").isNotNull();
 		requireThat(unchecked, "unchecked").isNotNull();
-		requireThat(evaluators, "evaluators").isNotNull();
+		requireThat(harnesses, "harnesses").isNotNull();
 		requireThat(snapshot, "snapshot").isNotNull();
 		cells = List.copyOf(cells);
 		promptFiles = List.copyOf(promptFiles);
 		unchecked = List.copyOf(unchecked);
 		Map<String, List<String>> copied = new TreeMap<>();
-		evaluators.forEach((evaluator, measured) -> copied.put(evaluator, List.copyOf(measured)));
-		evaluators = Collections.unmodifiableMap(copied);
+		harnesses.forEach((harness, measured) -> copied.put(harness, List.copyOf(measured)));
+		harnesses = Collections.unmodifiableMap(copied);
 	}
 
 	/**
@@ -113,7 +113,7 @@ public record CertifiedEnvironment(MeasurementIdentity identity, List<String> ce
 		for (CertificationRecord.CellResult cell : record.cells())
 			cells.add(cell.cell());
 		return new CertifiedEnvironment(record.identity(), cells,
-			targetFirst(record.target(), record.promptFiles().keySet()), unchecked, record.evaluatorCells(),
+			targetFirst(record.target(), record.promptFiles().keySet()), unchecked, record.harnessCells(),
 			record.snapshot());
 	}
 
@@ -147,7 +147,7 @@ public record CertifiedEnvironment(MeasurementIdentity identity, List<String> ce
 		List<String> lines = new ArrayList<>();
 		lines.add("Certified for the following environment:");
 		lines.add("");
-		if (evaluators.size() > 1)
+		if (harnesses.size() > 1)
 			sharedLines(lines);
 		else
 			singletonLines(lines);
@@ -158,17 +158,17 @@ public record CertifiedEnvironment(MeasurementIdentity identity, List<String> ce
 	}
 
 	/**
-	 * Describes a record with one evaluator's harness and loader conditions.
+	 * Describes a record with one harness's settings and loader conditions.
 	 *
 	 * @param lines the block's lines
 	 */
 	private void singletonLines(List<String> lines)
 	{
-		String evaluatorCell = null;
+		String harnessCell = null;
 		if (!identity.values().containsKey(MeasurementCondition.PROVIDER))
-			evaluatorCell = evaluators.values().stream().flatMap(List::stream).findFirst().orElse(null);
-		lines.add(checked(harness(evaluatorCell), MeasurementCondition.PROVIDER, MeasurementCondition.HARNESS_VERSION));
-		lines.add(checked("Plugins: " + plugins(evaluatorCell), MeasurementCondition.TRIAL_PLUGINS,
+			harnessCell = harnesses.values().stream().flatMap(List::stream).findFirst().orElse(null);
+		lines.add(checked(harness(harnessCell), MeasurementCondition.PROVIDER, MeasurementCondition.HARNESS_VERSION));
+		lines.add(checked("Plugins: " + plugins(harnessCell), MeasurementCondition.TRIAL_PLUGINS,
 			MeasurementCondition.PLUGIN_BASES, MeasurementCondition.PLUGIN_VERSIONS, MeasurementCondition.PLUGIN_BUILDS,
 			MeasurementCondition.PLUGIN_MAPPINGS));
 		if (cells.isEmpty())
@@ -181,14 +181,14 @@ public record CertifiedEnvironment(MeasurementIdentity identity, List<String> ce
 			lines.add(checked("Model: " + model(cell), MeasurementCondition.MODEL, MeasurementCondition.REASONING));
 		}
 		lines.add(checked("Prompt files loaded: " + promptFileList(), MeasurementCondition.PROMPT_SOURCES));
-		lines.add(checked("Harness settings: " + settings(evaluatorCell), MeasurementCondition.LOADER_CONFIGURATION,
+		lines.add(checked("Harness settings: " + settings(harnessCell), MeasurementCondition.LOADER_CONFIGURATION,
 			MeasurementCondition.LOADER_FILES));
-		lines.add(checked("Trial setup: " + trialSetup(evaluatorCell), MeasurementCondition.SESSION_ENVIRONMENT_VERSION,
+		lines.add(checked("Trial setup: " + trialSetup(harnessCell), MeasurementCondition.SESSION_ENVIRONMENT_VERSION,
 			MeasurementCondition.SESSION_ENVIRONMENT_RELEASE));
 	}
 
 	/**
-	 * Describes one frozen candidate across its measured evaluators.
+	 * Describes one frozen candidate across its measured harnesses.
 	 *
 	 * @param lines the block's lines
 	 */
@@ -196,7 +196,7 @@ public record CertifiedEnvironment(MeasurementIdentity identity, List<String> ce
 	{
 		snapshot.ifPresent(digest -> lines.add("Certified snapshot " + digest.hex()));
 		lines.add(checked("Prompt files loaded: " + promptFileList(), MeasurementCondition.PROMPT_SOURCES));
-		for (List<String> measured : evaluators.values())
+		for (List<String> measured : harnesses.values())
 		{
 			String first = measured.getFirst();
 			lines.add("");
@@ -276,7 +276,7 @@ public record CertifiedEnvironment(MeasurementIdentity identity, List<String> ce
 	/**
 	 * Names the harness and its version.
 	 *
-	 * @param cell a measured cell of the evaluator, or {@code null} for campaign-wide conditions
+	 * @param cell a measured cell of the harness, or {@code null} for campaign-wide conditions
 	 * @return the line, such as {@code Codex 0.160.0+41}
 	 */
 	private String harness(String cell)
@@ -313,7 +313,7 @@ public record CertifiedEnvironment(MeasurementIdentity identity, List<String> ce
 	/**
 	 * Lists the trial plugins with their versions.
 	 *
-	 * @param cell a measured cell of the evaluator, or {@code null} for campaign-wide conditions
+	 * @param cell a measured cell of the harness, or {@code null} for campaign-wide conditions
 	 * @return each plugin's name and manifest version, marking one that the project builds, or {@code none}
 	 */
 	private String plugins(String cell)
@@ -350,7 +350,7 @@ public record CertifiedEnvironment(MeasurementIdentity identity, List<String> ce
 	/**
 	 * Reads a plugin condition that records one line per plugin, which starts with the plugin's name.
 	 *
-	 * @param cell a measured cell of the evaluator, or {@code null} for campaign-wide conditions
+	 * @param cell a measured cell of the harness, or {@code null} for campaign-wide conditions
 	 * @param condition the condition
 	 * @param separator the text between the plugin's name and its value
 	 * @return each plugin's value, keyed by the plugin's name; empty if the condition is not recorded
@@ -424,7 +424,7 @@ public record CertifiedEnvironment(MeasurementIdentity identity, List<String> ce
 	/**
 	 * Describes the project's harness settings.
 	 *
-	 * @param cell a measured cell of the evaluator, or {@code null} for campaign-wide conditions
+	 * @param cell a measured cell of the harness, or {@code null} for campaign-wide conditions
 	 * @return the project's settings files, or {@code defaults} if it has none, followed by the user's settings that
 	 *   trials received; or {@code not recorded}
 	 */
@@ -441,7 +441,7 @@ public record CertifiedEnvironment(MeasurementIdentity identity, List<String> ce
 	/**
 	 * Describes the session environment by the CAT release that introduced it.
 	 *
-	 * @param cell a measured cell of the evaluator, or {@code null} for campaign-wide conditions
+	 * @param cell a measured cell of the harness, or {@code null} for campaign-wide conditions
 	 * @return the description
 	 */
 	private String trialSetup(String cell)

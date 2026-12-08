@@ -29,13 +29,13 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * The owner's trial port for a same-release installed evaluator.
+ * The owner's trial port for a same-release installed harness.
  */
 public final class PeerTrialSessions implements SessionPort
 {
 	private final JvmScope scope;
 	private final Path artifact;
-	private final EvaluatorMetadata metadata;
+	private final HarnessMetadata metadata;
 	private final Route route;
 	private final Path requests;
 	private final Path project;
@@ -45,20 +45,20 @@ public final class PeerTrialSessions implements SessionPort
 	private final RetainedNestedSessionClient retainedTrials;
 
 	/**
-	 * Creates a trial port from the installed evaluator and the owner's resolved broker channel.
+	 * Creates a trial port from the installed harness and the owner's resolved broker channel.
 	 *
 	 * @param scope          the owner's process dependencies
-	 * @param artifact       the selected installed evaluator
-	 * @param metadata       the installed evaluator's measurement metadata
+	 * @param artifact       the selected installed harness
+	 * @param metadata       the installed harness's measurement metadata
 	 * @param route          the owner broker's resolved mode
 	 * @param requests       the owner broker's request directory
 	 * @param project        the owner's host project
 	 * @param results        the owner's results directory
 	 * @param heldOut        finds held-out paths to protect for each trial
-	 * @param capacity       reads the selected evaluator's shared provider hold
+	 * @param capacity       reads the selected harness's shared provider hold
 	 * @param retainedTrials the owner's authenticated client for retained trials
 	 */
-	public PeerTrialSessions(JvmScope scope, Path artifact, EvaluatorMetadata metadata, Route route, Path requests,
+	public PeerTrialSessions(JvmScope scope, Path artifact, HarnessMetadata metadata, Route route, Path requests,
 		Path project, Path results, HeldOutPaths heldOut, HarnessCapacity capacity,
 		RetainedNestedSessionClient retainedTrials)
 	{
@@ -77,7 +77,7 @@ public final class PeerTrialSessions implements SessionPort
 	@Override
 	public SessionHandle start(SessionRequest request) throws IOException
 	{
-		throw new IOException("An installed evaluator needs a tracked prompt test trial");
+		throw new IOException("An installed harness needs a tracked prompt test trial");
 	}
 
 	@Override
@@ -222,6 +222,6 @@ public final class PeerTrialSessions implements SessionPort
 	 */
 	private static UnsupportedOperationException unsupportedInspection()
 	{
-		return new UnsupportedOperationException("The installed evaluator port only starts and reads tracked trials");
+		return new UnsupportedOperationException("The installed harness port only starts and reads tracked trials");
 	}
 }

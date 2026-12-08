@@ -32,11 +32,11 @@ final class HookReportFile
 	 */
 	static final String NAME = "hooks.json";
 	/**
-	 * The version of a report without evaluator names.
+	 * The version of a report without harness names.
 	 */
 	private static final int SINGLETON_VERSION = 1;
 	/**
-	 * The version of a report that records each evaluator independently.
+	 * The version of a report that records each harness independently.
 	 */
 	private static final int SCOPED_VERSION = 2;
 	private static final String UNAPPROVED = "unapproved";
@@ -80,24 +80,24 @@ final class HookReportFile
 	}
 
 	/**
-	 * Replaces the stored report with the results of each evaluator.
+	 * Replaces the stored report with the results of each harness.
 	 *
-	 * @param reports the report of each evaluator
-	 * @param unapproved the hooks without verified approval for evaluators that were inspected
+	 * @param reports the report of each harness
+	 * @param unapproved the hooks without verified approval for harnesses that were inspected
 	 * @throws NullPointerException if {@code reports} or any of its entries is null
 	 * @throws IllegalArgumentException if {@code reports} is empty
 	 * @throws IOException if the file cannot be written
 	 */
-	void writeByEvaluator(Map<Harness, HookReport> reports, Map<Harness, List<String>> unapproved) throws IOException
+	void writeByHarness(Map<Harness, HookReport> reports, Map<Harness, List<String>> unapproved) throws IOException
 	{
 		requireThat(reports, "reports").isNotEmpty();
 		Map<Harness, HookReport> ordered = new EnumMap<>(Harness.class);
 		ordered.putAll(Map.copyOf(reports));
 		ObjectNode root = json.createObjectNode();
 		root.put("format_version", SCOPED_VERSION);
-		ObjectNode evaluators = root.putObject("evaluators");
-		ordered.forEach((evaluator, report) -> writeReport(evaluators.putObject(evaluator.commandName()), report,
-			Optional.ofNullable(unapproved.get(evaluator))));
+		ObjectNode harnesses = root.putObject("evaluators");
+		ordered.forEach((harness, report) -> writeReport(harnesses.putObject(harness.commandName()), report,
+			Optional.ofNullable(unapproved.get(harness))));
 		replace(root);
 	}
 
@@ -131,11 +131,11 @@ final class HookReportFile
 	/**
 	 * Reads the proposal's native approval limitations when an inspection recorded them.
 	 *
-	 * @param evaluator the evaluator whose plugins were inspected
-	 * @return the recorded limitations, or empty when there is no inspection for the evaluator
+	 * @param harness the harness whose plugins were inspected
+	 * @return the recorded limitations, or empty when there is no inspection for the harness
 	 * @throws IOException if the report cannot be read or the recorded limitations are invalid
 	 */
-	Optional<List<String>> unapproved(Harness evaluator) throws IOException
+	Optional<List<String>> unapproved(Harness harness) throws IOException
 	{
 		if (!Files.exists(file))
 			return Optional.empty();
@@ -144,14 +144,14 @@ final class HookReportFile
 		JsonNode report = switch (version)
 		{
 			case SINGLETON_VERSION -> root;
-			case SCOPED_VERSION -> root.path("evaluators").path(evaluator.commandName());
+			case SCOPED_VERSION -> root.path("evaluators").path(harness.commandName());
 			default -> throw new IOException(file + " has unsupported format version " + version + ".");
 		};
 		JsonNode value = report.path(UNAPPROVED);
 		if (value.isMissingNode())
 			return Optional.empty();
 		if (!value.isArray() || value.valueStream().anyMatch(item -> !item.isString()))
-			throw new IOException(file + " has invalid unapproved hooks for " + evaluator.commandName() + ".");
+			throw new IOException(file + " has invalid unapproved hooks for " + harness.commandName() + ".");
 		return Optional.of(strings(value));
 	}
 
@@ -191,25 +191,25 @@ final class HookReportFile
 	}
 
 	/**
-	 * Reads the reports in evaluator order and qualifies each difference with its evaluator.
+	 * Reads the reports in harness order and qualifies each difference with its harness.
 	 *
-	 * @param evaluators the reports keyed by evaluator command name
+	 * @param harnesses the reports keyed by harness command name
 	 * @return the combined report
-	 * @throws IOException if the evaluator reports are invalid
+	 * @throws IOException if the harness reports are invalid
 	 */
-	private HookReport readScoped(JsonNode evaluators) throws IOException
+	private HookReport readScoped(JsonNode harnesses) throws IOException
 	{
-		if (!evaluators.isObject() || evaluators.isEmpty())
-			throw new IOException(file + " must record at least one evaluator report.");
+		if (!harnesses.isObject() || harnesses.isEmpty())
+			throw new IOException(file + " must record at least one harness report.");
 		Map<Harness, HookReport> reports = new EnumMap<>(Harness.class);
-		for (Map.Entry<String, JsonNode> entry : evaluators.properties())
+		for (Map.Entry<String, JsonNode> entry : harnesses.properties())
 		{
-			Harness evaluator = Harness.fromCommandName(entry.getKey()).orElseThrow(() ->
-				new IOException(file + " names an unknown evaluator " + entry.getKey() + "."));
+			Harness harness = Harness.fromCommandName(entry.getKey()).orElseThrow(() ->
+				new IOException(file + " names an unknown harness " + entry.getKey() + "."));
 			JsonNode report = entry.getValue();
 			if (!report.path("checked").isIntegralNumber() || !report.path("differences").isArray())
-				throw new IOException(file + " has an invalid report for " + evaluator.commandName() + ".");
-			reports.put(evaluator, readReport(report));
+				throw new IOException(file + " has an invalid report for " + harness.commandName() + ".");
+			reports.put(harness, readReport(report));
 		}
 		int checked = 0;
 		List<HookReport.HookDifference> differences = new ArrayList<>();

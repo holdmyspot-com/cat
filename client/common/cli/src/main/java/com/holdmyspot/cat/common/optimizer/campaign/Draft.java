@@ -188,9 +188,9 @@ final class Draft
 	 */
 	final Optional<List<TrialPlugin>> plugins;
 	/**
-	 * The ordered plugin lists of all evaluators once recorded separately.
+	 * The ordered plugin lists of all harnesses once recorded separately.
 	 */
-	final Map<Harness, List<TrialPlugin>> evaluatorPlugins;
+	final Map<Harness, List<TrialPlugin>> harnessPlugins;
 	/** Indicates that the next prompt-author round follows a revert. */
 	boolean raceNext;
 	/** The active racer series. */
@@ -252,7 +252,7 @@ final class Draft
 		answeredWarnings = new ArrayList<>(campaign.answeredWarnings());
 		testRevisions = campaign.testRevisions();
 		plugins = campaign.plugins();
-		evaluatorPlugins = campaign.evaluatorPlugins();
+		harnessPlugins = campaign.harnessPlugins();
 	}
 
 	/**
@@ -662,6 +662,6 @@ final class Draft
 		return new Campaign(header, ceiling, builtLineages, identity, incumbent, candidates, promptAuthorAttempts,
 			development, baseline, attempts, trials, sequences, evidenceRevision, windows, throttle,
 			pendingDecisions, revisionRequested, outcome, delivery, optimization, answeredWarnings, testRevisions,
-			plugins, evaluatorPlugins);
+			plugins, harnessPlugins);
 	}
 }

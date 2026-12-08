@@ -52,10 +52,10 @@ public final class CertifiedEnvironmentTest
 	}
 
 	/**
-	 * A shared certification names the loader and model evidence of both measured evaluators.
+	 * A shared certification names the loader and model evidence of both measured harnesses.
 	 */
 	@Test
-	public void namesBothMeasuredEvaluators()
+	public void namesBothMeasuredHarnesses()
 	{
 		// Requirement: R-M7, R-L9
 		MeasurementIdentity identity = new MeasurementIdentity(Map.of(), Map.of(
@@ -84,7 +84,7 @@ public final class CertifiedEnvironmentTest
 	 * A certification measured by one peer reports the harness, loader and plugins recorded on its cell.
 	 */
 	@Test
-	public void namesSolePeerEvaluator()
+	public void namesSolePeerHarness()
 	{
 		// Requirement: R-M7, R-L9
 		MeasurementIdentity identity = new MeasurementIdentity(Map.of(), Map.of("example", Map.of(

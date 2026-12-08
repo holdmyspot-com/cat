@@ -364,8 +364,8 @@ final class ReportSummary
 			tier.scopeCells() + " cells)");
 		for (CellTierReport.TestCells cells : tier.tests())
 		{
-			String evaluator = cells.evaluator().map(harness -> " (" + harness.commandName() + ")").orElse("");
-			lines.add("Test " + cells.test() + evaluator + ": weakest cell " + cells.weakestCell() +
+			String suffix = cells.harness().map(harness -> " (" + harness.commandName() + ")").orElse("");
+			lines.add("Test " + cells.test() + suffix + ": weakest cell " + cells.weakestCell() +
 				"; development cells " + String.join(", ", cells.developmentCells()));
 		}
 	}

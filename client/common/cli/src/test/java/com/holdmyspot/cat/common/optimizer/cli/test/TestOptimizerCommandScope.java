@@ -15,7 +15,7 @@ import com.holdmyspot.cat.common.optimizer.cli.HarnessVersion;
 import com.holdmyspot.cat.common.optimizer.cli.OptimizerCommandScope;
 import com.holdmyspot.cat.common.optimizer.cli.OwnerSandbox;
 import com.holdmyspot.cat.common.optimizer.cli.AbstractOptimizerCommandScope;
-import com.holdmyspot.cat.common.optimizer.cli.EvaluatorMetadata;
+import com.holdmyspot.cat.common.optimizer.cli.HarnessMetadata;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.optimizer.execution.CapCalibrator;
 import com.holdmyspot.cat.common.optimizer.execution.test.FixedCalibrator;
@@ -112,7 +112,7 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 	Waiting controlledWaiting = Yielding.waiting();
 
 	@Override
-	protected Optional<HookPairResolver> nativeHookComparison(Harness evaluator, Path project, String prompt)
+	protected Optional<HookPairResolver> nativeHookComparison(Harness harness, Path project, String prompt)
 	{
 		return nativeUnapprovedHooks.map(unapproved -> (_, _, _, _) ->
 			new HookInspection(List.of(), Optional.of(unapproved)));
@@ -319,19 +319,19 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 	}
 
 	@Override
-	protected SessionPort peerTrialSessions(Harness evaluator, EvaluatorMetadata metadata) throws IOException
+	protected SessionPort peerTrialSessions(Harness peer, HarnessMetadata metadata) throws IOException
 	{
 		if (peerTrials == null)
-			return super.peerTrialSessions(evaluator, metadata);
-		requireThat(metadata.harness(), "harness").isEqualTo(evaluator);
+			return super.peerTrialSessions(peer, metadata);
+		requireThat(metadata.harness(), "harness").isEqualTo(peer);
 		return peerTrials;
 	}
 
 	@Override
-	protected Path peerEvaluatorArtifact(Harness evaluator) throws IOException
+	protected Path peerHarnessArtifact(Harness peer) throws IOException
 	{
 		if (peerArtifact == null)
-			return super.peerEvaluatorArtifact(evaluator);
+			return super.peerHarnessArtifact(peer);
 		return peerArtifact;
 	}
 

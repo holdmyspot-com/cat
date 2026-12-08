@@ -85,7 +85,7 @@ public final class LintTrials
 	 */
 	private static final String NOUN = "lint";
 	private final SessionPort sessions;
-	private final Map<Harness, SessionPort> evaluators;
+	private final Map<Harness, SessionPort> harnesses;
 	private final WorkspacePort workspace;
 	private final Path target;
 	private final GuardPilot.DirectoryRemoval directoryRemoval;
@@ -98,7 +98,7 @@ public final class LintTrials
 	 * Creates the runner.
 	 *
 	 * @param sessions   starts judges, and the trials of a harness without its own port
-	 * @param evaluators starts the trials of each harness that has its own port
+	 * @param harnesses starts the trials of each harness that has its own port
 	 * @param workspace  stages the sources
 	 * @param target     the normalized project-relative path of the target prompt file
 	 * @param judge      builds judge requests and reads their verdicts
@@ -109,11 +109,11 @@ public final class LintTrials
 	 * @throws IllegalArgumentException if {@code target} is absolute or not normalized, or {@code ceiling} is not
 	 *                                  positive
 	 */
-	public LintTrials(SessionPort sessions, Map<Harness, SessionPort> evaluators, WorkspacePort workspace, Path target,
+	public LintTrials(SessionPort sessions, Map<Harness, SessionPort> harnesses, WorkspacePort workspace, Path target,
 		JudgeProtocol judge, VerdictRecords verdicts, JsonMapper json, int ceiling)
 	{
 		requireThat(sessions, "sessions").isNotNull();
-		requireThat(evaluators, "evaluators").isNotNull();
+		requireThat(harnesses, "harnesses").isNotNull();
 		requireThat(workspace, "workspace").isNotNull();
 		FileInventory.requireInventoryPath(target, "target");
 		requireThat(PortablePaths.isRooted(target), "target.isRooted()").isFalse();
@@ -122,7 +122,7 @@ public final class LintTrials
 		requireThat(json, "json").isNotNull();
 		requireThat(ceiling, "ceiling").isPositive();
 		this.sessions = sessions;
-		this.evaluators = Map.copyOf(evaluators);
+		this.harnesses = Map.copyOf(harnesses);
 		this.workspace = workspace;
 		this.target = target;
 		this.directoryRemoval = TemporaryDirectories::deleteRecursively;
@@ -251,9 +251,9 @@ public final class LintTrials
 				{
 					harnessSources = new EnumMap<>(LintRole.class);
 					harnessSources.put(LintRole.INCUMBENT, stage(contract, sources.incumbent(), false, excluded,
-						selection, conditions.evaluator(), conditions.plugins()));
+						selection, conditions.cellHarness(), conditions.plugins()));
 					harnessSources.put(LintRole.CONTROL, stage(contract, sources.control(), true, excluded, selection,
-						conditions.evaluator(), conditions.plugins()));
+						conditions.cellHarness(), conditions.plugins()));
 					staged.put(conditions.harness(), harnessSources);
 				}
 				batch.stagedOn(harnessSources);
@@ -279,16 +279,16 @@ public final class LintTrials
 	 */
 	public static Optional<Harness> lintHarness(Contract contract, Harness starting, String testId)
 	{
-		Map<Harness, TrialProfiles> byEvaluator = contract.profiles().byEvaluator();
-		if (byEvaluator.isEmpty())
+		Map<Harness, TrialProfiles> byHarness = contract.profiles().byHarness();
+		if (byHarness.isEmpty())
 			return Optional.of(starting);
 		List<Harness> candidates = new ArrayList<>();
 		candidates.add(starting);
-		byEvaluator.keySet().stream().filter(harness -> harness != starting).
+		byHarness.keySet().stream().filter(harness -> harness != starting).
 			sorted(Comparator.comparing(EnumNames::lowerCase)).forEach(candidates::add);
 		for (Harness harness : candidates)
 		{
-			TrialProfiles profiles = byEvaluator.get(harness);
+			TrialProfiles profiles = byHarness.get(harness);
 			if (profiles != null && !profiles.cellsOf(testId).isEmpty())
 				return Optional.of(harness);
 		}
@@ -315,18 +315,18 @@ public final class LintTrials
 				", which lints a test");
 		}
 		TrialProfiles profiles = contract.profiles();
-		Harness evaluator = null;
-		if (!contract.profiles().byEvaluator().isEmpty())
+		Harness cellHarness = null;
+		if (!contract.profiles().byHarness().isEmpty())
 		{
-			profiles = contract.profiles().byEvaluator().get(harness);
-			evaluator = harness;
+			profiles = contract.profiles().byHarness().get(harness);
+			cellHarness = harness;
 		}
 		SessionPort trialSessions = trialSessions(harness);
 		Conditions conditions = new Conditions(identities, Map.of(
-			LintRole.INCUMBENT, pluginsIdentity(contract, evaluator, plugins, LintRole.INCUMBENT),
-			LintRole.CONTROL, pluginsIdentity(contract, evaluator, plugins, LintRole.CONTROL)),
+			LintRole.INCUMBENT, pluginsIdentity(contract, cellHarness, plugins, LintRole.INCUMBENT),
+			LintRole.CONTROL, pluginsIdentity(contract, cellHarness, plugins, LintRole.CONTROL)),
 			EnumNames.lowerCase(harness) + " session environment version " + trialSessions.sessionEnvironmentVersion());
-		return new LintHarness(harness, evaluator, profiles, plugins, trialSessions, conditions);
+		return new LintHarness(harness, cellHarness, profiles, plugins, trialSessions, conditions);
 	}
 
 	/**
@@ -337,7 +337,7 @@ public final class LintTrials
 	 */
 	private SessionPort trialSessions(Harness harness)
 	{
-		return evaluators.getOrDefault(harness, sessions);
+		return harnesses.getOrDefault(harness, sessions);
 	}
 
 	/**
@@ -364,12 +364,12 @@ public final class LintTrials
 	 * dependents that its copies of them leave out.
 	 *
 	 * @param contract  the proposed contract
-	 * @param evaluator the harness that the cells belong to, or {@code null} if the contract assigns none
+	 * @param harness the harness that the cells belong to, or {@code null} if the contract assigns none
 	 * @param plugins   the trial plugins, in installation order
 	 * @param role      what the trial runs on
 	 * @return the identity
 	 */
-	private static String pluginsIdentity(Contract contract, Harness evaluator, List<TrialPlugin> plugins,
+	private static String pluginsIdentity(Contract contract, Harness harness, List<TrialPlugin> plugins,
 		LintRole role)
 	{
 		StringBuilder identity = new StringBuilder("trial plugins ").
@@ -379,7 +379,7 @@ public final class LintTrials
 			for (TrialPlugin plugin : plugins)
 			{
 				identity.append("\nremoved from ").append(plugin.name()).append(' ').
-					append(contract.pluginRemovals(plugin, evaluator));
+					append(contract.pluginRemovals(plugin, harness));
 			}
 		}
 		return identity.toString();
@@ -506,17 +506,17 @@ public final class LintTrials
 	 * @param control   {@code true} if {@code source} is the control source
 	 * @param excluded  the project-relative paths that the staged source leaves out
 	 * @param selection the files of the source that the staged source holds
-	 * @param evaluator the harness that the cells belong to, or {@code null} if the contract assigns none
+	 * @param harness the harness that the cells belong to, or {@code null} if the contract assigns none
 	 * @param plugins   the trial plugins, in installation order
 	 * @return the staged source
 	 * @throws IOException if the source or its copies of the plugins cannot be staged
 	 */
 	private TrialSource stage(Contract contract, Overlay source, boolean control, Set<Path> excluded,
-		SourceSelection selection, Harness evaluator, List<TrialPlugin> plugins) throws IOException
+		SourceSelection selection, Harness harness, List<TrialPlugin> plugins) throws IOException
 	{
 		Path directory = workspace.stage(source, excluded, selection);
 		StagedTarget.read(directory, source.snapshot(), target);
-		return new TrialSource(directory, source.snapshot(), control, TrialPlugins.of(evaluator, plugins, contract,
+		return new TrialSource(directory, source.snapshot(), control, TrialPlugins.of(harness, plugins, contract,
 			workspace, directory, control, json));
 	}
 
@@ -639,13 +639,13 @@ public final class LintTrials
 	 * The harness that lint trials run in, and what shapes their sessions there.
 	 *
 	 * @param harness       the harness
-	 * @param evaluator     the harness that the cells belong to, or {@code null} if the contract assigns none
+	 * @param cellHarness   the harness that the cells belong to, or {@code null} if the contract assigns none
 	 * @param profiles      the trial profiles of the harness's cells
 	 * @param plugins       the harness's trial plugins, in installation order
 	 * @param trialSessions the port that starts the trials
 	 * @param conditions    what shapes the trials' sessions besides their role, cell and test case
 	 */
-	private record LintHarness(Harness harness, Harness evaluator, TrialProfiles profiles, List<TrialPlugin> plugins,
+	private record LintHarness(Harness harness, Harness cellHarness, TrialProfiles profiles, List<TrialPlugin> plugins,
 		SessionPort trialSessions, Conditions conditions)
 	{
 	}

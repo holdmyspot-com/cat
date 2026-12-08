@@ -142,7 +142,7 @@ public final class TestWorkspaceTest
 
 	/**
 	 * Verifies that a fixture that is not text is written byte for byte, with the test case's values in its path only,
-	 * and that it stays a file that is not text when a peer evaluator's trial request carries it as JSON.
+	 * and that it stays a file that is not text when a peer harness's trial request carries it as JSON.
 	 *
 	 * @throws IOException if a file cannot be written or read
 	 */

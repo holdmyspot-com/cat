@@ -8,8 +8,8 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
-import com.holdmyspot.cat.common.optimizer.cli.EvaluatorMetadata;
-import com.holdmyspot.cat.common.optimizer.cli.EvaluatorRuntime;
+import com.holdmyspot.cat.common.optimizer.cli.HarnessMetadata;
+import com.holdmyspot.cat.common.optimizer.cli.HarnessRuntime;
 import com.holdmyspot.cat.common.optimizer.cli.PeerTrialSessions;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
@@ -52,7 +52,7 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Checks the owner's typed exchange with a fake installed evaluator.
+ * Checks the owner's typed exchange with a fake installed harness.
  */
 public final class PeerTrialSessionsTest
 {
@@ -65,10 +65,10 @@ public final class PeerTrialSessionsTest
 
 	/**
 	 * Verifies that the owner sends a retained trial through its broker and acknowledges its observer's evidence-based
-	 * decision before returning the evaluator's terminal result.
+	 * decision before returning the harness's terminal result.
 	 *
 	 * @throws IOException          if the test's files or streams fail
-	 * @throws ExecutionException   if the evaluator exchange fails
+	 * @throws ExecutionException   if the harness exchange fails
 	 * @throws InterruptedException if the test is interrupted
 	 * @throws TimeoutException     if the exchange does not end
 	 */
@@ -92,7 +92,7 @@ public final class PeerTrialSessionsTest
 			JsonMapper json = jvm.json();
 			Path retained = results.resolve("claude").resolve(sessionId.toString());
 			Path transcript = evidence(retained);
-			EvaluatorProcess peer = new EvaluatorProcess(peerRecords(json, retained, transcript));
+			PeerHarnessProcess peer = new PeerHarnessProcess(peerRecords(json, retained, transcript));
 			ExecutableFiles executables = ExecutableFilesSecrets.getExecutableFilesAccess().create(Thread::yield,
 				Clock.systemUTC(), builder ->
 				{
@@ -100,7 +100,7 @@ public final class PeerTrialSessionsTest
 					if (Platform.current().isWindows())
 						launcher += ".cmd";
 					requireThat(builder.command(), "command").isEqualTo(List.of(
-						artifact.resolve("bin").resolve(launcher).toString(), "evaluator-trial"));
+						artifact.resolve("bin").resolve(launcher).toString(), "harness-trial"));
 					requireThat(builder.directory().toPath(), "directory").isEqualTo(project);
 					requireThat(builder.environment().containsKey(SessionRequestAccess.REQUESTS_VARIABLE),
 						"routeInEnvironment").isFalse();
@@ -160,16 +160,16 @@ public final class PeerTrialSessionsTest
 	}
 
 	/**
-	 * Provides the evaluator's trial metadata.
+	 * Provides the harness's trial metadata.
 	 *
-	 * @return the selected evaluator
+	 * @return the selected harness
 	 */
-	private static EvaluatorMetadata metadata()
+	private static HarnessMetadata metadata()
 	{
 		FakeProfileInventory profiles = new FakeProfileInventory();
-		return new EvaluatorMetadata(Harness.CLAUDE,
+		return new HarnessMetadata(Harness.CLAUDE,
 			new ProfileEvidence(profiles.inventory(), profiles.ranking(), Map.of()), profiles.roleProfile(), List.of(),
-			"0".repeat(64), List.of(), new EvaluatorRuntime("test-1.0", 1, "1.0", 1, true),
+			"0".repeat(64), List.of(), new HarnessRuntime("test-1.0", 1, "1.0", 1, true),
 			Optional.empty());
 	}
 
@@ -186,7 +186,7 @@ public final class PeerTrialSessionsTest
 		Files.createDirectories(retained.resolve("initial-project"));
 		Path artifacts = Files.createDirectories(retained.resolve("artifacts"));
 		Path transcript = Files.writeString(artifacts.resolve("events.jsonl"), "{}\n");
-		Files.writeString(artifacts.resolve("evaluator-evidence.json"), """
+		Files.writeString(artifacts.resolve("harness-evidence.json"), """
 			{"format_version":1,
 			"entries":[{"type":"hook","entry":{"turn":1,"agent":"root","hook":"SessionStart","status":"succeeded"}}],
 			"received":[]}
@@ -195,12 +195,12 @@ public final class PeerTrialSessionsTest
 	}
 
 	/**
-	 * Describes the evaluator's first completed turn and then its result after the owner ends it early.
+	 * Describes the harness's first completed turn and then its result after the owner ends it early.
 	 *
 	 * @param json       the fixture mapper
 	 * @param retained   the session's results folder
 	 * @param transcript its event archive
-	 * @return the evaluator's event stream
+	 * @return the harness's event stream
 	 */
 	private static String peerRecords(JsonMapper json, Path retained, Path transcript)
 	{
@@ -225,7 +225,7 @@ public final class PeerTrialSessionsTest
 	/**
 	 * Replays deterministic event bytes and captures the records the owner sends.
 	 */
-	private static final class EvaluatorProcess extends Process
+	private static final class PeerHarnessProcess extends Process
 	{
 		private final ByteArrayOutputStream received = new ByteArrayOutputStream();
 		private final InputStream replies;
@@ -233,9 +233,9 @@ public final class PeerTrialSessionsTest
 		/**
 		 * Creates a replay process.
 		 *
-		 * @param records the evaluator's replies
+		 * @param records the harness's replies
 		 */
-		private EvaluatorProcess(String records)
+		private PeerHarnessProcess(String records)
 		{
 			replies = new ByteArrayInputStream(records.getBytes(UTF_8));
 		}

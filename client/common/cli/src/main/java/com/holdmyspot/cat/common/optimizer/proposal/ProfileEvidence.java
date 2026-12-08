@@ -34,10 +34,10 @@ import tools.jackson.databind.node.ObjectNode;
  * @param ranking the capability ranking that CAT ships for the harness
  * @param bindings the profile that each file binds, keyed by the file's path as the fork names it: relative to the
  *   project, or absolute outside it. A file that binds nothing is absent.
- * @param byEvaluator the individual trial evaluator inventories, or empty to use the owner inventory
+ * @param byHarness the individual trial harness inventories, or empty to use the owner inventory
  */
 public record ProfileEvidence(ProfileCatalog inventory, CapabilityRanking ranking, Map<String, TrialProfile> bindings,
-	Map<Harness, ProfileEvidence> byEvaluator)
+	Map<Harness, ProfileEvidence> byHarness)
 {
 	/**
 	 * The separator between a link's path and its resolved target in a requirement's source.
@@ -50,9 +50,9 @@ public record ProfileEvidence(ProfileCatalog inventory, CapabilityRanking rankin
 	 * @param inventory the harness's profile inventory and its source
 	 * @param ranking the capability ranking that CAT ships for the harness
 	 * @param bindings the profile that each file binds, keyed by the file's path as the fork names it
-	 * @param byEvaluator the individual trial evaluator inventories
+	 * @param byHarness the individual trial harness inventories
 	 * @throws NullPointerException if any of the arguments are null
-	 * @throws IllegalArgumentException if a binding binds nothing or an evaluator holds another evaluator map
+	 * @throws IllegalArgumentException if a binding binds nothing or a harness holds another harness map
 	 */
 	public ProfileEvidence
 	{
@@ -62,9 +62,9 @@ public record ProfileEvidence(ProfileCatalog inventory, CapabilityRanking rankin
 		for (Map.Entry<String, TrialProfile> entry : bindings.entrySet())
 			requireThat(entry.getValue().isBound(), "bindings[" + entry.getKey() + "].isBound()").isTrue();
 		bindings = Map.copyOf(bindings);
-		byEvaluator = Map.copyOf(byEvaluator);
-		for (ProfileEvidence evaluator : byEvaluator.values())
-			requireThat(evaluator.byEvaluator(), "nestedEvaluatorProfiles").isEmpty();
+		byHarness = Map.copyOf(byHarness);
+		for (ProfileEvidence harness : byHarness.values())
+			requireThat(harness.byHarness(), "nestedHarnessProfiles").isEmpty();
 	}
 
 	/**
@@ -143,13 +143,13 @@ public record ProfileEvidence(ProfileCatalog inventory, CapabilityRanking rankin
 			writeProfile(entry.getValue(), binding);
 			binding.put("file", entry.getKey());
 		}
-		if (!byEvaluator.isEmpty())
+		if (!byHarness.isEmpty())
 		{
-			ArrayNode evaluators = node.putArray("by_evaluator");
-			for (Map.Entry<Harness, ProfileEvidence> entry : new EnumMap<>(byEvaluator).entrySet())
+			ArrayNode harnesses = node.putArray("by_evaluator");
+			for (Map.Entry<Harness, ProfileEvidence> entry : new EnumMap<>(byHarness).entrySet())
 			{
-				ObjectNode evaluator = evaluators.addObject().put("harness", entry.getKey().commandName());
-				entry.getValue().write(evaluator.putObject("profiles"));
+				ObjectNode harness = harnesses.addObject().put("harness", entry.getKey().commandName());
+				entry.getValue().write(harness.putObject("profiles"));
 			}
 		}
 	}
@@ -181,13 +181,13 @@ public record ProfileEvidence(ProfileCatalog inventory, CapabilityRanking rankin
 	}
 
 	/**
-	 * Reads the evidence and allows evaluator data only at its outer level.
+	 * Reads the evidence and allows harness data only at its outer level.
 	 *
 	 * @param node the object
-	 * @param allowEvaluators whether the object may name trial evaluators
+	 * @param allowHarnesses whether the object may name trial harnesses
 	 * @return the evidence
 	 */
-	private static ProfileEvidence read(JsonNode node, boolean allowEvaluators)
+	private static ProfileEvidence read(JsonNode node, boolean allowHarnesses)
 	{
 		if (!node.path("inventory_source").isString() || !node.path("inventory").isArray() ||
 			!node.path("ranking_source").isString() || !node.path("ranking").isArray() ||
@@ -214,31 +214,31 @@ public record ProfileEvidence(ProfileCatalog inventory, CapabilityRanking rankin
 		}
 		return new ProfileEvidence(new ProfileCatalog(node.get("inventory_source").asString(), profiles),
 			new CapabilityRanking(families, node.get("ranking_source").asString()), bindings,
-			readEvaluators(node.path("by_evaluator"), allowEvaluators));
+			readHarnesses(node.path("by_evaluator"), allowHarnesses));
 	}
 
 	/**
-	 * Reads the profile evidence of explicitly selected evaluators, if present.
+	 * Reads the profile evidence of explicitly selected harnesses, if present.
 	 *
-	 * @param node the evaluator array
-	 * @param allowed whether the profile evidence may hold evaluator data
-	 * @return the evidence keyed by evaluator
+	 * @param node the harness array
+	 * @param allowed whether the profile evidence may hold harness data
+	 * @return the evidence keyed by harness
 	 */
-	private static Map<Harness, ProfileEvidence> readEvaluators(JsonNode node, boolean allowed)
+	private static Map<Harness, ProfileEvidence> readHarnesses(JsonNode node, boolean allowed)
 	{
 		if (node.isMissingNode())
 			return Map.of();
 		if (!allowed || !node.isArray() || node.isEmpty())
-			throw new IllegalArgumentException("Expected a nonempty array of evaluator profile evidence");
-		Map<Harness, ProfileEvidence> evaluators = new EnumMap<>(Harness.class);
+			throw new IllegalArgumentException("Expected a nonempty array of harness profile evidence");
+		Map<Harness, ProfileEvidence> harnesses = new EnumMap<>(Harness.class);
 		for (JsonNode item : node)
 		{
 			Harness harness = Harness.fromCommandName(item.path("harness").asString()).
-				orElseThrow(() -> new IllegalArgumentException("Unknown trial evaluator in the profile evidence"));
-			if (evaluators.putIfAbsent(harness, read(item.path("profiles"), false)) != null)
+				orElseThrow(() -> new IllegalArgumentException("Unknown trial harness in the profile evidence"));
+			if (harnesses.putIfAbsent(harness, read(item.path("profiles"), false)) != null)
 				throw new IllegalArgumentException("Repeated profile evidence for " + harness.productName());
 		}
-		return evaluators;
+		return harnesses;
 	}
 
 	/**

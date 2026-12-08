@@ -1141,7 +1141,7 @@ public final class CommandsTest
 	}
 
 	/**
-	 * A joint certification reports one attempt with all measured evaluators and the frozen snapshot.
+	 * A joint certification reports one attempt with all measured harnesses and the frozen snapshot.
 	 *
 	 * @throws IOException if the project fixture cannot be created
 	 */

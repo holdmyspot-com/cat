@@ -29,7 +29,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * The owner-side handle for a trial running in the same-release installed evaluator.
+ * The owner-side handle for a trial running in the same-release installed harness.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -49,10 +49,10 @@ final class PeerTrialProcess implements SessionHandle
 	 * Starts the installed peer's fixed trial command in the owner's sandbox.
 	 *
 	 * @param scope    the process dependencies
-	 * @param artifact the selected same-release installed evaluator
+	 * @param artifact the selected same-release installed harness
 	 * @param launch   the owner's tracked launch
 	 * @return the trial handle
-	 * @throws IOException if the installed evaluator cannot be started
+	 * @throws IOException if the installed harness cannot be started
 	 */
 	static SessionHandle start(JvmScope scope, Path artifact, Launch launch) throws IOException
 	{
@@ -62,7 +62,7 @@ final class PeerTrialProcess implements SessionHandle
 		if (Platform.current().isWindows())
 			executable += ".cmd";
 		Path launcher = artifact.resolve(PluginDirectory.BIN).resolve(executable);
-		ProcessBuilder builder = new ProcessBuilder(launcher.toString(), EvaluatorTrial.COMMAND).
+		ProcessBuilder builder = new ProcessBuilder(launcher.toString(), HarnessTrial.COMMAND).
 			directory(launch.project().toFile()).redirectError(ProcessBuilder.Redirect.DISCARD);
 		builder.environment().remove(SessionRequestAccess.REQUESTS_VARIABLE);
 		builder.environment().remove(SessionRequestAccess.LAUNCHER_VARIABLE);
@@ -75,7 +75,7 @@ final class PeerTrialProcess implements SessionHandle
 	/**
 	 * Owns the child process and its pipes.
 	 *
-	 * @param process  the installed evaluator process
+	 * @param process  the installed harness process
 	 * @param protocol the process protocol
 	 * @param launch   the owner's assignment
 	 */
@@ -131,7 +131,7 @@ final class PeerTrialProcess implements SessionHandle
 					}
 					result = await(output);
 					if (!process.waitFor(EXIT_LIMIT.toMillis(), TimeUnit.MILLISECONDS) || process.exitValue() != 0)
-						throw new IOException("The installed evaluator did not exit successfully after returning its trial");
+						throw new IOException("The installed harness did not exit successfully after returning its trial");
 				}
 				finally
 				{
@@ -148,14 +148,14 @@ final class PeerTrialProcess implements SessionHandle
 		catch (InterruptedException e)
 		{
 			Thread.currentThread().interrupt();
-			completion.completeExceptionally(new IOException("Interrupted while awaiting the installed evaluator", e));
+			completion.completeExceptionally(new IOException("Interrupted while awaiting the installed harness", e));
 		}
 	}
 
 	/**
 	 * Receives the trial's completed turns and terminal result.
 	 *
-	 * @param output the evaluator's event pipe
+	 * @param output the harness's event pipe
 	 * @return the trial's terminal result
 	 * @throws IOException if the exchange ends without a valid result
 	 */
@@ -174,7 +174,7 @@ final class PeerTrialProcess implements SessionHandle
 				{
 					int turn = PeerTrialProtocol.number(message, "turn");
 					if (turn != previousTurn + 1 || turn >= launch.request().turns().size())
-						throw new IOException("The evaluator reported an unexpected completed turn");
+						throw new IOException("The harness reported an unexpected completed turn");
 					decide(turn, message.path("session"));
 					previousTurn = turn;
 				}
@@ -192,26 +192,26 @@ final class PeerTrialProcess implements SessionHandle
 						throw new RetainedTrialUnresumableException(reason);
 					throw new IOException(reason);
 				}
-				default -> throw new IOException("Unknown installed evaluator trial record");
+				default -> throw new IOException("Unknown installed harness trial record");
 			}
 		}
-		throw new IOException("The installed evaluator disconnected before reporting its trial result");
+		throw new IOException("The installed harness disconnected before reporting its trial result");
 	}
 
 	/**
-	 * Invokes the owner's observer and acknowledges its durable progress before the evaluator can send the next turn.
+	 * Invokes the owner's observer and acknowledges its durable progress before the harness can send the next turn.
 	 *
 	 * @param turn  the completed turn
-	 * @param value the cumulative completed result from the evaluator
+	 * @param value the cumulative completed result from the harness
 	 * @throws IOException if the turn evidence or the owner's decision cannot be used
 	 */
 	private void decide(int turn, JsonNode value) throws IOException
 	{
 		if (!(protocol.result(value) instanceof SessionResult.Completed completed) || completed.responses().size() != turn)
-			throw new IOException("The evaluator reported invalid completed-turn evidence");
+			throw new IOException("The harness reported invalid completed-turn evidence");
 		validateEvidencePaths(completed);
 		TurnObserver observer = launch.request().turnObserver().orElseThrow(() ->
-			new IOException("The evaluator asked for a turn decision without an observer"));
+			new IOException("The harness asked for a turn decision without an observer"));
 		boolean ended = observer.endAfter(turn, completed);
 		TurnObserver.Progress progress = new TurnObserver.Progress(turn, observer.settledAssertions(), ended);
 		ObjectNode reply = protocol.record("decision");
@@ -220,7 +220,7 @@ final class PeerTrialProcess implements SessionHandle
 	}
 
 	/**
-	 * Checks that reported result paths belong to one session in the owner's results folder for this evaluator.
+	 * Checks that reported result paths belong to one session in the owner's results folder for this harness.
 	 *
 	 * @param completed the reported result
 	 * @throws IOException if the result points outside that session
@@ -239,7 +239,7 @@ final class PeerTrialProcess implements SessionHandle
 			!completed.transcript().toRealPath().startsWith(session.toRealPath()) ||
 			!session.toRealPath().startsWith(directory))
 		{
-			throw new IOException("The evaluator reported evidence outside its retained trial");
+			throw new IOException("The harness reported evidence outside its retained trial");
 		}
 	}
 }

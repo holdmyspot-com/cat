@@ -25,14 +25,14 @@ import java.util.Set;
  * and reasoning profile.
  * <p>
  * Formal trials and the incumbent baseline run in the cells of the contract's {@link CertificationScope}. Development
- * runs in each test's development cells: its weakest cell in each evaluator, plus every cell where a certification
+ * runs in each test's development cells: its weakest cell in each harness, plus every cell where a certification
  * attempt of the lineage adopted a failure and every cell where a failure group reproduced. The weakest cell is the
  * lowest effort of the least capable model by the contract's {@link CapabilityRanking}; the contract lists each
  * test's cells in inventory order, and the inventory lists each model's efforts from the lowest to the highest, so
  * a model's first cell in a test is its lowest effort.
  * <p>
  * A running attempt's formal trials go to its open cells: each test's development cells, and each other scope cell
- * once the same test's development cells and lower scope cells in its evaluator are certified.
+ * once the same test's development cells and lower scope cells in its harness are certified.
  */
 public final class CellTier
 {
@@ -62,8 +62,8 @@ public final class CellTier
 	{
 		requireThat(profiles, "profiles").isNotNull();
 		requireThat(scope, "scope").isNotNull();
-		if (!profiles.byEvaluator().isEmpty())
-			return profiles.byEvaluator().values().stream().flatMap(local -> scopeCells(local, scope).stream()).toList();
+		if (!profiles.byHarness().isEmpty())
+			return profiles.byHarness().values().stream().flatMap(local -> scopeCells(local, scope).stream()).toList();
 		List<Cell> scopeCells = new ArrayList<>();
 		for (List<Cell> testCells : byTest(profiles.cells()))
 		{
@@ -76,7 +76,7 @@ public final class CellTier
 	}
 
 	/**
-	 * Returns the weakest cell of each applicable test in each evaluator.
+	 * Returns the weakest cell of each applicable test in each harness.
 	 *
 	 * @param contract a confirmed contract
 	 * @return the cells in contract order
@@ -88,7 +88,7 @@ public final class CellTier
 		requireThat(contract, "contract").isNotNull();
 		CertificationScope scope = scope(contract);
 		TrialProfiles profiles = contract.profiles();
-		Collection<TrialProfiles> localProfiles = profiles.byEvaluator().values();
+		Collection<TrialProfiles> localProfiles = profiles.byHarness().values();
 		if (localProfiles.isEmpty())
 			localProfiles = List.of(profiles);
 		List<Cell> cells = new ArrayList<>();
@@ -195,9 +195,9 @@ public final class CellTier
 	}
 
 	/**
-	 * Returns a test's weakest cell in one evaluator's profiles.
+	 * Returns a test's weakest cell in one harness's profiles.
 	 *
-	 * @param profiles one evaluator's profiles
+	 * @param profiles one harness's profiles
 	 * @param scope the certification scope
 	 * @param testId the test
 	 * @return the weakest cell
@@ -330,7 +330,7 @@ public final class CellTier
 	 * Codex, the cell itself under a tool-output token limit of 5000. A failure is likelier under each.
 	 *
 	 * @param contract a confirmed contract
-	 * @param harness the campaign owner, used when the cell has no assigned evaluator
+	 * @param harness the campaign owner, used when the cell has no assigned harness
 	 * @param cellId the identifier of a contract cell
 	 * @return the stress cells, in the order that rounds try them
 	 * @throws NullPointerException if any of the arguments are null
@@ -348,7 +348,7 @@ public final class CellTier
 		// The contract lists a test's cells in inventory order, and the inventory lists each model's efforts
 		// lowest first, so the model's previous cell is its next lower effort
 		Cell lower = null;
-		TrialProfiles profiles = cell.evaluator().map(contract.profiles()::forEvaluator).orElse(contract.profiles());
+		TrialProfiles profiles = cell.harness().map(contract.profiles()::forHarness).orElse(contract.profiles());
 		for (Cell other : profiles.cellsOf(cell.testId()))
 		{
 			if (other.equals(cell))
@@ -358,7 +358,7 @@ public final class CellTier
 		}
 		if (lower != null)
 			stress.add(lower);
-		switch (cell.evaluator().orElse(harness))
+		switch (cell.harness().orElse(harness))
 		{
 			case CODEX -> stress.add(cell.withToolOutputTokenLimit(STRESS_TOOL_OUTPUT_TOKENS));
 			case CLAUDE ->
@@ -417,7 +417,7 @@ public final class CellTier
 
 	/**
 	 * Returns the open cells of a running certification attempt: in each test, its development cells, and each
-	 * other cell of the attempt once the same test's development cells and lower cells in its evaluator are
+	 * other cell of the attempt once the same test's development cells and lower cells in its harness are
 	 * certified.
 	 * <p>
 	 * A cell is below another when its model ranks no higher by the contract's {@link CapabilityRanking}, its effort
@@ -451,11 +451,11 @@ public final class CellTier
 		List<Cell> open = new ArrayList<>();
 		for (Cell cell : cells)
 		{
-			TrialProfiles local = cell.evaluator().map(profiles::forEvaluator).orElse(profiles);
+			TrialProfiles local = cell.harness().map(profiles::forHarness).orElse(profiles);
 			Map<String, Set<String>> higherEfforts = effortsByInventory.computeIfAbsent(local.inventory(),
 				CellTier::higherEfforts);
 			if (development.contains(cell.id()) ||
-				cells.stream().noneMatch(other -> other.evaluator().equals(cell.evaluator()) &&
+				cells.stream().noneMatch(other -> other.harness().equals(cell.harness()) &&
 					other.testId().equals(cell.testId()) &&
 					!other.equals(cell) && !certified.contains(other.id()) && (development.contains(other.id()) ||
 						isBelow(local.ranking(), higherEfforts, other.profile(), cell.profile()))))

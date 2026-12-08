@@ -40,11 +40,11 @@ public final class RootedPathAuditTest
 	 *   <li>the project root, a slot, a staged directory or file, an installation directory, a launcher, a runner
 	 *   folder and a results folder that a validator requires to be absolute (the occurrences in
 	 *   {@code StuckSlots}, {@code StagedTarget}, {@code SnapshotMismatchException}, {@code FileInventory},
-	 *   {@code InventoryScanner}, {@code EvaluatorInfo}, {@code EvaluatorPluginBases}, {@code RunnerSessions},
+	 *   {@code InventoryScanner}, {@code HarnessInfo}, {@code HarnessPluginBases}, {@code RunnerSessions},
 	 *   {@code RegressionScenarios}, {@code ContractAuthorProtocol}, {@code InstalledPlugins}, {@code CodexExitNotice},
 	 *   {@code CodexOptimizerBoundary} and {@code CodexHookProcess});</li>
 	 *   <li>text that a person or a protocol supplies and that must name a path on this machine, which is refused
-	 *   otherwise: {@code Cleanup}, {@code PeerTrialProtocol} and {@code PeerEvaluator};</li>
+	 *   otherwise: {@code Cleanup}, {@code PeerTrialProtocol} and {@code PeerHarness};</li>
 	 *   <li>{@code WorkspaceReader}, which tests the root of the same path next to the call;</li>
 	 *   <li>{@code OptimizerCore}, whose stored campaign target is a path on this machine that is relativized against
 	 *   the project root.</li>
@@ -60,10 +60,10 @@ public final class RootedPathAuditTest
 			"SnapshotMismatchException.java", 1),
 		Map.entry("common/cli/src/main/java/com/holdmyspot/cat/common/optimizer/contract/WorkspaceReader.java", 2),
 		Map.entry("common/cli/src/main/java/com/holdmyspot/cat/common/optimizer/cli/PeerTrialProtocol.java", 1),
-		Map.entry("common/cli/src/main/java/com/holdmyspot/cat/common/optimizer/cli/PeerEvaluator.java", 1),
+		Map.entry("common/cli/src/main/java/com/holdmyspot/cat/common/optimizer/cli/PeerHarness.java", 1),
 		Map.entry("common/cli/src/main/java/com/holdmyspot/cat/common/optimizer/cli/OptimizerCore.java", 1),
-		Map.entry("common/cli/src/main/java/com/holdmyspot/cat/common/optimizer/cli/EvaluatorPluginBases.java", 3),
-		Map.entry("common/cli/src/main/java/com/holdmyspot/cat/common/optimizer/cli/EvaluatorInfo.java", 4),
+		Map.entry("common/cli/src/main/java/com/holdmyspot/cat/common/optimizer/cli/HarnessPluginBases.java", 3),
+		Map.entry("common/cli/src/main/java/com/holdmyspot/cat/common/optimizer/cli/HarnessInfo.java", 4),
 		Map.entry("common/cli/src/main/java/com/holdmyspot/cat/common/optimizer/inventory/InventoryScanner.java", 1),
 		Map.entry("common/cli/src/main/java/com/holdmyspot/cat/common/optimizer/inventory/FileInventory.java", 1),
 		Map.entry("common/cli/src/main/java/com/holdmyspot/cat/common/optimizer/proposal/RegressionScenarios.java",

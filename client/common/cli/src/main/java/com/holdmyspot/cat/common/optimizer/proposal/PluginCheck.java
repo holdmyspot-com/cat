@@ -28,11 +28,11 @@ import java.util.Map;
  *   harness, each as its plugin, event and command
  * @param baseDirectories the absolute directory of each trial plugin's base copy, by the plugin's name; the proposal
  *   names a file inside one of them by the plugin and the file's path inside the plugin
- * @param byEvaluator the local checks of a shared campaign, in harness order, or empty for a single check
+ * @param byHarness the local checks of a shared campaign, in harness order, or empty for a single check
  */
 public record PluginCheck(List<TrialPlugin> plugins, List<Path> uncovered, List<PluginMapping.Difference> differing,
 	List<String> productionOnly, List<String> homeOnly, List<String> unapprovedHooks,
-	Map<String, Path> baseDirectories, Map<Harness, PluginCheck> byEvaluator)
+	Map<String, Path> baseDirectories, Map<Harness, PluginCheck> byHarness)
 {
 	/**
 	 * The check of a campaign whose trials install no plugin and load what production loads.
@@ -54,7 +54,7 @@ public record PluginCheck(List<TrialPlugin> plugins, List<Path> uncovered, List<
 	 *   the harness, each as its plugin, event and command
 	 * @param baseDirectories the absolute directory of each trial plugin's base copy, by the plugin's name; the
 	 *   proposal names a file inside one of them by the plugin and the file's path inside the plugin
-	 * @param byEvaluator the local checks of a shared campaign, or empty for a single check
+	 * @param byHarness the local checks of a shared campaign, or empty for a single check
 	 * @throws NullPointerException if any of the arguments are null
 	 */
 	public PluginCheck
@@ -68,14 +68,14 @@ public record PluginCheck(List<TrialPlugin> plugins, List<Path> uncovered, List<
 		unapprovedHooks = List.copyOf(unapprovedHooks);
 		baseDirectories = Map.copyOf(baseDirectories);
 		Map<Harness, PluginCheck> local = new EnumMap<>(Harness.class);
-		local.putAll(Map.copyOf(byEvaluator));
-		byEvaluator = Collections.unmodifiableMap(local);
+		local.putAll(Map.copyOf(byHarness));
+		byHarness = Collections.unmodifiableMap(local);
 	}
 
 	/**
-	 * Creates a check of a single evaluator.
+	 * Creates a check of a single harness.
 	 *
-	 * @param plugins the evaluator's trial plugins, in configuration order
+	 * @param plugins the harness's trial plugins, in configuration order
 	 * @param uncovered the prompt files whose project changes do not reach trials
 	 * @param differing the mapped files whose content differs from the plugin base
 	 * @param productionOnly the files that the user's own sessions alone load
@@ -92,14 +92,14 @@ public record PluginCheck(List<TrialPlugin> plugins, List<Path> uncovered, List<
 	}
 
 	/**
-	 * Groups the checks of a shared campaign and collects its evaluator-labelled hook limitations.
+	 * Groups the checks of a shared campaign and collects its harness-labelled hook limitations.
 	 *
-	 * @param checks the local check for each evaluator, including evaluators with no configured plugins
+	 * @param checks the local check for each harness, including harnesses with no configured plugins
 	 * @return the campaign's grouped checks
 	 * @throws NullPointerException if {@code checks} contains a null key or value
 	 * @throws IllegalArgumentException if {@code checks} is empty or contains an already grouped check
 	 */
-	public static PluginCheck forEvaluators(Map<Harness, PluginCheck> checks)
+	public static PluginCheck forHarnesses(Map<Harness, PluginCheck> checks)
 	{
 		requireThat(checks, "checks").isNotEmpty();
 		Map<Harness, PluginCheck> local = new EnumMap<>(Harness.class);
@@ -107,7 +107,7 @@ public record PluginCheck(List<TrialPlugin> plugins, List<Path> uncovered, List<
 		List<String> hooks = new ArrayList<>();
 		for (Map.Entry<Harness, PluginCheck> entry : local.entrySet())
 		{
-			requireThat(entry.getValue().byEvaluator(), "nestedChecks").isEmpty();
+			requireThat(entry.getValue().byHarness(), "nestedChecks").isEmpty();
 			for (String hook : entry.getValue().unapprovedHooks())
 				hooks.add(entry.getKey().productName() + " — " + hook);
 		}

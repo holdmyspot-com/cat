@@ -47,13 +47,13 @@ final class PilotFile
 	 */
 	private static final int FORMAT_VERSION = 6;
 	/**
-	 * The layout with trial terminology and no explicit evaluator.
+	 * The layout with trial terminology and no explicit harness.
 	 */
-	private static final int SINGLE_EVALUATOR_VERSION = 5;
+	private static final int SINGLE_HARNESS_VERSION = 5;
 	/**
 	 * The property that qualifies a pilot in a shared campaign.
 	 */
-	private static final String EVALUATOR = "evaluator";
+	private static final String HARNESS = "evaluator";
 	/**
 	 * The property that holds the number of trials that a pilot draws. A pilot stored without it drew
 	 * {@value GuardPilot#TRIALS} trials.
@@ -92,7 +92,7 @@ final class PilotFile
 	/**
 	 * Replaces the stored pilots.
 	 *
-	 * @param pilots the pilots, by test and, in shared campaigns, evaluator
+	 * @param pilots the pilots, by test and, in shared campaigns, harness
 	 * @throws NullPointerException if {@code pilots} is null
 	 * @throws IOException if the file cannot be written
 	 */
@@ -100,8 +100,8 @@ final class PilotFile
 	{
 		requireThat(pilots, "pilots").isNotNull();
 		ObjectNode root = json.createObjectNode();
-		int version = SINGLE_EVALUATOR_VERSION;
-		if (pilots.values().stream().anyMatch(pilot -> pilot.evaluator() != null))
+		int version = SINGLE_HARNESS_VERSION;
+		if (pilots.values().stream().anyMatch(pilot -> pilot.harness() != null))
 			version = FORMAT_VERSION;
 		root.put("format_version", version);
 		ArrayNode tests = root.putArray("tests");
@@ -109,8 +109,8 @@ final class PilotFile
 		{
 			ObjectNode test = tests.addObject();
 			test.put("test", pilot.testId());
-			if (pilot.evaluator() != null)
-				test.put(EVALUATOR, pilot.evaluator().commandName());
+			if (pilot.harness() != null)
+				test.put(HARNESS, pilot.harness().commandName());
 			test.put("definition", pilot.definition().hex());
 			test.put("cell", pilot.cellId());
 			test.put("control", pilot.control().hex());
@@ -174,7 +174,7 @@ final class PilotFile
 	/**
 	 * Reads the stored pilots.
 	 *
-	 * @return the pilots by test and, in shared campaigns, evaluator; empty if no pilot is stored
+	 * @return the pilots by test and, in shared campaigns, harness; empty if no pilot is stored
 	 * @throws IOException if the file cannot be read or is not a pilot file of a readable version
 	 */
 	Map<String, PilotResult> read() throws IOException
@@ -283,16 +283,16 @@ final class PilotFile
 					throw new IllegalArgumentException("Two undecided trials hold position " + position);
 			}
 		}
-		Harness evaluator = null;
-		if (version > SINGLE_EVALUATOR_VERSION && test.has(EVALUATOR))
+		Harness harness = null;
+		if (version > SINGLE_HARNESS_VERSION && test.has(HARNESS))
 		{
-			String name = text(test.get(EVALUATOR));
-			evaluator = Harness.fromCommandName(name).orElseThrow(() ->
-				new IllegalArgumentException("Unknown pilot evaluator " + name));
+			String name = text(test.get(HARNESS));
+			harness = Harness.fromCommandName(name).orElseThrow(() ->
+				new IllegalArgumentException("Unknown pilot harness " + name));
 		}
 		return new PilotResult(text(test.path("test")), new Sha256(text(test.path("definition"))),
 			text(test.path("cell")), new Sha256(text(test.path("control"))), test.get("seed").asLong(), trials,
-			failedTrials, stopReason, test.get("paused").asBoolean(), pending, evaluator, trialCount);
+			failedTrials, stopReason, test.get("paused").asBoolean(), pending, harness, trialCount);
 	}
 
 	/**

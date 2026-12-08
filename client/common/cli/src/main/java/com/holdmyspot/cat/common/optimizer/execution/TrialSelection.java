@@ -90,22 +90,22 @@ public final class TrialSelection
 	}
 
 	/**
-	 * Returns the union of input files that the selected trial evaluators can load on the same snapshot.
+	 * Returns the union of input files that the selected trial harnesses can load on the same snapshot.
 	 *
-	 * @param evaluators the selected harnesses
+	 * @param harnesses the selected harnesses
 	 * @param promptSources the project's prompt files and directories
 	 * @param loaderConfiguration the files that configure loading for the selected harnesses
 	 * @param contract the proposal or confirmed contract
 	 * @param plugins the campaign's trial plugins
 	 * @return the selection
-	 * @throws NullPointerException if an argument or evaluator is null
-	 * @throws IllegalArgumentException if no evaluator is selected or a prompt source is absolute
+	 * @throws NullPointerException if an argument or harness is null
+	 * @throws IllegalArgumentException if no harness is selected or a prompt source is absolute
 	 */
-	public static SourceSelection base(Set<Harness> evaluators, Set<Path> promptSources, Set<Path> loaderConfiguration,
+	public static SourceSelection base(Set<Harness> harnesses, Set<Path> promptSources, Set<Path> loaderConfiguration,
 		Contract contract, List<TrialPlugin> plugins)
 	{
 		requireThat(contract, "contract").isNotNull();
-		SourceSelection initial = base(evaluators, promptSources, loaderConfiguration, plugins);
+		SourceSelection initial = base(harnesses, promptSources, loaderConfiguration, plugins);
 		Set<Path> roots = new HashSet<>(initial.roots());
 		roots.addAll(contract.referencedFiles());
 		for (Dependent dependent : contract.dependents())
@@ -119,23 +119,23 @@ public final class TrialSelection
 	/**
 	 * Returns the files that load the shared prompt system before a contract exists.
 	 *
-	 * @param evaluators the selected harnesses
+	 * @param harnesses the selected harnesses
 	 * @param promptSources the project's prompt files and directories, relative to the project
 	 * @param loaderConfiguration the files that configure loading for the selected harnesses
 	 * @param plugins the campaign's configured trial plugins
 	 * @return the union of the selected harnesses' base sources
-	 * @throws NullPointerException if an argument or evaluator is null
-	 * @throws IllegalArgumentException if no evaluator is selected or a prompt source is absolute
+	 * @throws NullPointerException if an argument or harness is null
+	 * @throws IllegalArgumentException if no harness is selected or a prompt source is absolute
 	 */
-	public static SourceSelection base(Set<Harness> evaluators, Set<Path> promptSources, Set<Path> loaderConfiguration,
+	public static SourceSelection base(Set<Harness> harnesses, Set<Path> promptSources, Set<Path> loaderConfiguration,
 		List<TrialPlugin> plugins)
 	{
-		requireThat(evaluators, "evaluators").isNotEmpty();
+		requireThat(harnesses, "harnesses").isNotEmpty();
 		Set<Path> roots = new HashSet<>();
 		Set<String> names = new HashSet<>();
-		for (Harness evaluator : evaluators)
+		for (Harness harness : harnesses)
 		{
-			SourceSelection local = base(evaluator, promptSources, loaderConfiguration, plugins);
+			SourceSelection local = base(harness, promptSources, loaderConfiguration, plugins);
 			roots.addAll(local.roots());
 			names.addAll(local.names());
 		}

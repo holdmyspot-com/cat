@@ -86,14 +86,14 @@ final class ProposalFile
 	 * @param observedSources the prompt sources that the harness reported loading in the contract author session
 	 * @param derivedSources the prompt files that CAT listed as loading although no harness event reports them
 	 * @param profiles the profile inventory, capability ranking and bindings that CAT read when the contract author ran
-	 * @param evaluators the staged loader and runtime evidence of the selected evaluators
+	 * @param harnesses the staged loader and runtime evidence of the selected harnesses
 	 * @param salt the salt that CAT drew for the proposal
 	 * @param exampleChecks the decisions from mechanically checking the assertion examples
 	 * @param judgedReports the judged assertion summaries by test identifier
 	 * @param replaced the test cases that a new held-out set replaced, by test identifier
 	 */
 	record Stored(String derivation, Path draft, String observedSources, List<DerivedSource> derivedSources,
-		ProfileEvidence profiles, Map<Harness, EvaluatorMetadata> evaluators, long salt,
+		ProfileEvidence profiles, Map<Harness, HarnessMetadata> harnesses, long salt,
 		List<AssertionExampleCheck> exampleChecks, Map<String, TestReport> judgedReports, Map<String, Replaced> replaced)
 	{
 		/**
@@ -104,7 +104,7 @@ final class ProposalFile
 		 * @param observedSources the prompt sources that the harness reported loading in the contract author session
 		 * @param derivedSources the prompt files that CAT listed as loading although no harness event reports them
 		 * @param profiles the profile inventory and bindings
-		 * @param evaluators the staged loader and runtime evidence of the selected evaluators
+		 * @param harnesses the staged loader and runtime evidence of the selected harnesses
 		 * @param salt the salt that CAT drew for the proposal
 		 * @param exampleChecks the decisions from mechanically checking the assertion examples
 		 * @param judgedReports the judged assertion summaries by test identifier
@@ -121,13 +121,13 @@ final class ProposalFile
 			exampleChecks = List.copyOf(exampleChecks);
 			judgedReports = Map.copyOf(judgedReports);
 			requireThat(profiles, "profiles").isNotNull();
-			evaluators = Map.copyOf(evaluators);
-			requireThat(evaluators.keySet(), "evaluators").isEqualTo(profiles.byEvaluator().keySet());
-			for (Map.Entry<Harness, EvaluatorMetadata> entry : evaluators.entrySet())
+			harnesses = Map.copyOf(harnesses);
+			requireThat(harnesses.keySet(), "harnesses").isEqualTo(profiles.byHarness().keySet());
+			for (Map.Entry<Harness, HarnessMetadata> entry : harnesses.entrySet())
 			{
-				EvaluatorMetadata report = entry.getValue();
+				HarnessMetadata report = entry.getValue();
 				if (report.harness() != entry.getKey() || report.refusal().isPresent() ||
-					!report.profiles().equals(profiles.byEvaluator().get(entry.getKey())))
+					!report.profiles().equals(profiles.byHarness().get(entry.getKey())))
 				{
 					throw new IllegalArgumentException("Inconsistent evidence for " + entry.getKey().productName());
 				}
@@ -206,15 +206,15 @@ final class ProposalFile
 	 *
 	 * @param derived the proposal, whose draft directory the held-out directory stores
 	 * @param profiles the profile inventory, capability ranking and bindings that CAT read when the contract author ran
-	 * @param evaluators the staged loader and runtime evidence of the selected evaluators
+	 * @param harnesses the staged loader and runtime evidence of the selected harnesses
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IllegalArgumentException if the proposal's draft directory does not lie in the held-out directory
 	 * @throws IOException if the file cannot be written or another draft directory cannot be removed
 	 */
-	void write(DerivedProposal derived, ProfileEvidence profiles, Map<Harness, EvaluatorMetadata> evaluators)
+	void write(DerivedProposal derived, ProfileEvidence profiles, Map<Harness, HarnessMetadata> harnesses)
 		throws IOException
 	{
-		ObjectNode root = document(derived, profiles, evaluators);
+		ObjectNode root = document(derived, profiles, harnesses);
 		Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
 		Files.writeString(temporary, json.writerWithDefaultPrettyPrinter().writeValueAsString(root),
 			StandardCharsets.UTF_8);
@@ -229,10 +229,10 @@ final class ProposalFile
 	 *
 	 * @param derived the proposal and its stored draft
 	 * @param profiles the stored profile evidence
-	 * @param evaluators the stored evaluator evidence
+	 * @param harnesses the stored harness evidence
 	 * @return the proposal document
 	 */
-	ObjectNode document(DerivedProposal derived, ProfileEvidence profiles, Map<Harness, EvaluatorMetadata> evaluators)
+	ObjectNode document(DerivedProposal derived, ProfileEvidence profiles, Map<Harness, HarnessMetadata> harnesses)
 	{
 		requireThat(derived, "derived").isNotNull();
 		requireThat(profiles, "profiles").isNotNull();
@@ -259,11 +259,11 @@ final class ProposalFile
 		writeJudgedReports(root, derived.judgedReports());
 		writeReplaced(root, derived.replaced());
 		profiles.write(root);
-		if (!evaluators.isEmpty())
+		if (!harnesses.isEmpty())
 		{
 			ArrayNode reports = root.putArray("evaluators");
-			for (EvaluatorMetadata evaluator : new EnumMap<>(evaluators).values())
-				evaluator.write(json, reports.addObject());
+			for (HarnessMetadata harness : new EnumMap<>(harnesses).values())
+				harness.write(json, reports.addObject());
 		}
 		return root;
 	}
@@ -452,13 +452,13 @@ final class ProposalFile
 			for (JsonNode node : root.get("derived_sources"))
 				derivedSources.add(new DerivedSource(node.path("path").asString(), node.path("rule").asString()));
 			return new Stored(derivation, draft, root.get("observed_sources").asString(), derivedSources,
-				ProfileEvidence.read(root), readEvaluators(root.path("evaluators")), root.get("salt").asLong(),
+				ProfileEvidence.read(root), readHarnesses(root.path("evaluators")), root.get("salt").asLong(),
 				readExampleChecks(root.path("example_checks")), readJudgedReports(root.path(JUDGED_REPORTS)),
 				readReplaced(root.path(REPLACED)));
 		}
 		catch (IllegalArgumentException | JacksonException e)
 		{
-			throw new IOException(file + " holds invalid derived sources, evaluator evidence, example checks, judged " +
+			throw new IOException(file + " holds invalid derived sources, harness evidence, example checks, judged " +
 				"assertion reports or replaced test cases: " + e.getMessage(), e);
 		}
 	}
@@ -567,21 +567,21 @@ final class ProposalFile
 	}
 
 	/**
-	 * Restores the optional evaluator reports. Proposals written before shared evaluation have no report array.
+	 * Restores the optional harness reports. Proposals written before shared evaluation have no report array.
 	 *
 	 * @param node the stored report array, if present
-	 * @return the reports indexed by their evaluator
+	 * @return the reports indexed by their harness
 	 */
-	private Map<Harness, EvaluatorMetadata> readEvaluators(JsonNode node)
+	private Map<Harness, HarnessMetadata> readHarnesses(JsonNode node)
 	{
 		if (node.isMissingNode())
 			return Map.of();
 		if (!node.isArray() || node.isEmpty() || node.size() > Harness.values().length)
-			throw new IllegalArgumentException("Invalid evaluator reports");
-		Map<Harness, EvaluatorMetadata> result = new EnumMap<>(Harness.class);
+			throw new IllegalArgumentException("Invalid harness reports");
+		Map<Harness, HarnessMetadata> result = new EnumMap<>(Harness.class);
 		for (JsonNode report : node)
 		{
-			EvaluatorMetadata metadata = EvaluatorMetadata.read(json, report);
+			HarnessMetadata metadata = HarnessMetadata.read(json, report);
 			if (result.putIfAbsent(metadata.harness(), metadata) != null)
 				throw new IllegalArgumentException("Repeated report for " + metadata.harness().productName());
 		}

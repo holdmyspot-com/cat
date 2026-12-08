@@ -308,8 +308,8 @@ public record Contract(List<Requirement> requirements, List<PromptTest> tests, T
 				_ -> new HashMap<>()).computeIfAbsent(dependent.path(), _ -> new ArrayList<>());
 			for (Dependent other : others)
 			{
-				if (dependent.evaluator().isPresent() && other.evaluator().isPresent() &&
-					!dependent.evaluator().equals(other.evaluator()))
+				if (dependent.harness().isPresent() && other.harness().isPresent() &&
+					!dependent.harness().equals(other.harness()))
 				{
 					continue;
 				}
@@ -355,14 +355,14 @@ public record Contract(List<Requirement> requirements, List<PromptTest> tests, T
 	}
 
 	/**
-	 * Returns the mapped project removals and packaged removals that apply to this evaluator's plugin copy.
+	 * Returns the mapped project removals and packaged removals that apply to this harness's plugin copy.
 	 *
 	 * @param plugin a trial plugin
-	 * @param evaluator the target evaluator, or null to include only unqualified packaged removals
+	 * @param harness the target harness, or null to include only unqualified packaged removals
 	 * @return the dependents relative to the plugin directory, in contract order
 	 * @throws NullPointerException if the plugin is null
 	 */
-	public List<Dependent> pluginRemovals(TrialPlugin plugin, Harness evaluator)
+	public List<Dependent> pluginRemovals(TrialPlugin plugin, Harness harness)
 	{
 		requireThat(plugin, "plugin").isNotNull();
 		if (!plugin.isProjectBuilt())
@@ -375,7 +375,7 @@ public record Contract(List<Requirement> requirements, List<PromptTest> tests, T
 				case PLUGIN ->
 				{
 					if (dependent.plugin().equals(plugin.name()) &&
-						(dependent.evaluator().isEmpty() || dependent.evaluator().orElseThrow() == evaluator))
+						(dependent.harness().isEmpty() || dependent.harness().orElseThrow() == harness))
 					{
 						removals.add(dependent);
 					}

@@ -14,7 +14,7 @@
 	</module>
 	<!-- The files that use the working directory for a purpose other than finding the session's project; see the guard -->
 	<module name="SuppressionSingleFilter">
-		<property name="files" value="[/\\]src[/\\]test[/\\]|[/\\]((ClaudeWaitUntil|CodexWaitUntil|ClaudeOptimizerCommandScope|CodexOptimizerCommandScope|ClaudeRunner|ClaudeRunnerCli|CodexRunnerCli|CodexRunPart|CodexInstallation|CodexServedSession|TrialSelection|PromptAuthorPrompt|EvaluatorPluginBases|OptimizerCore|EvaluatorHookInvocations|PluginMapping|DraftDirectory|Dereferenced|RunnerRelay|SessionRequestForwarder|HarnessRunnerOptions|BuildAdmissionCli|DelegationCli|InstallerMain)\.java)$"/>
+		<property name="files" value="[/\\]src[/\\]test[/\\]|[/\\]((ClaudeWaitUntil|CodexWaitUntil|ClaudeOptimizerCommandScope|CodexOptimizerCommandScope|ClaudeRunner|ClaudeRunnerCli|CodexRunnerCli|CodexRunPart|CodexInstallation|CodexServedSession|TrialSelection|PromptAuthorPrompt|HarnessPluginBases|OptimizerCore|HarnessHookInvocations|PluginMapping|DraftDirectory|Dereferenced|RunnerRelay|SessionRequestForwarder|HarnessRunnerOptions|BuildAdmissionCli|DelegationCli|InstallerMain)\.java)$"/>
 		<property name="id" value="workingDirectoryAsProject"/>
 	</module>
 	<module name="BeforeExecutionExclusionFileFilter">

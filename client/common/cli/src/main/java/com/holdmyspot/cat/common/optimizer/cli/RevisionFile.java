@@ -92,7 +92,7 @@ final class RevisionFile
 	 * Stores a revised contract and what its test revision decided, replacing any stored one.
 	 *
 	 * @param derived the revised contract, whose draft directory the held-out directory stores
-	 * @param confirmed the confirmed proposal whose evaluator evidence the revision keeps
+	 * @param confirmed the confirmed proposal whose harness evidence the revision keeps
 	 * @param revisions the corrections, one per corrected test
 	 * @param blocked the test revisions that cannot proceed
 	 * @throws NullPointerException if any argument is null
@@ -106,7 +106,7 @@ final class RevisionFile
 		requireThat(blocked, "blocked").isNotNull();
 		ObjectNode root = json.createObjectNode();
 		root.put("format_version", FORMAT_VERSION);
-		root.set("proposal", proposal.document(derived, confirmed.profiles(), confirmed.evaluators()));
+		root.set("proposal", proposal.document(derived, confirmed.profiles(), confirmed.harnesses()));
 		ArrayNode corrections = root.putArray("revisions");
 		for (TestRevision revision : revisions)
 		{

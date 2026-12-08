@@ -13,7 +13,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The guard pilot of one prompt test in one evaluator: its development controls in the test's weakest cell, which
+ * The guard pilot of one prompt test in one harness: its development controls in the test's weakest cell, which
  * show how often the agent passes each assertion without the target prompts. The trials enter no count and spend no
  * allowance.
  * <p>
@@ -33,13 +33,13 @@ import java.util.Set;
  *   which the user answers by choosing to retry or to stop; {@code false} if the pilot ran every trial or stopped for
  *   another reason
  * @param pendingTrials recovery and earlier infrastructure attempts of each undecided trial, by draw position
- * @param evaluator the evaluator that qualifies a shared result, or {@code null} for a single evaluator
+ * @param harness the harness that qualifies a shared result, or {@code null} for a single harness
  * @param trialCount the number of trials that the pilot draws: at least {@value GuardPilot#TRIALS}, and more when the
  *   test has more boundary classes than that number allows 2 trials each
  */
 public record PilotResult(String testId, Sha256 definition, String cellId, Sha256 control, long seed,
 	List<PilotTrial> trials, List<String> failedTrials, String stopReason, boolean paused,
-	Map<Integer, PilotTrialRecovery> pendingTrials, Harness evaluator, int trialCount)
+	Map<Integer, PilotTrialRecovery> pendingTrials, Harness harness, int trialCount)
 {
 	/**
 	 * Creates a pilot result.
@@ -54,14 +54,14 @@ public record PilotResult(String testId, Sha256 definition, String cellId, Sha25
 	 * @param stopReason why the pilot stopped before running every trial, or {@code null} if it ran every trial
 	 * @param paused {@code true} if the pilot stopped because one of its trials ended without an outcome too many times
 	 * @param pendingTrials recovery of undecided trials, by draw position
-	 * @param evaluator the evaluator that qualifies a shared result, or {@code null} for a single evaluator
+	 * @param harness the harness that qualifies a shared result, or {@code null} for a single harness
 	 * @param trialCount the number of trials that the pilot draws
 	 * @throws NullPointerException if a required argument, trial, failure, pending position or pending state is null
 	 * @throws IllegalArgumentException if {@code testId}, {@code cellId}, a reason in {@code failedTrials} or a non-null
 	 *   {@code stopReason} are blank, {@code trialCount} is less than {@value GuardPilot#TRIALS}, a trial's position
 	 *   is outside the pilot, two trials hold one position, or {@code paused} is {@code true} and {@code stopReason}
-	 *   is null, a pending position is already decided or outside the pilot, or a shared cell's evaluator does not
-	 *   match the result's evaluator
+	 *   is null, a pending position is already decided or outside the pilot, or a shared cell's harness does not
+	 *   match the result's harness
 	 */
 	public PilotResult
 	{
@@ -70,8 +70,8 @@ public record PilotResult(String testId, Sha256 definition, String cellId, Sha25
 		requireThat(cellId, "cellId").isNotBlank();
 		requireThat(control, "control").isNotNull();
 		requireThat(trialCount, "trialCount").isGreaterThanOrEqualTo(GuardPilot.TRIALS);
-		if (evaluator != null && !cellId.startsWith(evaluator.commandName() + ":"))
-			throw new IllegalArgumentException("Pilot cell " + cellId + " does not belong to " + evaluator);
+		if (harness != null && !cellId.startsWith(harness.commandName() + ":"))
+			throw new IllegalArgumentException("Pilot cell " + cellId + " does not belong to " + harness);
 		trials = List.copyOf(trials);
 		Set<Integer> positions = new HashSet<>();
 		for (PilotTrial trial : trials)
@@ -109,23 +109,23 @@ public record PilotResult(String testId, Sha256 definition, String cellId, Sha25
 	 * @param stopReason why the pilot stopped before running every trial, or {@code null} if it ran every trial
 	 * @param paused {@code true} if the pilot stopped because one of its trials ended without an outcome too many times
 	 * @param pendingTrials recovery of undecided trials, by draw position
-	 * @param evaluator the evaluator that qualifies a shared result, or {@code null} for a single evaluator
+	 * @param harness the harness that qualifies a shared result, or {@code null} for a single harness
 	 * @throws NullPointerException if a required argument, trial, failure, pending position or pending state is null
 	 * @throws IllegalArgumentException if {@code testId}, {@code cellId}, a reason in {@code failedTrials} or a non-null
 	 *   {@code stopReason} are blank, two trials hold one position, or {@code paused} is {@code true} and
 	 *   {@code stopReason} is null, a pending position is already decided or outside the pilot, or a shared cell's
-	 *   evaluator does not match the result's evaluator
+	 *   harness does not match the result's harness
 	 */
 	public PilotResult(String testId, Sha256 definition, String cellId, Sha256 control, long seed,
 		List<PilotTrial> trials, List<String> failedTrials, String stopReason, boolean paused,
-		Map<Integer, PilotTrialRecovery> pendingTrials, Harness evaluator)
+		Map<Integer, PilotTrialRecovery> pendingTrials, Harness harness)
 	{
 		this(testId, definition, cellId, control, seed, trials, failedTrials, stopReason, paused, pendingTrials,
-			evaluator, GuardPilot.TRIALS);
+			harness, GuardPilot.TRIALS);
 	}
 
 	/**
-	 * Creates a result for a single evaluator.
+	 * Creates a result for a single harness.
 	 *
 	 * @param testId the prompt test
 	 * @param definition the identity of the prompt test and the requirements that it checks
@@ -172,29 +172,29 @@ public record PilotResult(String testId, Sha256 definition, String cellId, Sha25
 	}
 
 	/**
-	 * Returns the key of this test and evaluator in a pilot checkpoint.
+	 * Returns the key of this test and harness in a pilot checkpoint.
 	 *
 	 * @return the checkpoint key
 	 */
 	public String key()
 	{
-		return key(testId, evaluator);
+		return key(testId, harness);
 	}
 
 	/**
-	 * Returns the key of a test and evaluator in a pilot checkpoint.
+	 * Returns the key of a test and harness in a pilot checkpoint.
 	 *
 	 * @param testId the prompt test
-	 * @param evaluator the evaluator that qualifies a shared result, or {@code null} for a single evaluator
+	 * @param harness the harness that qualifies a shared result, or {@code null} for a single harness
 	 * @return the checkpoint key
 	 * @throws NullPointerException if {@code testId} is null
 	 */
-	public static String key(String testId, Harness evaluator)
+	public static String key(String testId, Harness harness)
 	{
 		requireThat(testId, "testId").isNotNull();
-		if (evaluator == null)
+		if (harness == null)
 			return testId;
-		return evaluator.commandName() + ":" + testId;
+		return harness.commandName() + ":" + testId;
 	}
 
 	/**

@@ -892,11 +892,11 @@ public final class Commands
 			{
 				node.put("attempt", record.certificationIndex());
 				node.put("scope", record.scope().id());
-				Set<String> evaluators = record.evaluatorCells().keySet();
-				if (evaluators.size() > 1)
+				Set<String> cellHarnesses = record.harnessCells().keySet();
+				if (cellHarnesses.size() > 1)
 				{
 					ArrayNode harnesses = node.putArray("evaluation_harnesses");
-					evaluators.forEach(harnesses::add);
+					cellHarnesses.forEach(harnesses::add);
 					record.snapshot().ifPresent(snapshot -> node.put("snapshot", snapshot.hex()));
 				}
 			}

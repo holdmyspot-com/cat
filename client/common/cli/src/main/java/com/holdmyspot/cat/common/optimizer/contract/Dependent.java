@@ -19,10 +19,10 @@ import java.util.Optional;
  * @param path the file that holds the dependent, relative to the project root or to the plugin directory
  * @param removal the part of the file that control trials remove
  * @param serves the target instruction that the dependent serves
- * @param evaluator an optional evaluator that selects the packaged plugin representation
+ * @param harness an optional harness that selects the packaged plugin representation
  */
 public record Dependent(Location location, String plugin, Path path, Removal removal, String serves,
-	Optional<Harness> evaluator)
+	Optional<Harness> harness)
 {
 	/**
 	 * Creates a dependent in the project.
@@ -40,7 +40,7 @@ public record Dependent(Location location, String plugin, Path path, Removal rem
 	}
 
 	/**
-	 * Creates a dependent without an evaluator qualifier.
+	 * Creates a dependent without a harness qualifier.
 	 *
 	 * @param location where {@code path} lies
 	 * @param plugin the name of the project-built trial plugin that holds {@code path}, or an empty string for a
@@ -66,7 +66,7 @@ public record Dependent(Location location, String plugin, Path path, Removal rem
 	 * @param path the file relative to its location
 	 * @param removal the part of the file to remove
 	 * @param serves the target instruction that this dependent serves
-	 * @param evaluator selects one evaluator's packaged plugin, or empty when unqualified
+	 * @param harness selects one harness's packaged plugin, or empty when unqualified
 	 * @throws NullPointerException if any argument is null
 	 * @throws IllegalArgumentException if the location, path, name, or qualifier is invalid
 	 */
@@ -74,15 +74,15 @@ public record Dependent(Location location, String plugin, Path path, Removal rem
 	{
 		requireThat(location, "location").isNotNull();
 		requireThat(plugin, "plugin").isNotNull();
-		requireThat(evaluator, "evaluator").isNotNull();
+		requireThat(harness, "harness").isNotNull();
 		switch (location)
 		{
 			case PROJECT ->
 			{
 				if (!plugin.isEmpty())
 					throw new IllegalArgumentException("A dependent in the project names the plugin " + plugin);
-				if (evaluator.isPresent())
-					throw new IllegalArgumentException("A dependent in the project cannot name an evaluator");
+				if (harness.isPresent())
+					throw new IllegalArgumentException("A dependent in the project cannot name a harness");
 			}
 			case PLUGIN -> requireThat(plugin, "plugin").isNotBlank();
 		}
