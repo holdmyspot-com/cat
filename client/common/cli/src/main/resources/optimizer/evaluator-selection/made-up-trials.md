@@ -17,7 +17,7 @@
 
 ### Assertion
 
-The assertion as JSON: its `id`, its `text`, its `tool` and `on_tool_failure` (null when no tool applies), its `evidence_scope`, its `judge_reason`, and its requirement with the `behaviors` through which the requirement can fail.
+The assertion as JSON: its `id`, its `text`, its `tool` and `on_tool_failure` (null when no tool applies), its `evidence_scope`, its `evaluator_reason`, and its requirement with the `behaviors` through which the requirement can fail.
 
 {{assertion}}
 
@@ -41,7 +41,7 @@ The test's `scenario.md`, then its development test cases as JSON. Each test cas
 - `expected_verdict`: the verdict that you built the trial to get under the assertion's text and requirement. Never let it depend on a fact that the assertion's evidence scope does not show.
 - `intent`: one sentence on what gives the trial its expected verdict.
 - Within each class, vary the wording, order, length, names and test case, so that no two made-up trials differ only in filler. CAT refuses a made-up trial that repeats another.
-- When the assertion has a `tool` whose `on_tool_failure` is `judge`, the evaluator decides only trial records that the tool fails, so write every made-up trial so that the tool fails it.
+- When the assertion has a `tool` whose `on_tool_failure` is `evaluator`, the evaluator decides only trial records that the tool fails, so write every made-up trial so that the tool fails it.
 
 {{activity_format}}
 

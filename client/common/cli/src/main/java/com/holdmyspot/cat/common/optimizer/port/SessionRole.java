@@ -48,6 +48,6 @@ public enum SessionRole
 	 */
 	public String label()
 	{
-		return name().toLowerCase(Locale.ROOT).replace('_', ' ');
+		return name().toLowerCase(Locale.ROOT).replace("judge", "evaluator").replace('_', ' ');
 	}
 }

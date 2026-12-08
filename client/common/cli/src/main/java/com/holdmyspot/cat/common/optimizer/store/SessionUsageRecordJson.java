@@ -10,6 +10,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
+import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
 
 import tools.jackson.databind.JsonNode;
@@ -85,8 +86,22 @@ final class SessionUsageRecordJson
 			usage = new TokenUsage(count(usageNode, "input"), count(usageNode, "cached_input"),
 				count(usageNode, "output"), count(usageNode, "reasoning_output"));
 		}
-		return new SessionUsageRecord(harness, stage, optionalText(root, "role"), optionalText(root, "agent"),
+		return new SessionUsageRecord(harness, stage, currentRole(optionalText(root, "role")),
+			optionalText(root, "agent"),
 			optionalText(root, "session_id"), optionalText(root, "model"), optionalText(root, "effort"), usage);
+	}
+
+	/**
+	 * Returns the current name of a session role, which earlier versions stored as {@code judge}.
+	 *
+	 * @param role the stored role, or {@code null} if the session had none
+	 * @return the role's current name, or {@code null} if the session had none
+	 */
+	private static String currentRole(String role)
+	{
+		if (SessionRole.JUDGE.name().equalsIgnoreCase(role))
+			return SessionRole.JUDGE.label();
+		return role;
 	}
 
 	/**

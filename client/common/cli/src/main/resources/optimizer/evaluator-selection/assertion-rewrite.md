@@ -38,7 +38,7 @@ Rules:
 - Decide from the assertion's text, its requirement and the trial. An evaluator verdict alone is never a reason. In `reason`, cite the text or requirement, and the part of the trial, that decide it.
 - Write one text that settles every `rewrite` disagreement, whichever harness's verdict differed, and keeps the expected verdict of every trial that did not disagree.
 - State the condition in general terms, and never name a trial's surface details: trials written later from the final text will be evaluated against it.
-- Keep the requirement, evidence scope, `tool`, `on_tool_failure` and `judge_reason`. The output carries the text alone, and CAT refuses an output that includes any of them. A text that asks for more or less than the requirement, or that needs evidence outside the evidence scope, is not a rewrite: change the expected verdict or void the trial instead.
+- Keep the requirement, evidence scope, `tool`, `on_tool_failure` and `evaluator_reason`. The output carries the text alone, and CAT refuses an output that includes any of them. A text that asks for more or less than the requirement, or that needs evidence outside the evidence scope, is not a rewrite: change the expected verdict or void the trial instead.
 - Settle only the disagreements: change no other trial.
 - List in `measurable_conditions` each measurable condition that your text puts in place of a degree word.
 

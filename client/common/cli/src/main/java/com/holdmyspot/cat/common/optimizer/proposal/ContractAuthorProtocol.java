@@ -252,7 +252,7 @@ public final class ContractAuthorProtocol
 	private static String outputSchema(JsonMapper json, ProposalSchema schema)
 	{
 		ObjectNode root = schema.proposalFileSchema();
-		ObjectNode judgeSchema = (ObjectNode) root.get("properties").get("judge");
+		ObjectNode judgeSchema = (ObjectNode) root.get("properties").get("evaluator");
 		((ObjectNode) judgeSchema.get("properties")).remove(JudgeTemplate.OWNED_FIELDS);
 		ArrayNode judgeRequired = json.createArrayNode();
 		for (JsonNode name : judgeSchema.get("required"))
@@ -261,7 +261,7 @@ public final class ContractAuthorProtocol
 				judgeRequired.add(name);
 		}
 		judgeSchema.set("required", judgeRequired);
-		judgeSchema.put("description", "The rubric and decision rule of the judge profile. CAT supplies the " +
+		judgeSchema.put("description", "The rubric and decision rule of the evaluator profile. CAT supplies the " +
 			"role profile, prompt and result schema.");
 
 		JsonNode findings = json.readTree(PromptTemplate.readResource(FINDINGS_RESOURCE));

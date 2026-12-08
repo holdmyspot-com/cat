@@ -38,9 +38,13 @@ public final class LintComponents
 	 */
 	public static final String RUBRIC = "rubric";
 	/**
-	 * The component that holds the lint harness's judge version.
+	 * The component that holds the lint harness's evaluator version.
 	 */
-	public static final String JUDGE_VERSION = "judge_version";
+	public static final String JUDGE_VERSION = "evaluator_version";
+	/**
+	 * The name that earlier versions stored for {@link #JUDGE_VERSION}.
+	 */
+	private static final String EARLIER_JUDGE_VERSION = "judge_version";
 	/**
 	 * The prefix of a built-in tool's component, which is followed by the tool's name.
 	 */
@@ -59,6 +63,21 @@ public final class LintComponents
 	 */
 	private LintComponents()
 	{
+	}
+
+	/**
+	 * Returns the current name of a component that a stored record or lint state holds.
+	 *
+	 * @param name the component's stored name
+	 * @return the component's current name, which is {@code name} unless an earlier version stored it under another
+	 * @throws NullPointerException if {@code name} is null
+	 */
+	public static String currentName(String name)
+	{
+		requireThat(name, "name").isNotNull();
+		if (name.equals(EARLIER_JUDGE_VERSION))
+			return JUDGE_VERSION;
+		return name;
 	}
 
 	/**

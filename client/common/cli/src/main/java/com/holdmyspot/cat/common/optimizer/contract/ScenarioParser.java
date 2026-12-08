@@ -36,7 +36,8 @@ public final class ScenarioParser
 	private static final String TOOL = "tool";
 	private static final String ON_TOOL_FAILURE = "on_tool_failure";
 	private static final String DESCRIPTION = "description";
-	private static final String JUDGE_REASON = "judge_reason";
+	private static final String EVALUATOR_REASON = "evaluator_reason";
+	private static final String EARLIER_REASON = "judge_reason";
 	private static final String EVIDENCE_SCOPE = "evidence_scope";
 	private static final String TIME_LIMIT_SECONDS = "time_limit_seconds";
 	/**
@@ -642,8 +643,9 @@ public final class ScenarioParser
 	{
 		List<Pair> pairs = pairs(heading + 1, end, "the assertion " + id + " holds only key-value pairs, such as " +
 			"- **kind**: effect");
-		requireKeys(pairs, Set.of(KIND, TOOL, ON_TOOL_FAILURE, DESCRIPTION, JUDGE_REASON, EVIDENCE_SCOPE),
-			"kind, tool, on_tool_failure, description, and evidence_scope and judge_reason when the judge decides it");
+		requireKeys(pairs, Set.of(KIND, TOOL, ON_TOOL_FAILURE, DESCRIPTION, EVALUATOR_REASON, EARLIER_REASON,
+			EVIDENCE_SCOPE), "kind, tool, on_tool_failure, description, and evidence_scope and evaluator_reason when " +
+			"the evaluator decides it");
 
 		Pair kindPair = find(pairs, KIND);
 		if (kindPair == null)
@@ -680,11 +682,13 @@ public final class ScenarioParser
 			throw error(heading, "the assertion " + id + " has no description; add - **description**: followed by it");
 		if (description.value().isEmpty())
 			throw error(description.line(), "the key description has no value");
-		Pair reason = find(pairs, JUDGE_REASON);
+		Pair reason = reason(pairs);
 		if (reason != null && reason.value().isBlank())
-			throw error(reason.line(), "the key judge_reason has no value");
+			throw error(reason.line(), "the key " + reason.key() + " has no value");
 		if (tool != null && onToolFailure != OnToolFailure.JUDGE && reason != null)
-			throw error(reason.line(), "judge_reason is only needed when the judge decides the assertion");
+		{
+			throw error(reason.line(), reason.key() + " is only needed when the evaluator decides the assertion");
+		}
 		String judgeReason = null;
 		if (reason != null)
 			judgeReason = reason.value();
@@ -693,11 +697,32 @@ public final class ScenarioParser
 	}
 
 	/**
+	 * Finds an assertion's reason, which an earlier version stored as {@code judge_reason}.
+	 *
+	 * @param pairs the assertion's pairs
+	 * @return the pair that holds the reason, or {@code null} if the assertion has none
+	 * @throws ScenarioFormatException if the assertion holds the reason under both names with different values
+	 */
+	private Pair reason(List<Pair> pairs) throws ScenarioFormatException
+	{
+		Pair current = find(pairs, EVALUATOR_REASON);
+		Pair earlier = find(pairs, EARLIER_REASON);
+		if (current == null)
+			return earlier;
+		if (earlier != null && !earlier.value().equals(current.value()))
+		{
+			throw error(earlier.line(), "the keys " + EARLIER_REASON + " and " + EVALUATOR_REASON +
+				" hold different reasons; remove " + EARLIER_REASON);
+		}
+		return current;
+	}
+
+	/**
 	 * Parses an assertion's {@code evidence_scope}.
 	 *
 	 * @param pair          the {@code evidence_scope} pair, or {@code null} if the assertion has none
 	 * @param id            the assertion's identifier
-	 * @param tool          the assertion's built-in tool, or {@code null} if the judge decides it
+	 * @param tool          the assertion's built-in tool, or {@code null} if the evaluator decides it
 	 * @param onToolFailure what a failure of {@code tool} means
 	 * @return the scope, or {@code null} if the assertion declares none
 	 * @throws ScenarioFormatException if the assertion's tool decides it, the value is neither {@code response} nor
@@ -711,7 +736,7 @@ public final class ScenarioParser
 			return null;
 		if (tool != null && onToolFailure != OnToolFailure.JUDGE)
 		{
-			throw error(pair.line(), "the assertion " + id + " is decided by its tool, so no judge reads evidence " +
+			throw error(pair.line(), "the assertion " + id + " is decided by its tool, so no evaluator reads evidence " +
 				"for it and it has no evidence_scope; remove the key");
 		}
 		EvidenceScope scope = switch (pair.value())
@@ -734,15 +759,17 @@ public final class ScenarioParser
 	 *
 	 * @param pair the {@code on_tool_failure} pair
 	 * @return what a failure of the tool means
-	 * @throws ScenarioFormatException if the value is neither {@code fail} nor {@code judge}
+	 * @throws ScenarioFormatException if the value is neither {@code fail} nor {@code evaluator}, which an earlier
+	 *                                 version stored as {@code judge}
 	 */
 	private OnToolFailure onToolFailure(Pair pair) throws ScenarioFormatException
 	{
 		return switch (pair.value())
 		{
 			case "fail" -> OnToolFailure.FAIL;
-			case "judge" -> OnToolFailure.JUDGE;
-			default -> throw error(pair.line(), "the on_tool_failure " + pair.value() + " must be fail or judge");
+			case "evaluator", "judge" -> OnToolFailure.JUDGE;
+			default -> throw error(pair.line(), "the on_tool_failure " + pair.value() +
+				" must be fail or evaluator");
 		};
 	}
 

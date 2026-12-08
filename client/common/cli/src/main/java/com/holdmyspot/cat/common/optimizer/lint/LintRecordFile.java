@@ -135,14 +135,22 @@ public final class LintRecordFile
 				throw problem(location, "the component '" + component.getKey() + "' must be a string, but it is " +
 					digest);
 			}
+			Sha256 value;
 			try
 			{
-				digests.put(component.getKey(), new Sha256(digest.stringValue()));
+				value = new Sha256(digest.stringValue());
 			}
 			catch (IllegalArgumentException _)
 			{
 				throw problem(location, "the component '" + component.getKey() +
 					"' must be 64 lowercase hexadecimal digits, but it is " + digest);
+			}
+			String name = LintComponents.currentName(component.getKey());
+			Sha256 other = digests.put(name, value);
+			if (other != null && !other.equals(value))
+			{
+				throw problem(location, "the components '" + component.getKey() + "' and '" + name +
+					"' hold different digests. Remove '" + component.getKey() + "', which an earlier version wrote.");
 			}
 		}
 		return new LintRecord(digests);

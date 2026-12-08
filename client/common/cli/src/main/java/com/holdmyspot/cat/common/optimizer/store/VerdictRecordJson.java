@@ -1,12 +1,12 @@
 package com.holdmyspot.cat.common.optimizer.store;
 
 import static com.holdmyspot.cat.common.optimizer.store.JsonFields.VERSION;
-import static com.holdmyspot.cat.common.optimizer.store.JsonFields.field;
 import static com.holdmyspot.cat.common.optimizer.store.JsonFields.nullable;
 import static com.holdmyspot.cat.common.optimizer.store.JsonFields.requireVersion;
 import static com.holdmyspot.cat.common.optimizer.store.JsonFields.stringValue;
 import static com.holdmyspot.cat.common.optimizer.store.JsonFields.text;
 
+import com.holdmyspot.cat.common.optimizer.contract.StoredNames;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionVerdict;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecord;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
@@ -23,7 +23,8 @@ import tools.jackson.databind.node.ObjectNode;
 final class VerdictRecordJson
 {
 	private static final int FORMAT_VERSION = 1;
-	private static final String JUDGE = "judge";
+	private static final String EVALUATOR = "evaluator";
+	private static final String EARLIER_EVALUATOR = "judge";
 
 	/**
 	 * Prevents instantiation.
@@ -48,7 +49,7 @@ final class VerdictRecordJson
 		root.put("verdict", EnumNames.lowerCase(verdict.verdict()));
 		root.put("behavior", verdict.behavior());
 		root.put("rationale", verdict.rationale());
-		root.putObject(JUDGE).
+		root.putObject(EVALUATOR).
 			put("model", record.judgeModel()).
 			put("effort", record.judgeEffort());
 		root.put("trial", record.trial());
@@ -76,7 +77,9 @@ final class VerdictRecordJson
 		String stored = text(root, "verdict");
 		if (!stored.equals(expected))
 			throw new IllegalArgumentException("verdict: is " + stored + ", but the behavior makes it " + expected);
-		JsonNode judge = field(root, JUDGE);
+		JsonNode judge = StoredNames.get(root, EARLIER_EVALUATOR, EVALUATOR);
+		if (judge == null)
+			throw new IllegalArgumentException(EVALUATOR + ": is missing");
 		return new VerdictRecord(verdict, text(judge, "model"), text(judge, "effort"), text(root, "trial"));
 	}
 }

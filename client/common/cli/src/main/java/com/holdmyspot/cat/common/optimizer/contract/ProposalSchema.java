@@ -68,7 +68,27 @@ public final class ProposalSchema
 	 * Test properties retired when CAT stopped adding the expected outcome assertion.
 	 */
 	private static final List<String> RETIRED_TEST_FIELDS = List.of("expected_outcome_tool",
-		"expected_outcome_judge_reason");
+		"expected_outcome_evaluator_reason", "expected_outcome_judge_reason");
+	/**
+	 * The property that holds the assertion evaluator.
+	 */
+	private static final String EVALUATOR = "evaluator";
+	/**
+	 * The name that earlier versions of CAT stored for {@value #EVALUATOR}.
+	 */
+	private static final String EARLIER_EVALUATOR = "judge";
+	/**
+	 * The property of an assertion that holds the reason why the evaluator decides it.
+	 */
+	private static final String EVALUATOR_REASON = "evaluator_reason";
+	/**
+	 * The name that earlier versions of CAT stored for {@value #EVALUATOR_REASON}.
+	 */
+	private static final String EARLIER_REASON = "judge_reason";
+	/**
+	 * The property of an assertion that holds what a failure of its tool means.
+	 */
+	private static final String ON_TOOL_FAILURE = "on_tool_failure";
 	/**
 	 * The property that earlier versions of CAT stored on a test, which stored contracts may still hold and which
 	 * reading ignores.
@@ -301,16 +321,84 @@ public final class ProposalSchema
 	}
 
 	/**
-	 * Returns the problems of a proposal file that its schema finds.
+	 * Returns the problems of a proposal file that its schema finds. A file that holds the judge's names that earlier
+	 * versions stored is renamed in place first.
 	 *
-	 * @param proposalFile the proposal file, completed with the judge fields that CAT supplies
+	 * @param proposalFile the proposal file, completed with the evaluator fields that CAT supplies
 	 * @return each problem with its JSON path, empty if the file satisfies the schema
 	 * @throws NullPointerException if {@code proposalFile} is null
 	 */
 	public List<String> proposalFileViolations(JsonNode proposalFile)
 	{
 		requireThat(proposalFile, "proposalFile").isNotNull();
+		if (proposalFile instanceof ObjectNode root)
+		{
+			List<String> conflicts = renameEarlierNames(root);
+			if (!conflicts.isEmpty())
+				return conflicts;
+		}
 		return authoredViolations(proposalFileValidator, proposalFile);
+	}
+
+	/**
+	 * Renames, in place, the properties that earlier versions of CAT stored under the judge's name: the proposal's
+	 * {@code judge}, each assertion's {@code judge_reason} and the value {@code judge} of an assertion's
+	 * {@code on_tool_failure}. A proposal that holds a property under both names with equal values keeps one.
+	 *
+	 * @param proposal the proposal, stored contract or draft to rename the properties of
+	 * @return a problem with its JSON path for each property that the proposal holds under both names with different
+	 *   values, empty if every property was renamed
+	 * @throws NullPointerException if {@code proposal} is null
+	 */
+	public static List<String> renameEarlierNames(ObjectNode proposal)
+	{
+		requireThat(proposal, "proposal").isNotNull();
+		List<String> conflicts = new ArrayList<>();
+		renameProperty(proposal, "$", EARLIER_EVALUATOR, EVALUATOR, conflicts);
+		JsonNode tests = proposal.get("tests");
+		if (tests == null || !tests.isArray())
+			return conflicts;
+		for (int testIndex = 0; testIndex < tests.size(); ++testIndex)
+		{
+			JsonNode assertions = tests.get(testIndex).get("assertions");
+			if (assertions == null || !assertions.isArray())
+				continue;
+			for (int assertionIndex = 0; assertionIndex < assertions.size(); ++assertionIndex)
+			{
+				if (!(assertions.get(assertionIndex) instanceof ObjectNode assertion))
+					continue;
+				String path = "$.tests[" + testIndex + "].assertions[" + assertionIndex + "]";
+				renameProperty(assertion, path, EARLIER_REASON, EVALUATOR_REASON, conflicts);
+				if (assertion.path(ON_TOOL_FAILURE).isString() &&
+					assertion.get(ON_TOOL_FAILURE).asString().equals(EARLIER_EVALUATOR))
+				{
+					assertion.put(ON_TOOL_FAILURE, EVALUATOR);
+				}
+			}
+		}
+		return conflicts;
+	}
+
+	/**
+	 * Renames one property, recording a conflict instead of throwing.
+	 *
+	 * @param node      the object that holds the property
+	 * @param path      the object's JSON path
+	 * @param earlier   the property's earlier name
+	 * @param current   the property's current name
+	 * @param conflicts receives the problem if the object holds both names with different values
+	 */
+	private static void renameProperty(ObjectNode node, String path, String earlier, String current,
+		List<String> conflicts)
+	{
+		try
+		{
+			StoredNames.rename(node, earlier, current);
+		}
+		catch (IllegalArgumentException e)
+		{
+			conflicts.add(path + ": " + e.getMessage());
+		}
 	}
 
 	/**
@@ -465,16 +553,22 @@ public final class ProposalSchema
 		requireThat(committed, "committed").isNotNull();
 		requireThat(recorded, "recorded").isNotNull();
 		requireThat(problems, "problems").isNotNull();
+		List<String> conflicts = renameEarlierNames(draft);
+		if (!conflicts.isEmpty())
+		{
+			problems.addAll(conflicts);
+			return Optional.empty();
+		}
 		List<String> violations = derivation.violations(draft);
 		if (violations.stream().anyMatch(violation -> violation.startsWith("$.requirements") ||
-			violation.startsWith("$.judge")))
+			violation.startsWith("$.evaluator")))
 		{
 			return Optional.empty();
 		}
 		List<String> modelProblems = new ArrayList<>();
 		Builder builder = new Builder(modelProblems, seeds, committed, recorded);
 		List<Requirement> requirements = builder.requirements(draft.get("requirements"));
-		AssertionEvaluatorProfile judge = builder.judge(draft.get("judge"));
+		AssertionEvaluatorProfile judge = builder.judge(draft.get(EVALUATOR));
 		if (!modelProblems.isEmpty())
 			return Optional.empty();
 		Map<String, Requirement> byId = new HashMap<>();
@@ -566,6 +660,12 @@ public final class ProposalSchema
 		if (root == null || root.isMissingNode())
 			throw new InvalidProposalException(List.of("$: not valid JSON: the proposal is empty"));
 
+		if (root instanceof ObjectNode proposalRoot)
+		{
+			List<String> conflicts = renameEarlierNames(proposalRoot);
+			if (!conflicts.isEmpty())
+				throw new InvalidProposalException(conflicts);
+		}
 		SchemaValidator schema = derivation;
 		if (profiles == null)
 		{
@@ -613,7 +713,7 @@ public final class ProposalSchema
 		for (PromptTest test : contract.tests())
 			write(test, tests.addObject());
 		writeProfiles(contract.profiles(), root.putObject(TRIAL_PROFILES));
-		write(contract.judge(), root.putObject("judge"));
+		write(contract.judge(), root.putObject(EVALUATOR));
 		ArrayNode limitations = root.putArray("limitations");
 		contract.limitations().forEach(limitations::add);
 		root.put("minimum_pass_rate", contract.minimumPassRate());
@@ -663,7 +763,7 @@ public final class ProposalSchema
 			if (test.requirementIds().contains(requirement.id()))
 				write(requirement, requirements.addObject());
 		}
-		write(contract.judge(), root.putObject("judge"));
+		write(contract.judge(), root.putObject(EVALUATOR));
 		List<Dependent> dependents = contract.dependents();
 		if (harness != null)
 		{
@@ -702,7 +802,7 @@ public final class ProposalSchema
 				throw new IllegalArgumentException("The test '" + test.id() + "' checks the missing requirement '" + id + "'");
 			write(requirement, checked.addObject());
 		}
-		write(judge, root.putObject("judge"));
+		write(judge, root.putObject(EVALUATOR));
 		return json.writeValueAsString(root);
 	}
 
@@ -1024,11 +1124,11 @@ public final class ProposalSchema
 			assertionNode.put("id", assertion.id());
 			assertionNode.put("kind", EnumNames.lowerCase(assertion.kind()));
 			assertionNode.put("tool", assertion.tool());
-			assertionNode.put("on_tool_failure", EnumNames.lowerCase(assertion.onToolFailure()));
+			assertionNode.put(ON_TOOL_FAILURE, EnumNames.lowerCase(assertion.onToolFailure()));
 			assertionNode.put("statement", assertion.statement());
 			if ((assertion.tool() == null || assertion.onToolFailure() == OnToolFailure.JUDGE) &&
 				assertion.judgeReason() != null)
-				assertionNode.put("judge_reason", assertion.judgeReason());
+				assertionNode.put(EVALUATOR_REASON, assertion.judgeReason());
 			// An assertion that declares no scope keeps the identity that its contract had before scopes existed
 			if (assertion.evidenceScope() != null)
 				assertionNode.put("evidence_scope", EnumNames.lowerCase(assertion.evidenceScope()));
@@ -1115,7 +1215,7 @@ public final class ProposalSchema
 			int problemsBefore = problems.size();
 			List<Requirement> requirements = requirements(root.get("requirements"));
 			List<PromptTest> tests = list(root.get("tests"), "$.tests", this::test);
-			AssertionEvaluatorProfile judge = judge(root.get("judge"));
+			AssertionEvaluatorProfile judge = judge(root.get(EVALUATOR));
 			List<Dependent> dependents = List.of();
 			JsonNode dependentsNode = root.get(DEPENDENTS);
 			if (dependentsNode != null && !dependentsNode.isNull())
@@ -1210,7 +1310,7 @@ public final class ProposalSchema
 		 */
 		private AssertionEvaluatorProfile judge(JsonNode node)
 		{
-			return attempt("$.judge", () -> new AssertionEvaluatorProfile(sessionProfile(node), text(node, "prompt"),
+			return attempt("$.evaluator", () -> new AssertionEvaluatorProfile(sessionProfile(node), text(node, "prompt"),
 				text(node, "rubric"), text(node, "decision_rule"), node.get("result_schema").toString(),
 				optionalText(node, "response_prompt")));
 		}
@@ -1521,7 +1621,7 @@ public final class ProposalSchema
 			return attempt(location, () -> new MappedAssertion(new Assertion(text(node, "id"),
 				EnumNames.parse(text(node, "kind"), AssertionKind.class), optionalText(node, "tool"),
 				EnumNames.parse(text(node, "on_tool_failure"), OnToolFailure.class), text(node, "statement"),
-				optionalText(node, "judge_reason"), evidenceScope(node)),
+				optionalText(node, EVALUATOR_REASON), evidenceScope(node)),
 				text(node, "requirement_id")));
 		}
 

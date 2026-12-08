@@ -190,12 +190,12 @@ public record Scenario(List<VariableDeclaration> variables, List<String> turns,
 			if (assertion.tool() != null)
 				appendPair(text, "tool", CodeSpan.render(assertion.tool()));
 			if (assertion.onToolFailure() == OnToolFailure.JUDGE)
-				appendPair(text, "on_tool_failure", "judge");
+				appendPair(text, "on_tool_failure", "evaluator");
 			appendPair(text, "description", assertion.statement());
 			if (assertion.evidenceScope() != null)
 				appendPair(text, "evidence_scope", EnumNames.lowerCase(assertion.evidenceScope()));
 			if (assertion.judgeReason() != null)
-				appendPair(text, "judge_reason", assertion.judgeReason());
+				appendPair(text, "evaluator_reason", assertion.judgeReason());
 		}
 
 		String rendered = text.toString();

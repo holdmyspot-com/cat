@@ -65,7 +65,7 @@ directory can show what the agent received.
 
 The results of the test's built-in tools, as JSON: the assertion that each tool decided, what that assertion
 requires, the tool and its arguments, its `on_tool_failure`, whether it passed and the value that it observed. A failed
-tool whose `on_tool_failure` is `judge` did not fail the trial: the judge decided its assertion. The array is empty
+tool whose `on_tool_failure` is `evaluator` did not fail the trial: the judge decided its assertion. The array is empty
 when the test has no built-in tool or none ran.
 
 {{tool_results}}

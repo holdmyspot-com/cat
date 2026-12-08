@@ -45,7 +45,7 @@ final class SelectionJson
 			put("tool", declared.tool()).
 			put("on_tool_failure", EnumNames.lowerCase(declared.onToolFailure())).
 			put("evidence_scope", EnumNames.lowerCase(assertion.scope())).
-			put("judge_reason", declared.judgeReason());
+			put("evaluator_reason", declared.judgeReason());
 		ObjectNode requirementNode = node.putObject("requirement").
 			put("description", requirement.description()).
 			put("trigger", requirement.trigger());

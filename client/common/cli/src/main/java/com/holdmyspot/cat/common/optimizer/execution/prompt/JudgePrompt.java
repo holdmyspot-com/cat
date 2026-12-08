@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
@@ -131,7 +132,7 @@ public final class JudgePrompt implements JudgeProtocol
 				put("assertion_id", result.assertion().id()).
 				put("statement", result.assertion().statement(textByName)).
 				put("tool", result.assertion().tool()).
-				put("on_tool_failure", EnumNames.lowerCase(result.assertion().onToolFailure())).
+				put("on_tool_failure", onToolFailure(result.assertion().onToolFailure())).
 				put("passed", result.passed()).
 				put("observed", result.observed());
 		}
@@ -177,6 +178,22 @@ public final class JudgePrompt implements JudgeProtocol
 		return new SessionRequest(SessionRole.JUDGE, Part.HELD_OUT, judgeDirectory,
 			List.of(prompt.render(UnaryOperator.identity())), readOnly, TIME_LIMIT, profile.profile()).
 			withEvidencePrompt(prompt);
+	}
+
+	/**
+	 * Returns an {@code on_tool_failure} value as the evaluator's prompt names it. The prompt text is part of the
+	 * evaluator's registered version, so it keeps the spelling that it was registered with, which CAT does not store.
+	 *
+	 * @param onToolFailure what a failure of the assertion's tool means
+	 * @return the value that the prompt describes
+	 */
+	private static String onToolFailure(OnToolFailure onToolFailure)
+	{
+		return switch (onToolFailure)
+		{
+			case FAIL -> "fail";
+			case JUDGE -> "judge";
+		};
 	}
 
 	/**

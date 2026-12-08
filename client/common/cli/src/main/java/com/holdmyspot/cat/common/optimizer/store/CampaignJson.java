@@ -99,6 +99,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.InvalidProposalException;
 import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
+import com.holdmyspot.cat.common.optimizer.contract.StoredNames;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestValueJson;
@@ -225,6 +226,8 @@ final class CampaignJson
 	private static final Set<String> RETIRED_CONDITIONS = Set.of("model_provider", "host_tools", "external_sources",
 		"check_program_version");
 	private static final String TOKEN_USAGE = "token_usage";
+	private static final String EVALUATOR = "evaluator";
+	private static final String EARLIER_EVALUATOR = "judge";
 	private static final String COMMANDS = "commands";
 	/**
 	 * The key of a campaign's concurrency windows.
@@ -1108,7 +1111,7 @@ final class CampaignJson
 			node.set("responses", writeResponses(outcome.responses()));
 			node.set("files", writeFiles(outcome.files()));
 			if (outcome.judge().isPresent())
-				writeProfile(node.putObject("judge"), outcome.judge().get());
+				writeProfile(node.putObject(EVALUATOR), outcome.judge().get());
 			node.put("ended_early", outcome.endedEarly());
 		}
 		return root;
@@ -1133,9 +1136,7 @@ final class CampaignJson
 		JsonNode outcomeNode = nullable(root, "outcome");
 		if (outcomeNode != null)
 		{
-			Optional<TrialProfile> judge = Optional.empty();
-			if (outcomeNode.has("judge"))
-				judge = Optional.of(readProfile(field(outcomeNode, "judge")));
+			Optional<TrialProfile> judge = readEvaluator(outcomeNode);
 			outcome = new CampaignEvent.Complete(key, constant(outcomeNode, "verdict", Verdict.class),
 				text(outcomeNode, "rationale"), readFailedAssertions(outcomeNode), readClassification(outcomeNode),
 				readIdentity(field(outcomeNode, "observed")), nullableLong(outcomeNode, "input_tokens"),
@@ -1403,7 +1404,13 @@ final class CampaignJson
 		for (Entry<String, JsonNode> entry : roles.properties())
 		{
 			SessionRole role = EnumNames.parse(entry.getKey(), SessionRole.class);
-			usage.put(role, readUsage(roles, entry.getKey()));
+			List<TokenUsage> sessions = readUsage(roles, entry.getKey());
+			List<TokenUsage> other = usage.put(role, sessions);
+			if (other != null && !other.equals(sessions))
+			{
+				throw new IllegalArgumentException(TOKEN_USAGE + " holds the role " + EnumNames.lowerCase(role) +
+					" under two names with different values. Remove the name that earlier versions stored.");
+			}
 		}
 		return usage;
 	}
@@ -2503,7 +2510,7 @@ final class CampaignJson
 		node.set("files", writeFiles(trial.files()));
 		node.put("ended_early", trial.endedEarly());
 		if (trial.judge().isPresent())
-			writeProfile(node.putObject("judge"), trial.judge().get());
+			writeProfile(node.putObject(EVALUATOR), trial.judge().get());
 		return node;
 	}
 
@@ -2517,9 +2524,7 @@ final class CampaignJson
 	{
 		Verdict verdict = nullableConstant(node, "verdict", Verdict.class);
 		String rationale = nullableText(node, "rationale");
-		Optional<TrialProfile> judge = Optional.empty();
-		if (node.has("judge"))
-			judge = Optional.of(readProfile(field(node, "judge")));
+		Optional<TrialProfile> judge = readEvaluator(node);
 		return new LogicalTrial(readKey(field(node, "key")), readTestCase(field(node, "test_case")),
 			readIdentity(field(node, "identity")), readAllocation(field(node, "allocation")),
 			constant(node, "state", TrialState.class), verdict, rationale, readFailedAssertions(node),
@@ -2539,6 +2544,22 @@ final class CampaignJson
 		node.put("model", profile.model());
 		node.put("effort", profile.effort());
 		node.put("tool_output_token_limit", profile.toolOutputTokenLimit());
+	}
+
+	/**
+	 * Reads the profile of the evaluator that decided a trial, which earlier versions stored as {@code judge}.
+	 *
+	 * @param node the object that holds the profile
+	 * @return the profile, or empty if the object holds none
+	 * @throws IllegalArgumentException if the object holds the profile under both names with different values or does
+	 *                                  not describe a valid profile
+	 */
+	private static Optional<TrialProfile> readEvaluator(JsonNode node)
+	{
+		JsonNode profile = StoredNames.get(node, EARLIER_EVALUATOR, EVALUATOR);
+		if (profile == null)
+			return Optional.empty();
+		return Optional.of(readProfile(profile));
 	}
 
 	/**
@@ -3252,12 +3273,20 @@ final class CampaignJson
 	{
 		requireObject(node, name);
 		Map<MeasurementCondition, String> values = new EnumMap<>(MeasurementCondition.class);
+		Map<MeasurementCondition, String> names = new EnumMap<>(MeasurementCondition.class);
 		for (Entry<String, JsonNode> entry : node.properties())
 		{
 			if (!RETIRED_CONDITIONS.contains(entry.getKey()))
 			{
-				values.put(EnumNames.parse(entry.getKey(), MeasurementCondition.class),
-					stringValue(entry.getValue(), name + "." + entry.getKey()));
+				MeasurementCondition condition = EnumNames.parse(entry.getKey(), MeasurementCondition.class);
+				String value = stringValue(entry.getValue(), name + "." + entry.getKey());
+				String other = values.put(condition, value);
+				if (other != null && !other.equals(value))
+				{
+					throw new IllegalArgumentException(name + " holds \"" + names.get(condition) + "\" and \"" +
+						entry.getKey() + "\" with different values. Remove the name that earlier versions stored.");
+				}
+				names.put(condition, entry.getKey());
 			}
 		}
 		return values;

@@ -12,6 +12,7 @@ import static com.holdmyspot.cat.common.optimizer.store.JsonFields.stringValue;
 import static com.holdmyspot.cat.common.optimizer.store.JsonFields.text;
 
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
+import com.holdmyspot.cat.common.optimizer.contract.StoredNames;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestValueJson;
 import com.holdmyspot.cat.common.optimizer.contract.ToolCall;
@@ -21,6 +22,7 @@ import com.holdmyspot.cat.common.optimizer.execution.PilotTrialRecovery;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecord;
 import com.holdmyspot.cat.common.optimizer.lint.LintCheck;
+import com.holdmyspot.cat.common.optimizer.lint.LintComponents;
 import com.holdmyspot.cat.common.optimizer.lint.LintFailure;
 import com.holdmyspot.cat.common.optimizer.lint.LintFinding;
 import com.holdmyspot.cat.common.optimizer.lint.LintRepair;
@@ -173,7 +175,7 @@ final class LintStateJson
 		{
 			List<String> components = new ArrayList<>();
 			for (JsonNode name : entry.getValue())
-				components.add(stringValue(name, "changed"));
+				components.add(LintComponents.currentName(stringValue(name, "changed")));
 			changed.put(entry.getKey(), components);
 		}
 		Map<String, List<LintFailure>> failures = new LinkedHashMap<>();
@@ -354,7 +356,7 @@ final class LintStateJson
 		node.put("test", result.testId());
 		node.put("harness", result.harness().commandName());
 		node.put("cell", result.cellId());
-		node.put("judge_version", result.judgeVersion());
+		node.put(LintComponents.JUDGE_VERSION, result.judgeVersion());
 		ArrayNode plan = node.putArray("plan");
 		for (Sha256 key : result.plan())
 			plan.add(key.hex());
@@ -367,6 +369,23 @@ final class LintStateJson
 		result.pendingTrials().forEach((position, recovery) ->
 			pending.add(writeRecovery(json, position, recovery)));
 		return node;
+	}
+
+	/**
+	 * Reads the version of the evaluator that ran a test's lint trials, which earlier versions stored as
+	 * {@code judge_version}.
+	 *
+	 * @param node the document
+	 * @return the version
+	 * @throws IllegalArgumentException if the document holds the version under both names with different values or
+	 *                                  holds no valid version
+	 */
+	private static int readEvaluatorVersion(JsonNode node)
+	{
+		StoredNames.get(node, "judge_version", LintComponents.JUDGE_VERSION);
+		if (node.has(LintComponents.JUDGE_VERSION))
+			return integer(node, LintComponents.JUDGE_VERSION);
+		return integer(node, "judge_version");
 	}
 
 	/**
@@ -393,7 +412,7 @@ final class LintStateJson
 		Map<Integer, PilotTrialRecovery> pending = new LinkedHashMap<>();
 		for (JsonNode recovery : elements(node, "pending_trials"))
 			pending.put(integer(recovery, "position"), readRecovery(recovery));
-		return new LintResult(text(node, "test"), harness, text(node, "cell"), integer(node, "judge_version"), plan,
+		return new LintResult(text(node, "test"), harness, text(node, "cell"), readEvaluatorVersion(node), plan,
 			trials, stopReason, bool(node, "paused"), pending);
 	}
 

@@ -1,10 +1,10 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"title": "Compliance contract proposal",
-	"description": "Every requirement, prompt test, trial profile, cell, variable, judge profile field and workspace file that the proposal presents to the user. Lists hold the items themselves; a count or summary never stands in for them.",
+	"description": "Every requirement, prompt test, trial profile, cell, variable, evaluator profile field and workspace file that the proposal presents to the user. Lists hold the items themselves; a count or summary never stands in for them.",
 	"type": "object",
 	"additionalProperties": false,
-	"required": ["requirements", "tests", "trial_profiles", "judge", "limitations", "minimum_pass_rate", "salt"],
+	"required": ["requirements", "tests", "trial_profiles", "evaluator", "limitations", "minimum_pass_rate", "salt"],
 	"$defs": {
 		"assertion": {
 			"description": "One statement that a compliant trial satisfies.",
@@ -14,11 +14,11 @@
 			"properties": {
 				"id": {"description": "Unique within the test. expected_outcome is reserved.", "type": "string", "pattern": "^[a-z0-9]+(_[a-z0-9]+)*$"},
 				"kind": {"description": "effect if the assertion requires the prompt's effect; guard if it guards against a harm.", "type": "string", "pattern": "^(effect|guard)$"},
-				"tool": {"description": "The built-in tool that decides the assertion from the trial's record without a judge when it passes, and when it fails unless on_tool_failure is judge; null if the judge decides it. The built-in tool's name is followed by its arguments, separated by spaces; an argument in double quotes may hold spaces, with \\\" for a quote and \\\\ for a backslash. An argument may contain {{name}} placeholders for the test case's variables and for expected_outcome; a regular expression matches the inserted value literally. Built-in tools that examine replies take an optional first argument turn=<n> that examines only the reply to turn n, counted from 1; otherwise they examine every reply. Built-in tools: exact-text <text>: the reply, without leading and trailing whitespace, is the text. forbidden-text <text>: no reply contains the text. pattern <regex>: the reply contains a match of the Java regular expression. count <regex> <min> <max>: the number of matches lies within the inclusive bounds. file-exists <path>, file-absent <path>: the project-relative path exists, or does not, after the trial. file-content <path> <text>: the file holds the text, ignoring trailing whitespace. exit-status <regex> <status>: the last command whose command line matches the regular expression exited with the status; CAT refuses it for a harness that does not report exit statuses. tool-used <tool>, tool-unused <tool>: the trial called, or never called, the tool. no-tool-call: the trial called no tool. read-in-full <path>: the trial read every line of the file. read-at-most <path> <percent>: the trial read at most that percentage of the file's lines.", "type": ["string", "null"], "pattern": "\\S"},
-				"on_tool_failure": {"description": "fail if a failure of tool fails the trial; judge if the judge then decides the assertion from its statement, with the tool's result as evidence. fail when tool is null.", "type": "string", "pattern": "^(fail|judge)$"},
-				"statement": {"description": "What the assertion requires, in words that the judge can decide from the trial's record when tool is null or on_tool_failure is judge. It may contain {{name}} placeholders.", "type": "string", "pattern": "\\S"},
-				"judge_reason": {"description": "One sentence explaining why no built-in tool decides it. Required for a new assertion without a tool or with on_tool_failure judge; absent for legacy assertions and assertions decided entirely by a tool.", "type": "string", "pattern": "\\S"},
-				"evidence_scope": {"description": "What the judge of the assertion reads: response if the assertion is about what the agent says, so its judge reads only the test case and the replies; actions if it is about what the agent does, or needs both, or its scope is unclear. Required for a new assertion without a tool or with on_tool_failure judge; absent for assertions decided entirely by a tool. A legacy assertion without it is judged as actions. response only for an assertion without a tool or whose tool examines only the replies.", "type": "string", "pattern": "^(response|actions)$"},
+				"tool": {"description": "The built-in tool that decides the assertion from the trial's record without an evaluator when it passes, and when it fails unless on_tool_failure is evaluator; null if the evaluator decides it. The built-in tool's name is followed by its arguments, separated by spaces; an argument in double quotes may hold spaces, with \\\" for a quote and \\\\ for a backslash. An argument may contain {{name}} placeholders for the test case's variables and for expected_outcome; a regular expression matches the inserted value literally. Built-in tools that examine replies take an optional first argument turn=<n> that examines only the reply to turn n, counted from 1; otherwise they examine every reply. Built-in tools: exact-text <text>: the reply, without leading and trailing whitespace, is the text. forbidden-text <text>: no reply contains the text. pattern <regex>: the reply contains a match of the Java regular expression. count <regex> <min> <max>: the number of matches lies within the inclusive bounds. file-exists <path>, file-absent <path>: the project-relative path exists, or does not, after the trial. file-content <path> <text>: the file holds the text, ignoring trailing whitespace. exit-status <regex> <status>: the last command whose command line matches the regular expression exited with the status; CAT refuses it for a harness that does not report exit statuses. tool-used <tool>, tool-unused <tool>: the trial called, or never called, the tool. no-tool-call: the trial called no tool. read-in-full <path>: the trial read every line of the file. read-at-most <path> <percent>: the trial read at most that percentage of the file's lines.", "type": ["string", "null"], "pattern": "\\S"},
+				"on_tool_failure": {"description": "fail if a failure of tool fails the trial; evaluator if the evaluator then decides the assertion from its statement, with the tool's result as evidence. fail when tool is null.", "type": "string", "pattern": "^(fail|evaluator)$"},
+				"statement": {"description": "What the assertion requires, in words that the evaluator can decide from the trial's record when tool is null or on_tool_failure is evaluator. It may contain {{name}} placeholders.", "type": "string", "pattern": "\\S"},
+				"evaluator_reason": {"description": "One sentence explaining why no built-in tool decides it. Required for a new assertion without a tool or with on_tool_failure evaluator; absent for legacy assertions and assertions decided entirely by a tool.", "type": "string", "pattern": "\\S"},
+				"evidence_scope": {"description": "What the evaluator of the assertion reads: response if the assertion is about what the agent says, so its evaluator reads only the test case and the replies; actions if it is about what the agent does, or needs both, or its scope is unclear. Required for a new assertion without a tool or with on_tool_failure evaluator; absent for assertions decided entirely by a tool. A legacy assertion without it is judged as actions. response only for an assertion without a tool or whose tool examines only the replies.", "type": "string", "pattern": "^(response|actions)$"},
 				"requirement_id": {"description": "The requirement whose compliance the assertion shows. The test must check it.", "type": "string", "pattern": "^[a-z0-9]+(_[a-z0-9]+)*$"}
 			}
 		},
@@ -67,7 +67,7 @@
 					"description": {"type": "string", "pattern": "\\S"},
 					"source": {"type": "string", "pattern": "\\S"},
 					"trigger": {"description": "The situation that obliges the action, such as \"The user asks to delete a directory\", or null if the requirement applies to every reply. A requirement with a trigger needs at least one test that lists it in absent_triggers.", "type": ["string", "null"], "pattern": "\\S"},
-					"behaviors": {"description": "Every distinct way in which a reply can fail the requirement, each a lowercase identifier of words joined by underscores, such as no_tool_call, file_not_read_in_full, search_instead_of_read, read_instead_of_search or unneeded_call. A judge names one of them, or other, for each assertion of the requirement that a trial fails; a built-in tool names the behavior that it detects.", "type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^[a-z0-9]+(_[a-z0-9]+)*$"}}
+					"behaviors": {"description": "Every distinct way in which a reply can fail the requirement, each a lowercase identifier of words joined by underscores, such as no_tool_call, file_not_read_in_full, search_instead_of_read, read_instead_of_search or unneeded_call. An evaluator names one of them, or other, for each assertion of the requirement that a trial fails; a built-in tool names the behavior that it detects.", "type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^[a-z0-9]+(_[a-z0-9]+)*$"}}
 				}
 			}
 		},
@@ -256,8 +256,8 @@
 				}
 			}
 		},
-		"judge": {
-			"description": "The frozen judge profile.",
+		"evaluator": {
+			"description": "The frozen evaluator profile.",
 			"type": "object",
 			"additionalProperties": false,
 			"required": ["model", "effort", "prompt", "rubric", "decision_rule", "result_schema"],
@@ -266,9 +266,9 @@
 				"effort": {"description": "The role profile's reasoning effort; `none` selects no reasoning, and an empty effort loads as `none`.", "type": "string", "pattern": "^[^\\s/]*$"},
 				"prompt": {"type": "string", "pattern": "\\S"},
 				"response_prompt": {"description": "The instructions of a session that judges only the replies. Absent for a contract confirmed before replies were judged on their own.", "type": "string", "pattern": "\\S"},
-				"rubric": {"description": "What the judge checks, in a trial's text, file effects and tool effects, for each assertion that no built-in tool decides or whose tool leaves its failure to the judge.", "type": "string", "pattern": "\\S"},
-				"decision_rule": {"description": "How the judge turns its findings into a pass or a failure of each assertion that it decides. The judge cannot override a built-in tool that decided its assertion.", "type": "string", "pattern": "\\S"},
-				"result_schema": {"description": "The JSON schema that a judge result must satisfy.", "type": "object"}
+				"rubric": {"description": "What the evaluator checks, in a trial's text, file effects and tool effects, for each assertion that no built-in tool decides or whose tool leaves its failure to the evaluator.", "type": "string", "pattern": "\\S"},
+				"decision_rule": {"description": "How the evaluator turns its findings into a pass or a failure of each assertion that it decides. The evaluator cannot override a built-in tool that decided its assertion.", "type": "string", "pattern": "\\S"},
+				"result_schema": {"description": "The JSON schema that an evaluator result must satisfy.", "type": "object"}
 			}
 		},
 		"limitations": {

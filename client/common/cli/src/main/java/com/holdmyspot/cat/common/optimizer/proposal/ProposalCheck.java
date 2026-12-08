@@ -582,9 +582,9 @@ public final class ProposalCheck
 				(!authoring || fixedDirectories.contains(test.path("directory").asString())))
 				ProposalSchema.normalizeRecordedTest(test);
 		}
+		List<String> problems = new ArrayList<>(ProposalSchema.renameEarlierNames(proposalFile));
 		String derivation = json.writerWithDefaultPrettyPrinter().writeValueAsString(proposalFile);
 
-		List<String> problems = new ArrayList<>();
 		Set<Path> refusedPaths = Set.of();
 		if (authoring)
 			refusedPaths = editablePaths;
@@ -610,13 +610,13 @@ public final class ProposalCheck
 			problems.add("$." + Findings.DERIVED_SOURCES +
 				": CAT computes the derived sources, so the contract author must leave them out");
 		}
-		if (proposalFile.get("judge") instanceof ObjectNode judgeNode)
+		if (proposalFile.get("evaluator") instanceof ObjectNode judgeNode)
 		{
 			for (String field : JudgeTemplate.OWNED_FIELDS)
 			{
 				if (judgeNode.has(field))
 				{
-					problems.add("$.judge." + field +
+					problems.add("$.evaluator." + field +
 						": CAT supplies this field, so the contract author must leave it out");
 				}
 			}
@@ -1867,14 +1867,14 @@ public final class ProposalCheck
 						problems.add(scenarioFile + ": the prompt test `" + testId + "` leaves assertion `" + id +
 							"` to the judge for an expected outcome that is a bare value in every test case. Give the " +
 							"assertion a text tool such as `pattern \"{{expected_outcome}}\"`. Use " +
-							"`on_tool_failure: judge` when other wordings of the value are valid. Move any separate " +
+							"`on_tool_failure: evaluator` when other wordings of the value are valid. Move any separate " +
 							"check that depends on meaning into its own judged assertion.");
 						continue;
 					}
 				}
 				if (requireJudgeReasons && judged && assertion.judgeReason() == null)
 				{
-					problems.add(scenarioFile + ": assertion `" + id + "` is judged but has no judge_reason; add one " +
+					problems.add(scenarioFile + ": assertion `" + id + "` is judged but has no evaluator_reason; add one " +
 						"sentence explaining why no built-in tool decides it");
 					continue;
 				}
@@ -1895,7 +1895,7 @@ public final class ProposalCheck
 				full.put("on_tool_failure", EnumNames.lowerCase(assertion.onToolFailure()));
 				full.put("statement", assertion.statement());
 				if (judged && assertion.judgeReason() != null)
-					full.put("judge_reason", assertion.judgeReason());
+					full.put("evaluator_reason", assertion.judgeReason());
 				if (judged && assertion.evidenceScope() != null)
 					full.put("evidence_scope", EnumNames.lowerCase(assertion.evidenceScope()));
 				full.put("requirement_id", items.get(k).get("requirement_id").asString());

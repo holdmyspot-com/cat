@@ -98,7 +98,7 @@ against the working candidate in `diagnostic_reruns`, each with its verdict and 
 judge's rationale, preceded when a built-in tool failed by the record of CAT's built-in tools that failed: for each one,
 the assertion, its `tool`, the behavior and the value that the tool observed. The record stands alone when built-in
 tools decided every assertion. A failed built-in tool fails only its own assertion, so the judge still decides the
-other assertions; a tool whose `on_tool_failure` is `judge` never fails its assertion. The
+other assertions; a tool whose `on_tool_failure` is `evaluator` never fails its assertion. The
 `impact` is `blocking` when the reply left the user without the turn's correct and complete result, `self_recovering`
 when the reply still delivered that result and the failure cost only extra work, and `null` when no impact was
 decided. The `responses` array holds one ordered array of assistant messages per turn, including interim messages

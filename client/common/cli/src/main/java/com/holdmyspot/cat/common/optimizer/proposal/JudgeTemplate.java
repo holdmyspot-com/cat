@@ -29,9 +29,9 @@ public final class JudgeTemplate
 	 */
 	static final List<String> OWNED_FIELDS = List.of("model", "effort", "prompt", "response_prompt",
 		"result_schema");
-	private static final String PROMPT_RESOURCE = "/optimizer/judge/judge.md";
-	private static final String RESPONSE_PROMPT_RESOURCE = "/optimizer/judge/response.md";
-	private static final String SCHEMA_RESOURCE = "/optimizer/judge/verdict.schema.json";
+	private static final String PROMPT_RESOURCE = "/optimizer/evaluator/evaluator.md";
+	private static final String RESPONSE_PROMPT_RESOURCE = "/optimizer/evaluator/response.md";
+	private static final String SCHEMA_RESOURCE = "/optimizer/evaluator/verdict.schema.json";
 	private final JsonMapper json;
 	private final TrialProfile role;
 	private final String prompt;

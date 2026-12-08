@@ -6,6 +6,7 @@ import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
+import com.holdmyspot.cat.common.optimizer.contract.StoredNames;
 import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
 import com.holdmyspot.cat.common.optimizer.contract.Replaced;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
@@ -64,7 +65,8 @@ final class ProposalFile
 	 * whose prompt tests its stored draft directory holds.
 	 */
 	private static final int FORMAT_VERSION = 19;
-	private static final String JUDGED_REPORTS = "judged_assertion_reports";
+	private static final String EVALUATED_REPORTS = "evaluated_assertion_reports";
+	private static final String EARLIER_REPORTS = "judged_assertion_reports";
 	private static final String REPLACED = "replaced_test_cases";
 	/**
 	 * The name of the file that holds the contract that a test revision corrected, while the revision's guard pilot
@@ -278,7 +280,7 @@ final class ProposalFile
 	{
 		if (reports.isEmpty())
 			return;
-		ArrayNode stored = root.putArray(JUDGED_REPORTS);
+		ArrayNode stored = root.putArray(EVALUATED_REPORTS);
 		for (Map.Entry<String, TestReport> entry : new TreeMap<>(reports).entrySet())
 		{
 			ObjectNode report = stored.addObject().put("test", entry.getKey());
@@ -453,14 +455,29 @@ final class ProposalFile
 				derivedSources.add(new DerivedSource(node.path("path").asString(), node.path("rule").asString()));
 			return new Stored(derivation, draft, root.get("observed_sources").asString(), derivedSources,
 				ProfileEvidence.read(root), readHarnesses(root.path("evaluators")), root.get("salt").asLong(),
-				readExampleChecks(root.path("example_checks")), readJudgedReports(root.path(JUDGED_REPORTS)),
+				readExampleChecks(root.path("example_checks")), readJudgedReports(storedReports(root)),
 				readReplaced(root.path(REPLACED)));
 		}
 		catch (IllegalArgumentException | JacksonException e)
 		{
-			throw new IOException(file + " holds invalid derived sources, harness evidence, example checks, judged " +
+			throw new IOException(file + " holds invalid derived sources, harness evidence, example checks, evaluated " +
 				"assertion reports or replaced test cases: " + e.getMessage(), e);
 		}
+	}
+
+	/**
+	 * Returns the stored assertion reports, which earlier versions stored as {@code judged_assertion_reports}.
+	 *
+	 * @param root the proposal document
+	 * @return the stored reports, or a missing node if the document holds none
+	 * @throws IllegalArgumentException if the document holds them under both names with different values
+	 */
+	private static JsonNode storedReports(JsonNode root)
+	{
+		JsonNode reports = StoredNames.get(root, EARLIER_REPORTS, EVALUATED_REPORTS);
+		if (reports == null)
+			return root.path(EVALUATED_REPORTS);
+		return reports;
 	}
 
 	/**
@@ -503,7 +520,7 @@ final class ProposalFile
 		if (node.isMissingNode())
 			return Map.of();
 		if (!node.isArray())
-			throw new IllegalArgumentException("Expected an array of judged assertion reports.");
+			throw new IllegalArgumentException("Expected an array of evaluated assertion reports.");
 		Map<String, TestReport> reports = new HashMap<>();
 		for (JsonNode report : node)
 		{

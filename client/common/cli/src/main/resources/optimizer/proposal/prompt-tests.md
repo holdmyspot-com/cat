@@ -187,12 +187,12 @@ judge session. Each assertion holds these pairs:
 - `tool`, when a built-in tool decides the assertion: its name and arguments in one code span, such as
 	`` `read-in-full logs/service.log` ``. Leave the pair out when the judge decides the assertion;
 - `on_tool_failure`, only with `tool`: what a failure of the tool means: `fail` when the failure fails the assertion,
-	and so the trial, without the judge deciding it, which is the meaning when the pair is absent; `judge` when the
+	and so the trial, without the judge deciding it, which is the meaning when the pair is absent; `evaluator` when the
 	judge then decides the assertion from its description;
 - `description`: what the assertion requires, in words that the judge can decide from the trial's record.
-- `judge_reason`, when the judge decides any part of an assertion (no `tool`, or `on_tool_failure: judge`): one
+- `evaluator_reason`, when the judge decides any part of an assertion (no `tool`, or `on_tool_failure: evaluator`): one
 	sentence explaining why no built-in tool can decide the whole assertion.
-- `evidence_scope`, when the judge decides any part of an assertion (no `tool`, or `on_tool_failure: judge`): what its
+- `evidence_scope`, when the judge decides any part of an assertion (no `tool`, or `on_tool_failure: evaluator`): what its
 	judge reads, set from the obligation that the assertion's requirement places on the agent:
 	- `response`: the assertion is about what the agent says, such as the time that a reply states or whether an
 		explanation in it is correct. Its judge reads the test case's variable values and the trial's replies and nothing else: no built-in
@@ -209,12 +209,12 @@ Where a requirement is about what the agent does, split its assertions wherever 
 a built-in tool decides whether the action happened, from the files that the trial left, its tool calls and their
 inputs, or a command's exit status, and a narrow judged assertion decides only the part that needs meaning, such as
 whether a brief that the agent gave a child agent was sufficient. That judged assertion's description states only that
-part, and its `judge_reason` names that part.
+part, and its `evaluator_reason` names that part.
 
 `tool` names one of CAT's built-in tools, never a tool of the agent under test: `tool-used Read` is CAT's built-in tool
 that passes when the agent called its Read tool. The description may still describe the agent's tools, such as "the
 agent used the Read tool". Under `fail`, give a built-in tool only when it observes everything that the assertion
-requires; whether a reply is correct, relevant, complete or appropriate stays with the judge. Under `judge`, the tool may
+requires; whether a reply is correct, relevant, complete or appropriate stays with the judge. Under `evaluator`, the tool may
 fail a reply that satisfies the description but must pass no reply that the description rejects, such as a `pattern`
 for the usual phrasings of a correct answer; write the whole requirement in the description, because the judge decides
 from it. A built-in tool that passes decides its assertion, and so does one that fails under `fail`: the judge neither
@@ -223,7 +223,7 @@ behavior on the assertion's requirement.
 
 Use a text tool for a result that a list of notations can describe, such as a number, date, time, name, count or file
 content. Use `exact-text` for equality and `pattern` for containment or alternatives such as midnight written as
-`00:00` or `12:00 am`. If other wordings are valid, give the tool `on_tool_failure: judge` so it passes the
+`00:00` or `12:00 am`. If other wordings are valid, give the tool `on_tool_failure: evaluator` so it passes the
 recognized notations and the judge handles the rest. The judge reads meanings that a list of notations cannot
 capture, such as whether an explanation justifies a conclusion. If every expected outcome is a bare value and a
 judged assertion's description contains `{{expected_outcome}}`, CAT requires a built-in tool for that assertion.

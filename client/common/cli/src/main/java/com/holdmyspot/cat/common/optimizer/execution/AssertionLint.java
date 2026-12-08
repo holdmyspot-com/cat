@@ -266,7 +266,7 @@ public final class AssertionLint
 						suggestion = " The built-in tool `" + tool + "` can decide it.";
 					yield Optional.of(where + "the text uses a degree word without a measurable condition. " + rationale +
 						suggestion + " State a measurable condition that a built-in tool decides, or explain in " +
-						"`judge_reason` why none can exist for that word.");
+						"`evaluator_reason` why none can exist for that word.");
 				}
 				case ACTIONS_DEPENDS_ONLY_ON_REPLIES, ACTION_DECIDABLE_BY_TOOL -> Optional.empty();
 			};
