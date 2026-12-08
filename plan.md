@@ -10430,6 +10430,7 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Tier and dependencies:** `executor-high` once the brief gives the prompt text. Needs WI-266, WI-267 and WI-273 (the evaluator tiers in order).
 - **Verification:** the failing-first tests above; an uncached clean verify; the gate-1 Bats files.
 - **Exit:** the tests pass and the new assertions failed first; gate 1 passes; a `requirements-*` review approves. No design or plan ID appears in code, comments, tests, prompt text or commit messages, except the `// Requirement: R-xx` tags. No hosted CI runs.
+- **Status:** built and tested with fake sessions: the two session kinds and their profile selections and denied reads, the two jobs' prompts, strict schemas and output checks, and the orchestrator (`EvaluatorSelection`) that runs the cheapest-tier loop, the rewrite budget and the tier fallback. Not done: lint check 5 does not call the orchestrator yet, nothing is stored in `calibration/<assertion id>/`, no real harness runs it, and the `requirements-*` review has not run.
 
 ### WI-267 — Each evaluated assertion has an evaluator setting, and no harness fixes one evaluator for every assertion (D256)
 
