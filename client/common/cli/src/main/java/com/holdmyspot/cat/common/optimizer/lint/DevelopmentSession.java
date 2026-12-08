@@ -22,11 +22,11 @@ public enum DevelopmentSession
 	/**
 	 * A session that decides whether a failed development trial left the user without the turn's result.
 	 */
-	TRIAGE("triage", SessionRole.TRIAGE),
+	TRIAL_FAILURE_CLASSIFIER("trial failure classifier", SessionRole.TRIAL_FAILURE_CLASSIFIER),
 	/**
 	 * A session that diagnoses failures and ranks editing approaches.
 	 */
-	DIAGNOSIS("diagnosis", SessionRole.APPROACH_RANKER),
+	DIAGNOSIS("diagnosis", SessionRole.PROMPT_APPROACH_RANKER),
 	/**
 	 * A session that edits the candidate prompt.
 	 */

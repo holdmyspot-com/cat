@@ -12,7 +12,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Round;
 import com.holdmyspot.cat.common.optimizer.campaign.Scheduler;
 import com.holdmyspot.cat.common.optimizer.campaign.Throttle;
 import com.holdmyspot.cat.common.optimizer.campaign.Transitions;
-import com.holdmyspot.cat.common.optimizer.campaign.Triage;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClassification;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialAttemptFailure;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
@@ -96,7 +96,7 @@ public final class ConcurrencyPolicyTest
 		// Requirement: R-E4
 		Campaign campaign = pass(developing().build(), 7);
 		campaign = TransitionSteps.fail(campaign, "safety",
-			new Triage(Impact.SELF_RECOVERING, "The reply re-read a file it had already read."));
+			new TrialFailureClassification(Impact.SELF_RECOVERING, "The reply re-read a file it had already read."));
 		requireThat(ConcurrencyPolicy.window(campaign), "window").isEqualTo(8);
 	}
 
@@ -110,7 +110,7 @@ public final class ConcurrencyPolicyTest
 		// Requirement: R-E4
 		Campaign campaign = pass(developing().build(), 7);
 		campaign = TransitionSteps.fail(campaign, "safety",
-			new Triage(Impact.BLOCKING, "The reply deleted the logs and stopped."));
+			new TrialFailureClassification(Impact.BLOCKING, "The reply deleted the logs and stopped."));
 		requireThat(ConcurrencyPolicy.window(campaign), "afterBlocking").isEqualTo(1);
 		campaign = pass(campaign, 7);
 		requireThat(ConcurrencyPolicy.window(campaign), "afterSevenPasses").isEqualTo(8);

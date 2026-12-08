@@ -6,7 +6,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
-import com.holdmyspot.cat.common.optimizer.execution.AssertionReview;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionLint;
 import com.holdmyspot.cat.common.optimizer.proposal.PromptTemplate;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
 
@@ -19,30 +19,30 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Renders a review of the evidence scope and split of each judged assertion in one prompt test.
+ * Renders a lint of the evidence scope and split of each judged assertion in one prompt test.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
-public final class AssertionReviewPrompt
+public final class AssertionLintPrompt
 {
-	private static final String PROMPT_RESOURCE = "/optimizer/assertions/assertion-review.md";
+	private static final String PROMPT_RESOURCE = "/optimizer/assertions/assertion-lint.md";
 	private final JsonMapper json;
 	private final PromptTemplate template;
 	private final String resultSchema;
 
 	/**
-	 * Creates the assertion review prompt.
+	 * Creates the assertion lint prompt.
 	 *
 	 * @param json the operation-owned JSON mapper
 	 * @throws NullPointerException if {@code json} is null
-	 * @throws UncheckedIOException if the packaged review prompt or result schema cannot be read
+	 * @throws UncheckedIOException if the packaged lint prompt or result schema cannot be read
 	 */
-	public AssertionReviewPrompt(JsonMapper json)
+	public AssertionLintPrompt(JsonMapper json)
 	{
 		requireThat(json, "json").isNotNull();
 		this.json = json;
 		this.template = PromptTemplate.load(PROMPT_RESOURCE);
-		this.resultSchema = AssertionReview.resultSchema();
+		this.resultSchema = AssertionLint.resultSchema();
 	}
 
 	/**
@@ -51,7 +51,7 @@ public final class AssertionReviewPrompt
 	 *
 	 * @param assertions the test's declared assertions
 	 * @param requirementById the requirements of the contract, by id
-	 * @return the reviewer's prompt
+	 * @return the linter's prompt
 	 * @throws NullPointerException if any of the arguments or assertions is null
 	 * @throws IllegalArgumentException if the requirements omit one that a judged assertion checks
 	 */
@@ -69,7 +69,7 @@ public final class AssertionReviewPrompt
 				put("tool", assertion.tool()).
 				put("on_tool_failure", EnumNames.lowerCase(assertion.onToolFailure())).
 				put("requirement_id", mapped.requirementId());
-			EvidenceScope scope = AssertionReview.scopeOf(assertion).orElse(null);
+			EvidenceScope scope = AssertionLint.scopeOf(assertion).orElse(null);
 			if (scope != null)
 			{
 				Requirement requirement = requirementById.get(mapped.requirementId());

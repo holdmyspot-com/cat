@@ -447,7 +447,7 @@ public final class TrialAdoption
 			draft.recordFailure(unit, 0, isBlocking(trial), 0);
 			DrawnTestCase targeted = draft.generator().markTargeted(trial.testCase());
 			draft.developmentFailures.add(new Failure(targeted, trial.rationale(), trial.failedAssertions(),
-				trial.triage(), List.of(), trial.responses(), trial.files()));
+				trial.classification(), List.of(), trial.responses(), trial.files()));
 			addRegression(draft, targeted, Verdict.FAIL);
 			if (isBlocking(trial))
 			{
@@ -479,14 +479,14 @@ public final class TrialAdoption
 	}
 
 	/**
-	 * Indicates whether a trial is a failure whose triage found it blocking.
+	 * Indicates whether a trial is a failure whose classification found it blocking.
 	 *
 	 * @param trial the trial
 	 * @return {@code true} if the trial's impact is {@link Impact#BLOCKING}
 	 */
 	private static boolean isBlocking(LogicalTrial trial)
 	{
-		return trial.triage() != null && trial.triage().impact() == Impact.BLOCKING;
+		return trial.classification() != null && trial.classification().impact() == Impact.BLOCKING;
 	}
 
 	/**

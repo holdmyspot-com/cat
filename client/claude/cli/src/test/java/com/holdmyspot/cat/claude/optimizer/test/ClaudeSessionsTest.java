@@ -178,7 +178,7 @@ public final class ClaudeSessionsTest
 	@DataProvider
 	public Object[][] sessionRoles()
 	{
-		return new Object[][] {{SessionRole.TRIAL}, {SessionRole.JUDGE}, {SessionRole.TRIAGE},
+		return new Object[][] {{SessionRole.TRIAL}, {SessionRole.JUDGE}, {SessionRole.TRIAL_FAILURE_CLASSIFIER},
 			{SessionRole.PROMPT_AUTHOR}, {SessionRole.CONTRACT_AUTHOR}};
 	}
 
@@ -277,7 +277,7 @@ public final class ClaudeSessionsTest
 	public Object[][] sessionParts()
 	{
 		return new Object[][] {{SessionRole.TRIAL, Part.DEVELOPMENT}, {SessionRole.TRIAL, Part.HELD_OUT},
-			{SessionRole.JUDGE, Part.HELD_OUT}, {SessionRole.TRIAGE, Part.DEVELOPMENT},
+			{SessionRole.JUDGE, Part.HELD_OUT}, {SessionRole.TRIAL_FAILURE_CLASSIFIER, Part.DEVELOPMENT},
 			{SessionRole.PROMPT_AUTHOR, Part.DEVELOPMENT}, {SessionRole.CONTRACT_AUTHOR, Part.DEVELOPMENT}};
 	}
 

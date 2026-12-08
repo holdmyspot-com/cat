@@ -107,7 +107,7 @@ public final class SessionUsageDriverTest
 			switch (role)
 			{
 				case TRIAL, JUDGE -> requireThat(trialStages, "trialStages").contains(record.stage());
-				case TRIAGE, APPROACH_RANKER, PROMPT_AUTHOR ->
+				case TRIAL_FAILURE_CLASSIFIER, PROMPT_APPROACH_RANKER, PROMPT_AUTHOR ->
 					requireThat(record.stage(), "stage(" + role + ")").isEqualTo(OptimizationStage.DEVELOPMENT);
 				case CONTRACT_AUTHOR -> throw new AssertionError("The driver started a contract author session");
 			}
@@ -304,7 +304,7 @@ public final class SessionUsageDriverTest
 				});
 			DriverContext context = new DriverContext(original.fileLocks(), refusing, original.sessions(),
 				original.workspace(), original.interrupts(), original.clock(), original.overlays(), original.judge(),
-				original.triage(), original.ranking(), original.promptAuthor(), original.values(), original.deliverer(),
+				original.classifier(), original.ranking(), original.promptAuthor(), original.values(), original.deliverer(),
 				original.calibrator(), original.terminator(), original.leftoverSessions(), original.editableFiles(),
 				original.promptSources(), original.environment(), original.lockFile(), original.random(),
 				original.settings(), original.json(), original.temporaryDirectory());
@@ -343,15 +343,15 @@ public final class SessionUsageDriverTest
 			harness.trials(_ -> harness.failed());
 			TrialProfile support = new TrialProfile("support-model", "support-effort");
 			DriverContext context = harness.context(new ExtraPermissionSessions(harness.sessions(),
-				ExtraPermissions.NONE, Map.of(SessionRole.TRIAGE, support)));
+				ExtraPermissions.NONE, Map.of(SessionRole.TRIAL_FAILURE_CLASSIFIER, support)));
 			try (Driver driver = Driver.open(context, DriverHarness.CAMPAIGN).orElseThrow())
 			{
 				harness.runUntil(driver, () -> harness.sessions().sessions().stream().
-					anyMatch(session -> session.request().role() == SessionRole.TRIAGE));
-				List<SessionUsageRecord> triages = recorded(harness).stream().
-					filter(record -> record.role().equals(SessionRole.TRIAGE.label())).toList();
-				requireThat(triages, "triages").isNotEmpty();
-				for (SessionUsageRecord record : triages)
+					anyMatch(session -> session.request().role() == SessionRole.TRIAL_FAILURE_CLASSIFIER));
+				List<SessionUsageRecord> classifiers = recorded(harness).stream().
+					filter(record -> record.role().equals(SessionRole.TRIAL_FAILURE_CLASSIFIER.label())).toList();
+				requireThat(classifiers, "classifiers").isNotEmpty();
+				for (SessionUsageRecord record : classifiers)
 				{
 					requireThat(record.model(), "model").isEqualTo("support-model");
 					requireThat(record.effort(), "effort").isEqualTo("support-effort");

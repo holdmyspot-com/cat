@@ -80,7 +80,7 @@ public final class ApproachRankingPrompt implements ApproachRankingProtocol
 		String turn = prompt.fill(Map.of("cell", brief.cell(), "failures", json.writeValueAsString(failures),
 			"earlier_attempts", PromptAuthorPrompt.earlierAttemptsTable(brief.earlierManifests()),
 			"approaches", json.writeValueAsString(approaches), "result_schema", schema));
-		return new SessionRequest(SessionRole.APPROACH_RANKER, Part.DEVELOPMENT, directory, List.of(turn), List.of(),
+		return new SessionRequest(SessionRole.PROMPT_APPROACH_RANKER, Part.DEVELOPMENT, directory, List.of(turn), List.of(),
 			Duration.ofMinutes(10), brief.contract().judge().profile());
 	}
 

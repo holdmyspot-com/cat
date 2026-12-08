@@ -14,9 +14,9 @@ import com.holdmyspot.cat.common.optimizer.contract.Requirement;
 import com.holdmyspot.cat.common.optimizer.contract.TestValueJson;
 import com.holdmyspot.cat.common.optimizer.evidence.ActivityFile;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionExampleEvidence;
-import com.holdmyspot.cat.common.optimizer.execution.AssertionReview;
-import com.holdmyspot.cat.common.optimizer.execution.AssertionReview.Finding;
-import com.holdmyspot.cat.common.optimizer.execution.AssertionReview.Kind;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionLint;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Finding;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Kind;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionVerdict;
 import com.holdmyspot.cat.common.optimizer.execution.JudgeProtocol;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
@@ -49,7 +49,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Runs the judged checks of mechanically valid prompt tests through the caller's judge callback. The caller assigns
- * record keys to the unchanged inputs of each example or review and schedules new attempts when a check is incomplete.
+ * record keys to the unchanged inputs of each example or lint and schedules new attempts when a check is incomplete.
  */
 public final class JudgedAssertionChecks
 {
@@ -57,7 +57,7 @@ public final class JudgedAssertionChecks
 	private final JsonMapper json;
 	private final JudgeProtocol judge;
 	private final AssertionExampleEvidence examples;
-	private final AssertionReview reviews;
+	private final AssertionLint lints;
 	private final CampaignStore store;
 	private final String campaignId;
 	private final JudgeCallback callback;
@@ -84,7 +84,7 @@ public final class JudgedAssertionChecks
 		this.json = json;
 		this.judge = judge;
 		this.examples = new AssertionExampleEvidence(json, judge);
-		this.reviews = new AssertionReview(json);
+		this.lints = new AssertionLint(json);
 		this.store = store;
 		this.campaignId = campaignId;
 		this.callback = callback;
@@ -149,37 +149,37 @@ public final class JudgedAssertionChecks
 	}
 
 	/**
-	 * Retrieves a complete assertion review or attempts the review once.
+	 * Retrieves a complete assertion lint or attempts the lint once.
 	 *
-	 * @param key the campaign record key for these review inputs
+	 * @param key the campaign record key for these lint inputs
 	 * @param profile the frozen judge profile
-	 * @param test the mechanically valid test to review
+	 * @param test the mechanically valid test to lint
 	 * @param requirements contract requirements by ID
 	 * @param judgeDirectory a directory that holds no prompt files
-	 * @return the review findings, an empty list for a valid review without findings or a mechanical-only test,
-	 *   or an empty optional when an attempt gives no complete review
+	 * @return the lint findings, an empty list for a valid lint without findings or a mechanical-only test,
+	 *   or an empty optional when an attempt gives no complete lint
 	 * @throws NullPointerException if an argument is null
 	 * @throws IllegalArgumentException if the requirements omit one that a judged assertion checks
 	 * @throws IOException if the stored result cannot be read, the session fails to start, or the result cannot be
 	 *   written
 	 * @throws InterruptedException if the operation is interrupted
 	 */
-	public Optional<List<Finding>> review(Sha256 key, AssertionEvaluatorProfile profile, PromptTest test,
+	public Optional<List<Finding>> lint(Sha256 key, AssertionEvaluatorProfile profile, PromptTest test,
 		Map<String, Requirement> requirements, Path judgeDirectory) throws IOException, InterruptedException
 	{
 		requireThat(key, "key").isNotNull();
 		requireThat(test, "test").isNotNull();
-		SessionRequest request = reviews.request(judgeDirectory, profile, test.assertions(), requirements).orElse(null);
+		SessionRequest request = lints.request(judgeDirectory, profile, test.assertions(), requirements).orElse(null);
 		if (request == null)
 			return Optional.of(List.of());
 
 		ObjectNode identity = identity("review", test.id());
 		ObjectNode stored = store.readAssertionCheck(campaignId, key).orElse(null);
 		if (stored != null)
-			return Optional.of(readReview(stored, identity));
+			return Optional.of(readLint(stored, identity));
 
 		Optional<List<Finding>> findings = run(request, profile).flatMap(result ->
-			reviews.findings(result, test.assertions()));
+			lints.findings(result, test.assertions()));
 		if (findings.isEmpty())
 			return Optional.empty();
 		ObjectNode record = json.createObjectNode();
@@ -191,7 +191,7 @@ public final class JudgedAssertionChecks
 				put("rationale", finding.rationale()).put("tool", finding.tool());
 		}
 		ObjectNode first = store.writeAssertionCheck(campaignId, key, record);
-		return Optional.of(readReview(first, identity));
+		return Optional.of(readLint(first, identity));
 	}
 
 	/**
@@ -325,14 +325,14 @@ public final class JudgedAssertionChecks
 	}
 
 	/**
-	 * Reads a stored review using the stored finding format.
+	 * Reads a stored lint using the stored finding format.
 	 *
 	 * @param record the stored record
 	 * @param identity the expected identity
 	 * @return the stored findings
-	 * @throws IOException if the record does not contain a complete review of the test
+	 * @throws IOException if the record does not contain a complete lint of the test
 	 */
-	private static List<Finding> readReview(ObjectNode record, ObjectNode identity) throws IOException
+	private static List<Finding> readLint(ObjectNode record, ObjectNode identity) throws IOException
 	{
 		try
 		{
@@ -349,7 +349,7 @@ public final class JudgedAssertionChecks
 		}
 		catch (IllegalArgumentException e)
 		{
-			throw new IOException("Malformed stored assertion review for " + identity.path("test_id").asString(), e);
+			throw new IOException("Malformed stored assertion lint for " + identity.path("test_id").asString(), e);
 		}
 	}
 

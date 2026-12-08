@@ -8,8 +8,8 @@ import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
-import com.holdmyspot.cat.common.optimizer.execution.AssertionReview;
-import com.holdmyspot.cat.common.optimizer.execution.prompt.AssertionReviewPrompt;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionLint;
+import com.holdmyspot.cat.common.optimizer.execution.prompt.AssertionLintPrompt;
 import com.holdmyspot.cat.common.optimizer.proposal.PromptTemplate;
 
 import java.util.List;
@@ -20,19 +20,19 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Tests the instructions for reviewing a test's assertion scopes.
+ * Tests the instructions for linting a test's assertion scopes.
  */
-public final class AssertionReviewPromptTest
+public final class AssertionLintPromptTest
 {
 	/**
 	 * Creates the test.
 	 */
-	public AssertionReviewPromptTest()
+	public AssertionLintPromptTest()
 	{
 	}
 
 	/**
-	 * Verifies that the packaged review instructions give the reviewer the evidence boundaries and each decision.
+	 * Verifies that the packaged lint instructions give the linter the evidence boundaries and each decision.
 	 */
 	@Test
 	public void directsAllThreeDecisions()
@@ -40,7 +40,7 @@ public final class AssertionReviewPromptTest
 		// Requirement: R-L16
 		// Requirement: R-L19
 		// Requirement: R-L20
-		String prompt = PromptTemplate.load("/optimizer/assertions/assertion-review.md").fill(Map.of(
+		String prompt = PromptTemplate.load("/optimizer/assertions/assertion-lint.md").fill(Map.of(
 			"assertions", "[{\"id\":\"ask_first\"}]", "result_schema", "{}"));
 		requireThat(prompt, "prompt").contains("\"id\":\"ask_first\"").
 			contains("response_depends_on_actions").contains("actions_depends_only_on_replies").
@@ -48,7 +48,7 @@ public final class AssertionReviewPromptTest
 	}
 
 	/**
-	 * Checks that the review prompt tells the reviewer that every row carries every key that the result schema requires,
+	 * Checks that the lint prompt tells the linter that every row carries every key that the result schema requires,
 	 * the {@code tool} key included, and that a row whose decision no tool makes sets it to null, because a reply
 	 * that omits the key is discarded as a whole.
 	 */
@@ -56,8 +56,8 @@ public final class AssertionReviewPromptTest
 	public void requiresEveryRowKeyIncludingNullTool()
 	{
 		JsonMapper json = JsonMapper.builder().build();
-		JsonNode rowSchema = json.readTree(AssertionReview.resultSchema()).get("properties").get("reviews").get("items");
-		String prompt = PromptTemplate.load("/optimizer/assertions/assertion-review.md").fill(Map.of(
+		JsonNode rowSchema = json.readTree(AssertionLint.resultSchema()).get("properties").get("reviews").get("items");
+		String prompt = PromptTemplate.load("/optimizer/assertions/assertion-lint.md").fill(Map.of(
 			"assertions", "[]", "result_schema", "{}")).replaceAll("\\s+", " ");
 		JsonNode required = rowSchema.get("required");
 		requireThat(required.size(), "requiredKeys").isEqualTo(4);
@@ -68,14 +68,14 @@ public final class AssertionReviewPromptTest
 	}
 
 	/**
-	 * Checks that the review instructions direct the reviewer to refuse a degree word that has no measurable condition
+	 * Checks that the lint instructions direct the linter to refuse a degree word that has no measurable condition
 	 * and to accept one that the assertion's {@code judge_reason} explains, and to give one row for each finding.
 	 */
 	@Test
 	public void directsDegreeWordFinding()
 	{
 		// Requirement: R-L24
-		String prompt = PromptTemplate.load("/optimizer/assertions/assertion-review.md").fill(Map.of(
+		String prompt = PromptTemplate.load("/optimizer/assertions/assertion-lint.md").fill(Map.of(
 			"assertions", "[]", "result_schema", "{}")).replaceAll("\\s+", " ");
 		requireThat(prompt, "prompt").contains("`degree_word_without_measurable_condition`").
 			contains("a measurable condition").contains("Name the word in `rationale`").
@@ -103,7 +103,7 @@ public final class AssertionReviewPromptTest
 			"tool-used delegate", "The delegation happened."), "brevity");
 
 		JsonMapper json = JsonMapper.builder().build();
-		String prompt = new AssertionReviewPrompt(json).render(List.of(reasoned, unreasoned, mechanical),
+		String prompt = new AssertionLintPrompt(json).render(List.of(reasoned, unreasoned, mechanical),
 			Map.of("brevity", brevity));
 		int start = prompt.indexOf("<assertions>") + "<assertions>".length();
 		JsonNode assertions = json.readTree(prompt.substring(start, prompt.indexOf("</assertions>", start)));
@@ -118,7 +118,7 @@ public final class AssertionReviewPromptTest
 	 * Checks that rendering includes tools and scopes without expanding placeholders or including unrelated requirements.
 	 */
 	@Test
-	public void rendersOnlyReviewDeclarations()
+	public void rendersOnlyLintDeclarations()
 	{
 		// Requirement: R-L16
 		// Requirement: R-L19
@@ -136,7 +136,7 @@ public final class AssertionReviewPromptTest
 			"tool-used delegate", "The delegation happened."), "explain");
 
 		JsonMapper json = JsonMapper.builder().build();
-		String prompt = new AssertionReviewPrompt(json).render(List.of(judged, legacy, mechanical),
+		String prompt = new AssertionLintPrompt(json).render(List.of(judged, legacy, mechanical),
 			Map.of("explain", explain, "unrelated", unused));
 		int start = prompt.indexOf("<assertions>") + "<assertions>".length();
 		int end = prompt.indexOf("</assertions>", start);

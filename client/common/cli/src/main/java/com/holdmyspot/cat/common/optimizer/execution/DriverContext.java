@@ -34,7 +34,7 @@ import tools.jackson.databind.json.JsonMapper;
  * @param clock the clock
  * @param overlays the candidates' overlays
  * @param judge builds judge requests and reads their verdicts
- * @param triage builds triage requests and reads the impacts of failed development trials
+ * @param classifier builds classifier requests and reads the impacts of failed development trials
  * @param ranking ranks a cell's approaches before its round reserves prompt authors
  * @param promptAuthor builds prompt author requests and reads their reports
  * @param values builds the requests of the sessions that add development values after a certification
@@ -61,7 +61,8 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPort sessions, WorkspacePort workspace,
 	HostInterruptSignal interrupts, Clock clock, CandidateOverlays overlays, JudgeProtocol judge,
-	TriageProtocol triage, ApproachRankingProtocol ranking, PromptAuthorProtocol promptAuthor, ValuesProtocol values,
+	TrialFailureClassifierProtocol classifier, ApproachRankingProtocol ranking, PromptAuthorProtocol promptAuthor,
+		ValuesProtocol values,
 	Deliverer deliverer,
 	CapCalibrator calibrator, ProcessTerminator terminator, LeftoverNestedSessions leftoverSessions,
 	EditableFiles editableFiles, Set<Path> promptSources, MeasurementIdentity environment, Path lockFile,
@@ -80,7 +81,7 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 	 * @param clock the clock
 	 * @param overlays the candidates' overlays
 	 * @param judge builds judge requests and reads their verdicts
-	 * @param triage builds triage requests and reads the impacts of failed development trials
+	 * @param classifier builds classifier requests and reads the impacts of failed development trials
 	 * @param ranking builds and validates approach rankings
 	 * @param promptAuthor builds prompt author requests and reads their reports
 	 * @param values builds the requests of the sessions that add development values after a certification
@@ -113,7 +114,7 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 		requireThat(clock, "clock").isNotNull();
 		requireThat(overlays, "overlays").isNotNull();
 		requireThat(judge, "judge").isNotNull();
-		requireThat(triage, "triage").isNotNull();
+		requireThat(classifier, "classifier").isNotNull();
 		requireThat(ranking, "ranking").isNotNull();
 		requireThat(promptAuthor, "promptAuthor").isNotNull();
 		requireThat(values, "values").isNotNull();
@@ -152,7 +153,7 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 	 * @param clock the clock
 	 * @param overlays the candidates' overlays
 	 * @param judge builds judge requests and reads their verdicts
-	 * @param triage builds triage requests and reads the impacts of failed development trials
+	 * @param classifier builds classifier requests and reads the impacts of failed development trials
 	 * @param ranking builds and validates approach rankings
 	 * @param promptAuthor builds prompt author requests and reads their reports
 	 * @param values builds the requests of the sessions that add development values
@@ -173,13 +174,13 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 	 */
 	public DriverContext(FileLocks fileLocks, CampaignStore store, SessionPort sessions, WorkspacePort workspace,
 		HostInterruptSignal interrupts, Clock clock, CandidateOverlays overlays, JudgeProtocol judge,
-		TriageProtocol triage, ApproachRankingProtocol ranking, PromptAuthorProtocol promptAuthor,
+		TrialFailureClassifierProtocol classifier, ApproachRankingProtocol ranking, PromptAuthorProtocol promptAuthor,
 		ValuesProtocol values, Deliverer deliverer, CapCalibrator calibrator, ProcessTerminator terminator,
 		LeftoverNestedSessions leftoverSessions, EditableFiles editableFiles, Set<Path> promptSources,
 		MeasurementIdentity environment,
 		Path lockFile, RandomGenerator random, SliceSettings settings, JsonMapper json, Path temporaryDirectory)
 	{
-		this(fileLocks, store, sessions, workspace, interrupts, clock, overlays, judge, triage, ranking, promptAuthor,
+		this(fileLocks, store, sessions, workspace, interrupts, clock, overlays, judge, classifier, ranking, promptAuthor,
 			values, deliverer, calibrator, terminator, leftoverSessions, editableFiles, promptSources, environment, lockFile,
 			random, settings, json, Map.of(), temporaryDirectory);
 	}

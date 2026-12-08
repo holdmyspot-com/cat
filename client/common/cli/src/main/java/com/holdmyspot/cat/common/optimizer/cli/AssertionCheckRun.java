@@ -8,7 +8,7 @@ import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
 import com.holdmyspot.cat.common.optimizer.contract.TestValueJson;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
-import com.holdmyspot.cat.common.optimizer.execution.AssertionReview.Finding;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Finding;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.lint.JudgedChecks;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks;
@@ -53,7 +53,7 @@ final class AssertionCheckRun implements Consumer<Assessment>, JudgedChecks
 	private final Path directory;
 	private final Sha256 base;
 	private final AssertionAttemptFile attempts;
-	private final TrialProfile reviewProfile;
+	private final TrialProfile lintProfile;
 	private final Map<String, TestReport> reports = new LinkedHashMap<>();
 	private Assessment observed;
 
@@ -67,10 +67,10 @@ final class AssertionCheckRun implements Consumer<Assessment>, JudgedChecks
 	 * @param directory the private judge directory
 	 * @param base the snapshot of the default project
 	 * @param attempts persists failures across slices
-	 * @param reviewProfile the model and effort for assertion review
+	 * @param lintProfile the model and effort for assertion lint
 	 */
 	AssertionCheckRun(JsonMapper json, ProposalSchema schema, JudgedAssertionChecks checks, Path project,
-		Path directory, Sha256 base, AssertionAttemptFile attempts, TrialProfile reviewProfile)
+		Path directory, Sha256 base, AssertionAttemptFile attempts, TrialProfile lintProfile)
 	{
 		this.json = json;
 		this.schema = schema;
@@ -79,7 +79,7 @@ final class AssertionCheckRun implements Consumer<Assessment>, JudgedChecks
 		this.directory = directory;
 		this.base = base;
 		this.attempts = attempts;
-		this.reviewProfile = reviewProfile;
+		this.lintProfile = lintProfile;
 	}
 
 	/**
@@ -167,7 +167,7 @@ final class AssertionCheckRun implements Consumer<Assessment>, JudgedChecks
 	}
 
 	/**
-	 * Checks a test's prepared examples and reviews its assertion declarations.
+	 * Checks a test's prepared examples and lints its assertion declarations.
 	 *
 	 * @param test the test that passed its mechanical checks
 	 * @param inputs the eligible declarations and frozen judge
@@ -196,20 +196,20 @@ final class AssertionCheckRun implements Consumer<Assessment>, JudgedChecks
 			judgments.add(ExampleJudgment.of(result));
 		}
 
-		AssertionEvaluatorProfile reviewer = inputs.judge().withProfile(reviewProfile);
-		String reviewDefinition = schema.judgedCheckDefinition(test, inputs.requirements(), reviewer);
-		Sha256 key = Sha256.of(("review\n" + reviewDefinition).getBytes(StandardCharsets.UTF_8));
+		AssertionEvaluatorProfile linter = inputs.judge().withProfile(lintProfile);
+		String lintDefinition = schema.judgedCheckDefinition(test, inputs.requirements(), linter);
+		Sha256 key = Sha256.of(("review\n" + lintDefinition).getBytes(StandardCharsets.UTF_8));
 		for (int count = attempts.failures(key); count < ATTEMPTS; ++count)
 		{
-			Optional<List<Finding>> review = checks.review(key, reviewer, test, inputs.requirements(), directory);
-			if (review.isPresent())
+			Optional<List<Finding>> lint = checks.lint(key, linter, test, inputs.requirements(), directory);
+			if (lint.isPresent())
 			{
 				attempts.decided(key);
-				return report(test, judgments, review.orElseThrow(), refusals);
+				return report(test, judgments, lint.orElseThrow(), refusals);
 			}
 			attempts.failed(key, count + 1);
 		}
-		throw new Unavailable("The assertion review of prompt test `" + test.id() + "`");
+		throw new Unavailable("The assertion lint of prompt test `" + test.id() + "`");
 	}
 
 	/**
@@ -271,9 +271,9 @@ final class AssertionCheckRun implements Consumer<Assessment>, JudgedChecks
 	/**
 	 * Collects reportable findings and adds a refusal when an assertion needs unavailable evidence.
 	 *
-	 * @param test the reviewed test
+	 * @param test the linted test
 	 * @param examples the test's example judgments
-	 * @param findings the test's review findings
+	 * @param findings the test's lint findings
 	 * @param refusals the correction diagnostics to append to
 	 * @return the report
 	 */

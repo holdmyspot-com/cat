@@ -81,7 +81,7 @@ import com.holdmyspot.cat.common.optimizer.execution.VerdictRecords;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.ApproachRankingPrompt;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.JudgePrompt;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.PromptAuthorPrompt;
-import com.holdmyspot.cat.common.optimizer.execution.prompt.TriagePrompt;
+import com.holdmyspot.cat.common.optimizer.execution.prompt.TrialFailureClassifierPrompt;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.ValuesPrompt;
 import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
@@ -5842,7 +5842,7 @@ public final class OptimizerCore implements Core
 		JudgedAssertionChecks checks = new JudgedAssertionChecks(scope.json(), new JudgePrompt(scope.json(),
 			directory), store, id, request -> assertionJudge(port, request, slice));
 		return new AssertionCheckRun(scope.json(), schema, checks, project, directory, campaign.incumbent().snapshot(),
-			assertionAttempts(campaign), scope.profiles().assertionReviewProfile());
+			assertionAttempts(campaign), scope.profiles().assertionLintProfile());
 	}
 
 	/**
@@ -6531,13 +6531,13 @@ public final class OptimizerCore implements Core
 		FileInventory inventory = fork.inventory();
 		CampaignStore store = scope.store();
 		EditableFiles editableFiles = editableFiles(root, campaign, inventory);
-		Path triageDirectory = directory.resolve("triage");
-		Files.createDirectories(triageDirectory);
+		Path classifierDirectory = directory.resolve("trial-failure-classifier");
+		Files.createDirectories(classifierDirectory);
 		Path valuesDirectory = directory.resolve("values");
 		Files.createDirectories(valuesDirectory);
 		Set<Path> promptSources = promptSources(root, campaign);
 		JudgePrompt judge = judgePrompt(campaign);
-		TriagePrompt triage = new TriagePrompt(scope.json(), triageDirectory);
+		TrialFailureClassifierPrompt classifier = new TrialFailureClassifierPrompt(scope.json(), classifierDirectory);
 		PromptAuthorPrompt promptAuthor = new PromptAuthorPrompt(scope.json(), schema, promptSources,
 			loaderFiles(campaign));
 		ValuesPrompt values = new ValuesPrompt(scope.json(), schema, valuesDirectory,
@@ -6549,9 +6549,9 @@ public final class OptimizerCore implements Core
 			harnesses = trialSessions(campaign, owner);
 		return new DriverContext(scope.fileLocks(), store, owner, fork.workspace(), runInterrupts(),
 			scope.clock(),
-			new FileCandidateOverlays(directory, inventory, fork::version, scope.json(), scope.fileReplacer()), judge, triage,
-			new ApproachRankingPrompt(scope.json(), triageDirectory), promptAuthor,
-			values,
+			new FileCandidateOverlays(directory, inventory, fork::version, scope.json(), scope.fileReplacer()), judge,
+				classifier,
+			new ApproachRankingPrompt(scope.json(), classifierDirectory), promptAuthor, values,
 			new Delivery(store, fork.workspace(), scope.forks(), scope.json(), scope.fileReplacer(),
 				editableFiles.loaderConfiguration())::deliver,
 			scope.calibrator(),

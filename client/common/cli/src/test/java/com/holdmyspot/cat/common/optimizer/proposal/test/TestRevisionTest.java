@@ -12,8 +12,8 @@ import com.holdmyspot.cat.common.optimizer.contract.InvalidProposalException;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
-import com.holdmyspot.cat.common.optimizer.execution.AssertionReview.Finding;
-import com.holdmyspot.cat.common.optimizer.execution.AssertionReview.Kind;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Finding;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Kind;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.port.FollowUp;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -290,7 +290,7 @@ public final class TestRevisionTest
 
 		String brief = protocol.request(ContractToolSessions.PROMPT_SYSTEM, reported).turns().getFirst();
 
-		requireThat(brief, "brief").contains("### Assertion review warnings").
+		requireThat(brief, "brief").contains("### Assertion lint warnings").
 			contains("Test `formatting`, assertion `uses_requested_tone`. " +
 				"`file-exists` can decide whether the action happened.").
 			contains("A recorded update identifies the action.").doesNotContain("Only the sibling reply matters.").

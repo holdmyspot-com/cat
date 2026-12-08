@@ -49,7 +49,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.TrialAttemptFailure;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialFiles;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialState;
-import com.holdmyspot.cat.common.optimizer.campaign.Triage;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClassification;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
 import com.holdmyspot.cat.common.optimizer.contract.Cell;
@@ -75,7 +75,7 @@ import com.holdmyspot.cat.common.optimizer.delivery.DeliveredTest;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveryResult;
 import com.holdmyspot.cat.common.optimizer.execution.InFlight.Judging;
 import com.holdmyspot.cat.common.optimizer.execution.InFlight.Pending;
-import com.holdmyspot.cat.common.optimizer.execution.InFlight.Triaging;
+import com.holdmyspot.cat.common.optimizer.execution.InFlight.Classifying;
 import com.holdmyspot.cat.common.optimizer.execution.SessionEvents.Event;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.ValuesPrompt;
 import com.holdmyspot.cat.common.optimizer.inventory.AttemptReview;
@@ -167,9 +167,9 @@ public final class Driver implements AutoCloseable
 	 */
 	public static final int JUDGE_ATTEMPTS = 3;
 	/**
-	 * Count a development failure as blocking after this many failed triage attempts.
+	 * Count a development failure as blocking after this many failed classifier attempts.
 	 */
-	public static final int TRIAGE_ATTEMPTS = 3;
+	public static final int CLASSIFIER_ATTEMPTS = 3;
 	/**
 	 * Stop the slice with an infrastructure failure after this many prompt author sessions fail.
 	 */
@@ -209,7 +209,7 @@ public final class Driver implements AutoCloseable
 	private final Set<TrialKey> heldContinuations = new HashSet<>();
 	private final Object trialProgressLock = new Object();
 	private final List<Judging> judgingQueue = new ArrayList<>();
-	private final List<Triaging> triageQueue = new ArrayList<>();
+	private final List<Classifying> classifierQueue = new ArrayList<>();
 	private final SliceEvidence evidence = new SliceEvidence();
 	/**
 	 * The overlay identity of each snapshot that this slice staged.
@@ -501,7 +501,7 @@ public final class Driver implements AutoCloseable
 
 	/**
 	 * Advances the campaign without blocking. A step consumes the sessions that ended, stops the slice on a host
-	 * interrupt or at the end of the grace period, starts pending triages and judges, and before the slice's deadline
+	 * interrupt or at the end of the grace period, starts pending classifiers and judges, and before the slice's deadline
 	 * starts the session that writes reproduction values after a failed certification attempt, commits, starts a prompt
 	 * author session and admits trials. Work whose logical trial the campaign discarded ends without an outcome.
 	 *
@@ -551,7 +551,7 @@ public final class Driver implements AutoCloseable
 			cancel("The measurement conditions changed", now);
 
 		refreshHarnessHolds(now);
-		boolean started = startTriages(now);
+		boolean started = startClassifiers(now);
 		started |= startJudges(now);
 		discardRemovedTrials(now);
 		boolean canResume = cancellationEnd == null && now.isBefore(deadline) && isAdmissible() &&
@@ -675,13 +675,13 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Indicates whether no session runs and no completed trial waits for its judge or triage.
+	 * Indicates whether no session runs and no completed trial waits for its judge or classifier.
 	 *
 	 * @return {@code true} if nothing is in flight
 	 */
 	private boolean isDrained()
 	{
-		return inFlight.isEmpty() && judgingQueue.isEmpty() && triageQueue.isEmpty();
+		return inFlight.isEmpty() && judgingQueue.isEmpty() && classifierQueue.isEmpty();
 	}
 
 	/**
@@ -892,7 +892,7 @@ public final class Driver implements AutoCloseable
 		{
 			case InFlight.Trial trial -> trialEnded(trial, result, event.failure(), now);
 			case InFlight.Judge judge -> judgeEnded(judge.judging(), result, event.failure(), now);
-			case InFlight.Triage triage -> triageEnded(triage.triaging(), result, event.failure());
+			case InFlight.Classifier classifier -> classifierEnded(classifier.classifying(), result, event.failure());
 			case InFlight.Ranking ranking -> rankingEnded(ranking, result, event.failure());
 			case InFlight.PromptAuthor promptAuthor -> promptAuthorEnded(promptAuthor, result, event.failure());
 			case InFlight.Values values -> valuesEnded(values, result, event.failure());
@@ -946,8 +946,8 @@ public final class Driver implements AutoCloseable
 		{
 			case InFlight.Trial _ -> SessionRole.TRIAL;
 			case InFlight.Judge _ -> SessionRole.JUDGE;
-			case InFlight.Triage _ -> SessionRole.TRIAGE;
-			case InFlight.Ranking _ -> SessionRole.APPROACH_RANKER;
+			case InFlight.Classifier _ -> SessionRole.TRIAL_FAILURE_CLASSIFIER;
+			case InFlight.Ranking _ -> SessionRole.PROMPT_APPROACH_RANKER;
 			case InFlight.PromptAuthor _ -> SessionRole.PROMPT_AUTHOR;
 			case InFlight.Values _ -> SessionRole.CONTRACT_AUTHOR;
 		};
@@ -1042,7 +1042,7 @@ public final class Driver implements AutoCloseable
 	 * failing tool decided: the assertions without a {@code tool}, the assertions whose failed tool leaves them to the
 	 * judge. The judge receives the tool results as evidence. A trial whose tools decide every assertion starts no
 	 * judge: it passes with the record of its tools, or fails with the record of each failed tool, and a failed
-	 * development trial waits for its triage before the failure is recorded. A tool that the record cannot decide, or
+	 * development trial waits for its classifier before the failure is recorded. A tool that the record cannot decide, or
 	 * evidence that cannot be rendered, makes the attempt an infrastructure failure. A failure to read required
 	 * trial evidence escapes.
 	 *
@@ -1089,7 +1089,7 @@ public final class Driver implements AutoCloseable
 
 	/**
 	 * Records a trial whose built-in tools decided every assertion. A failed development or race trial waits for its
-	 * triage before the failure is recorded.
+	 * classifier before the failure is recorded.
 	 *
 	 * @param trial the trial session
 	 * @param completed the trial session's result
@@ -1118,7 +1118,7 @@ public final class Driver implements AutoCloseable
 		Optional<String> section = renderEvidence(trial.key(), completed, now);
 		if (section.isPresent())
 		{
-			triageQueue.add(new Triaging(trial.key(), testCase, completed, section.get(), results, record, failures,
+			classifierQueue.add(new Classifying(trial.key(), testCase, completed, section.get(), results, record, failures,
 				1, trial.concurrency(), Optional.empty()));
 		}
 	}
@@ -1486,7 +1486,7 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Consumes the end of a judge session. A valid verdict completes the trial, after the triage of a failed
+	 * Consumes the end of a judge session. A valid verdict completes the trial, after the classifier of a failed
 	 * development trial; anything else reruns the judge with the same evidence.
 	 *
 	 * @param judging the judged trial
@@ -1561,8 +1561,8 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Completes a judged trial, or queues the triage of a failed development trial. A trial whose built-in tool failed
-	 * under {@code on_tool_failure: fail} fails whatever the judge decided, with the tool's assertion among its
+	 * Completes a judged trial, or queues the classifier of a failed development trial. A trial whose built-in tool
+	 * failed under {@code on_tool_failure: fail} fails whatever the judge decided, with the tool's assertion among its
 	 * failures and the judge's own failures after it.
 	 *
 	 * @param judging one of the trial's judged scopes
@@ -1599,8 +1599,8 @@ public final class Driver implements AutoCloseable
 				return;
 			section = rendered.get();
 		}
-		triageQueue.add(new Triaging(judging.key(), judging.testCase(), judging.evidence(), section, judging.results(),
-			rationale, failures, 1, judging.concurrency(), Optional.of(judging.judge().profile())));
+		classifierQueue.add(new Classifying(judging.key(), judging.testCase(), judging.evidence(), section,
+			judging.results(), rationale, failures, 1, judging.concurrency(), Optional.of(judging.judge().profile())));
 	}
 
 	/**
@@ -1627,26 +1627,26 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Indicates whether a triage session was started or failed to start. Starts triages of failed development trials
-	 * while capacity is free and no throttle holds admissions. The grace period does not stop triages, since a trial
-	 * without a recorded outcome reruns.
+	 * Indicates whether a classifier session was started or failed to start. Starts classifiers of failed development
+	 * trials while capacity is free and no throttle holds admissions. The grace period does not stop classifiers, since a
+	 * trial without a recorded outcome reruns.
 	 *
 	 * @param now the current time
-	 * @return {@code true} if a triage session was started or failed to start
+	 * @return {@code true} if a classifier session was started or failed to start
 	 * @throws IOException if the store or the worktree cannot be read or written
 	 */
-	private boolean startTriages(Instant now) throws IOException
+	private boolean startClassifiers(Instant now) throws IOException
 	{
 		boolean started = false;
-		while (!triageQueue.isEmpty() && freeCapacity() > 0 && ownerAllowsAdmission(now))
+		while (!classifierQueue.isEmpty() && freeCapacity() > 0 && ownerAllowsAdmission(now))
 		{
-			Triaging triaging = triageQueue.removeFirst();
-			if (findRunningTrial(triaging.key()).isEmpty())
+			Classifying classifying = classifierQueue.removeFirst();
+			if (findRunningTrial(classifying.key()).isEmpty())
 				continue;
 			started = true;
-			SessionRequest request = context.triage().request(campaign.contract().judge().profile(),
-				triaging.testCase(), triaging.evidence(), triaging.results(), triaging.evidenceSection(),
-				triaging.rationale());
+			SessionRequest request = context.classifier().request(campaign.contract().judge().profile(),
+				classifying.testCase(), classifying.evidence(), classifying.results(), classifying.evidenceSection(),
+				classifying.rationale());
 			SessionHandle handle;
 			try
 			{
@@ -1654,86 +1654,87 @@ public final class Driver implements AutoCloseable
 			}
 			catch (IOException e)
 			{
-				triageFailed(triaging, "The triage session could not start: " + describe(e));
+				classifierFailed(classifying, "The trial failure classifier session could not start: " + describe(e));
 				continue;
 			}
-			trackUsage(handle, request, OptimizationStage.of(triaging.key().purpose()), campaign.header().harness());
-			register(new InFlight.Triage(triaging, handle));
+			trackUsage(handle, request, OptimizationStage.of(classifying.key().purpose()), campaign.header().harness());
+			register(new InFlight.Classifier(classifying, handle));
 		}
 		return started;
 	}
 
 	/**
-	 * Consumes the end of a triage session. A valid impact records the trial's failure; anything else reruns the
-	 * triage with the same evidence.
+	 * Consumes the end of a classifier session. A valid impact records the trial's failure; anything else reruns the
+	 * classifier with the same evidence.
 	 *
-	 * @param triaging the failed trial
+	 * @param classifying the failed trial
 	 * @param result the session's result, or {@code null} if the session failed with an exception
 	 * @param failure the exception, or {@code null}
 	 * @throws IOException if the store or the worktree cannot be read or written
 	 */
-	private void triageEnded(Triaging triaging, SessionResult result, Throwable failure)
+	private void classifierEnded(Classifying classifying, SessionResult result, Throwable failure)
 		throws IOException
 	{
-		if (findRunningTrial(triaging.key()).isEmpty())
+		if (findRunningTrial(classifying.key()).isEmpty())
 			return;
 		String reason;
 		switch (result)
 		{
-			case null -> reason = "The triage session failed: " + describe(failure);
+			case null -> reason = "The trial failure classifier session failed: " + describe(failure);
 			case SessionResult.Completed completed ->
 			{
-				Optional<Triage> triage = context.triage().triage(completed);
-				if (triage.isPresent())
+				Optional<TrialFailureClassification> classification = context.classifier().classification(completed);
+				if (classification.isPresent())
 				{
-					completeTriaged(triaging, triage.get());
+					completeClassified(classifying, classification.get());
 					return;
 				}
-				reason = "The triage's output does not match its result schema";
+				reason = "The trial failure classifier's output does not match its result schema";
 			}
 			case SessionResult.RateLimited _, SessionResult.Refused _, SessionResult.LaunchRefused _ ->
 			{
-				// A rate limit or a refusal is not a failure of the triage, which reruns once the shared hold ends or
+				// A rate limit or a refusal is not a failure of the classifier, which reruns once the shared hold ends or
 				// the user runs the command again
-				triageQueue.add(triaging);
+				classifierQueue.add(classifying);
 				return;
 			}
-			case SessionResult.Interrupted _ -> reason = "The triage session was interrupted";
+			case SessionResult.Interrupted _ -> reason = "The trial failure classifier session was interrupted";
 			case SessionResult.Failed failed -> reason = failed.reason();
 		}
-		triageFailed(triaging, reason);
+		classifierFailed(classifying, reason);
 	}
 
 	/**
-	 * Reruns a triage with the same evidence, or records the failure as blocking once the triage has failed
-	 * {@value #TRIAGE_ATTEMPTS} times.
+	 * Reruns a classifier with the same evidence, or records the failure as blocking once the classifier has failed
+	 * {@value #CLASSIFIER_ATTEMPTS} times.
 	 *
-	 * @param triaging the failed trial
-	 * @param reason why the triage failed
+	 * @param classifying the failed trial
+	 * @param reason why the classifier failed
 	 * @throws IOException if the store or the worktree cannot be read or written
 	 */
-	private void triageFailed(Triaging triaging, String reason) throws IOException
+	private void classifierFailed(Classifying classifying, String reason) throws IOException
 	{
-		if (triaging.attempt() < TRIAGE_ATTEMPTS)
+		if (classifying.attempt() < CLASSIFIER_ATTEMPTS)
 		{
-			triageQueue.add(triaging.retry());
+			classifierQueue.add(classifying.retry());
 			return;
 		}
-		completeTriaged(triaging, new Triage(Impact.BLOCKING, "The triage failed " + TRIAGE_ATTEMPTS + " times, " +
+		completeClassified(classifying, new TrialFailureClassification(Impact.BLOCKING,
+			"The trial failure classifier failed " + CLASSIFIER_ATTEMPTS + " times, " +
 			"so the failure counts as blocking. Last failure: " + reason));
 	}
 
 	/**
-	 * Records a triaged trial's failure with its impact.
+	 * Records a classified trial's failure with its impact.
 	 *
-	 * @param triaging the failed trial
-	 * @param triage the failure's impact and its rationale
+	 * @param classifying the failed trial
+	 * @param classification the failure's impact and its rationale
 	 * @throws IOException if the store or the worktree cannot be read or written
 	 */
-	private void completeTriaged(Triaging triaging, Triage triage) throws IOException
+	private void completeClassified(Classifying classifying, TrialFailureClassification classification) throws IOException
 	{
-		complete(triaging.key(), triaging.testCase(), triaging.concurrency(), triaging.evidence(), Verdict.FAIL,
-			triaging.rationale(), triaging.failures(), triage, triaging.judge());
+		complete(classifying.key(), classifying.testCase(), classifying.concurrency(), classifying.evidence(), Verdict.FAIL,
+			classifying.rationale(), classifying.failures(), classification, classifying.judge());
 	}
 
 	/**
@@ -1751,15 +1752,15 @@ public final class Driver implements AutoCloseable
 	 * @param rationale the judge's rationale, preceded by the record of the failed tools when a built-in tool failed,
 	 *   or that record alone when no judge ran
 	 * @param failures the assertions that a failed trial failed, each with its behavior; empty for a pass
-	 * @param triage the impact of a failed development trial, or {@code null} for any other trial
+	 * @param classification the impact of a failed development trial, or {@code null} for any other trial
 	 * @throws IOException if the store or the worktree cannot be read or written, or a passing trial's project copies
 	 *   cannot be deleted
 	 */
 	private void complete(TrialKey key, DrawnTestCase testCase, int concurrency, SessionResult.Completed trial,
-		Verdict verdict, String rationale, List<FailedAssertion> failures, Triage triage)
+		Verdict verdict, String rationale, List<FailedAssertion> failures, TrialFailureClassification classification)
 		throws IOException
 	{
-		complete(key, testCase, concurrency, trial, verdict, rationale, failures, triage, Optional.empty());
+		complete(key, testCase, concurrency, trial, verdict, rationale, failures, classification, Optional.empty());
 	}
 
 	/**
@@ -1773,19 +1774,20 @@ public final class Driver implements AutoCloseable
 	 * @param rationale the judge's rationale, preceded by the record of the failed tools when a built-in tool failed,
 	 *   or that record alone when no judge ran
 	 * @param failures the assertions that a failed trial failed, each with its behavior; empty for a pass
-	 * @param triage the impact of a failed development trial, or {@code null} for any other trial
+	 * @param classification the impact of a failed development trial, or {@code null} for any other trial
 	 * @param judge the profile of the judge whose verdict decided the trial, or empty if built-in tools did
 	 * @throws IOException if the store or the worktree cannot be read or written, or a passing trial's project copies
 	 *   cannot be deleted
 	 */
 	private void complete(TrialKey key, DrawnTestCase testCase, int concurrency, SessionResult.Completed trial,
-		Verdict verdict, String rationale, List<FailedAssertion> failures, Triage triage, Optional<TrialProfile> judge)
+		Verdict verdict, String rationale, List<FailedAssertion> failures, TrialFailureClassification classification,
+			Optional<TrialProfile> judge)
 		throws IOException
 	{
 		MeasurementIdentity observed = observedIdentity(testCase, trial);
 		TrialFiles files = new TrialFiles(trial.transcript(), trial.effects(), trial.initialProject());
 		CampaignEvent.Complete complete = new CampaignEvent.Complete(key, verdict, rationale, failures,
-			triage, observed, trialInputTokens(trial), trial.responses(), files, judge, trial.endedEarly());
+			classification, observed, trialInputTokens(trial), trial.responses(), files, judge, trial.endedEarly());
 		boolean recorded = campaign.identity().differences(observed).isEmpty();
 		if (recorded)
 		{
@@ -2113,7 +2115,7 @@ public final class Driver implements AutoCloseable
 	private void rankingFailed(String cell, int attempt, String reason) throws IOException
 	{
 		rankingFailures.put(cell, attempt);
-		if (attempt < TRIAGE_ATTEMPTS)
+		if (attempt < CLASSIFIER_ATTEMPTS)
 			return;
 		int before = campaign.development().round().number();
 		if (before == 0)
@@ -3148,7 +3150,7 @@ public final class Driver implements AutoCloseable
 					abandoned.add(judge.judging().key());
 					abandoned.addAll(waiters(judge.judging()));
 				}
-				case InFlight.Triage triage -> abandoned.add(triage.triaging().key());
+				case InFlight.Classifier classifier -> abandoned.add(classifier.classifying().key());
 				// Prompt authors have no logical trial to queue
 				case InFlight.PromptAuthor _, InFlight.Values _, InFlight.Ranking _ ->
 				{
@@ -3172,11 +3174,11 @@ public final class Driver implements AutoCloseable
 			abandoned.add(judging.key());
 			abandoned.addAll(waiters(judging));
 		}
-		for (Triaging triaging : triageQueue)
-			abandoned.add(triaging.key());
+		for (Classifying classifying : classifierQueue)
+			abandoned.add(classifying.key());
 		inFlight.clear();
 		judgingQueue.clear();
-		triageQueue.clear();
+		classifierQueue.clear();
 		Campaign before = campaign;
 		for (TrialKey key : abandoned)
 		{
@@ -3191,8 +3193,8 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Interrupts the trial, judge and triage sessions whose logical trial the campaign discarded, and drops the
-	 * judges and triages that wait for such a trial. Their trials have no outcome to record, so no failure is
+	 * Interrupts the trial, judge and classifier sessions whose logical trial the campaign discarded, and drops the
+	 * judges and classifiers that wait for such a trial. Their trials have no outcome to record, so no failure is
 	 * recorded either. The trials that waited for a dropped judge session look for their verdicts again. Every session
 	 * is interrupted even if interrupting one fails.
 	 *
@@ -3205,7 +3207,7 @@ public final class Driver implements AutoCloseable
 		List<Judging> discarded = new ArrayList<>(judgingQueue.stream().filter(judging -> isRemoved(judging.key())).
 			toList());
 		judgingQueue.removeAll(discarded);
-		triageQueue.removeIf(triaging -> isRemoved(triaging.key()));
+		classifierQueue.removeIf(classifying -> isRemoved(classifying.key()));
 		IOException failure = null;
 		for (Iterator<InFlight> sessions = inFlight.values().iterator(); sessions.hasNext();)
 		{
@@ -3214,7 +3216,7 @@ public final class Driver implements AutoCloseable
 			{
 				case InFlight.Trial trial -> trial.key();
 				case InFlight.Judge judge -> judge.judging().key();
-				case InFlight.Triage triage -> triage.triaging().key();
+				case InFlight.Classifier classifier -> classifier.classifying().key();
 				case InFlight.PromptAuthor _, InFlight.Values _, InFlight.Ranking _ -> null;
 			};
 			if (key == null || !isRemoved(key))

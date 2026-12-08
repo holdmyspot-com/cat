@@ -26,8 +26,9 @@ public final class SessionRoleTest
 		// Requirement: R-E17
 		requireThat(SessionRole.TRIAL.label(), "trial").isEqualTo("trial");
 		requireThat(SessionRole.JUDGE.label(), "judge").isEqualTo("judge");
-		requireThat(SessionRole.TRIAGE.label(), "triage").isEqualTo("triage");
-		requireThat(SessionRole.APPROACH_RANKER.label(), "approachRanker").isEqualTo("approach ranker");
+		requireThat(SessionRole.TRIAL_FAILURE_CLASSIFIER.label(),
+			"trialFailureClassifier").isEqualTo("trial failure classifier");
+		requireThat(SessionRole.PROMPT_APPROACH_RANKER.label(), "promptApproachRanker").isEqualTo("prompt approach ranker");
 		requireThat(SessionRole.PROMPT_AUTHOR.label(), "promptAuthor").isEqualTo("prompt author");
 		requireThat(SessionRole.CONTRACT_AUTHOR.label(), "contractAuthor").isEqualTo("contract author");
 	}

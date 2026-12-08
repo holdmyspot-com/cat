@@ -3,14 +3,14 @@ package com.holdmyspot.cat.common.optimizer.execution.prompt;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.optimizer.campaign.Impact;
-import com.holdmyspot.cat.common.optimizer.campaign.Triage;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClassification;
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.evidence.EvidencePrompt;
-import com.holdmyspot.cat.common.optimizer.execution.TriageProtocol;
+import com.holdmyspot.cat.common.optimizer.execution.TrialFailureClassifierProtocol;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
@@ -33,37 +33,37 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Builds requests that decide the impact of one failed development trial, and reads the impact from the triage
+ * Builds requests that decide the impact of one failed development trial, and reads the impact from the classifier
  * session's final response.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
-public final class TriagePrompt implements TriageProtocol
+public final class TrialFailureClassifierPrompt implements TrialFailureClassifierProtocol
 {
 	private static final Duration TIME_LIMIT = Duration.ofMinutes(10);
-	private static final String PROMPT_RESOURCE = "/optimizer/triage/triage.md";
-	private static final String SCHEMA_RESOURCE = "/optimizer/triage/impact.schema.json";
+	private static final String PROMPT_RESOURCE = "/optimizer/trial-failure-classifier/trial-failure-classifier.md";
+	private static final String SCHEMA_RESOURCE = "/optimizer/trial-failure-classifier/impact.schema.json";
 	private final JsonMapper json;
-	private final Path triageDirectory;
+	private final Path classifierDirectory;
 	private final JsonResponse responses;
 	private final String prompt;
 	private final String resultSchema;
 
 	/**
-	 * Creates the triage prompt.
+	 * Creates the classifier prompt.
 	 *
 	 * @param json the operation-owned JSON mapper
-	 * @param triageDirectory the existing directory that triage sessions work in; it must contain no prompt files, so
-	 *   those sessions do not load the candidate's instructions
+	 * @param classifierDirectory the existing directory that classifier sessions work in; it must contain no prompt
+	 *   files, so those sessions do not load the candidate's instructions
 	 * @throws NullPointerException if any of the arguments are null
-	 * @throws UncheckedIOException if the packaged triage prompt or result schema cannot be read
+	 * @throws UncheckedIOException if the packaged classifier prompt or result schema cannot be read
 	 */
-	public TriagePrompt(JsonMapper json, Path triageDirectory)
+	public TrialFailureClassifierPrompt(JsonMapper json, Path classifierDirectory)
 	{
 		requireThat(json, "json").isNotNull();
-		requireThat(triageDirectory, "triageDirectory").isNotNull();
+		requireThat(classifierDirectory, "classifierDirectory").isNotNull();
 		this.json = json;
-		this.triageDirectory = triageDirectory;
+		this.classifierDirectory = classifierDirectory;
 		this.responses = new JsonResponse(json);
 		this.prompt = PromptTemplate.load(PROMPT_RESOURCE).text();
 		this.resultSchema = pretty(json.readTree(PromptTemplate.load(SCHEMA_RESOURCE).text()));
@@ -107,12 +107,9 @@ public final class TriagePrompt implements TriageProtocol
 		Path originalTranscript = evidence.transcript();
 		Path originalEffects = evidence.effects();
 		EvidencePrompt evidencePrompt = new EvidencePrompt(prompt, Map.of(
-			"failure", failure,
-			"test_case", pretty(TestCaseJson.encode(json, testCase)),
-			"responses", pretty(responseArray),
+			"failure", failure, "test_case", pretty(TestCaseJson.encode(json, testCase)), "responses", pretty(responseArray),
 			"evidence", evidenceSection,
-			"effects", originalEffects.toString(),
-			"transcript", originalTranscript.toString(),
+			"effects", originalEffects.toString(), "transcript", originalTranscript.toString(),
 			"tool_results", pretty(resultArray),
 			"result_schema", resultSchema), originalTranscript, originalEffects);
 		List<Path> readOnly = new ArrayList<>();
@@ -120,7 +117,7 @@ public final class TriagePrompt implements TriageProtocol
 		Path transcriptDirectory = originalTranscript.getParent();
 		if (transcriptDirectory != null && !readOnly.contains(transcriptDirectory))
 			readOnly.add(transcriptDirectory);
-		return new SessionRequest(SessionRole.TRIAGE, Part.DEVELOPMENT, triageDirectory,
+		return new SessionRequest(SessionRole.TRIAL_FAILURE_CLASSIFIER, Part.DEVELOPMENT, classifierDirectory,
 			List.of(evidencePrompt.render(UnaryOperator.identity())), readOnly, TIME_LIMIT, profile).
 			withEvidencePrompt(evidencePrompt);
 	}
@@ -141,10 +138,10 @@ public final class TriagePrompt implements TriageProtocol
 	 * <p>
 	 * The output is the final response when it is exactly one JSON object, bare or alone inside one Markdown code
 	 * fence, that holds exactly an {@code impact} of {@code blocking} or {@code self_recovering} and a non-blank
-	 * {@code rationale}, as the result schema requires. The triage keeps the rationale as the session wrote it.
+	 * {@code rationale}, as the result schema requires. The classifier keeps the rationale as the session wrote it.
 	 */
 	@Override
-	public Optional<Triage> triage(SessionResult.Completed result)
+	public Optional<TrialFailureClassification> classification(SessionResult.Completed result)
 	{
 		requireThat(result, "result").isNotNull();
 		Optional<ObjectNode> output = responses.parseFinalResponse(result);
@@ -160,7 +157,7 @@ public final class TriagePrompt implements TriageProtocol
 		for (Impact candidate : Impact.values())
 		{
 			if (candidate.label().equals(impact.asString()))
-				return Optional.of(new Triage(candidate, rationale.asString()));
+				return Optional.of(new TrialFailureClassification(candidate, rationale.asString()));
 		}
 		return Optional.empty();
 	}

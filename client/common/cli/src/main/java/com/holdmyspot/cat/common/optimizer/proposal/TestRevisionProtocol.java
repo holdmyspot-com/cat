@@ -198,7 +198,7 @@ public final class TestRevisionProtocol
 			Map.entry("test", request.test()), Map.entry("examined_directory", PortablePaths.text(directory)),
 			Map.entry("trigger", trigger),
 			Map.entry("kinds", json.writerWithDefaultPrettyPrinter().writeValueAsString(kinds)),
-			Map.entry("assertion_review_warnings", warnings),
+			Map.entry("assertion_lint_warnings", warnings),
 			Map.entry("generators", ValueGenerators.describeAll()), Map.entry("output_schema", outputSchema),
 			Map.entry("output_file", files.context().proposalFile()), Map.entry("draft_directory", files.draft()),
 			Map.entry("launcher", contractAuthor.launcher()), Map.entry("context_file", files.contextFile())));

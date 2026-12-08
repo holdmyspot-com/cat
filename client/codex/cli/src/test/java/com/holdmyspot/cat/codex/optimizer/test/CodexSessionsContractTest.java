@@ -101,8 +101,8 @@ public final class CodexSessionsContractTest
 		return new Object[][]
 		{
 			{SessionRole.JUDGE, "two-turn-judge"},
-			{SessionRole.TRIAGE, "two-turn-triage"},
-			{SessionRole.APPROACH_RANKER, "two-turn-approach-ranker"},
+			{SessionRole.TRIAL_FAILURE_CLASSIFIER, "two-turn-trial-failure-classifier"},
+			{SessionRole.PROMPT_APPROACH_RANKER, "two-turn-prompt-approach-ranker"},
 			{SessionRole.PROMPT_AUTHOR, "two-turn-prompt-author"}
 		};
 	}
@@ -688,12 +688,13 @@ public final class CodexSessionsContractTest
 				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "codex-contract-"));
 				RoleRuleFixtures.write(root);
 				Map<SessionRole, List<String>> events = Map.of(SessionRole.TRIAL, recorded("trial-turn-1.jsonl"),
-					SessionRole.JUDGE, recorded("judge-turn-1.jsonl"), SessionRole.TRIAGE, recorded("triage-turn-1.jsonl"),
-					SessionRole.APPROACH_RANKER, recorded("approach-ranker-turn-1.jsonl"),
+					SessionRole.JUDGE, recorded("judge-turn-1.jsonl"), SessionRole.TRIAL_FAILURE_CLASSIFIER,
+						recorded("trial-failure-classifier-turn-1.jsonl"),
+					SessionRole.PROMPT_APPROACH_RANKER, recorded("prompt-approach-ranker-turn-1.jsonl"),
 					SessionRole.PROMPT_AUTHOR, recorded("author-turn-1.jsonl"), SessionRole.CONTRACT_AUTHOR,
 					recorded("deriver-turn-1.jsonl"));
 				Map<SessionRole, Integer> messages = Map.of(SessionRole.TRIAL, 1, SessionRole.JUDGE, 1,
-					SessionRole.TRIAGE, 1, SessionRole.APPROACH_RANKER, 1, SessionRole.PROMPT_AUTHOR, 3,
+					SessionRole.TRIAL_FAILURE_CLASSIFIER, 1, SessionRole.PROMPT_APPROACH_RANKER, 1, SessionRole.PROMPT_AUTHOR, 3,
 					SessionRole.CONTRACT_AUTHOR, 2);
 				List<RecordedAppServer> servers = Arrays.stream(SessionRole.values()).
 					map(role -> new RecordedAppServer(List.of(events.get(role)))).toList();

@@ -1848,8 +1848,8 @@ public final class OptimizerCoreTest
 			}
 			case JUDGE -> new SessionResult.Completed(transcript, List.of(List.of(judgment(request))), effects,
 				initialProject, "model", null, null, List.of(), "CLAUDE.md", List.of());
-			case APPROACH_RANKER -> new SessionResult.Failed("Ranking unavailable in this fixture", List.of());
-			case TRIAGE -> new SessionResult.Completed(transcript, List.of(List.of(
+			case PROMPT_APPROACH_RANKER -> new SessionResult.Failed("Ranking unavailable in this fixture", List.of());
+			case TRIAL_FAILURE_CLASSIFIER -> new SessionResult.Completed(transcript, List.of(List.of(
 				"{\"impact\": \"blocking\", \"rationale\": \"The answer is incomplete.\"}")), effects,
 				initialProject, "model", null, null, List.of(), "CLAUDE.md", List.of());
 			case PROMPT_AUTHOR -> new SessionResult.Completed(transcript,
@@ -2089,8 +2089,8 @@ public final class OptimizerCoreTest
 	private static String judgment(SessionRequest request)
 	{
 		String turn = request.turns().getFirst();
-		if (turn.startsWith("# Assertion review"))
-			return review(turn);
+		if (turn.startsWith("# Assertion lint"))
+			return lint(turn);
 		ObjectNode output = JSON.createObjectNode();
 		ArrayNode assertions = output.putArray("assertions");
 		Matcher id = DECIDED_ASSERTION.matcher(turn);
@@ -2118,12 +2118,12 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Returns a valid assertion review with no findings for the judge fixture.
+	 * Returns a valid assertion lint with no findings for the judge fixture.
 	 *
-	 * @param turn the review's prompt
-	 * @return the review result
+	 * @param turn the lint's prompt
+	 * @return the lint result
 	 */
-	private static String review(String turn)
+	private static String lint(String turn)
 	{
 		String opening = "<assertions>\n";
 		int start = turn.indexOf(opening) + opening.length();
@@ -2996,7 +2996,7 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that assertion examples and reviews run under the held-out judge before any guard pilot trial starts.
+	 * Verifies that assertion examples and lints run under the held-out judge before any guard pilot trial starts.
 	 *
 	 * @throws Exception if the model-free command or campaign fixture fails
 	 */
@@ -3017,8 +3017,8 @@ public final class OptimizerCoreTest
 			requireThat(firstTrial, "firstTrial").isGreaterThan(1);
 			requireThat(roles.subList(1, firstTrial), "beforePilot").contains(SessionRole.JUDGE);
 			List<SessionRequest> judgments = repository.sessions().requests(SessionRole.JUDGE);
-			requireThat(judgments.stream().filter(request -> request.turns().getFirst().startsWith("# Assertion review")).
-				count(), "reviews").isEqualTo(3L);
+			requireThat(judgments.stream().filter(request -> request.turns().getFirst().startsWith("# Assertion lint")).
+				count(), "lints").isEqualTo(3L);
 			requireThat(judgments.stream().allMatch(request -> request.part() == Part.HELD_OUT), "heldOut").isTrue();
 			Path records = repository.directory(result.status().campaignId()).resolve("held_out/assertion_checks");
 			requireThat(records, "assertionChecks").isDirectory();
@@ -6067,7 +6067,7 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that revising one prompt test reruns its held-out examples and review and reuses the other tests' checks.
+	 * Verifies that revising one prompt test reruns its held-out examples and lint and reuses the other tests' checks.
 	 *
 	 * @throws Exception if the model-free commands or campaign fixture fail
 	 */
@@ -6092,13 +6092,13 @@ public final class OptimizerCoreTest
 
 			requireThat(proposalText(revised), "revisedProposal").contains(changedTurn);
 			requireThat(initial.size(), "initialChecks").isEqualTo(12);
-			requireThat(initial.stream().filter(request -> request.turns().getFirst().startsWith("# Assertion review")).
-				count(), "initialReviews").isEqualTo(3L);
+			requireThat(initial.stream().filter(request -> request.turns().getFirst().startsWith("# Assertion lint")).
+				count(), "initialLints").isEqualTo(3L);
 			List<SessionRequest> all = assertionCheckRequests(repository, judgeDirectory);
 			List<SessionRequest> rerun = all.subList(initial.size(), all.size());
 			requireThat(rerun.size(), "rerunChecks").isEqualTo(3);
-			requireThat(rerun.stream().filter(request -> request.turns().getFirst().startsWith("# Assertion review")).
-				count(), "rerunReviews").isEqualTo(1L);
+			requireThat(rerun.stream().filter(request -> request.turns().getFirst().startsWith("# Assertion lint")).
+				count(), "rerunLints").isEqualTo(1L);
 			requireThat(rerun.stream().allMatch(request -> request.turns().getFirst().contains("keeps_requested_tone")),
 				"rerunsBelongToPlainList").isTrue();
 			requireThat(all.stream().allMatch(request -> request.part() == Part.HELD_OUT), "checksAreHeldOut").isTrue();
@@ -6106,7 +6106,7 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Selects the assertion example and review requests from an author's operation.
+	 * Selects the assertion example and lint requests from an author's operation.
 	 *
 	 * @param repository the model-free campaign and its session script
 	 * @param directory the campaign's directory for assertion checks
@@ -7184,7 +7184,7 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Resuming a stored proposal displays its completed example labels and review warnings from the summary.
+	 * Resuming a stored proposal displays its completed example labels and lint warnings from the summary.
 	 * The held-out trial content stays private. Two public starts exercise the legacy proposal without a report
 	 * and the same proposal with a stored report, through the scripted session port.
 	 *
@@ -7256,7 +7256,7 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that {@code approve} confirms a proposal that lists an assertion review warning that a built-in tool
+	 * Verifies that {@code approve} confirms a proposal that lists an assertion lint warning that a built-in tool
 	 * could decide the action that a judged assertion decides: the warning is shown with the proposal and does not
 	 * refuse the confirmation.
 	 *
@@ -11419,7 +11419,7 @@ public final class OptimizerCoreTest
 		return request ->
 		{
 			String turn = request.turns().getFirst();
-			if (turn.startsWith("# Assertion review") || !turn.contains("[ [ \"\" ]") ||
+			if (turn.startsWith("# Assertion lint") || !turn.contains("[ [ \"\" ]") ||
 				!turn.contains("\"uses_requested_tone\"") || once && refused.getAndSet(true))
 			{
 				return null;

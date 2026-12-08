@@ -55,7 +55,7 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>CAT asked for an interrupt: {@link SessionResult.Interrupted}, even if the harness then failed;</li>
  *   <li>the provider rejected a request for a rate limit: {@link SessionResult.RateLimited};</li>
  *   <li>the provider refused a request with HTTP status 403: {@link SessionResult.Refused};</li>
- *   <li>a contract author, judge, triage or prompt author session exceeded its time limit:
+ *   <li>a contract author, judge, classifier or prompt author session exceeded its time limit:
  *   {@link SessionResult.Failed}, because the limit says nothing about the prompt under test and the session must be
  *   retried;</li>
  *   <li>a trial session whose turn exceeded the time limit with no model output and no running hook:

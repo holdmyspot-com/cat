@@ -48,7 +48,7 @@ import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.VariableDeclaration;
 import com.holdmyspot.cat.common.optimizer.execution.EarlyTrialEnd;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.JudgePrompt;
-import com.holdmyspot.cat.common.optimizer.execution.prompt.TriagePrompt;
+import com.holdmyspot.cat.common.optimizer.execution.prompt.TrialFailureClassifierPrompt;
 import com.holdmyspot.cat.common.optimizer.port.HookInvocation;
 import com.holdmyspot.cat.common.optimizer.port.HookRegistration;
 import com.holdmyspot.cat.common.optimizer.port.LoadedSources;
@@ -607,7 +607,7 @@ public final class CodexSessionsTest
 	@DataProvider
 	public Object[][] sessionRoles()
 	{
-		return new Object[][] {{SessionRole.TRIAL}, {SessionRole.JUDGE}, {SessionRole.TRIAGE},
+		return new Object[][] {{SessionRole.TRIAL}, {SessionRole.JUDGE}, {SessionRole.TRIAL_FAILURE_CLASSIFIER},
 			{SessionRole.PROMPT_AUTHOR}, {SessionRole.CONTRACT_AUTHOR}};
 	}
 
@@ -706,7 +706,7 @@ public final class CodexSessionsTest
 	public Object[][] sessionParts()
 	{
 		return new Object[][] {{SessionRole.TRIAL, Part.DEVELOPMENT}, {SessionRole.TRIAL, Part.HELD_OUT},
-			{SessionRole.JUDGE, Part.HELD_OUT}, {SessionRole.TRIAGE, Part.DEVELOPMENT},
+			{SessionRole.JUDGE, Part.HELD_OUT}, {SessionRole.TRIAL_FAILURE_CLASSIFIER, Part.DEVELOPMENT},
 			{SessionRole.PROMPT_AUTHOR, Part.DEVELOPMENT}, {SessionRole.CONTRACT_AUTHOR, Part.DEVELOPMENT}};
 	}
 
@@ -2374,7 +2374,8 @@ public final class CodexSessionsTest
 	@DataProvider
 	public static Object[][] servedEvidence()
 	{
-		return new Object[][]{{SessionRole.JUDGE, "trial/artifacts", 2}, {SessionRole.TRIAGE, "trial/project", 1}};
+		return new Object[][]{{SessionRole.JUDGE, "trial/artifacts", 2}, {SessionRole.TRIAL_FAILURE_CLASSIFIER,
+			"trial/project", 1}};
 	}
 
 	/**
@@ -2430,8 +2431,8 @@ public final class CodexSessionsTest
 			}
 			else
 			{
-				TriagePrompt triage = new TriagePrompt(json, harnessDirectory);
-				request = triage.request(SESSION_PROFILE, testCase, evidence, List.of(), section, "The answer was late.");
+				TrialFailureClassifierPrompt classifier = new TrialFailureClassifierPrompt(json, harnessDirectory);
+				request = classifier.request(SESSION_PROFILE, testCase, evidence, List.of(), section, "The answer was late.");
 			}
 			try (RequestingNestedSession parent = RequestingNestedSession.sandboxed(root.resolve("parent"), jvm.fileLocks(),
 				1))

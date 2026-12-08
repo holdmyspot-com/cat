@@ -18,7 +18,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.PromotionReplay;
 import com.holdmyspot.cat.common.optimizer.campaign.Purpose;
 import com.holdmyspot.cat.common.optimizer.campaign.CommitGate;
 import com.holdmyspot.cat.common.optimizer.campaign.Transitions;
-import com.holdmyspot.cat.common.optimizer.campaign.Triage;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClassification;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
@@ -262,7 +262,8 @@ public final class CommitTest
 		for (int i = 0; i < 50 && campaign.attempt(1).isRunning(); ++i)
 			campaign = TransitionSteps.adopt(campaign, Purpose.FORMAL, "safety", Verdict.FAIL);
 		requireThat(campaign.attempt(1).outcome(), "outcome").isEqualTo(Outcome.BELOW_MINIMUM);
-		campaign = TransitionSteps.fail(campaign, "safety", new Triage(Impact.BLOCKING, "The reply stopped."));
+		campaign = TransitionSteps.fail(campaign, "safety", new TrialFailureClassification(Impact.BLOCKING,
+			"The reply stopped."));
 		requireThat(campaign.development().round(), "round").isNotNull();
 
 		Sha256 edit = Builder.snapshot("edit");

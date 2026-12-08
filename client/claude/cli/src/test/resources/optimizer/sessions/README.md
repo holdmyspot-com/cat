@@ -7,8 +7,8 @@ recorded text.
 The recordings come from the installed plugin's optimizer campaigns, run with CAT 1.0 and Claude Code `2.1.304`; the
 version is recorded in each stream's `system/init` record. Every session ran with
 `claude --print --input-format stream-json --output-format stream-json --permission-mode acceptEdits --verbose
---include-partial-messages --no-session-persistence`, followed by the arguments in the table. The judge and triage
-sessions also received `--add-dir` for the evaluated trial's `project` and `artifacts` directories.
+--include-partial-messages --no-session-persistence`, followed by the arguments in the table. The judge and trial failure
+classifier sessions also received `--add-dir` for the evaluated trial's `project` and `artifacts` directories.
 
 The source paths in the table are relative to `/home/gili/cat/worktrees`.
 
@@ -18,7 +18,7 @@ The source paths in the table are relative to `/home/gili/cat/worktrees`.
 | [two-turn-trial-turn-1.jsonl](two-turn-trial-turn-1.jsonl) | trial | `claude-capture-3/project/.cat/sessions/d3588df3-cf23-4ed8-9a67-f22ccea71aa8/optimizer-runs/claude/claude/mvg39t5z-3cn6tj8d4g/artifacts/turn-1.events` | 2026-10-20 | `--model haiku` | 76 |
 | [two-turn-trial-turn-2.jsonl](two-turn-trial-turn-2.jsonl) | trial | `claude-capture-3/project/.cat/sessions/d3588df3-cf23-4ed8-9a67-f22ccea71aa8/optimizer-runs/claude/claude/mvg39t5z-3cn6tj8d4g/artifacts/turn-2.events` | 2026-10-20 | `--model haiku` | 16 |
 | [judge-turn-1.jsonl](judge-turn-1.jsonl) | judge | `claude-capture-3/project/.cat/sessions/d3588df3-cf23-4ed8-9a67-f22ccea71aa8/optimizer-runs/claude-held_out/claude/mvg9gzet-3g51dzkdtw/artifacts/turn-1.events` | 2026-10-20 | `--model opus --effort high` | 76 |
-| [triage-turn-1.jsonl](triage-turn-1.jsonl) | triage | `claude-capture-2/project/.cat/sessions/2c80699a-e7fa-4d29-824b-3989f9f45be5/optimizer-runs/claude/claude/mvg0gppf-3b379zib6t/artifacts/turn-1.events` | 2026-10-20 | `--model opus --effort high` | 61 |
+| [trial-failure-classifier-turn-1.jsonl](trial-failure-classifier-turn-1.jsonl) | trial failure classifier | `claude-capture-2/project/.cat/sessions/2c80699a-e7fa-4d29-824b-3989f9f45be5/optimizer-runs/claude/claude/mvg0gppf-3b379zib6t/artifacts/turn-1.events` | 2026-10-20 | `--model opus --effort high` | 61 |
 | [prompt-author-turn-1.jsonl](prompt-author-turn-1.jsonl) | prompt author | `claude-capture-2/project/.cat/sessions/2c80699a-e7fa-4d29-824b-3989f9f45be5/optimizer-runs/claude/claude/mvg0guv8-3b39rvka5p/artifacts/turn-1.events` | 2026-10-20 | `--model opus --effort high` | 211 |
 | [contract-author-turn-1.jsonl](contract-author-turn-1.jsonl) | contract author | `claude-capture-3/project/.cat/sessions/d3588df3-cf23-4ed8-9a67-f22ccea71aa8/optimizer-runs/claude/claude/mvg99bjx-3g0h7ailzp/artifacts/turn-1.events` | 2026-10-20 | `--model opus --effort high` | 592 |
 | [interrupted-judge-turn-1.jsonl](interrupted-judge-turn-1.jsonl) | judge | `claude-capture-1/project/.cat/sessions/b74db89c-1791-4027-8887-dd2e5f20ccf0/optimizer-runs/claude-held_out/claude/mvfvzvvn-38lqe8okht/artifacts/turn-1.events` | 2026-10-19 | `--model opus --effort high` | 57 |
@@ -27,13 +27,13 @@ The source paths in the table are relative to `/home/gili/cat/worktrees`.
 | [guard-pilot-text-trial-turn-1.jsonl](guard-pilot-text-trial-turn-1.jsonl) | trial | development guard pilot | not recorded | `--model haiku` | 87 |
 | [guard-pilot-text-judge-turn-1.jsonl](guard-pilot-text-judge-turn-1.jsonl) | judge | development guard pilot | not recorded | `--model opus --effort high` | 132 |
 
-The role of each session is shown by its reply: the judge replies with per-assertion verdicts, the triage session
-with an `impact` decision, the prompt author with a report of needed edits and failure kinds, and the contract author
+The role of each session is shown by its reply: the judge replies with per-assertion verdicts, the trial failure classifier
+session with an `impact` decision, the prompt author with a report of needed edits and failure kinds, and the contract author
 with the revised proposal it wrote. Every session completed except the interrupted judge's: CAT asked Claude to
 interrupt that turn while it was thinking after a tool call, and the recording holds Claude's answer to that request, a
 `control_response` line, followed by the `error_during_execution` result that ended the turn.
 
-[approach-ranker-turn-1.jsonl](approach-ranker-turn-1.jsonl) preserves all 177 events from Claude Code `2.1.326`
+[prompt-approach-ranker-turn-1.jsonl](prompt-approach-ranker-turn-1.jsonl) preserves all 177 events from Claude Code `2.1.326`
 from a retained guard pilot capture. The child session completed with a reply containing eleven approaches in a fenced JSON block. This fixture exercises delivery of
 the recorded reply through the adapter. The raw `artifacts/turn-1.events` SHA-256 is
 `cab5d39378d03c6a2e67dd7fa6d78eea85bf6aca52f572f864b419b568ae49f4`. Substitutions replace fixture and home paths,
@@ -65,7 +65,7 @@ Substitutions made:
 - The nested session IDs become `session-trial`, `session-two-turn-trial`, `session-judge`, `session-triage`,
 	`session-prompt-author`, `session-contract-author` and `session-interrupted-judge`. The trial judged by the judge
 	becomes `session-judged-trial`, the trial judged by the interrupted judge becomes `session-interrupted-judged-trial`,
-	and the trial triaged by the triage session becomes `session-triaged-trial`.
+	and the trial classified by the trial failure classifier session becomes `session-triaged-trial`.
 - Each session's `session_id` becomes `trial-session`, `two-turn-trial-session`, `judge-session`, `triage-session`,
 	`prompt-author-session`, `contract-author-session` or `interrupted-judge-session`. Every other UUID becomes a stable
 	`identifier-N` value, numbered in order of first appearance across the resources in table order.
@@ -127,10 +127,10 @@ recorded model is `claude-haiku-5-5`. Each role acknowledged case number 308 on 
 | --- | --- | ---: | --- |
 | Judge | [two-turn-judge-turn-1.jsonl](two-turn-judge-turn-1.jsonl) | 16 | `be263128d8256fc49bfc90e05562f14cfd3e27e4f62f26050539eff1e1e726ba` |
 | Judge | [two-turn-judge-turn-2.jsonl](two-turn-judge-turn-2.jsonl) | 12 | `21da6bc9ed04c730eea15540457f3633c7f9838e2896038481854c5970e578ea` |
-| Triage | [two-turn-triage-turn-1.jsonl](two-turn-triage-turn-1.jsonl) | 27 | `dd2c921c45978a896e35e593b4cb210cc7d3f82bbe97314933fca51e14ba3a3c` |
-| Triage | [two-turn-triage-turn-2.jsonl](two-turn-triage-turn-2.jsonl) | 12 | `262309d8c8e426789503aadec04e2fb263f58a8b6f2fe85ede7215b8220c35f8` |
-| Approach ranker | [two-turn-approach-ranker-turn-1.jsonl](two-turn-approach-ranker-turn-1.jsonl) | 23 | `a0848bd1bfb63e2b20fec77c2e9b52e442ac5fb54f77628468bddc46bc856b7a` |
-| Approach ranker | [two-turn-approach-ranker-turn-2.jsonl](two-turn-approach-ranker-turn-2.jsonl) | 12 | `fb7cb0a3de91ac0a5709c7085fdfa508d7ead84214c7afc517247798a762b62f` |
+| Trial failure classifier | [two-turn-trial-failure-classifier-turn-1.jsonl](two-turn-trial-failure-classifier-turn-1.jsonl) | 27 | `dd2c921c45978a896e35e593b4cb210cc7d3f82bbe97314933fca51e14ba3a3c` |
+| Trial failure classifier | [two-turn-trial-failure-classifier-turn-2.jsonl](two-turn-trial-failure-classifier-turn-2.jsonl) | 12 | `262309d8c8e426789503aadec04e2fb263f58a8b6f2fe85ede7215b8220c35f8` |
+| Prompt approach ranker | [two-turn-prompt-approach-ranker-turn-1.jsonl](two-turn-prompt-approach-ranker-turn-1.jsonl) | 23 | `a0848bd1bfb63e2b20fec77c2e9b52e442ac5fb54f77628468bddc46bc856b7a` |
+| Prompt approach ranker | [two-turn-prompt-approach-ranker-turn-2.jsonl](two-turn-prompt-approach-ranker-turn-2.jsonl) | 12 | `fb7cb0a3de91ac0a5709c7085fdfa508d7ead84214c7afc517247798a762b62f` |
 | Prompt author | [two-turn-prompt-author-turn-1.jsonl](two-turn-prompt-author-turn-1.jsonl) | 23 | `b50a8a4252993037062e3d115604016730a2446d7cdfc82fed2ec8fdc81e59e2` |
 | Prompt author | [two-turn-prompt-author-turn-2.jsonl](two-turn-prompt-author-turn-2.jsonl) | 12 | `4f9b4a38b65183d67e80c55e3e4e35aed385550d207bbf6a0b9ad44513d55e62` |
 

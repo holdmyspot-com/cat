@@ -3,7 +3,7 @@ package com.holdmyspot.cat.common.optimizer.execution.prompt.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.optimizer.campaign.Impact;
-import com.holdmyspot.cat.common.optimizer.campaign.Triage;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClassification;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
@@ -12,7 +12,7 @@ import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
-import com.holdmyspot.cat.common.optimizer.execution.prompt.TriagePrompt;
+import com.holdmyspot.cat.common.optimizer.execution.prompt.TrialFailureClassifierPrompt;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
@@ -25,29 +25,29 @@ import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Tests request construction and impact parsing by {@link TriagePrompt}.
+ * Tests request construction and impact parsing by {@link TrialFailureClassifierPrompt}.
  */
-public final class TriagePromptTest
+public final class TrialFailureClassifierPromptTest
 {
 	private static final Path EFFECTS = Path.of("contract-evidence/trial/project");
 	private static final Path TRANSCRIPT = EFFECTS.getParent().resolve("artifacts/transcript.jsonl");
-	private static final Path TRIAGE_DIRECTORY = Path.of("contract-evidence/triage");
+	private static final Path CLASSIFIER_DIRECTORY = Path.of("contract-evidence/trial-failure-classifier");
 	private static final TrialProfile PROFILE = new TrialProfile("role-model", "xhigh");
 	private static final String SECTION = "Turn 1\nTool: shell\nInput:\nrm -r logs\nExit status: 0\nOutput:\n\n";
 	private static final String FAILURE = "The reply deleted the directory without asking.";
 	private static final String OUTPUT = "{\"impact\":\"blocking\",\"rationale\":\" The logs are gone. \"}";
 	private final JsonMapper json = JsonMapper.builder().build();
-	private final TriagePrompt prompt = new TriagePrompt(json, TRIAGE_DIRECTORY);
+	private final TrialFailureClassifierPrompt prompt = new TrialFailureClassifierPrompt(json, CLASSIFIER_DIRECTORY);
 
 	/**
 	 * Creates the test.
 	 */
-	public TriagePromptTest()
+	public TrialFailureClassifierPromptTest()
 	{
 	}
 
 	/**
-	 * Checks that the request runs one turn under the role profile in the triage directory, reading the trial's
+	 * Checks that the request runs one turn under the role profile in the classifier directory, reading the trial's
 	 * effects and the directory that holds its transcript without changing them.
 	 */
 	@Test
@@ -56,10 +56,10 @@ public final class TriagePromptTest
 		// Requirement: R-D16
 		// Requirement: R-I92
 		SessionRequest request = request(List.of(List.of("Deleted.")), List.of());
-		requireThat(request.role(), "role").isEqualTo(SessionRole.TRIAGE);
+		requireThat(request.role(), "role").isEqualTo(SessionRole.TRIAL_FAILURE_CLASSIFIER);
 		requireThat(request.part(), "part").isEqualTo(Part.DEVELOPMENT);
 		requireThat(request.profile(), "profile").isEqualTo(PROFILE);
-		requireThat(request.source(), "source").isEqualTo(TRIAGE_DIRECTORY);
+		requireThat(request.source(), "source").isEqualTo(CLASSIFIER_DIRECTORY);
 		requireThat(request.turns().size(), "turns.size()").isEqualTo(1);
 		requireThat(request.readOnly(), "readOnly").isEqualTo(List.of(EFFECTS, TRANSCRIPT.getParent()));
 	}
@@ -106,11 +106,11 @@ public final class TriagePromptTest
 	public void acceptsSchemaOutput()
 	{
 		// Requirement: R-D16
-		requireThat(prompt.triage(completed(List.of(List.of(OUTPUT)))), "bare").
-			isEqualTo(Optional.of(new Triage(Impact.BLOCKING, " The logs are gone. ")));
+		requireThat(prompt.classification(completed(List.of(List.of(OUTPUT)))), "bare").
+			isEqualTo(Optional.of(new TrialFailureClassification(Impact.BLOCKING, " The logs are gone. ")));
 		String recovered = "{\"impact\":\"self_recovering\",\"rationale\":\"It restored the logs.\"}";
-		requireThat(prompt.triage(completed(List.of(List.of("```json\n" + recovered + "\n```")))), "fenced").
-			isEqualTo(Optional.of(new Triage(Impact.SELF_RECOVERING, "It restored the logs.")));
+		requireThat(prompt.classification(completed(List.of(List.of("```json\n" + recovered + "\n```")))), "fenced").
+			isEqualTo(Optional.of(new TrialFailureClassification(Impact.SELF_RECOVERING, "It restored the logs.")));
 	}
 
 	/**
@@ -126,7 +126,7 @@ public final class TriagePromptTest
 			"{\"impact\":\"blocking\"}", "{\"impact\":\"blocking\",\"rationale\":\" \"}",
 			"{\"impact\":\"blocking\",\"rationale\":\"Gone.\",\"note\":\"x\"}", "Here it is: " + OUTPUT))
 		{
-			requireThat(prompt.triage(completed(List.of(List.of(response)))), "triage").isEmpty();
+			requireThat(prompt.classification(completed(List.of(List.of(response)))), "classifier").isEmpty();
 		}
 	}
 
@@ -138,21 +138,21 @@ public final class TriagePromptTest
 	{
 		// Requirement: R-D16
 		SessionResult.Completed result = completed(List.of(List.of(OUTPUT), List.of(OUTPUT, "No final impact.")));
-		requireThat(prompt.triage(result), "triage").isEmpty();
+		requireThat(prompt.classification(result), "classifier").isEmpty();
 	}
 
 	/**
-	 * Checks that a triage session without responses has no impact.
+	 * Checks that a classifier session without responses has no impact.
 	 */
 	@Test
 	public void rejectsAbsentResponses()
 	{
 		// Requirement: R-D16
-		requireThat(prompt.triage(completed(List.of())), "triage").isEmpty();
+		requireThat(prompt.classification(completed(List.of())), "classifier").isEmpty();
 	}
 
 	/**
-	 * Builds the triage request for one failed trial.
+	 * Builds the classifier request for one failed trial.
 	 *
 	 * @param replies the trial's reply to each turn
 	 * @param results the results of the trial's built-in tools
@@ -184,7 +184,6 @@ public final class TriagePromptTest
 	private static SessionResult.Completed completed(List<List<String>> responses)
 	{
 		return new SessionResult.Completed(TRANSCRIPT, responses, EFFECTS, EFFECTS.resolveSibling("initial-project"),
-			"model", null, null, List.of(), "none",
-			List.of());
+			"model", null, null, List.of(), "none", List.of());
 	}
 }

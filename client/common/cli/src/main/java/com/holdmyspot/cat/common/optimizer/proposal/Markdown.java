@@ -32,8 +32,8 @@ import com.holdmyspot.cat.common.optimizer.contract.TrialProfiles;
 import com.holdmyspot.cat.common.optimizer.contract.ValuesFile;
 import com.holdmyspot.cat.common.optimizer.contract.VariableDeclaration;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveredTest;
-import com.holdmyspot.cat.common.optimizer.execution.AssertionReview;
-import com.holdmyspot.cat.common.optimizer.execution.AssertionReview.Finding;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionLint;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Finding;
 import com.holdmyspot.cat.common.optimizer.execution.PilotResult;
 import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
 import com.holdmyspot.cat.common.optimizer.lint.LintCheck;
@@ -917,7 +917,7 @@ public final class Markdown
 	}
 
 	/**
-	 * Lists the assertion review warnings applicable to the tests in a revision brief.
+	 * Lists the assertion lint warnings applicable to the tests in a revision brief.
 	 *
 	 * @param proposal the proposal with the reports
 	 * @param tests the tests that the brief covers, in order
@@ -925,7 +925,7 @@ public final class Markdown
 	 */
 	static String revisionWarnings(DerivedProposal proposal, List<PromptTest> tests)
 	{
-		StringJoiner warnings = new StringJoiner("\n", "\n\n### Assertion review warnings\n\n", "").setEmptyValue("");
+		StringJoiner warnings = new StringJoiner("\n", "\n\n### Assertion lint warnings\n\n", "").setEmptyValue("");
 		for (PromptTest test : tests)
 		{
 			TestReport report = proposal.judgedReports().get(test.id());
@@ -934,7 +934,7 @@ public final class Markdown
 			for (MappedAssertion mapped : test.assertions())
 			{
 				Assertion assertion = mapped.assertion();
-				if (AssertionReview.scopeOf(assertion).isEmpty())
+				if (AssertionLint.scopeOf(assertion).isEmpty())
 					continue;
 				report.findings().stream().filter(finding -> warnsAbout(finding, assertion)).
 					forEach(finding -> warnings.add("- Test `" + test.id() + "`, assertion `" + assertion.id() +

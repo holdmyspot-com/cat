@@ -2087,15 +2087,15 @@ public final class RunnerSessionsTest
 			{
 				{SessionRole.CONTRACT_AUTHOR, "contract author"},
 				{SessionRole.JUDGE, "judge"},
-				{SessionRole.TRIAGE, "triage"},
+				{SessionRole.TRIAL_FAILURE_CLASSIFIER, "trial failure classifier"},
 				{SessionRole.PROMPT_AUTHOR, "prompt author"}
 			};
 	}
 
 	/**
-	 * Verifies that a contract author, judge, triage or prompt author session that reaches its time limit fails with a
-	 * reason that names the session and the limit, instead of completing with the replies that it gave before the
-	 * limit.
+	 * Verifies that a contract author, judge, trial failure classifier or prompt author session that reaches its time
+	 * limit fails with a reason that names the session and the limit, instead of completing with the replies that it gave
+	 * before the limit.
 	 *
 	 * @param role the role that the session performs
 	 * @param word the role's word in the reason

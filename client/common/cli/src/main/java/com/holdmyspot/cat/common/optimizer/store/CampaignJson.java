@@ -83,7 +83,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Throttle;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialFiles;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialState;
-import com.holdmyspot.cat.common.optimizer.campaign.Triage;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClassification;
 import com.holdmyspot.cat.common.optimizer.campaign.TriedTestCase;
 import com.holdmyspot.cat.common.optimizer.campaign.SoundTest;
 import com.holdmyspot.cat.common.optimizer.campaign.StallProgress;
@@ -1102,7 +1102,7 @@ final class CampaignJson
 			node.put("verdict", EnumNames.lowerCase(outcome.verdict()));
 			node.put("rationale", outcome.rationale());
 			putFailedAssertions(node, outcome.failedAssertions());
-			node.set("triage", writeTriage(outcome.triage()));
+			node.set("triage", writeClassification(outcome.classification()));
 			node.set("observed", writeIdentity(outcome.observed()));
 			node.put("input_tokens", outcome.inputTokens());
 			node.set("responses", writeResponses(outcome.responses()));
@@ -1137,7 +1137,7 @@ final class CampaignJson
 			if (outcomeNode.has("judge"))
 				judge = Optional.of(readProfile(field(outcomeNode, "judge")));
 			outcome = new CampaignEvent.Complete(key, constant(outcomeNode, "verdict", Verdict.class),
-				text(outcomeNode, "rationale"), readFailedAssertions(outcomeNode), readTriage(outcomeNode),
+				text(outcomeNode, "rationale"), readFailedAssertions(outcomeNode), readClassification(outcomeNode),
 				readIdentity(field(outcomeNode, "observed")), nullableLong(outcomeNode, "input_tokens"),
 				readResponses(outcomeNode), readFiles(outcomeNode), judge,
 				outcomeNode.has("ended_early") && bool(outcomeNode, "ended_early"));
@@ -2495,7 +2495,7 @@ final class CampaignJson
 		putConstant(node, "verdict", trial.verdict());
 		node.put("rationale", trial.rationale());
 		putFailedAssertions(node, trial.failedAssertions());
-		node.set("triage", writeTriage(trial.triage()));
+		node.set("triage", writeClassification(trial.classification()));
 		node.put("infrastructure_failures", trial.infrastructureFailures());
 		node.set("infrastructure_attempts", writeInfrastructureAttempts(trial.infrastructureAttempts()));
 		node.put("observations", trial.observations());
@@ -2523,7 +2523,7 @@ final class CampaignJson
 		return new LogicalTrial(readKey(field(node, "key")), readTestCase(field(node, "test_case")),
 			readIdentity(field(node, "identity")), readAllocation(field(node, "allocation")),
 			constant(node, "state", TrialState.class), verdict, rationale, readFailedAssertions(node),
-			readTriage(node),
+			readClassification(node),
 			integer(node, "infrastructure_failures"), readInfrastructureAttempts(node), integer(node, "observations"),
 			readResponses(node), readFiles(node), judge, node.has("ended_early") && bool(node, "ended_early"));
 	}
@@ -2560,16 +2560,16 @@ final class CampaignJson
 	/**
 	 * Converts a failure's impact to a document.
 	 *
-	 * @param triage the impact, or {@code null} if none was decided
-	 * @return the document, or a JSON null if {@code triage} is null
+	 * @param classification the impact, or {@code null} if none was decided
+	 * @return the document, or a JSON null if {@code classification} is null
 	 */
-	private JsonNode writeTriage(Triage triage)
+	private JsonNode writeClassification(TrialFailureClassification classification)
 	{
-		if (triage == null)
+		if (classification == null)
 			return json.nullNode();
 		ObjectNode node = json.createObjectNode();
-		node.put("impact", EnumNames.lowerCase(triage.impact()));
-		node.put("rationale", triage.rationale());
+		node.put("impact", EnumNames.lowerCase(classification.impact()));
+		node.put("rationale", classification.rationale());
 		return node;
 	}
 
@@ -2579,12 +2579,13 @@ final class CampaignJson
 	 * @param node the object that holds the {@code triage} field
 	 * @return the impact, or {@code null} if none was decided
 	 */
-	private static Triage readTriage(JsonNode node)
+	private static TrialFailureClassification readClassification(JsonNode node)
 	{
-		JsonNode triage = nullable(node, "triage");
-		if (triage == null)
+		JsonNode classification = nullable(node, "triage");
+		if (classification == null)
 			return null;
-		return new Triage(constant(triage, "impact", Impact.class), text(triage, "rationale"));
+		return new TrialFailureClassification(constant(classification, "impact", Impact.class), text(classification,
+			"rationale"));
 	}
 
 	/**
@@ -3080,7 +3081,7 @@ final class CampaignJson
 			ObjectNode element = writeTestCase(failure.testCase());
 			element.put("rationale", failure.rationale());
 			putFailedAssertions(element, failure.failedAssertions());
-			element.set("triage", writeTriage(failure.triage()));
+			element.set("triage", writeClassification(failure.classification()));
 			element.set("responses", writeResponses(failure.responses()));
 			element.set("files", writeFiles(failure.files()));
 			ArrayNode reruns = element.putArray("reruns");
@@ -3111,7 +3112,8 @@ final class CampaignJson
 			for (JsonNode rerun : elements(element, "reruns"))
 				reruns.add(new DiagnosticRerun(constant(rerun, "verdict", Verdict.class), text(rerun, "rationale")));
 			failures.add(new Failure(readTestCase(element), text(element, "rationale"),
-				readFailedAssertions(element), readTriage(element), reruns, readResponses(element), readFiles(element)));
+				readFailedAssertions(element), readClassification(element), reruns, readResponses(element),
+					readFiles(element)));
 		}
 		return failures;
 	}

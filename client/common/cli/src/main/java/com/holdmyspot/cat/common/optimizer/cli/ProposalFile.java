@@ -10,8 +10,8 @@ import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
 import com.holdmyspot.cat.common.optimizer.contract.Replaced;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestValueJson;
-import com.holdmyspot.cat.common.optimizer.execution.AssertionReview.Finding;
-import com.holdmyspot.cat.common.optimizer.execution.AssertionReview.Kind;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Finding;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Kind;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionExampleCheck;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal.ExampleJudgment;
@@ -546,7 +546,7 @@ final class ProposalFile
 	}
 
 	/**
-	 * Reads a stored assertion review finding.
+	 * Reads a stored assertion lint finding.
 	 *
 	 * @param finding the finding summary
 	 * @return the reviewer's finding
@@ -559,7 +559,7 @@ final class ProposalFile
 			!finding.path("kind").isString() || !(tool.isNull() || tool.isString()) ||
 			!finding.path("rationale").isString())
 		{
-			throw new IllegalArgumentException("Invalid assertion review finding.");
+			throw new IllegalArgumentException("Invalid assertion lint finding.");
 		}
 		return new Finding(finding.get("assertion").asString(),
 			EnumNames.parse(finding.get("kind").asString(), Kind.class), finding.get("rationale").asString(),

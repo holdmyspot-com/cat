@@ -24,8 +24,8 @@ import java.util.Optional;
  *   built-in tools, or {@code null} if the trial is not judged
  * @param failedAssertions the assertions that a failed trial failed, each with its behavior: those of its failed
  *   built-in tools, then those that its judge named; empty unless the trial failed
- * @param triage the impact of a failed development trial, or {@code null} if the trial passed, is not judged, has
- *   another purpose or was judged by a build that did not decide impacts
+ * @param classification the impact of a failed development trial, or {@code null} if the trial passed, is not
+ *   judged, has another purpose or was judged by a build that did not decide impacts
  * @param infrastructureFailures the attempts that ended without an outcome and count toward
  *   {@link Campaign#INFRASTRUCTURE_FAILURE_LIMIT}; a {@link Choice#RETRY} resets it to 0
  * @param infrastructureAttempts every attempt that ended without an outcome, in the order the attempts ended
@@ -38,7 +38,8 @@ import java.util.Optional;
  * @param endedEarly whether the trial ended before all requested turns because every assertion was settled
  */
 public record LogicalTrial(TrialKey key, DrawnTestCase testCase, MeasurementIdentity identity, Allocation allocation,
-	TrialState state, Verdict verdict, String rationale, List<FailedAssertion> failedAssertions, Triage triage,
+	TrialState state, Verdict verdict, String rationale, List<FailedAssertion> failedAssertions,
+		TrialFailureClassification classification,
 	int infrastructureFailures, List<InfrastructureAttempt> infrastructureAttempts, int observations,
 	List<List<String>> responses, TrialFiles files, Optional<TrialProfile> judge, boolean endedEarly)
 {
@@ -53,11 +54,10 @@ public record LogicalTrial(TrialKey key, DrawnTestCase testCase, MeasurementIden
 	 * @param verdict the judged outcome, or {@code null} if the trial is not judged
 	 * @param rationale the judge's explanation of {@code verdict} or, when no judge ran, the record of the trial's
 	 *   built-in tools, or {@code null} if the trial is not judged
-	 * @param failedAssertions the assertions that a failed trial failed, each with its behavior: those of its
-	 *   failed built-in tools, then those that its judge named; empty unless the trial
-	 *   failed
-	 * @param triage the impact of a failed development trial, or {@code null} if the trial passed, is not judged, has
-	 *   another purpose or was judged by a build that did not decide impacts
+	 * @param failedAssertions the assertions that a failed trial failed, each with its behavior: those of its failed
+	 *   built-in tools, then those that its judge named; empty unless the trial failed
+	 * @param classification the impact of a failed development trial, or {@code null} if the trial passed, is not
+	 *   judged, has another purpose or was judged by a build that did not decide impacts
 	 * @param infrastructureFailures the attempts that ended without an outcome and count toward
 	 *   {@link Campaign#INFRASTRUCTURE_FAILURE_LIMIT}
 	 * @param infrastructureAttempts every attempt that ended without an outcome, in the order the attempts ended
@@ -74,7 +74,7 @@ public record LogicalTrial(TrialKey key, DrawnTestCase testCase, MeasurementIden
 	 *   allocation rule does not assign the key's purpose, a verdict exists without the {@link TrialState#JUDGED} state
 	 *   or that state lacks a verdict, only one of {@code rationale}, {@code files} and {@code verdict} has a value,
 	 *   {@code failedAssertions} is not empty for a trial that did not fail, a
-	 *   {@code triage} exists for a trial that is not a failed {@link Purpose#DEVELOPMENT development} or
+	 *   {@code classification} exists for a trial that is not a failed {@link Purpose#DEVELOPMENT development} or
 	 *   {@link Purpose#RACE race} trial, or
 	 *   {@code infrastructureFailures} exceeds the number of {@link TrialAttemptFailure#INFRASTRUCTURE} attempts
 	 */
@@ -100,7 +100,7 @@ public record LogicalTrial(TrialKey key, DrawnTestCase testCase, MeasurementIden
 			requireThat(judge.isPresent(), "hasJudge").isFalse();
 		if (verdict != Verdict.FAIL)
 			requireThat(failedAssertions, "failedAssertions").isEmpty();
-		if (triage != null)
+		if (classification != null)
 		{
 			requireThat(verdict, "verdict").isEqualTo(Verdict.FAIL);
 			requireThat(key.purpose() == Purpose.DEVELOPMENT || key.purpose() == Purpose.RACE,
@@ -127,7 +127,7 @@ public record LogicalTrial(TrialKey key, DrawnTestCase testCase, MeasurementIden
 	 * @param verdict the judged outcome, or {@code null} if the trial is not judged
 	 * @param rationale the judge's explanation of {@code verdict}, or {@code null} if the trial is not judged
 	 * @param failedAssertions the assertions that a failed trial failed, each with its behavior
-	 * @param triage the impact of a failed development trial, or {@code null}
+	 * @param classification the impact of a failed development trial, or {@code null}
 	 * @param infrastructureFailures the attempts that ended without an outcome and count toward the limit
 	 * @param infrastructureAttempts every attempt that ended without an outcome, in the order the attempts ended
 	 * @param observations the attempts that ended under conditions that differ from the trial's identity
@@ -137,21 +137,23 @@ public record LogicalTrial(TrialKey key, DrawnTestCase testCase, MeasurementIden
 	 * @throws IllegalArgumentException if the canonical constructor rejects the arguments
 	 */
 	public LogicalTrial(TrialKey key, DrawnTestCase testCase, MeasurementIdentity identity, Allocation allocation,
-		TrialState state, Verdict verdict, String rationale, List<FailedAssertion> failedAssertions, Triage triage,
+		TrialState state, Verdict verdict, String rationale, List<FailedAssertion> failedAssertions,
+			TrialFailureClassification classification,
 		int infrastructureFailures, List<InfrastructureAttempt> infrastructureAttempts, int observations,
 		List<List<String>> responses, TrialFiles files)
 	{
-		this(key, testCase, identity, allocation, state, verdict, rationale, failedAssertions, triage,
+		this(key, testCase, identity, allocation, state, verdict, rationale, failedAssertions, classification,
 			infrastructureFailures, infrastructureAttempts, observations, responses, files, Optional.empty(), false);
 	}
 
 	/** Creates a trial without an early-end record or judge profile. */
 	public LogicalTrial(TrialKey key, DrawnTestCase testCase, MeasurementIdentity identity, Allocation allocation,
-		TrialState state, Verdict verdict, String rationale, List<FailedAssertion> failedAssertions, Triage triage,
+		TrialState state, Verdict verdict, String rationale, List<FailedAssertion> failedAssertions,
+			TrialFailureClassification classification,
 		int infrastructureFailures, List<InfrastructureAttempt> infrastructureAttempts, int observations,
 		List<List<String>> responses, TrialFiles files, Optional<TrialProfile> judge)
 	{
-		this(key, testCase, identity, allocation, state, verdict, rationale, failedAssertions, triage,
+		this(key, testCase, identity, allocation, state, verdict, rationale, failedAssertions, classification,
 			infrastructureFailures, infrastructureAttempts, observations, responses, files, judge, false);
 	}
 

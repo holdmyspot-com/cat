@@ -86,7 +86,7 @@ public final class ApproachRankingPromptTest
 			List.of());
 		SessionRequest request = prompt.request(brief, evidence());
 		String turn = request.turns().getFirst();
-		requireThat(request.role(), "role").isEqualTo(SessionRole.APPROACH_RANKER);
+		requireThat(request.role(), "role").isEqualTo(SessionRole.PROMPT_APPROACH_RANKER);
 		requireThat(request.part(), "part").isEqualTo(Part.DEVELOPMENT);
 		requireThat(request.profile(), "profile").isEqualTo(brief.contract().judge().profile());
 		requireThat(request.plugins(), "plugins").isEmpty();

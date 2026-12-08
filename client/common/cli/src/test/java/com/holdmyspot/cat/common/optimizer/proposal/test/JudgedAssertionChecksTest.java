@@ -21,8 +21,8 @@ import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.VariableDeclaration;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
-import com.holdmyspot.cat.common.optimizer.execution.AssertionReview.Finding;
-import com.holdmyspot.cat.common.optimizer.execution.AssertionReview.Kind;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Finding;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Kind;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionVerdict;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.JudgePrompt;
 import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
@@ -67,7 +67,7 @@ public final class JudgedAssertionChecksTest
 	private static final String REPLY = "The reply omits Budget.";
 	private static final String RATIONALE = "The judge found the subject clear.";
 	private static final Sha256 EXAMPLE_KEY = Sha256.of("example".getBytes(UTF_8));
-	private static final Sha256 REVIEW_KEY = Sha256.of("review".getBytes(UTF_8));
+	private static final Sha256 LINT_KEY = Sha256.of("review".getBytes(UTF_8));
 	private static final Requirement REQUIREMENT = new Requirement("clarity", "Report the requested subject.",
 		"AGENTS.md", null, List.of("unclear"));
 	private static final Map<String, Requirement> REQUIREMENTS = Map.of(REQUIREMENT.id(), REQUIREMENT);
@@ -181,11 +181,11 @@ public final class JudgedAssertionChecksTest
 	}
 
 	/**
-	 * Runs one review with no case or evidence access, retaining a complete review even if it has no findings.
+	 * Runs one lint with no case or evidence access, retaining a complete lint even if it has no findings.
 	 *
 	 * @param output the complete judge result
 	 * @param findings the findings that result represents
-	 * @throws IOException if the review cannot be read or written
+	 * @throws IOException if the lint cannot be read or written
 	 * @throws InterruptedException if the check is interrupted
 	 */
 	@Test(dataProvider = "completeReviews")
@@ -208,18 +208,18 @@ public final class JudgedAssertionChecksTest
 			});
 		PromptTest test = test(List.of(RESPONSE, MECHANICAL));
 
-		requireThat(checks.review(REVIEW_KEY, profile, test, REQUIREMENTS, directory), "findings").
+		requireThat(checks.lint(LINT_KEY, profile, test, REQUIREMENTS, directory), "findings").
 			isEqualTo(Optional.of(findings));
-		requireThat(store.readAssertionCheck(CAMPAIGN, REVIEW_KEY).isPresent(), "recorded").isTrue();
-		requireThat(checks.review(REVIEW_KEY, profile, test, REQUIREMENTS, directory), "reused").
+		requireThat(store.readAssertionCheck(CAMPAIGN, LINT_KEY).isPresent(), "recorded").isTrue();
+		requireThat(checks.lint(LINT_KEY, profile, test, REQUIREMENTS, directory), "reused").
 			isEqualTo(Optional.of(findings));
 		requireThat(requests.get(), "requests").isEqualTo(1);
 	}
 
 	/**
-	 * Returns the valid result with a refusal and the valid empty review.
+	 * Returns the valid result with a refusal and the valid empty lint.
 	 *
-	 * @return the review cases
+	 * @return the lint cases
 	 */
 	@DataProvider
 	public static Object[][] completeReviews()
@@ -233,9 +233,9 @@ public final class JudgedAssertionChecksTest
 	}
 
 	/**
-	 * Skips reviews for tests consisting of mechanical assertions.
+	 * Skips lints for tests consisting of mechanical assertions.
 	 *
-	 * @throws IOException if the review record cannot be read
+	 * @throws IOException if the lint record cannot be read
 	 * @throws InterruptedException if the check is interrupted
 	 */
 	@Test
@@ -249,9 +249,9 @@ public final class JudgedAssertionChecksTest
 				throw new AssertionError("The mechanical test cannot start a judge session");
 			});
 
-		requireThat(checks.review(REVIEW_KEY, profile, test(List.of(MECHANICAL)), REQUIREMENTS, directory), "result").
+		requireThat(checks.lint(LINT_KEY, profile, test(List.of(MECHANICAL)), REQUIREMENTS, directory), "result").
 			isEqualTo(Optional.of(List.of()));
-		requireThat(store.readAssertionCheck(CAMPAIGN, REVIEW_KEY).isEmpty(), "unrecorded").isTrue();
+		requireThat(store.readAssertionCheck(CAMPAIGN, LINT_KEY).isEmpty(), "unrecorded").isTrue();
 	}
 
 	/**
@@ -284,11 +284,11 @@ public final class JudgedAssertionChecksTest
 
 			requireThat(checks.example(EXAMPLE_KEY, profile, prepared, selected(prepared), project, scratch).
 				isEmpty(), "incompleteExample").withContext(description, "result").isTrue();
-			requireThat(checks.review(REVIEW_KEY, profile, test, REQUIREMENTS, root).isEmpty(), "incompleteReview").
+			requireThat(checks.lint(LINT_KEY, profile, test, REQUIREMENTS, root).isEmpty(), "incompleteReview").
 				withContext(description, "result").isTrue();
 			requireThat(requests.get(), "attempts").isEqualTo(2);
 			requireThat(store.readAssertionCheck(CAMPAIGN, EXAMPLE_KEY).isEmpty(), "exampleUnrecorded").isTrue();
-			requireThat(store.readAssertionCheck(CAMPAIGN, REVIEW_KEY).isEmpty(), "reviewUnrecorded").isTrue();
+			requireThat(store.readAssertionCheck(CAMPAIGN, LINT_KEY).isEmpty(), "reviewUnrecorded").isTrue();
 		}
 	}
 

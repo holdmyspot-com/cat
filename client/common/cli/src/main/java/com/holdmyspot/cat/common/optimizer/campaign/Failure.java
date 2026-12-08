@@ -16,16 +16,17 @@ import java.util.List;
  * @param testCase the test case that failed: the targeted copy of a development failure's test case, or the held-out
  *   test case of a certification failure
  * @param rationale the judge's explanation of the failure, preceded by the record of each failed built-in tool, if any
- * @param failedAssertions the assertions that the failure failed, each with its behavior: those of its failed
- *   built-in tools, then those that its judge named
- * @param triage the impact of a development failure, or {@code null} for a certification failure or a development
- *   failure that a build without impacts recorded
+ * @param failedAssertions the assertions that the failure failed, each with its behavior: those of its failed built-in
+ *   tools, then those that its judge named
+ * @param classification the impact of a development failure, or {@code null} for a certification failure or a
+ *   development failure that a build without impacts recorded
  * @param reruns the targeted diagnostic reruns of the test case, in the order they were adopted; empty if none ran
  * @param responses each turn's assistant messages in order, ending with its final response
  * @param files where the failing trial session's harness events and file changes were retained
  */
 public record Failure(DrawnTestCase testCase, String rationale, List<FailedAssertion> failedAssertions,
-	Triage triage, List<DiagnosticRerun> reruns, List<List<String>> responses, TrialFiles files)
+	TrialFailureClassification classification, List<DiagnosticRerun> reruns, List<List<String>> responses,
+		TrialFiles files)
 {
 	/**
 	 * Creates a failure.
@@ -33,14 +34,14 @@ public record Failure(DrawnTestCase testCase, String rationale, List<FailedAsser
 	 * @param testCase the test case that failed: the targeted copy of a development failure's test case, or the
 	 *   held-out test case of a certification failure
 	 * @param rationale the judge's explanation of the failure, preceded by the record of each failed tool
-	 * @param failedAssertions the assertions that the failure failed, each with its behavior: those of its
-	 *   failed built-in tools, then those that its judge named
-	 * @param triage the impact of a development failure, or {@code null} for a certification failure or a development
-	 *   failure that a build without impacts recorded
+	 * @param failedAssertions the assertions that the failure failed, each with its behavior: those of its failed
+	 *   built-in tools, then those that its judge named
+	 * @param classification the impact of a development failure, or {@code null} for a certification failure or a
+	 *   development failure that a build without impacts recorded
 	 * @param reruns the targeted diagnostic reruns of the test case, in the order they were adopted; empty if none ran
 	 * @param responses each turn's assistant messages in order, ending with its final response
 	 * @param files where the failing trial session's harness events and file changes were retained
-	 * @throws NullPointerException if an argument other than {@code triage}, a failed assertion, a rerun, a
+	 * @throws NullPointerException if an argument other than {@code classification}, a failed assertion, a rerun, a
 	 *   turn's messages or an assistant message is null
 	 */
 	public Failure
@@ -69,7 +70,7 @@ public record Failure(DrawnTestCase testCase, String rationale, List<FailedAsser
 		requireThat(rerun, "rerun").isNotNull();
 		List<DiagnosticRerun> updated = new ArrayList<>(reruns);
 		updated.add(rerun);
-		return new Failure(testCase, rationale, failedAssertions, triage, updated, responses, files);
+		return new Failure(testCase, rationale, failedAssertions, classification, updated, responses, files);
 	}
 
 	/**

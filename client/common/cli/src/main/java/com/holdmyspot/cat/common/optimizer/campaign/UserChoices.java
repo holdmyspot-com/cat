@@ -158,7 +158,7 @@ final class UserChoices
 			{
 				draft.trials.set(i, new LogicalTrial(trial.key(), trial.testCase(), trial.identity(),
 					trial.allocation(), trial.state(), trial.verdict(), trial.rationale(), trial.failedAssertions(),
-					trial.triage(), 0,
+					trial.classification(), 0,
 					trial.infrastructureAttempts(), trial.observations(), trial.responses(), trial.files()));
 			}
 		}

@@ -286,12 +286,12 @@ public final class CodexProfileInventory implements ProfileInventory
 	{
 		TrialProfile classification = new TrialProfile("gpt-6-luna", "low");
 		TrialProfile authoring = new TrialProfile("gpt-6.2-sol", "high");
-		return Map.of(SessionRole.TRIAGE, classification, SessionRole.APPROACH_RANKER, classification,
-			SessionRole.CONTRACT_AUTHOR, authoring, SessionRole.PROMPT_AUTHOR, authoring);
+		return Map.of(SessionRole.TRIAL_FAILURE_CLASSIFIER, classification, SessionRole.PROMPT_APPROACH_RANKER,
+			classification, SessionRole.CONTRACT_AUTHOR, authoring, SessionRole.PROMPT_AUTHOR, authoring);
 	}
 
 	@Override
-	public TrialProfile assertionReviewProfile()
+	public TrialProfile assertionLintProfile()
 	{
 		return new TrialProfile("gpt-6.2-sol", "medium");
 	}

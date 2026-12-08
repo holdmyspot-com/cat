@@ -18,7 +18,7 @@ public enum Impact
 	SELF_RECOVERING;
 
 	/**
-	 * Returns the label that the triage's output and the prompt author's brief use.
+	 * Returns the label that the classifier's output and the prompt author's brief use.
 	 *
 	 * @return the label
 	 */

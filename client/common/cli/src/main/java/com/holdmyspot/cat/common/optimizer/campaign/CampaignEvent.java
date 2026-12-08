@@ -260,7 +260,7 @@ public sealed interface CampaignEvent
 	 *   built-in tools when any failed, or that record of its built-in tools when no judge ran
 	 * @param failedAssertions the assertions that a failed trial failed, each with its behavior: those of its
 	 *   failed built-in tools, then those that its judge named; empty for a pass
-	 * @param triage the impact of a failed development trial, or {@code null} for any other trial
+	 * @param classification the impact of a failed development trial, or {@code null} for any other trial
 	 * @param observed the conditions that the trial session and, if one ran, the judge session observed
 	 * @param inputTokens the trial session's input tokens, or {@code null} if unavailable
 	 * @param responses each completed turn's assistant messages in order, ending with its final response
@@ -269,7 +269,8 @@ public sealed interface CampaignEvent
 	 * @param endedEarly whether the trial ended before all requested turns because every assertion was settled
 	 */
 	record Complete(TrialKey key, Verdict verdict, String rationale, List<FailedAssertion> failedAssertions,
-		Triage triage, MeasurementIdentity observed, Long inputTokens, List<List<String>> responses, TrialFiles files,
+		TrialFailureClassification classification, MeasurementIdentity observed, Long inputTokens,
+			List<List<String>> responses, TrialFiles files,
 		Optional<TrialProfile> judge, boolean endedEarly) implements CampaignEvent
 	{
 		/**
@@ -281,7 +282,7 @@ public sealed interface CampaignEvent
 		 *   built-in tools when any failed, or that record of its built-in tools when no judge ran
 		 * @param failedAssertions the assertions that a failed trial failed, each with its behavior: those of its
 		 *   failed built-in tools, then those that its judge named; empty for a pass
-		 * @param triage the impact of a failed development trial, or {@code null} for any other trial
+		 * @param classification the impact of a failed development trial, or {@code null} for any other trial
 		 * @param observed the conditions that the trial session and, if one ran, the judge session observed
 		 * @param inputTokens the trial session's input tokens, or {@code null} if unavailable
 		 * @param responses each completed turn's assistant messages in order, ending with its final response
@@ -292,7 +293,7 @@ public sealed interface CampaignEvent
 		 *   {@code failedAssertions}, {@code observed}, {@code responses}, {@code files}, {@code judge}, a failed
 		 *   assertion, a turn's messages or an assistant message are null
 		 * @throws IllegalArgumentException if {@code inputTokens} is negative, a pass has failed assertions, or a
-		 *   {@code triage} exists for a trial that is not a failed {@link Purpose#DEVELOPMENT development} or
+		 *   {@code classification} exists for a trial that is not a failed {@link Purpose#DEVELOPMENT development} or
 		 *   {@link Purpose#RACE race} trial
 		 */
 		public Complete
@@ -309,7 +310,7 @@ public sealed interface CampaignEvent
 			requireThat(judge, "judge").isNotNull();
 			if (inputTokens != null)
 				requireThat(inputTokens.longValue(), "inputTokens").isNotNegative();
-			if (triage != null)
+			if (classification != null)
 			{
 				requireThat(verdict, "verdict").isEqualTo(Verdict.FAIL);
 				requireThat(key.purpose() == Purpose.DEVELOPMENT || key.purpose() == Purpose.RACE,
@@ -327,7 +328,7 @@ public sealed interface CampaignEvent
 		 * @param verdict the trial's label
 		 * @param rationale the judge's explanation of the label
 		 * @param failedAssertions the assertions that a failed trial failed
-		 * @param triage the impact of a failed development trial, or {@code null}
+		 * @param classification the impact of a failed development trial, or {@code null}
 		 * @param observed the conditions that the trial session observed
 		 * @param inputTokens the trial session's input tokens, or {@code null}
 		 * @param responses each completed turn's assistant messages
@@ -335,10 +336,11 @@ public sealed interface CampaignEvent
 		 * @param judge the profile whose verdict counted, or empty if none
 		 */
 		public Complete(TrialKey key, Verdict verdict, String rationale, List<FailedAssertion> failedAssertions,
-			Triage triage, MeasurementIdentity observed, Long inputTokens, List<List<String>> responses, TrialFiles files,
+			TrialFailureClassification classification, MeasurementIdentity observed, Long inputTokens,
+				List<List<String>> responses, TrialFiles files,
 			Optional<TrialProfile> judge)
 		{
-			this(key, verdict, rationale, failedAssertions, triage, observed, inputTokens, responses, files, judge,
+			this(key, verdict, rationale, failedAssertions, classification, observed, inputTokens, responses, files, judge,
 				false);
 		}
 
@@ -350,7 +352,7 @@ public sealed interface CampaignEvent
 		 * @param rationale the judge's explanation of the label, preceded by the record of the trial's failed
 		 *   built-in tools when any failed, or that record of its built-in tools when no judge ran
 		 * @param failedAssertions the assertions that a failed trial failed, each with its behavior
-		 * @param triage the impact of a failed development trial, or {@code null} for any other trial
+		 * @param classification the impact of a failed development trial, or {@code null} for any other trial
 		 * @param observed the conditions that the trial session and, if one ran, the judge session observed
 		 * @param inputTokens the trial session's input tokens, or {@code null} if unavailable
 		 * @param responses each completed turn's assistant messages in order, ending with its final response
@@ -359,10 +361,11 @@ public sealed interface CampaignEvent
 		 * @throws IllegalArgumentException if the canonical constructor rejects the arguments
 		 */
 		public Complete(TrialKey key, Verdict verdict, String rationale, List<FailedAssertion> failedAssertions,
-			Triage triage, MeasurementIdentity observed, Long inputTokens, List<List<String>> responses,
+			TrialFailureClassification classification, MeasurementIdentity observed, Long inputTokens,
+				List<List<String>> responses,
 			TrialFiles files)
 		{
-			this(key, verdict, rationale, failedAssertions, triage, observed, inputTokens, responses, files,
+			this(key, verdict, rationale, failedAssertions, classification, observed, inputTokens, responses, files,
 				Optional.empty(), false);
 		}
 	}

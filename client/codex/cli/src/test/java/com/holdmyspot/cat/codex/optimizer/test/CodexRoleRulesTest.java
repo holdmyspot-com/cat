@@ -57,8 +57,9 @@ public final class CodexRoleRulesTest
 	{
 		return new Object[][]
 			{
-				{SessionRole.PROMPT_AUTHOR}, {SessionRole.CONTRACT_AUTHOR}, {SessionRole.JUDGE}, {SessionRole.TRIAGE},
-				{SessionRole.APPROACH_RANKER}, {SessionRole.TRIAL}
+				{SessionRole.PROMPT_AUTHOR}, {SessionRole.CONTRACT_AUTHOR}, {SessionRole.JUDGE},
+					{SessionRole.TRIAL_FAILURE_CLASSIFIER},
+				{SessionRole.PROMPT_APPROACH_RANKER}, {SessionRole.TRIAL}
 			};
 	}
 

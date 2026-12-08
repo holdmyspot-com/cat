@@ -11,7 +11,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.LogicalTrial;
 import com.holdmyspot.cat.common.optimizer.campaign.Purpose;
 import com.holdmyspot.cat.common.optimizer.campaign.Reference;
 import com.holdmyspot.cat.common.optimizer.campaign.Transitions;
-import com.holdmyspot.cat.common.optimizer.campaign.Triage;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClassification;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
@@ -195,12 +195,12 @@ final class TransitionSteps
 	 *
 	 * @param campaign the campaign
 	 * @param key the trial
-	 * @param triage the failure's impact
+	 * @param classification the failure's impact
 	 * @return the updated campaign
 	 */
-	static Campaign fail(Campaign campaign, TrialKey key, Triage triage)
+	static Campaign fail(Campaign campaign, TrialKey key, TrialFailureClassification classification)
 	{
-		return Transitions.apply(campaign, new CampaignEvent.Complete(key, Verdict.FAIL, "", List.of(), triage,
+		return Transitions.apply(campaign, new CampaignEvent.Complete(key, Verdict.FAIL, "", List.of(), classification,
 			campaign.identity(), null, List.of(), Builder.FILES));
 	}
 
@@ -209,14 +209,14 @@ final class TransitionSteps
 	 *
 	 * @param campaign the campaign
 	 * @param cell the trial's cell identifier
-	 * @param triage the failure's impact
+	 * @param classification the failure's impact
 	 * @return the updated campaign
 	 */
-	static Campaign fail(Campaign campaign, String cell, Triage triage)
+	static Campaign fail(Campaign campaign, String cell, TrialFailureClassification classification)
 	{
 		Campaign assigned = assign(campaign, Purpose.DEVELOPMENT, cell);
 		TrialKey key = last(assigned);
-		return fail(Transitions.apply(assigned, new CampaignEvent.Start(key)), key, triage);
+		return fail(Transitions.apply(assigned, new CampaignEvent.Start(key)), key, classification);
 	}
 
 	/**

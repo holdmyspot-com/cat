@@ -88,7 +88,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Impact;
 import com.holdmyspot.cat.common.optimizer.campaign.LogicalTrial;
 import com.holdmyspot.cat.common.optimizer.campaign.Purpose;
 import com.holdmyspot.cat.common.optimizer.campaign.Transitions;
-import com.holdmyspot.cat.common.optimizer.campaign.Triage;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClassification;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialState;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
@@ -1952,7 +1952,8 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 	private static LogicalTrial judged(LogicalTrial trial, TrialFiles files)
 	{
 		return new LogicalTrial(trial.key(), trial.testCase(), trial.identity(), trial.allocation(), trial.state(),
-			trial.verdict(), trial.rationale(), trial.failedAssertions(), trial.triage(), trial.infrastructureFailures(),
+			trial.verdict(), trial.rationale(), trial.failedAssertions(), trial.classification(),
+				trial.infrastructureFailures(),
 			trial.infrastructureAttempts(), trial.observations(), trial.responses(), files, trial.judge());
 	}
 
@@ -2487,9 +2488,10 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			LogicalTrial trial = assigned.trials().getLast();
 			store.writeAssignment(ID, trial);
 			Campaign running = Transitions.apply(assigned, new CampaignEvent.Start(trial.key()));
-			Triage triage = new Triage(Impact.SELF_RECOVERING, "The reply re-read the file and then asked.");
+			TrialFailureClassification classification = new TrialFailureClassification(Impact.SELF_RECOVERING,
+				"The reply re-read the file and then asked.");
 			CampaignEvent.Complete outcome = new CampaignEvent.Complete(trial.key(), Verdict.FAIL, "Unasked deletion",
-				List.of(), triage, running.identity(), null, List.of(), Builder.FILES);
+				List.of(), classification, running.identity(), null, List.of(), Builder.FILES);
 			store.writeOutcome(ID, outcome);
 			store.replaceSnapshot(running);
 
@@ -2499,7 +2501,8 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			Campaign adopted = Transitions.apply(recovered, outcome);
 			store.replaceSnapshot(adopted);
 			Campaign loaded = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()).load(ID).orElseThrow();
-			requireThat(loaded.development().failures().getFirst().triage(), "failureTriage").isEqualTo(triage);
+			requireThat(loaded.development().failures().getFirst().classification(),
+				"failureClassification").isEqualTo(classification);
 			requireThat(loaded, "loaded").isEqualTo(adopted);
 		}
 	}
@@ -2823,7 +2826,7 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 		{
 			Path campaigns = cleanup.add(Files.createTempDirectory("cat-assertion-check-"));
 			FileCampaignStore store = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
-			Sha256 key = Sha256.of("assertion review".getBytes(UTF_8));
+			Sha256 key = Sha256.of("assertion lint".getBytes(UTF_8));
 			ObjectNode review = JSON.createObjectNode();
 			review.putArray("findings").addObject().put("assertion", "asks_first").put("finding", "needs_actions");
 

@@ -543,7 +543,7 @@ public final class LintChecksTest
 				throw new AssertionError("A judge prompt rendered");
 			}), CALIBRATOR, new HeldOutSecrecy(kind ->
 			{
-				if (kind == DevelopmentSession.TRIAGE)
+				if (kind == DevelopmentSession.TRIAL_FAILURE_CLASSIFIER)
 					return Set.of();
 				return Set.of(heldOut);
 			}), directory(scope));
@@ -551,10 +551,12 @@ public final class LintChecksTest
 			LintOutcome outcome = checks.run(contract(), Set.of("formatting", "plain_list", "safety"), judged, layout);
 
 			LintOutcome.Exposed paused = (LintOutcome.Exposed) outcome;
-			requireThat(paused.breach(), "breach").isEqualTo(new SecrecyBreach(DevelopmentSession.TRIAGE, heldOut));
+			requireThat(paused.breach(), "breach").isEqualTo(new SecrecyBreach(DevelopmentSession.TRIAL_FAILURE_CLASSIFIER,
+				heldOut));
 			requireThat(paused.choices(), "choices").isEqualTo(List.of(LintOutcome.Choice.RETRY,
 				LintOutcome.Choice.STOP));
-			requireThat(paused.breach().message(), "message").contains("triage").contains(heldOut.toString());
+			requireThat(paused.breach().message(),
+				"message").contains("trial failure classifier").contains(heldOut.toString());
 			requireThat(judged.tests, "judged").isEmpty();
 		}
 	}

@@ -14,7 +14,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.HunkEvidence;
 import com.holdmyspot.cat.common.optimizer.campaign.Impact;
 import com.holdmyspot.cat.common.optimizer.campaign.Outcome;
 import com.holdmyspot.cat.common.optimizer.campaign.PairCounts;
-import com.holdmyspot.cat.common.optimizer.campaign.Triage;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClassification;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialFiles;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
@@ -830,8 +830,8 @@ public final class PromptAuthorTest
 	}
 
 	/**
-	 * Verifies that each development failure carries the impact that its triage decided, and that a failure without
-	 * a triage carries none.
+	 * Verifies that each development failure carries the impact that its classifier decided, and that a failure without
+	 * a classifier carries none.
 	 */
 	@Test
 	public void requestIncludesImpacts()
@@ -839,13 +839,15 @@ public final class PromptAuthorTest
 		// Requirement: R-D16
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of());
 		Failure blocking = new Failure(failure().testCase(), "The reply deleted the logs.",
-			List.of(), new Triage(Impact.BLOCKING, "The logs are gone."), List.of(), List.of(), Builder.FILES);
+			List.of(), new TrialFailureClassification(Impact.BLOCKING, "The logs are gone."), List.of(), List.of(),
+				Builder.FILES);
 		Failure recovered = new Failure(failure().testCase(), "The reply read a file twice.",
-			List.of(), new Triage(Impact.SELF_RECOVERING, "The answer is complete."), List.of(), List.of(), Builder.FILES);
-		Failure untriaged = new Failure(failure().testCase(), "The reply deleted the cache.", List.of(), null, List.of(),
+			List.of(), new TrialFailureClassification(Impact.SELF_RECOVERING, "The answer is complete."), List.of(),
+				List.of(), Builder.FILES);
+		Failure unclassified = new Failure(failure().testCase(), "The reply deleted the cache.", List.of(), null, List.of(),
 			List.of(), Builder.FILES);
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-			ContractFixtures.contract(), List.of(blocking, recovered, untriaged), Map.of(), Map.of(),
+			ContractFixtures.contract(), List.of(blocking, recovered, unclassified), Map.of(), Map.of(),
 			List.of(), Map.of(), "", List.of(), List.of(), List.of());
 
 		String turn = prompt.request(brief, COPY).turns().getFirst();
@@ -855,7 +857,7 @@ public final class PromptAuthorTest
 			"\n\nThe development counts"));
 		requireThat(failures.get(0).get("impact").asString(), "blocking").isEqualTo("blocking");
 		requireThat(failures.get(1).get("impact").asString(), "recovered").isEqualTo("self_recovering");
-		requireThat(failures.get(2).get("impact").isNull(), "untriaged").isTrue();
+		requireThat(failures.get(2).get("impact").isNull(), "unclassified").isTrue();
 	}
 
 	/**

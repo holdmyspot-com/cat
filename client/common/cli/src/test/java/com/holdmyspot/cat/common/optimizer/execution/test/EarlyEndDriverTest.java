@@ -89,7 +89,7 @@ public final class EarlyEndDriverTest
 
 	/**
 	 * A failing early-ended session produces built-in failures rather than an infrastructure attempt. Its rationale
-	 * identifies the skipped turn and settlement turns in both the triage request and the prompt author's failure.
+	 * identifies the skipped turn and settlement turns in both the classifier request and the prompt author's failure.
 	 *
 	 * @throws IOException if the fixture cannot be used
 	 */
@@ -104,7 +104,7 @@ public final class EarlyEndDriverTest
 				new Builder().confirmed(contract(), 1).working(1).readyBaseline().
 					development(TEST, 10, 0).window(1).build());
 			harness.trials(_ -> earlyResult(harness, "fail"));
-			harness.triages(_ -> harness.triaged(Impact.BLOCKING));
+			harness.classifiers(_ -> harness.classified(Impact.BLOCKING));
 			TrialKey key;
 			try (Driver driver = harness.open())
 			{
@@ -125,9 +125,9 @@ public final class EarlyEndDriverTest
 			requireThat(failure.responses(), "responses").isEqualTo(List.of(List.of("fail")));
 			requireThat(failure.rationale(), "rationale").startsWith("Failed built-in tools:");
 			requireEndNote(failure.rationale());
-			FakeSession triage = harness.sessions().sessions().stream().
-				filter(session -> session.request().role() == SessionRole.TRIAGE).findFirst().orElseThrow();
-			requireEndNote(triage.request().turns().getFirst());
+			FakeSession classifier = harness.sessions().sessions().stream().
+				filter(session -> session.request().role() == SessionRole.TRIAL_FAILURE_CLASSIFIER).findFirst().orElseThrow();
+			requireEndNote(classifier.request().turns().getFirst());
 			requireNoJudge(harness);
 		}
 	}

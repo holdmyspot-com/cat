@@ -76,7 +76,7 @@ public final class TokenUsageProfileTest
 			record("s6", OptimizationStage.BASELINE, "trial", null, "m1", "e1", new TokenUsage(1_000, 0, 100, 0)),
 			duplicated,
 			duplicated,
-			record(null, OptimizationStage.LINT, "assertion reviewer", null, "m1", "e1", new TokenUsage(10, 0, 5, 0)));
+			record(null, OptimizationStage.LINT, "assertion linter", null, "m1", "e1", new TokenUsage(10, 0, 5, 0)));
 	}
 
 	/**
@@ -126,13 +126,13 @@ public final class TokenUsageProfileTest
 	{
 		// Requirement: R-E17
 		TokenUsageProfile profile = TokenUsageProfile.of(BINDINGS, fixedRecords());
-		Subject reviewer = new Subject("assertion reviewer", null, "m1", "e1");
+		Subject linter = new Subject("assertion linter", null, "m1", "e1");
 		Subject trial = new Subject("trial", null, "m1", "e1");
 		Subject promptAuthor = new Subject("prompt author", null, "m2", "e2");
 		Subject low = new Subject("judge", "assertion-evaluator-low", null, null);
 		Subject xhigh = new Subject("judge", "assertion-evaluator-xhigh", null, null);
 		requireThat(profile.stageSubjects(), "stageSubjects").isEqualTo(List.of(
-			new StageSubjectUsage(OptimizationStage.LINT, reviewer, new Usage(1, 1, 10, 0, 5)),
+			new StageSubjectUsage(OptimizationStage.LINT, linter, new Usage(1, 1, 10, 0, 5)),
 			new StageSubjectUsage(OptimizationStage.DEVELOPMENT, promptAuthor, new Usage(1, 1, 4_000, 0, 1_000)),
 			new StageSubjectUsage(OptimizationStage.DEVELOPMENT, trial, new Usage(1, 1, 3_000, 100, 500)),
 			new StageSubjectUsage(OptimizationStage.BASELINE, trial, new Usage(2, 1, 1_000, 0, 100)),
@@ -160,7 +160,7 @@ public final class TokenUsageProfileTest
 			new SubjectUsage(new Subject("trial", null, "m1", "e1"), new Usage(3, 2, 4_000, 100, 600)),
 			new SubjectUsage(new Subject("judge", "assertion-evaluator-low", null, null),
 				new Usage(2, 2, 3_000, 400, 500)),
-			new SubjectUsage(new Subject("assertion reviewer", null, "m1", "e1"), new Usage(1, 1, 10, 0, 5))));
+			new SubjectUsage(new Subject("assertion linter", null, "m1", "e1"), new Usage(1, 1, 10, 0, 5))));
 		Usage xhigh = profile.subjects().getFirst().usage();
 		requireThat(sameShare(profile.tokenShare(xhigh), 5_700.0 / 18_815), "xhighTokenShare").isTrue();
 		requireThat(sameShare(profile.sessionShare(xhigh), 1.0 / 8), "xhighSessionShare").isTrue();
@@ -219,7 +219,7 @@ public final class TokenUsageProfileTest
 		requireThat(roles.get("judge"), "judge").isEqualTo(new XhighCounts(3, 2, 0));
 		requireThat(roles.get("trial"), "trial").isEqualTo(new XhighCounts(3, 3, 0));
 		requireThat(roles.get("prompt author"), "promptAuthor").isEqualTo(new XhighCounts(1, 0, 0));
-		requireThat(roles.get("assertion reviewer"), "reviewer").isEqualTo(new XhighCounts(1, 1, 0));
+		requireThat(roles.get("assertion linter"), "linter").isEqualTo(new XhighCounts(1, 1, 0));
 		requireThat(profile.render().stream().anyMatch(line -> line.contains("claude") &&
 			line.contains("6 xhigh of 8 started")), "renderedRow").isTrue();
 	}

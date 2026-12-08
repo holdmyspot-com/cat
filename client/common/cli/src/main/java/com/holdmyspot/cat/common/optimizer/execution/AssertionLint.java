@@ -11,7 +11,7 @@ import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
 import com.holdmyspot.cat.common.optimizer.contract.SchemaValidator;
-import com.holdmyspot.cat.common.optimizer.execution.prompt.AssertionReviewPrompt;
+import com.holdmyspot.cat.common.optimizer.execution.prompt.AssertionLintPrompt;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
@@ -36,35 +36,35 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Creates assertion review requests and reads their findings about a prompt test's declared assertions.
+ * Creates assertion lint requests and reads their findings about a prompt test's declared assertions.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
-public final class AssertionReview
+public final class AssertionLint
 {
-	private static final String SCHEMA_RESOURCE = "/optimizer/assertions/assertion-review.schema.json";
+	private static final String SCHEMA_RESOURCE = "/optimizer/assertions/assertion-lint.schema.json";
 	private static final Duration TIME_LIMIT = Duration.ofMinutes(10);
-	private final AssertionReviewPrompt prompt;
+	private final AssertionLintPrompt prompt;
 	private final JsonResponse responses;
 	private final SchemaValidator schema;
 
 	/**
-	 * Creates the assertion review protocol.
+	 * Creates the assertion lint protocol.
 	 *
 	 * @param json the operation-owned JSON mapper
 	 * @throws NullPointerException if {@code json} is null
-	 * @throws UncheckedIOException if the packaged review prompt or result schema cannot be read
+	 * @throws UncheckedIOException if the packaged lint prompt or result schema cannot be read
 	 */
-	public AssertionReview(JsonMapper json)
+	public AssertionLint(JsonMapper json)
 	{
 		requireThat(json, "json").isNotNull();
-		this.prompt = new AssertionReviewPrompt(json);
+		this.prompt = new AssertionLintPrompt(json);
 		this.responses = new JsonResponse(json);
 		this.schema = new SchemaValidator(json.readTree(resultSchema()));
 	}
 
 	/**
-	 * Creates one held-out review request for a prompt test's declared assertions and their mechanical context.
+	 * Creates one held-out lint request for a prompt test's declared assertions and their mechanical context.
 	 *
 	 * @param judgeDirectory the existing directory that the judge session works in
 	 * @param profile the frozen judge profile
@@ -89,7 +89,7 @@ public final class AssertionReview
 	}
 
 	/**
-	 * Returns the schema that the assertion reviewer receives and its result must match.
+	 * Returns the schema that the assertion linter receives and its result must match.
 	 *
 	 * @return the schema as JSON text
 	 * @throws UncheckedIOException if the packaged result schema cannot be read
@@ -118,13 +118,13 @@ public final class AssertionReview
 	}
 
 	/**
-	 * Extracts the findings from a complete review. Each judged assertion must have either one {@code no_finding}
+	 * Extracts the findings from a complete lint. Each judged assertion must have either one {@code no_finding}
 	 * row or one row for each of its findings, never the same finding twice, each finding must suit the assertion's
 	 * scope and its tool, and a tool warning must specify a built-in tool that observes actions.
 	 *
-	 * @param result the completed reviewer session
+	 * @param result the completed linter session
 	 * @param assertions the test's declared assertions
-	 * @return the findings in the reviewer's order, possibly an empty list, or an empty optional for invalid output
+	 * @return the findings in the linter's order, possibly an empty list, or an empty optional for invalid output
 	 * @throws NullPointerException if any of the arguments or assertions is null
 	 */
 	public Optional<List<Finding>> findings(SessionResult.Completed result, List<MappedAssertion> assertions)
@@ -211,9 +211,9 @@ public final class AssertionReview
 	/**
 	 * A finding that the proposal can report beside an assertion.
 	 *
-	 * @param assertionId the declared assertion that the reviewer identified
+	 * @param assertionId the declared assertion that the linter identified
 	 * @param kind the type of finding
-	 * @param rationale why the reviewer made the finding
+	 * @param rationale why the linter made the finding
 	 * @param tool the name of the built-in tool that {@link Kind#ACTION_DECIDABLE_BY_TOOL} requires and
 	 *   {@link Kind#DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION} may suggest, otherwise {@code null}
 	 */
@@ -222,9 +222,9 @@ public final class AssertionReview
 		/**
 		 * Creates a finding.
 		 *
-		 * @param assertionId the declared assertion that the reviewer identified
+		 * @param assertionId the declared assertion that the linter identified
 		 * @param kind the type of finding
-		 * @param rationale why the reviewer made the finding
+		 * @param rationale why the linter made the finding
 		 * @param tool the name of the built-in tool that {@link Kind#ACTION_DECIDABLE_BY_TOOL} requires and
 		 *   {@link Kind#DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION} may suggest, otherwise {@code null}
 		 * @throws NullPointerException     if {@code assertionId}, {@code kind}, or {@code rationale} is null
@@ -274,7 +274,7 @@ public final class AssertionReview
 	}
 
 	/**
-	 * The findings an assertion reviewer can make.
+	 * The findings an assertion linter can make.
 	 */
 	public enum Kind
 	{

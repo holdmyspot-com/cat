@@ -548,9 +548,10 @@ public final class ClaudeSessionsContractTest
 		return new Object[][]
 		{
 			{SessionRole.JUDGE, "two-turn-judge", "Noted: case number 308. I'm ready for your next question."},
-			{SessionRole.TRIAGE, "two-turn-triage",
+			{SessionRole.TRIAL_FAILURE_CLASSIFIER, "two-turn-trial-failure-classifier",
 				"Noted: case number 308. I'll keep it in mind for your next question. What would you like to ask?"},
-			{SessionRole.APPROACH_RANKER, "two-turn-approach-ranker", "Noted: case number 308. What's your question?"},
+			{SessionRole.PROMPT_APPROACH_RANKER, "two-turn-prompt-approach-ranker",
+				"Noted: case number 308. What's your question?"},
 			{SessionRole.PROMPT_AUTHOR, "two-turn-prompt-author", "Noted: case number 308. Ready for your next question."}
 		};
 	}
@@ -695,13 +696,14 @@ public final class ClaudeSessionsContractTest
 				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "claude-contract-"));
 				RoleRuleFixtures.write(root);
 				Map<SessionRole, List<String>> events = Map.of(SessionRole.TRIAL, recorded("trial-turn-1.jsonl"),
-					SessionRole.JUDGE, recorded("judge-turn-1.jsonl"), SessionRole.TRIAGE, recorded("triage-turn-1.jsonl"),
-					SessionRole.APPROACH_RANKER, recorded("approach-ranker-turn-1.jsonl"),
+					SessionRole.JUDGE, recorded("judge-turn-1.jsonl"), SessionRole.TRIAL_FAILURE_CLASSIFIER,
+						recorded("trial-failure-classifier-turn-1.jsonl"),
+					SessionRole.PROMPT_APPROACH_RANKER, recorded("prompt-approach-ranker-turn-1.jsonl"),
 					SessionRole.PROMPT_AUTHOR, recorded("prompt-author-turn-1.jsonl"), SessionRole.CONTRACT_AUTHOR,
 					recorded("contract-author-turn-1.jsonl"));
 				// The contract author's recording replies with an interim message before its tool calls and then its result
 				Map<SessionRole, Integer> messages = Map.of(SessionRole.TRIAL, 1, SessionRole.JUDGE, 1,
-					SessionRole.TRIAGE, 1, SessionRole.APPROACH_RANKER, 1, SessionRole.PROMPT_AUTHOR, 1,
+					SessionRole.TRIAL_FAILURE_CLASSIFIER, 1, SessionRole.PROMPT_APPROACH_RANKER, 1, SessionRole.PROMPT_AUTHOR, 1,
 					SessionRole.CONTRACT_AUTHOR, 2);
 				AtomicInteger next = new AtomicInteger();
 				ClaudeSessions sessions = port(jvm, root, (arguments, input, output) ->

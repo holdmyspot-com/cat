@@ -1,4 +1,4 @@
-# Assertion review
+# Assertion lint
 
 ## Design Goals
 

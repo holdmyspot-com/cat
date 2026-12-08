@@ -6,7 +6,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
 import com.holdmyspot.cat.common.optimizer.contract.Replaced;
-import com.holdmyspot.cat.common.optimizer.execution.AssertionReview.Finding;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Finding;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks.ExampleResult;
 
 import java.nio.file.Path;
@@ -223,7 +223,7 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	 * The outcomes and review findings that the proposal reports for one prompt test.
 	 *
 	 * @param examples the example labels and rationales
-	 * @param findings the assertion review's findings
+	 * @param findings the assertion lint's findings
 	 */
 	public record TestReport(List<ExampleJudgment> examples, List<Finding> findings)
 	{
@@ -236,7 +236,7 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 		 * Creates a test's report.
 		 *
 		 * @param examples the example labels and rationales
-		 * @param findings the assertion review's findings
+		 * @param findings the assertion lint's findings
 		 * @throws NullPointerException     if a list or an element is null
 		 * @throws IllegalArgumentException if two decisions name the same assertion and example
 		 */

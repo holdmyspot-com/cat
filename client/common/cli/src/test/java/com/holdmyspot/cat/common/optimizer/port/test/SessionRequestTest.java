@@ -59,9 +59,9 @@ public final class SessionRequestTest
 			{SessionRole.TRIAL, Part.DEVELOPMENT},
 			{SessionRole.TRIAL, Part.HELD_OUT},
 			{SessionRole.JUDGE, Part.HELD_OUT},
-			{SessionRole.TRIAGE, Part.DEVELOPMENT},
+			{SessionRole.TRIAL_FAILURE_CLASSIFIER, Part.DEVELOPMENT},
 			{SessionRole.PROMPT_AUTHOR, Part.DEVELOPMENT},
-			{SessionRole.APPROACH_RANKER, Part.DEVELOPMENT},
+			{SessionRole.PROMPT_APPROACH_RANKER, Part.DEVELOPMENT},
 			{SessionRole.CONTRACT_AUTHOR, Part.DEVELOPMENT}
 		};
 	}
@@ -77,9 +77,9 @@ public final class SessionRequestTest
 		return new Object[][]
 		{
 			{SessionRole.JUDGE, Part.DEVELOPMENT},
-			{SessionRole.TRIAGE, Part.HELD_OUT},
+			{SessionRole.TRIAL_FAILURE_CLASSIFIER, Part.HELD_OUT},
 			{SessionRole.PROMPT_AUTHOR, Part.HELD_OUT},
-			{SessionRole.APPROACH_RANKER, Part.HELD_OUT},
+			{SessionRole.PROMPT_APPROACH_RANKER, Part.HELD_OUT},
 			{SessionRole.CONTRACT_AUTHOR, Part.HELD_OUT}
 		};
 	}
@@ -96,15 +96,15 @@ public final class SessionRequestTest
 		return new Object[][]
 		{
 			{SessionRole.JUDGE, Part.HELD_OUT},
-			{SessionRole.TRIAGE, Part.DEVELOPMENT},
-			{SessionRole.APPROACH_RANKER, Part.DEVELOPMENT},
+			{SessionRole.TRIAL_FAILURE_CLASSIFIER, Part.DEVELOPMENT},
+			{SessionRole.PROMPT_APPROACH_RANKER, Part.DEVELOPMENT},
 			{SessionRole.PROMPT_AUTHOR, Part.DEVELOPMENT}
 		};
 	}
 
 	/**
-	 * Verifies that a trial may request either part, that a judge requests the held-out part, and that triage,
-	 * prompt authors, approach rankers and the contract author request the development part.
+	 * Verifies that a trial may request either part, that a judge requests the held-out part, and that trial failure
+	 * classifiers, prompt authors, prompt approach rankers and the contract author request the development part.
 	 *
 	 * @param role the session's role
 	 * @param part the part that the session may read
@@ -117,8 +117,8 @@ public final class SessionRequestTest
 	}
 
 	/**
-	 * Verifies that a judge cannot request the development part, and that triage, prompt authors, approach rankers and
-	 * the contract author cannot request the held-out part.
+	 * Verifies that a judge cannot request the development part, and that trial failure classifiers, prompt authors,
+	 * prompt approach rankers and the contract author cannot request the held-out part.
 	 *
 	 * @param role the session's role
 	 * @param part the part that the session may not read
@@ -131,8 +131,8 @@ public final class SessionRequestTest
 	}
 
 	/**
-	 * Verifies that a trial's workspace may receive fixture files and that a judge, triage, an approach ranker and a
-	 * prompt author refuse them. The contract author is the one other role that receives files.
+	 * Verifies that a trial's workspace may receive fixture files and that a judge, a trial failure classifier, a prompt
+	 * approach ranker and a prompt author refuse them. The contract author is the one other role that receives files.
 	 *
 	 * @param role the session's role, other than a trial and the contract author
 	 * @param part the part that the role reads

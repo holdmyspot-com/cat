@@ -815,7 +815,7 @@ public final class Transitions
 		draft.throttle = draft.throttle.afterCompletion();
 		draft.trials.set(index, new LogicalTrial(trial.key(), trial.testCase(), measured,
 			trial.allocation(), TrialState.JUDGED, complete.verdict(), complete.rationale(), complete.failedAssertions(),
-			complete.triage(), trial.infrastructureFailures(), trial.infrastructureAttempts(), trial.observations(),
+			complete.classification(), trial.infrastructureFailures(), trial.infrastructureAttempts(), trial.observations(),
 			complete.responses(), complete.files(), complete.judge(), complete.endedEarly()));
 	}
 

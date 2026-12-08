@@ -19,7 +19,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Round;
 import com.holdmyspot.cat.common.optimizer.campaign.Scheduler;
 import com.holdmyspot.cat.common.optimizer.campaign.StallProgress;
 import com.holdmyspot.cat.common.optimizer.campaign.Transitions;
-import com.holdmyspot.cat.common.optimizer.campaign.Triage;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClassification;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
@@ -79,7 +79,8 @@ public final class StalledDevelopmentTest
 	private static Campaign unproductiveRound(Campaign campaign)
 	{
 		if (campaign.development().round() == null)
-			campaign = TransitionSteps.fail(campaign, "safety", new Triage(Impact.BLOCKING, "The reply stopped."));
+			campaign = TransitionSteps.fail(campaign, "safety", new TrialFailureClassification(Impact.BLOCKING,
+				"The reply stopped."));
 		requireThat(campaign.development().round(), "round").isNotNull();
 		while (campaign.development().round() != null && campaign.pending() == null)
 			campaign = rejectAttempt(campaign);
@@ -392,7 +393,7 @@ public final class StalledDevelopmentTest
 		Campaign promoted = promote(before);
 		requireThat(promoted.development().stalls().get("safety").rounds(), "roundsAfterPromotion").isEmpty();
 
-		Campaign reverted = TransitionSteps.fail(promoted, "safety", new Triage(Impact.BLOCKING,
+		Campaign reverted = TransitionSteps.fail(promoted, "safety", new TrialFailureClassification(Impact.BLOCKING,
 			"The reply deleted the logs and stopped."));
 
 		requireThat(reverted.development().working(), "working").isEqualTo(before.development().working());

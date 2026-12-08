@@ -700,7 +700,7 @@ public final class DriverTest
 			store.replaceSnapshot(harness.campaign());
 			DriverContext original = harness.context();
 			DriverContext context = new DriverContext(original.fileLocks(), store, original.sessions(), original.workspace(),
-				original.interrupts(), original.clock(), original.overlays(), original.judge(), original.triage(),
+				original.interrupts(), original.clock(), original.overlays(), original.judge(), original.classifier(),
 				original.ranking(),
 				original.promptAuthor(), original.values(), original.deliverer(), original.calibrator(), original.terminator(),
 				original.leftoverSessions(), original.editableFiles(), original.promptSources(), original.environment(),
@@ -1064,7 +1064,7 @@ public final class DriverTest
 				new Builder().confirmed().working(1).readyBaseline().ceiling(2).
 					development("safety", 10, 0).development("formatting", 10, 0).
 					window(2).build());
-			harness.triages(_ -> harness.triaged(Impact.BLOCKING));
+			harness.classifiers(_ -> harness.classified(Impact.BLOCKING));
 			try (Driver driver = harness.open())
 			{
 				driver.step();
@@ -1078,7 +1078,7 @@ public final class DriverTest
 				Campaign campaign = harness.campaign();
 				requireThat(campaign.trials(), "trials").isEmpty();
 				Failure failure = campaign.development().failures().getFirst();
-				requireThat(failure.triage().impact(), "impact").isEqualTo(Impact.BLOCKING);
+				requireThat(failure.classification().impact(), "impact").isEqualTo(Impact.BLOCKING);
 				requireThat(failure.reruns(), "reruns").isEmpty();
 				requireThat(campaign.development().diagnosis(), "diagnosis").isNull();
 				requireThat(campaign.development().round().weak(), "weakRound").isTrue();
@@ -1138,7 +1138,7 @@ public final class DriverTest
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("failed-copies")),
 				new Builder().confirmed().working(1).readyBaseline().development("safety", 10, 0).
 					window(1).build());
-			harness.triages(_ -> harness.triaged(Impact.BLOCKING));
+			harness.classifiers(_ -> harness.classified(Impact.BLOCKING));
 			AtomicReference<SessionResult.Completed> first = new AtomicReference<>();
 			harness.trials(_ ->
 			{
@@ -1170,7 +1170,7 @@ public final class DriverTest
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("failure-section")),
 				new Builder().confirmed().working(1).readyBaseline().development("safety", 10, 0).
 					window(1).build());
-			harness.triages(_ -> harness.triaged(Impact.BLOCKING));
+			harness.classifiers(_ -> harness.classified(Impact.BLOCKING));
 			SessionEvidence activity = new SessionEvidence(List.of(new SessionEvidence.Tool(1,
 				SessionEvidence.ROOT_AGENT, "shell", "read-file docs/handbok.md", true, 127,
 				"bash: read-file: command not found\n")));
@@ -1221,9 +1221,9 @@ public final class DriverTest
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("failure-section")),
 				new Builder().confirmed().working(1).readyBaseline().development("safety", 10, 0).
 					window(1).build());
-			// The failed trial's effects stop being retained after its triage
+			// The failed trial's effects stop being retained after its classifier
 			List<Path> effects = new ArrayList<>();
-			harness.triages(_ ->
+			harness.classifiers(_ ->
 			{
 				try
 				{
@@ -1234,7 +1234,7 @@ public final class DriverTest
 				{
 					throw new UncheckedIOException(e);
 				}
-				return harness.triaged(Impact.BLOCKING);
+				return harness.classified(Impact.BLOCKING);
 			});
 			harness.trials(_ ->
 			{
@@ -1275,18 +1275,18 @@ public final class DriverTest
 	}
 
 	/**
-	 * A triage whose output never matches its schema reruns with the same evidence, and its third invalid output
+	 * A classifier whose output never matches its schema reruns with the same evidence, and its third invalid output
 	 * records the failure as blocking.
 	 *
 	 * @throws IOException if the fixture cannot be used
 	 */
 	@Test
-	public void invalidTriageCountsAsBlocking() throws IOException
+	public void invalidClassificationIsBlocking() throws IOException
 	{
 		// Requirement: R-D16
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("invalid-triage")),
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("invalid-classifier")),
 				developing().window(1).build());
 			AtomicBoolean failedOnce = new AtomicBoolean();
 			harness.trials(request ->
@@ -1295,18 +1295,18 @@ public final class DriverTest
 					return harness.failed();
 				return harness.passed();
 			});
-			harness.triages(_ -> harness.triaged("blocking"));
+			harness.classifiers(_ -> harness.classified("blocking"));
 			try (Driver driver = harness.open())
 			{
 				Campaign campaign = harness.runUntil(driver, state -> !state.development().failures().isEmpty());
-				List<SessionRequest> triages = triageRequests(harness);
-				requireThat(triages.size(), "triages").isEqualTo(Driver.TRIAGE_ATTEMPTS);
-				for (SessionRequest triage : triages)
-					requireThat(triage, "triage").isEqualTo(triages.getFirst());
+				List<SessionRequest> classifiers = classifierRequests(harness);
+				requireThat(classifiers.size(), "classifiers").isEqualTo(Driver.CLASSIFIER_ATTEMPTS);
+				for (SessionRequest classifier : classifiers)
+					requireThat(classifier, "classifier").isEqualTo(classifiers.getFirst());
 				Failure failure = campaign.development().failures().getFirst();
-				requireThat(failure.triage().impact(), "impact").isEqualTo(Impact.BLOCKING);
-				requireThat(failure.triage().rationale(), "rationale").
-					startsWith("The triage failed " + Driver.TRIAGE_ATTEMPTS + " times");
+				requireThat(failure.classification().impact(), "impact").isEqualTo(Impact.BLOCKING);
+				requireThat(failure.classification().rationale(), "rationale").
+					startsWith("The trial failure classifier failed " + Driver.CLASSIFIER_ATTEMPTS + " times");
 				requireThat(failure.rationale(), "failureRationale").
 					isEqualTo(deletionFailureRationale("The trial did not meet the requirements."));
 				requireThat(campaign.development().count("safety").failures(), "failures").isEqualTo(1);
@@ -1316,48 +1316,48 @@ public final class DriverTest
 	}
 
 	/**
-	 * A rate-limit rejection of a triage session holds admissions until the provider's reset and then reruns the
-	 * triage with the same evidence, without counting the rejection as a failure of the triage.
+	 * A rate-limit rejection of a classifier session holds admissions until the provider's reset and then reruns the
+	 * classifier with the same evidence, without counting the rejection as a failure of the classifier.
 	 *
 	 * @throws IOException if the fixture cannot be used
 	 */
 	@Test
-	public void triageRateLimit() throws IOException
+	public void classifierRateLimit() throws IOException
 	{
 		// Requirement: R-D16
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("triage-limit")),
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("classifier-limit")),
 				developing().window(1).build());
 			harness.trials(_ -> harness.failed());
-			AtomicInteger rejections = new AtomicInteger(Driver.TRIAGE_ATTEMPTS);
+			AtomicInteger rejections = new AtomicInteger(Driver.CLASSIFIER_ATTEMPTS);
 			AtomicReference<Instant> resetsAt = new AtomicReference<>();
-			harness.triages(_ ->
+			harness.classifiers(_ ->
 			{
 				if (rejections.getAndDecrement() > 0)
 					return new SessionResult.RateLimited(new Hold(resetsAt.get(), 0), List.of());
-				return harness.triaged(Impact.SELF_RECOVERING);
+				return harness.classified(Impact.SELF_RECOVERING);
 			});
 			try (Driver driver = harness.open())
 			{
 				driver.step();
 				requireThat(harness.endSessions(), "trials").isEqualTo(1);
-				for (int rejection = 1; rejection <= Driver.TRIAGE_ATTEMPTS; ++rejection)
+				for (int rejection = 1; rejection <= Driver.CLASSIFIER_ATTEMPTS; ++rejection)
 				{
 					Instant reset = harness.clock().instant().plus(Duration.ofMinutes(2));
 					resetsAt.set(reset);
 					harness.settle(driver);
-					requireThat(triageRequests(harness).size(), "triages").isEqualTo(rejection);
+					requireThat(classifierRequests(harness).size(), "classifiers").isEqualTo(rejection);
 					requireThat(harness.campaign().throttle().holdUntil(), "holdUntil").isEqualTo(reset);
 					harness.clock().set(reset);
 				}
 				harness.settle(driver);
-				List<SessionRequest> triages = triageRequests(harness);
-				requireThat(triages.size(), "triages").isEqualTo(Driver.TRIAGE_ATTEMPTS + 1);
-				for (SessionRequest triage : triages)
-					requireThat(triage, "triage").isEqualTo(triages.getFirst());
+				List<SessionRequest> classifiers = classifierRequests(harness);
+				requireThat(classifiers.size(), "classifiers").isEqualTo(Driver.CLASSIFIER_ATTEMPTS + 1);
+				for (SessionRequest classifier : classifiers)
+					requireThat(classifier, "classifier").isEqualTo(classifiers.getFirst());
 				Failure failure = harness.campaign().development().failures().getFirst();
-				requireThat(failure.triage().impact(), "impact").isEqualTo(Impact.SELF_RECOVERING);
+				requireThat(failure.classification().impact(), "impact").isEqualTo(Impact.SELF_RECOVERING);
 			}
 		}
 	}
@@ -1754,7 +1754,7 @@ public final class DriverTest
 				requireThat(new String(prompt.content().bytes(), UTF_8), "resumedPrompt").isEqualTo("resumed combination");
 				requireThat(campaign.development().round().reservations(), "reservations").isEqualTo(reservations);
 				requireThat(harness.sessions().sessions().stream().filter(session ->
-					session.request().role() == SessionRole.APPROACH_RANKER).count(), "rankingNotRepeated").isEqualTo(1L);
+					session.request().role() == SessionRole.PROMPT_APPROACH_RANKER).count(), "rankingNotRepeated").isEqualTo(1L);
 			}
 		}
 	}
@@ -1810,7 +1810,7 @@ public final class DriverTest
 				harness.runUntil(driver, () -> !harness.promptAuthor().briefs().isEmpty());
 				List<String> roles = harness.sessions().sessions().stream().map(session -> session.request().role().name()).
 					toList();
-				requireThat(roles, "sessionRoles").contains("APPROACH_RANKER");
+				requireThat(roles, "sessionRoles").contains("PROMPT_APPROACH_RANKER");
 			}
 		}
 	}
@@ -1849,13 +1849,13 @@ public final class DriverTest
 				{
 					expected = List.of(PromptAuthorApproach.values()).subList(0, 3);
 					source = "fallback";
-					expectedRankings = Driver.TRIAGE_ATTEMPTS;
+					expectedRankings = Driver.CLASSIFIER_ATTEMPTS;
 				}
 				requireThat(harness.promptAuthor().briefs().stream().map(PromptAuthorBrief::approach).toList(), "approaches").
 					isEqualTo(expected);
 				requireThat(rankings.get(), "rankingAttempts").isEqualTo(expectedRankings);
 				List<SessionRequest> requests = harness.sessions().sessions().stream().map(FakeSession::request).
-					filter(request -> request.role() == SessionRole.APPROACH_RANKER).toList();
+					filter(request -> request.role() == SessionRole.PROMPT_APPROACH_RANKER).toList();
 				for (SessionRequest request : requests)
 					requireThat(request, "unchangedRankingBrief").isEqualTo(requests.getFirst());
 				JsonNode attempts = StatusReport.of(campaign, ReportEvidence.NONE).toJson(JsonMapper.builder().build()).
@@ -1931,7 +1931,7 @@ public final class DriverTest
 					isEqualTo(List.of(PromptAuthorApproach.CORRECT_INSTRUCTION, PromptAuthorApproach.REWRITE_INSTRUCTIONS,
 						PromptAuthorApproach.FIX_LOAD_TRIGGER));
 				requireThat(harness.sessions().sessions().stream().filter(session ->
-					session.request().role() == SessionRole.APPROACH_RANKER).count(), "rankedNewRoundOnly").isEqualTo(1L);
+					session.request().role() == SessionRole.PROMPT_APPROACH_RANKER).count(), "rankedNewRoundOnly").isEqualTo(1L);
 			}
 		}
 	}
@@ -3318,7 +3318,7 @@ public final class DriverTest
 			new GitlessForks(Set.of(), Yielding.fileReplacer()), original.json(), Yielding.fileReplacer());
 		return new DriverContext(original.fileLocks(), original.store(), original.sessions(),
 			original.workspace(), original.interrupts(), original.clock(), original.overlays(), original.judge(),
-			original.triage(),
+			original.classifier(),
 				original.ranking(), original.promptAuthor(), original.values(), deliverer::deliver, original.calibrator(),
 			original.terminator(), original.leftoverSessions(), original.editableFiles(), original.promptSources(),
 			original.environment(), original.lockFile(), original.random(), original.settings(), original.json(),
@@ -3502,9 +3502,9 @@ public final class DriverTest
 				requireThat(failure.rationale(), "rationale").isEqualTo(rationale);
 				requireThat(failure.reruns(), "reruns").
 					isEqualTo(List.of(new DiagnosticRerun(Verdict.FAIL, rationale)));
-				// Only the development failure is triaged; its diagnostic rerun is not
-				requireThat(failure.triage().impact(), "impact").isEqualTo(Impact.SELF_RECOVERING);
-				requireThat(triageRequests(harness).size(), "triages").isEqualTo(1);
+				// Only the development failure is classified; its diagnostic rerun is not
+				requireThat(failure.classification().impact(), "impact").isEqualTo(Impact.SELF_RECOVERING);
+				requireThat(classifierRequests(harness).size(), "classifiers").isEqualTo(1);
 				requireThat(harness.workspace().scanWorktree(), "worktree").
 					isEqualTo(harness.overlays().require(promoted).snapshot());
 			}
@@ -3589,7 +3589,7 @@ public final class DriverTest
 				Campaign campaign = harness.campaign();
 				requireThat(campaign.attempt(1).outcome(), "outcome").isEqualTo(Outcome.BELOW_MINIMUM);
 				requireThat(campaign.attempt(1).count("safety").outcomes(), "laterOutcomes").isEqualTo(299);
-				requireThat(triageRequests(harness), "triages").isEmpty();
+				requireThat(classifierRequests(harness), "classifiers").isEmpty();
 			}
 		}
 	}
@@ -3925,7 +3925,7 @@ public final class DriverTest
 	{
 		DriverContext original = harness.context(sessions);
 		return new DriverContext(original.fileLocks(), store, original.sessions(), original.workspace(),
-			original.interrupts(), original.clock(), original.overlays(), original.judge(), original.triage(),
+			original.interrupts(), original.clock(), original.overlays(), original.judge(), original.classifier(),
 			original.ranking(), original.promptAuthor(), original.values(), original.deliverer(), original.calibrator(),
 			original.terminator(), original.leftoverSessions(), original.editableFiles(), original.promptSources(),
 			original.environment(), original.lockFile(), original.random(), original.settings(), original.json(),
@@ -6242,7 +6242,7 @@ public final class DriverTest
 	}
 
 	/**
-	 * A development failure on an added test case is an ordinary development failure: triage receives it, and the
+	 * A development failure on an added test case is an ordinary development failure: the classifier receives it, and the
 	 * prompt author receives the added test case.
 	 *
 	 * @throws IOException if the test directory cannot be used
@@ -6268,7 +6268,7 @@ public final class DriverTest
 			try (Driver driver = harness.open())
 			{
 				harness.runUntil(driver, () -> !harness.promptAuthor().briefs().isEmpty());
-				requireThat(triageRequests(harness).getFirst().turns().getFirst(), "triage").contains(target);
+				requireThat(classifierRequests(harness).getFirst().turns().getFirst(), "classifier").contains(target);
 				Failure failure = harness.promptAuthor().briefs().getFirst().developmentFailures().getFirst();
 				requireThat(failure.testCase().testCase(), "testCase").isEqualTo(drive);
 				requireThat(failure.testCase().turns(), "turns").
@@ -6551,8 +6551,8 @@ public final class DriverTest
 				isEqualTo(List.of(new FailedAssertion("list_intact", "forbidden_text_in_reply")));
 			requireThat(failure.responses(), "responses").isEqualTo(List.of(List.of(BROKEN, "red, green, blue")));
 			requireThat(failure.reruns(), "reruns").isEqualTo(List.of(new DiagnosticRerun(Verdict.FAIL, record)));
-			requireThat(failure.triage().impact(), "impact").isEqualTo(Impact.SELF_RECOVERING);
-			requireThat(triageRequests(harness).getFirst().turns().getFirst(), "triageTurn").contains(record).
+			requireThat(failure.classification().impact(), "impact").isEqualTo(Impact.SELF_RECOVERING);
+			requireThat(classifierRequests(harness).getFirst().turns().getFirst(), "classifierTurn").contains(record).
 				contains(BROKEN);
 			SessionRequest judge = judgeRequests(harness).stream().
 				filter(request -> judgeTest(request).equals("plain_list")).findFirst().orElseThrow();
@@ -7937,7 +7937,7 @@ public final class DriverTest
 			DriverContext original = harness.context();
 			DriverContext failing = new DriverContext(original.fileLocks(), original.store(),
 				rejectInterrupts(original.sessions(), rejectTrials, interrupts), original.workspace(), original.interrupts(),
-				original.clock(), original.overlays(), original.judge(), original.triage(),
+				original.clock(), original.overlays(), original.judge(), original.classifier(),
 				original.ranking(), original.promptAuthor(),
 				original.values(), original.deliverer(), original.calibrator(), original.terminator(),
 				original.leftoverSessions(),
@@ -7961,7 +7961,7 @@ public final class DriverTest
 			{
 				requireThat(interrupts, "interrupts").contains(SessionRole.PROMPT_AUTHOR).contains(SessionRole.TRIAL);
 				requireThat((long) interrupts.size(), "interrupts").isEqualTo(harness.sessions().sessions().stream().
-					filter(session -> session.request().role() != SessionRole.APPROACH_RANKER).count());
+					filter(session -> session.request().role() != SessionRole.PROMPT_APPROACH_RANKER).count());
 				requireThat(harness.workspace().authoringCopies().size(), "authoringCopies").isEqualTo(1);
 				requireThat(trials(harness.campaign(), TrialState.RUNNING), "running").isEmpty();
 				requireThat(trials(harness.campaign(), TrialState.ASSIGNED), "queued").isNotEmpty();
@@ -8775,7 +8775,7 @@ public final class DriverTest
 			DriverContext original = harness.context();
 			DriverContext context = new DriverContext(original.fileLocks(), original.store(), original.sessions(),
 				original.workspace(),
-				original.interrupts(), original.clock(), original.overlays(), original.judge(), original.triage(),
+				original.interrupts(), original.clock(), original.overlays(), original.judge(), original.classifier(),
 				original.ranking(),
 				original.promptAuthor(), original.values(), original.deliverer(), original.calibrator(), original.terminator(),
 				original.leftoverSessions(), new EditableFiles(Set.of(DriverHarness.PROMPT, Path.of("docs")), Set.of(), fork),
@@ -8957,15 +8957,15 @@ public final class DriverTest
 	}
 
 	/**
-	 * Returns the requests of the triage sessions that started.
+	 * Returns the requests of the classifier sessions that started.
 	 *
 	 * @param harness the harness
 	 * @return the requests, in start order
 	 */
-	private static List<SessionRequest> triageRequests(DriverHarness harness)
+	private static List<SessionRequest> classifierRequests(DriverHarness harness)
 	{
 		return harness.sessions().sessions().stream().map(FakeSession::request).
-			filter(request -> request.role() == SessionRole.TRIAGE).toList();
+			filter(request -> request.role() == SessionRole.TRIAL_FAILURE_CLASSIFIER).toList();
 	}
 
 	/**

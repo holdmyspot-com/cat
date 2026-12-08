@@ -59,12 +59,12 @@ sealed interface InFlight
 	}
 
 	/**
-	 * A triage session.
+	 * A classifier session.
 	 *
-	 * @param triaging the failed development trial whose impact the triage decides
+	 * @param classifying the failed development trial whose impact the classifier decides
 	 * @param handle the session
 	 */
-	record Triage(Triaging triaging, SessionHandle handle) implements InFlight
+	record Classifier(Classifying classifying, SessionHandle handle) implements InFlight
 	{
 	}
 
@@ -186,33 +186,33 @@ sealed interface InFlight
 	}
 
 	/**
-	 * A failed development trial that waits for, or is in, its triage session, which decides the failure's impact
+	 * A failed development trial that waits for, or is in, its classifier session, which decides the failure's impact
 	 * before the outcome is recorded.
 	 *
 	 * @param key the logical trial
 	 * @param testCase the trial's test case
-	 * @param evidence the trial session's result, which every triage attempt receives unchanged
-	 * @param evidenceSection the rendered trial activity and file changes, unchanged across triage attempts
+	 * @param evidence the trial session's result, which every classifier attempt receives unchanged
+	 * @param evidenceSection the rendered trial activity and file changes, unchanged across classifier attempts
 	 * @param results the results of the test's built-in tools
 	 * @param rationale the judge's rationale, preceded by the record of the failed tools when a built-in tool failed,
 	 *   or that record alone when no judge ran
 	 * @param failures the assertions that the trial failed, each with its behavior
-	 * @param attempt the triage attempt, from 1
+	 * @param attempt the classifier attempt, from 1
 	 * @param concurrency the number of trial sessions running immediately after the trial's session started
 	 * @param judge the profile of the judge whose verdict failed the trial, or empty if a built-in tool did
 	 */
-	record Triaging(TrialKey key, DrawnTestCase testCase, SessionResult.Completed evidence, String evidenceSection,
+	record Classifying(TrialKey key, DrawnTestCase testCase, SessionResult.Completed evidence, String evidenceSection,
 		List<BuiltInToolResult> results, String rationale, List<FailedAssertion> failures, int attempt,
 		int concurrency, Optional<TrialProfile> judge)
 	{
 		/**
-		 * Returns the next triage attempt with the same evidence.
+		 * Returns the next classifier attempt with the same evidence.
 		 *
 		 * @return the attempt
 		 */
-		Triaging retry()
+		Classifying retry()
 		{
-			return new Triaging(key, testCase, evidence, evidenceSection, results, rationale, failures, attempt + 1,
+			return new Classifying(key, testCase, evidence, evidenceSection, results, rationale, failures, attempt + 1,
 				concurrency, judge);
 		}
 	}

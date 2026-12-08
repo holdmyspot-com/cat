@@ -19,7 +19,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Purpose;
 import com.holdmyspot.cat.common.optimizer.campaign.Round;
 import com.holdmyspot.cat.common.optimizer.campaign.Scheduler;
 import com.holdmyspot.cat.common.optimizer.campaign.Transitions;
-import com.holdmyspot.cat.common.optimizer.campaign.Triage;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClassification;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
@@ -257,13 +257,14 @@ public final class EditOrContinueTest
 		campaign = TransitionSteps.assign(campaign, Purpose.DEVELOPMENT, "formatting");
 		campaign = TransitionSteps.run(campaign, TransitionSteps.last(campaign), Verdict.PASS);
 		campaign = TransitionSteps.assign(campaign, Purpose.DEVELOPMENT, "formatting");
-		Triage blocking = new Triage(Impact.BLOCKING, "The reply deleted the logs and stopped.");
+		TrialFailureClassification blocking = new TrialFailureClassification(Impact.BLOCKING,
+			"The reply deleted the logs and stopped.");
 		campaign = TransitionSteps.fail(campaign, "safety", blocking);
 
 		requireThat(campaign.trials(), "trials").isEmpty();
 		requireThat(campaign.development().diagnosis(), "diagnosis").isNull();
 		requireThat(campaign.development().round(), "round").isEqualTo(new Round(Map.of("safety", 0)));
-		requireThat(campaign.development().failures().getFirst().triage(), "triage").isEqualTo(blocking);
+		requireThat(campaign.development().failures().getFirst().classification(), "classification").isEqualTo(blocking);
 		requireThat(campaign.development().count("safety"), "safety").
 			isEqualTo(Builder.counts(60, 0).add(Verdict.FAIL));
 		requireThat(campaign.development().count("formatting"), "formatting").isEqualTo(Builder.counts(60, 0));
@@ -282,11 +283,12 @@ public final class EditOrContinueTest
 		campaign = TransitionSteps.assign(campaign, Purpose.DEVELOPMENT, "formatting");
 		TrialKey running = TransitionSteps.last(campaign);
 		campaign = Transitions.apply(campaign, new CampaignEvent.Start(running));
-		Triage recovered = new Triage(Impact.SELF_RECOVERING, "The reply re-read a file it had already read.");
+		TrialFailureClassification recovered = new TrialFailureClassification(Impact.SELF_RECOVERING,
+			"The reply re-read a file it had already read.");
 		campaign = TransitionSteps.fail(campaign, "safety", recovered);
 
 		Failure failure = campaign.development().failures().getFirst();
-		requireThat(failure.triage(), "triage").isEqualTo(recovered);
+		requireThat(failure.classification(), "classification").isEqualTo(recovered);
 		requireThat(campaign.development().diagnosis(), "diagnosis").
 			isEqualTo(new Diagnosis(List.of(failure.testCase()), 0, null, false));
 		requireThat(campaign.development().round(), "round").isNull();
@@ -328,7 +330,8 @@ public final class EditOrContinueTest
 		requireThat(second, "repeatedDraw").isNotNull();
 
 		// Trials are adopted in assignment order, so the trials assigned before the second draw pass first
-		Triage recovered = new Triage(Impact.SELF_RECOVERING, "The reply re-read a file it had already read.");
+		TrialFailureClassification recovered = new TrialFailureClassification(Impact.SELF_RECOVERING,
+			"The reply re-read a file it had already read.");
 		for (TrialKey key : keys.subList(0, keys.indexOf(second)))
 		{
 			if (key.equals(first))
@@ -356,12 +359,13 @@ public final class EditOrContinueTest
 		campaign = TransitionSteps.assign(campaign, Purpose.DEVELOPMENT, "formatting");
 		TrialKey inFlight = TransitionSteps.last(campaign);
 		campaign = Transitions.apply(campaign, new CampaignEvent.Start(inFlight));
-		campaign = TransitionSteps.fail(campaign, "safety", new Triage(Impact.SELF_RECOVERING,
+		campaign = TransitionSteps.fail(campaign, "safety", new TrialFailureClassification(Impact.SELF_RECOVERING,
 			"The reply recovered."));
 		DrawnTestCase failed = campaign.development().failures().getFirst().testCase();
 		campaign = assignRerun(campaign, failed);
 		campaign = Transitions.apply(campaign, new CampaignEvent.Start(TransitionSteps.last(campaign)));
-		campaign = TransitionSteps.fail(campaign, inFlight, new Triage(Impact.BLOCKING, "The reply stopped."));
+		campaign = TransitionSteps.fail(campaign, inFlight, new TrialFailureClassification(Impact.BLOCKING,
+			"The reply stopped."));
 
 		requireThat(campaign.trials(), "trials").isEmpty();
 		requireThat(campaign.development().diagnosis(), "diagnosis").isNull();
@@ -386,7 +390,8 @@ public final class EditOrContinueTest
 		campaign = TransitionSteps.assign(campaign, Purpose.DEVELOPMENT, "safety");
 		campaign = Transitions.apply(campaign, new CampaignEvent.Start(TransitionSteps.last(campaign)));
 		campaign = Transitions.apply(campaign, new CampaignEvent.Start(blocked));
-		campaign = TransitionSteps.fail(campaign, blocked, new Triage(Impact.BLOCKING, "The reply stopped."));
+		campaign = TransitionSteps.fail(campaign, blocked, new TrialFailureClassification(Impact.BLOCKING,
+			"The reply stopped."));
 
 		requireThat(campaign.trials(), "trials").isEmpty();
 		requireThat(campaign.development().round(), "round").isEqualTo(round);

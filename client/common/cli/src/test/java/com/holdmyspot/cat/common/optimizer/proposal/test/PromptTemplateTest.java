@@ -54,7 +54,8 @@ public final class PromptTemplateTest
 	public void briefsOmitSourceOnlyContent()
 	{
 		// Requirement: R-I10
-		for (String resource : List.of("/optimizer/judge/judge.md", "/optimizer/triage/triage.md",
+		for (String resource : List.of("/optimizer/judge/judge.md",
+			"/optimizer/trial-failure-classifier/trial-failure-classifier.md",
 			"/optimizer/values/values.md", "/optimizer/prompt-author/prompt-author.md",
 			"/optimizer/proposal/contract-author.md", "/optimizer/proposal/test-revision.md"))
 		{
@@ -73,7 +74,7 @@ public final class PromptTemplateTest
 	{
 		// Requirement: R-I79
 		for (String resource : List.of("/optimizer/proposal/contract-author.md", "/optimizer/proposal/test-revision.md",
-			"/optimizer/proposal/prompt-tests.md", "/optimizer/assertions/assertion-review.md"))
+			"/optimizer/proposal/prompt-tests.md", "/optimizer/assertions/assertion-lint.md"))
 		{
 			String text = PromptTemplate.load(resource).text().replaceAll("\\s+", " ");
 			requireThat(text, resource).doesNotContain("check-program").doesNotContain("check program").

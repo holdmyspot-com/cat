@@ -65,15 +65,15 @@ The shared adapter contract replays the two completed turns of one replacement t
 The recording replaces the trial's thread ID, other UUIDs and host path prefixes consistently across both turns.
 The separate contract-author case continues to use the original deriver pair.
 
-## Triage and approach ranking
+## Trial failure classifier and approach ranking
 
 Both streams retain every event from one completed Codex CLI 0.171.0 turn. The role is established by the
 matching broker reply and its `impact` or `approaches` result. The replay uses each role's own stream.
 
 | Resource | Retained fixture and child session | Lines | Raw source SHA-256 |
 | --- | --- | ---: | --- |
-| [triage-turn-1.jsonl](triage-turn-1.jsonl) | a retained triage fixture | 83 | `56377ef84a2ec8a00e83c023245c81e4197a3b9001ac3d0f6b73af42187f0dc8` |
-| [approach-ranker-turn-1.jsonl](approach-ranker-turn-1.jsonl) | a retained approach-ranking fixture | 559 | `76ffaea5af7fd6cf810bd8237bdce37f982521443637074a8ee3c5f70c86ba3e` |
+| [trial-failure-classifier-turn-1.jsonl](trial-failure-classifier-turn-1.jsonl) | a retained trial failure classifier fixture | 83 | `56377ef84a2ec8a00e83c023245c81e4197a3b9001ac3d0f6b73af42187f0dc8` |
+| [prompt-approach-ranker-turn-1.jsonl](prompt-approach-ranker-turn-1.jsonl) | a retained approach-ranking fixture | 559 | `76ffaea5af7fd6cf810bd8237bdce37f982521443637074a8ee3c5f70c86ba3e` |
 
 Each source is the child session's `artifacts/turn-1.events` under the fixture's `optimizer-nested-sessions`.
 Substitutions replace the fixture and home path prefixes, the root thread ID, and other UUIDs consistently.
@@ -89,8 +89,8 @@ recorded in the goal session's temp directory under
 | Role | First turn (28 lines) | Second turn (13 lines) |
 | --- | --- | --- |
 | Judge | [two-turn-judge-turn-1.jsonl](two-turn-judge-turn-1.jsonl) | [two-turn-judge-turn-2.jsonl](two-turn-judge-turn-2.jsonl) |
-| Triage | [two-turn-triage-turn-1.jsonl](two-turn-triage-turn-1.jsonl) | [two-turn-triage-turn-2.jsonl](two-turn-triage-turn-2.jsonl) |
-| Approach ranker | [two-turn-approach-ranker-turn-1.jsonl](two-turn-approach-ranker-turn-1.jsonl) | [two-turn-approach-ranker-turn-2.jsonl](two-turn-approach-ranker-turn-2.jsonl) |
+| Trial failure classifier | [two-turn-trial-failure-classifier-turn-1.jsonl](two-turn-trial-failure-classifier-turn-1.jsonl) | [two-turn-trial-failure-classifier-turn-2.jsonl](two-turn-trial-failure-classifier-turn-2.jsonl) |
+| Prompt approach ranker | [two-turn-prompt-approach-ranker-turn-1.jsonl](two-turn-prompt-approach-ranker-turn-1.jsonl) | [two-turn-prompt-approach-ranker-turn-2.jsonl](two-turn-prompt-approach-ranker-turn-2.jsonl) |
 | Prompt author | [two-turn-prompt-author-turn-1.jsonl](two-turn-prompt-author-turn-1.jsonl) | [two-turn-prompt-author-turn-2.jsonl](two-turn-prompt-author-turn-2.jsonl) |
 
 The replay checks the adapter's ordered replies and transcript for each pair. Both turns use

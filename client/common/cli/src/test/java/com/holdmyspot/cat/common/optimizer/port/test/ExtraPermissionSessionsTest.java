@@ -79,7 +79,7 @@ public final class ExtraPermissionSessionsTest
 		FakeSessionPort wrapped = new FakeSessionPort();
 		SessionPort port = new ExtraPermissionSessions(wrapped, ExtraPermissions.NONE);
 
-		port.start(request(SessionRole.TRIAGE, Part.DEVELOPMENT));
+		port.start(request(SessionRole.TRIAL_FAILURE_CLASSIFIER, Part.DEVELOPMENT));
 
 		requireThat(wrapped.sessions().getFirst().request().extraPermissions(), "extraPermissions").
 			isEqualTo(ExtraPermissions.NONE);
@@ -96,11 +96,11 @@ public final class ExtraPermissionSessionsTest
 		FakeSessionPort wrapped = new FakeSessionPort();
 		TrialProfile support = new TrialProfile("model-b", "low");
 		SessionPort port = new ExtraPermissionSessions(wrapped, ExtraPermissions.NONE,
-			Map.of(SessionRole.TRIAGE, support, SessionRole.CONTRACT_AUTHOR, support));
+			Map.of(SessionRole.TRIAL_FAILURE_CLASSIFIER, support, SessionRole.CONTRACT_AUTHOR, support));
 		SessionRequest judge = request(SessionRole.JUDGE, Part.HELD_OUT);
 		SessionRequest trial = request(SessionRole.TRIAL, Part.DEVELOPMENT);
 
-		port.start(request(SessionRole.TRIAGE, Part.DEVELOPMENT));
+		port.start(request(SessionRole.TRIAL_FAILURE_CLASSIFIER, Part.DEVELOPMENT));
 		port.start(request(SessionRole.CONTRACT_AUTHOR, Part.DEVELOPMENT));
 		port.start(judge);
 		port.start(trial);
@@ -122,14 +122,15 @@ public final class ExtraPermissionSessionsTest
 		FakeSessionPort wrapped = new FakeSessionPort();
 		TrialProfile support = new TrialProfile("model-b", "low");
 		SessionPort port = new ExtraPermissionSessions(wrapped, ExtraPermissions.NONE,
-			Map.of(SessionRole.TRIAGE, support));
-		SessionRequest triage = request(SessionRole.TRIAGE, Part.DEVELOPMENT);
+			Map.of(SessionRole.TRIAL_FAILURE_CLASSIFIER, support));
+		SessionRequest classifier = request(SessionRole.TRIAL_FAILURE_CLASSIFIER, Part.DEVELOPMENT);
 		SessionRequest judge = request(SessionRole.JUDGE, Part.HELD_OUT);
 
-		requireThat(port.effectiveProfile(triage), "triage").isEqualTo(support);
+		requireThat(port.effectiveProfile(classifier), "classifier").isEqualTo(support);
 		requireThat(port.effectiveProfile(judge), "judge").isEqualTo(judge.profile());
-		port.start(triage);
-		requireThat(wrapped.sessions().getFirst().request().profile(), "started").isEqualTo(port.effectiveProfile(triage));
-		requireThat(wrapped.effectiveProfile(triage), "unwrapped").isEqualTo(triage.profile());
+		port.start(classifier);
+		requireThat(wrapped.sessions().getFirst().request().profile(),
+			"started").isEqualTo(port.effectiveProfile(classifier));
+		requireThat(wrapped.effectiveProfile(classifier), "unwrapped").isEqualTo(classifier.profile());
 	}
 }

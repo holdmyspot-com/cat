@@ -92,10 +92,10 @@ public interface ProfileInventory
 	/**
 	 * Returns the profile for reviewing assertion definitions. Assertion examples still use the frozen judge.
 	 *
-	 * @return the assertion review profile
+	 * @return the assertion lint profile
 	 * @throws IOException if the profile cannot be read
 	 */
-	default TrialProfile assertionReviewProfile() throws IOException
+	default TrialProfile assertionLintProfile() throws IOException
 	{
 		return roleProfile();
 	}

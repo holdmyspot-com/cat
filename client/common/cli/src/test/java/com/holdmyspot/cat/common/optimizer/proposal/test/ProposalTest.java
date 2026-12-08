@@ -44,8 +44,8 @@ import com.holdmyspot.cat.common.optimizer.contract.ValueGenerator;
 import com.holdmyspot.cat.common.optimizer.contract.ValueGenerators;
 import com.holdmyspot.cat.common.optimizer.contract.VariableDeclaration;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
-import com.holdmyspot.cat.common.optimizer.execution.AssertionReview.Finding;
-import com.holdmyspot.cat.common.optimizer.execution.AssertionReview.Kind;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Finding;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Kind;
 import com.holdmyspot.cat.common.optimizer.execution.GuardPilot;
 import com.holdmyspot.cat.common.optimizer.execution.PilotResult;
 import com.holdmyspot.cat.common.optimizer.execution.PilotTrial;
@@ -1967,7 +1967,7 @@ public final class ProposalTest
 	}
 
 	/**
-	 * Verifies that revision feedback repeats assertion review warnings without carrying example judgments.
+	 * Verifies that revision feedback repeats assertion lint warnings without carrying example judgments.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected
 	 */
@@ -1988,7 +1988,7 @@ public final class ProposalTest
 		"Keep the tests.",
 			Map.of()).turns().getFirst();
 
-		requireThat(brief, "brief").contains("### Assertion review warnings").
+		requireThat(brief, "brief").contains("### Assertion lint warnings").
 			contains("Test `formatting`, assertion `uses_requested_tone`. This assertion depends only on replies.").
 			contains("The summary text is enough to check tone.").
 			contains("Test `plain_list`, assertion `keeps_requested_tone`. " +
@@ -1997,7 +1997,7 @@ public final class ProposalTest
 	}
 
 	/**
-	 * Verifies that a degree word that the assertion review refuses reaches the proposal as the failed assertion
+	 * Verifies that a degree word that the assertion lint refuses reaches the proposal as the failed assertion
 	 * check of its test, naming the assertion, the word that the reviewer names and the tool that it suggests.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected

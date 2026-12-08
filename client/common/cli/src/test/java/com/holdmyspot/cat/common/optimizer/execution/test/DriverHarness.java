@@ -39,7 +39,7 @@ import com.holdmyspot.cat.common.optimizer.execution.SliceSettings;
 import com.holdmyspot.cat.common.optimizer.execution.Step;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.ApproachRankingPrompt;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.JudgePrompt;
-import com.holdmyspot.cat.common.optimizer.execution.prompt.TriagePrompt;
+import com.holdmyspot.cat.common.optimizer.execution.prompt.TrialFailureClassifierPrompt;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.ValuesPrompt;
 import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryChange;
@@ -103,12 +103,12 @@ import java.util.function.Supplier;
 /**
  * The ports, fakes and session script of one driver test.
  * <p>
- * Trial sessions reply with the response that the {@link #trials(Function) trial script} chooses. Judge sessions
- * return scripted judgment JSON that {@link JudgePrompt} parses, triage sessions find every failure
- * self-recovering unless the {@link #triages(Function) triage script} decides otherwise, prompt author sessions write a
- * new {@code CLAUDE.md} into their effects directory, and the sessions that write reproduction values return
- * {@link #newValues(SessionRequest) new values} unless the {@link #contractAuthors(Function) contract author script}
- * decides otherwise.
+ * Trial sessions reply with the response that the {@link #trials(Function) trial script} chooses. Judge sessions return
+ * scripted judgment JSON that {@link JudgePrompt} parses, classifier sessions find every failure self-recovering unless
+ * the {@link #classifiers(Function) classifier script} decides otherwise, prompt author sessions write a new {@code
+ * CLAUDE.md} into their effects directory, and the sessions that write reproduction values return {@link
+ * #newValues(SessionRequest) new values} unless the {@link #contractAuthors(Function) contract author script} decides
+ * otherwise.
  */
 public final class DriverHarness
 {
@@ -157,7 +157,7 @@ public final class DriverHarness
 	private final RecordingPromptAuthorProtocol promptAuthor = new RecordingPromptAuthorProtocol();
 	private final JsonMapper json = JsonMapper.builder().build();
 	private final JudgePrompt judge;
-	private final TriagePrompt triage;
+	private final TrialFailureClassifierPrompt classifier;
 	private final ValuesPrompt values;
 	private final Map<Path, Verdict> judgments = new HashMap<>();
 	/**
@@ -178,7 +178,7 @@ public final class DriverHarness
 	private Function<PromptAuthorBrief, List<PromptAuthorConflict>> conflicts = _ -> List.of();
 	private Function<SessionRequest, SessionResult> judges = this::scriptedJudgment;
 	private Function<SessionRequest, SessionResult> rankings = _ -> ranked();
-	private Function<SessionRequest, SessionResult> triages = _ -> triaged(Impact.SELF_RECOVERING);
+	private Function<SessionRequest, SessionResult> classifiers = _ -> classified(Impact.SELF_RECOVERING);
 	private Function<SessionRequest, SessionResult> contractAuthors = this::newValues;
 	private final Map<MeasurementCondition, String> environmentChanges = new EnumMap<>(MeasurementCondition.class);
 	private final CapCalibrator calibrator = new FixedCalibrator(FixedCalibrator.STANDARD_CAP);
@@ -241,7 +241,8 @@ public final class DriverHarness
 			directory.resolve("campaigns"), CAMPAIGN), fork, json, Yielding.fileReplacer()));
 		this.base = project;
 		this.judge = new JudgePrompt(json, Files.createDirectories(directory.resolve("judge")));
-		this.triage = new TriagePrompt(json, Files.createDirectories(directory.resolve("triage")));
+		this.classifier = new TrialFailureClassifierPrompt(json,
+			Files.createDirectories(directory.resolve("trial-failure-classifier")));
 		this.values = new ValuesPrompt(json, new ProposalSchema(json), Files.createDirectories(
 			directory.resolve("values")), new Random(11));
 		overlays.put(Builder.INCUMBENT, Overlay.of(fork));
@@ -426,7 +427,7 @@ public final class DriverHarness
 				}
 			});
 		return new DriverContext(fileLocks, crashingStore, sessions, workspace, interrupts, clock, overlays,
-			judge, triage, new ApproachRankingPrompt(json, directory), promptAuthor, values, this::deliver,
+			judge, classifier, new ApproachRankingPrompt(json, directory), promptAuthor, values, this::deliver,
 			calibrator, terminator,
 			LeftoverNestedSessionsSecrets.getLeftoverNestedSessionsAccess().create(sessions, JsonMapper.builder().build(),
 				liveness),
@@ -533,13 +534,13 @@ public final class DriverHarness
 	}
 
 	/**
-	 * Replaces the triage script.
+	 * Replaces the classifier script.
 	 *
-	 * @param script returns each triage session's result
+	 * @param script returns each classifier session's result
 	 */
-	public void triages(Function<SessionRequest, SessionResult> script)
+	public void classifiers(Function<SessionRequest, SessionResult> script)
 	{
-		this.triages = script;
+		this.classifiers = script;
 	}
 
 	/**
@@ -651,27 +652,27 @@ public final class DriverHarness
 	}
 
 	/**
-	 * Returns a triage session's schema-valid final response.
+	 * Returns a classifier session's schema-valid final response.
 	 *
 	 * @param impact the failure's impact
-	 * @return the completed triage session
+	 * @return the completed classifier session
 	 */
-	public SessionResult.Completed triaged(Impact impact)
+	public SessionResult.Completed classified(Impact impact)
 	{
-		return triaged(json.createObjectNode().put("impact", impact.label()).
+		return classified(json.createObjectNode().put("impact", impact.label()).
 			put("rationale", "The reply " + impact.label() + ".").toString());
 	}
 
 	/**
-	 * Returns the result of a triage session.
+	 * Returns the result of a classifier session.
 	 *
-	 * @param response the triage's response
+	 * @param response the classifier's response
 	 * @return the result
 	 */
-	public SessionResult.Completed triaged(String response)
+	public SessionResult.Completed classified(String response)
 	{
-		return new SessionResult.Completed(directory.resolve("triage-transcript"), List.of(List.of(response)),
-			directory.resolve("triage-effects"), directory.resolve("triage-initial-project"), JUDGE_MODEL, null, null,
+		return new SessionResult.Completed(directory.resolve("classifier-transcript"), List.of(List.of(response)),
+			directory.resolve("classifier-effects"), directory.resolve("classifier-initial-project"), JUDGE_MODEL, null, null,
 			List.of(), PROMPT_SOURCES, List.of());
 	}
 
@@ -1121,8 +1122,8 @@ public final class DriverHarness
 	}
 
 	/**
-	 * Steps a driver and ends its judge, triage and ranking sessions until none runs, so every trial session that
-	 * the test ended is judged, triaged and adopted.
+	 * Steps a driver and ends its judge, classifier and ranking sessions until none runs, so every trial session that
+	 * the test ended is judged, classified and adopted.
 	 *
 	 * @param driver the driver
 	 * @return the last step
@@ -1137,7 +1138,8 @@ public final class DriverHarness
 			for (FakeSession session : running())
 			{
 				SessionRole role = session.request().role();
-				if (role == SessionRole.JUDGE || role == SessionRole.TRIAGE || role == SessionRole.APPROACH_RANKER)
+				if (role == SessionRole.JUDGE || role == SessionRole.TRIAL_FAILURE_CLASSIFIER ||
+					role == SessionRole.PROMPT_APPROACH_RANKER)
 				{
 					session.end(respond(session.request()));
 					++settled;
@@ -1146,7 +1148,7 @@ public final class DriverHarness
 			if (settled == 0)
 				return step;
 		}
-		throw new AssertionError("The judges, triages and rankings did not settle after " + STEP_LIMIT + " steps");
+		throw new AssertionError("The judges, classifiers and rankings did not settle after " + STEP_LIMIT + " steps");
 	}
 
 	/**
@@ -1210,8 +1212,8 @@ public final class DriverHarness
 		{
 			case TRIAL -> trials.apply(request);
 			case JUDGE -> judges.apply(request);
-			case TRIAGE -> triages.apply(request);
-			case APPROACH_RANKER -> rankings.apply(request);
+			case TRIAL_FAILURE_CLASSIFIER -> classifiers.apply(request);
+			case PROMPT_APPROACH_RANKER -> rankings.apply(request);
 			case PROMPT_AUTHOR -> promptAuthors.apply(request);
 			case CONTRACT_AUTHOR -> contractAuthors.apply(request);
 		};
