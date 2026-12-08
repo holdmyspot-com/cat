@@ -18,6 +18,7 @@ import com.holdmyspot.cat.common.SessionIgnore;
 import com.holdmyspot.cat.common.ProjectRuleLoader;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.SessionDirectory;
+import com.holdmyspot.cat.common.optimizer.campaign.AuditEntry;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
 import com.holdmyspot.cat.common.optimizer.campaign.CellTier;
@@ -6348,7 +6349,8 @@ public final class OptimizerCore implements Core
 			withSharedHoldUntil(sharedHoldUntil).withCertifiedEnvironment(deliveredEnvironment(root, campaign));
 		if (pilotUnfinished)
 			evidence = evidence.withUnfinishedPilot();
-		evidence = evidence.withLint(lintReport(root, campaign)).withTokenUsage(tokenUsage(root, campaign));
+		evidence = evidence.withLint(lintReport(root, campaign)).withTokenUsage(tokenUsage(root, campaign)).
+			withAuditQueue(auditQueue(root, campaign));
 		Path proposalFile = null;
 		if (proposal != null)
 			proposalFile = new ProposalTextFile(directory, scope.fileReplacer()).write(proposal);
@@ -6406,6 +6408,22 @@ public final class OptimizerCore implements Core
 		// The campaign may belong to another session, whose store holds its session usage records
 		return TokenUsageProfile.of(bindings, new FileCampaignStore(campaignsOf(id), root, scope.json(),
 			scope.fileReplacer()).readSessionUsage(id));
+	}
+
+	/**
+	 * Returns the disagreements that audits of a campaign's certified assertion evaluators queued for the user.
+	 *
+	 * @param root the project root
+	 * @param campaign the campaign
+	 * @return the disagreements, in the order the audits found them
+	 * @throws IOException if the audit log cannot be read
+	 */
+	private List<AuditEntry> auditQueue(Path root, Campaign campaign) throws IOException
+	{
+		String id = campaign.header().id();
+		// The campaign may belong to another session, whose store holds its audit log
+		return new FileCampaignStore(campaignsOf(id), root, scope.json(), scope.fileReplacer()).
+			readAuditLog(id).entries();
 	}
 
 	/**

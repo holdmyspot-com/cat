@@ -140,10 +140,25 @@ public final class EvaluatorSettingDriverTest
 				List<String> ids = new ArrayList<>();
 				for (JsonNode assertion : harness.decidedAssertions(request))
 					ids.add(assertion.get("id").asString());
+				if (isAudit(ids, request.profile()))
+					continue;
 				sessions.computeIfAbsent(ids, _ -> new ArrayList<>()).add(request.profile());
 			}
 			return sessions;
 		}
+	}
+
+	/**
+	 * Indicates whether an evaluator session audits a trial that a cheaper evaluator decided: the xhigh evaluator
+	 * decides one of the two assertions that the tests certify to a cheaper evaluator.
+	 *
+	 * @param ids the assertions that the session decides
+	 * @param profile the session's profile
+	 * @return {@code true} if the session is an audit
+	 */
+	private static boolean isAudit(List<String> ids, TrialProfile profile)
+	{
+		return profile.equals(XHIGH.profile()) && (ids.equals(List.of(FIRST)) || ids.equals(List.of(SECOND)));
 	}
 
 	/**

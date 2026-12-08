@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.store.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.optimizer.campaign.AuditLog;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.Header;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
@@ -44,6 +45,7 @@ public final class InMemoryCampaignStore extends AbstractCampaignStore
 	private final Map<String, Map<Sha256, ObjectNode>> assertionChecks = new ConcurrentHashMap<>();
 	private final Map<String, Map<String, LintRecord>> lintRecords = new ConcurrentHashMap<>();
 	private final Map<String, LintState> lintStates = new ConcurrentHashMap<>();
+	private final Map<String, AuditLog> auditLogs = new ConcurrentHashMap<>();
 	private final Map<String, List<SessionUsageRecord>> sessionUsage = new ConcurrentHashMap<>();
 
 	/**
@@ -155,6 +157,21 @@ public final class InMemoryCampaignStore extends AbstractCampaignStore
 		requireTestId(testId);
 		requireThat(record, "record").isNotNull();
 		lintRecords.computeIfAbsent(campaignId, _ -> new ConcurrentHashMap<>()).put(testId, record);
+	}
+
+	@Override
+	public AuditLog readAuditLog(String campaignId)
+	{
+		requireCampaignId(campaignId);
+		return auditLogs.getOrDefault(campaignId, AuditLog.NONE);
+	}
+
+	@Override
+	public void writeAuditLog(String campaignId, AuditLog log)
+	{
+		requireCampaignId(campaignId);
+		requireThat(log, "log").isNotNull();
+		auditLogs.put(campaignId, log);
 	}
 
 	@Override

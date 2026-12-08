@@ -9,6 +9,8 @@ import com.holdmyspot.cat.common.optimizer.campaign.Admission;
 import com.holdmyspot.cat.common.optimizer.campaign.ApproachOrder;
 import com.holdmyspot.cat.common.optimizer.campaign.PromptAuthorApproach;
 import com.holdmyspot.cat.common.optimizer.campaign.Applicability;
+import com.holdmyspot.cat.common.optimizer.campaign.AuditEntry;
+import com.holdmyspot.cat.common.optimizer.campaign.AuditLog;
 import com.holdmyspot.cat.common.optimizer.campaign.AssumptionCheck;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.PromptAuthorDiagnosis;
@@ -27,6 +29,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.DeliveryRequest;
 import com.holdmyspot.cat.common.optimizer.campaign.Development;
 import com.holdmyspot.cat.common.optimizer.campaign.Header;
 import com.holdmyspot.cat.common.optimizer.campaign.FailedAssertion;
+import com.holdmyspot.cat.common.optimizer.campaign.EvaluatorVerdict;
 import com.holdmyspot.cat.common.optimizer.campaign.Failure;
 import com.holdmyspot.cat.common.optimizer.campaign.FailureKind;
 import com.holdmyspot.cat.common.optimizer.campaign.PromptAuthorKind;
@@ -76,6 +79,7 @@ import com.holdmyspot.cat.common.optimizer.evidence.EvidenceSection;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveredTest;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveryResult;
+import com.holdmyspot.cat.common.optimizer.execution.InFlight.Auditing;
 import com.holdmyspot.cat.common.optimizer.execution.InFlight.Evaluating;
 import com.holdmyspot.cat.common.optimizer.execution.InFlight.Pending;
 import com.holdmyspot.cat.common.optimizer.execution.InFlight.Classifying;
@@ -93,6 +97,7 @@ import com.holdmyspot.cat.common.optimizer.inventory.InventoryDiff;
 import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.lint.LintRecord;
+import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.LoadedSources;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
@@ -170,6 +175,10 @@ public final class Driver implements AutoCloseable
 	 */
 	public static final int EVALUATOR_ATTEMPTS = 3;
 	/**
+	 * The most trials per evaluated assertion that the xhigh-tier evaluator audits in a campaign.
+	 */
+	public static final int AUDIT_SAMPLE = 59;
+	/**
 	 * Count a development failure as blocking after this many failed classifier attempts.
 	 */
 	public static final int CLASSIFIER_ATTEMPTS = 3;
@@ -214,6 +223,13 @@ public final class Driver implements AutoCloseable
 	private final Object trialProgressLock = new Object();
 	private final List<Evaluating> evaluatingQueue = new ArrayList<>();
 	private final List<Classifying> classifierQueue = new ArrayList<>();
+	private final List<Auditing> auditQueue = new ArrayList<>();
+	/**
+	 * The number of audits that are queued or running for each assertion, by test and assertion identifier, which the
+	 * audit log does not count yet.
+	 */
+	private final Map<List<String>, Integer> reservedAudits = new HashMap<>();
+	private AuditLog auditLog;
 	private final SliceEvidence evidence = new SliceEvidence();
 	/**
 	 * The overlay identity of each snapshot that this slice staged.
@@ -241,13 +257,14 @@ public final class Driver implements AutoCloseable
 	 * @param harnessAuthentications the authentication of each trial harness whose port reports one
 	 */
 	private Driver(DriverContext context, CampaignLock lock, Reconciler.Recovery recovery, Instant sliceStart,
-		Map<Harness, AuthenticationEvidence> harnessAuthentications)
+		Map<Harness, AuthenticationEvidence> harnessAuthentications) throws IOException
 	{
 		this.context = context;
 		this.lock = lock;
 		this.campaign = recovery.campaign();
 		this.campaignId = campaign.header().id();
 		this.usageRecorder = new SessionUsageRecorder(context.store(), campaignId);
+		this.auditLog = context.store().readAuditLog(campaignId);
 		this.evaluators = new CertifiedEvaluators(campaign.header().harness(), context.evaluatorTiers());
 		this.trialRequests = new LinkedHashMap<>(recovery.requests());
 		this.sliceStart = sliceStart;
@@ -558,6 +575,7 @@ public final class Driver implements AutoCloseable
 		refreshHarnessHolds(now);
 		boolean started = startClassifiers(now);
 		started |= startEvaluators(now);
+		started |= startAudits(now);
 		discardRemovedTrials(now);
 		boolean canResume = cancellationEnd == null && now.isBefore(deadline) && isAdmissible() &&
 			campaign.throttle().allowsAdmission(now);
@@ -686,7 +704,7 @@ public final class Driver implements AutoCloseable
 	 */
 	private boolean isDrained()
 	{
-		return inFlight.isEmpty() && evaluatingQueue.isEmpty() && classifierQueue.isEmpty();
+		return inFlight.isEmpty() && evaluatingQueue.isEmpty() && classifierQueue.isEmpty() && auditQueue.isEmpty();
 	}
 
 	/**
@@ -897,6 +915,7 @@ public final class Driver implements AutoCloseable
 		{
 			case InFlight.Trial trial -> trialEnded(trial, result, event.failure(), now);
 			case InFlight.Evaluator evaluator -> evaluatorEnded(evaluator.evaluating(), result, event.failure(), now);
+			case InFlight.Auditor auditor -> auditEnded(auditor.auditing(), result, now);
 			case InFlight.Classifier classifier -> classifierEnded(classifier.classifying(), result, event.failure());
 			case InFlight.Ranking ranking -> rankingEnded(ranking, result, event.failure());
 			case InFlight.PromptAuthor promptAuthor -> promptAuthorEnded(promptAuthor, result, event.failure());
@@ -950,7 +969,7 @@ public final class Driver implements AutoCloseable
 		SessionRole role = switch (session)
 		{
 			case InFlight.Trial _ -> SessionRole.TRIAL;
-			case InFlight.Evaluator _ -> SessionRole.EVALUATOR;
+			case InFlight.Evaluator _, InFlight.Auditor _ -> SessionRole.EVALUATOR;
 			case InFlight.Classifier _ -> SessionRole.TRIAL_FAILURE_CLASSIFIER;
 			case InFlight.Ranking _ -> SessionRole.PROMPT_APPROACH_RANKER;
 			case InFlight.PromptAuthor _ -> SessionRole.PROMPT_AUTHOR;
@@ -1551,7 +1570,11 @@ public final class Driver implements AutoCloseable
 				if (verdicts.isPresent())
 				{
 					// Only a result that matches the result schema stores verdicts
-					evaluated(evaluating, recorded(evaluating, verdicts.get()), now);
+					Evaluation evaluation = recorded(evaluating, verdicts.get());
+					Optional<AuditHold> hold = queueAudits(evaluating, evaluation, verdicts.get());
+					// The trial's evidence stays until its audits end, and the audits never change the verdict
+					if (hold.isEmpty())
+						evaluated(evaluating, evaluation, now);
 					release(evaluating, now);
 					return;
 				}
@@ -1568,6 +1591,280 @@ public final class Driver implements AutoCloseable
 			case SessionResult.Failed failed -> reason = failed.reason();
 		}
 		evaluatorFailed(evaluating, reason, now);
+	}
+
+	/**
+	 * Queues the audits of the assertions that an evaluator session decided, when the assertion's certified evaluator is
+	 * below the xhigh tier and fewer than {@value #AUDIT_SAMPLE} trials of the assertion have been audited or are being
+	 * audited. Only the assertions that the session decided are audited, so a trial that a stored verdict decided is
+	 * never audited.
+	 *
+	 * @param evaluating the evaluated unit
+	 * @param evaluation the verdict that the unit's certified evaluator gave
+	 * @param decided the verdict that the session gave on each assertion
+	 * @return the hold that keeps the unit's verdict until its audits end, or empty if no assertion is audited
+	 */
+	private Optional<AuditHold> queueAudits(Evaluating evaluating, Evaluation evaluation,
+		List<AssertionVerdict> decided)
+	{
+		AssertionEvaluatorProfile certified = evaluating.evaluator();
+		if (certified.agent() == null || certified.agent().equals(AssertionEvaluatorTiers.XHIGH_AGENT))
+			return Optional.empty();
+		String test = evaluating.testCase().testId();
+		AuditHold hold = new AuditHold(evaluating, evaluation);
+		List<Auditing> audits = new ArrayList<>();
+		for (AssertionVerdict verdict : decided)
+		{
+			List<String> subject = List.of(test, verdict.assertion());
+			int reserved = reservedAudits.getOrDefault(subject, 0);
+			if (auditLog.audited(test, verdict.assertion()) + reserved >= AUDIT_SAMPLE)
+				continue;
+			EvaluatedAssertion assertion = evaluating.assertions().stream().
+				filter(candidate -> candidate.assertion().id().equals(verdict.assertion())).findFirst().orElseThrow();
+			reservedAudits.put(subject, reserved + 1);
+			hold.add();
+			audits.add(new Auditing(hold, assertion, evaluatorVerdict(certified, verdict), 1));
+		}
+		if (audits.isEmpty())
+			return Optional.empty();
+		auditQueue.addAll(audits);
+		return Optional.of(hold);
+	}
+
+	/**
+	 * Returns an evaluator's verdict on an assertion.
+	 *
+	 * @param evaluator the evaluator
+	 * @param verdict the evaluator's decision
+	 * @return the verdict, with the evaluator's agent, model and effort
+	 */
+	private static EvaluatorVerdict evaluatorVerdict(AssertionEvaluatorProfile evaluator, AssertionVerdict verdict)
+	{
+		return new EvaluatorVerdict(evaluator.agent(), evaluator.profile().model(), evaluator.profile().effort(),
+			verdict.verdict(), verdict.rationale());
+	}
+
+	/**
+	 * Releases the reservation of an audit that will not run.
+	 *
+	 * @param auditing the audit
+	 */
+	private void unreserve(Auditing auditing)
+	{
+		List<String> subject = List.of(auditing.hold().evaluating().testCase().testId(),
+			auditing.assertion().assertion().id());
+		reservedAudits.computeIfPresent(subject, (_, reserved) ->
+		{
+			if (reserved <= 1)
+				return null;
+			return reserved - 1;
+		});
+	}
+
+	/**
+	 * Indicates whether an audit session was started or failed to start. Starts the queued audits of passing and failing
+	 * trials while capacity is free and no throttle holds admissions.
+	 *
+	 * @param now the current time
+	 * @return {@code true} if an audit session was started or failed to start
+	 * @throws IOException if the store cannot be written, or the harness defines no xhigh-tier evaluator
+	 */
+	private boolean startAudits(Instant now) throws IOException
+	{
+		boolean started = false;
+		while (!auditQueue.isEmpty() && freeCapacity() > 0 && ownerAllowsAdmission(now))
+		{
+			Auditing auditing = auditQueue.removeFirst();
+			Evaluating evaluating = auditing.hold().evaluating();
+			if (findRunningTrial(evaluating.key()).isEmpty() || isAbandoned(evaluating))
+			{
+				unreserve(auditing);
+				continue;
+			}
+			started = true;
+			SessionRequest request = context.evaluator().request(auditor(), evaluating.testCase(),
+				evaluating.evidence(), List.of(auditing.assertion()), evaluating.results(),
+				evaluating.evidenceSection());
+			SessionHandle handle;
+			try
+			{
+				handle = context.sessions().start(request);
+			}
+			catch (IOException _)
+			{
+				auditFailed(auditing, now);
+				continue;
+			}
+			trackUsage(handle, request, OptimizationStage.AUDIT, campaign.header().harness());
+			register(new InFlight.Auditor(auditing, handle));
+		}
+		return started;
+	}
+
+	/**
+	 * Returns the evaluator that audits: the xhigh-tier evaluator.
+	 *
+	 * @return the evaluator
+	 * @throws IOException if the harness defines no xhigh-tier evaluator or its agent cannot be resolved
+	 */
+	private AssertionEvaluatorProfile auditor() throws IOException
+	{
+		return campaign.contract().evaluator().withResolution(evaluators.xhigh());
+	}
+
+	/**
+	 * Consumes the end of an audit session. A valid verdict counts the audit and queues a disagreement; an audit that
+	 * does not end with one reruns, and is dropped after {@value #EVALUATOR_ATTEMPTS} attempts. An audit never changes
+	 * the trial's verdict, and never fails the trial.
+	 *
+	 * @param auditing the audit
+	 * @param result the session's result, or {@code null} if the session failed with an exception
+	 * @param now the current time
+	 * @throws IOException if the store or the worktree cannot be read or written
+	 */
+	private void auditEnded(Auditing auditing, SessionResult result, Instant now)
+		throws IOException
+	{
+		Evaluating evaluating = auditing.hold().evaluating();
+		if (findRunningTrial(evaluating.key()).isEmpty() || isAbandoned(evaluating))
+		{
+			unreserve(auditing);
+			return;
+		}
+		switch (result)
+		{
+			case SessionResult.Completed completed ->
+			{
+				Optional<List<AssertionVerdict>> verdicts = context.evaluator().verdicts(completed,
+					List.of(auditing.assertion()));
+				if (verdicts.isPresent())
+				{
+					recordAudit(auditing, verdicts.get().getFirst(), now);
+					return;
+				}
+			}
+			case SessionResult.RateLimited _, SessionResult.Refused _, SessionResult.LaunchRefused _ ->
+			{
+				// A rate limit or a refusal is not a failure of the audit, which reruns once the shared hold ends or the
+				// user runs the command again
+				auditQueue.add(auditing);
+				return;
+			}
+			case null, default ->
+			{
+			}
+		}
+		auditFailed(auditing, now);
+	}
+
+	/**
+	 * Reruns an audit with the same evidence. Once the audit has failed {@value #EVALUATOR_ATTEMPTS} times, it is dropped
+	 * and the trial goes on without it.
+	 *
+	 * @param auditing the audit
+	 * @param now the current time
+	 * @throws IOException if the store or the worktree cannot be read or written
+	 */
+	private void auditFailed(Auditing auditing, Instant now) throws IOException
+	{
+		if (auditing.attempt() < EVALUATOR_ATTEMPTS)
+		{
+			auditQueue.add(auditing.retry());
+			return;
+		}
+		unreserve(auditing);
+		endAudit(auditing, now);
+	}
+
+	/**
+	 * Counts a valid audit, queues its disagreement with the certified evaluator's verdict, and completes the trial's
+	 * unit once its audits ended.
+	 *
+	 * @param auditing the audit
+	 * @param decision the xhigh-tier evaluator's decision
+	 * @param now the current time
+	 * @throws IOException if the audit log cannot be written, or the store or the worktree cannot be read or written
+	 */
+	private void recordAudit(Auditing auditing, AssertionVerdict decision, Instant now) throws IOException
+	{
+		Evaluating evaluating = auditing.hold().evaluating();
+		EvaluatorVerdict audit = evaluatorVerdict(auditor(), decision);
+		AuditLog updated = auditLog.withAudit(evaluating.testCase().testId(), decision.assertion(),
+			trialName(evaluating.key()), finalResponse(evaluating.evidence()), auditing.certified(), audit);
+		context.store().writeAuditLog(campaignId, updated);
+		auditLog = updated;
+		unreserve(auditing);
+		endAudit(auditing, now);
+	}
+
+	/**
+	 * Records that an audit ended, and completes the audited unit once every audit of the unit ended.
+	 *
+	 * @param auditing the audit
+	 * @param now the current time
+	 * @throws IOException if the store or the worktree cannot be read or written
+	 */
+	private void endAudit(Auditing auditing, Instant now) throws IOException
+	{
+		AuditHold hold = auditing.hold();
+		if (hold.finishOne())
+			evaluated(hold.evaluating(), hold.evaluation(), now);
+	}
+
+	/**
+	 * Returns a trial's final response.
+	 *
+	 * @param trial the trial session's result
+	 * @return the response's messages, or a note if the trial gave none
+	 */
+	private static String finalResponse(SessionResult.Completed trial)
+	{
+		if (trial.responses().isEmpty())
+			return "(no response)";
+		List<String> last = trial.responses().getLast();
+		if (last.isEmpty())
+			return "(no response)";
+		return String.join("\n\n", last);
+	}
+
+	/**
+	 * Rules on a queued audit disagreement. A ruling against the certified evaluator's verdict also requests a revision
+	 * of the assertion's test, which the revision brief describes with the ruling's text and never with the audited
+	 * trial's response.
+	 *
+	 * @param entry the identifier of the disagreement's queue entry
+	 * @param againstCertified {@code true} if the user ruled against the certified evaluator's verdict
+	 * @param ruling the user's ruling text
+	 * @throws NullPointerException if {@code ruling} is null
+	 * @throws IllegalArgumentException if the queue holds no such entry or {@code ruling} is blank
+	 * @throws IllegalStateException if the user already ruled on the entry, or the campaign's state does not permit a
+	 *   test revision request
+	 * @throws IOException if the store cannot be read or written
+	 */
+	public void ruleOnAudit(int entry, boolean againstCertified, String ruling) throws IOException
+	{
+		requireThat(ruling, "ruling").isNotBlank();
+		requireOpen();
+		AuditLog ruled = auditLog.ruled(entry, againstCertified, ruling);
+		AuditEntry disputed = ruled.find(entry).orElseThrow();
+		if (againstCertified)
+		{
+			apply(new CampaignEvent.RequestTestRevision(new TestRevisionRequest(disputed.test(),
+				TestRevisionRequest.Trigger.AUDIT_RULING, List.of(), Map.of(),
+				List.of("Assertion " + disputed.assertion() + ": " + ruling))));
+		}
+		context.store().writeAuditLog(campaignId, ruled);
+		auditLog = ruled;
+	}
+
+	/**
+	 * Returns the audit queue.
+	 *
+	 * @return the disagreements, in the order the audits found them
+	 */
+	public List<AuditEntry> auditQueue()
+	{
+		return auditLog.entries();
 	}
 
 	/**
@@ -3210,6 +3507,7 @@ public final class Driver implements AutoCloseable
 					abandoned.addAll(waiters(evaluator.evaluating()));
 				}
 				case InFlight.Classifier classifier -> abandoned.add(classifier.classifying().key());
+				case InFlight.Auditor auditor -> abandoned.add(auditor.auditing().hold().evaluating().key());
 				// Prompt authors have no logical trial to queue
 				case InFlight.PromptAuthor _, InFlight.Values _, InFlight.Ranking _ ->
 				{
@@ -3235,9 +3533,13 @@ public final class Driver implements AutoCloseable
 		}
 		for (Classifying classifying : classifierQueue)
 			abandoned.add(classifying.key());
+		for (Auditing auditing : auditQueue)
+			abandoned.add(auditing.hold().evaluating().key());
 		inFlight.clear();
 		evaluatingQueue.clear();
 		classifierQueue.clear();
+		auditQueue.clear();
+		reservedAudits.clear();
 		Campaign before = campaign;
 		for (TrialKey key : abandoned)
 		{
@@ -3268,6 +3570,15 @@ public final class Driver implements AutoCloseable
 			toList());
 		evaluatingQueue.removeAll(discarded);
 		classifierQueue.removeIf(classifying -> isRemoved(classifying.key()));
+		for (Iterator<Auditing> audits = auditQueue.iterator(); audits.hasNext();)
+		{
+			Auditing auditing = audits.next();
+			if (isRemoved(auditing.hold().evaluating().key()))
+			{
+				audits.remove();
+				unreserve(auditing);
+			}
+		}
 		IOException failure = null;
 		for (Iterator<InFlight> sessions = inFlight.values().iterator(); sessions.hasNext();)
 		{
@@ -3277,12 +3588,15 @@ public final class Driver implements AutoCloseable
 				case InFlight.Trial trial -> trial.key();
 				case InFlight.Evaluator evaluator -> evaluator.evaluating().key();
 				case InFlight.Classifier classifier -> classifier.classifying().key();
+				case InFlight.Auditor auditor -> auditor.auditing().hold().evaluating().key();
 				case InFlight.PromptAuthor _, InFlight.Values _, InFlight.Ranking _ -> null;
 			};
 			if (key == null || !isRemoved(key))
 				continue;
 			if (session instanceof InFlight.Evaluator evaluator)
 				discarded.add(evaluator.evaluating());
+			else if (session instanceof InFlight.Auditor auditor)
+				unreserve(auditor.auditing());
 			// The session's late result is ignored
 			sessions.remove();
 			try
@@ -3438,7 +3752,7 @@ public final class Driver implements AutoCloseable
 		StatusReport report = StatusReport.of(campaign,
 			evidence.toReportEvidence(symbolicLinks, interrupted, infrastructureFailure).
 				withSharedHoldUntil(sharedHoldUntil).withCertifiedEnvironment(environment).
-				withTokenUsage(tokenUsage()));
+				withTokenUsage(tokenUsage()).withAuditQueue(auditLog.entries()));
 		DeliveryResult delivered = null;
 		if (delivery != null)
 			delivered = delivery.result();

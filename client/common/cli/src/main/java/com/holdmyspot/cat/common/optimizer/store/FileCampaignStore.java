@@ -6,6 +6,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.optimizer.campaign.AuditLog;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.Header;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
@@ -84,6 +85,7 @@ public final class FileCampaignStore extends AbstractCampaignStore
 	private static final String ASSERTION_CHECKS = "assertion_checks";
 	private static final String LINT_RECORDS = "lint";
 	private static final String LINT_STATE = "lint_state.json";
+	private static final String AUDIT_LOG = "audits.json";
 	private static final String SESSION_USAGE = "session_usage";
 	private static final String JOURNAL = "delivery.json";
 	private static final String RECORD_SUFFIX = ".json";
@@ -577,6 +579,26 @@ public final class FileCampaignStore extends AbstractCampaignStore
 		Path file = heldOutDirectory(campaigns, campaignId).resolve(LINT_STATE);
 		AtomicFiles.createDirectories(replacer, file.getParent());
 		JsonFiles.replace(json, replacer, file, LintStateJson.write(json, state), afterStep);
+	}
+
+	@Override
+	public AuditLog readAuditLog(String campaignId) throws IOException
+	{
+		requireCampaignId(campaignId);
+		Path file = heldOutDirectory(campaigns, campaignId).resolve(AUDIT_LOG);
+		if (Files.notExists(file))
+			return AuditLog.NONE;
+		return JsonFiles.read(json, file, AuditLogJson::read, MALFORMED);
+	}
+
+	@Override
+	public void writeAuditLog(String campaignId, AuditLog log) throws IOException
+	{
+		requireCampaignId(campaignId);
+		requireThat(log, "log").isNotNull();
+		Path file = heldOutDirectory(campaigns, campaignId).resolve(AUDIT_LOG);
+		AtomicFiles.createDirectories(replacer, file.getParent());
+		JsonFiles.replace(json, replacer, file, AuditLogJson.write(json, log), afterStep);
 	}
 
 	@Override

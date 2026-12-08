@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.execution.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.optimizer.campaign.AuditLog;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
 import com.holdmyspot.cat.common.optimizer.campaign.Header;
@@ -224,6 +225,20 @@ public final class CrashingStore implements CampaignStore
 	{
 		requireAlive();
 		delegate.writeLintRecord(campaignId, testId, record);
+	}
+
+	@Override
+	public AuditLog readAuditLog(String campaignId) throws IOException
+	{
+		requireAlive();
+		return delegate.readAuditLog(campaignId);
+	}
+
+	@Override
+	public void writeAuditLog(String campaignId, AuditLog log) throws IOException
+	{
+		requireAlive();
+		delegate.writeAuditLog(campaignId, log);
 	}
 
 	@Override

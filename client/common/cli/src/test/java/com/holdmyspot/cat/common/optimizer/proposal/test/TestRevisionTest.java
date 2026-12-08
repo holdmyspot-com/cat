@@ -298,6 +298,30 @@ public final class TestRevisionTest
 	}
 
 	/**
+	 * Verifies that the brief of a test revision that a ruling on an audit requested carries the user's ruling text and
+	 * names the assertion, and never carries an audited trial's response.
+	 *
+	 * @throws IOException              if a file cannot be read or written
+	 * @throws InvalidProposalException if the confirmed proposal is refused
+	 */
+	@Test
+	public void briefCarriesTheRulingOfAnAudit() throws IOException, InvalidProposalException
+	{
+		// Requirement: R-L29
+		Examination examined = examination();
+		TestRevisionRequest request = new TestRevisionRequest("formatting", TestRevisionRequest.Trigger.AUDIT_RULING,
+			List.of(), Map.of(), List.of("Assertion uses_requested_tone: a casual greeting also passes it."));
+		Examination ruled = new Examination(examined.confirmed(), examined.profiles(), request,
+			examined.evidenceSections());
+
+		String brief = protocol.request(ContractToolSessions.PROMPT_SYSTEM, ruled).turns().getFirst();
+
+		requireThat(brief, "brief").contains("the user ruled against the evaluator").
+			contains("Assertion uses_requested_tone: a casual greeting also passes it.").
+			doesNotContain("held-out reply marker");
+	}
+
+	/**
 	 * Verifies that the contract author's brief and the test revision's brief state both evidence scopes, the
 	 * {@code actions} fallback for an assertion that needs both or whose scope is unclear, and the duty to decompose an
 	 * assertion about an action into a built-in tool and a narrow evaluated assertion.

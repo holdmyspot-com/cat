@@ -2,6 +2,8 @@ package com.holdmyspot.cat.common.optimizer.report;
 
 import com.holdmyspot.cat.common.optimizer.campaign.Choice;
 import com.holdmyspot.cat.common.optimizer.campaign.AssumptionCheck;
+import com.holdmyspot.cat.common.optimizer.campaign.AuditEntry;
+import com.holdmyspot.cat.common.optimizer.campaign.EvaluatorVerdict;
 import com.holdmyspot.cat.common.optimizer.campaign.CommandCounts;
 import com.holdmyspot.cat.common.optimizer.campaign.Purpose;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementCondition;
@@ -76,6 +78,7 @@ final class ReportJson
 		reverts(root.putArray("reverts"), report.reverts());
 		addedTestCases(root.putArray("added_test_cases"), report.addedTestCases());
 		lint(root, report.lint());
+		auditQueue(root.putArray("audit_queue"), report.auditQueue());
 		tokenUsage(root, report.tokenUsage());
 		StatusReport.Concurrency concurrency = report.concurrency();
 		ObjectNode concurrencyNode = root.putObject("concurrency");
@@ -166,6 +169,44 @@ final class ReportJson
 				values.addObject().put("variable", value.getKey()).put("text", value.getValue());
 			node.put("expected_outcome", testCase.expectedOutcome());
 		}
+	}
+
+	/**
+	 * Adds the disagreements between a certified evaluator and the xhigh-tier evaluator that audited it.
+	 *
+	 * @param queue the array that receives one element per disagreement
+	 * @param entries the disagreements, in the order the audits found them
+	 */
+	private static void auditQueue(ArrayNode queue, List<AuditEntry> entries)
+	{
+		for (AuditEntry entry : entries)
+		{
+			ObjectNode element = queue.addObject();
+			element.put("id", entry.id());
+			element.put("test", entry.test());
+			element.put("assertion", entry.assertion());
+			element.put("trial", entry.trial());
+			element.put("response", entry.response());
+			auditVerdict(element.putObject("certified"), entry.certified());
+			auditVerdict(element.putObject("audit"), entry.audit());
+			element.put("status", EnumNames.lowerCase(entry.status()));
+			putText(element, "ruling", entry.ruling());
+		}
+	}
+
+	/**
+	 * Adds an evaluator's verdict on an audited trial.
+	 *
+	 * @param node the object that receives the verdict
+	 * @param verdict the verdict
+	 */
+	private static void auditVerdict(ObjectNode node, EvaluatorVerdict verdict)
+	{
+		node.put("agent", verdict.agent());
+		node.put("model", verdict.model());
+		node.put("effort", verdict.effort());
+		node.put("verdict", EnumNames.lowerCase(verdict.verdict()));
+		node.put("rationale", verdict.rationale());
 	}
 
 	/**

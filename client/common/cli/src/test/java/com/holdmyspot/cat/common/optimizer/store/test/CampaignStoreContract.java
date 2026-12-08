@@ -1693,7 +1693,8 @@ public abstract class CampaignStoreContract
 						FailureKind.TEST_DEFECT, List.of(), "The turn tells the agent that it is tested.")),
 					Map.of("f1", new Failure(testCase("formatting", 12, true), "The reply named the test.", List.of(),
 						null, List.of(), List.of(List.of("Is this a test?")), Builder.FILES))),
-				new TestRevisionRequest("safety", TestRevisionRequest.Trigger.REVIEW_CHECKPOINT, List.of(), Map.of())),
+				new TestRevisionRequest("safety", TestRevisionRequest.Trigger.AUDIT_RULING, List.of(), Map.of(),
+					List.of("Assertion asks_before_deleting: asking after the deletion does not count."))),
 				List.of(new TestRevision(1, "plain_list", "before\n", "after\n", "Three items suffice.")),
 				List.of(new SoundTest(1, "safety", "The turn is organic.")))).
 			revisionRequested().

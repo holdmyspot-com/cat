@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.optimizer.report;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.optimizer.campaign.Applicability;
+import com.holdmyspot.cat.common.optimizer.campaign.AuditEntry;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.Candidate;
 import com.holdmyspot.cat.common.optimizer.campaign.CellCounts;
@@ -113,6 +114,8 @@ import tools.jackson.databind.node.ObjectNode;
  * @param lint how far lint got with each prompt test before confirmation, or {@code null} if the report shows no lint
  * @param tokenUsage the tokens that the campaign's nested sessions used, by stage, role and tier, or {@code null} if
  *   the report shows none
+ * @param auditQueue the disagreements between a certified evaluator and the xhigh-tier evaluator that audited it,
+ *   each with the user's ruling once the user made one, in the order the audits found them
  */
 public record StatusReport(ReportStatus status, String campaignId, Lifecycle lifecycle, Phase phase, int attempt,
 	int candidate, String snapshot, String outcome, String outcomeDetail,
@@ -126,7 +129,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	AssumptionReport assumptions, List<AttemptSummary> attempts, List<KeepOffer> keepOffers, String claim,
 	List<String> limitations, Map<String, String> conditions, OptimizationReport optimization, List<Revert> reverts,
 	List<AddedTestCaseReport> addedTestCases, CertifiedEnvironment certifiedEnvironment,
-	LintReport lint, TokenUsageProfile tokenUsage)
+	LintReport lint, TokenUsageProfile tokenUsage, List<AuditEntry> auditQueue)
 {
 	/**
 	 * The text of an outcome that is not a pass or fail outcome: work stopped and can resume.
@@ -272,6 +275,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	 * @param lint how far lint got with each prompt test before confirmation, or {@code null} if the report shows no
 	 *   lint
 	 * @param tokenUsage the tokens that the campaign's nested sessions used, or {@code null} if the report shows none
+	 * @param auditQueue the disagreements between a certified evaluator and the xhigh-tier evaluator that audited it
 	 * @throws NullPointerException if any argument other than {@code outcome}, {@code outcomeDetail},
 	 *   {@code delivery}, {@code pending},
 	 *   {@code benchmark}, {@code trialProfiles}, {@code cellTier}, {@code claim}, {@code certifiedEnvironment},
@@ -414,7 +418,8 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 			earlyEndShare(campaign, phase, attemptIndex), assumptions,
 			attempts, keepOffers, claim, limitations, conditions,
 			OptimizationReport.of(campaign), campaign.development().reverts(), AddedTestCaseReport.of(campaign),
-			evidence.certifiedEnvironment(), evidence.lint(), evidence.tokenUsage());
+			evidence.certifiedEnvironment(), evidence.lint(), evidence.tokenUsage(),
+			evidence.auditQueue());
 	}
 
 	/**

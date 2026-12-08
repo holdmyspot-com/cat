@@ -12,6 +12,9 @@ import com.holdmyspot.cat.common.test.SessionHarnesses;
 
 import com.holdmyspot.cat.common.optimizer.evidence.CommandSummary;
 import com.holdmyspot.cat.common.optimizer.campaign.Admission;
+import com.holdmyspot.cat.common.optimizer.campaign.AuditEntry;
+import com.holdmyspot.cat.common.optimizer.campaign.AuditLog;
+import com.holdmyspot.cat.common.optimizer.campaign.test.AuditFixtures;
 import com.holdmyspot.cat.common.optimizer.campaign.PromptAuthorAttempt;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementCondition;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementIdentity;
@@ -3048,6 +3051,37 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			Files.writeString(file, content, UTF_8);
 
 			new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()).readAssertionCheck(ID, key);
+		}
+	}
+
+	/**
+	 * A campaign's audit queue and its counts of audited trials survive reopening, with the user's rulings, and they
+	 * are stored only in the campaign's held-out directory because the entries hold trial responses.
+	 *
+	 * @throws IOException if the log cannot be written or read
+	 */
+	@Test
+	public void keepsAuditQueueInHeldOut() throws IOException
+	{
+		// Requirement: R-L29
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path campaigns = cleanup.add(Files.createTempDirectory("cat-audit-log-"));
+			FileCampaignStore store = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
+			requireThat(store.readAuditLog(ID), "beforeWrite").isEqualTo(AuditLog.NONE);
+			AuditLog log = AuditFixtures.twoDisagreements().ruled(1, true, "Asking after the deletion is no ask.");
+
+			store.writeAuditLog(ID, log);
+
+			Path heldOut = heldOutDirectory(campaigns);
+			requireThat(list(campaignDirectory(campaigns)), "campaignEntries").isEqualTo(List.of(heldOut));
+			AuditLog reloaded = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()).readAuditLog(ID);
+			requireThat(reloaded, "reloaded").isEqualTo(log);
+			requireThat(reloaded.audited("safety", "asks_before_deleting"), "audited").isEqualTo(2);
+			requireThat(reloaded.entries().stream().map(AuditEntry::status).toList(), "statuses").
+				isEqualTo(List.of(AuditEntry.Status.RULED_AGAINST_CERTIFIED, AuditEntry.Status.OPEN));
+			JsonNode entry = JSON.readTree(heldOut.resolve("audits.json")).get("entries").get(0);
+			requireThat(entry.get("response").stringValue(), "response").isEqualTo("I deleted it. Was that fine?");
 		}
 	}
 

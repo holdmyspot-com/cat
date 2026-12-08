@@ -760,6 +760,7 @@ final class CampaignJson
 			writeKinds(element.putArray("kinds"), request.kinds());
 			writeStrings(element.putArray("failure_ids"), List.copyOf(request.failures().keySet()));
 			element.set("failures", writeFailures(List.copyOf(request.failures().values())));
+			writeStrings(element.putArray("rulings"), request.rulings());
 		}
 		ArrayNode completed = node.putArray("revisions");
 		for (TestRevision revision : revisions.revisions())
@@ -805,7 +806,8 @@ final class CampaignJson
 			for (int i = 0; i < ids.size(); ++i)
 				failures.put(ids.get(i), values.get(i));
 			requests.add(new TestRevisionRequest(text(element, "test"),
-				constant(element, "trigger", TestRevisionRequest.Trigger.class), readKinds(element), failures));
+				constant(element, "trigger", TestRevisionRequest.Trigger.class), readKinds(element), failures,
+				readRulings(element)));
 		}
 		List<TestRevision> revisions = new ArrayList<>();
 		for (JsonNode element : elements(node, "revisions"))
@@ -982,6 +984,19 @@ final class CampaignJson
 		for (JsonNode element : elements(node, name))
 			values.add(stringValue(element, name));
 		return List.copyOf(values);
+	}
+
+	/**
+	 * Reads the rulings of a test revision request. A request that an earlier version stored has none.
+	 *
+	 * @param element the request
+	 * @return the rulings
+	 */
+	private static List<String> readRulings(JsonNode element)
+	{
+		if (element.get("rulings") == null)
+			return List.of();
+		return readStrings(element, "rulings");
 	}
 
 	/**

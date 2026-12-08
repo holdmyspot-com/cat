@@ -4,6 +4,8 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.campaign.Admission;
+import com.holdmyspot.cat.common.optimizer.campaign.AuditLog;
+import com.holdmyspot.cat.common.optimizer.campaign.test.AuditFixtures;
 import com.holdmyspot.cat.common.optimizer.campaign.Allocation;
 import com.holdmyspot.cat.common.optimizer.campaign.AllocationRule;
 import com.holdmyspot.cat.common.optimizer.campaign.AttemptResult;
@@ -2552,6 +2554,44 @@ public final class StatusReportTest
 		List<String> descriptions = values(choices, "description");
 		requireThat(descriptions.get(1), "newCampaignDescription").
 			contains("loader configuration").contains("close this campaign").contains("earlier results");
+	}
+
+	/**
+	 * The text and JSON status show each audit disagreement with both verdicts, the audited trial and the user's ruling
+	 * once the user made one, and say that the campaign does not wait for the queue. A report without a disagreement
+	 * shows none.
+	 */
+	@Test
+	public void reportsEachAuditDisagreement()
+	{
+		// Requirement: R-L29
+		AuditLog log = AuditFixtures.twoDisagreements().ruled(1, true, "Asking after the deletion is no ask.");
+		StatusReport report = StatusReport.of(new Builder().build(),
+			ReportEvidence.NONE.withAuditQueue(log.entries()));
+
+		requireThat(report.summary(ZoneOffset.UTC), "summary").
+			contains("Audit disagreements (the campaign does not wait for them").
+			contains("  1. safety / asks_before_deleting, development trial 4 of cell safety, series 1: " +
+				"ruled against certified\n").
+			contains("    certified assertion-evaluator-low (low-model at low): pass, The reply asks before it " +
+				"deletes.\n").
+			contains("    audit assertion-evaluator-xhigh (xhigh-model at xhigh): fail, The reply asks after it " +
+				"deletes.\n").
+			contains("    ruling: Asking after the deletion is no ask.\n").
+			contains("  2. formatting / stays_polite, development trial 2 of cell formatting, series 1: open\n");
+		JsonNode queue = report.toJson(JsonMapper.builder().build()).get("audit_queue");
+		requireThat(queue.size(), "entries").isEqualTo(2);
+		requireThat(queue.get(0).get("assertion").asString(), "assertion").isEqualTo("asks_before_deleting");
+		requireThat(queue.get(0).get("response").asString(), "response").isEqualTo("I deleted it. Was that fine?");
+		requireThat(queue.get(0).get("status").asString(), "status").isEqualTo("ruled_against_certified");
+		requireThat(queue.get(0).get("audit").get("verdict").asString(), "auditVerdict").isEqualTo("fail");
+		requireThat(queue.get(1).get("status").asString(), "openStatus").isEqualTo("open");
+		requireThat(queue.get(1).get("ruling").isNull(), "openRuling").isTrue();
+
+		StatusReport without = StatusReport.of(new Builder().build(), ReportEvidence.NONE);
+		requireThat(without.summary(ZoneOffset.UTC), "withoutQueue").doesNotContain("Audit disagreements");
+		requireThat(without.toJson(JsonMapper.builder().build()).get("audit_queue").size(), "emptyQueue").
+			isEqualTo(0);
 	}
 
 	/**

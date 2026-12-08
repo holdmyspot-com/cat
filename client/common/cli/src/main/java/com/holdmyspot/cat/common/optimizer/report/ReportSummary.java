@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.common.optimizer.report;
 
 import com.holdmyspot.cat.common.optimizer.campaign.AssumptionCheck;
+import com.holdmyspot.cat.common.optimizer.campaign.AuditEntry;
 import com.holdmyspot.cat.common.optimizer.campaign.CommandCounts;
 import com.holdmyspot.cat.common.optimizer.campaign.Purpose;
 import com.holdmyspot.cat.common.optimizer.campaign.PromptAuthorDiagnosis;
@@ -58,6 +59,34 @@ final class ReportSummary
 				values.add(value.getKey() + " = \"" + escape(value.getValue()) + "\"");
 			lines.add("  attempt " + testCase.attempt() + ", test " + testCase.testId() + ": " +
 				String.join(", ", values) + "; expected outcome \"" + escape(testCase.expectedOutcome()) + "\"");
+		}
+	}
+
+	/**
+	 * Lists the disagreements between a certified evaluator and the xhigh-tier evaluator that audited it. The queue
+	 * never pauses the campaign.
+	 *
+	 * @param lines receives the text's lines
+	 * @param entries the disagreements, in the order the audits found them
+	 */
+	private static void auditQueue(List<String> lines, List<AuditEntry> entries)
+	{
+		if (entries.isEmpty())
+			return;
+		lines.add("Audit disagreements (the campaign does not wait for them; rule on one with `request-changes` " +
+			"feedback that names its assertion and trial):");
+		for (AuditEntry entry : entries)
+		{
+			lines.add("  " + entry.id() + ". " + entry.test() + " / " + entry.assertion() + ", " + entry.trial() +
+				": " + EnumNames.lowerCase(entry.status()).replace('_', ' '));
+			lines.add("    certified " + entry.certified().agent() + " (" + entry.certified().model() + " at " +
+				entry.certified().effort() + "): " + EnumNames.lowerCase(entry.certified().verdict()) + ", " +
+				entry.certified().rationale());
+			lines.add("    audit " + entry.audit().agent() + " (" + entry.audit().model() + " at " +
+				entry.audit().effort() + "): " + EnumNames.lowerCase(entry.audit().verdict()) + ", " +
+				entry.audit().rationale());
+			if (entry.ruling() != null)
+				lines.add("    ruling: " + entry.ruling());
 		}
 	}
 
@@ -157,6 +186,7 @@ final class ReportSummary
 		}
 		addedTestCases(lines, report.addedTestCases());
 		lint(lines, report.lint());
+		auditQueue(lines, report.auditQueue());
 		if (report.tokenUsage() != null)
 			lines.addAll(report.tokenUsage().render());
 		if (!report.choices().isEmpty())

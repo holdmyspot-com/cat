@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.optimizer.report;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.optimizer.campaign.AssumptionCheck;
+import com.holdmyspot.cat.common.optimizer.campaign.AuditEntry;
 
 import java.time.Instant;
 import java.util.List;
@@ -27,11 +28,13 @@ import java.util.List;
  * @param lint how far lint got with each prompt test before confirmation, or {@code null} if the report shows no lint
  * @param tokenUsage the tokens that the campaign's nested sessions used, by stage, role and tier, or {@code null} if
  *   the report shows none
+ * @param auditQueue the disagreements between a certified evaluator and the xhigh-tier evaluator that audited it,
+ *   in the order the audits found them; empty if none
  */
 public record ReportEvidence(List<AssumptionCheck.Observation> observations, boolean symbolicLinks,
 	boolean interrupted, String infrastructureFailure, Instant sharedHoldUntil,
 	CertifiedEnvironment certifiedEnvironment, boolean pilotUnfinished, LintReport lint,
-	TokenUsageProfile tokenUsage)
+	TokenUsageProfile tokenUsage, List<AuditEntry> auditQueue)
 {
 	/**
 	 * No observations beyond the campaign state.
@@ -52,7 +55,8 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	 * @param lint how far lint got with each prompt test before confirmation, or {@code null} if the report shows no
 	 *   lint
 	 * @param tokenUsage the tokens that the campaign's nested sessions used, or {@code null} if the report shows none
-	 * @throws NullPointerException if {@code observations} is null
+	 * @param auditQueue the disagreements between a certified evaluator and the xhigh-tier evaluator that audited it
+	 * @throws NullPointerException if {@code observations} or {@code auditQueue} are null
 	 * @throws IllegalArgumentException if {@code infrastructureFailure} is blank
 	 */
 	public ReportEvidence
@@ -61,6 +65,7 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 		if (infrastructureFailure != null)
 			requireThat(infrastructureFailure, "infrastructureFailure").isNotBlank();
 		observations = List.copyOf(observations);
+		auditQueue = List.copyOf(auditQueue);
 	}
 
 	/**
@@ -76,7 +81,7 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	public ReportEvidence(List<AssumptionCheck.Observation> observations, boolean symbolicLinks, boolean interrupted,
 		String infrastructureFailure)
 	{
-		this(observations, symbolicLinks, interrupted, infrastructureFailure, null, null, false, null, null);
+		this(observations, symbolicLinks, interrupted, infrastructureFailure, null, null, false, null, null, List.of());
 	}
 
 	/**
@@ -88,7 +93,7 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	public ReportEvidence withSharedHoldUntil(Instant sharedHoldUntil)
 	{
 		return new ReportEvidence(observations, symbolicLinks, interrupted,
-			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage);
+			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage, auditQueue);
 	}
 
 	/**
@@ -101,7 +106,7 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	public ReportEvidence withCertifiedEnvironment(CertifiedEnvironment certifiedEnvironment)
 	{
 		return new ReportEvidence(observations, symbolicLinks, interrupted,
-			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage);
+			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage, auditQueue);
 	}
 
 	/**
@@ -112,7 +117,7 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	public ReportEvidence withUnfinishedPilot()
 	{
 		return new ReportEvidence(observations, symbolicLinks, interrupted,
-			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, true, lint, tokenUsage);
+			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, true, lint, tokenUsage, auditQueue);
 	}
 
 	/**
@@ -124,7 +129,7 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	public ReportEvidence withLint(LintReport lint)
 	{
 		return new ReportEvidence(observations, symbolicLinks, interrupted,
-			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage);
+			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage, auditQueue);
 	}
 
 	/**
@@ -136,6 +141,20 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	public ReportEvidence withTokenUsage(TokenUsageProfile tokenUsage)
 	{
 		return new ReportEvidence(observations, symbolicLinks, interrupted,
-			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage);
+			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage, auditQueue);
+	}
+
+	/**
+	 * Returns this evidence with the audit queue.
+	 *
+	 * @param auditQueue the disagreements between a certified evaluator and the xhigh-tier evaluator that audited it
+	 * @return the evidence
+	 * @throws NullPointerException if {@code auditQueue} is null
+	 */
+	public ReportEvidence withAuditQueue(List<AuditEntry> auditQueue)
+	{
+		return new ReportEvidence(observations, symbolicLinks, interrupted,
+			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage,
+			auditQueue);
 	}
 }

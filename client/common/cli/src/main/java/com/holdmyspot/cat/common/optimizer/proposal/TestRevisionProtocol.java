@@ -159,6 +159,7 @@ public final class TestRevisionProtocol
 				"points to a defect.";
 			case MISSING_ASSERTION_EXAMPLES -> "The confirmed test lacks required assertion examples. Return a " +
 				"revised test with the missing examples for its declared assertions.";
+			case AUDIT_RULING -> auditRuling(request.rulings());
 		};
 		ArrayNode kinds = json.createArrayNode();
 		for (PromptAuthorKind kind : request.kinds())
@@ -205,6 +206,24 @@ public final class TestRevisionProtocol
 		FollowUp correct = result -> correction(result, promptSystem, examined, files);
 		return new SessionRequest(SessionRole.CONTRACT_AUTHOR, Part.DEVELOPMENT, promptSystem, List.of(turn),
 			List.of(), TIME_LIMIT, contractAuthor.role(), files, List.of(), Optional.of(correct));
+	}
+
+	/**
+	 * Returns the sentence that tells a test revision session what the user ruled on assertions that an audit
+	 * questioned. The rulings are the user's words about each assertion. They never quote a trial's response.
+	 *
+	 * @param rulings the user's rulings, one per assertion
+	 * @return the sentence
+	 */
+	private static String auditRuling(List<String> rulings)
+	{
+		StringBuilder text = new StringBuilder("An audit questioned how the assertions of the test judge a trial, and " +
+			"the user ruled against the evaluator that the assertions were certified to. Examine the test against " +
+			"every rule, and revise its assertions so that an evaluator reads them as the user ruled. The user's " +
+			"rulings:");
+		for (String ruling : rulings)
+			text.append("\n- ").append(ruling);
+		return text.toString();
 	}
 
 	/**

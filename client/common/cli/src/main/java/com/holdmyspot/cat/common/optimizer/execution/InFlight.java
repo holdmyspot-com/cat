@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.common.optimizer.execution;
 
 import com.holdmyspot.cat.common.optimizer.campaign.Candidate;
+import com.holdmyspot.cat.common.optimizer.campaign.EvaluatorVerdict;
 import com.holdmyspot.cat.common.optimizer.campaign.FailedAssertion;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
@@ -55,6 +56,37 @@ sealed interface InFlight
 	 * @param handle the session
 	 */
 	record Evaluator(Evaluating evaluating, SessionHandle handle) implements InFlight
+	{
+	}
+
+	/**
+	 * An audit of one assertion's verdict on a trial that waits for, or is in, its xhigh-tier evaluator session.
+	 *
+	 * @param hold the evaluated unit whose verdict waits for the audit
+	 * @param assertion the audited assertion
+	 * @param certified the verdict that the assertion's certified evaluator gave
+	 * @param attempt the audit attempt, from 1
+	 */
+	record Auditing(AuditHold hold, EvaluatedAssertion assertion, EvaluatorVerdict certified, int attempt)
+	{
+		/**
+		 * Returns the next attempt of the audit.
+		 *
+		 * @return the attempt
+		 */
+		Auditing retry()
+		{
+			return new Auditing(hold, assertion, certified, attempt + 1);
+		}
+	}
+
+	/**
+	 * An audit session.
+	 *
+	 * @param auditing the audit
+	 * @param handle the session
+	 */
+	record Auditor(Auditing auditing, SessionHandle handle) implements InFlight
 	{
 	}
 

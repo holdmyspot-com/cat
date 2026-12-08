@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.common.optimizer.store;
 
+import com.holdmyspot.cat.common.optimizer.campaign.AuditLog;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
 import com.holdmyspot.cat.common.optimizer.campaign.Header;
@@ -285,6 +286,29 @@ public interface CampaignStore
 	 * @throws IOException              if the state cannot be written
 	 */
 	void writeLintState(String campaignId, LintState state) throws IOException;
+
+	/**
+	 * Reads what the audits of a campaign's certified assertion evaluators recorded.
+	 *
+	 * @param campaignId the campaign's identifier
+	 * @return the log, or {@link AuditLog#NONE} if the campaign has no audit
+	 * @throws NullPointerException     if {@code campaignId} is null
+	 * @throws IllegalArgumentException if {@code campaignId} is not a single path segment
+	 * @throws IOException              if the log cannot be read or is malformed
+	 */
+	AuditLog readAuditLog(String campaignId) throws IOException;
+
+	/**
+	 * Stores what the audits of a campaign's certified assertion evaluators recorded, replacing the earlier log. The log
+	 * stays in the campaign's held-out directory because its entries hold trial responses.
+	 *
+	 * @param campaignId the campaign's identifier
+	 * @param log        the log
+	 * @throws NullPointerException     if any argument is null
+	 * @throws IllegalArgumentException if {@code campaignId} is not a single path segment
+	 * @throws IOException              if the log cannot be written
+	 */
+	void writeAuditLog(String campaignId, AuditLog log) throws IOException;
 
 	/**
 	 * Appends a session usage record to a campaign's record of the nested sessions that its driver started. The
