@@ -10438,7 +10438,7 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Tier and dependencies:** `executor-high` once the brief gives the prompt text. Needs WI-266, WI-267 and WI-273 (the evaluator tiers in order).
 - **Verification:** the failing-first tests above; an uncached clean verify; the gate-1 Bats files.
 - **Exit:** the tests pass and the new assertions failed first; gate 1 passes; a `requirements-*` review approves. No design or plan ID appears in code, comments, tests, prompt text or commit messages, except the `// Requirement: R-xx` tags. No hosted CI runs.
-- **Status:** partly done in commit db60c666fe. The audit of the first 59 trials per assertion that the certified evaluator decides, its queue in `audits.json`, the report of each disagreement and the engine's `ruleOnAudit` (a ruling against the certified evaluator starts a test revision) are implemented. Not delivered: the `request-changes` route that turns user feedback into a ruling on an audit entry (neither the design nor the plan says how), and the seeded random sample (the audit takes the first 59 in evaluation order because a passing trial's evidence is deleted when it completes). Both need a user ruling.
+- **Status:** partly done in commit 0ca505ee40. The proposal's evaluator-selection section, the contract's recording of valid selections, `SelectionPlan` (reuse per assertion and harness), `SelectionFile` (`evaluator-selection.json`) and `approve` are implemented and verified (verify exit 0, gate 1 80 ok and 0 not ok). The tuned text lives in the stored selection record because the contract setting has no text field. Not done: running selection in production (WI-282), the `request-changes` test that runs selection only for edited assertions (WI-282), pilot disagreements (WI-282), the `ProposalSchema` field for measurable conditions (needs a user ruling on whether it is wanted), and a tuning identity that follows test-case fixtures and workspace digests (needs a user ruling).
 
 ### WI-267 — Each evaluated assertion has an evaluator setting, and no harness fixes one evaluator for every assertion (D256)
 
@@ -10558,7 +10558,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tier and dependencies:** `executor-high`. Needs WI-268, WI-269 and WI-273.
 - **Verification:** the failing-first tests above; an uncached clean verify; the gate-1 Bats files.
 - **Exit:** the tests pass and the new assertions failed first; gate 1 passes; a `requirements-*` review approves. No design or plan ID appears in code, comments, tests, prompt text or commit messages, except the `// Requirement: R-xx` tags. No hosted CI runs. Closes R-L34.
-- **Status:** not started.
+- **Status:** implemented in commit 4c08743e17 (verify exit 0, gate 1 80 ok and 0 not ok). Not done: writing an entry's text into the harness's evaluator setting, which needs a user ruling (a text field changes the contract identity; the alternative is a setting that references the cache entry); WI-270 reads the text from the stored selection record meanwhile.
 
 ### WI-276 — An altered-assertion check shows that each set of made-up trials depends on the assertion's wording (user ruling, 2026-12-08)
 
@@ -10584,7 +10584,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tier and dependencies:** `executor-high` once the brief gives the prompt text. Needs WI-268 and WI-275.
 - **Verification:** the failing-first tests above; an uncached clean verify; the gate-1 Bats files.
 - **Exit:** the tests pass and the new assertions failed first; gate 1 passes; a `requirements-*` review approves. No design or plan ID appears in code, comments, tests, prompt text or commit messages, except the `// Requirement: R-xx` tags. No hosted CI runs. Closes R-L35.
-- **Status:** not started.
+- **Status:** implemented in commit 423dcef6b1 (verify exit 0, gate 1 80 ok and 0 not ok). A failed check is recorded and changes no flow, because the policy for a failed set (replacement trials, a bounded retry or the xhigh-tier evaluator) needs a user ruling. The prompt text `altered-texts.md` is drafted from the design text and awaits the user's review. Only the 59 certification trials are checked.
 
 ### WI-278 — Each harness ships the optimizer's role agents, and each optimizer role runs under its agent's resolved model and effort (user rulings, 2026-12-08; D258)
 
@@ -10675,6 +10675,20 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Verification:** the failing-first tests above; an uncached clean verify; the gate-1 Bats files.
 - **Exit:** the tests pass and the new assertions failed first; gate 1 passes; a `requirements-*` review approves. No design or plan ID appears in code, comments, tests, prompt text or commit messages, except the `// Requirement: R-xx` tags. No hosted CI runs. Closes R-L36.
 - **Status:** implemented and verified in commit d3ebee4118 (full verify exit 0, gate 1 80 ok and 0 not ok). `assertion_needs_decomposition` applies to either evidence scope and accepts a reply-only tool such as `pattern` for the tool-decidable part; `action_decidable_by_tool` still rejects reply-only tools. A `requirements-medium` review met every requirement; design.md does not yet state that the two kinds differ on reply-only tools.
+
+### WI-282 — Evaluator selection runs in a campaign, and the guard pilot checks its cheapest-tier verdicts (queued 2026-12-08)
+
+- **Problem:** nothing in `OptimizerCore` calls `EvaluatorSelection`, so nothing writes `evaluator-selection.json`, and every assertion is listed as having no valid selection, so the xhigh tier decides it. The guard pilot uses one contract-wide evaluator profile and has no per-harness tier resolution, so WI-269's pilot consistency check and the use of each trial harness's own xhigh verdict for pilot rates are not delivered, and WI-272's pilot agreement counts have no producer.
+- **Scope:** a production `SelectionSessions`; staging the project and author directories for each run; how a long selection run resumes across command slices (needs a user ruling); tier resolution for peer harnesses (`currentTier` resolves only the host harness, so a certification for the other harness counts as stale); the `request-changes` test that runs selection only for the assertions that an edit changed; the guard pilot's two cheapest-tier sessions per scope and its use of each trial harness's xhigh verdict; `DeliveredTest.withCalibration` called by delivery; attribution of audited agreements to a harness in the audit log.
+- **Tier and dependencies:** `executor-high`. Needs WI-269, WI-270, WI-271, WI-272, WI-275 and WI-276, and the resume ruling.
+- **Status:** not started.
+
+### WI-283 — The tuned-assertion cache tests share no clock across parallel methods (queued 2026-12-08)
+
+- **Problem:** `TunedAssertionCacheTest.secondCampaignReusesTheEntry` failed once because two tests advance the same `fixture.clock` while surefire runs methods in parallel.
+- **Scope:** give each test its own clock, and confirm the fix by running the class 20 times.
+- **Tier and dependencies:** `executor-medium`. Needs WI-275.
+- **Status:** not started.
 
 ### WI-260 — Select optimizer profiles by role and profile token usage by stage, role and tier
 
