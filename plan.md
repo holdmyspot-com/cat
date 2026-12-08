@@ -10607,7 +10607,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tier and dependencies:** `executor-high`. Needs WI-273. WI-279 needs it.
 - **Verification:** the failing-first tests above; an uncached clean verify; the gate-1 Bats files.
 - **Exit:** the tests pass and the new assertions failed first; gate 1 passes; a `requirements-*` review approves. No design or plan ID appears in code, comments, tests, prompt text or commit messages, except the `// Requirement: R-xx` tags. No hosted CI runs. Closes R-E27.
-- **Status:** not started.
+- **Status:** implemented in commit e79b68b6d0; gate 1 80 ok and 0 not ok; every test passed except the timing flake `CodexRunPartTest.streamsFirstLineBeforeSavedCommandExits`, which also fails on the base commit in this sandbox. A `requirements-medium` review met every requirement. Known consequences: the Codex assertion linter's medium tier runs at gpt-6.1-terra/medium where it ran at gpt-6.2-sol/medium (the agent table governs; the sentence that the tiers equal the earlier fixed profiles is wrong for Codex); lint and derivation sessions write no usage records yet; `EvaluatorSelection` is used only by tests.
 
 ### WI-279 — The assertion linter and the trial failure classifier run each session at the tier that a stored tier mapping gives its kind, measured on kind cases when a kind has no entry (user rulings, 2026-12-08; D258)
 
