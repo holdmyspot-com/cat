@@ -23,6 +23,8 @@ import com.holdmyspot.cat.common.optimizer.execution.TuningIdentity;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
+import org.testng.annotations.AfterMethod;
+import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 
 import java.io.IOException;
@@ -50,13 +52,42 @@ public final class TunedAssertionCacheTest
 	private static final String MEDIUM = "claude-medium";
 	private static final String HIGH = "claude-high";
 	private static final String ORIGINAL = SelectionFixture.ORIGINAL_TEXT;
-	private final SelectionFixture fixture = new SelectionFixture();
+	private final ThreadLocal<SelectionFixture> fixtures = new ThreadLocal<>();
 
 	/**
 	 * Creates the test.
 	 */
 	public TunedAssertionCacheTest()
 	{
+	}
+
+	/**
+	 * Gives the test method that is about to run on this thread its own fixture, so that a test that advances the clock
+	 * does not change the time that a test running in parallel reads.
+	 */
+	@BeforeMethod
+	public void createFixture()
+	{
+		fixtures.set(new SelectionFixture());
+	}
+
+	/**
+	 * Releases the fixture of the test method that ran on this thread.
+	 */
+	@AfterMethod
+	public void releaseFixture()
+	{
+		fixtures.remove();
+	}
+
+	/**
+	 * Returns the fixture of the test method that runs on this thread.
+	 *
+	 * @return the fixture
+	 */
+	private SelectionFixture fixture()
+	{
+		return fixtures.get();
 	}
 
 	/**
@@ -79,14 +110,14 @@ public final class TunedAssertionCacheTest
 				return opposite(expected);
 			return expected;
 		}, new ArrayList<>());
-		EvaluatorSelectionResult tuned = run(first, fixture.evaluated(), Optional.empty(), claude(first));
+		EvaluatorSelectionResult tuned = run(first, fixture().evaluated(), Optional.empty(), claude(first));
 		String text = only(tuned).assertionText();
 		requireThat(text, "tunedText").contains("version 1");
 		requireThat(only(tuned).cacheUses().getFirst().reused(), "firstReused").isFalse();
 
-		fixture.clock.advance(Duration.ofHours(1));
+		fixture().clock.advance(Duration.ofHours(1));
 		SelectionScript second = script(evaluation -> SelectionFixture.expectedOf(evaluation.trial()), new ArrayList<>());
-		EvaluatorSelectionResult reused = run(second, fixture.evaluated(), Optional.of(tuned.cache()), claude(second));
+		EvaluatorSelectionResult reused = run(second, fixture().evaluated(), Optional.of(tuned.cache()), claude(second));
 
 		requireThat(second.requests(SessionRole.ASSERTION_REWRITER), "rewriteSessions").isEmpty();
 		requireThat(tuningSessions(second), "tuningSessions").isEqualTo(0);
@@ -100,7 +131,7 @@ public final class TunedAssertionCacheTest
 		requireThat(reused.trials(), "trials").isEqualTo(tuned.trials());
 		CacheEntry entry = entry(reused.cache(), CLAUDE, LOW);
 		requireThat(entry.text(), "entryText").isEqualTo(text);
-		requireThat(entry.lastUse(), "lastUse").isEqualTo(fixture.clock.instant());
+		requireThat(entry.lastUse(), "lastUse").isEqualTo(fixture().clock.instant());
 		for (SessionRequest request : second.requests(SessionRole.EVALUATOR))
 			requireThat(request.turns().getFirst(), "evaluatorRequest").contains(text);
 	}
@@ -125,7 +156,7 @@ public final class TunedAssertionCacheTest
 			default -> new AssertionEvaluatorTierResolution(agent, "claude-xhigh", "high");
 		});
 		TunedAssertionCache base = baseline();
-		Instant before = fixture.clock.instant().minus(Duration.ofDays(1));
+		Instant before = fixture().clock.instant().minus(Duration.ofDays(1));
 		CacheEntry first = new CacheEntry(CLAUDE, LOW, "high", "Tuned for the first pair, version 10.", List.of(),
 			AlteredAssertionCheckResult.NOT_RUN, 2, false, ids(base), before);
 		CacheEntry second = new CacheEntry(CLAUDE, LOW, "medium", "Tuned for the second pair, version 20.", List.of(),
@@ -140,8 +171,8 @@ public final class TunedAssertionCacheTest
 				return opposite(expected);
 			return expected;
 		}, new ArrayList<>());
-		EvaluatorSelectionResult result = run(script, fixture.evaluated(), Optional.of(stored),
-			root -> List.of(fixture.harness(CLAUDE, tiers, script, root)));
+		EvaluatorSelectionResult result = run(script, fixture().evaluated(), Optional.of(stored),
+			root -> List.of(fixture().harness(CLAUDE, tiers, script, root)));
 
 		EvaluatorSelectionResult.HarnessSelection selection = only(result);
 		List<Boolean> reused = selection.cacheUses().stream().map(EvaluatorSelectionResult.CacheUse::reused).toList();
@@ -168,7 +199,7 @@ public final class TunedAssertionCacheTest
 		// Requirement: R-L34
 		TunedAssertionCache old = baseline();
 		SelectionScript script = script(evaluation -> SelectionFixture.expectedOf(evaluation.trial()), new ArrayList<>());
-		EvaluatorSelectionResult result = run(script, fixture.evaluated("The answer fits in a paragraph.",
+		EvaluatorSelectionResult result = run(script, fixture().evaluated("The answer fits in a paragraph.",
 			EvidenceScope.RESPONSE), Optional.of(old), claude(script));
 
 		requireThat(result.cache().identity(), "identity").isNotEqualTo(old.identity());
@@ -192,22 +223,24 @@ public final class TunedAssertionCacheTest
 	public void identityCoversWhatTheTuningReads() throws IOException, InterruptedException
 	{
 		// Requirement: R-L34
-		List<TestCase> cases = fixture.developmentCases();
-		TuningIdentity base = TuningIdentity.of(fixture.test, fixture.evaluated(), cases);
-		requireThat(TuningIdentity.of(fixture.test, fixture.evaluated(), cases), "same").isEqualTo(base);
+		List<TestCase> cases = fixture().developmentCases();
+		TuningIdentity base = TuningIdentity.of(fixture().test, fixture().evaluated(), cases);
+		requireThat(TuningIdentity.of(fixture().test, fixture().evaluated(), cases), "same").isEqualTo(base);
 
 		TestCase first = cases.getFirst();
 		List<TestCase> otherClass = new ArrayList<>(cases);
 		otherClass.set(0, new TestCase(first.values(), first.expectedOutcome(), "another_class"));
-		requireThat(TuningIdentity.of(fixture.test, fixture.evaluated(), otherClass), "boundaryClass").isNotEqualTo(base);
+		requireThat(TuningIdentity.of(fixture().test, fixture().evaluated(), otherClass), "boundaryClass").
+			isNotEqualTo(base);
 		List<TestCase> otherValue = new ArrayList<>(cases);
 		otherValue.set(0, new TestCase(Map.of("topic", new TestValue.Text("another subject")), first.expectedOutcome(),
 			first.boundaryClass()));
-		requireThat(TuningIdentity.of(fixture.test, fixture.evaluated(), otherValue), "fixtureValue").isNotEqualTo(base);
-		EvaluatedAssertion otherScope = fixture.evaluated(ORIGINAL, EvidenceScope.ACTIONS);
-		requireThat(TuningIdentity.of(fixture.test, otherScope, cases), "scope").isNotEqualTo(base);
+		requireThat(TuningIdentity.of(fixture().test, fixture().evaluated(), otherValue), "fixtureValue").
+			isNotEqualTo(base);
+		EvaluatedAssertion otherScope = fixture().evaluated(ORIGINAL, EvidenceScope.ACTIONS);
+		requireThat(TuningIdentity.of(fixture().test, otherScope, cases), "scope").isNotEqualTo(base);
 		EvaluatedAssertion otherRequirement = changedRequirement();
-		requireThat(TuningIdentity.of(fixture.test, otherRequirement, cases), "requirement").isNotEqualTo(base);
+		requireThat(TuningIdentity.of(fixture().test, otherRequirement, cases), "requirement").isNotEqualTo(base);
 
 		// A changed requirement deletes the entries of the earlier campaign
 		TunedAssertionCache old = baseline();
@@ -221,7 +254,7 @@ public final class TunedAssertionCacheTest
 		TunedAssertionCache other = new TunedAssertionCache("another_assertion", old.identity(), old.trials(),
 			old.entries());
 		SelectionScript ignoring = script(evaluation -> SelectionFixture.expectedOf(evaluation.trial()), new ArrayList<>());
-		EvaluatorSelectionResult ignored = run(ignoring, fixture.evaluated(), Optional.of(other), claude(ignoring));
+		EvaluatorSelectionResult ignored = run(ignoring, fixture().evaluated(), Optional.of(other), claude(ignoring));
 		requireThat(only(ignored).cacheUses().getFirst().reused(), "otherReused").isFalse();
 		requireThat(tuningSessions(ignoring), "otherTuningSessions").isEqualTo(1);
 		requireThat(ignored.cache().assertionId(), "assertionId").isEqualTo(SelectionFixture.ASSERTION_ID);
@@ -239,7 +272,7 @@ public final class TunedAssertionCacheTest
 	{
 		// Requirement: R-L34
 		TunedAssertionCache base = baseline();
-		Instant before = fixture.clock.instant().minus(Duration.ofDays(1));
+		Instant before = fixture().clock.instant().minus(Duration.ofDays(1));
 		CacheEntry gone = new CacheEntry(CLAUDE, "claude-retired", "high", "Tuned for a retired model.", List.of(),
 			AlteredAssertionCheckResult.NOT_RUN, 0, true, ids(base), before);
 		CacheEntry foreign = new CacheEntry(CODEX, "codex-low", "high", "Tuned for another harness.", List.of(),
@@ -250,7 +283,7 @@ public final class TunedAssertionCacheTest
 		TunedAssertionCache stored = new TunedAssertionCache(base.assertionId(), base.identity(), base.trials(),
 			entries);
 		SelectionScript script = script(evaluation -> SelectionFixture.expectedOf(evaluation.trial()), new ArrayList<>());
-		EvaluatorSelectionResult result = run(script, fixture.evaluated(), Optional.of(stored), claude(script));
+		EvaluatorSelectionResult result = run(script, fixture().evaluated(), Optional.of(stored), claude(script));
 
 		List<String> models = result.cache().entries().stream().map(CacheEntry::model).toList();
 		requireThat(models.contains("claude-retired"), "retired").isFalse();
@@ -277,12 +310,12 @@ public final class TunedAssertionCacheTest
 		{
 			entries.add(new CacheEntry(CODEX, "codex-model-" + i, "high", "Tuned for codex model " + i + ".", List.of(),
 				AlteredAssertionCheckResult.NOT_RUN, 0, true, ids(base),
-				fixture.clock.instant().minus(Duration.ofHours(1 + i))));
+				fixture().clock.instant().minus(Duration.ofHours(1 + i))));
 		}
 		TunedAssertionCache stored = new TunedAssertionCache(base.assertionId(), base.identity(), base.trials(),
 			entries);
 		SelectionScript script = script(evaluation -> SelectionFixture.expectedOf(evaluation.trial()), new ArrayList<>());
-		EvaluatorSelectionResult result = run(script, fixture.evaluated(), Optional.of(stored), claude(script));
+		EvaluatorSelectionResult result = run(script, fixture().evaluated(), Optional.of(stored), claude(script));
 
 		List<String> models = result.cache().entries().stream().map(CacheEntry::model).toList();
 		requireThat(models.size(), "entries").isEqualTo(TunedAssertionCache.MAXIMUM_ENTRIES);
@@ -319,9 +352,9 @@ public final class TunedAssertionCacheTest
 				return opposite(expected);
 			return expected;
 		}, rewritings);
-		EvaluatorSelectionResult result = run(script, fixture.evaluated(), Optional.empty(), root -> List.of(
-			fixture.harness(CLAUDE, SelectionFixture.tiersOf(CLAUDE), script, root),
-			fixture.harness(CODEX, SelectionFixture.tiersOf(CODEX), script, root)));
+		EvaluatorSelectionResult result = run(script, fixture().evaluated(), Optional.empty(), root -> List.of(
+			fixture().harness(CLAUDE, SelectionFixture.tiersOf(CLAUDE), script, root),
+			fixture().harness(CODEX, SelectionFixture.tiersOf(CODEX), script, root)));
 
 		List<String> rewrites = rewritings.stream().map(rewriting -> rewriting.version() + ":" +
 			rewriting.disagreements()).toList();
@@ -361,7 +394,7 @@ public final class TunedAssertionCacheTest
 		// Requirement: R-L34
 		TunedAssertionCache base = baseline();
 		CacheEntry medium = new CacheEntry(CLAUDE, MEDIUM, "high", "Tuned for medium, version 4.", List.of(),
-			AlteredAssertionCheckResult.NOT_RUN, 0, true, ids(base), fixture.clock.instant().minus(Duration.ofDays(1)));
+			AlteredAssertionCheckResult.NOT_RUN, 0, true, ids(base), fixture().clock.instant().minus(Duration.ofDays(1)));
 		TunedAssertionCache stored = new TunedAssertionCache(base.assertionId(), base.identity(), base.trials(),
 			List.of(medium));
 		List<SelectionScript.Rewriting> rewritings = new ArrayList<>();
@@ -372,7 +405,7 @@ public final class TunedAssertionCacheTest
 				return opposite(expected);
 			return expected;
 		}, rewritings);
-		EvaluatorSelectionResult result = run(script, fixture.evaluated(), Optional.of(stored), claude(script));
+		EvaluatorSelectionResult result = run(script, fixture().evaluated(), Optional.of(stored), claude(script));
 
 		requireThat(rewritings.size(), "rewrites").isEqualTo(1);
 		requireThat(rewritings.getFirst().version(), "startVersion").isEqualTo(0);
@@ -397,7 +430,7 @@ public final class TunedAssertionCacheTest
 		TunedAssertionCache base = baseline();
 		CacheEntry failed = new CacheEntry(CLAUDE, LOW, "high", "Tuned before the check failed, version 5.",
 			List.of("An altered text."), AlteredAssertionCheckResult.FAILED, 0, true, ids(base),
-			fixture.clock.instant().minus(Duration.ofDays(1)));
+			fixture().clock.instant().minus(Duration.ofDays(1)));
 		TunedAssertionCache stored = new TunedAssertionCache(base.assertionId(), base.identity(), base.trials(),
 			List.of(failed));
 		List<SelectionScript.Rewriting> rewritings = new ArrayList<>();
@@ -408,7 +441,7 @@ public final class TunedAssertionCacheTest
 				return opposite(expected);
 			return expected;
 		}, rewritings);
-		EvaluatorSelectionResult result = run(script, fixture.evaluated(), Optional.of(stored), claude(script));
+		EvaluatorSelectionResult result = run(script, fixture().evaluated(), Optional.of(stored), claude(script));
 
 		requireThat(only(result).cacheUses().getFirst().reused(), "reused").isFalse();
 		requireThat(rewritings.size(), "rewrites").isEqualTo(1);
@@ -436,7 +469,7 @@ public final class TunedAssertionCacheTest
 	public void userTextIsNeverOverwritten() throws IOException, InterruptedException
 	{
 		// Requirement: R-L34
-		EvaluatedAssertion assertion = fixture.evaluated();
+		EvaluatedAssertion assertion = fixture().evaluated();
 		// Under the original text, claude's cheapest tier reads trial 0 wrongly and codex's reads it rightly
 		SelectionScript first = script(evaluation ->
 		{
@@ -481,7 +514,7 @@ public final class TunedAssertionCacheTest
 				return opposite(expected);
 			return expected;
 		}, new ArrayList<>());
-		EvaluatorSelectionResult result = run(exhausted, fixture.evaluated(), Optional.empty(), claude(exhausted));
+		EvaluatorSelectionResult result = run(exhausted, fixture().evaluated(), Optional.empty(), claude(exhausted));
 
 		EvaluatorSelectionResult.HarnessSelection selection = only(result);
 		requireThat(selection.evaluator().agent(), "agent").isEqualTo(AssertionEvaluatorTiers.XHIGH_AGENT);
@@ -505,7 +538,7 @@ public final class TunedAssertionCacheTest
 			}
 			return expected;
 		}, new ArrayList<>());
-		EvaluatorSelectionResult failed = run(failing, fixture.evaluated(), Optional.empty(), claude(failing));
+		EvaluatorSelectionResult failed = run(failing, fixture().evaluated(), Optional.empty(), claude(failing));
 		requireThat(only(failed).evaluator().agent(), "failedAgent").isEqualTo(AssertionEvaluatorTiers.XHIGH_AGENT);
 		requireThat(only(failed).reason(), "failedReason").isEqualTo(EvaluatorSelection.VALIDATION_FAILED);
 		requireThat(only(failed).assertionText(), "failedText").isEqualTo(ORIGINAL);
@@ -531,7 +564,7 @@ public final class TunedAssertionCacheTest
 				return opposite(expected);
 			return expected;
 		}, new ArrayList<>());
-		EvaluatorSelectionResult tuned = run(first, fixture.evaluated(), Optional.empty(), both(first));
+		EvaluatorSelectionResult tuned = run(first, fixture().evaluated(), Optional.empty(), both(first));
 
 		requireThat(tuned.trials().size(), "sharedTrials").isEqualTo(SelectionFixture.TRIALS + 1);
 		requireThat(tuned.trials().stream().map(MadeUpTrial::id).toList().contains("c1-t105"), "joined").isTrue();
@@ -556,9 +589,9 @@ public final class TunedAssertionCacheTest
 		}
 		TunedAssertionCache stored = new TunedAssertionCache(tuned.cache().assertionId(), tuned.cache().identity(),
 			tuned.cache().trials(), entries);
-		fixture.clock.advance(Duration.ofHours(1));
+		fixture().clock.advance(Duration.ofHours(1));
 		SelectionScript second = script(evaluation -> SelectionFixture.expectedOf(evaluation.trial()), new ArrayList<>());
-		EvaluatorSelectionResult reused = run(second, fixture.evaluated(), Optional.of(stored), both(second));
+		EvaluatorSelectionResult reused = run(second, fixture().evaluated(), Optional.of(stored), both(second));
 
 		requireThat(second.requests(SessionRole.ASSERTION_REWRITER), "rewriteSessions").isEmpty();
 		requireThat(only(reused, CLAUDE).cacheUses().getFirst().reused(), "claudeReused").isTrue();
@@ -585,9 +618,9 @@ public final class TunedAssertionCacheTest
 				return opposite(expected);
 			return expected;
 		}, new ArrayList<>());
-		TunedAssertionCache cache = run(script, fixture.evaluated(), Optional.empty(), both(script)).cache();
+		TunedAssertionCache cache = run(script, fixture().evaluated(), Optional.empty(), both(script)).cache();
 
-		Map<String, byte[]> files = TunedAssertionCacheFiles.write(fixture.json, cache);
+		Map<String, byte[]> files = TunedAssertionCacheFiles.write(fixture().json, cache);
 		requireThat(files.keySet().contains(TunedAssertionCacheFiles.TUNING), "tuning").isTrue();
 		requireThat(files.size(), "files").isEqualTo(1 + cache.entries().size());
 		for (String path : files.keySet())
@@ -595,7 +628,7 @@ public final class TunedAssertionCacheTest
 			if (!path.equals(TunedAssertionCacheFiles.TUNING))
 				requireThat(path, "entryPath").startsWith(TunedAssertionCacheFiles.ENTRIES + "/").endsWith(".json");
 		}
-		TunedAssertionCache read = TunedAssertionCacheFiles.read(fixture.json, cache.assertionId(), files);
+		TunedAssertionCache read = TunedAssertionCacheFiles.read(fixture().json, cache.assertionId(), files);
 		requireThat(read, "read").isEqualTo(cache);
 
 		Map<String, byte[]> unknown = new HashMap<>(files);
@@ -603,18 +636,18 @@ public final class TunedAssertionCacheTest
 		unknown.put(TunedAssertionCacheFiles.TUNING,
 			tuning.replaceFirst("\\{", "{\"surprise\":1,").getBytes(StandardCharsets.UTF_8));
 		expectThrows(ScenarioFormatException.class,
-			() -> TunedAssertionCacheFiles.read(fixture.json, cache.assertionId(), unknown));
+			() -> TunedAssertionCacheFiles.read(fixture().json, cache.assertionId(), unknown));
 
 		Map<String, byte[]> missing = new HashMap<>(files);
 		missing.remove(TunedAssertionCacheFiles.TUNING);
 		expectThrows(ScenarioFormatException.class,
-			() -> TunedAssertionCacheFiles.read(fixture.json, cache.assertionId(), missing));
+			() -> TunedAssertionCacheFiles.read(fixture().json, cache.assertionId(), missing));
 
 		Map<String, byte[]> renamed = new HashMap<>(files);
 		String entryPath = TunedAssertionCacheFiles.entryPath(cache.entries().getFirst());
 		renamed.put(TunedAssertionCacheFiles.ENTRIES + "/wrong-name.json", renamed.remove(entryPath));
 		expectThrows(ScenarioFormatException.class,
-			() -> TunedAssertionCacheFiles.read(fixture.json, cache.assertionId(), renamed));
+			() -> TunedAssertionCacheFiles.read(fixture().json, cache.assertionId(), renamed));
 	}
 
 	/**
@@ -627,7 +660,7 @@ public final class TunedAssertionCacheTest
 	private TunedAssertionCache baseline() throws IOException, InterruptedException
 	{
 		SelectionScript script = script(evaluation -> SelectionFixture.expectedOf(evaluation.trial()), new ArrayList<>());
-		return run(script, fixture.evaluated(), Optional.empty(), claude(script)).cache();
+		return run(script, fixture().evaluated(), Optional.empty(), claude(script)).cache();
 	}
 
 	/**
@@ -637,8 +670,8 @@ public final class TunedAssertionCacheTest
 	 */
 	private EvaluatedAssertion changedRequirement()
 	{
-		Requirement requirement = fixture.requirement;
-		return new EvaluatedAssertion(fixture.evaluated().assertion(), new Requirement(requirement.id(),
+		Requirement requirement = fixture().requirement;
+		return new EvaluatedAssertion(fixture().evaluated().assertion(), new Requirement(requirement.id(),
 			"Explain the topic in depth.", requirement.source(), requirement.trigger(), requirement.behaviors()));
 	}
 
@@ -740,10 +773,11 @@ public final class TunedAssertionCacheTest
 	 */
 	private SelectionScript script(SelectionScript.Evaluator evaluator, List<SelectionScript.Rewriting> rewritings)
 	{
-		return new SelectionScript(fixture, evaluator, rewriting ->
+		SelectionFixture current = fixture();
+		return new SelectionScript(current, evaluator, rewriting ->
 		{
 			rewritings.add(rewriting);
-			return SelectionScript.rewriteAll(fixture, rewriting);
+			return SelectionScript.rewriteAll(current, rewriting);
 		});
 	}
 
@@ -755,7 +789,7 @@ public final class TunedAssertionCacheTest
 	 */
 	private HarnessFactory claude(SelectionScript script)
 	{
-		return root -> List.of(fixture.harness(CLAUDE, SelectionFixture.tiersOf(CLAUDE), script, root));
+		return root -> List.of(fixture().harness(CLAUDE, SelectionFixture.tiersOf(CLAUDE), script, root));
 	}
 
 	/**
@@ -766,8 +800,8 @@ public final class TunedAssertionCacheTest
 	 */
 	private HarnessFactory both(SelectionScript script)
 	{
-		return root -> List.of(fixture.harness(CLAUDE, SelectionFixture.tiersOf(CLAUDE), script, root),
-			fixture.harness(CODEX, SelectionFixture.tiersOf(CODEX), script, root));
+		return root -> List.of(fixture().harness(CLAUDE, SelectionFixture.tiersOf(CLAUDE), script, root),
+			fixture().harness(CODEX, SelectionFixture.tiersOf(CODEX), script, root));
 	}
 
 	/**
@@ -791,9 +825,9 @@ public final class TunedAssertionCacheTest
 			Path authorDirectory = Files.createDirectory(root.resolve("author"));
 			Path scratch = Files.createDirectory(root.resolve("scratch"));
 			List<SelectionHarness> created = harnesses.create(root);
-			EvaluatorSelection selection = new EvaluatorSelection(fixture.json, SelectionFixture.AUTHORING, fixture.split,
-				script, created, fixture.clock);
-			return selection.select(fixture.test, assertion, project, authorDirectory, scratch, stored);
+			EvaluatorSelection selection = new EvaluatorSelection(fixture().json, SelectionFixture.AUTHORING, fixture().split,
+				script, created, fixture().clock);
+			return selection.select(fixture().test, assertion, project, authorDirectory, scratch, stored);
 		}
 	}
 
