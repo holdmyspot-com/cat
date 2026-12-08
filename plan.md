@@ -10690,6 +10690,20 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tier and dependencies:** `executor-medium`. Needs WI-275.
 - **Status:** implemented in commit 024d480288: each test gets its own fixture and clock. The race reproduced before the fix (28 of 40 forced parallel runs failed) and 20 plain runs after it had zero failures. The other `SelectionFixture` test classes share the same field pattern but never advance the clock, so they stay as they are.
 
+### WI-284 — Close the gaps that the requirements reviews of WI-269 to WI-279 found (queued 2026-12-08)
+
+- **Problem:** the `requirements-medium` reviews of 2026-12-08 on v1.0 8fa80b8d2f approved nothing outright. Their findings, grouped by the code they touch, are the scope below. Findings already owned by WI-282 are not repeated here.
+- **Scope:**
+  - Audit (WI-271): sample the 59 audited trials at random with a seed that the campaign draws once and records (design 6.4), pinned by a test that one seed gives one sample and two seeds differ; call `ruleOnAudit` from the `request-changes` path with feedback that names the assertion and the audited trial.
+  - Altered-assertion check (WI-276): replacement sets (at most two) and the `altered_check_failed` fallback as design 6.4 records them; the check on a certification set that voiding changed (recommended: check again after replacement); tests for a rewritten entry text and a re-stored FAILED entry; reject an altered text equal to its original; the user's review of `altered-texts.md`; update the stale WI-276 status.
+  - Tuned-assertion cache (WI-275): reuse requires a PASSED check (recommended; the two tests that reuse NOT_RUN entries change); the tuning identity digests a workspace file only when the evidence scope reads it, and the rule for an unset scope is decided; the tuned text is a field of the evaluator setting and its change changes the contract identity, and no certification reads the cache; the `agreed` flag, the cap timing and the pruning moment are stated in the design.
+  - Proposal (WI-270): `approve` records each harness's tuned text in its setting, with a test that fails when the stored file's text changes afterwards; the selection identity covers what the tuning identity covers.
+  - Validation (WI-269): persist N, the weaker check and each attempt's mismatches with their voids and replacements in the selection record and the setting, with a round-trip test; state whether the rewrite between attempts is conditional on a remaining disagreement; reconcile "no 60th evaluation" with the replacement of a voided trial and cap a replacement that is itself voided; tests that the next tier starts from the failed tier's text, that the xhigh tier reads the user's text, and that one harness's failure leaves the other harness's text unchanged.
+  - Report (WI-272): an xhigh statement without a recorded reason says "no reason recorded"; the session share is labelled by stage unless the user rules that a stage stands in for a reason; a marker when audits are not attributed to a harness, with a two-harness test; the word "frozen" leaves the status report.
+  - Tier mapping (WI-279): amend the plan scope to say that the kind case job reuses the made-up-trials role, and test that its requests carry the held-out read denial; state whether the no-pass notice covers one round or both, with a test that has a replacement round and an `OptimizerCoreTest` that the campaign report carries it.
+- **Tier and dependencies:** `executor-high`. Overlaps WI-282 in `EvaluatorSelection`, `Driver` audit code and `SelectionFile`: start it after WI-282 is integrated.
+- **Status:** queued. Two choices await the user: whether a certification set is checked again after voiding (recommended: yes), and whether the session share is labelled by stage (recommended: yes).
+
 ### WI-260 — Select optimizer profiles by role and profile token usage by stage, role and tier
 
 - **Status:** partly done 2026-12-08 on branch `wi260b`. Done: the token usage profile, the driver's session usage
