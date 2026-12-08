@@ -84,7 +84,7 @@ public final class OldWordScan
 					if (module != null)
 						relative = module.relativize(file);
 					if (relative.getFileName().toString().toLowerCase(Locale.ROOT).contains(OLD_WORD))
-						findings.add(relative + ": file name");
+						findings.add(relative.toString().replace('\\', '/') + ": file name");
 					if (Files.isRegularFile(file) && file.toString().endsWith(".java"))
 						addIdentifiers(relative, Files.readString(file, UTF_8), findings);
 				}
@@ -108,7 +108,7 @@ public final class OldWordScan
 	{
 		Matcher matcher = IDENTIFIER.matcher(code(source));
 		while (matcher.find())
-			findings.add(file + ": " + matcher.group());
+			findings.add(file.toString().replace('\\', '/') + ": " + matcher.group());
 	}
 
 	/**
