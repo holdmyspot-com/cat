@@ -17,6 +17,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Outcome;
 import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
+import com.holdmyspot.cat.common.optimizer.contract.JudgeTierResolution;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.statistics.ErrorBudget;
 import com.holdmyspot.cat.common.optimizer.statistics.PairedComparison;
@@ -28,6 +29,7 @@ import java.nio.file.Path;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -230,6 +232,59 @@ public final class ApplicabilityTest
 			new MeasurementIdentity(values, attempt.identity().cells()),
 			CertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE));
 		requireThat(applicability.status(), "status").isEqualTo(expected);
+	}
+
+	/**
+	 * Returns the current resolution of the judge agent per row, with whether a certification that recorded
+	 * {@code judge-low} at {@code haiku} and {@code medium} is stale under it.
+	 *
+	 * @return the rows
+	 */
+	@DataProvider
+	public static Object[][] judgeResolutions()
+	{
+		return new Object[][]
+			{
+				{Optional.of(new JudgeTierResolution("judge-low", "haiku", "medium")), false},
+				{Optional.of(new JudgeTierResolution("judge-low", "sonnet", "medium")), true},
+				{Optional.of(new JudgeTierResolution("judge-low", "haiku", "high")), true},
+				{Optional.empty(), true}
+			};
+	}
+
+	/**
+	 * Verifies that a certification is stale when its judge agent no longer exists or now resolves to a different model
+	 * or effort, and valid while the resolution is unchanged.
+	 *
+	 * @param current the agent's resolution now
+	 * @param stale {@code true} if the certification is stale
+	 */
+	@Test(dataProvider = "judgeResolutions")
+	public void resolutionMismatchStalesCertification(Optional<JudgeTierResolution> current, boolean stale)
+	{
+		// Requirement: R-L32
+		JudgeTierResolution recorded = new JudgeTierResolution("judge-low", "haiku", "medium");
+		requireThat(Applicability.certificationStale(recorded, current), "stale").isEqualTo(stale);
+	}
+
+	/**
+	 * Verifies that a verdict that was recorded under the earlier model and effort stays current after the judge
+	 * agent's resolution changes, while the certification that used the agent is stale.
+	 */
+	@Test
+	public void verdictOutlivesResolutionMismatch()
+	{
+		// Requirement: R-L32
+		JudgeTierResolution recorded = new JudgeTierResolution("judge-low", "haiku", "medium");
+		Optional<JudgeTierResolution> current = Optional.of(new JudgeTierResolution("judge-low", "sonnet", "medium"));
+		Sha256 snapshot = Builder.snapshot("candidate");
+
+		Applicability verdict = Applicability.of(snapshot, Builder.confirmedIdentity("model-a"), snapshot,
+			Builder.confirmedIdentity("model-a"));
+
+		requireThat(Applicability.certificationStale(recorded, current), "stale").isTrue();
+		requireThat(verdict.status(), "verdict.status").isEqualTo(Applicability.Status.CURRENT);
+		requireThat(verdict.changed(), "verdict.changed").isEmpty();
 	}
 
 	/**

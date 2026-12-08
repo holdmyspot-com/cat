@@ -2,9 +2,11 @@ package com.holdmyspot.cat.common.optimizer.campaign;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.optimizer.contract.JudgeTierResolution;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Indicates whether a result still describes the current prompt system and conditions.
@@ -145,5 +147,23 @@ public record Applicability(Status status, boolean promptContentChanged, List<Me
 			status = Status.HISTORICAL;
 		return new Applicability(status, measurement.promptContentChanged, measurement.changed, parameters,
 			measurement.unchecked);
+	}
+
+	/**
+	 * Indicates whether a certification is stale: the judge agent that it was made under no longer exists, or now
+	 * resolves to a different model or effort. A stale certification leaves its assertion with no valid certification.
+	 * Only the certification goes stale: {@link #of} still decides a verdict recorded under the earlier model and
+	 * effort by the conditions that the verdict records, so it stays current.
+	 *
+	 * @param recorded the resolution that the certification records
+	 * @param current the resolution of the same agent now, or empty if the agent no longer exists
+	 * @return {@code true} if the certification is stale
+	 * @throws NullPointerException if any argument is null
+	 */
+	public static boolean certificationStale(JudgeTierResolution recorded, Optional<JudgeTierResolution> current)
+	{
+		requireThat(recorded, "recorded").isNotNull();
+		requireThat(current, "current").isNotNull();
+		return !recorded.holdsFor(current);
 	}
 }

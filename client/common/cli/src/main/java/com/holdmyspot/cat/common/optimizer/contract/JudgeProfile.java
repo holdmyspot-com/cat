@@ -100,4 +100,17 @@ public record JudgeProfile(TrialProfile profile, String prompt, String rubric, S
 	{
 		return new JudgeProfile(other, prompt, rubric, decisionRule, resultSchema, responsePrompt);
 	}
+
+	/**
+	 * Returns the judge's instructions under the model and effort that a judge agent resolved to.
+	 *
+	 * @param resolution the resolution of the judge agent that judges
+	 * @return the judge
+	 * @throws NullPointerException if {@code resolution} is null
+	 */
+	public JudgeProfile withResolution(JudgeTierResolution resolution)
+	{
+		requireThat(resolution, "resolution").isNotNull();
+		return withProfile(resolution.profile());
+	}
 }
