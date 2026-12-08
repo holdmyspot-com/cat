@@ -628,6 +628,146 @@ public final class CodexRunnerCliTest
 	}
 
 	/**
+	 * Verifies that {@code --resolve-profile --artifact <path> --agent <name>} prints the model and effort of the CAT
+	 * agent definition of that name in the artifact that the launch names, and starts nothing.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void resolvesAgentProfile() throws IOException
+	{
+		// Requirement: R-L32
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("resolve-profile-"));
+			Path artifact = artifactWithAgent(root, "model = \"gpt-6-luna\"\nmodel_reasoning_effort = \"low\"\n");
+			StringWriter output = new StringWriter();
+			StringWriter errors = new StringWriter();
+
+			int status = CodexRunnerCli.resolveProfile(new String[]{"--resolve-profile", "--artifact", artifact.toString(),
+				"--agent", AGENT}, new PrintWriter(output, true), new PrintWriter(errors, true));
+
+			requireThat(status, "status").isEqualTo(0);
+			requireThat(output.toString(), "output").isEqualTo("harness=codex\nowner=agent:" + AGENT +
+				"\nmodel=gpt-6-luna\neffort=low\n");
+			requireThat(errors.toString(), "errors").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that resolving the profile of an agent that the artifact does not define prints nothing and ends with
+	 * the status that tells an absent agent from a failure, so that a caller can tell that the agent is gone.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void resolveProfileReportsAbsentAgent() throws IOException
+	{
+		// Requirement: R-L32
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("resolve-profile-"));
+			Path artifact = artifactWithAgent(root, "model = \"gpt-6-luna\"\nmodel_reasoning_effort = \"low\"\n");
+			StringWriter output = new StringWriter();
+			StringWriter errors = new StringWriter();
+
+			int status = CodexRunnerCli.resolveProfile(new String[]{"--resolve-profile", "--artifact", artifact.toString(),
+				"--agent", "no-such-agent"}, new PrintWriter(output, true), new PrintWriter(errors, true));
+
+			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.ABSENT_AGENT_STATUS);
+			requireThat(output.toString(), "output").isEmpty();
+			requireThat(errors.toString(), "errors").contains("no-such-agent");
+		}
+	}
+
+	/**
+	 * Verifies that resolving the profile of an agent whose definition names no model fails, prints nothing, and does
+	 * not end with the status of an absent agent.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void resolveProfileFailsWithoutModel() throws IOException
+	{
+		// Requirement: R-L32
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("resolve-profile-"));
+			Path artifact = artifactWithAgent(root, "model_reasoning_effort = \"low\"\n");
+			StringWriter output = new StringWriter();
+			StringWriter errors = new StringWriter();
+
+			int status = CodexRunnerCli.resolveProfile(new String[]{"--resolve-profile", "--artifact", artifact.toString(),
+				"--agent", AGENT}, new PrintWriter(output, true), new PrintWriter(errors, true));
+
+			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.FAILED_LAUNCH_STATUS);
+			requireThat(output.toString(), "output").isEmpty();
+			requireThat(errors.toString(), "errors").contains("model");
+		}
+	}
+
+	/**
+	 * Returns the arguments of a profile resolution that is not exactly an artifact and an agent.
+	 *
+	 * @return each launch
+	 */
+	@DataProvider
+	public Object[][] malformedResolutions()
+	{
+		return new Object[][]
+		{
+			{new String[]{"--resolve-profile"}},
+			{new String[]{"--resolve-profile", "--agent", AGENT}},
+			{new String[]{"--resolve-profile", "--artifact", "artifact"}},
+			{new String[]{"--resolve-profile", "--artifact", "artifact", "--agent", AGENT, "--model", "m"}},
+			{new String[]{"--resolve-profile", "--artifact", "artifact", "--agent", "../" + AGENT}}
+		};
+	}
+
+	/**
+	 * Verifies that a profile resolution that is not exactly an artifact and an agent is refused with the refusal
+	 * status and prints nothing to standard output.
+	 *
+	 * @param args the launch's arguments
+	 */
+	@Test(dataProvider = "malformedResolutions")
+	public void resolveProfileRefusesOtherOptions(String[] args)
+	{
+		// Requirement: R-L32
+		StringWriter output = new StringWriter();
+		StringWriter errors = new StringWriter();
+
+		int status = CodexRunnerCli.resolveProfile(args, new PrintWriter(output, true), new PrintWriter(errors, true));
+
+		requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
+		requireThat(output.toString(), "output").isEmpty();
+		requireThat(errors.toString(), "errors").isNotEmpty();
+	}
+
+	/**
+	 * Verifies that the launcher does not refuse {@code --artifact} for a profile resolution, which starts nothing and
+	 * only reads an agent definition, but still refuses it beside any other option.
+	 */
+	@Test
+	public void resolveProfileIsNotAnOverride()
+	{
+		// Requirement: R-L32
+		StringWriter errors = new StringWriter();
+
+		String[] resolution = {"--resolve-profile", "--artifact", "artifact", "--agent", AGENT};
+		String[] withModel = {"--resolve-profile", "--artifact", "artifact", "--agent", AGENT, "--model", "m"};
+
+		boolean resolutionRefused = CodexRunnerCli.refusesLaunch(resolution, WORKING_DIRECTORY, Map.of(),
+			Platform.LINUX_X64, new PrintWriter(errors, true));
+		boolean sessionRefused = CodexRunnerCli.refusesLaunch(withModel, WORKING_DIRECTORY, Map.of(),
+			Platform.LINUX_X64, new PrintWriter(errors, true));
+
+		requireThat(resolutionRefused, "resolutionRefused").isFalse();
+		requireThat(sessionRefused, "sessionRefused").isTrue();
+		requireThat(errors.toString(), "errors").contains("--artifact");
+	}
+
+	/**
 	 * Returns each command form of the launcher with the option that would let a caller choose what the launcher runs.
 	 *
 	 * @return the command's leading arguments and the option

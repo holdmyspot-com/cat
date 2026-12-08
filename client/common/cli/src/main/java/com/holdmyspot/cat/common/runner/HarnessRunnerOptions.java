@@ -14,6 +14,7 @@ import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -23,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -97,10 +99,22 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	 */
 	public static final int FAILED_LAUNCH_STATUS = 1;
 	/**
+	 * The exit status of a profile resolution whose agent the artifact does not define.
+	 */
+	public static final int ABSENT_AGENT_STATUS = 3;
+	/**
 	 * The option that chooses the CAT artifact that a bridge runs. A runner launcher refuses it, since it runs outside
 	 * the sandbox of the agent that starts it.
 	 */
 	private static final String OVERRIDE_OPTION = "--artifact";
+	/**
+	 * The option that makes a launcher print an agent definition's model and effort instead of starting a session.
+	 */
+	private static final String RESOLVE_PROFILE_OPTION = "--resolve-profile";
+	/**
+	 * The name of a CAT agent, which is also its definition's file name without the extension.
+	 */
+	private static final Pattern AGENT_NAME = Pattern.compile("[a-z0-9]+(?:-[a-z0-9]+)*");
 	/**
 	 * The options that take a value.
 	 */
@@ -623,9 +637,157 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	}
 
 	/**
+	 * A request to print the model and effort of one CAT agent definition.
+	 *
+	 * @param artifact the artifact whose {@code agents} folder holds the definition
+	 * @param agent    the agent's name
+	 */
+	public record ProfileRequest(Path artifact, String agent)
+	{
+		/**
+		 * Creates a request.
+		 *
+		 * @param artifact the artifact whose {@code agents} folder holds the definition
+		 * @param agent    the agent's name
+		 * @throws NullPointerException     if any of the arguments are null
+		 * @throws IllegalArgumentException if {@code agent} is blank
+		 */
+		public ProfileRequest
+		{
+			requireThat(artifact, "artifact").isNotNull();
+			requireThat(agent, "agent").isNotBlank();
+		}
+	}
+
+	/**
+	 * The model and effort that a CAT agent definition names.
+	 *
+	 * @param model  the model
+	 * @param effort the reasoning effort
+	 */
+	public record AgentProfile(String model, String effort)
+	{
+		/**
+		 * Creates a profile.
+		 *
+		 * @param model  the model
+		 * @param effort the reasoning effort
+		 * @throws NullPointerException     if any of the arguments are null
+		 * @throws IllegalArgumentException if any of the arguments are blank
+		 */
+		public AgentProfile
+		{
+			requireThat(model, "model").isNotBlank();
+			requireThat(effort, "effort").isNotBlank();
+		}
+	}
+
+	/**
+	 * Reads one agent definition of a harness.
+	 */
+	@FunctionalInterface
+	public interface ProfileReader
+	{
+		/**
+		 * Reads the model and effort that an agent definition names.
+		 *
+		 * @param artifact the artifact that holds the definition
+		 * @param agent    the agent's name
+		 * @return the definition's model and effort
+		 * @throws IOException if the definition is malformed or cannot be read
+		 */
+		AgentProfile read(Path artifact, String agent) throws IOException;
+	}
+
+	/**
+	 * Returns the request that a launch makes when it is exactly {@code --resolve-profile --artifact <path> --agent
+	 * <name>}, with the two options in either order. A launch that names anything else is not a profile request.
+	 *
+	 * @param args the launch's arguments
+	 * @return the request, or empty if the launch is not exactly that
+	 * @throws NullPointerException if {@code args} is null
+	 */
+	public static Optional<ProfileRequest> profileRequest(String[] args)
+	{
+		requireThat(args, "args").isNotNull();
+		if (args.length != 5 || !args[0].equals(RESOLVE_PROFILE_OPTION))
+			return Optional.empty();
+		String artifact = null;
+		String agent = null;
+		for (int index = 1; index < args.length; index += 2)
+		{
+			switch (args[index])
+			{
+				case OVERRIDE_OPTION -> artifact = args[index + 1];
+				case "--agent" -> agent = args[index + 1];
+				default ->
+				{
+					return Optional.empty();
+				}
+			}
+		}
+		if (artifact == null || agent == null || agent.isBlank())
+			return Optional.empty();
+		return Optional.of(new ProfileRequest(Path.of(artifact), agent));
+	}
+
+	/**
+	 * Prints the model and effort of a CAT agent definition, as a runner launcher's {@code --resolve-profile} does,
+	 * without starting a harness. The launch must be exactly {@code --resolve-profile --artifact <path> --agent
+	 * <name>}: the option reads one definition of the artifact that the launch names and runs none of its code, so it is
+	 * not the override that {@link #refusesOverride} refuses.
+	 * <p>
+	 * The output is four lines, {@code harness=<harness>}, {@code owner=agent:<name>}, {@code model=<model>} and
+	 * {@code effort=<effort>}.
+	 *
+	 * @param harness   the harness whose runner runs the launch, such as {@code claude} or {@code codex}
+	 * @param extension the file name extension of the harness's agent definitions, with its dot
+	 * @param args      the launch's arguments
+	 * @param reader    reads a definition
+	 * @param output    receives the profile
+	 * @param errors    receives the reason for a refusal or a failure
+	 * @return {@code 0} after the profile is printed, {@value #ABSENT_AGENT_STATUS} if the artifact defines no such
+	 *         agent, {@value #REFUSED_LAUNCH_STATUS} if the launch is not exactly that, or
+	 *         {@value #FAILED_LAUNCH_STATUS} if the definition is malformed or cannot be read
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public static int resolveProfile(String harness, String extension, String[] args, ProfileReader reader,
+		PrintWriter output, PrintWriter errors)
+	{
+		requireThat(harness, "harness").isNotBlank();
+		requireThat(extension, "extension").isNotBlank();
+		requireThat(args, "args").isNotNull();
+		requireThat(reader, "reader").isNotNull();
+		requireThat(output, "output").isNotNull();
+		requireThat(errors, "errors").isNotNull();
+		return reportingFailures(() ->
+		{
+			ProfileRequest request = profileRequest(args).orElseThrow(() -> new InvalidArgumentsException(
+				"Usage: " + harness + "-runner " + RESOLVE_PROFILE_OPTION + " --artifact <path> --agent <name>"));
+			String agent = request.agent();
+			if (!AGENT_NAME.matcher(agent).matches())
+				throw new InvalidArgumentsException("Invalid CAT " + harness + " agent name: " + agent);
+			Path definition = request.artifact().resolve("agents").resolve(agent + extension);
+			if (!Files.isRegularFile(definition, LinkOption.NOFOLLOW_LINKS))
+			{
+				errors.println("CAT " + harness + " agent does not exist: " + agent);
+				return ABSENT_AGENT_STATUS;
+			}
+			AgentProfile profile = reader.read(request.artifact(), agent);
+			output.print("harness=" + harness + "\nowner=agent:" + agent + "\nmodel=" + profile.model() +
+				"\neffort=" + profile.effort() + "\n");
+			output.flush();
+			return 0;
+		}, errors);
+	}
+
+	/**
 	 * Refuses a runner launcher's launch that names {@code --artifact}. A runner launcher runs outside the sandbox of
 	 * the agent that starts it, so it always runs its own CAT artifact: the option would let the agent run code of its
 	 * choice outside its sandbox.
+	 *
+	 * A profile resolution that names the option, as {@link #profileRequest} defines it, starts nothing and is not
+	 * refused.
 	 *
 	 * @param harness the harness whose runner the launcher runs, such as {@code claude} or {@code codex}
 	 * @param args    the launch's arguments
@@ -639,6 +801,8 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		requireThat(harness, "harness").isNotBlank();
 		requireThat(args, "args").isNotNull();
 		requireThat(errors, "errors").isNotNull();
+		if (profileRequest(args).isPresent())
+			return false;
 		for (String arg : args)
 		{
 			if (arg.equals(OVERRIDE_OPTION))

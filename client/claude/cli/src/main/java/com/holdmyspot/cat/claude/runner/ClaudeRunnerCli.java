@@ -99,6 +99,11 @@ public final class ClaudeRunnerCli
 	 * <p>
 	 * With {@code --verify-artifact} and an artifact, it verifies the artifact and prints its folder.
 	 * <p>
+	 * With {@code --resolve-profile --artifact <path> --agent <name>}, it prints the model and effort that the CAT
+	 * agent definition of that name in that artifact names, as {@link #resolveProfile} does, and starts nothing. The
+	 * launch is not refused for its {@code --artifact}, which only chooses the definition to read. It exits with status
+	 * {@value HarnessRunnerOptions#ABSENT_AGENT_STATUS} if the artifact defines no such agent.
+	 * <p>
 	 * Every other launch goes along its route, as {@link #launch(String[], Map, Waiting, Reader, OutputStream,
 	 * PrintWriter)} describes, and the launcher exits with the launch's status. If the launch fails, for example
 	 * because the harness refuses to start the session, the launcher prints why, without a stack trace, and exits with
@@ -128,6 +133,13 @@ public final class ClaudeRunnerCli
 		if (args.length == 2 && args[0].equals("--verify-artifact"))
 		{
 			System.out.println(HarnessArtifact.validate(Path.of(args[1]), Path.of(".claude-plugin/plugin.json")));
+			return;
+		}
+		if (args.length > 0 && args[0].equals("--resolve-profile"))
+		{
+			int status = resolveProfile(args, new PrintWriter(System.out, true, UTF_8), errors());
+			if (status != 0)
+				System.exit(status);
 			return;
 		}
 		if (args.length >= 2 && args[0].equals(ChildNeedsReport.OPTION))
@@ -429,9 +441,29 @@ public final class ClaudeRunnerCli
 		if (refusesOverride(args, environment, errors))
 			return true;
 		boolean startsNothing = args.length == 1 && args[0].equals("--help") ||
-			args.length == 2 && args[0].equals("--verify-artifact");
+			args.length == 2 && args[0].equals("--verify-artifact") ||
+			HarnessRunnerOptions.profileRequest(args).isPresent();
 		return !startsNothing &&
 			HarnessRunnerOptions.refusesHomeProject(args, workingDirectory, environment, platform, errors);
+	}
+
+	/**
+	 * Prints the model and effort of a CAT agent definition, as {@link HarnessRunnerOptions#resolveProfile} does for
+	 * {@code --resolve-profile --artifact <path> --agent <name>}, without starting a harness.
+	 *
+	 * @param args   the launch's options
+	 * @param output receives the profile
+	 * @param errors receives the reason for a refusal or a failure
+	 * @return the exit status, as {@link HarnessRunnerOptions#resolveProfile} defines it
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public static int resolveProfile(String[] args, PrintWriter output, PrintWriter errors)
+	{
+		return HarnessRunnerOptions.resolveProfile(HARNESS_ID, ".md", args, (artifact, agent) ->
+		{
+			ClaudeAgentDefinition definition = ClaudeAgentDefinition.load(artifact, agent);
+			return new HarnessRunnerOptions.AgentProfile(definition.model(), definition.effort());
+		}, output, errors);
 	}
 
 	/**
