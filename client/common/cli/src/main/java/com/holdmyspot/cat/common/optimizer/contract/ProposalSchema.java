@@ -70,10 +70,10 @@ public final class ProposalSchema
 	private static final List<String> RETIRED_TEST_FIELDS = List.of("expected_outcome_tool",
 		"expected_outcome_judge_reason");
 	/**
-	 * The property of a test that holds, for each judged assertion, the replies that only just satisfy it and the
-	 * replies that only just fail it.
+	 * The property that earlier versions of CAT stored on a test, which stored contracts may still hold and which
+	 * reading ignores.
 	 */
-	public static final String NEAR_MISSES = "near_misses";
+	private static final String RETIRED_NEAR_MISSES = "near_misses";
 	/**
 	 * The property of a test's {@value #DRAFT} that holds the links of its workspace directory whose targets lie
 	 * outside that directory, each with its path and target, which delivery writes as links.
@@ -310,7 +310,8 @@ public final class ProposalSchema
 	}
 
 	/**
-	 * Removes retired assertion data from a trusted copy of an earlier prompt test.
+	 * Removes retired data from a trusted copy of an earlier prompt test: the expected outcome assertion's fields and
+	 * the near misses.
 	 *
 	 * @param test the recorded test to normalize in place
 	 */
@@ -318,15 +319,7 @@ public final class ProposalSchema
 	{
 		requireThat(test, "test").isNotNull();
 		test.remove(RETIRED_TEST_FIELDS);
-		if (!(test.get(NEAR_MISSES) instanceof ArrayNode nearMisses))
-			return;
-		for (int index = nearMisses.size() - 1; index >= 0; --index)
-		{
-			if (TestCase.EXPECTED_OUTCOME.equals(nearMisses.get(index).path("assertion_id").asString()))
-				nearMisses.remove(index);
-		}
-		if (nearMisses.isEmpty())
-			test.remove(NEAR_MISSES);
+		test.remove(RETIRED_NEAR_MISSES);
 	}
 
 	/**
@@ -1008,20 +1001,6 @@ public final class ProposalSchema
 				assertionNode.put("evidence_scope", EnumNames.lowerCase(assertion.evidenceScope()));
 			assertionNode.put("requirement_id", mapped.requirementId());
 		}
-		// A test without near misses keeps the identity that it had before the property existed
-		if (!test.nearMisses().isEmpty())
-		{
-			ArrayNode nearMisses = node.putArray(NEAR_MISSES);
-			for (NearMisses nearMiss : test.nearMisses())
-			{
-				ObjectNode nearMissNode = nearMisses.addObject();
-				nearMissNode.put("assertion_id", nearMiss.assertionId());
-				ArrayNode satisfying = nearMissNode.putArray("satisfying");
-				nearMiss.satisfying().forEach(satisfying::add);
-				ArrayNode failing = nearMissNode.putArray("failing");
-				nearMiss.failing().forEach(failing::add);
-			}
-		}
 	}
 
 	/**
@@ -1360,22 +1339,14 @@ public final class ProposalSchema
 			List<TestCase> committed = committedTestCases;
 			Optional<PromptTest.Draft> draft = Optional.ofNullable(node.get(DRAFT)).
 				map(draftNode -> attempt(location + "." + DRAFT, () -> draft(draftNode)));
-			List<NearMisses> nearMisses = List.of();
-			if (node.has(NEAR_MISSES))
-			{
-				nearMisses = list(node.get(NEAR_MISSES), location + "." + NEAR_MISSES, (nearMissNode, at) ->
-					attempt(at, () -> new NearMisses(text(nearMissNode, "assertion_id"),
-						strings(nearMissNode.get("satisfying")), strings(nearMissNode.get("failing")))));
-			}
 			if (problems.size() > problemsBefore)
 				return null;
-			List<NearMisses> described = nearMisses;
 			PromptTest test = attempt(location, () -> new PromptTest(text(node, "id"),
 				new RiskRank(node.get("risk_rank").asInt()), strings(node.get("requirement_ids")),
 				strings(node.get("absent_triggers")), text(node, "applicability"), strings(node.get("turns")),
 				Duration.ofSeconds(node.get("time_limit_seconds").asLong()), text(node, "expected_behavior"),
 				strings(node.get("uncovered_interactions")), variables, committed, testCases, assertions,
-				strings(node.get(REGRESSION_SCENARIOS)), workspaceFiles, draft, described));
+				strings(node.get(REGRESSION_SCENARIOS)), workspaceFiles, draft));
 			if (test == null)
 				return null;
 			// Delivery writes every prompt test as a scenario.md

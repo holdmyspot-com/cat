@@ -2,7 +2,6 @@ package com.holdmyspot.cat.common.optimizer.execution;
 
 import java.nio.file.NoSuchFileException;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
-import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.TemporaryDirectories;
@@ -25,13 +24,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.CertificationParameters;
 import com.holdmyspot.cat.common.optimizer.campaign.Choice;
 import com.holdmyspot.cat.common.optimizer.campaign.DeliveryRequest;
 import com.holdmyspot.cat.common.optimizer.campaign.Development;
-import com.holdmyspot.cat.common.optimizer.campaign.CarriedJudge;
-import com.holdmyspot.cat.common.optimizer.campaign.CellTier;
-import com.holdmyspot.cat.common.optimizer.campaign.DevelopmentJudge;
-import com.holdmyspot.cat.common.optimizer.campaign.ExaminedJudge;
 import com.holdmyspot.cat.common.optimizer.campaign.Header;
-import com.holdmyspot.cat.common.optimizer.campaign.JudgeBasis;
-import com.holdmyspot.cat.common.optimizer.campaign.ShadowResult;
 import com.holdmyspot.cat.common.optimizer.campaign.FailedAssertion;
 import com.holdmyspot.cat.common.optimizer.campaign.Failure;
 import com.holdmyspot.cat.common.optimizer.campaign.FailureKind;
@@ -63,12 +56,10 @@ import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
 import com.holdmyspot.cat.common.optimizer.contract.JudgedAssertion;
-import com.holdmyspot.cat.common.optimizer.contract.NearMisses;
 import com.holdmyspot.cat.common.optimizer.contract.Generator;
 import com.holdmyspot.cat.common.optimizer.contract.InvalidProposalException;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
-import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestLocations;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestWorkspace;
@@ -177,10 +168,6 @@ public final class Driver implements AutoCloseable
 	 */
 	public static final int TRIAGE_ATTEMPTS = 3;
 	/**
-	 * Spot-check one in this many development trials of a qualified candidate judge.
-	 */
-	public static final int SPOT_CHECK_ONE_IN = 10;
-	/**
 	 * Stop the slice with an infrastructure failure after this many prompt author sessions fail.
 	 */
 	public static final int PROMPT_AUTHOR_FAILURE_LIMIT = 3;
@@ -216,20 +203,6 @@ public final class Driver implements AutoCloseable
 	private final Object trialProgressLock = new Object();
 	private final List<Judging> judgingQueue = new ArrayList<>();
 	private final List<Triaging> triageQueue = new ArrayList<>();
-	private final List<NearMissJob> nearMissQueue = new ArrayList<>();
-	/**
-	 * The near-miss judging that runs for each prompt test and judge.
-	 */
-	private final Map<NearMissBatch.Key, NearMissBatch> nearMissBatches = new HashMap<>();
-	/**
-	 * The prompt tests whose near-miss replies the frozen judge could not label, which this driver does not label
-	 * again.
-	 */
-	private final Set<String> labelingFailed = new HashSet<>();
-	/**
-	 * Owns the directories that hold the evidence of near-miss replies.
-	 */
-	private final TemporaryDirectories nearMissDirectories = new TemporaryDirectories();
 	private final SliceEvidence evidence = new SliceEvidence();
 	/**
 	 * The overlay identity of each snapshot that this slice staged.
@@ -586,7 +559,6 @@ public final class Driver implements AutoCloseable
 			started |= startValues(now);
 			started |= commitIfDue();
 			started |= startPromptAuthor(now);
-			started |= startNearMisses(now);
 			started |= admit(now);
 		}
 		Instant holdUntil = nextHoldEnd(now);
@@ -646,7 +618,7 @@ public final class Driver implements AutoCloseable
 				return;
 			closed = true;
 		}
-		try (lock; nearMissDirectories)
+		try (lock)
 		{
 			if (!isDrained())
 				cancel("The driver closed before the session ended", context.clock().instant());
@@ -912,7 +884,6 @@ public final class Driver implements AutoCloseable
 			case InFlight.Trial trial -> trialEnded(trial, result, event.failure(), now);
 			case InFlight.Judge judge -> judgeEnded(judge.judging(), result, event.failure(), now);
 			case InFlight.Triage triage -> triageEnded(triage.triaging(), result, event.failure());
-			case InFlight.NearMiss nearMiss -> nearMissEnded(nearMiss.job(), result);
 			case InFlight.Ranking ranking -> rankingEnded(ranking, result, event.failure());
 			case InFlight.PromptAuthor promptAuthor -> promptAuthorEnded(promptAuthor, result, event.failure());
 			case InFlight.Values values -> valuesEnded(values, result, event.failure());
@@ -965,7 +936,7 @@ public final class Driver implements AutoCloseable
 		SessionRole role = switch (session)
 		{
 			case InFlight.Trial _ -> SessionRole.TRIAL;
-			case InFlight.Judge _, InFlight.NearMiss _ -> SessionRole.JUDGE;
+			case InFlight.Judge _ -> SessionRole.JUDGE;
 			case InFlight.Triage _ -> SessionRole.TRIAGE;
 			case InFlight.Ranking _ -> SessionRole.APPROACH_RANKER;
 			case InFlight.PromptAuthor _ -> SessionRole.PROMPT_AUTHOR;
@@ -1139,7 +1110,7 @@ public final class Driver implements AutoCloseable
 		if (section.isPresent())
 		{
 			triageQueue.add(new Triaging(trial.key(), testCase, completed, section.get(), results, record, failures,
-				1, trial.concurrency(), Optional.empty(), List.of()));
+				1, trial.concurrency(), Optional.empty()));
 		}
 	}
 
@@ -1166,16 +1137,10 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Queues the judge sessions of a completed trial. The frozen judge decides every trial except a development trial
-	 * of a prompt test whose candidate judge qualified, which the candidate decides, except for a random
-	 * {@value #SPOT_CHECK_ONE_IN}th of the trials, which both judge and the frozen judge decides.
+	 * Queues the judge sessions of a completed trial. The frozen judge decides every trial.
 	 * <p>
-	 * Each shadowed candidate of the test judges the trial next to the frozen judge if the trial is not a development
-	 * trial, or if it is one and the development trials that the test is expected to run before the next
-	 * certification attempt can bring the candidate to qualification.
-	 * <p>
-	 * The trial's judged assertions are grouped by evidence scope, and each scope is judged on its own by the judges
-	 * chosen for the trial, the {@code response} scope first.
+	 * The trial's judged assertions are grouped by evidence scope, and each scope is judged on its own, the
+	 * {@code response} scope first.
 	 *
 	 * @param pending the completed trial
 	 * @param now the current time
@@ -1183,52 +1148,7 @@ public final class Driver implements AutoCloseable
 	 */
 	private void queueJudging(Pending pending, Instant now) throws IOException
 	{
-		JudgeProfile frozen = campaign.contract().judge();
-		String test = pending.testCase().testId();
-		DevelopmentJudge state = campaign.judges().get(test);
-		boolean development = pending.key().purpose() == Purpose.DEVELOPMENT ||
-			pending.key().purpose() == Purpose.RACE;
-		JudgeProfile decider = frozen;
-		Judging.Seat seat = Judging.Seat.FROZEN_ALONE;
-		List<TrialProfile> candidates = List.of();
-		boolean spotCheck = false;
-		if (state != null)
-		{
-			Optional<ExaminedJudge> qualified = state.qualified();
-			if (qualified.isPresent())
-			{
-				if (development)
-				{
-					if (context.random().nextInt(SPOT_CHECK_ONE_IN) == 0)
-					{
-						candidates = List.of(qualified.get().profile());
-						spotCheck = true;
-						seat = Judging.Seat.FROZEN_OF_GROUP;
-					}
-					else
-					{
-						decider = withProfile(frozen, qualified.get().profile());
-						seat = Judging.Seat.CANDIDATE_ALONE;
-					}
-				}
-			}
-			else
-			{
-				List<TrialProfile> shadowing = new ArrayList<>();
-				int expected = state.expectedDevelopmentTrials(commitGateTrials(test));
-				for (ExaminedJudge candidate : state.shadowing())
-				{
-					if (!development || DevelopmentJudge.paysOff(candidate, expected))
-						shadowing.add(candidate.profile());
-				}
-				if (!shadowing.isEmpty())
-				{
-					candidates = shadowing;
-					seat = Judging.Seat.FROZEN_OF_GROUP;
-				}
-			}
-		}
-		TrialJudgments trial = new TrialJudgments(pending, decider, seat, candidates, spotCheck, !development);
+		TrialJudgments trial = new TrialJudgments(pending);
 		for (Map.Entry<EvidenceScope, List<JudgedAssertion>> scope : trial.byScope().entrySet())
 		{
 			if (trial.isAbandoned())
@@ -1238,13 +1158,13 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Queues the judge sessions of one evidence scope of a completed trial.
+	 * Queues the judge session of one evidence scope of a completed trial.
 	 * <p>
-	 * An {@code actions} scope's verdicts are never looked up or recorded, so its judges always run. For a
-	 * {@code response} scope, the deciding judge's stored verdicts of the trial's replies replace its session: a scope
-	 * whose assertions all have one is decided with them, and no candidate judges it. A scope whose missing verdicts a
-	 * queued or running session of another trial decides waits for that session and then looks again. Otherwise the
-	 * deciding judge decides the missing assertions, alone if any assertion has a stored verdict.
+	 * An {@code actions} scope's verdicts are never looked up or recorded, so its judge always runs. For a
+	 * {@code response} scope, the judge's stored verdicts of the trial's replies replace its session: a scope whose
+	 * assertions all have one is decided with them. A scope whose missing verdicts a queued or running session of
+	 * another trial decides waits for that session and then looks again. Otherwise the judge decides the missing
+	 * assertions.
 	 *
 	 * @param trial the judging of the trial
 	 * @param scope the scope
@@ -1256,15 +1176,13 @@ public final class Driver implements AutoCloseable
 		Instant now) throws IOException
 	{
 		Pending pending = trial.pending();
-		JudgeProfile decider = trial.decider();
-		Judging.Seat seat = trial.seat();
-		ShadowGroup group = trial.newGroup(campaign.contract().judge().profile());
+		JudgeProfile judge = campaign.contract().judge();
 		if (scope == EvidenceScope.ACTIONS)
 		{
-			queueSessions(trial, assertions, decider, seat, group, null);
+			queueSession(trial, assertions, judge, null);
 			return;
 		}
-		Map<String, VerdictKey> keys = keys(decider, pending, assertions);
+		Map<String, VerdictKey> keys = keys(judge, pending, assertions);
 		VerdictRecords verdicts = verdicts();
 		Map<String, VerdictRecord> stored = new HashMap<>();
 		Map<String, VerdictKey> missingKeys = new LinkedHashMap<>();
@@ -1282,18 +1200,13 @@ public final class Driver implements AutoCloseable
 				missingKeys.put(id, key);
 			}
 		}
-		Judging.Seat alone;
-		if (seat == Judging.Seat.CANDIDATE_ALONE)
-			alone = seat;
-		else
-			alone = Judging.Seat.FROZEN_ALONE;
 		if (missing.isEmpty())
 		{
-			// Every assertion has a stored verdict, so no judge session runs and no candidate is compared
+			// Every assertion has a stored verdict, so no judge session runs
 			Judging hit = new Judging(pending.key(), pending.testCase(), pending.evidence(), pending.evidenceSection(),
-				assertions, pending.results(), 1, pending.concurrency(), decider, alone, null,
+				assertions, pending.results(), 1, pending.concurrency(), judge,
 				new Judging.Recording(assertions, Map.of(), stored, new ArrayList<>()), trial);
-			judged(hit, merged(hit, stored), decider.profile(), List.of(), now);
+			judged(hit, merged(hit, stored), now);
 			return;
 		}
 		Optional<Judging> running = judgingOf(missingKeys.values());
@@ -1302,59 +1215,24 @@ public final class Driver implements AutoCloseable
 			running.get().recording().waiters().add(new Judging.Waiter(trial, assertions));
 			return;
 		}
-		if (!stored.isEmpty())
-		{
-			// A candidate is compared only with a frozen verdict of the whole scope
-			group = null;
-			seat = alone;
-		}
-		queueSessions(trial, missing, decider, seat, group, new Judging.Recording(assertions, missingKeys, stored,
-			new ArrayList<>()));
+		queueSession(trial, missing, judge, new Judging.Recording(assertions, missingKeys, stored, new ArrayList<>()));
 	}
 
 	/**
-	 * Queues the judge sessions of one evidence scope of a trial: the deciding judge's, and those of the group's
-	 * candidates.
+	 * Queues the judge session of one evidence scope of a trial.
 	 *
 	 * @param trial the judging of the trial
-	 * @param assertions the assertions that the sessions decide, all of one scope
-	 * @param decider the judge whose verdict counts
-	 * @param seat the deciding judge's part in the trial's verdict
-	 * @param group the frozen judge and the candidates that all judge the scope, or {@code null} if one judge decides
-	 * @param recording the deciding judge's stored verdicts, or {@code null} if the assertions are of the
-	 *   {@code actions} scope
+	 * @param assertions the assertions that the session decides, all of one scope
+	 * @param judge the judge
+	 * @param recording the judge's stored verdicts, or {@code null} if the assertions are of the {@code actions}
+	 *   scope
 	 */
-	private void queueSessions(TrialJudgments trial, List<JudgedAssertion> assertions, JudgeProfile decider,
-		Judging.Seat seat, ShadowGroup group, Judging.Recording recording)
+	private void queueSession(TrialJudgments trial, List<JudgedAssertion> assertions, JudgeProfile judge,
+		Judging.Recording recording)
 	{
 		Pending pending = trial.pending();
 		judgingQueue.add(new Judging(pending.key(), pending.testCase(), pending.evidence(), pending.evidenceSection(),
-			assertions, pending.results(), 1, pending.concurrency(), decider, seat, group, recording, trial));
-		if (group == null)
-			return;
-		JudgeProfile frozen = campaign.contract().judge();
-		for (TrialProfile candidate : group.candidates())
-		{
-			JudgeProfile judge = withProfile(frozen, candidate);
-			judgingQueue.add(new Judging(pending.key(), pending.testCase(), pending.evidence(),
-				pending.evidenceSection(), assertions, pending.results(), 1, pending.concurrency(), judge,
-				Judging.Seat.CANDIDATE_OF_GROUP, group, newRecording(judge, pending, assertions), trial));
-		}
-	}
-
-	/**
-	 * Returns the record of the verdicts that a judge's session writes, without looking up stored verdicts.
-	 *
-	 * @param judge the judge
-	 * @param pending the completed trial
-	 * @param assertions the assertions that the session decides, all of one scope
-	 * @return the record, or {@code null} if the assertions are of the {@code actions} scope
-	 */
-	private Judging.Recording newRecording(JudgeProfile judge, Pending pending, List<JudgedAssertion> assertions)
-	{
-		if (assertions.getFirst().scope() != EvidenceScope.RESPONSE)
-			return null;
-		return new Judging.Recording(assertions, keys(judge, pending, assertions), Map.of(), new ArrayList<>());
+			assertions, pending.results(), 1, pending.concurrency(), judge, recording, trial));
 	}
 
 	/**
@@ -1484,39 +1362,6 @@ public final class Driver implements AutoCloseable
 			if (findRunningTrial(waiter.trial().pending().key()).isPresent() && !waiter.trial().isAbandoned())
 				queueScope(waiter.trial(), EvidenceScope.RESPONSE, waiter.assertions(), now);
 		}
-	}
-
-	/**
-	 * Returns the development trials that a prompt test's cells still need before each holds the commit gate's
-	 * minimum number of trials.
-	 *
-	 * @param test the prompt test's identifier
-	 * @return the number of trials
-	 */
-	private int commitGateTrials(String test)
-	{
-		int trials = 0;
-		for (Cell cell : CellTier.developmentCells(campaign))
-		{
-			if (cell.testId().equals(test))
-			{
-				trials += Math.max(0, CommitGate.MINIMUM_TRIALS - campaign.development().count(cell.id()).
-					outcomes());
-			}
-		}
-		return trials;
-	}
-
-	/**
-	 * Returns the frozen judge's instructions under another profile.
-	 *
-	 * @param frozen the frozen judge
-	 * @param profile the profile that the judge session runs under
-	 * @return the judge
-	 */
-	private static JudgeProfile withProfile(JudgeProfile frozen, TrialProfile profile)
-	{
-		return frozen.withProfile(profile);
 	}
 
 	/**
@@ -1656,7 +1501,7 @@ public final class Driver implements AutoCloseable
 				if (verdicts.isPresent())
 				{
 					// Only a result that matches the result schema stores verdicts
-					decided(judging, recorded(judging, verdicts.get()), now);
+					judged(judging, recorded(judging, verdicts.get()), now);
 					release(judging, now);
 					return;
 				}
@@ -1676,59 +1521,15 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Indicates whether the frozen judge failed to judge the trial that a judge session belongs to, in the session's
-	 * scope or another, so that the trial reruns and the session's result is ignored.
+	 * Indicates whether the judge failed to judge the trial that a judge session belongs to, in the session's scope or
+	 * another, so that the trial reruns and the session's result is ignored.
 	 *
 	 * @param judging the judged trial
-	 * @return {@code true} if the session's group or the trial's judging was abandoned
+	 * @return {@code true} if the trial's judging was abandoned
 	 */
 	private static boolean isAbandoned(Judging judging)
 	{
-		return (judging.group() != null && judging.group().isAbandoned()) || judging.trial().isAbandoned();
-	}
-
-	/**
-	 * Consumes a judge's valid verdict. A judge that decides alone completes the trial. In a group, the trial
-	 * completes once every judge is done, with the frozen judge's verdict and the comparison of each candidate's.
-	 *
-	 * @param judging the judged trial
-	 * @param judgment the judge's verdict and rationale
-	 * @param now the current time
-	 * @throws IOException if the store or the worktree cannot be read or written
-	 */
-	private void decided(Judging judging, Judgment judgment, Instant now) throws IOException
-	{
-		ShadowGroup group = judging.group();
-		switch (judging.seat())
-		{
-			case FROZEN_ALONE, CANDIDATE_ALONE ->
-				judged(judging, judgment, judging.judge().profile(), List.of(), now);
-			case FROZEN_OF_GROUP ->
-			{
-				group.recordFrozen(judgment);
-				finishGroup(judging, now);
-			}
-			case CANDIDATE_OF_GROUP ->
-			{
-				group.recordCandidate(judging.judge().profile(), judgment);
-				finishGroup(judging, now);
-			}
-		}
-	}
-
-	/**
-	 * Completes a trial that a group of judges judged, if every judge is done.
-	 *
-	 * @param judging one of the group's judge sessions
-	 * @param now the current time
-	 * @throws IOException if the store or the worktree cannot be read or written
-	 */
-	private void finishGroup(Judging judging, Instant now) throws IOException
-	{
-		ShadowGroup group = judging.group();
-		if (!group.isComplete())
-			return;
-		judged(judging, group.frozen(), group.frozenProfile(), group.results(), now);
+		return judging.trial().isAbandoned();
 	}
 
 	/**
@@ -1736,19 +1537,15 @@ public final class Driver implements AutoCloseable
 	 *
 	 * @param judging the judged trial
 	 * @param judgment the verdict of the scope's assertions
-	 * @param judge the profile of the judge whose verdict counts
-	 * @param shadows the comparisons of candidate judges with the frozen judge on the scope, empty if none judged it
 	 * @param now the current time
 	 * @throws IOException if the store or the worktree cannot be read or written
 	 */
-	private void judged(Judging judging, Judgment judgment, TrialProfile judge, List<ShadowResult> shadows,
-		Instant now) throws IOException
+	private void judged(Judging judging, Judgment judgment, Instant now) throws IOException
 	{
 		TrialJudgments trial = judging.trial();
-		if (!trial.decide(judging.assertions().getFirst().scope(), judgment, judge, shadows))
+		if (!trial.decide(judging.assertions().getFirst().scope(), judgment))
 			return;
-		judgedTrial(judging, trial.judgment(), trial.judge(campaign.contract().judge().profile()), trial.shadows(),
-			now);
+		judgedTrial(judging, trial.judgment(), now);
 	}
 
 	/**
@@ -1758,13 +1555,10 @@ public final class Driver implements AutoCloseable
 	 *
 	 * @param judging one of the trial's judged scopes
 	 * @param judgment the verdict and rationale of every scope
-	 * @param judge the profile of the judge whose verdict counts
-	 * @param shadows the comparisons of candidate judges with the frozen judge, empty if none judged the trial
 	 * @param now the current time
 	 * @throws IOException if the store or the worktree cannot be read or written
 	 */
-	private void judgedTrial(Judging judging, Judgment judgment, TrialProfile judge, List<ShadowResult> shadows,
-		Instant now) throws IOException
+	private void judgedTrial(Judging judging, Judgment judgment, Instant now) throws IOException
 	{
 		List<BuiltInToolResult> failedTools = failedTools(judging.results());
 		Verdict verdict = judgment.verdict();
@@ -1782,7 +1576,7 @@ public final class Driver implements AutoCloseable
 			judging.key().purpose() != Purpose.RACE))
 		{
 			complete(judging.key(), judging.testCase(), judging.concurrency(), judging.evidence(), verdict, rationale,
-				failures, null, Optional.of(judge), shadows);
+				failures, null, Optional.of(judging.judge().profile()));
 			return;
 		}
 		String section = judging.evidenceSection();
@@ -1794,19 +1588,12 @@ public final class Driver implements AutoCloseable
 			section = rendered.get();
 		}
 		triageQueue.add(new Triaging(judging.key(), judging.testCase(), judging.evidence(), section, judging.results(),
-			rationale, failures, 1, judging.concurrency(), Optional.of(judge), shadows));
+			rationale, failures, 1, judging.concurrency(), Optional.of(judging.judge().profile())));
 	}
 
 	/**
-	 * Reruns a judge with the same evidence. Once the judge has failed {@value #JUDGE_ATTEMPTS} times, the outcome
-	 * depends on the judge:
-	 * <ul>
-	 *   <li>A frozen judge returns the trial to the queue as an infrastructure failure, and drops the candidate's
-	 *     session.</li>
-	 *   <li>A candidate that was shadowed counts as strict, because it produced no usable verdict.</li>
-	 *   <li>A qualified candidate that decided alone is replaced by the frozen judge, with the candidate counted as
-	 *     strict in a spot check.</li>
-	 * </ul>
+	 * Reruns a judge with the same evidence. Once the judge has failed {@value #JUDGE_ATTEMPTS} times, the trial
+	 * returns to the queue as an infrastructure failure.
 	 *
 	 * @param judging the judged trial
 	 * @param reason why the judge failed
@@ -1820,275 +1607,11 @@ public final class Driver implements AutoCloseable
 			judgingQueue.add(judging.retry());
 			return;
 		}
-		switch (judging.seat())
-		{
-			case FROZEN_ALONE ->
-			{
-				judging.trial().abandon();
-				fail(judging.key(), TrialAttemptFailure.INFRASTRUCTURE, "The judge failed " + JUDGE_ATTEMPTS + " times. Last " +
-					"failure: " + reason, now);
-			}
-			case FROZEN_OF_GROUP ->
-			{
-				judging.group().abandon();
-				judging.trial().abandon();
-				fail(judging.key(), TrialAttemptFailure.INFRASTRUCTURE, "The judge failed " + JUDGE_ATTEMPTS + " times. Last " +
-					"failure: " + reason, now);
-			}
-			case CANDIDATE_OF_GROUP ->
-			{
-				judging.group().recordUnusable(judging.judge().profile());
-				finishGroup(judging, now);
-			}
-			case CANDIDATE_ALONE ->
-			{
-				JudgeProfile frozen = campaign.contract().judge();
-				ShadowGroup group = new ShadowGroup(frozen.profile(), List.of(judging.judge().profile()), true,
-					false);
-				group.recordUnusable(judging.judge().profile());
-				// The frozen judge decides the whole scope, including the assertions whose candidate verdicts were stored
-				List<JudgedAssertion> judged;
-				if (judging.recording() == null)
-					judged = judging.assertions();
-				else
-					judged = judging.recording().judged();
-				judgingQueue.add(new Judging(judging.key(), judging.testCase(), judging.evidence(),
-					judging.evidenceSection(), judged, judging.results(), 1, judging.concurrency(), frozen,
-					Judging.Seat.FROZEN_OF_GROUP, group, newRecording(frozen, judging.trial().pending(), judged),
-					judging.trial()));
-			}
-		}
+		judging.trial().abandon();
+		fail(judging.key(), TrialAttemptFailure.INFRASTRUCTURE, "The judge failed " + JUDGE_ATTEMPTS + " times. Last " +
+			"failure: " + reason, now);
 		// The trials that waited for the failed session look again, and run their own
 		release(judging, now);
-	}
-
-	/**
-	 * Indicates whether a near-miss judge session was started or failed to start. Plans the near-miss judging that
-	 * candidate development judges need, then starts the judges of near-miss replies while capacity is free and no
-	 * throttle holds admissions.
-	 *
-	 * @param now the current time
-	 * @return {@code true} if a judge session was started or failed to start
-	 * @throws IOException if the store cannot be written or the evidence of a reply cannot be created
-	 */
-	private boolean startNearMisses(Instant now) throws IOException
-	{
-		planNearMisses();
-		boolean started = false;
-		while (!nearMissQueue.isEmpty() && freeCapacity() > 0 && ownerAllowsAdmission(now))
-		{
-			NearMissJob job = nearMissQueue.removeFirst();
-			if (job.batch().isDone())
-				continue;
-			started = true;
-			SessionRequest request = context.judge().request(job.batch().judge(), job.testCase(), job.evidence(),
-				job.assertions(), List.of(), job.evidenceSection());
-			SessionHandle handle;
-			try
-			{
-				handle = context.sessions().start(request);
-			}
-			catch (IOException _)
-			{
-				nearMissFailed(job);
-				continue;
-			}
-			register(new InFlight.NearMiss(job, handle));
-		}
-		return started;
-	}
-
-	/**
-	 * Queues the judging of near-miss replies that the campaign needs and that no judge is deciding yet. The frozen
-	 * judge labels the replies of a prompt test that has a complete set and no judge state; each candidate of a test
-	 * that is at its near misses is checked against the labels. A campaign that waits for a decision queues nothing.
-	 *
-	 * @throws IOException if the evidence of a reply cannot be created
-	 */
-	private void planNearMisses() throws IOException
-	{
-		if (context.candidateJudges().isEmpty() || !isAdmissible())
-			return;
-		JudgeProfile frozen = campaign.contract().judge();
-		for (PromptTest test : campaign.contract().tests())
-		{
-			DevelopmentJudge state = campaign.judges().get(test.id());
-			if (state == null)
-			{
-				if (!nearMissBatches.containsKey(new NearMissBatch.Key(test.id(), Optional.empty())) &&
-					!labelingFailed.contains(test.id()) && test.hasCompleteNearMisses())
-				{
-					queueNearMisses(test, frozen, true);
-				}
-				continue;
-			}
-			for (TrialProfile candidate : state.atNearMisses())
-			{
-				if (!nearMissBatches.containsKey(new NearMissBatch.Key(test.id(), Optional.of(candidate))))
-					queueNearMisses(test, withProfile(frozen, candidate), false);
-			}
-		}
-	}
-
-	/**
-	 * Queues a judge session for each near-miss reply of a prompt test.
-	 *
-	 * @param test the prompt test
-	 * @param judge the judge that decides the replies
-	 * @param labeling {@code true} if the frozen judge labels the replies
-	 * @throws IOException if the evidence of a reply cannot be created
-	 */
-	private void queueNearMisses(PromptTest test, JudgeProfile judge, boolean labeling) throws IOException
-	{
-		Optional<DrawnTestCase> testCase = campaign.contract().nearMissContext(test);
-		if (testCase.isEmpty())
-			return;
-		List<NearMisses.Reply> replies = test.nearMissReplies(testCase.get().testCase());
-		List<JudgedAssertion> judged = JudgedAssertion.ofJudgeable(test, campaign.contract().requirements());
-		NearMissBatch batch = new NearMissBatch(test.id(), judge, labeling, replies.size());
-		List<NearMissJob> jobs = new ArrayList<>();
-		for (NearMisses.Reply reply : replies)
-		{
-			List<JudgedAssertion> assertions = judged.stream().
-				filter(candidate -> candidate.assertion().id().equals(reply.assertionId())).toList();
-			SessionResult.Completed evidence = nearMissEvidence(reply.text());
-			String section = "";
-			if (judgeRendersEvidence())
-			{
-				section = EvidenceSection.render(new SessionEvidence(List.of()), evidence.transcript(),
-					evidence.effects(), evidence.initialProject());
-			}
-			jobs.add(new NearMissJob(batch, reply, testCase.get(), evidence, section, assertions, 1));
-		}
-		nearMissBatches.put(batch.key(), batch);
-		nearMissQueue.addAll(jobs);
-	}
-
-	/**
-	 * Returns a near-miss reply as the result of a trial whose only response is the reply and whose project is empty.
-	 *
-	 * @param reply the reply
-	 * @return the result
-	 * @throws IOException if the evidence directories cannot be created
-	 */
-	private SessionResult.Completed nearMissEvidence(String reply) throws IOException
-	{
-		Path directory = nearMissDirectories.add(Files.createTempDirectory(context.temporaryDirectory(),
-			"near-miss-"));
-		Path transcript = Files.createFile(directory.resolve("transcript.jsonl"));
-		Path effects = Files.createDirectory(directory.resolve("effects"));
-		Path initialProject = Files.createDirectory(directory.resolve("initial-project"));
-		return new SessionResult.Completed(transcript, List.of(List.of(reply)), effects, initialProject, null, null,
-			null, List.of(), "none", List.of());
-	}
-
-	/**
-	 * Consumes the end of a near-miss judge session. A valid verdict records the reply's label; anything else reruns
-	 * the judge with the same evidence.
-	 *
-	 * @param job the reply
-	 * @param result the session's result, or {@code null} if the session failed with an exception
-	 * @throws IOException if the store cannot be written
-	 */
-	private void nearMissEnded(NearMissJob job, SessionResult result) throws IOException
-	{
-		NearMissBatch batch = job.batch();
-		if (batch.isDone() || nearMissBatches.get(batch.key()) != batch)
-			return;
-		switch (result)
-		{
-			case null -> nearMissFailed(job);
-			case SessionResult.Completed completed ->
-			{
-				Optional<Judgment> judgment = context.judge().judgment(completed, job.assertions());
-				if (judgment.isPresent())
-				{
-					batch.record(job.reply().key(), judgment.get().verdict() == Verdict.PASS);
-					finishNearMisses(batch);
-				}
-				else
-					nearMissFailed(job);
-			}
-			// The reply is judged again once the shared hold ends or the user runs the command again
-			case SessionResult.RateLimited _, SessionResult.Refused _, SessionResult.LaunchRefused _ ->
-				nearMissQueue.add(job);
-			case SessionResult.Interrupted _, SessionResult.Failed _ -> nearMissFailed(job);
-		}
-	}
-
-	/**
-	 * Reruns the judge of a near-miss reply, or ends its batch once the judge has failed {@value #JUDGE_ATTEMPTS}
-	 * times.
-	 *
-	 * @param job the reply
-	 * @throws IOException if the store cannot be written
-	 */
-	private void nearMissFailed(NearMissJob job) throws IOException
-	{
-		if (job.attempt() < JUDGE_ATTEMPTS)
-		{
-			nearMissQueue.add(job.retry());
-			return;
-		}
-		job.batch().fail();
-		finishNearMisses(job.batch());
-	}
-
-	/**
-	 * Records what the judging of a prompt test's near-miss replies showed, once it ended. The frozen judge's labels
-	 * are recorded with the candidates to examine; a frozen judge that could not label a reply is not asked again by
-	 * this driver. A candidate agrees if it labels every reply as the frozen judge did; one that could not judge a
-	 * reply disagrees.
-	 *
-	 * @param batch the judging
-	 * @throws IOException if the store cannot be written
-	 */
-	private void finishNearMisses(NearMissBatch batch) throws IOException
-	{
-		if (!batch.isDone())
-			return;
-		nearMissBatches.remove(batch.key());
-		if (batch.isLabeling())
-		{
-			if (batch.hasFailed())
-				labelingFailed.add(batch.test());
-			else
-			{
-				Optional<JudgeBasis> basis = judgeBasis(batch.test());
-				Optional<CarriedJudge> carried = Optional.empty();
-				if (basis.isPresent())
-				{
-					carried = context.judgeRecords().find(campaign.header().root(), campaign.header().target(),
-						batch.test());
-				}
-				record(new CampaignEvent.LabelNearMisses(batch.test(), batch.verdicts(), context.candidateJudges(),
-					basis, carried));
-			}
-			return;
-		}
-		DevelopmentJudge state = campaign.judges().get(batch.test());
-		boolean agreed = !batch.hasFailed() && state != null && state.labels().equals(batch.verdicts());
-		record(new CampaignEvent.CheckNearMisses(batch.test(), batch.judge().profile(), agreed));
-	}
-
-	/**
-	 * Returns what a prompt test's choice of development judge rests on besides its near-miss labels.
-	 *
-	 * @param test the prompt test's identifier
-	 * @return the test's definition and the judge version, or empty if the contract has no such test
-	 */
-	private Optional<JudgeBasis> judgeBasis(String test)
-	{
-		for (PromptTest candidate : campaign.contract().tests())
-		{
-			if (candidate.id().equals(test))
-			{
-				Sha256 definition = Sha256.of(new ProposalSchema(context.json()).toJson(campaign.contract(),
-					candidate).getBytes(UTF_8));
-				return Optional.of(new JudgeBasis(definition, context.sessions().judgeVersion()));
-			}
-		}
-		return Optional.empty();
 	}
 
 	/**
@@ -2197,7 +1720,7 @@ public final class Driver implements AutoCloseable
 	private void completeTriaged(Triaging triaging, Triage triage) throws IOException
 	{
 		complete(triaging.key(), triaging.testCase(), triaging.concurrency(), triaging.evidence(), Verdict.FAIL,
-			triaging.rationale(), triaging.failures(), triage, triaging.judge(), triaging.shadows());
+			triaging.rationale(), triaging.failures(), triage, triaging.judge());
 	}
 
 	/**
@@ -2223,13 +1746,11 @@ public final class Driver implements AutoCloseable
 		Verdict verdict, String rationale, List<FailedAssertion> failures, Triage triage)
 		throws IOException
 	{
-		complete(key, testCase, concurrency, trial, verdict, rationale, failures, triage, Optional.empty(),
-			List.of());
+		complete(key, testCase, concurrency, trial, verdict, rationale, failures, triage, Optional.empty());
 	}
 
 	/**
-	 * Records a trial's verdict, naming the judge whose verdict counts and the comparison of a candidate judge with
-	 * the frozen judge. Otherwise as the overload without them.
+	 * Records a trial's verdict, naming the judge whose verdict counts. Otherwise as the overload without it.
 	 *
 	 * @param key the logical trial
 	 * @param testCase the trial's test case
@@ -2241,18 +1762,17 @@ public final class Driver implements AutoCloseable
 	 * @param failures the assertions that a failed trial failed, each with its behavior; empty for a pass
 	 * @param triage the impact of a failed development trial, or {@code null} for any other trial
 	 * @param judge the profile of the judge whose verdict decided the trial, or empty if built-in tools did
-	 * @param shadows the comparisons of candidate judges with the frozen judge, empty if none judged the trial
 	 * @throws IOException if the store or the worktree cannot be read or written, or a passing trial's project copies
 	 *   cannot be deleted
 	 */
 	private void complete(TrialKey key, DrawnTestCase testCase, int concurrency, SessionResult.Completed trial,
-		Verdict verdict, String rationale, List<FailedAssertion> failures, Triage triage, Optional<TrialProfile> judge,
-		List<ShadowResult> shadows) throws IOException
+		Verdict verdict, String rationale, List<FailedAssertion> failures, Triage triage, Optional<TrialProfile> judge)
+		throws IOException
 	{
 		MeasurementIdentity observed = observedIdentity(testCase, trial);
 		TrialFiles files = new TrialFiles(trial.transcript(), trial.effects(), trial.initialProject());
 		CampaignEvent.Complete complete = new CampaignEvent.Complete(key, verdict, rationale, failures,
-			triage, observed, trialInputTokens(trial), trial.responses(), files, judge, shadows, trial.endedEarly());
+			triage, observed, trialInputTokens(trial), trial.responses(), files, judge, trial.endedEarly());
 		boolean recorded = campaign.identity().differences(observed).isEmpty();
 		if (recorded)
 		{
@@ -3594,7 +3114,7 @@ public final class Driver implements AutoCloseable
 				}
 				case InFlight.Triage triage -> abandoned.add(triage.triaging().key());
 				// Prompt authors have no logical trial to queue
-				case InFlight.PromptAuthor _, InFlight.Values _, InFlight.Ranking _, InFlight.NearMiss _ ->
+				case InFlight.PromptAuthor _, InFlight.Values _, InFlight.Ranking _ ->
 				{
 				}
 			}
@@ -3621,8 +3141,6 @@ public final class Driver implements AutoCloseable
 		inFlight.clear();
 		judgingQueue.clear();
 		triageQueue.clear();
-		nearMissQueue.clear();
-		nearMissBatches.clear();
 		Campaign before = campaign;
 		for (TrialKey key : abandoned)
 		{
@@ -3661,7 +3179,7 @@ public final class Driver implements AutoCloseable
 				case InFlight.Trial trial -> trial.key();
 				case InFlight.Judge judge -> judge.judging().key();
 				case InFlight.Triage triage -> triage.triaging().key();
-				case InFlight.PromptAuthor _, InFlight.Values _, InFlight.Ranking _, InFlight.NearMiss _ -> null;
+				case InFlight.PromptAuthor _, InFlight.Values _, InFlight.Ranking _ -> null;
 			};
 			if (key == null || !isRemoved(key))
 				continue;

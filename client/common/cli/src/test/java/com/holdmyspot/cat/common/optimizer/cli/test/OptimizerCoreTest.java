@@ -10817,6 +10817,74 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Verifies that a development run, with a qualification record that an earlier version of CAT kept in the data
+	 * directory and cheaper judge profiles on offer, reads no record and starts no session under a candidate: every
+	 * judge session runs under the frozen judge's profile.
+	 *
+	 * @throws Exception if the repository fails
+	 */
+	@Test
+	public void ignoresCarriedQualification() throws Exception
+	{
+		// Requirement: R-L31
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Repository repository = repository(cleanup, _ -> derivation(output -> output.putArray("scope_conditions")));
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			Campaign c = repository.load(id);
+			TrialProfile frozen = c.contract().judge().profile();
+
+			Path root = c.header().root().toRealPath();
+			Path target = c.header().target().toRealPath();
+			Path records = repository.scope().home().resolve("plugins/data/cat-cat/development-judges");
+			Files.createDirectories(records);
+			ObjectNode record = JSON.createObjectNode();
+			record.put("version", 1);
+			record.put("root", root.toString());
+			record.put("target", target.toString());
+			ObjectNode carried = record.putObject("tests").putObject("formatting");
+			ObjectNode profile = carried.putObject("profile");
+			profile.put("model", FakeProfileInventory.CANDIDATES.getFirst().model());
+			profile.put("effort", FakeProfileInventory.CANDIDATES.getFirst().effort());
+			profile.put("tool_output_token_limit", FakeProfileInventory.CANDIDATES.getFirst().toolOutputTokenLimit());
+			carried.put("shadowed", 305);
+			carried.put("spot_checked", 4);
+			carried.put("lenient", 0);
+			carried.put("strict", 2);
+			ObjectNode basis = carried.putObject("basis");
+			basis.put("test_version", "0".repeat(64));
+			basis.put("judge_version", repository.sessions().port().judgeVersion());
+			carried.putObject("labels");
+			String identity = root + "\n" + target;
+			Path file = records.resolve(Sha256.of(identity.getBytes(StandardCharsets.UTF_8)).hex() + ".json");
+			Files.writeString(file, JSON.writeValueAsString(record), StandardCharsets.UTF_8);
+			String before = Files.readString(file, StandardCharsets.UTF_8);
+
+			Campaign evidence = new Builder().confirmed(c.contract(), c.lineage().number()).
+				working(c.development().working()).readyDevelopment().
+				development("formatting", 197, List.of(0, 0, 0, 2)).sound("formatting").build();
+			OptimizerCommandScopeSecrets.getOptimizerCommandScopeAccess().store(repository.scope()).
+				replaceSnapshot(new Campaign(c.header(), c.ceiling(), c.lineages(),
+				c.identity(), c.incumbent(), c.candidates(), c.promptAuthorAttempts(), evidence.development(),
+				c.baseline(), c.attempts(), c.trials(), c.sequences(), c.evidenceRevision(), c.windows(),
+				c.throttle(), c.pendingDecisions(), c.revisionRequested(), c.outcome(), c.delivery(),
+				c.optimization(), c.answeredWarnings(), evidence.testRevisions(), c.plugins()));
+			repository.sessions().sessionDuration(Duration.ofMinutes(12));
+			int judgesBefore = repository.sessions().requests(SessionRole.JUDGE).size();
+
+			ObjectNode result = output(repository, List.of("continue", id, "--background"));
+
+			requireThat(result.path("status").asString(), "status").isEqualTo("awaiting_user");
+			List<SessionRequest> judges = repository.sessions().requests(SessionRole.JUDGE);
+			requireThat(judges.size(), "judges").isGreaterThan(judgesBefore);
+			for (SessionRequest request : judges.subList(judgesBefore, judges.size()))
+				requireThat(request.profile(), "judgeProfile").isEqualTo(frozen);
+			requireThat(Files.readString(file, StandardCharsets.UTF_8), "carriedRecord").isEqualTo(before);
+		}
+	}
+
+	/**
 	 * Indicates whether a request starts a lint trial: before confirmation, only lint runs trials of the held-out part.
 	 *
 	 * @param request the request

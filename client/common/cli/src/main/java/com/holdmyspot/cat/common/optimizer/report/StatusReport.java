@@ -110,8 +110,6 @@ import tools.jackson.databind.node.ObjectNode;
  *   ended with formal failures, in the order they were added
  * @param certifiedEnvironment the environment that the campaign's delivered certification was measured in, or
  *   {@code null} if the campaign delivered none
- * @param developmentJudges the judge of each prompt test's development trials and how the test's candidate judges
- *   have fared, empty before a contract is confirmed
  * @param lint how far lint got with each prompt test before confirmation, or {@code null} if the report shows no lint
  */
 public record StatusReport(ReportStatus status, String campaignId, Lifecycle lifecycle, Phase phase, int attempt,
@@ -126,7 +124,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	AssumptionReport assumptions, List<AttemptSummary> attempts, List<KeepOffer> keepOffers, String claim,
 	List<String> limitations, Map<String, String> conditions, OptimizationReport optimization, List<Revert> reverts,
 	List<AddedTestCaseReport> addedTestCases, CertifiedEnvironment certifiedEnvironment,
-	List<DevelopmentJudgeReport> developmentJudges, LintReport lint)
+	LintReport lint)
 {
 	/**
 	 * The text of an outcome that is not a pass or fail outcome: work stopped and can resume.
@@ -269,8 +267,6 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	 *   ended with formal failures, in the order they were added
 	 * @param certifiedEnvironment the environment that the campaign's delivered certification was measured in, or
 	 *   {@code null} if the campaign delivered none
-	 * @param developmentJudges the judge of each prompt test's development trials and how the test's candidate judges
-	 *   have fared
 	 * @param lint how far lint got with each prompt test before confirmation, or {@code null} if the report shows no
 	 *   lint
 	 * @throws NullPointerException if any argument other than {@code outcome}, {@code outcomeDetail},
@@ -312,7 +308,6 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 		conditions = Map.copyOf(conditions);
 		reverts = List.copyOf(reverts);
 		addedTestCases = List.copyOf(addedTestCases);
-		developmentJudges = List.copyOf(developmentJudges);
 	}
 
 	/**
@@ -416,7 +411,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 			earlyEndShare(campaign, phase, attemptIndex), assumptions,
 			attempts, keepOffers, claim, limitations, conditions,
 			OptimizationReport.of(campaign), campaign.development().reverts(), AddedTestCaseReport.of(campaign),
-			evidence.certifiedEnvironment(), DevelopmentJudgeReport.of(campaign), evidence.lint());
+			evidence.certifiedEnvironment(), evidence.lint());
 	}
 
 	/**

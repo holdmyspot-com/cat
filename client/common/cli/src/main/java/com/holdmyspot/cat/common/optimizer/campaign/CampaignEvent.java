@@ -17,7 +17,6 @@ import com.holdmyspot.cat.common.optimizer.statistics.CapCalibration;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -267,13 +266,11 @@ public sealed interface CampaignEvent
 	 * @param responses each completed turn's assistant messages in order, ending with its final response
 	 * @param files where the trial session's harness events and file changes were retained
 	 * @param judge the profile whose verdict counted, or empty if no judge ran
-	 * @param shadows how each candidate development judge that judged the trial next to the frozen judge compared
-	 *   with it, in the order the candidates started; empty if no candidate judged the trial
 	 * @param endedEarly whether the trial ended before all requested turns because every assertion was settled
 	 */
 	record Complete(TrialKey key, Verdict verdict, String rationale, List<FailedAssertion> failedAssertions,
 		Triage triage, MeasurementIdentity observed, Long inputTokens, List<List<String>> responses, TrialFiles files,
-		Optional<TrialProfile> judge, List<ShadowResult> shadows, boolean endedEarly) implements CampaignEvent
+		Optional<TrialProfile> judge, boolean endedEarly) implements CampaignEvent
 	{
 		/**
 		 * Creates the event.
@@ -290,11 +287,10 @@ public sealed interface CampaignEvent
 		 * @param responses each completed turn's assistant messages in order, ending with its final response
 		 * @param files where the trial session's harness events and file changes were retained
 		 * @param judge the profile whose verdict counted, or empty if no judge ran
-		 * @param shadows how each candidate development judge compared with the frozen judge
 		 * @param endedEarly whether the trial ended before all requested turns because every assertion was settled
 		 * @throws NullPointerException if any of {@code key}, {@code verdict}, {@code rationale},
-		 *   {@code failedAssertions}, {@code observed}, {@code responses}, {@code files}, {@code judge},
-		 *   {@code shadows}, a comparison, a failed assertion, a turn's messages or an assistant message are null
+		 *   {@code failedAssertions}, {@code observed}, {@code responses}, {@code files}, {@code judge}, a failed
+		 *   assertion, a turn's messages or an assistant message are null
 		 * @throws IllegalArgumentException if {@code inputTokens} is negative, a pass has failed assertions, or a
 		 *   {@code triage} exists for a trial that is not a failed {@link Purpose#DEVELOPMENT development} or
 		 *   {@link Purpose#RACE race} trial
@@ -311,8 +307,6 @@ public sealed interface CampaignEvent
 			requireThat(responses, "responses").isNotNull();
 			requireThat(files, "files").isNotNull();
 			requireThat(judge, "judge").isNotNull();
-			requireThat(shadows, "shadows").isNotNull();
-			shadows = List.copyOf(shadows);
 			if (inputTokens != null)
 				requireThat(inputTokens.longValue(), "inputTokens").isNotNegative();
 			if (triage != null)
@@ -339,18 +333,17 @@ public sealed interface CampaignEvent
 		 * @param responses each completed turn's assistant messages
 		 * @param files the trial's retained files
 		 * @param judge the profile whose verdict counted, or empty if none
-		 * @param shadows comparisons of candidate judges, empty if none
 		 */
 		public Complete(TrialKey key, Verdict verdict, String rationale, List<FailedAssertion> failedAssertions,
 			Triage triage, MeasurementIdentity observed, Long inputTokens, List<List<String>> responses, TrialFiles files,
-			Optional<TrialProfile> judge, List<ShadowResult> shadows)
+			Optional<TrialProfile> judge)
 		{
 			this(key, verdict, rationale, failedAssertions, triage, observed, inputTokens, responses, files, judge,
-				shadows, false);
+				false);
 		}
 
 		/**
-		 * Creates the event of a trial that no model judged next to another.
+		 * Creates the event of a trial that no model judged.
 		 *
 		 * @param key the trial
 		 * @param verdict the trial's label
@@ -370,85 +363,7 @@ public sealed interface CampaignEvent
 			TrialFiles files)
 		{
 			this(key, verdict, rationale, failedAssertions, triage, observed, inputTokens, responses, files,
-				Optional.empty(), List.of(), false);
-		}
-	}
-
-	/**
-	 * The frozen judge labeled a prompt test's near misses, so that the test can examine its candidate development
-	 * judges.
-	 * <p>
-	 * <b>Thread Safety:</b> This class is thread-safe.
-	 *
-	 * @param test       the prompt test's identifier
-	 * @param labels     the frozen judge's label of each near-miss reply: {@code true} if it passed the reply
-	 * @param candidates the candidate profiles in examination order, cheapest first
-	 * @param basis      the test's definition and the judge version that the labels rest on, or empty if they are
-	 *                   unknown
-	 * @param carried    the qualification that an earlier campaign on the same target recorded for the test, or empty
-	 *                   if there is none
-	 */
-	record LabelNearMisses(String test, Map<String, Boolean> labels, List<TrialProfile> candidates,
-		Optional<JudgeBasis> basis, Optional<CarriedJudge> carried) implements CampaignEvent
-	{
-		/**
-		 * Creates the event.
-		 *
-		 * @param test       the prompt test's identifier
-		 * @param labels     the frozen judge's label of each near-miss reply
-		 * @param candidates the candidate profiles in examination order
-		 * @param basis      the test's definition and the judge version, or empty
-		 * @param carried    the qualification that an earlier campaign recorded for the test, or empty
-		 * @throws NullPointerException if any argument is null
-		 */
-		public LabelNearMisses
-		{
-			requireThat(test, "test").isNotNull();
-			requireThat(labels, "labels").isNotNull();
-			requireThat(candidates, "candidates").isNotNull();
-			requireThat(basis, "basis").isNotNull();
-			requireThat(carried, "carried").isNotNull();
-			labels = Map.copyOf(labels);
-			candidates = List.copyOf(candidates);
-		}
-
-		/**
-		 * Creates the event without a basis or a carried qualification.
-		 *
-		 * @param test       the prompt test's identifier
-		 * @param labels     the frozen judge's label of each near-miss reply
-		 * @param candidates the candidate profiles in examination order
-		 * @throws NullPointerException if any argument is null
-		 */
-		public LabelNearMisses(String test, Map<String, Boolean> labels, List<TrialProfile> candidates)
-		{
-			this(test, labels, candidates, Optional.empty(), Optional.empty());
-		}
-	}
-
-	/**
-	 * A candidate development judge judged a prompt test's near misses.
-	 * <p>
-	 * <b>Thread Safety:</b> This class is thread-safe.
-	 *
-	 * @param test      the prompt test's identifier
-	 * @param candidate the candidate that judged the near misses
-	 * @param agreed    {@code true} if it labeled every near miss as the frozen judge did
-	 */
-	record CheckNearMisses(String test, TrialProfile candidate, boolean agreed) implements CampaignEvent
-	{
-		/**
-		 * Creates the event.
-		 *
-		 * @param test      the prompt test's identifier
-		 * @param candidate the candidate that judged the near misses
-		 * @param agreed    {@code true} if it labeled every near miss as the frozen judge did
-		 * @throws NullPointerException if {@code test} or {@code candidate} are null
-		 */
-		public CheckNearMisses
-		{
-			requireThat(test, "test").isNotNull();
-			requireThat(candidate, "candidate").isNotNull();
+				Optional.empty(), false);
 		}
 	}
 

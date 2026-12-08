@@ -1567,8 +1567,6 @@ public final class ProposalCheck
 			test.putArray("workspace_files");
 			test.set("test_cases", testCases);
 			test.set("assertions", assertions);
-			if (item.has(ProposalSchema.NEAR_MISSES))
-				test.set(ProposalSchema.NEAR_MISSES, item.get(ProposalSchema.NEAR_MISSES));
 
 			if (!committedTestCases.isEmpty())
 				committed.put(id, committedTestCases);

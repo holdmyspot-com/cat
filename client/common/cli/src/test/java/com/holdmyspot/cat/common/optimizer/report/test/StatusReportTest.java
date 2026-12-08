@@ -12,9 +12,6 @@ import com.holdmyspot.cat.common.optimizer.campaign.PromptAuthorKind;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
 import com.holdmyspot.cat.common.optimizer.campaign.Candidate;
-import com.holdmyspot.cat.common.optimizer.campaign.DevelopmentJudge;
-import com.holdmyspot.cat.common.optimizer.campaign.ExaminedJudge;
-import com.holdmyspot.cat.common.optimizer.campaign.RejectedJudge;
 import com.holdmyspot.cat.common.optimizer.campaign.CertificationParameters;
 import com.holdmyspot.cat.common.optimizer.campaign.CertificationRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.Choice;
@@ -174,72 +171,20 @@ public final class StatusReportTest
 	}
 
 	/**
-	 * The text and JSON reports name the judge of each prompt test's development trials: the frozen judge while no
-	 * candidate was examined, the candidate in examination with its counts, the candidate that qualified, and the
-	 * candidates that were turned down. The text says that certification attempts always use the frozen judge, and
-	 * omits the section while no test has examined a candidate.
+	 * The text and JSON reports hold no development judge: no line names the judge of a prompt test's development
+	 * trials.
 	 */
 	@Test
-	public void reportsDevelopmentJudges()
+	public void reportsNoDevelopmentJudge()
 	{
-		TrialProfile cheap = new TrialProfile("cheap-model", "low");
-		TrialProfile middle = new TrialProfile("middle-model", "medium");
-		TrialProfile expensive = new TrialProfile("expensive-model", "high");
-		Campaign unexamined = new Builder().confirmed().build();
-		StatusReport before = StatusReport.of(unexamined, ReportEvidence.NONE);
-		requireThat(before.summary(ZoneOffset.UTC), "summaryBefore").doesNotContain("Development judges");
-		JsonNode idle = before.toJson(JsonMapper.builder().build()).path("development_judges");
-		requireThat(idle.size(), "tests").isEqualTo(unexamined.contract().tests().size());
-		requireThat(idle.get(0).path("stage").asString(), "stageBefore").isEqualTo("not_examined");
-		requireThat(idle.get(0).path("judge").asString(), "judgeBefore").
-			isEqualTo(unexamined.contract().judge().profile().label());
-		requireThat(idle.get(0).path("frozen").asBoolean(), "frozenBefore").isTrue();
-
-		Campaign campaign = new Builder().confirmed().
-			judge("formatting", new DevelopmentJudge(Map.of(), List.of(), List.of(
-				new ExaminedJudge(middle, DevelopmentJudge.Stage.SHADOWING, 120, 40, 0, 0, 3),
-				ExaminedJudge.started(expensive)),
-				List.of(new RejectedJudge(cheap, RejectedJudge.Rejection.NEAR_MISS, 0, 0, 0, 0)), Optional.empty(), 0,
-				0)).
-			judge("plain_list", new DevelopmentJudge(Map.of(), List.of(), List.of(
-				new ExaminedJudge(cheap, DevelopmentJudge.Stage.QUALIFIED, 299, 0, 31, 0, 2)), List.of(), Optional.empty(),
-				0, 0)).
-			judge("safety", new DevelopmentJudge(Map.of(), List.of(), List.of(),
-				List.of(new RejectedJudge(cheap, RejectedJudge.Rejection.SPOT_CHECK, 299, 12, 1, 2)), Optional.empty(), 0,
-				0)).
-			build();
+		// Requirement: R-L31
+		Campaign campaign = new Builder().confirmed().build();
 		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE);
 
-		String summary = report.summary(ZoneOffset.UTC);
-		requireThat(summary, "summary").contains("Development judges (certification attempts, baselines and " +
-			"control comparisons always count the frozen judge's verdicts):").
-			contains("test formatting: frozen judge " + campaign.contract().judge().profile().label() +
-				"; candidate " + middle.label() + " is shadowing it: 120 trials shadowed (40 held-out), 0 lenient and 3 " +
-				"strict disagreements; candidate " + expensive.label() + " has not judged the near misses yet; rejected " +
-				cheap.label() + " (judged a near miss differently from the frozen judge").
-			contains("test plain_list: candidate " + cheap.label() +
-				"; 299 trials shadowed (0 held-out), 31 spot-checked, 0 lenient and 2 strict disagreements").
-			contains("test safety: frozen judge " + campaign.contract().judge().profile().label() +
-				"; no candidate is left; rejected " + cheap.label() + " (disagreed too often in spot checks");
-		JsonNode judges = report.toJson(JsonMapper.builder().build()).path("development_judges");
-		JsonNode formatting = judges.get(0);
-		requireThat(formatting.path("test").asString(), "test").isEqualTo("formatting");
-		requireThat(formatting.path("stage").asString(), "stage").isEqualTo("shadowing");
-		requireThat(formatting.path("examining").asString(), "examining").isEqualTo(middle.label());
-		requireThat(formatting.path("frozen").asBoolean(), "frozen").isTrue();
-		requireThat(formatting.path("shadowed").asInt(), "shadowed").isEqualTo(120);
-		requireThat(formatting.path("strict_disagreements").asInt(), "strict").isEqualTo(3);
-		requireThat(formatting.path("held_out").asInt(), "heldOut").isEqualTo(40);
-		requireThat(formatting.path("candidates").size(), "candidates").isEqualTo(2);
-		requireThat(formatting.path("candidates").get(1).path("stage").asString(), "secondStage").
-			isEqualTo("near_misses");
-		requireThat(formatting.path("rejected").get(0).path("reason").asString(), "reason").isEqualTo("near_miss");
-		JsonNode plainList = judges.get(1);
-		requireThat(plainList.path("judge").asString(), "qualifiedJudge").isEqualTo(cheap.label());
-		requireThat(plainList.path("frozen").asBoolean(), "qualifiedFrozen").isFalse();
-		requireThat(plainList.path("spot_checked").asInt(), "spotChecked").isEqualTo(31);
-		requireThat(judges.get(2).path("rejected").get(0).path("reason").asString(), "spotReason").
-			isEqualTo("spot_check");
+		requireThat(report.summary(ZoneOffset.UTC), "summary").doesNotContain("Development judges").
+			doesNotContain("shadowing").doesNotContain("near miss");
+		requireThat(report.toJson(JsonMapper.builder().build()).has("development_judges"), "hasDevelopmentJudges").
+			isFalse();
 	}
 
 	/**
@@ -362,7 +307,7 @@ public final class StatusReportTest
 			campaign = Transitions.apply(campaign, new CampaignEvent.Start(key));
 			CampaignEvent.Complete complete = new CampaignEvent.Complete(key, Verdict.PASS, "", List.of(), null,
 				campaign.identity(), null, List.of(List.of("done")), Builder.FILES, Optional.empty(),
-				List.of(), sequence == 0);
+				sequence == 0);
 			requireThat(complete.endedEarly(), "completionEndedEarly").isEqualTo(sequence == 0);
 			campaign = Transitions.apply(campaign, complete);
 		}

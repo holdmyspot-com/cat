@@ -6532,9 +6532,7 @@ public final class OptimizerCore implements Core
 			scope.calibrator(),
 			new ProcessHandleTerminator(), new LeftoverNestedSessions(scope.sessions(), scope.json()), editableFiles,
 			promptSources, known, lockFile(campaign.header().id()), scope.random(),
-			runSettings(), scope.json(), scope.profiles().candidateJudgeProfiles(), scope.judgeRecords(),
-			evaluators,
-			scope.temporaryDirectory());
+			runSettings(), scope.json(), evaluators, scope.temporaryDirectory());
 	}
 
 	/**

@@ -66,8 +66,7 @@ public record JudgedAssertion(Assertion assertion, Requirement requirement)
 
 	/**
 	 * Returns every assertion of a test that the judge may decide, whatever a trial's built-in tools found: those
-	 * without a {@code tool}, and those whose {@code tool} leaves its failure to the judge. A reply that is judged
-	 * without a trial, such as a near miss, is judged against these.
+	 * without a {@code tool}, and those whose {@code tool} leaves its failure to the judge.
 	 *
 	 * @param test         the prompt test
 	 * @param requirements every requirement of the contract

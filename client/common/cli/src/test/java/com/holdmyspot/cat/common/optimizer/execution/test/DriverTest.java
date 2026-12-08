@@ -9273,6 +9273,41 @@ public final class DriverTest
 	}
 
 	/**
+	 * A development trial starts one judge session per evidence scope, every one under the frozen judge's profile.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void judgesOnlyUnderFrozenProfile() throws IOException
+	{
+		// Requirement: R-L31
+		Contract contract = withMixedEvidenceScopes();
+		TrialProfile frozen = contract.judge().profile();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
+				developing(contract).window(8).build());
+			harness.trials(request -> harness.completed("a reply", DriverHarness.MODEL));
+			harness.judges(request -> harness.judged(request, Verdict.PASS, "The scope holds."));
+			int before = developmentOutcomes(harness.campaign());
+			try (Driver driver = harness.open())
+			{
+				harness.runUntil(driver, state -> developmentOutcomes(state) >= before + 6);
+				harness.settle(driver);
+			}
+			List<SessionRequest> judges = judgeRequests(harness);
+			requireThat(judges.isEmpty(), "noJudgeSessions").isFalse();
+			for (SessionRequest request : judges)
+				requireThat(request.profile(), "profile").isEqualTo(frozen);
+			List<SessionRequest> actions = judges.stream().filter(request -> !request.readOnly().isEmpty()).toList();
+			long response = judges.stream().filter(request -> request.readOnly().isEmpty()).count();
+			requireThat(actions.size(), "actionsSessions").isEqualTo(judges.size() - (int) response);
+			requireThat(actions.stream().map(request -> request.readOnly().getFirst()).distinct().count(),
+				"trialsJudgedByActions").isEqualTo((long) actions.size());
+		}
+	}
+
+	/**
 	 * Trials of one test case whose replies are identical but whose projects and transcripts differ share one
 	 * {@code response} session, whose verdicts the store records, and each start their own {@code actions} session,
 	 * at once and without waiting for another trial's, whose verdicts the store never records.

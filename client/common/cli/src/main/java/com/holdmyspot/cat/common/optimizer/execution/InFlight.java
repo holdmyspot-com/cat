@@ -2,7 +2,6 @@ package com.holdmyspot.cat.common.optimizer.execution;
 
 import com.holdmyspot.cat.common.optimizer.campaign.Candidate;
 import com.holdmyspot.cat.common.optimizer.campaign.FailedAssertion;
-import com.holdmyspot.cat.common.optimizer.campaign.ShadowResult;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
 import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
@@ -56,16 +55,6 @@ sealed interface InFlight
 	 * @param handle the session
 	 */
 	record Judge(Judging judging, SessionHandle handle) implements InFlight
-	{
-	}
-
-	/**
-	 * A judge session that decides a near-miss reply.
-	 *
-	 * @param job the reply that the judge decides
-	 * @param handle the session
-	 */
-	record NearMiss(NearMissJob job, SessionHandle handle) implements InFlight
 	{
 	}
 
@@ -151,17 +140,13 @@ sealed interface InFlight
 	 * @param attempt the judge attempt, from 1
 	 * @param concurrency the number of trial sessions running immediately after the trial's session started
 	 * @param judge the judge that decides the assertions
-	 * @param seat the judge's part in the trial's verdict
-	 * @param group the frozen judge and the candidates that all judge the scope's assertions, or {@code null} if one
-	 *   judge decides
 	 * @param recording the stored verdicts that the session's verdicts join, or {@code null} if the assertions are of
 	 *   the {@code actions} scope, whose verdicts are never recorded
 	 * @param trial the judging of every evidence scope of the trial, which completes the trial
 	 */
 	record Judging(TrialKey key, DrawnTestCase testCase, SessionResult.Completed evidence,
 		String evidenceSection, List<JudgedAssertion> assertions, List<BuiltInToolResult> results, int attempt,
-		int concurrency, JudgeProfile judge, Seat seat, ShadowGroup group, Recording recording,
-		TrialJudgments trial)
+		int concurrency, JudgeProfile judge, Recording recording, TrialJudgments trial)
 	{
 		/**
 		 * The stored verdicts of a judged trial's {@code response} assertions and the trials that wait for its judge
@@ -189,30 +174,6 @@ sealed interface InFlight
 		}
 
 		/**
-		 * A judge's part in the trial's verdict.
-		 */
-		enum Seat
-		{
-			/**
-			 * The frozen judge decides alone.
-			 */
-			FROZEN_ALONE,
-			/**
-			 * A qualified candidate decides alone.
-			 */
-			CANDIDATE_ALONE,
-			/**
-			 * The frozen judge decides, and candidates judge the trial too.
-			 */
-			FROZEN_OF_GROUP,
-			/**
-			 * A candidate judges the trial that the frozen judge decides.
-			 */
-			CANDIDATE_OF_GROUP
-		}
-
-
-		/**
 		 * Returns the next judge attempt with the same evidence.
 		 *
 		 * @return the attempt
@@ -220,7 +181,7 @@ sealed interface InFlight
 		Judging retry()
 		{
 			return new Judging(key, testCase, evidence, evidenceSection, assertions, results, attempt + 1,
-				concurrency, judge, seat, group, recording, trial);
+				concurrency, judge, recording, trial);
 		}
 	}
 
@@ -239,11 +200,10 @@ sealed interface InFlight
 	 * @param attempt the triage attempt, from 1
 	 * @param concurrency the number of trial sessions running immediately after the trial's session started
 	 * @param judge the profile of the judge whose verdict failed the trial, or empty if a built-in tool did
-	 * @param shadows the comparisons of candidate judges with the frozen judge, empty if none judged the trial
 	 */
 	record Triaging(TrialKey key, DrawnTestCase testCase, SessionResult.Completed evidence, String evidenceSection,
 		List<BuiltInToolResult> results, String rationale, List<FailedAssertion> failures, int attempt,
-		int concurrency, Optional<TrialProfile> judge, List<ShadowResult> shadows)
+		int concurrency, Optional<TrialProfile> judge)
 	{
 		/**
 		 * Returns the next triage attempt with the same evidence.
@@ -253,7 +213,7 @@ sealed interface InFlight
 		Triaging retry()
 		{
 			return new Triaging(key, testCase, evidence, evidenceSection, results, rationale, failures, attempt + 1,
-				concurrency, judge, shadows);
+				concurrency, judge);
 		}
 	}
 }

@@ -290,7 +290,7 @@ public final class RaceDriverTest
 			seed.attempts(),
 			seed.trials(), seed.sequences(), seed.evidenceRevision(), seed.windows(), seed.throttle(),
 			seed.pendingDecisions(), seed.revisionRequested(), seed.outcome(), seed.delivery(), seed.optimization(),
-			seed.answeredWarnings(), seed.testRevisions(), seed.plugins(), seed.judges()));
+			seed.answeredWarnings(), seed.testRevisions(), seed.plugins()));
 		return harness;
 	}
 

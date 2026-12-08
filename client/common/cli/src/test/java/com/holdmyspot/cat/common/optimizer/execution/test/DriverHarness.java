@@ -23,7 +23,6 @@ import com.holdmyspot.cat.common.optimizer.cli.test.GitlessForks;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestLocations;
 import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
-import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveredTest;
 import com.holdmyspot.cat.common.optimizer.delivery.Delivery;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveryResult;
@@ -64,7 +63,6 @@ import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort.FakeSession
 import com.holdmyspot.cat.common.optimizer.port.test.FakeWorkspacePort;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
 import com.holdmyspot.cat.common.optimizer.store.CertificationHistoryJson;
-import com.holdmyspot.cat.common.optimizer.store.DevelopmentJudgeRecords;
 import com.holdmyspot.cat.common.optimizer.store.FileCampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.FileCandidateOverlays;
 import com.holdmyspot.cat.common.optimizer.store.test.AliasedOverlays;
@@ -189,8 +187,6 @@ public final class DriverHarness
 	 */
 	private List<FakeProcessHandle> processes = List.of();
 	private SliceSettings settings = SliceSettings.DEFAULT;
-	private List<TrialProfile> candidateJudges = List.of();
-	private DevelopmentJudgeRecords judgeRecords = DevelopmentJudgeRecords.none();
 	private Path temporaryDirectory;
 	private Set<Path> promptSources = Set.of(PROMPT);
 	private final List<Integer> openTrials = new ArrayList<>();
@@ -437,7 +433,7 @@ public final class DriverHarness
 			new EditableFiles(Set.of(PROMPT), Set.of(), fork), promptSources,
 			new MeasurementIdentity(environment, cellConditions), directory.resolve("campaign.lock"), new Random(7),
 			settings, json,
-			candidateJudges, judgeRecords, evaluators, temporaryDirectory);
+			evaluators, temporaryDirectory);
 	}
 
 	/**
@@ -811,27 +807,6 @@ public final class DriverHarness
 		return new SessionResult.Completed(directory.resolve("judge-transcript"), List.of(List.of(response)),
 			directory.resolve("judge-effects"), directory.resolve("judge-initial-project"), JUDGE_MODEL, null, null,
 			List.of(), PROMPT_SOURCES, List.of());
-	}
-
-	/**
-	 * Replaces the profiles that drivers opened later may examine as development judges.
-	 *
-	 * @param value the candidate profiles, cheapest first
-	 */
-	public void candidateJudges(List<TrialProfile> value)
-	{
-		candidateJudges = List.copyOf(value);
-	}
-
-	/**
-	 * Replaces the development judge records that drivers opened later look up when a test's near misses are labeled.
-	 * They start as records that keep nothing.
-	 *
-	 * @param value the records
-	 */
-	public void judgeRecords(DevelopmentJudgeRecords value)
-	{
-		judgeRecords = value;
 	}
 
 	/**

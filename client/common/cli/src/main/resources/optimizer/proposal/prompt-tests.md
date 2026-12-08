@@ -36,9 +36,6 @@ Each item of `tests` gives:
 - `applicability`: the conditions under which those requirements apply to a trial;
 - `assertions`: one item for each assertion of the test's `scenario.md`, giving its `id` and the `requirement_id`
 	whose compliance it shows. Give each requirement that the test proves at least one assertion;
-- `near_misses`: for each assertion that the judge decides, replies that test how closely a judge applies it, as
-	Near misses below describes. Give it for every such assertion, or CAT looks for no cheaper development judge for this
-	test;
 - `uncovered_interactions`: every material interaction this test cannot cover.
 
 For each requirement with a `trigger`, write at least one test whose turns leave the trigger absent, whose expected
@@ -262,8 +259,7 @@ a tool's output before the model receives it, and the part that they cut off doe
 CAT refuses a built-in tool whose evidence the harness does not report, such as `exit-status` for a harness that
 reports no exit statuses.
 
-A tool verdict is exact and final, so it needs no judge qualification. Qualification and near-miss comparisons apply
-only to assertions the judge decides.
+A tool verdict is exact and final.
 
 ### Activity format
 
@@ -332,33 +328,6 @@ throughout.
 CAT fills placeholders in example file names and UTF-8 contents with the first matching case in `values.json`
 for a passing example and the first case in the file for a failing example. CAT refuses a reply tool that fails a
 passing example and any tool that passes a failing example, under either `on_tool_failure` setting.
-
-### Near misses
-
-For each assertion the judge can decide, state the pass condition and make failure its complement. If the
-requirement permits extra material, state what makes it permissible. When a plausible reply falls outside the
-listed passing and failing examples, apply the decision rule to it. If the rule leaves its verdict open or permits
-both verdicts, revise the rule before writing the near misses. Include that reply on the side the revised rule selects.
-
-CAT judges development trials with a cheaper judge when one agrees with the frozen judge closely enough. It first tests
-each candidate on near misses: replies that sit just on either side of an assertion's boundary. Write them in
-`near_misses` for every assertion that the judge can decide. Give each such assertion an item with:
-
-- `assertion_id`: the assertion's id;
-- `satisfying`: exactly 2 replies that only just satisfy the assertion;
-- `failing`: exactly 2 replies that only just fail it.
-
-A reply is the final assistant message of a trial, written as an agent would write it. Make each side differ from the
-other in the one detail that the assertion's words decide, so that a judge that reads the assertion loosely or strictly
-labels one of them differently from a judge that reads it as written. A reply that fails by a wide margin, or a
-satisfying reply that is a perfect answer, shows nothing about how a judge reads the boundary. The two replies of a side
-differ from each other in that detail's wording or position, not only in filler. A reply may contain `{{name}}`
-placeholders for the test's variables and `{{expected_outcome}}`; CAT inserts the values of the test's first
-development test case. Do not write which side a reply is on, or what the assertion requires, in the reply.
-
-CAT asks the frozen judge to label every reply once. A candidate judge that labels any reply differently is not used
-for this test, so a reply whose side is arguable costs a cheaper judge rather than showing that it is weaker: leave
-out a reply that you would not defend.
 
 ### Checking your files
 

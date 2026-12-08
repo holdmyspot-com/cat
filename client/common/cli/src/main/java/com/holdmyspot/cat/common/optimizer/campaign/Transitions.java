@@ -174,10 +174,6 @@ public final class Transitions
 			}
 			case CampaignEvent.ReportUnavailable report -> reportUnavailable(draft, report.outcome());
 			case CampaignEvent.WarnBlockedEdits warn -> warnBlockedEdits(draft, warn.warnings());
-			case CampaignEvent.LabelNearMisses label -> draft.judges.putIfAbsent(label.test(),
-				DevelopmentJudge.start(label.labels(), label.candidates(), label.basis(), label.carried()));
-			case CampaignEvent.CheckNearMisses check -> draft.judges.computeIfPresent(check.test(),
-				(_, judge) -> judge.nearMissesChecked(check.candidate(), check.agreed()));
 		}
 		TrialAdoption.settle(draft);
 		TrialAdoption.checkReviewPoints(draft);
@@ -821,11 +817,6 @@ public final class Transitions
 			trial.allocation(), TrialState.JUDGED, complete.verdict(), complete.rationale(), complete.failedAssertions(),
 			complete.triage(), trial.infrastructureFailures(), trial.infrastructureAttempts(), trial.observations(),
 			complete.responses(), complete.files(), complete.judge(), complete.endedEarly()));
-		String test = trial.testCase().testId();
-		if (trial.key().purpose() == Purpose.DEVELOPMENT)
-			draft.judges.computeIfPresent(test, (_, judge) -> judge.developmentTrialJudged());
-		for (ShadowResult shadow : complete.shadows())
-			draft.judges.computeIfPresent(test, (_, judge) -> judge.trialShadowed(shadow));
 	}
 
 	/**

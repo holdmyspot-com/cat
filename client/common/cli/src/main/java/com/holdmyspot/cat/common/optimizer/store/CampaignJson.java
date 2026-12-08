@@ -79,7 +79,6 @@ import com.holdmyspot.cat.common.optimizer.campaign.ApproachOrder;
 import com.holdmyspot.cat.common.optimizer.campaign.ApproachAssignment;
 import com.holdmyspot.cat.common.optimizer.campaign.PromptAuthorApproach;
 import com.holdmyspot.cat.common.optimizer.campaign.SequenceGroup;
-import com.holdmyspot.cat.common.optimizer.campaign.ShadowResult;
 import com.holdmyspot.cat.common.optimizer.campaign.Throttle;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialFiles;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
@@ -184,9 +183,9 @@ import tools.jackson.databind.node.ObjectNode;
  * cells for counting its rounds without progress; a development without one has counted no round for any test, so
  * campaigns that started before CAT counted them still load.
  * <p>
- * A campaign snapshot has a {@code development_judges} object only when CAT has examined a candidate development judge
- * for a prompt test, and a trial outcome has a {@code judge} or a {@code shadow} object only when a model judged it;
- * a document without them reads as no candidate examined and no judge recorded.
+ * A trial outcome has a {@code judge} object only when a model judged it; a document without one reads as no judge
+ * recorded. A campaign snapshot that holds a {@code development_judges} object, or an outcome that holds
+ * {@code shadow} or {@code shadows}, comes from a version of CAT that examined cheaper judges; reading ignores them.
  * <p>
  * A test case, or a failure group, has a {@code boundary_class} only when it is tagged; a campaign snapshot written
  * before test cases carried a boundary class has none, and reads as untagged test cases and groups with an empty
@@ -306,8 +305,6 @@ final class CampaignJson
 		root.put("prompt_author_attempts", campaign.promptAuthorAttempts());
 		root.set("development", writeDevelopment(campaign.development()));
 		root.set("optimization", writeOptimization(campaign.optimization()));
-		if (!campaign.judges().isEmpty())
-			root.set("development_judges", DevelopmentJudgeJson.write(json, campaign.judges()));
 		IncumbentBaseline baseline = campaign.baseline();
 		if (baseline == null)
 			root.putNull("baseline");
@@ -451,7 +448,7 @@ final class CampaignJson
 			longInteger(root, "evidence_revision"), windows,
 			readThrottle(field(root, "throttle")), pending, bool(root, "revision_requested"),
 			nullableConstant(root, "outcome", Outcome.class), delivery, readOptimization(field(root, "optimization")),
-			answered, readTestRevisions(field(root, "test_revisions")), plugins, DevelopmentJudgeJson.read(root),
+			answered, readTestRevisions(field(root, "test_revisions")), plugins,
 			readEvaluatorPlugins(root, header));
 	}
 
@@ -1111,13 +1108,7 @@ final class CampaignJson
 			node.set("responses", writeResponses(outcome.responses()));
 			node.set("files", writeFiles(outcome.files()));
 			if (outcome.judge().isPresent())
-				DevelopmentJudgeJson.writeProfile(node.putObject("judge"), outcome.judge().get());
-			if (!outcome.shadows().isEmpty())
-			{
-				ArrayNode shadows = node.putArray("shadows");
-				for (ShadowResult shadow : outcome.shadows())
-					DevelopmentJudgeJson.writeShadow(shadows.addObject(), shadow);
-			}
+				writeProfile(node.putObject("judge"), outcome.judge().get());
 			node.put("ended_early", outcome.endedEarly());
 		}
 		return root;
@@ -1144,19 +1135,11 @@ final class CampaignJson
 		{
 			Optional<TrialProfile> judge = Optional.empty();
 			if (outcomeNode.has("judge"))
-				judge = Optional.of(DevelopmentJudgeJson.readProfile(field(outcomeNode, "judge")));
-			List<ShadowResult> shadows = new ArrayList<>();
-			if (outcomeNode.has("shadow"))
-				shadows.add(DevelopmentJudgeJson.readShadow(field(outcomeNode, "shadow")));
-			if (outcomeNode.has("shadows"))
-			{
-				for (JsonNode shadow : elements(outcomeNode, "shadows"))
-					shadows.add(DevelopmentJudgeJson.readShadow(shadow));
-			}
+				judge = Optional.of(readProfile(field(outcomeNode, "judge")));
 			outcome = new CampaignEvent.Complete(key, constant(outcomeNode, "verdict", Verdict.class),
 				text(outcomeNode, "rationale"), readFailedAssertions(outcomeNode), readTriage(outcomeNode),
 				readIdentity(field(outcomeNode, "observed")), nullableLong(outcomeNode, "input_tokens"),
-				readResponses(outcomeNode), readFiles(outcomeNode), judge, shadows,
+				readResponses(outcomeNode), readFiles(outcomeNode), judge,
 				outcomeNode.has("ended_early") && bool(outcomeNode, "ended_early"));
 		}
 		List<TrialSession> sessions = new ArrayList<>();
@@ -2520,7 +2503,7 @@ final class CampaignJson
 		node.set("files", writeFiles(trial.files()));
 		node.put("ended_early", trial.endedEarly());
 		if (trial.judge().isPresent())
-			DevelopmentJudgeJson.writeProfile(node.putObject("judge"), trial.judge().get());
+			writeProfile(node.putObject("judge"), trial.judge().get());
 		return node;
 	}
 
@@ -2536,13 +2519,42 @@ final class CampaignJson
 		String rationale = nullableText(node, "rationale");
 		Optional<TrialProfile> judge = Optional.empty();
 		if (node.has("judge"))
-			judge = Optional.of(DevelopmentJudgeJson.readProfile(field(node, "judge")));
+			judge = Optional.of(readProfile(field(node, "judge")));
 		return new LogicalTrial(readKey(field(node, "key")), readTestCase(field(node, "test_case")),
 			readIdentity(field(node, "identity")), readAllocation(field(node, "allocation")),
 			constant(node, "state", TrialState.class), verdict, rationale, readFailedAssertions(node),
 			readTriage(node),
 			integer(node, "infrastructure_failures"), readInfrastructureAttempts(node), integer(node, "observations"),
 			readResponses(node), readFiles(node), judge, node.has("ended_early") && bool(node, "ended_early"));
+	}
+
+	/**
+	 * Writes a trial profile into an object.
+	 *
+	 * @param node    the object to write to
+	 * @param profile the profile
+	 */
+	private static void writeProfile(ObjectNode node, TrialProfile profile)
+	{
+		node.put("model", profile.model());
+		node.put("effort", profile.effort());
+		node.put("tool_output_token_limit", profile.toolOutputTokenLimit());
+	}
+
+	/**
+	 * Reads a trial profile.
+	 *
+	 * @param node the object that holds the profile
+	 * @return the profile
+	 * @throws IllegalArgumentException if the object does not describe a valid profile
+	 */
+	private static TrialProfile readProfile(JsonNode node)
+	{
+		TrialProfile profile = TrialProfile.stored(text(node, "model"), text(node, "effort"));
+		int tokens = integer(node, "tool_output_token_limit");
+		if (tokens == 0)
+			return profile;
+		return profile.withToolOutputTokenLimit(tokens);
 	}
 
 	/**

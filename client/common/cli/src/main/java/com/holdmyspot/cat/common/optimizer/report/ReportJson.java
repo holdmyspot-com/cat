@@ -5,9 +5,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.AssumptionCheck;
 import com.holdmyspot.cat.common.optimizer.campaign.CommandCounts;
 import com.holdmyspot.cat.common.optimizer.campaign.Purpose;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementCondition;
-import com.holdmyspot.cat.common.optimizer.campaign.ExaminedJudge;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
-import com.holdmyspot.cat.common.optimizer.campaign.RejectedJudge;
 import com.holdmyspot.cat.common.optimizer.campaign.Revert;
 import com.holdmyspot.cat.common.optimizer.contract.Cell;
 import com.holdmyspot.cat.common.optimizer.contract.ProfileBinding;
@@ -75,7 +73,6 @@ final class ReportJson
 		OptimizationJson.write(root, report.optimization());
 		reverts(root.putArray("reverts"), report.reverts());
 		addedTestCases(root.putArray("added_test_cases"), report.addedTestCases());
-		developmentJudges(root.putArray("development_judges"), report.developmentJudges());
 		lint(root, report.lint());
 		StatusReport.Concurrency concurrency = report.concurrency();
 		ObjectNode concurrencyNode = root.putObject("concurrency");
@@ -204,53 +201,6 @@ final class ReportJson
 		strings(trialCheck.putArray("failures"), lint.trialCheck().failures());
 		trialCheck.put("round", lint.trialCheck().round());
 		node.put("replaced_held_out_test_cases", lint.replaced());
-	}
-
-	/**
-	 * Adds the judge of each prompt test's development trials.
-	 *
-	 * @param array the report's array of development judges
-	 * @param judges the judges, in the contract's order of tests
-	 */
-	private static void developmentJudges(ArrayNode array, List<DevelopmentJudgeReport> judges)
-	{
-		for (DevelopmentJudgeReport judge : judges)
-		{
-			ObjectNode node = array.addObject();
-			node.put("test", judge.test());
-			node.put("judge", judge.judge());
-			node.put("frozen", judge.frozen());
-			node.put("stage", judge.stage());
-			putText(node, "examining", judge.examining());
-			node.put("shadowed", judge.shadowed());
-			node.put("held_out", judge.heldOut());
-			node.put("spot_checked", judge.spotChecked());
-			node.put("lenient_disagreements", judge.lenient());
-			node.put("strict_disagreements", judge.strict());
-			ArrayNode candidates = node.putArray("candidates");
-			for (ExaminedJudge candidate : judge.candidates())
-			{
-				ObjectNode element = candidates.addObject();
-				element.put("judge", candidate.profile().label());
-				element.put("stage", EnumNames.lowerCase(candidate.stage()));
-				element.put("shadowed", candidate.shadowed());
-				element.put("held_out", candidate.heldOut());
-				element.put("spot_checked", candidate.spotChecked());
-				element.put("lenient_disagreements", candidate.lenient());
-				element.put("strict_disagreements", candidate.strict());
-			}
-			ArrayNode rejected = node.putArray("rejected");
-			for (RejectedJudge turnedDown : judge.rejected())
-			{
-				ObjectNode element = rejected.addObject();
-				element.put("judge", turnedDown.profile().label());
-				element.put("reason", EnumNames.lowerCase(turnedDown.reason()));
-				element.put("shadowed", turnedDown.shadowed());
-				element.put("spot_checked", turnedDown.spotChecked());
-				element.put("lenient_disagreements", turnedDown.lenient());
-				element.put("strict_disagreements", turnedDown.strict());
-			}
-		}
 	}
 
 	/**

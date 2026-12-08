@@ -68,6 +68,7 @@ import com.holdmyspot.cat.common.optimizer.report.StatusReport;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.DeliveryJournal;
 import com.holdmyspot.cat.common.optimizer.store.FileCampaignStore;
+import com.holdmyspot.cat.common.optimizer.store.TrialRecord;
 import com.holdmyspot.cat.common.optimizer.store.TrialRecovery;
 import com.holdmyspot.cat.common.optimizer.store.WriteStep;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -81,12 +82,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Lifecycle;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialFiles;
 import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
 import com.holdmyspot.cat.common.optimizer.campaign.CellCounts;
-import com.holdmyspot.cat.common.optimizer.campaign.DevelopmentJudge;
-import com.holdmyspot.cat.common.optimizer.campaign.ExaminedJudge;
-import com.holdmyspot.cat.common.optimizer.campaign.JudgeBasis;
 import com.holdmyspot.cat.common.optimizer.campaign.DiagnosticRerun;
-import com.holdmyspot.cat.common.optimizer.campaign.RejectedJudge;
-import com.holdmyspot.cat.common.optimizer.campaign.ShadowResult;
 import com.holdmyspot.cat.common.optimizer.campaign.Failure;
 import com.holdmyspot.cat.common.optimizer.campaign.Impact;
 import com.holdmyspot.cat.common.optimizer.campaign.LogicalTrial;
@@ -2223,80 +2219,65 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 	}
 
 	/**
-	 * Verifies that the development judge of each prompt test survives a reload with its labels, its candidates, the
-	 * candidates it turned down and its counts, that the snapshot names nothing when no test has a choice, and that a
-	 * snapshot written before CAT chose development judges loads with no candidate examined.
+	 * Verifies that a campaign stored with a development judge state, and a trial record whose outcome holds shadow
+	 * comparisons, load as the campaign and the record without them, and that rewriting the snapshot drops the state.
 	 *
 	 * @throws IOException if the store fails
 	 */
 	@Test
-	public void storesDevelopmentJudges() throws IOException
+	public void ignoresRetiredJudgeState() throws IOException
 	{
+		// Requirement: R-L31
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path campaigns = cleanup.add(Files.createTempDirectory("cat-campaign-judges-"));
+			Path campaigns = cleanup.add(Files.createTempDirectory("cat-campaign-retired-judges-"));
 			FileCampaignStore store = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
 			store.replaceSnapshot(new Builder().header(header(ID)).confirmed().working(1).build());
 			Path snapshot = heldOutDirectory(campaigns).resolve("campaign.json");
-			requireThat(JSON.readTree(Files.readString(snapshot, UTF_8)).has("development_judges"),
-				"namedWithoutChoices").isFalse();
+			Campaign expected = store.load(ID).orElseThrow();
 
-			TrialProfile cheap = new TrialProfile("cheap-model", "low", 4_000);
+			TrialProfile cheap = new TrialProfile("cheap-model", "low");
 			TrialProfile middle = new TrialProfile("middle-model", "medium");
-			TrialProfile expensive = new TrialProfile("expensive-model", "high");
-			Map<String, DevelopmentJudge> judges = new LinkedHashMap<>();
-			judges.put("formatting", new DevelopmentJudge(Map.of("tone/satisfying/1", true, "tone/failing/1", false),
-				List.of(), List.of(new ExaminedJudge(middle, DevelopmentJudge.Stage.SHADOWING, 120, 40, 0, 0, 3)),
-				List.of(new RejectedJudge(cheap, RejectedJudge.Rejection.NEAR_MISS, 0, 0, 0, 0)),
-				Optional.of(new JudgeBasis(Sha256.of("formatting".getBytes(UTF_8)), 2)), 57, 3));
-			judges.put("safety", new DevelopmentJudge(Map.of("safe/satisfying/1", true), List.of(),
-				List.of(new ExaminedJudge(cheap, DevelopmentJudge.Stage.QUALIFIED, 299, 0, 7, 0, 1)), List.of(),
-				Optional.empty(), 0, 0));
-			judges.put("plain_list", new DevelopmentJudge(Map.of(), List.of(), List.of(),
-				List.of(new RejectedJudge(cheap, RejectedJudge.Rejection.SPOT_CHECK, 299, 12, 1, 2)), Optional.empty(),
-				0, 0));
-			judges.put("two_candidates", new DevelopmentJudge(Map.of(), List.of(expensive),
-				List.of(new ExaminedJudge(cheap, DevelopmentJudge.Stage.SHADOWING, 20, 5, 0, 0, 9),
-					ExaminedJudge.started(middle)), List.of(), Optional.empty(), 0, 0));
-			Campaign campaign = new Builder().header(header(ID)).confirmed().working(1).
-				judge("formatting", judges.get("formatting")).judge("safety", judges.get("safety")).
-				judge("plain_list", judges.get("plain_list")).judge("two_candidates", judges.get("two_candidates")).
-				build();
-			store.replaceSnapshot(campaign);
+			ObjectNode root = (ObjectNode) JSON.readTree(Files.readString(snapshot, UTF_8));
+			ObjectNode judge = root.putObject("development_judges").putObject("formatting");
+			judge.put("stage", "shadowing");
+			judge.putObject("labels").put("tone/satisfying/1", true);
+			judge.putArray("candidates").add(profileNode(cheap)).add(profileNode(middle));
+			judge.putArray("rejected");
+			judge.put("shadowed", 120);
+			judge.put("spot_checked", 4);
+			judge.put("lenient", 2);
+			judge.put("strict", 3);
+			Files.writeString(snapshot, JSON.writeValueAsString(root), UTF_8);
 
 			Campaign loaded = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()).load(ID).orElseThrow();
-			requireThat(loaded.judges(), "judges").isEqualTo(judges);
-			requireThat(loaded, "campaign").isEqualTo(campaign);
+			requireThat(loaded, "campaign").isEqualTo(expected);
+			new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()).replaceSnapshot(loaded);
+			requireThat(JSON.readTree(Files.readString(snapshot, UTF_8)).has("development_judges"),
+				"rewrittenState").isFalse();
 
-			// A state written before a test could examine several candidates names them in one list, the first in
-			// examination
-			ObjectNode root = (ObjectNode) JSON.readTree(Files.readString(snapshot, UTF_8));
-			ObjectNode earlier = ((ObjectNode) root.get("development_judges")).putObject("earlier");
-			earlier.put("stage", "shadowing");
-			earlier.putObject("labels").put("tone/satisfying/1", true);
-			earlier.putArray("candidates").add(profileNode(cheap)).add(profileNode(middle));
-			earlier.putArray("rejected");
-			earlier.put("shadowed", 10);
-			earlier.put("spot_checked", 0);
-			earlier.put("lenient", 0);
-			earlier.put("strict", 1);
-			Files.writeString(snapshot, JSON.writeValueAsString(root), UTF_8);
-			requireThat(new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()).load(ID).orElseThrow().judges().
-				get("earlier"), "earlierState").isEqualTo(new DevelopmentJudge(Map.of("tone/satisfying/1", true),
-				List.of(middle), List.of(new ExaminedJudge(cheap, DevelopmentJudge.Stage.SHADOWING, 10, 0, 0, 0, 1)),
-				List.of(), Optional.empty(), 0, 0));
+			LogicalTrial assigned = trial(1, TrialState.ASSIGNED);
+			store.writeAssignment(ID, assigned);
+			store.writeOutcome(ID, complete(assigned.key(), Verdict.PASS));
+			Path record = list(heldOutDirectory(campaigns).resolve("trials")).getFirst();
+			TrialRecord plain = store.readRecord(ID, assigned.key()).orElseThrow();
+			ObjectNode document = (ObjectNode) JSON.readTree(Files.readString(record, UTF_8));
+			ObjectNode shadow = ((ObjectNode) document.get("outcome")).putArray("shadows").addObject();
+			shadow.set("candidate", profileNode(cheap));
+			shadow.put("spot_check", false);
+			shadow.put("held_out", false);
+			shadow.put("lenient", true);
+			shadow.put("strict", false);
+			Files.writeString(record, JSON.writeValueAsString(document), UTF_8);
 
-			root.remove("development_judges");
-			Files.writeString(snapshot, JSON.writeValueAsString(root), UTF_8);
-			requireThat(new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()).load(ID).orElseThrow().judges(),
-				"judgesWithoutState").isEmpty();
+			requireThat(new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()).readRecord(ID, assigned.key()).
+				orElseThrow(), "record").isEqualTo(plain);
 		}
 	}
 
 	/**
-	 * Verifies that a trial outcome keeps the profile that judged it and the comparison with the other judge, that a
-	 * crash before the outcome is adopted loses neither, and that adopting the outcome counts the comparison for the
-	 * prompt test's development judge exactly once.
+	 * Verifies that a trial outcome keeps the profile that judged it, that a crash before the outcome is adopted loses
+	 * it, and that adopting the outcome counts the trial exactly once.
 	 *
 	 * @throws IOException if the store fails
 	 */
@@ -2307,14 +2288,7 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 		{
 			Path campaigns = cleanup.add(Files.createTempDirectory("cat-judge-outcome-"));
 			FileCampaignStore store = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
-			TrialProfile cheap = new TrialProfile("cheap-model", "low");
-			TrialProfile middle = new TrialProfile("middle-model", "medium");
-			DevelopmentJudge shadowing = new DevelopmentJudge(Map.of(), List.of(), List.of(
-				new ExaminedJudge(cheap, DevelopmentJudge.Stage.SHADOWING, 10, 0, 0, 0, 0),
-				new ExaminedJudge(middle, DevelopmentJudge.Stage.SHADOWING, 4, 0, 0, 0, 0)), List.of(), Optional.empty(),
-				0, 0);
-			Campaign campaign = new Builder().header(header(ID)).confirmed().working(1).judge("safety", shadowing).
-				build();
+			Campaign campaign = new Builder().header(header(ID)).confirmed().working(1).build();
 			Campaign assigned = Transitions.apply(campaign, new CampaignEvent.Assign(new Admission.Assign(
 				Purpose.DEVELOPMENT, campaign.development().series(), campaign.development().working().snapshot(),
 				"safety", null, new Allocation(AllocationRule.LOWEST_EXPLORATORY_BOUND, campaign.evidenceRevision(),
@@ -2324,26 +2298,19 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			Campaign running = Transitions.apply(assigned, new CampaignEvent.Start(trial.key()));
 			store.replaceSnapshot(running);
 			TrialProfile frozen = new TrialProfile("judge-model", "high");
-			List<ShadowResult> shadows = List.of(new ShadowResult(cheap, false, false, true),
-				new ShadowResult(middle, false, false, true));
 			store.writeOutcome(ID, new CampaignEvent.Complete(trial.key(), Verdict.PASS, "", List.of(), null,
-				running.identity(), 0L, List.of(), Builder.FILES, Optional.of(frozen), shadows));
+				running.identity(), 0L, List.of(), Builder.FILES, Optional.of(frozen)));
 
 			List<CampaignEvent.Complete> outcomes = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()).
 				listUnadoptedOutcomes(store.load(ID).orElseThrow());
 			requireThat(outcomes.size(), "outcomes").isEqualTo(1);
 			requireThat(outcomes.getFirst().judge(), "judge").isEqualTo(Optional.of(frozen));
-			requireThat(outcomes.getFirst().shadows(), "shadows").isEqualTo(shadows);
 
 			reconcile(new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()));
-			DevelopmentJudge counted = store.load(ID).orElseThrow().judges().get("safety");
-			requireThat(counted.shadowed(), "shadowed").isEqualTo(11);
-			requireThat(counted.strict(), "strict").isEqualTo(1);
-			requireThat(counted.lenient(), "lenient").isEqualTo(0);
-			requireThat(counted.developmentTrials(), "developmentTrials").isEqualTo(1);
-			requireThat(counted.shadowing().getLast().strict(), "middleStrict").isEqualTo(1);
+			Campaign adopted = store.load(ID).orElseThrow();
+			requireThat(adopted.development().count(trial.key().cell()).outcomes(), "outcomes").isEqualTo(1);
 			reconcile(new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()));
-			requireThat(store.load(ID).orElseThrow().judges().get("safety"), "afterSecondRecovery").isEqualTo(counted);
+			requireThat(store.load(ID).orElseThrow(), "afterSecondRecovery").isEqualTo(adopted);
 		}
 	}
 

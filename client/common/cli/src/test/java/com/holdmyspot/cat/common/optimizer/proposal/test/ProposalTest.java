@@ -25,7 +25,6 @@ import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
-import com.holdmyspot.cat.common.optimizer.contract.NearMisses;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
 import com.holdmyspot.cat.common.optimizer.contract.InvalidProposalException;
@@ -384,7 +383,7 @@ public final class ProposalTest
 			tests.add(new PromptTest(test.id(), test.riskRank(), test.requirementIds(), test.absentTriggers(),
 				test.applicability(), test.turns(), test.timeLimit(), test.expectedBehaviour(),
 				test.uncoveredInteractions(), test.variables(), test.committedTestCases(), test.testCases(), assertions,
-				test.regressionScenarios(), test.workspaceFiles(), Optional.empty(), test.nearMisses()));
+				test.regressionScenarios(), test.workspaceFiles(), Optional.empty()));
 		}
 		return new Contract(fixture.requirements(), tests, fixture.profiles(),
 			judge.profile("The response follows the requirement.", "Pass only if every rubric item holds."),
@@ -406,7 +405,7 @@ public final class ProposalTest
 			tests.add(new PromptTest(test.id(), test.riskRank(), test.requirementIds(), test.absentTriggers(),
 				test.applicability(), test.turns(), test.timeLimit(), test.expectedBehaviour(),
 				test.uncoveredInteractions(), test.variables(), test.committedTestCases(), test.testCases(),
-				test.assertions(), test.regressionScenarios(), test.workspaceFiles(), Optional.empty(), test.nearMisses()));
+				test.assertions(), test.regressionScenarios(), test.workspaceFiles(), Optional.empty()));
 		}
 		return new Contract(contract.requirements(), tests, contract.profiles(), contract.judge(),
 			contract.limitations(), contract.minimumPassRate(), contract.salt());
@@ -4314,32 +4313,6 @@ public final class ProposalTest
 		turns.addArray().add(reply);
 		Files.writeString(replies, json.writeValueAsString(turns), UTF_8);
 		return result;
-	}
-
-	/**
-	 * Verifies that the near misses that the contract author writes in a prompt test's item of the proposal file
-	 * reach the contract, for the assertions that the judge decides, and that a test without them has none.
-	 *
-	 * @throws InvalidProposalException if the fixture is rejected
-	 */
-	@Test
-	public void nearMissesReachTheContract() throws InvalidProposalException
-	{
-		String output = changedDerivation(derivation ->
-		{
-			ObjectNode nearMiss = ((ObjectNode) derivation.at("/tests/0")).putArray("near_misses").addObject();
-			nearMiss.put("assertion_id", "uses_requested_tone");
-			nearMiss.putArray("satisfying").add("Exactly {{expected_outcome}}").add("{{expected_outcome}} and a period");
-			nearMiss.putArray("failing").add("{{expected_outcome}}x").add("Nearly {{expected_outcome}}");
-		});
-
-		Contract contract = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(),
-		SALT).contract();
-
-		requireThat(contract.tests().get(0).nearMisses(), "formatting").isEqualTo(List.of(new NearMisses(
-			"uses_requested_tone", List.of("Exactly {{expected_outcome}}", "{{expected_outcome}} and a period"),
-			List.of("{{expected_outcome}}x", "Nearly {{expected_outcome}}"))));
-		requireThat(contract.tests().get(1).nearMisses(), "plainList").isEmpty();
 	}
 
 	/**

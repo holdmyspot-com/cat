@@ -11,7 +11,6 @@ import com.holdmyspot.cat.common.optimizer.contract.Dependent;
 import com.holdmyspot.cat.common.optimizer.contract.ExpectedBehavior;
 import com.holdmyspot.cat.common.optimizer.contract.JudgeProfile;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
-import com.holdmyspot.cat.common.optimizer.contract.NearMisses;
 import com.holdmyspot.cat.common.optimizer.contract.ProfileCatalog;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
 import com.holdmyspot.cat.common.optimizer.contract.RiskRank;
@@ -411,39 +410,6 @@ public final class ContractTest
 		requireThat(test.judgedAssertions(), "judgedAssertions").isEqualTo(List.of(tone.assertion()));
 		requireThat(test.requirementId(tone.assertion().id()), "toneRequirement").isEqualTo("r1");
 		requireThat(test.requirementId(kept.assertion().id()), "keptRequirement").isEqualTo("r2");
-	}
-
-	/**
-	 * Verifies that a test cannot have near misses for a declared assertion that a built-in tool decides without a
-	 * judge fallback, and that the refusal names the test and the assertion.
-	 */
-	@Test(expectedExceptions = IllegalArgumentException.class,
-		expectedExceptionsMessageRegExp = ".*Test 't' has near misses for the assertion 'kept', which its judge " +
-			"does not decide.*")
-	public void toolAssertionNearMissesAreRefused()
-	{
-		MappedAssertion tone = mapped("tone", AssertionKind.EFFECT, null, "The reply keeps the tone.", "r1");
-		MappedAssertion kept = mapped("kept", AssertionKind.GUARD, "file-exists {{dir}}/keep.txt",
-			"The {{dir}} directory keeps keep.txt.", "r2");
-		withNearMisses(List.of(tone, kept), "kept");
-	}
-
-	/**
-	 * Returns a test with near misses for one assertion.
-	 *
-	 * @param assertions        the declared assertions
-	 * @param nearMissAssertion the assertion that the near misses are for
-	 * @return the test
-	 * @throws IllegalArgumentException if the judge does not decide {@code nearMissAssertion}
-	 */
-	private static PromptTest withNearMisses(List<MappedAssertion> assertions, String nearMissAssertion)
-	{
-		NearMisses nearMisses = new NearMisses(nearMissAssertion, List.of("Just meets (1)", "Just meets (2)"),
-			List.of("Just misses (1)", "Just misses (2)"));
-		return new PromptTest("t", new RiskRank(1), List.of("r1", "r2"), List.of(), "Always.", List.of("Clean {{dir}}."),
-			Duration.ofMinutes(1), "Complies.", List.of(), List.of(new VariableDeclaration("dir", "The directory.")),
-			List.of(), List.of(ContractFixtures.testCase("cleans build", Map.of("dir", "build"))), assertions,
-			List.of(), List.of(), Optional.empty(), List.of(nearMisses));
 	}
 
 	/**

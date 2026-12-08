@@ -358,15 +358,12 @@ public final class ProposalSchemaTest
 	{
 		// Requirement: R-L17
 		ProposalSchema schema = schema();
-		Contract original = ContractFixtures.withNearMisses(ContractFixtures.contract());
+		Contract original = ContractFixtures.contract();
 		ObjectNode stored = (ObjectNode) json.readTree(schema.toJson(original));
 		ObjectNode item = (ObjectNode) stored.get("tests").get(1);
 		item.putObject("expected_outcome_tool").put("tool", "pattern {{expected_outcome}}").
 			put("on_tool_failure", "judge");
 		item.put("expected_outcome_judge_reason", "The answer might use other words.");
-		ArrayNode nearMisses = (ArrayNode) item.get("near_misses");
-		ObjectNode historical = ((ObjectNode) nearMisses.get(0)).deepCopy();
-		nearMisses.add(historical.put("assertion_id", "expected_outcome"));
 
 		Contract loaded = schema.parseRecorded(json.writeValueAsString(stored), Set.of(Harness.CLAUDE));
 
@@ -376,61 +373,47 @@ public final class ProposalSchemaTest
 	}
 
 	/**
-	 * Verifies that the near misses of judged assertions survive writing the contract and reading it back, that they
-	 * are part of the contract's identity, that a contract without them writes no property for them, and that a test
-	 * accepts them only for the assertions that its judge decides, with two replies on each side.
+	 * Verifies that near misses are retired: contract author output that holds them is refused, and a stored contract
+	 * that holds them loads as the contract without them, with the same identity, and is written back without them.
 	 *
 	 * @throws InvalidProposalException if the stored contract is rejected
 	 */
 	@Test
-	public void nearMissesAreStored() throws InvalidProposalException
+	public void nearMissesAreRetired() throws InvalidProposalException
 	{
-		Contract original = ContractFixtures.contract();
-		Contract described = ContractFixtures.withNearMisses(original);
-		requireThat(json.readTree(schema().toJson(original)).get("tests").get(1).has("near_misses"), "without").
-			isFalse();
-		ObjectNode stored = (ObjectNode) json.readTree(schema().toJson(described));
-		ArrayNode nearMisses = (ArrayNode) stored.get("tests").get(1).get("near_misses");
-		requireThat(nearMisses.size(), "described").isEqualTo(described.tests().get(1).judgedAssertions().size());
-		requireThat(nearMisses.get(0).get("satisfying").size(), "satisfying").isEqualTo(2);
-		requireThat(nearMisses.get(0).get("failing").size(), "failing").isEqualTo(2);
-
-		Contract loaded = schema().parse(json.writeValueAsString(stored));
-
-		requireThat(loaded, "loaded").isEqualTo(described);
-		requireThat(json.readTree(schema().toJson(loaded)), "roundTrip").isEqualTo(stored);
-		requireThat(loaded.tests().get(1).hasCompleteNearMisses(), "complete").isTrue();
-		requireThat(original.tests().get(1).hasCompleteNearMisses(), "completeWithout").isFalse();
+		// Requirement: R-L31
 		ProposalSchema schema = schema();
-		requireThat(ContractIdentity.of(schema, described), "identity").
-			isNotEqualTo(ContractIdentity.of(schema, original));
+		Contract original = ContractFixtures.contract();
+		String judged = original.tests().get(1).judgedAssertions().getFirst().id();
 
-		ObjectNode oneReply = stored.deepCopy();
-		((ArrayNode) oneReply.get("tests").get(1).get("near_misses").get(0).get("satisfying")).remove(1);
-		requireThat(String.join(" | ", rejection(json.writeValueAsString(oneReply)).problems()), "oneReply").
-			contains("$.tests[1].near_misses[0]");
+		ObjectNode stored = (ObjectNode) json.readTree(schema.toJson(original));
+		Contract expected = schema.parseRecorded(json.writeValueAsString(stored), Set.of(Harness.CLAUDE));
+		addNearMisses((ObjectNode) stored.get("tests").get(1), judged);
+		Contract loaded = schema.parseRecorded(json.writeValueAsString(stored), Set.of(Harness.CLAUDE));
 
-		ObjectNode threeReplies = stored.deepCopy();
-		((ArrayNode) threeReplies.get("tests").get(1).get("near_misses").get(0).get("failing")).add("A third reply");
-		requireThat(String.join(" | ", rejection(json.writeValueAsString(threeReplies)).problems()), "threeReplies").
-			contains("$.tests[1].near_misses[0]");
+		requireThat(loaded, "loaded").isEqualTo(expected);
+		requireThat(ContractIdentity.of(schema, loaded), "identity").isEqualTo(ContractIdentity.of(schema, expected));
+		requireThat(json.readTree(schema.toJson(loaded)).get("tests").get(1).has("near_misses"), "writtenBack").
+			isFalse();
 
-		ObjectNode undecided = stored.deepCopy();
-		((ObjectNode) undecided.get("tests").get(1).get("near_misses").get(0)).put("assertion_id", "no_such_assertion");
-		requireThat(String.join(" | ", rejection(json.writeValueAsString(undecided)).problems()), "undecided").
-			contains("$.tests[1]").contains("no_such_assertion");
+		ObjectNode authored = (ObjectNode) json.readTree(schema.toJson(original));
+		addNearMisses((ObjectNode) authored.get("tests").get(1), judged);
+		requireThat(String.join(" | ", rejection(json.writeValueAsString(authored)).problems()), "problems").
+			contains("near_misses");
+	}
 
-		ObjectNode shared = stored.deepCopy();
-		ObjectNode first = (ObjectNode) shared.get("tests").get(1).get("near_misses").get(0);
-		((ArrayNode) first.get("failing")).set(0, first.get("satisfying").get(0));
-		requireThat(String.join(" | ", rejection(json.writeValueAsString(shared)).problems()), "sharedReply").
-			contains("$.tests[1].near_misses[0]");
-
-		ObjectNode unknownName = stored.deepCopy();
-		((ArrayNode) unknownName.get("tests").get(1).get("near_misses").get(0).get("failing")).set(0,
-			json.getNodeFactory().stringNode("Mentions {{no_such_variable}}"));
-		requireThat(String.join(" | ", rejection(json.writeValueAsString(unknownName)).problems()), "unknownName").
-			contains("no_such_variable");
+	/**
+	 * Adds a near-miss item for an assertion to a prompt test's JSON.
+	 *
+	 * @param test      the prompt test's item of a contract
+	 * @param assertion the identifier of the assertion
+	 */
+	private void addNearMisses(ObjectNode test, String assertion)
+	{
+		ObjectNode nearMiss = test.putArray("near_misses").addObject();
+		nearMiss.put("assertion_id", assertion);
+		nearMiss.putArray("satisfying").add("Just meets (1)").add("Just meets (2)");
+		nearMiss.putArray("failing").add("Just misses (1)").add("Just misses (2)");
 	}
 
 	/**
