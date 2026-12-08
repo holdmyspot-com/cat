@@ -74,7 +74,7 @@ public final class AssertionRewriteProtocol
 	 * @param directory the existing, empty directory that the session works in
 	 * @param profile   the profile that the contract author's sessions run in
 	 * @param assertion the evaluated assertion, with its current text
-	 * @param trials    every assertion tuning trial that remains, with its expected verdict and both verdicts
+	 * @param trials    every assertion tuning trial that remains, with its expected verdict and its verdicts
 	 * @param test      the assertion's prompt test
 	 * @param cases     the development test cases, in the order of their numbers
 	 * @return the request

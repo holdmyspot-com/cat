@@ -15,6 +15,7 @@ import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * Tests the instructions of the contract author's two evaluator selection jobs.
@@ -116,13 +117,16 @@ public final class EvaluatorSelectionPromptTest
 		MadeUpTrial disagreeing = new MadeUpTrial("disagreeing_trial", 2, "too_long", MadeUpTrial.Kind.NEAR_BOUNDARY,
 			Verdict.PASS, "Sits on the limit.", List.of(List.of("Four sentences.")), null, null);
 		List<TuningRecord> trials = List.of(
-			new TuningRecord(agreeing, List.of(verdict(null, "Fine one."), verdict(null, "Fine two."))),
-			new TuningRecord(disagreeing, List.of(verdict(null, "Short enough."), verdict("too_long", "Too long."))));
+			new TuningRecord(agreeing, Map.of("claude", List.of(verdict(null, "Fine one."), verdict(null, "Fine two.")))),
+			new TuningRecord(disagreeing, Map.of("claude", List.of(verdict(null, "Short enough."),
+				verdict(null, "Short, too.")), "codex", List.of(verdict(null, "Short enough here."),
+				verdict("too_long", "Too long.")))));
 		String prompt = new AssertionRewritePrompt(fixture.json).render(fixture.judged(), trials, fixture.test,
 			fixture.developmentCases());
 		requireThat(prompt, "prompt").doesNotContain("{{").contains(SelectionFixture.ORIGINAL_TEXT).
 			contains("agreeing_trial").contains("Fine one.").contains("disagreeing_trial").contains("Too long.").
-			contains("Sits on the limit.").contains("\"disagreement\"").contains("\"expected_verdict\"");
+			contains("Sits on the limit.").contains("\"harness\" : \"claude\"").contains("\"harness\" : \"codex\"").
+			contains("\"disagreement\"").contains("\"expected_verdict\"");
 		requireThat(prompt.indexOf("\"disagreement\" : false"), "agreeingFlag").isGreaterThan(-1);
 		requireThat(prompt.indexOf("\"disagreement\" : true"), "disagreeingFlag").isGreaterThan(
 			prompt.indexOf("\"disagreeing_trial\""));

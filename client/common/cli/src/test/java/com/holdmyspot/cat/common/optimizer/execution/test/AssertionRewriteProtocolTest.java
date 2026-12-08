@@ -17,6 +17,7 @@ import tools.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /**
@@ -205,8 +206,8 @@ public final class AssertionRewriteProtocolTest
 			String behavior = null;
 			if (i < 2)
 				behavior = "too_long";
-			trials.add(new TuningRecord(trial, List.of(new AssertionVerdict(SelectionFixture.ASSERTION_ID,
-				behavior, "Rationale."), new AssertionVerdict(SelectionFixture.ASSERTION_ID, null, "Rationale."))));
+			trials.add(new TuningRecord(trial, Map.of("claude", List.of(new AssertionVerdict(SelectionFixture.ASSERTION_ID,
+				behavior, "Rationale."), new AssertionVerdict(SelectionFixture.ASSERTION_ID, null, "Rationale.")))));
 		}
 		return trials;
 	}

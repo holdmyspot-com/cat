@@ -49,7 +49,7 @@ public final class AssertionRewritePrompt
 	 * Renders the job.
 	 *
 	 * @param assertion the evaluated assertion, with its current text
-	 * @param trials    every assertion tuning trial with its expected verdict and both verdicts
+	 * @param trials    every assertion tuning trial with its expected verdict and the two verdicts of each harness
 	 * @param test      the assertion's prompt test
 	 * @param cases     the development test cases, in the order of their numbers
 	 * @return the author's prompt
@@ -79,10 +79,13 @@ public final class AssertionRewritePrompt
 				node.set("project_changes", json.valueToTree(trial.projectChanges()));
 			}
 			ArrayNode verdicts = node.putArray("verdicts");
-			for (AssertionVerdict verdict : record.verdicts())
+			for (Map.Entry<String, List<AssertionVerdict>> harness : record.verdicts().entrySet())
 			{
-				verdicts.addObject().put("verdict", EnumNames.lowerCase(verdict.verdict())).
-					put("rationale", verdict.rationale());
+				for (AssertionVerdict verdict : harness.getValue())
+				{
+					verdicts.addObject().put("harness", harness.getKey()).
+						put("verdict", EnumNames.lowerCase(verdict.verdict())).put("rationale", verdict.rationale());
+				}
 			}
 			node.put("disagreement", record.disagrees());
 		}

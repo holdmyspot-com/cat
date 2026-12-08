@@ -6,7 +6,6 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelection;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult;
-import com.holdmyspot.cat.common.optimizer.execution.prompt.JudgePrompt;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import org.testng.annotations.Test;
@@ -55,15 +54,14 @@ public final class ActionsSelectionTest
 			Files.writeString(project.resolve("notes.md"), "original");
 			Files.writeString(project.resolve("old.md"), "to delete");
 			Files.writeString(project.resolve("kept.md"), "kept");
-			Path judgeDirectory = Files.createDirectory(root.resolve("judge"));
 			Path authorDirectory = Files.createDirectory(root.resolve("author"));
 			Path scratch = Files.createDirectory(root.resolve("scratch"));
-			EvaluatorSelection selection = new EvaluatorSelection(fixture.json, new JudgePrompt(fixture.json,
-				judgeDirectory), fixture.evaluator, fixture.tiers, SelectionFixture.AUTHORING, fixture.split, script);
+			EvaluatorSelection selection = new EvaluatorSelection(fixture.json, SelectionFixture.AUTHORING, fixture.split,
+				script, List.of(fixture.harness("claude", fixture.tiers, script, root)));
 			EvaluatorSelectionResult result = selection.select(fixture.test, fixture.judged(
 				SelectionFixture.ORIGINAL_TEXT, EvidenceScope.ACTIONS), project, authorDirectory, scratch);
 
-			requireThat(result.evaluator().model(), "evaluator").isEqualTo("model-low");
+			requireThat(result.harnesses().getFirst().evaluator().model(), "evaluator").isEqualTo("model-low");
 			List<SessionRequest> evaluations = script.requests(SessionRole.JUDGE);
 			requireThat(evaluations.size(), "evaluations").isEqualTo(2 * SelectionFixture.TRIALS);
 			for (SessionRequest request : evaluations)

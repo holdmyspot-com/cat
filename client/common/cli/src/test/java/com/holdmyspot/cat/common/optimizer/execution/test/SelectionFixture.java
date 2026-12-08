@@ -17,11 +17,16 @@ import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestValue;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.VariableDeclaration;
+import com.holdmyspot.cat.common.optimizer.execution.SelectionHarness;
+import com.holdmyspot.cat.common.optimizer.execution.SelectionSessions;
+import com.holdmyspot.cat.common.optimizer.execution.prompt.JudgePrompt;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.proposal.JudgeTemplate;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -57,6 +62,35 @@ final class SelectionFixture
 		Optional.of(new AssertionEvaluatorTierResolution(agent, TIER_MODELS.get(agent), "high"));
 	final AssertionEvaluatorProfile evaluator = new JudgeTemplate(json, new TrialProfile("unused-model", "high")).
 		profile("Decide the assertion.", "Pass only when the evidence supports the assertion.");
+
+	/**
+	 * Returns the tiers of a harness whose evaluator models are named after the harness.
+	 *
+	 * @param name the harness's name
+	 * @return the tiers, which resolve {@code assertion-evaluator-low} to the model {@code <name>-low}
+	 */
+	static AssertionEvaluatorTiers tiersOf(String name)
+	{
+		return agent -> Optional.of(new AssertionEvaluatorTierResolution(agent,
+			name + "-" + agent.substring("assertion-evaluator-".length()), "high"));
+	}
+
+	/**
+	 * Returns a harness that runs its assertion evaluator sessions in some sessions.
+	 *
+	 * @param name     the harness's name
+	 * @param tiers    the harness's assertion evaluator tiers
+	 * @param sessions runs the harness's assertion evaluator sessions
+	 * @param root     an existing directory that receives the harness's evaluator directory
+	 * @return the harness
+	 * @throws IOException if the directory cannot be created
+	 */
+	SelectionHarness harness(String name, AssertionEvaluatorTiers tiers, SelectionSessions sessions, Path root)
+		throws IOException
+	{
+		Path directory = Files.createDirectory(root.resolve(name + "-judge"));
+		return new SelectionHarness(name, new JudgePrompt(json, directory), evaluator, tiers, sessions);
+	}
 
 	/**
 	 * Creates the fixture.
