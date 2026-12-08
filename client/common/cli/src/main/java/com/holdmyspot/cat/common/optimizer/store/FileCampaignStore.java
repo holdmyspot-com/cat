@@ -47,7 +47,8 @@ import tools.jackson.databind.node.ObjectNode;
  * trial in {@code trials/<sha256 of the trial key>.json}. Assertion checks live in
  * {@code assertion_checks/<check key>.json}. A trial's latest launch and observer progress are in
  * {@code trials/<sha256 of the trial key>.recovery.json}. The delivery journal is {@code delivery.json} in the campaign
- * directory. The session usage records are the files {@code session_usage/<sequence>.json}, one for each append. The {@code held_out} and {@code trials} directories exist from the first snapshot write.
+ * directory. The session usage records are the files {@code session_usage/<sequence>.json}, one for each append. The
+ * {@code held_out} and {@code trials} directories exist from the first snapshot write.
  * <p>
  * The file {@code removal} in a campaign directory records that the removal of the campaign's files started. The
  * campaign directory is deleted by renaming it to {@code .deleting-<campaign-id>} and deleting that directory, so an

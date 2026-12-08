@@ -1,6 +1,8 @@
 package com.holdmyspot.cat.common.optimizer.port;
 
 import java.io.IOException;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
 /**
@@ -23,4 +25,27 @@ public interface SessionHandle
 	 * @throws IOException if the request cannot be delivered
 	 */
 	void interrupt() throws IOException;
+
+	/**
+	 * Returns the harness's own ID of the session once the harness reports it, which is before the session produces
+	 * output. A handle whose harness gives the session no ID of its own answers that the session has none.
+	 *
+	 * @return a stage that completes with the ID as soon as the harness reports it, or with an empty value when the
+	 *   session ends or the handle knows it never will
+	 */
+	default CompletionStage<Optional<String>> sessionId()
+	{
+		return CompletableFuture.completedFuture(Optional.empty());
+	}
+
+	/**
+	 * Returns the token counts that the harness has reported for the session so far, which the driver reads after an
+	 * interruption, because {@link SessionResult.Interrupted} carries none.
+	 *
+	 * @return the cumulative counts, or empty if the harness has reported none
+	 */
+	default Optional<TokenUsage> usage()
+	{
+		return Optional.empty();
+	}
 }

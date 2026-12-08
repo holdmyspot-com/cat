@@ -673,6 +673,40 @@ public final class RunnerSessionsTest
 	}
 
 	/**
+	 * Verifies that a session's handle reports the harness's own session ID and the token counts that the harness has
+	 * reported, so that the driver can record the session when it starts and complete the record when it ends.
+	 *
+	 * @throws IOException if a fixture cannot be created or read
+	 * @throws InterruptedException if the wait is interrupted
+	 * @throws ExecutionException if the session cannot determine a result
+	 * @throws TimeoutException if the session does not finish
+	 */
+	@Test(timeOut = 120_000)
+	public void handleReportsSessionIdAndUsage()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		try (TestJvmScope jvm = new TestJvmScope())
+		{
+			// Requirement: R-E17
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-sessions-"));
+				Path source = Files.createDirectories(root.resolve("source"));
+				TestSessions sessions = port(jvm, root.resolve("results"), HarnessCapacity.unlimited(), Clock.systemUTC(),
+					new CopyOnWriteArrayList<>(), List.of(Turn.replies("ok", TestSessions.USAGE_EVENT)));
+
+				SessionHandle handle = sessions.start(request(SESSION_PROFILE, source, List.of(), "usage"));
+				await(handle);
+
+				Optional<String> sessionId = handle.sessionId().toCompletableFuture().get(60, TimeUnit.SECONDS);
+				requireThat(sessionId.isPresent(), "sessionIdReported").isTrue();
+				requireThat(sessionId.orElseThrow().isBlank(), "sessionIdBlank").isFalse();
+				requireThat(handle.usage(), "usage").isEqualTo(Optional.of(new TokenUsage(10, 0, 5, 0)));
+			}
+		}
+	}
+
+	/**
 	 * Verifies that every session that the command's port starts receives the command's source home and gateway login
 	 * class as its runner's options, so that the session takes its credential from that source home.
 	 *

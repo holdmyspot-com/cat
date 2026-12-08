@@ -8,6 +8,7 @@ import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
+import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 import com.holdmyspot.cat.common.optimizer.port.TurnObserver;
 import com.holdmyspot.cat.common.optimizer.proposal.DraftDirectory;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
@@ -98,6 +99,7 @@ final class Session implements SessionHandle
 	private final EventSink sink;
 	private final AtomicBoolean interruptRequested = new AtomicBoolean();
 	private final CompletableFuture<SessionResult> completion = new CompletableFuture<>();
+	private final CompletableFuture<Optional<String>> reportedSessionId = new CompletableFuture<>();
 	private final List<List<String>> responses = new ArrayList<>();
 	private volatile UnaryOperator<Path> evidencePaths = UnaryOperator.identity();
 	private String sessionId;
@@ -198,6 +200,18 @@ final class Session implements SessionHandle
 	}
 
 	@Override
+	public CompletionStage<Optional<String>> sessionId()
+	{
+		return reportedSessionId.minimalCompletionStage();
+	}
+
+	@Override
+	public Optional<TokenUsage> usage()
+	{
+		return Optional.ofNullable(events.usage());
+	}
+
+	@Override
 	public void interrupt()
 	{
 		if (completion.isDone())
@@ -212,14 +226,20 @@ final class Session implements SessionHandle
 	 */
 	private void run()
 	{
+		SessionResult result;
 		try
 		{
-			completion.complete(execute());
+			result = execute();
 		}
 		catch (IOException | RuntimeException e)
 		{
+			// A session that ended before the harness named it never will, which its listeners see before its end
+			reportedSessionId.complete(Optional.empty());
 			completion.completeExceptionally(e);
+			return;
 		}
+		reportedSessionId.complete(Optional.empty());
+		completion.complete(result);
 	}
 
 	/**
@@ -603,7 +623,10 @@ final class Session implements SessionHandle
 			if (message instanceof Message.Started && turn == 0)
 				return Outcome.STARTED;
 			if (message instanceof Message.Identified identified)
+			{
 				sessionId = identified.sessionId();
+				reportedSessionId.complete(Optional.of(sessionId));
+			}
 			if (message instanceof TurnCompleted completed)
 			{
 				if (sessionId == null)

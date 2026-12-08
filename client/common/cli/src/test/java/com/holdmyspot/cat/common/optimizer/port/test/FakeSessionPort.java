@@ -13,6 +13,7 @@ import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
+import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
 import java.io.IOException;
@@ -29,6 +30,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -67,6 +69,10 @@ public class FakeSessionPort implements SessionPort
 	private static final List<Path> DEFAULT_RESULTS_FOLDERS = List.of(
 		FileSystems.getDefault().getRootDirectories().iterator().next().resolve("fake-results/development"),
 		FileSystems.getDefault().getRootDirectories().iterator().next().resolve("fake-results/held-out"));
+	/**
+	 * The number of the last session ID that any fake port gave, so that no two fake sessions share an ID.
+	 */
+	private static final AtomicLong LAST_SESSION_NUMBER = new AtomicLong();
 	private final List<FakeSession> sessions = new ArrayList<>();
 	private final String heldOutExposure;
 	private final List<Path> resultsFolders;
@@ -107,6 +113,10 @@ public class FakeSessionPort implements SessionPort
 	private volatile Consumer<FakeSession> onStart = _ ->
 	{
 	};
+	/**
+	 * Whether each session reports its own harness session ID, as every real harness does except a peer's.
+	 */
+	private volatile boolean reportsSessionIds = true;
 	/**
 	 * Selects the requests whose sessions cannot start, which {@link #start(SessionRequest)} refuses.
 	 */
@@ -448,13 +458,27 @@ public class FakeSessionPort implements SessionPort
 		this.unstartable = unstartable;
 	}
 
+	/**
+	 * Sets whether the sessions that start from now on report a harness session ID. A session that reports none stands
+	 * for a harness whose handle gives no ID of its own.
+	 *
+	 * @param reportsSessionIds {@code true} to give each session an ID, as a real harness does
+	 */
+	public void reportsSessionIds(boolean reportsSessionIds)
+	{
+		this.reportsSessionIds = reportsSessionIds;
+	}
+
 	@Override
 	public SessionHandle start(SessionRequest request) throws IOException
 	{
 		requireThat(request, "request").isNotNull();
 		if (unstartable.test(request))
 			throw new IOException("The fake " + request.role() + " session cannot start");
-		FakeSession session = new FakeSession(request);
+		String sessionId = null;
+		if (reportsSessionIds)
+			sessionId = "fake-session-" + LAST_SESSION_NUMBER.incrementAndGet();
+		FakeSession session = new FakeSession(request, sessionId);
 		synchronized (sessions)
 		{
 			sessions.add(session);
@@ -499,16 +523,21 @@ public class FakeSessionPort implements SessionPort
 		private final SessionRequest request;
 		private final CompletableFuture<SessionResult> result = new CompletableFuture<>();
 		private final AtomicBoolean interruptRequested = new AtomicBoolean();
+		private final CompletableFuture<Optional<String>> sessionId = new CompletableFuture<>();
 		private volatile List<RateLimitWindow> windows = List.of();
+		private volatile TokenUsage usage;
 
 		/**
 		 * Creates a running session.
 		 *
 		 * @param request the request that started the session
+		 * @param sessionId the harness session ID that the session reports as soon as it starts, or {@code null} if it
+		 *   reports none
 		 */
-		private FakeSession(SessionRequest request)
+		private FakeSession(SessionRequest request, String sessionId)
 		{
 			this.request = request;
+			this.sessionId.complete(Optional.ofNullable(sessionId));
 		}
 
 		/**
@@ -560,6 +589,31 @@ public class FakeSessionPort implements SessionPort
 		public boolean hasEnded()
 		{
 			return result.isDone();
+		}
+
+		@Override
+		public CompletionStage<Optional<String>> sessionId()
+		{
+			return sessionId.minimalCompletionStage();
+		}
+
+		@Override
+		public Optional<TokenUsage> usage()
+		{
+			return Optional.ofNullable(usage);
+		}
+
+		/**
+		 * Sets the cumulative token counts that the harness has reported so far, which an interrupted session has even
+		 * though its result carries none.
+		 *
+		 * @param usage the counts
+		 * @throws NullPointerException if {@code usage} is null
+		 */
+		public void reportUsage(TokenUsage usage)
+		{
+			requireThat(usage, "usage").isNotNull();
+			this.usage = usage;
 		}
 
 		/**
