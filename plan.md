@@ -10391,7 +10391,7 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
   - Their denial of held-out directories in lint check 1.
   - Their profile selections, which are the contract author's profile until role checks select others.
   - Their tests, this design and plan.
-- **Change:** as R-L26 defines it. A planner drafts the two prompts' text before launch, and the brief gives it. Without that text, question 3 is no for the prompts' effect, and the item is `executor-xhigh`.
+- **Change:** as R-L26 defines it. Tuning cases are stored per prompt test and assertion in `calibration/<assertion id>/` beside the scenario, shared by every campaign of that test, and regenerated only when the assertion identity changes (design §6.4, judge setting; the reuse rule is provisional, awaiting user ruling). A planner drafts the two prompts' text before launch, and the brief gives it. Without that text, question 3 is no for the prompts' effect, and the item is `executor-xhigh`.
 - **Tests, written first** (each carries `// Requirement: R-L26`): `JudgeCalibrationTest` with fake sessions:
   (a) a case's expected answer is its intended verdict, and a cheapest profile that always passes never changes an expected answer;
   (b) two strong judges that agree against the intent replace the expected answer;
