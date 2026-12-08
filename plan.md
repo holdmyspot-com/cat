@@ -10346,9 +10346,11 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Tests, written first and failing before the change** (each carries `// Requirement: R-L32`): `JudgeAgentsTest` (Claude) and `CodexJudgeAgentsTest`: the harness ships `judge-low`, `judge-medium`, `judge-high` and `judge-strong` and no other judge agent, each with the description of its tier and a model and an effort, and a missing definition, or one that names no model or no effort, fails the check; the four definitions name the values above and the same values when the artifact's `executor-*` definitions bind other models and efforts. `JudgeTierResolutionTest`: the driver resolves an agent through `--resolve-profile` on a fake runner and gets the agent's name, model and effort; a recorded resolution that equals the current one keeps the certification valid, including after an edit to the definition's description or body; a different model, a different effort or an agent whose definition is gone makes it stale. `JudgeLaunchTest`: the judge launch passes `--model` and `--effort` equal to the resolved values and never passes `--agent`. `ApplicabilityTest` (shared with WI-267): the same resolution mismatch makes a stored certification stale, and an unchanged one valid, and a verdict that was recorded under the earlier model and effort stays current after the mismatch.
 - **Tier and dependencies:** `executor-high`. Needs nothing. WI-267 to WI-272 need it.
 - **Verification:** the failing-first tests above; an uncached clean verify; the gate-1 Bats files.
-- **Exit:** the tests pass and the new assertions failed first; gate 1 passes; a `requirements-*` review approves. No design or plan ID appears in code, comments, tests, prompt text or commit messages, except the `// Requirement: R-xx` tags. No hosted CI runs. Closes R-L32. Status: implemented 2026-12-07 on branch `wi273` of a
-	clone, not integrated into v1.0; the scoped tests pass and the new assertions failed first, except the resolver-backed
-	cases of the two judge agent tests; gate 1, the uncached clean verify and the `requirements-*` review are not run.
+- **Exit:** the tests pass and the new assertions failed first; gate 1 passes; a `requirements-*` review approves. No design or plan ID appears in code, comments, tests, prompt text or commit messages, except the `// Requirement: R-xx` tags. No hosted CI runs. Closes R-L32. Status: integrated 2026-12-08 (the integrated tree passes the uncached clean verify; a `requirements-medium` review ran; gate 1 is not run).
+	Not done: nothing in main code calls `JudgeTierResolver`, `JudgeProfile.withResolution` or `Applicability.certificationStale`, so
+	the launch under the resolved profile and the stale check are reachable only from tests until WI-267 wires them; there is no
+	Codex counterpart of `JudgeLaunchTest`; the runners' usage text omits `--resolve-profile`, because a test requires that the
+	text offer no `--artifact`; the resolver-backed cases of the two judge agent tests did not fail first.
 
 ### WI-272 — Each judged assertion's certification names its judge, its agreement counts and no claim about the user's intent; the strong-judge share is reported by reason (D256)
 
@@ -10479,7 +10481,7 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Tests, written first** (each carries `// Requirement: R-L31`): `DriverTest`: with candidate profiles and near misses in the fixture, a development trial starts one session per scope under the frozen profile and none for a candidate (this fails before the change, because the candidate shadows). `ProposalSchemaTest`: author output with `near_misses` is refused, and a stored contract with them loads. `FileCampaignStoreTest`: a campaign stored with a development judge state and shadow counts loads. `OptimizerCoreTest`: `start` with a carried qualification record present starts no candidate. `StatusReportTest`: no development judge line. `DevelopmentJudgeTest` and `DevelopmentJudgeDriverTest` are deleted with their classes.
 - **Tier and dependencies:** `executor-high`. Needs nothing.
 - **Verification:** the failing-first tests above; an uncached clean verify; the gate-1 Bats files.
-- **Exit:** the tests pass and the new assertions failed first; gate 1 passes; a `requirements-*` review approves. No design or plan ID appears in code, comments, tests, prompt text or commit messages, except the `// Requirement: R-xx` tags. No hosted CI runs. Closes R-L31. Status: implemented 2026-12-07 on clone branch `wi265` (the touched classes and every test of `common/cli`, the Codex session contract and evidence tests and the Claude session contract test pass; the uncached clean verify, gate 1 and the `requirements-*` review are not yet run).
+- **Exit:** the tests pass and the new assertions failed first; gate 1 passes; a `requirements-*` review approves. No design or plan ID appears in code, comments, tests, prompt text or commit messages, except the `// Requirement: R-xx` tags. No hosted CI runs. Closes R-L31. Status: implemented 2026-12-07 on clone branch `wi265` (the touched classes and every test of `common/cli`, the Codex session contract and evidence tests and the Claude session contract test pass; the uncached clean verify, gate 1 is not yet run; the integrated tree passes the uncached clean verify and a `requirements-medium` review found the removal complete).
 
 Order of the judge selection items: WI-265, WI-266 and WI-273 can run in parallel, in separate clones; then WI-267, WI-268 and WI-269 in that order; then WI-270 and WI-271 in parallel; then WI-272. WI-261 to WI-264 are not used by these items.
 
@@ -10491,7 +10493,9 @@ The user renamed judge calibration to judge selection (2026-12-07). This design 
 	records for trial, judge, triage, approach ranker and prompt author sessions in the development, baseline,
 	certification and judge selection stages, and the status report's text and JSON. Not done: the explicit per-role
 	profile bindings, the lint, guard pilot and derivation sessions that `OptimizerCore` starts outside the driver, the
-	judge agent and tier, and the live exercises.
+	judge agent and tier, and the live exercises. Gaps the `requirements-medium` review found: the xhigh row is bound to the campaign's frozen judge profile and only once
+	the campaign is confirmed, not to the harness's xhigh binding; no session is recorded for the `revision` stage (test-revision
+	and contract-correction sessions); `ClopperPearson` and `ProfileInventory` still say "development judge" in comments.
 
 - **Profiles.** Replace the shared `executor-xhigh` binding for optimizer roles with explicit harness bindings per
 	role. Review all authoring, diagnostic and assertion-review entry points, including resume and correction. Start
