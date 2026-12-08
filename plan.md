@@ -10673,7 +10673,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tier and dependencies:** `executor-high`. Needs WI-266 (the fourth finding, whose bullet, schema pattern and routing this item extends) and WI-280 (which renames words in the same prompt file). Do not run in parallel with WI-280, WI-274 or WI-266. WI-279 needs it for the fifth kind's name.
 - **Verification:** the failing-first tests above; an uncached clean verify; the gate-1 Bats files.
 - **Exit:** the tests pass and the new assertions failed first; gate 1 passes; a `requirements-*` review approves. No design or plan ID appears in code, comments, tests, prompt text or commit messages, except the `// Requirement: R-xx` tags. No hosted CI runs. Closes R-L36.
-- **Status:** implemented and verified in commit d3ebee4118 (full verify exit 0, gate 1 80 ok and 0 not ok). `assertion_needs_decomposition` applies to either evidence scope and accepts a reply-only tool such as `pattern` for the tool-decidable part; `action_decidable_by_tool` still rejects reply-only tools. The `requirements-*` review has not run.
+- **Status:** implemented and verified in commit d3ebee4118 (full verify exit 0, gate 1 80 ok and 0 not ok). `assertion_needs_decomposition` applies to either evidence scope and accepts a reply-only tool such as `pattern` for the tool-decidable part; `action_decidable_by_tool` still rejects reply-only tools. A `requirements-medium` review met every requirement; design.md does not yet state that the two kinds differ on reply-only tools.
 
 ### WI-260 — Select optimizer profiles by role and profile token usage by stage, role and tier
 
