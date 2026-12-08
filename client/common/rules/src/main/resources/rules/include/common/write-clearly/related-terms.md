@@ -31,3 +31,19 @@ Write “Best case”, “Expected case” and “Worst case”, which keep the 
 and badly. Do not write “Earlier delivery”, “Expected delivery” and “Later delivery”. Those names fit as a family, but
 they only place the dates in order. They no longer say that one outcome is early and another late against the expected
 date, and that was what the original names meant.
+
+## Renaming a Term and Coining One
+
+A rename touches every sentence that uses the old word, and a find-and-replace cannot judge those sentences. After you
+rename a term, reread each changed sentence in its context. Check three things: it is still grammatical, because the old
+word may have been a verb or may have sat in a phrase that no longer fits; it still says what it said before; and the
+section does not now use the new word and the old one for the same thing. Search for the old term again when you finish,
+and explain each hit that remains.
+
+Before you name a role, a set of items or a kind of record, look for a word that already denotes it. Use that word. Do not
+add a second name for one thing, such as “question” and “statement” for the same assertion. Do not let one word cover
+two things, such as “case” for both a prompt test case and a record that a check was tuned on. When a new role does the
+same job as an existing one, give it the existing role's name, and tell the reader which job it is doing.
+
+Define a coined term where it first appears, in one clause that says what it is and how it differs from its nearest
+neighbor. A term that names a set, such as “seen” and “unseen” items, also says who saw them and when.
