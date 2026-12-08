@@ -79,6 +79,15 @@ import tools.jackson.databind.json.JsonMapper;
  * shared assertion tuning trials, one rewrite session rewrites the entry's text against them without counting toward
  * the limit of {@value #MAXIMUM_REWRITES}, and the tier is validated on 59 new assertion certification trials.
  * <p>
+ * The altered-assertion check shows that each set of made-up trials depends on the assertion's wording. One session of
+ * the contract author writes, from an entry's text with its requirement and evidence scope alone, one altered text for
+ * each condition of the text, and the entry stores them. The harness's cheapest tier evaluates each made-up trial once
+ * under each altered text, and the set passes only if every altered text draws at least one verdict that differs from
+ * an expected verdict. The check runs once on the entry's assertion tuning trials, when the tier agrees with all of
+ * them and the entry's check has not run, and the entry stores the result, and it runs on each set of 59 assertion
+ * certification trials before the tier evaluates the first of them. An entry whose check failed is not reused. A failed
+ * check only records its result: what follows a failed set is not decided here.
+ * <p>
  * After {@value #MAXIMUM_ATTEMPTS} failed attempts, and for a tier that does not agree with every assertion tuning
  * trial, the harness tries its next tier, {@code medium} and then {@code high}, with an entry of its own. When no tier
  * of a harness before the xhigh tier passes, the harness's xhigh-tier evaluator is its certified evaluator, which reads
@@ -119,6 +128,7 @@ public final class EvaluatorSelection
 	private final Clock clock;
 	private final MadeUpTrialsProtocol madeUpTrials;
 	private final AssertionRewriteProtocol rewriting;
+	private final AlteredTextsProtocol altering;
 
 	/**
 	 * Creates the selection.
@@ -155,6 +165,7 @@ public final class EvaluatorSelection
 		this.clock = clock;
 		this.madeUpTrials = new MadeUpTrialsProtocol(json);
 		this.rewriting = new AssertionRewriteProtocol(json);
+		this.altering = new AlteredTextsProtocol(json);
 	}
 
 	/**
@@ -443,6 +454,8 @@ public final class EvaluatorSelection
 				remaining = disagreeing(tuned.records());
 				lane.store(name, tier, remaining.isEmpty(), clock.instant());
 			}
+			if (remaining.isEmpty())
+				checkEntry(lane, member, tier, directory);
 			CacheEntry used = lane.entries.get(State.key(name, tier));
 			uses.add(new EvaluatorSelectionResult.CacheUse(tier, reused, used.firstRoundDisagreements(), used.check()));
 			start = lane.text;
@@ -565,6 +578,9 @@ public final class EvaluatorSelection
 			seen.add(named(repeat, session));
 		for (MadeUpTrial repeat : written.repeats())
 			trials.add(replacement(lane, frozen, named(repeat, session), seen, directory));
+		checkEntry(lane, member, tier, directory);
+		AlteredAssertionCheckResult alteredCheck = alteredCheck(lane, member,
+			lane.entries.get(State.key(member.harness().name(), tier)).alteredTexts(), trials);
 
 		List<MadeUpTrial> evaluated = new ArrayList<>(trials.size());
 		List<EvaluatorSelectionResult.Mismatch> mismatches = new ArrayList<>();
@@ -591,7 +607,82 @@ public final class EvaluatorSelection
 				evaluated.add(trial);
 			mismatches.add(new EvaluatorSelectionResult.Mismatch(trial, given, check, voided, replacement));
 		}
-		return new EvaluatorSelectionResult.Attempt(tier, evaluated, mismatches);
+		return new EvaluatorSelectionResult.Attempt(tier, evaluated, mismatches, alteredCheck);
+	}
+
+	/**
+	 * Runs the altered-assertion check on the assertion tuning trials for an entry whose check has not run, and stores
+	 * the altered texts and the result in the entry. A contract author session writes the altered texts unless the entry
+	 * holds them.
+	 *
+	 * @param lane      the harness's own copy of the state, which this call changes
+	 * @param member    the harness
+	 * @param tier      the tier whose entry is checked
+	 * @param directory the contract author's directory
+	 * @throws IOException          if a session does not complete or its output is invalid
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	private void checkEntry(State lane, Member member, AssertionEvaluatorTierResolution tier, Path directory)
+		throws IOException, InterruptedException
+	{
+		String key = State.key(member.harness().name(), tier);
+		CacheEntry entry = lane.entries.get(key);
+		if (entry.check() != AlteredAssertionCheckResult.NOT_RUN)
+			return;
+		List<String> texts = entry.alteredTexts();
+		if (texts.isEmpty())
+			texts = writeAlteredTexts(lane, directory);
+		AlteredAssertionCheckResult result = alteredCheck(lane, member, texts, lane.live);
+		lane.entries.put(key, entry.withAlteredCheck(texts, result));
+	}
+
+	/**
+	 * Has the contract author write one altered text for each condition of the lane's current text, from the text with
+	 * its requirement and evidence scope alone.
+	 *
+	 * @param lane      the harness's own copy of the state
+	 * @param directory the contract author's directory
+	 * @return the altered texts
+	 * @throws IOException          if the session does not complete or its output is invalid
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	private List<String> writeAlteredTexts(State lane, Path directory) throws IOException, InterruptedException
+	{
+		SessionRequest request = altering.request(directory, authoring, lane.current());
+		SessionResult.Completed completed = completed(sessions.run(request), "The altered texts session");
+		return altering.read(completed, lane.text).stream().map(AlteredText::text).toList();
+	}
+
+	/**
+	 * Runs the altered-assertion check: the harness's cheapest tier evaluates each trial once under each altered text.
+	 * The check passes if every altered text draws at least one verdict that differs from an expected verdict.
+	 *
+	 * @param lane   the harness's own copy of the state, which this call changes
+	 * @param member the harness
+	 * @param texts  the altered texts
+	 * @param trials the made-up trials, each with its expected verdict
+	 * @return {@code PASSED} or {@code FAILED}
+	 * @throws IOException          if a session does not complete or its verdict is invalid
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	private AlteredAssertionCheckResult alteredCheck(State lane, Member member, List<String> texts,
+		List<MadeUpTrial> trials) throws IOException, InterruptedException
+	{
+		AssertionEvaluatorTierResolution cheapest = member.ladder().getFirst();
+		AlteredAssertionCheckResult result = AlteredAssertionCheckResult.PASSED;
+		for (String text : texts)
+		{
+			EvaluatedAssertion altered = lane.current(text);
+			boolean differs = false;
+			for (MadeUpTrial trial : trials)
+			{
+				if (evaluate(lane, member, cheapest, altered, trial).verdict() != trial.expectedVerdict())
+					differs = true;
+			}
+			if (!differs)
+				result = AlteredAssertionCheckResult.FAILED;
+		}
+		return result;
 	}
 
 	/**
@@ -897,7 +988,8 @@ public final class EvaluatorSelection
 
 		/**
 		 * Writes the entry of a tier's pair with the lane's current text, replacing an entry of the same pair. The entry
-		 * keeps its altered texts and check result when it replaces an entry that did not fail the check.
+		 * keeps its altered texts and check result only when it replaces an entry that did not fail the check and that has
+		 * the same text.
 		 *
 		 * @param harness the harness's name
 		 * @param tier    the tier that resolved to the pair
@@ -909,7 +1001,7 @@ public final class EvaluatorSelection
 			CacheEntry previous = entries.get(key(harness, tier));
 			List<String> alteredTexts = List.of();
 			AlteredAssertionCheckResult check = AlteredAssertionCheckResult.NOT_RUN;
-			if (previous != null && previous.check().allowsReuse())
+			if (previous != null && previous.check().allowsReuse() && previous.text().equals(text))
 			{
 				alteredTexts = previous.alteredTexts();
 				check = previous.check();
@@ -941,9 +1033,20 @@ public final class EvaluatorSelection
 		 */
 		EvaluatedAssertion current()
 		{
+			return current(text);
+		}
+
+		/**
+		 * Returns the evaluated assertion with another text.
+		 *
+		 * @param other the text
+		 * @return the assertion
+		 */
+		EvaluatedAssertion current(String other)
+		{
 			Assertion assertion = declared.assertion();
 			return new EvaluatedAssertion(new Assertion(assertion.id(), assertion.kind(), assertion.tool(),
-				assertion.onToolFailure(), text, assertion.evaluatorReason(), assertion.evidenceScope()),
+				assertion.onToolFailure(), other, assertion.evaluatorReason(), assertion.evidenceScope()),
 				declared.requirement());
 		}
 

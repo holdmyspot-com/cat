@@ -28,7 +28,7 @@ final class RoleRules
 			Path.of("include/common/prompt-file-dependencies.md"), Path.of("include/common/prompt-file-references.md")),
 		SessionRole.CONTRACT_AUTHOR, List.of(CONTRACT_DESIGN),
 		SessionRole.EVALUATOR, List.of(), SessionRole.MADE_UP_TRIALS_AUTHOR, List.of(),
-		SessionRole.ASSERTION_REWRITER, List.of(),
+		SessionRole.ASSERTION_REWRITER, List.of(), SessionRole.ALTERED_TEXT_AUTHOR, List.of(),
 		SessionRole.TRIAL_FAILURE_CLASSIFIER, List.of(), SessionRole.PROMPT_APPROACH_RANKER, List.of(),
 		SessionRole.TRIAL, List.of());
 	private static final String SECTION = """

@@ -253,6 +253,19 @@ final class SelectionFixture
 	}
 
 	/**
+	 * Returns the other verdict.
+	 *
+	 * @param verdict {@code pass} or {@code fail}
+	 * @return the other one
+	 */
+	static String opposite(String verdict)
+	{
+		if (verdict.equals("pass"))
+			return "fail";
+		return "pass";
+	}
+
+	/**
 	 * Returns the assertion certification trials that an author writes for a response assertion, numbered from a base.
 	 *
 	 * @param base  the number of the first trial

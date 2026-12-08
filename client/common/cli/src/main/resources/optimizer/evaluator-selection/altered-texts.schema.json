@@ -1,0 +1,10 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"title": "Altered texts",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["altered_texts"],
+	"properties": {
+		"altered_texts": {"description": "One altered text for each condition of the assertion's text.", "type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false, "required": ["condition", "change", "text"], "properties": {"condition": {"description": "The condition that the altered text changes.", "type": "string", "pattern": "\\S"}, "change": {"description": "removed if the altered text no longer asks for the condition, negated if it asks for the opposite.", "enum": ["removed", "negated"]}, "text": {"description": "The whole assertion text with that one condition changed.", "type": "string", "pattern": "\\S"}}}}
+	}
+}

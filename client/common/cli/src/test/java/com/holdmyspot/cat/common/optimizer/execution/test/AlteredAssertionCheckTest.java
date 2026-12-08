@@ -1,0 +1,478 @@
+package com.holdmyspot.cat.common.optimizer.execution.test;
+
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
+import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.optimizer.contract.TestCase;
+import com.holdmyspot.cat.common.optimizer.execution.AlteredAssertionCheckResult;
+import com.holdmyspot.cat.common.optimizer.execution.CacheEntry;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelection;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult;
+import com.holdmyspot.cat.common.optimizer.execution.SelectionHarness;
+import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCache;
+import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
+import com.holdmyspot.cat.common.optimizer.port.SessionRole;
+import org.testng.annotations.Test;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Tests the altered-assertion check, which shows that each set of made-up trials depends on the assertion's wording,
+ * with fake sessions.
+ */
+public final class AlteredAssertionCheckTest
+{
+	private static final String CLAUDE = "claude";
+	private static final String CODEX = "codex";
+	private static final String CLAUDE_LOW = "claude-low";
+	private static final int TUNING_TRIALS = SelectionFixture.TRIALS;
+	private static final int CERTIFICATION_TRIALS = 59;
+	private static final Pattern TRIAL = Pattern.compile("\\[t(\\d+)] Reply");
+	private final SelectionFixture fixture = new SelectionFixture();
+
+	/**
+	 * Creates the test.
+	 */
+	public AlteredAssertionCheckTest()
+	{
+	}
+
+	/**
+	 * Verifies that one session writes one altered text for each condition and that the entry stores them, and that the
+	 * later checks on the entry reuse them instead of starting another session.
+	 *
+	 * @throws IOException          if a session or a directory fails
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	@Test
+	public void oneSessionWritesOneTextPerCondition() throws IOException, InterruptedException
+	{
+		// Requirement: R-L35
+		SelectionScript script = script().conditions(3);
+		EvaluatorSelectionResult result = run(script, Optional.empty(), claude(script));
+
+		requireThat(script.checks.stream().filter(request -> request.role() != SessionRole.EVALUATOR).count(),
+			"alteredTextSessions").isEqualTo(1L);
+		CacheEntry entry = entry(result.cache(), CLAUDE, CLAUDE_LOW);
+		requireThat(entry.alteredTexts(), "alteredTexts").isEqualTo(List.of("Altered condition 1 of version 0.",
+			"Altered condition 2 of version 0.", "Altered condition 3 of version 0."));
+	}
+
+	/**
+	 * Verifies that a set of made-up trials on which one altered text draws no verdict that differs from an expected
+	 * verdict fails the check, and that the entry stores the failed result.
+	 *
+	 * @throws IOException          if a session or a directory fails
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	@Test
+	public void failsWhenAnAlteredTextChangesNoVerdict() throws IOException, InterruptedException
+	{
+		// Requirement: R-L35
+		// The evaluator reads the second altered text the way it reads the original, whatever the second one says
+		SelectionScript script = script().conditions(3).altering(evaluation ->
+		{
+			String expected = SelectionFixture.expectedOf(evaluation.trial());
+			if (evaluation.condition() == 2)
+				return expected;
+			return SelectionFixture.opposite(expected);
+		});
+		EvaluatorSelectionResult result = run(script, Optional.empty(), claude(script));
+
+		CacheEntry entry = entry(result.cache(), CLAUDE, CLAUDE_LOW);
+		requireThat(entry.check(), "check").isEqualTo(AlteredAssertionCheckResult.FAILED);
+		requireThat(entry.alteredTexts().size(), "alteredTexts").isEqualTo(3);
+		requireThat(only(result).cacheUses().getFirst().check(), "usedCheck").isEqualTo(AlteredAssertionCheckResult.FAILED);
+	}
+
+	/**
+	 * Verifies that a set on which every altered text draws at least one verdict that differs from an expected verdict
+	 * passes, even when each altered text draws only one.
+	 *
+	 * @throws IOException          if a session or a directory fails
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	@Test
+	public void passesWhenEveryTextChangesAVerdict() throws IOException, InterruptedException
+	{
+		// Requirement: R-L35
+		// Each altered text changes the verdict of one trial only: the altered text n changes trial n
+		SelectionScript script = script().conditions(3).altering(evaluation ->
+		{
+			String expected = SelectionFixture.expectedOf(evaluation.trial());
+			if (evaluation.trial() % 100 == evaluation.condition())
+				return SelectionFixture.opposite(expected);
+			return expected;
+		});
+		EvaluatorSelectionResult result = run(script, Optional.empty(), claude(script));
+
+		CacheEntry entry = entry(result.cache(), CLAUDE, CLAUDE_LOW);
+		requireThat(entry.check(), "check").isEqualTo(AlteredAssertionCheckResult.PASSED);
+		requireThat(only(result).cacheUses().getFirst().check(), "usedCheck").isEqualTo(AlteredAssertionCheckResult.PASSED);
+	}
+
+	/**
+	 * Verifies that the check starts one cheapest-tier session for each made-up trial and altered text: at least 40 for
+	 * each altered text on the assertion tuning trials and 59 for each altered text on a set of assertion certification
+	 * trials, and that a campaign that reuses the entry starts none on the assertion tuning trials.
+	 *
+	 * @throws IOException          if a session or a directory fails
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	@Test
+	public void startsOneSessionPerTrialAndText() throws IOException, InterruptedException
+	{
+		// Requirement: R-L35
+		SelectionScript first = script().conditions(3);
+		EvaluatorSelectionResult tuned = run(first, Optional.empty(), claude(first));
+
+		List<SessionRequest> evaluations = alteredEvaluations(first);
+		requireThat(evaluations.size(), "firstCampaign").isEqualTo((TUNING_TRIALS + CERTIFICATION_TRIALS) * 3);
+		requireThat(tuningChecks(evaluations).size(), "tuningChecks").isEqualTo(TUNING_TRIALS * 3);
+		for (int condition = 1; condition <= 3; ++condition)
+		{
+			int number = condition;
+			requireThat(tuningChecks(evaluations).stream().filter(request -> condition(request) == number).count(),
+				"tuningChecksOfCondition" + condition).isGreaterThanOrEqualTo(40L);
+		}
+		for (SessionRequest request : evaluations)
+			requireThat(request.profile().model(), "model").isEqualTo(CLAUDE_LOW);
+
+		SelectionScript second = script().conditions(3);
+		EvaluatorSelectionResult reused = run(second, Optional.of(tuned.cache()), claude(second));
+
+		requireThat(only(reused).cacheUses().getFirst().reused(), "reused").isTrue();
+		requireThat(second.checks.stream().filter(request -> request.role() != SessionRole.EVALUATOR).count(),
+			"alteredTextSessions").isEqualTo(0L);
+		List<SessionRequest> later = alteredEvaluations(second);
+		requireThat(tuningChecks(later), "tuningChecksOfReusedEntry").isEmpty();
+		requireThat(later.size(), "reusedCampaign").isEqualTo(CERTIFICATION_TRIALS * 3);
+	}
+
+	/**
+	 * Verifies that the result is stored in the entry, and that an entry whose check failed is not reused by the next
+	 * campaign, which tunes a new entry for the pair instead.
+	 *
+	 * @throws IOException          if a session or a directory fails
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	@Test
+	public void failedResultBlocksReuse() throws IOException, InterruptedException
+	{
+		// Requirement: R-L35
+		SelectionScript first = script().conditions(2).altering(evaluation ->
+			SelectionFixture.expectedOf(evaluation.trial()));
+		EvaluatorSelectionResult failed = run(first, Optional.empty(), claude(first));
+		requireThat(entry(failed.cache(), CLAUDE, CLAUDE_LOW).check(), "storedCheck").
+			isEqualTo(AlteredAssertionCheckResult.FAILED);
+
+		SelectionScript second = script().conditions(2);
+		EvaluatorSelectionResult next = run(second, Optional.of(failed.cache()), claude(second));
+
+		requireThat(only(next).cacheUses().getFirst().reused(), "reused").isFalse();
+		requireThat(entry(next.cache(), CLAUDE, CLAUDE_LOW).check(), "newCheck").
+			isEqualTo(AlteredAssertionCheckResult.PASSED);
+		requireThat(second.checks.stream().filter(request -> request.role() != SessionRole.EVALUATOR).count(),
+			"alteredTextSessions").isEqualTo(1L);
+	}
+
+	/**
+	 * Verifies that the check runs on each new set of 59 assertion certification trials before the tier evaluates the
+	 * first of them, with the altered texts that the entry already holds.
+	 *
+	 * @throws IOException          if a session or a directory fails
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	@Test
+	public void runsOnCertificationSetBeforeEvaluation() throws IOException, InterruptedException
+	{
+		// Requirement: R-L35
+		SelectionScript script = script().conditions(2);
+		run(script, Optional.empty(), claude(script));
+
+		int firstPlain = -1;
+		int lastCheck = -1;
+		int checked = 0;
+		for (int i = 0; i < script.everything.size(); ++i)
+		{
+			SessionRequest request = script.everything.get(i);
+			if (request.role() != SessionRole.EVALUATOR)
+				continue;
+			int trial = trial(request);
+			if (trial < 100 || trial >= SelectionFixture.REPLACEMENT_BASE)
+				continue;
+			if (script.checks.contains(request))
+			{
+				lastCheck = i;
+				++checked;
+			}
+			else if (firstPlain < 0)
+				firstPlain = i;
+		}
+		requireThat(checked, "checkedCertificationEvaluations").isEqualTo(CERTIFICATION_TRIALS * 2);
+		requireThat(firstPlain, "firstCertificationEvaluation").isGreaterThan(lastCheck);
+		requireThat(script.checks.stream().filter(request -> request.role() != SessionRole.EVALUATOR).count(),
+			"alteredTextSessions").isEqualTo(1L);
+	}
+
+	/**
+	 * Verifies that the altered-text session receives the entry's text with its requirement and evidence scope, and no
+	 * made-up trial and no test case.
+	 *
+	 * @throws IOException          if a session or a directory fails
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	@Test
+	public void alteredTextSessionSeesNoTrialOrCase() throws IOException, InterruptedException
+	{
+		// Requirement: R-L35
+		SelectionScript script = script().conditions(2);
+		run(script, Optional.empty(), claude(script));
+
+		SessionRequest request = script.checks.stream().filter(check -> check.role() != SessionRole.EVALUATOR).
+			findFirst().orElseThrow();
+		String turn = request.turns().getFirst();
+		requireThat(turn, "turn").contains(SelectionFixture.ORIGINAL_TEXT).contains("Explain the topic briefly.").
+			contains("\"evidence_scope\"").contains("\"response\"").doesNotContain("Reply number").
+			doesNotContain("[t").doesNotContain("\"trial_response\"").doesNotContain("{{");
+		List<TestCase> cases = new ArrayList<>(fixture.developmentCases());
+		cases.addAll(fixture.heldOutCases());
+		for (TestCase testCase : cases)
+			requireThat(turn, "turn").doesNotContain(testCase.expectedOutcome());
+		requireThat(request.turns().size(), "turns").isEqualTo(1);
+	}
+
+	/**
+	 * Verifies that the check for an entry runs on the cheapest tier of the entry's own harness, also for the entry of a
+	 * higher tier, and never on another harness's tier.
+	 *
+	 * @throws IOException          if a session or a directory fails
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	@Test
+	public void runsOnCheapestTierOfOwnHarness() throws IOException, InterruptedException
+	{
+		// Requirement: R-L35
+		// Claude's cheapest tier never agrees on trial 3, so Claude's medium tier is tried and gets its own entry
+		SelectionScript script = new SelectionScript(fixture, evaluation ->
+		{
+			String expected = SelectionFixture.expectedOf(evaluation.trial());
+			if (evaluation.model().equals(CLAUDE_LOW) && evaluation.trial() == 3)
+				return SelectionFixture.opposite(expected);
+			return expected;
+		}, rewriting -> SelectionScript.rewriteAll(fixture, rewriting)).conditions(2);
+		EvaluatorSelectionResult result = run(script, Optional.empty(), both(script));
+
+		requireThat(entry(result.cache(), CLAUDE, "claude-medium").check(), "mediumCheck").
+			isEqualTo(AlteredAssertionCheckResult.PASSED);
+		requireThat(entry(result.cache(), CODEX, "codex-low").check(), "codexCheck").
+			isEqualTo(AlteredAssertionCheckResult.PASSED);
+		requireThat(entry(result.cache(), CLAUDE, CLAUDE_LOW).check(), "lowCheck").
+			isEqualTo(AlteredAssertionCheckResult.NOT_RUN);
+		Map<String, Integer> byModel = new HashMap<>();
+		for (SessionRequest request : alteredEvaluations(script))
+			byModel.merge(request.profile().model(), 1, Integer::sum);
+		int perHarness = (TUNING_TRIALS + CERTIFICATION_TRIALS) * 2;
+		requireThat(byModel, "checkSessionsByModel").isEqualTo(Map.of(CLAUDE_LOW, perHarness, "codex-low", perHarness));
+		requireThat(script.checks.stream().filter(request -> request.role() != SessionRole.EVALUATOR).count(),
+			"alteredTextSessions").isEqualTo(2L);
+	}
+
+	/**
+	 * Verifies that a validation attempt records the result of the check on its set of assertion certification trials,
+	 * which is independent of the entry's result on the assertion tuning trials, and that a set that fails the check
+	 * changes nothing else: the attempt's verdicts still decide it and the entry keeps its result.
+	 *
+	 * @throws IOException          if a session or a directory fails
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	@Test
+	public void attemptRecordsTheResultOnItsSet() throws IOException, InterruptedException
+	{
+		// Requirement: R-L35
+		SelectionScript passing = script().conditions(2);
+		EvaluatorSelectionResult passed = run(passing, Optional.empty(), claude(passing));
+		requireThat(only(passed).validation().attempts().getFirst().alteredCheck(), "passingSet").
+			isEqualTo(AlteredAssertionCheckResult.PASSED);
+
+		// The evaluator reads the second altered text as the original on the assertion certification trials only
+		SelectionScript failing = script().conditions(2).altering(evaluation ->
+		{
+			String expected = SelectionFixture.expectedOf(evaluation.trial());
+			if (evaluation.trial() >= 100 && evaluation.condition() == 2)
+				return expected;
+			return SelectionFixture.opposite(expected);
+		});
+		EvaluatorSelectionResult failed = run(failing, Optional.empty(), claude(failing));
+		EvaluatorSelectionResult.HarnessSelection selection = only(failed);
+		requireThat(selection.validation().attempts().getFirst().alteredCheck(), "failingSet").
+			isEqualTo(AlteredAssertionCheckResult.FAILED);
+		requireThat(selection.validation().attempts().getFirst().passed(), "attemptPassed").isTrue();
+		requireThat(selection.evaluator().model(), "evaluator").isEqualTo(CLAUDE_LOW);
+		requireThat(entry(failed.cache(), CLAUDE, CLAUDE_LOW).check(), "entryCheck").
+			isEqualTo(AlteredAssertionCheckResult.PASSED);
+	}
+
+	/**
+	 * Returns the assertion evaluator sessions that read an altered text, in order.
+	 *
+	 * @param script the script
+	 * @return the requests
+	 */
+	private static List<SessionRequest> alteredEvaluations(SelectionScript script)
+	{
+		return script.checks.stream().filter(request -> request.role() == SessionRole.EVALUATOR).toList();
+	}
+
+	/**
+	 * Returns the sessions of a check on assertion tuning trials: those that read a trial that an assertion tuning
+	 * session wrote.
+	 *
+	 * @param evaluations the assertion evaluator sessions that read an altered text
+	 * @return the sessions
+	 */
+	private static List<SessionRequest> tuningChecks(List<SessionRequest> evaluations)
+	{
+		return evaluations.stream().filter(request -> trial(request) < 100).toList();
+	}
+
+	/**
+	 * Returns the number of the altered text that an evaluator session reads.
+	 *
+	 * @param request the request
+	 * @return the number, from 1
+	 */
+	private static int condition(SessionRequest request)
+	{
+		Matcher matcher = Pattern.compile("Altered condition (\\d+) of").matcher(request.turns().getFirst());
+		if (!matcher.find())
+			throw new AssertionError("The request holds no altered text: " + request.turns().getFirst());
+		return Integer.parseInt(matcher.group(1));
+	}
+
+	/**
+	 * Returns the number of the trial that an evaluator session reads.
+	 *
+	 * @param request the request
+	 * @return the number
+	 */
+	private static int trial(SessionRequest request)
+	{
+		Matcher matcher = TRIAL.matcher(request.turns().getFirst());
+		if (!matcher.find())
+			throw new AssertionError("The request names no trial: " + request.turns().getFirst());
+		return Integer.parseInt(matcher.group(1));
+	}
+
+	/**
+	 * Returns the entry of a pair whose effort is {@code high}.
+	 *
+	 * @param cache   the cache
+	 * @param harness the harness's name
+	 * @param model   the pair's model
+	 * @return the entry
+	 */
+	private static CacheEntry entry(TunedAssertionCache cache, String harness, String model)
+	{
+		return cache.entries().stream().filter(entry -> entry.harness().equals(harness) &&
+			entry.model().equals(model) && entry.effort().equals("high")).findFirst().orElseThrow();
+	}
+
+	/**
+	 * Returns the selection of the only harness of a result.
+	 *
+	 * @param result the result
+	 * @return the harness's selection
+	 */
+	private static EvaluatorSelectionResult.HarnessSelection only(EvaluatorSelectionResult result)
+	{
+		requireThat(result.harnesses().size(), "harnesses").isEqualTo(1);
+		return result.harnesses().getFirst();
+	}
+
+	/**
+	 * Returns a script whose assertion evaluator reads every trial as its expected verdict, so that each tier agrees
+	 * with every assertion tuning trial and every assertion certification trial.
+	 *
+	 * @return the script
+	 */
+	private SelectionScript script()
+	{
+		return new SelectionScript(fixture, evaluation -> SelectionFixture.expectedOf(evaluation.trial()),
+			rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
+	}
+
+	/**
+	 * Returns the factory of a run with the harness {@code claude}.
+	 *
+	 * @param script the fake sessions
+	 * @return the factory
+	 */
+	private HarnessFactory claude(SelectionScript script)
+	{
+		return root -> List.of(fixture.harness(CLAUDE, SelectionFixture.tiersOf(CLAUDE), script, root));
+	}
+
+	/**
+	 * Returns the factory of a run with the harnesses {@code claude} and {@code codex}.
+	 *
+	 * @param script the fake sessions
+	 * @return the factory
+	 */
+	private HarnessFactory both(SelectionScript script)
+	{
+		return root -> List.of(fixture.harness(CLAUDE, SelectionFixture.tiersOf(CLAUDE), script, root),
+			fixture.harness(CODEX, SelectionFixture.tiersOf(CODEX), script, root));
+	}
+
+	/**
+	 * Runs evaluator selection against a script.
+	 *
+	 * @param script    the fake sessions of the contract author
+	 * @param stored    the cache that an earlier campaign stored
+	 * @param harnesses creates the harnesses, given an existing directory for their evaluator directories
+	 * @return the result
+	 * @throws IOException          if a session or a directory fails
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	private EvaluatorSelectionResult run(SelectionScript script, Optional<TunedAssertionCache> stored,
+		HarnessFactory harnesses) throws IOException, InterruptedException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("altered-assertion-check"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path authorDirectory = Files.createDirectory(root.resolve("author"));
+			Path scratch = Files.createDirectory(root.resolve("scratch"));
+			List<SelectionHarness> created = harnesses.create(root);
+			EvaluatorSelection selection = new EvaluatorSelection(fixture.json, SelectionFixture.AUTHORING, fixture.split,
+				script, created, fixture.clock);
+			return selection.select(fixture.test, fixture.evaluated(), project, authorDirectory, scratch, stored);
+		}
+	}
+
+	/**
+	 * Creates the harnesses of a run.
+	 */
+	@FunctionalInterface
+	private interface HarnessFactory
+	{
+		/**
+		 * Creates the harnesses.
+		 *
+		 * @param root an existing directory for the harnesses' evaluator directories
+		 * @return the harnesses
+		 * @throws IOException if a directory cannot be created
+		 */
+		List<SelectionHarness> create(Path root) throws IOException;
+	}
+}

@@ -42,7 +42,11 @@ public enum DevelopmentSession
 	/**
 	 * A session that settles the disagreements on an assertion's assertion tuning trials.
 	 */
-	ASSERTION_REWRITER("assertion rewriter", SessionRole.ASSERTION_REWRITER);
+	ASSERTION_REWRITER("assertion rewriter", SessionRole.ASSERTION_REWRITER),
+	/**
+	 * A session that writes altered texts for a tuned assertion text.
+	 */
+	ALTERED_TEXT_AUTHOR("altered text author", SessionRole.ALTERED_TEXT_AUTHOR);
 
 	private final String label;
 	private final SessionRole role;

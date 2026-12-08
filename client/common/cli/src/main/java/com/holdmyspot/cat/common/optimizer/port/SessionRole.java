@@ -40,7 +40,12 @@ public enum SessionRole
 	 * Settles the disagreements on an evaluated assertion's assertion tuning trials by rewriting its text, changing a
 	 * trial's expected verdict or voiding a trial.
 	 */
-	ASSERTION_REWRITER;
+	ASSERTION_REWRITER,
+	/**
+	 * Writes, for each condition of one tuned assertion text, an altered text with that condition removed or negated,
+	 * from that text with its requirement and evidence scope alone.
+	 */
+	ALTERED_TEXT_AUTHOR;
 
 	/**
 	 * Returns the role's name as the token usage profile spells it.

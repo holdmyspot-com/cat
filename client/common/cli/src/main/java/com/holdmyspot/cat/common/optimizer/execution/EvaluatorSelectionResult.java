@@ -145,8 +145,11 @@ public record EvaluatorSelectionResult(List<MadeUpTrial> trials, List<HarnessSel
 	 * @param trials     the assertion certification trials that the tier evaluated and that were not voided: the 59 of
 	 *                   a passing attempt
 	 * @param mismatches each trial on which the tier's verdict differed from the expected verdict, in order
+	 * @param alteredCheck what the altered-assertion check decided for the attempt's 59 assertion certification trials
+	 *                   before the tier evaluated them; it does not decide whether the attempt passed
 	 */
-	public record Attempt(AssertionEvaluatorTierResolution tier, List<MadeUpTrial> trials, List<Mismatch> mismatches)
+	public record Attempt(AssertionEvaluatorTierResolution tier, List<MadeUpTrial> trials, List<Mismatch> mismatches,
+		AlteredAssertionCheckResult alteredCheck)
 	{
 		/**
 		 * Creates an attempt.
@@ -154,6 +157,7 @@ public record EvaluatorSelectionResult(List<MadeUpTrial> trials, List<HarnessSel
 		 * @param tier       the tier
 		 * @param trials     the trials that were not voided
 		 * @param mismatches the mismatches
+		 * @param alteredCheck the result of the altered-assertion check on the attempt's trials
 		 * @throws NullPointerException if an argument is null
 		 */
 		public Attempt
@@ -161,6 +165,7 @@ public record EvaluatorSelectionResult(List<MadeUpTrial> trials, List<HarnessSel
 			requireThat(tier, "tier").isNotNull();
 			requireThat(trials, "trials").isNotNull();
 			requireThat(mismatches, "mismatches").isNotNull();
+			requireThat(alteredCheck, "alteredCheck").isNotNull();
 			trials = List.copyOf(trials);
 			mismatches = List.copyOf(mismatches);
 		}

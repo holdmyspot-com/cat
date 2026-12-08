@@ -419,8 +419,10 @@ public final class TunedAssertionCacheTest
 		requireThat(result.cache().entries().size(), "entries").isEqualTo(1);
 		CacheEntry replaced = entry(result.cache(), CLAUDE, LOW);
 		requireThat(replaced.text(), "text").contains("version 1");
-		requireThat(replaced.check(), "check").isEqualTo(AlteredAssertionCheckResult.NOT_RUN);
-		requireThat(replaced.alteredTexts(), "alteredTexts").isEmpty();
+		// The old entry's altered texts are dropped, and the new entry's text gets its own check and altered texts
+		requireThat(replaced.check(), "check").isEqualTo(AlteredAssertionCheckResult.PASSED);
+		requireThat(replaced.alteredTexts(), "alteredTexts").isEqualTo(List.of("Altered condition 1 of version 1.",
+			"Altered condition 2 of version 1."));
 	}
 
 	/**

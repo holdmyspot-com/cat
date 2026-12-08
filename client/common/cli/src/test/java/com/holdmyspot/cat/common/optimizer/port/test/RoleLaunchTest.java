@@ -73,6 +73,7 @@ public final class RoleLaunchTest
 		expected.put(SessionRole.CONTRACT_AUTHOR, contractAuthor);
 		expected.put(SessionRole.MADE_UP_TRIALS_AUTHOR, contractAuthor);
 		expected.put(SessionRole.ASSERTION_REWRITER, contractAuthor);
+		expected.put(SessionRole.ALTERED_TEXT_AUTHOR, contractAuthor);
 		for (RoleAgentResolution agent : new LinkedHashSet<>(expected.values()))
 			agents.define(agent);
 		SessionPort port = new ExtraPermissionSessions(sessions, ExtraPermissions.NONE, agents);
@@ -124,7 +125,7 @@ public final class RoleLaunchTest
 		SessionPort port = new ExtraPermissionSessions(new FakeSessionPort(), ExtraPermissions.NONE,
 			new FakeRoleAgents());
 		for (SessionRole job : List.of(SessionRole.CONTRACT_AUTHOR, SessionRole.MADE_UP_TRIALS_AUTHOR,
-			SessionRole.ASSERTION_REWRITER))
+			SessionRole.ASSERTION_REWRITER, SessionRole.ALTERED_TEXT_AUTHOR))
 		{
 			requireThat(port.roleAgent(request(job)).orElseThrow().agent(), job + ".agent").
 				isEqualTo("contract-author");

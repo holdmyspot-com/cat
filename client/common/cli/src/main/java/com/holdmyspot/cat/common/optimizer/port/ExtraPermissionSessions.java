@@ -80,8 +80,8 @@ public final class ExtraPermissionSessions implements SessionPort
 	/**
 	 * Returns the role agent that a session of a request runs under. The prompt approach ranker and the prompt author run
 	 * under their own agents, the trial failure classifier under the agent of the tier that the role tiers choose, and
-	 * every job of the contract author (writing the contract, writing made-up trials and rewriting an assertion) under
-	 * the contract author's agent.
+	 * every job of the contract author (writing the contract, writing made-up trials, rewriting an assertion and writing
+	 * altered texts) under the contract author's agent.
 	 *
 	 * @param request what the session needs
 	 * @return the agent's name with the model and effort that its definition names now, or empty if the request's role
@@ -99,7 +99,8 @@ public final class ExtraPermissionSessions implements SessionPort
 			case TRIAL_FAILURE_CLASSIFIER -> Optional.of(RoleAgent.TRIAL_FAILURE_CLASSIFIER);
 			case PROMPT_APPROACH_RANKER -> Optional.of(RoleAgent.PROMPT_APPROACH_RANKER);
 			case PROMPT_AUTHOR -> Optional.of(RoleAgent.PROMPT_AUTHOR);
-			case CONTRACT_AUTHOR, MADE_UP_TRIALS_AUTHOR, ASSERTION_REWRITER -> Optional.of(RoleAgent.CONTRACT_AUTHOR);
+			case CONTRACT_AUTHOR, MADE_UP_TRIALS_AUTHOR, ASSERTION_REWRITER, ALTERED_TEXT_AUTHOR ->
+				Optional.of(RoleAgent.CONTRACT_AUTHOR);
 		};
 		if (role.isEmpty())
 			return Optional.empty();

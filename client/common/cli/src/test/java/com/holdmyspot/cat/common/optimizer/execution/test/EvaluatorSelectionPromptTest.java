@@ -18,7 +18,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Tests the instructions of the contract author's two evaluator selection jobs.
+ * Tests the instructions of the contract author's evaluator selection jobs.
  */
 public final class EvaluatorSelectionPromptTest
 {
@@ -42,7 +42,8 @@ public final class EvaluatorSelectionPromptTest
 		return new Object[][]
 			{
 				{"/optimizer/evaluator-selection/made-up-trials.md"},
-				{"/optimizer/evaluator-selection/assertion-rewrite.md"}
+				{"/optimizer/evaluator-selection/assertion-rewrite.md"},
+				{"/optimizer/evaluator-selection/altered-texts.md"}
 			};
 	}
 
@@ -56,6 +57,7 @@ public final class EvaluatorSelectionPromptTest
 	public void instructionsStandAlone(String resource)
 	{
 		// Requirement: R-L26
+		// Requirement: R-L35
 		String text = PromptTemplate.load(resource).text();
 		requireThat(text, resource).doesNotContain("Design Goals").contains("Read no file, change no file and run no " +
 			"command");

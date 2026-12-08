@@ -386,7 +386,10 @@ public final class EvaluatorCalibrationTest
 			requireThat(harness.rewrites().size(), harness.harness() + "Rewrites").isEqualTo(1);
 			requireThat(harness.assertionText(), harness.harness() + "Text").
 				isEqualTo("The answer has at most 3 sentences, version 1.");
-			List<String> turns = ran.get(harness.harness()).stream().map(request -> request.turns().getFirst()).toList();
+			// The altered-assertion check's sessions read altered texts, which are not the evaluator's text
+			List<String> turns = ran.get(harness.harness()).stream().map(request -> request.turns().getFirst()).
+				filter(turn -> !turn.contains("Altered condition") && !turn.contains("altered text for each condition")).
+				toList();
 			// Each evaluator reads the original text before its rewrite and the rewritten text after it, and no other. After
 			// it, it reads each assertion tuning trial twice and each of the 59 assertion certification trials once
 			requireThat(turns.stream().filter(turn -> turn.contains("version 1")).count(), harness.harness() + "Rewritten").

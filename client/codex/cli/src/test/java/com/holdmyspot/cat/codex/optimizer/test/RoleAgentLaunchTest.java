@@ -58,7 +58,8 @@ public final class RoleAgentLaunchTest
 				{SessionRole.PROMPT_AUTHOR, new RoleAgentResolution("prompt-author", "gpt-6.2-sol", "high")},
 				{SessionRole.CONTRACT_AUTHOR, new RoleAgentResolution("contract-author", "gpt-6.2-sol", "high")},
 				{SessionRole.MADE_UP_TRIALS_AUTHOR, new RoleAgentResolution("contract-author", "gpt-6.2-sol", "high")},
-				{SessionRole.ASSERTION_REWRITER, new RoleAgentResolution("contract-author", "gpt-6.2-sol", "high")}
+				{SessionRole.ASSERTION_REWRITER, new RoleAgentResolution("contract-author", "gpt-6.2-sol", "high")},
+				{SessionRole.ALTERED_TEXT_AUTHOR, new RoleAgentResolution("contract-author", "gpt-6.2-sol", "high")}
 			};
 	}
 

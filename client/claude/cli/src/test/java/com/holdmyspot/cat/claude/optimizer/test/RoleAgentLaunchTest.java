@@ -59,7 +59,8 @@ public final class RoleAgentLaunchTest
 				{SessionRole.PROMPT_AUTHOR, new RoleAgentResolution("prompt-author", "sonnet", "high")},
 				{SessionRole.CONTRACT_AUTHOR, new RoleAgentResolution("contract-author", "sonnet", "high")},
 				{SessionRole.MADE_UP_TRIALS_AUTHOR, new RoleAgentResolution("contract-author", "sonnet", "high")},
-				{SessionRole.ASSERTION_REWRITER, new RoleAgentResolution("contract-author", "sonnet", "high")}
+				{SessionRole.ASSERTION_REWRITER, new RoleAgentResolution("contract-author", "sonnet", "high")},
+				{SessionRole.ALTERED_TEXT_AUTHOR, new RoleAgentResolution("contract-author", "sonnet", "high")}
 			};
 	}
 

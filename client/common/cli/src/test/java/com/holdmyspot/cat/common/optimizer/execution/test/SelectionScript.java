@@ -26,6 +26,8 @@ final class SelectionScript implements SelectionSessions
 	private static final Pattern DISAGREEMENT = Pattern.compile(
 		"\"id\"\\s*:\\s*\"((?:c\\d+-)?t(\\d+))\".*?\"disagreement\"\\s*:\\s*(true|false)", Pattern.DOTALL);
 	private static final Pattern REPLACEMENT = Pattern.compile("class is `([^`]+)` and its kind is `([^`]+)`");
+	private static final String ALTERED_REQUEST = "altered text for each condition";
+	private static final Pattern ALTERED = Pattern.compile("Altered condition (\\d+) of version (\\d+)");
 
 	/**
 	 * What an assertion evaluator session is asked.
@@ -67,6 +69,32 @@ final class SelectionScript implements SelectionSessions
 	}
 
 	/**
+	 * What an assertion evaluator session of the altered-assertion check is asked.
+	 *
+	 * @param model     the model of the tier that evaluates
+	 * @param trial     the trial's number
+	 * @param condition the number of the altered text, from 1
+	 */
+	record AlteredEvaluation(String model, int trial, int condition)
+	{
+	}
+
+	/**
+	 * Decides the verdict of an assertion evaluator that reads an altered text.
+	 */
+	@FunctionalInterface
+	interface AlteredEvaluator
+	{
+		/**
+		 * Returns the verdict.
+		 *
+		 * @param evaluation the evaluation
+		 * @return {@code pass} or {@code fail}
+		 */
+		String verdict(AlteredEvaluation evaluation);
+	}
+
+	/**
 	 * Decides the contract author's rewrite.
 	 */
 	@FunctionalInterface
@@ -82,10 +110,25 @@ final class SelectionScript implements SelectionSessions
 	}
 
 	final SelectionFixture fixture;
+	/**
+	 * Every request except those of the altered-assertion check, in order.
+	 */
 	final List<SessionRequest> requests = new ArrayList<>();
+	/**
+	 * The requests of the altered-assertion check: the sessions that write altered texts and the evaluator sessions that
+	 * read them, in order.
+	 */
+	final List<SessionRequest> checks = new ArrayList<>();
+	/**
+	 * Every request, in order.
+	 */
+	final List<SessionRequest> everything = new ArrayList<>();
 	private final Evaluator evaluator;
 	private final Rewriter rewriter;
 	private final Map<String, Integer> evaluations = new HashMap<>();
+	private AlteredEvaluator altering = evaluation ->
+		SelectionFixture.opposite(SelectionFixture.expectedOf(evaluation.trial()));
+	private int conditions = 2;
 	private int rewrites;
 	private int trialsWritten = SelectionFixture.TRIALS;
 	private UnaryOperator<ObjectNode> authoring = UnaryOperator.identity();
@@ -144,6 +187,31 @@ final class SelectionScript implements SelectionSessions
 	}
 
 	/**
+	 * Makes the sessions that write altered texts write another number of altered texts.
+	 *
+	 * @param count the number of altered texts
+	 * @return this script
+	 */
+	SelectionScript conditions(int count)
+	{
+		conditions = count;
+		return this;
+	}
+
+	/**
+	 * Decides the verdicts of the evaluator sessions that read an altered text. Unless it is set, each altered text draws
+	 * the verdict that differs from the expected verdict.
+	 *
+	 * @param decides decides each verdict
+	 * @return this script
+	 */
+	SelectionScript altering(AlteredEvaluator decides)
+	{
+		altering = decides;
+		return this;
+	}
+
+	/**
 	 * Returns the number of rewrite sessions.
 	 *
 	 * @return the number
@@ -167,8 +235,19 @@ final class SelectionScript implements SelectionSessions
 	@Override
 	public SessionResult run(SessionRequest request)
 	{
-		requests.add(request);
 		String turn = request.turns().getFirst();
+		everything.add(request);
+		if (turn.contains(ALTERED_REQUEST))
+		{
+			checks.add(request);
+			return alteredTexts(turn);
+		}
+		if (request.role() == SessionRole.EVALUATOR && ALTERED.matcher(turn).find())
+		{
+			checks.add(request);
+			return evaluateAltered(request, turn);
+		}
+		requests.add(request);
 		return switch (request.role())
 		{
 			case MADE_UP_TRIALS_AUTHOR -> author(turn);
@@ -229,6 +308,47 @@ final class SelectionScript implements SelectionSessions
 		int session = evaluations.merge(model + "/" + number + "/" + version, 1, Integer::sum) - 1;
 		return SelectionFixture.completed(fixture.verdictMessage(
 			evaluator.verdict(new Evaluation(model, number, version, session))));
+	}
+
+	/**
+	 * Runs one session that writes altered texts, and writes one for each condition that the script is set to write.
+	 *
+	 * @param turn the session's turn
+	 * @return the result
+	 */
+	private SessionResult alteredTexts(String turn)
+	{
+		Matcher text = VERSION.matcher(turn);
+		int version = 0;
+		if (text.find())
+			version = Integer.parseInt(text.group(1));
+		ArrayNode array = fixture.json.createArrayNode();
+		for (int i = 1; i <= conditions; ++i)
+		{
+			array.addObject().put("condition", "Condition " + i).put("change", "removed").
+				put("text", "Altered condition " + i + " of version " + version + ".");
+		}
+		return SelectionFixture.completed(fixture.json.writeValueAsString(
+			fixture.json.createObjectNode().set("altered_texts", array)));
+	}
+
+	/**
+	 * Runs one assertion evaluator session that reads an altered text.
+	 *
+	 * @param request the request
+	 * @param turn    its turn
+	 * @return the result
+	 */
+	private SessionResult evaluateAltered(SessionRequest request, String turn)
+	{
+		Matcher trial = TRIAL.matcher(turn);
+		if (!trial.find())
+			throw new AssertionError("The evaluator request names no trial: " + turn);
+		Matcher altered = ALTERED.matcher(turn);
+		if (!altered.find())
+			throw new AssertionError("The evaluator request holds no altered text: " + turn);
+		return SelectionFixture.completed(fixture.verdictMessage(altering.verdict(new AlteredEvaluation(
+			request.profile().model(), Integer.parseInt(trial.group(1)), Integer.parseInt(altered.group(1))))));
 	}
 
 	/**

@@ -87,4 +87,19 @@ public record CacheEntry(String harness, String model, String effort, String tex
 		return new CacheEntry(harness, model, effort, text, alteredTexts, check, firstRoundDisagreements, agreed,
 			trialIds, instant);
 	}
+
+	/**
+	 * Returns this entry with altered texts and the result of the altered-assertion check on its assertion tuning
+	 * trials.
+	 *
+	 * @param texts  the altered texts of the entry's text
+	 * @param result the check's result
+	 * @return the entry
+	 * @throws NullPointerException if an argument is null
+	 */
+	public CacheEntry withAlteredCheck(List<String> texts, AlteredAssertionCheckResult result)
+	{
+		return new CacheEntry(harness, model, effort, text, texts, result, firstRoundDisagreements, agreed, trialIds,
+			lastUse);
+	}
 }

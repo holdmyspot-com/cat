@@ -695,11 +695,12 @@ public final class CodexSessionsContractTest
 					SessionRole.PROMPT_AUTHOR, recorded("author-turn-1.jsonl"), SessionRole.CONTRACT_AUTHOR,
 					recorded("deriver-turn-1.jsonl"),
 					SessionRole.MADE_UP_TRIALS_AUTHOR, recorded("evaluator-turn-1.jsonl"),
-					SessionRole.ASSERTION_REWRITER, recorded("evaluator-turn-1.jsonl"));
+					SessionRole.ASSERTION_REWRITER, recorded("evaluator-turn-1.jsonl"),
+					SessionRole.ALTERED_TEXT_AUTHOR, recorded("evaluator-turn-1.jsonl"));
 				Map<SessionRole, Integer> messages = Map.of(SessionRole.TRIAL, 1, SessionRole.EVALUATOR, 1,
 					SessionRole.TRIAL_FAILURE_CLASSIFIER, 1, SessionRole.PROMPT_APPROACH_RANKER, 1, SessionRole.PROMPT_AUTHOR, 3,
 					SessionRole.CONTRACT_AUTHOR, 2, SessionRole.MADE_UP_TRIALS_AUTHOR, 1,
-					SessionRole.ASSERTION_REWRITER, 1);
+					SessionRole.ASSERTION_REWRITER, 1, SessionRole.ALTERED_TEXT_AUTHOR, 1);
 				List<RecordedAppServer> servers = Arrays.stream(SessionRole.values()).
 					map(role -> new RecordedAppServer(List.of(events.get(role)))).toList();
 				AtomicInteger next = new AtomicInteger();

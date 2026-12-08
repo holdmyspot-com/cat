@@ -1014,7 +1014,8 @@ public final class OptimizerCoreTest
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			Map<SessionRole, String> agents = Map.of(SessionRole.CONTRACT_AUTHOR, "contract-author",
 				SessionRole.MADE_UP_TRIALS_AUTHOR, "contract-author", SessionRole.ASSERTION_REWRITER, "contract-author",
-				SessionRole.PROMPT_AUTHOR, "prompt-author", SessionRole.PROMPT_APPROACH_RANKER, "prompt-approach-ranker",
+				SessionRole.ALTERED_TEXT_AUTHOR, "contract-author", SessionRole.PROMPT_AUTHOR, "prompt-author",
+				SessionRole.PROMPT_APPROACH_RANKER, "prompt-approach-ranker",
 				SessionRole.TRIAL_FAILURE_CLASSIFIER, "trial-failure-classifier-low");
 			for (String agent : new HashSet<>(agents.values()))
 				repository.scope().roleAgents().define(new RoleAgentResolution(agent, agent + "-model", agent + "-effort"));
@@ -1971,7 +1972,7 @@ public final class OptimizerCoreTest
 			case PROMPT_AUTHOR -> new SessionResult.Completed(transcript,
 				List.of(List.of("{\"needed_edits\": []}")), effects, initialProject, "model", null, null,
 				List.of(), "CLAUDE.md", List.of());
-			case MADE_UP_TRIALS_AUTHOR, ASSERTION_REWRITER ->
+			case MADE_UP_TRIALS_AUTHOR, ASSERTION_REWRITER, ALTERED_TEXT_AUTHOR ->
 				new SessionResult.Failed("Evaluator selection is not scripted in this fixture", List.of());
 		};
 		AtomicReference<SessionScript> sessions = new AtomicReference<>();
