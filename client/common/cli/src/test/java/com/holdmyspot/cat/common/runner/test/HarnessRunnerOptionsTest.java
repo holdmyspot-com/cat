@@ -211,8 +211,13 @@ public final class HarnessRunnerOptionsTest
 	@Test
 	public void exposesUsage()
 	{
-		requireThat(HarnessRunnerOptions.usage("harness-runner"), "usage").startsWith("Usage: harness-runner ").
-			doesNotContain("--artifact").
+		String usage = HarnessRunnerOptions.usage("harness-runner");
+		String launchForm = usage.substring(0, usage.indexOf('\n'));
+		requireThat(launchForm, "launchForm").doesNotContain("--artifact").
+			doesNotContain("--executable").
+			doesNotContain("--exclude-user-rules");
+		requireThat(usage, "usage").contains("\n       harness-runner --resolve-profile --artifact <path> --agent <name>");
+		requireThat(usage, "usage").startsWith("Usage: harness-runner ").
 			doesNotContain("--executable").
 			doesNotContain("--exclude-user-rules").
 			contains("--project <path>").

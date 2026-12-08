@@ -10350,8 +10350,8 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 - **Exit:** the tests pass and the new assertions failed first; gate 1 passes; a `requirements-*` review approves. No design or plan ID appears in code, comments, tests, prompt text or commit messages, except the `// Requirement: R-xx` tags. No hosted CI runs. Closes R-L32. Status: integrated 2026-12-08 (the integrated tree passes the uncached clean verify; a `requirements-medium` review ran; gate 1 is not run).
 	Not done: nothing in main code calls `JudgeTierResolver`, `JudgeProfile.withResolution` or `Applicability.certificationStale`, so
 	the launch under the resolved profile and the stale check are reachable only from tests until WI-267 wires them; there is no
-	Codex counterpart of `JudgeLaunchTest`; the runners' usage text omits `--resolve-profile`, because a test requires that the
-	text offer no `--artifact`; the resolver-backed cases of the two evaluator agent tests did not fail first.
+	Codex counterpart of `JudgeLaunchTest`; the runners' usage text lists `--resolve-profile --artifact <path> --agent <name>` on its own line, and
+	`HarnessRunnerOptionsTest.exposesUsage` requires only the launch line to offer no `--artifact`; the resolver-backed cases of the two evaluator agent tests did not fail first.
 
 ### WI-272 — Each evaluated assertion's certification names its evaluator, its agreement counts and no claim about the user's intent; the xhigh-tier evaluator share is reported by reason (D256)
 

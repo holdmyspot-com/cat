@@ -9,6 +9,9 @@
 	require different work or produce different results.
 - When offering options for a blocked step, offer and recommend sending its cause to the agent or step of the workflow
 	that produced it and can correct it, instead of offering only ways around it.
+<!-- The user asked for more context on a question that named only a decision label and "awaiting ruling". -->
+- Give each question the context the user needs to answer it without reopening the work: what the item is, why it is
+	open, what each alternative changes, and what happens if it stays unanswered.
 <!-- A project review found that questions to the user should be batched into one ask. -->
 - Put every question that is open at the time into one message, so that the user answers once and not once for each
 	question as it occurs to the agent.
@@ -25,6 +28,12 @@ when that information is needed to settle such a decision.
 Write each question so that someone who has not read the work's files can answer it: describe what each alternative
 does for the user or the product in plain terms, and name a row, decision, or identifier only alongside that
 description.
+
+Open each question with the context before the alternatives: what the item is in plain terms, the situation that
+raised it, what the user already settled that bears on it, and what each answer changes in the work or product. A
+question that names only a label, such as "provisional, awaiting your ruling", or that restates an alternative without
+the situation behind it, does not give the user enough to answer. When the user asks for more context, explain the item
+from its origin instead of rewording the question, and keep that fuller form for later questions.
 
 Before offering options for a step that a condition blocks, find what produced the condition. If an agent or step in the
 workflow made it and can correct it, offer sending it there, and recommend that unless correcting it is impossible. Do

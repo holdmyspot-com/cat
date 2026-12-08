@@ -1067,7 +1067,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			"[--deny-read <path>]... [--read-only-evidence <path>]... [--workspace <path>] [--plugin <path>]... " +
 			"[--session-requests <count>] [--request-depth <levels>] [--input <file> | --conversation <folder>] " +
 			"[--capacity-wait <seconds>] [--extra-permissions <file>] [--slot-id <id>] [--harness-home <dir>] " +
-			"[--home <dir>]";
+			"[--home <dir>]\n       " + launcherName + " " + RESOLVE_PROFILE_OPTION + " --artifact <path> --agent <name>";
 	}
 
 	/**
