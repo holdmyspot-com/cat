@@ -3445,7 +3445,7 @@ The riskiest pure code, built first.
 - **Fail-fast:** adopting a blocking development failure discards the working candidate's unadopted development trials
 	(the driver interrupts their sessions), clears any diagnosis and starts a round at once. A self-recovering failure
 	keeps the edit-or-continue path.
-- **Persistence:** the trial, the completion event and the retained failure carry the trial failure class (stored in a field that keeps the name `impact` until WI-280); the prompt author brief
+- **Persistence:** the trial, the completion event and the retained failure carry the trial failure class (stored in the field `trial_failure_class`; the earlier key `impact` is still read); the prompt author brief
 	shows it. Campaign format 12.
 - **Closes:** R-D16.
 - **Tests:** `EditOrContinueTest` and adoption tests for both trial failure classes, a blocking failure during a self-recovering
@@ -10658,7 +10658,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tier and dependencies:** `executor-high`. Needs WI-274 and WI-277, which also change `assertion-lint.md`, `CampaignJson` and the prompt files, so that the renames of one file do not collide. WI-281 runs after it.
 - **Verification:** the failing-first tests above; an uncached clean verify; the gate-1 Bats files.
 - **Exit:** the tests pass and `TermRenameTest` failed first; gate 1 passes; a `requirements-*` review approves. No design or plan ID appears in code, comments, tests, prompt text or commit messages. No hosted CI runs.
-- **Status:** not started.
+- **Status:** implemented and verified in commit 38ea8a70b0 (full verify exit 0, gate 1 80 ok and 0 not ok, `requirements-medium` review met every Scope item). The stored container key `triage` keeps its name. The recorded sessions `author-turn-1` and `prompt-approach-ranker-turn-1` keep `impact` as captured.
 
 ### WI-281 — The assertion review reports an assertion that mixes a tool-decidable part with a part that needs meaning as a fifth finding (user rulings, 2026-12-08; D259)
 
