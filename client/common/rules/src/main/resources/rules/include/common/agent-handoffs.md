@@ -61,12 +61,19 @@ arrived whole; a single command whose output is trimmed silently loses the rest.
 recover content exchanged as an artifact from its file, not from earlier messages or logs.
 
 When you brief a child agent, name every claim that you will depend on, such as “all tests pass”, “no occurrence
-remains”, “every call site is changed” or “the build is green”, and require that its report carry the evidence that only
-the finished work yields: for tests, the command and the tail of its output with the counts of tests run, failed and
-skipped, and the test classes the change touches by name; for a search, the search and the number of hits; for a change
-to many places, the list of places changed; for a build, the line that ends its log. Ask it to say what it did not run.
+remains”, “every call site is changed” or “the build is green”, and require content that proves that claim, meaning
+content that the child could produce only by having done the work. Ask for no content that merely describes the
+circumstances without bearing on the claim, such as machine load when the claim is that a test passed. For tests, ask
+for the command, the counts of tests run, failed and skipped, the names of the touched test classes and the line that
+ends the run; for a search, the search and the number of hits; for a change to many places, the list of places changed;
+for a build, the line that ends its log. Ask it to say what it did not run.
+
+Have the child write any component that is long, such as the complete output of each run or a full list of matches, to a
+file in a temporary directory, and give only its path and a one-line summary in the report. The parent then checks the
+claim with a search or a count on that file, such as a search for the failing assertion message or the count of runs,
+and does not read the file in full.
 
 When the report arrives, trust a claim whose proof is in it and do not redo the child's work. Check that the proof
 fits the claim: counts that match the change's scope, the touched classes named, a command that could produce the
-output. When the proof is missing or does not fit, send the child back for it; repeat the work yourself only when the
-child cannot supply the proof.
+output, and, in a file that the report names, the lines that the claim needs. When the proof is missing or does not fit,
+send the child back for it; repeat the work yourself only when the child cannot supply the proof.
