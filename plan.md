@@ -10688,7 +10688,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Problem:** `TunedAssertionCacheTest.secondCampaignReusesTheEntry` failed once because two tests advance the same `fixture.clock` while surefire runs methods in parallel.
 - **Scope:** give each test its own clock, and confirm the fix by running the class 20 times.
 - **Tier and dependencies:** `executor-medium`. Needs WI-275.
-- **Status:** not started.
+- **Status:** implemented in commit 024d480288: each test gets its own fixture and clock. The race reproduced before the fix (28 of 40 forced parallel runs failed) and 20 plain runs after it had zero failures. The other `SelectionFixture` test classes share the same field pattern but never advance the clock, so they stay as they are.
 
 ### WI-260 — Select optimizer profiles by role and profile token usage by stage, role and tier
 
