@@ -12773,6 +12773,110 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Defines the three tiers below the xhigh tier, so that evaluator selection can try them.
+	 *
+	 * @param repository the repository
+	 */
+	private static void defineCheaperTiers(Repository repository)
+	{
+		for (String tier : List.of("low", "medium", "high"))
+		{
+			repository.scope().evaluatorTiers().define(new AssertionEvaluatorTierResolution(
+				"assertion-evaluator-" + tier, tier + "-model", tier));
+		}
+	}
+
+	/**
+	 * Lists the evaluated assertions of a contract.
+	 *
+	 * @param contract the contract
+	 * @return the test identifier and assertion identifier of each assertion that an evaluator decides
+	 */
+	private static List<Map.Entry<String, String>> evaluated(Contract contract)
+	{
+		List<Map.Entry<String, String>> assertions = new ArrayList<>();
+		for (PromptTest test : contract.tests())
+		{
+			for (Assertion assertion : test.evaluatedAssertions())
+				assertions.add(Map.entry(test.id(), assertion.id()));
+		}
+		return assertions;
+	}
+
+	/**
+	 * Verifies that presenting a proposal starts the evaluator selection of each evaluated assertion that has no valid
+	 * selection, and that a selection that cannot finish leaves the assertion to the xhigh tier, says why, and does not
+	 * stop the proposal.
+	 *
+	 * @throws Exception if the campaign cannot start
+	 */
+	@Test
+	public void startSelectsPendingAssertions() throws Exception
+	{
+		// Requirement: R-L28
+		Contract probe = probeContract(_ -> derivation(_ ->
+		{
+		}));
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> derivation(_ ->
+			{
+			}));
+			defineCheaperTiers(repository);
+
+			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
+
+			List<SessionRequest> authors = repository.sessions().requests(SessionRole.MADE_UP_TRIALS_AUTHOR);
+			requireThat(authors.size(), "authors").isEqualTo(evaluated(probe).size());
+			requireThat(String.join("\n", result.notices()), "notices").
+				contains("Evaluator selection for `formatting` / `uses_requested_tone` could not finish").
+				contains("Evaluator selection for `plain_list` / `keeps_requested_tone` could not finish");
+			requireThat(proposalText(result), "proposal").
+				contains("`formatting` / `uses_requested_tone` on claude: no valid evaluator selection");
+			requireThat(selections(repository, result.status().campaignId()).read(), "recorded").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that a revision of the proposal starts evaluator selection only for the assertion that it changed.
+	 *
+	 * @throws Exception if the campaign cannot start or revise
+	 */
+	@Test
+	public void revisionSelectsChangedAssertions() throws Exception
+	{
+		// Requirement: R-L28
+		Contract probe = probeContract(OptimizerCoreTest::rewordedListAssertion);
+		AssertionEvaluatorTierResolution medium =
+			new AssertionEvaluatorTierResolution("assertion-evaluator-medium", "medium-model", "medium");
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, OptimizerCoreTest::rewordedListAssertion);
+			defineCheaperTiers(repository);
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			List<RecordedSelection> recorded = new ArrayList<>();
+			for (Map.Entry<String, String> entry : evaluated(probe))
+			{
+				RecordedSelection selection = selected(probe, entry.getKey(), entry.getValue(), medium, null,
+					"Tuned text.");
+				// The probe confirmed the first output, so the list assertion's record is for its original wording
+				if (entry.getKey().equals("plain_list"))
+					selection = withOriginalIdentity(selection, "plain_list");
+				recorded.add(selection);
+			}
+			selections(repository, id).write(recorded);
+			int before = repository.sessions().requests(SessionRole.MADE_UP_TRIALS_AUTHOR).size();
+
+			repository.core().requestChanges(id, "Reword the list assertion.");
+
+			List<SessionRequest> authors = repository.sessions().requests(SessionRole.MADE_UP_TRIALS_AUTHOR);
+			requireThat(authors.size() - before, "started").isEqualTo(1);
+			requireThat(authors.getLast().turns().getFirst(), "turn").
+				contains("The list keeps the tone that the user requested.");
+		}
+	}
+
+	/**
 	 * Verifies that a test that passed lint has no lint check for an evaluator, yet its assertion that has no valid
 	 * selection is listed as having none.
 	 *

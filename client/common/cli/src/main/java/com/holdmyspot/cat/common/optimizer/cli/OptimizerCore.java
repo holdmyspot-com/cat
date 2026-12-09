@@ -75,6 +75,8 @@ import com.holdmyspot.cat.common.optimizer.execution.SessionUsageRecorder;
 import com.holdmyspot.cat.common.optimizer.execution.Cleanup;
 import com.holdmyspot.cat.common.optimizer.execution.DeliveryReport;
 import com.holdmyspot.cat.common.optimizer.execution.Driver;
+import com.holdmyspot.cat.common.optimizer.execution.SelectionHarness;
+import com.holdmyspot.cat.common.optimizer.execution.SelectionSessions;
 import com.holdmyspot.cat.common.optimizer.execution.TierMeasurement;
 import com.holdmyspot.cat.common.optimizer.execution.TierSessions;
 import com.holdmyspot.cat.common.optimizer.execution.TokenUsageBindings;
@@ -150,6 +152,7 @@ import com.holdmyspot.cat.common.optimizer.proposal.RegressionScenarios;
 import com.holdmyspot.cat.common.optimizer.proposal.ScopeCondition;
 import com.holdmyspot.cat.common.optimizer.proposal.SelectionFile;
 import com.holdmyspot.cat.common.optimizer.proposal.SelectionPlan;
+import com.holdmyspot.cat.common.optimizer.proposal.SelectionRun;
 import com.holdmyspot.cat.common.optimizer.proposal.TestRevisionProtocol;
 import com.holdmyspot.cat.common.optimizer.report.CertificationStatus;
 import com.holdmyspot.cat.common.optimizer.report.CertifiedEnvironment;
@@ -3133,6 +3136,9 @@ public final class OptimizerCore implements Core
 			}
 			campaign = require(store, campaign.header().id(), true);
 		}
+		selectEvaluators(store, campaign, fork, revised, harnesses);
+		if (background && stopRequested())
+			return new RevisedContract(List.of(new CampaignEvent.Cancel()), null);
 		Map<String, PilotResult> pilots = pilot(root, campaign, fork, revised, plugin,
 			new PilotSlice(scope.clock(), runSettings(), runInterrupts(), sliceStart), harnesses);
 		if (background && stopRequested())
@@ -4821,6 +4827,14 @@ public final class OptimizerCore implements Core
 			}
 			lint = store.readLintState(id).orElse(null);
 		}
+		List<String> selectionNotices = selectEvaluators(store, campaign, fork, derived, reports(campaign));
+		if (background && stopRequested())
+		{
+			campaign = Transitions.apply(campaign, new CampaignEvent.Cancel());
+			store.replaceSnapshot(campaign);
+			return report(root, campaign, null,
+				"The background driver was cancelled; its completed selection sessions are retained.");
+		}
 		Map<String, PilotResult> pilots = pilot(root, campaign, fork, derived, plugin,
 			new PilotSlice(scope.clock(), runSettings(), runInterrupts(), sliceStart));
 		if (background && stopRequested())
@@ -4848,7 +4862,7 @@ public final class OptimizerCore implements Core
 			unfinished = "The proposal cannot be confirmed until its guard pilot finishes. Run `start` again to run " +
 				"the pilot's remaining trials, which keeps the trials it decided.";
 		}
-		return report(root, campaign, proposal.render(), unfinished);
+		return report(root, campaign, proposal.render(), unfinished).withNotices(selectionNotices);
 	}
 
 	/**
@@ -5380,6 +5394,94 @@ public final class OptimizerCore implements Core
 			scope.fileReplacer()).read(), ReferencedFiles.of(derived.contract().referencedFiles(), inventory,
 			editableFiles), BlockedEditReport.of(derived.blockedEdits(), inventory, editableFiles),
 			selectionPlan(campaign, derived.contract()));
+	}
+
+	/**
+	 * Selects the evaluator of each evaluated assertion of a proposal that has no valid selection. An assertion whose
+	 * selection cannot finish stays without one, so the xhigh tier decides it, and its notice says why. The sessions of
+	 * a selection that stopped are recorded as they complete, so that running the command again repeats none of them.
+	 *
+	 * @param store the campaign store
+	 * @param campaign the campaign
+	 * @param fork the campaign's fork
+	 * @param derived the proposal
+	 * @param harnesses the verified harness reports
+	 * @return a notice for each assertion whose selection could not finish
+	 * @throws IOException if the recorded selections cannot be read or written
+	 * @throws InterruptedException if the thread is interrupted while it waits for a session
+	 */
+	private List<String> selectEvaluators(CampaignStore store, Campaign campaign, ForkView fork,
+		DerivedProposal derived, Map<Harness, HarnessMetadata> harnesses) throws IOException, InterruptedException
+	{
+		String id = campaign.header().id();
+		SessionPort owner = sessions(campaign);
+		Map<Harness, SessionPort> ports = trialSessions(campaign, owner, harnesses);
+		EvaluatorPrompt protocol = evaluatorPrompt(campaign);
+		Contract contract = derived.contract();
+		Map<Harness, SelectionHarness> selecting = new LinkedHashMap<>();
+		for (Harness harness : campaign.header().evaluationHarnesses())
+		{
+			SessionPort port = ports.getOrDefault(harness, owner);
+			AssertionEvaluatorTiers tiers;
+			if (harness == scope.harness())
+				tiers = scope.evaluatorTiers();
+			else
+				tiers = scope.peerEvaluatorTiers(harness);
+			// A harness without the cheaper tiers has nothing to select among: the xhigh tier decides its assertions
+			if (!definesCheaperTiers(tiers))
+				continue;
+			selecting.put(harness, new SelectionHarness(harness.commandName(), protocol, contract.evaluator(), tiers,
+				request -> selectionSession(port, request)));
+		}
+		if (selecting.isEmpty())
+			return List.of();
+		SelectionSessions author = request -> selectionSession(owner, request);
+		Overlay incumbent = new FileCandidateOverlays(campaignDirectory(id), fork.inventory(), fork::version,
+			scope.json(), scope.fileReplacer()).require(campaign.incumbent().snapshot());
+		SelectionRun run = new SelectionRun(scope.json(), scope.fileReplacer(), scope.clock(), store, id,
+			campaignDirectory(id));
+		return run.run(contract, author, selecting, () -> fork.workspace().stage(incumbent, Set.of()),
+			this::currentTier).notices();
+	}
+
+	/**
+	 * Indicates whether a harness defines the agents of the low, medium and high assertion evaluator tiers.
+	 *
+	 * @param tiers the harness's tiers
+	 * @return {@code true} if all three resolve
+	 * @throws IOException if an agent cannot be resolved
+	 * @throws InterruptedException if the thread is interrupted while an agent resolves
+	 */
+	private static boolean definesCheaperTiers(AssertionEvaluatorTiers tiers) throws IOException, InterruptedException
+	{
+		for (String tier : List.of("low", "medium", "high"))
+		{
+			if (tiers.resolve("assertion-evaluator-" + tier).isEmpty())
+				return false;
+		}
+		return true;
+	}
+
+	/**
+	 * Runs one session of evaluator selection and waits for its result.
+	 *
+	 * @param port the session port of the harness that runs the session
+	 * @param request the session's request
+	 * @return the session's result
+	 * @throws IOException if the session cannot start, or the background driver was asked to stop
+	 * @throws InterruptedException if the thread is interrupted while it waits, in which case the session is interrupted
+	 */
+	private SessionResult selectionSession(SessionPort port, SessionRequest request)
+		throws IOException, InterruptedException
+	{
+		if (background && stopRequested())
+			throw new IOException("The background driver was asked to stop.");
+		SessionRequest started = request;
+		// The assertion evaluator runs at the tier that selection is trying, so only the contract author's sessions
+		// resolve to the role's agent
+		if (request.role() != SessionRole.EVALUATOR)
+			started = request.withProfile(port.effectiveProfile(request));
+		return await(port.start(started));
 	}
 
 	/**
