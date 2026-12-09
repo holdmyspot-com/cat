@@ -1,0 +1,7 @@
+An `actions` assertion that asks only whether something happened, and that a CAT built-in tool can decide from the trial
+record (for example, whether a file exists, whether a tool was called or whether a command exited with a status), does
+not need an evaluator. The linter reports `action_decidable_by_tool` for it and names the tool. A problem type case
+whose correct answer is `action_decidable_by_tool` holds such an assertion. A problem type case whose correct answer is
+`no_finding` holds only assertions that ask for a judgment about meaning, assertions that a separate assertion's
+built-in tool already decides, with the evaluated assertion checking only meaning, and assertions whose tool already
+decides them.

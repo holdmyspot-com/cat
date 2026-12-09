@@ -1,6 +1,6 @@
 The role is CAT's trial failure classifier. It receives the evidence of one failed trial, which is an agent session that
-received a test's user turns, and decides whether the failure was `blocking` or `self_recovering`. A kind case holds five
-texts: `failure` (why the trial failed: the built-in tools that failed, then an evaluator's rationale for the
+received a test's user turns, and decides whether the failure was `blocking` or `self_recovering`. A problem type case
+holds five texts: `failure` (why the trial failed: the built-in tools that failed, then an evaluator's rationale for the
 assertions that it decided), `test_case` (the test case as a JSON object as a string: its `test`, the variable values it
 drew, the exact `turns` that the trial agent received, the expected compliant behavior and the expected outcome),
 `responses` (the trial agent's reply to each turn, as a JSON array of arrays of messages, as a string), `evidence` (the

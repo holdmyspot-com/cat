@@ -8,9 +8,9 @@ import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
-import com.holdmyspot.cat.common.optimizer.contract.KindCases;
+import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCases;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
-import com.holdmyspot.cat.common.optimizer.contract.TierKind;
+import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
 import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
 import com.holdmyspot.cat.common.optimizer.execution.Driver;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
@@ -26,7 +26,7 @@ import java.util.List;
 import org.testng.annotations.Test;
 
 /**
- * Tests that the slice's status reports the tiers that no stored kind maps to.
+ * Tests that the slice's status reports the tiers that no stored problem type maps to.
  */
 public final class TierMergeDriverTest
 {
@@ -53,10 +53,10 @@ public final class TierMergeDriverTest
 				new Builder().confirmed().ceiling(1).build());
 			FakeRoleAgents agents = new FakeRoleAgents();
 			List<TierMappingEntry> entries = new ArrayList<>();
-			for (TierKind kind : TierKind.of(RoleAgent.ASSERTION_LINTER))
+			for (TierProblemType problemType : TierProblemType.of(RoleAgent.ASSERTION_LINTER))
 			{
 				entries.add(TierMappingFixture.passedEntry(Harness.CLAUDE.commandName(),
-					TierMappingFixture.cases(kind, KindCases.MINIMUM, ""), AgentTier.LOW, agents));
+					TierMappingFixture.cases(problemType, ProblemTypeCases.MINIMUM, ""), AgentTier.LOW, agents));
 			}
 			harness.tierEntries(entries);
 			harness.store().appendSessionUsage(DriverHarness.CAMPAIGN, new SessionUsageRecord(Harness.CLAUDE,

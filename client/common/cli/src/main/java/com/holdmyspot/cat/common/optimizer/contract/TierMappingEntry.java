@@ -3,31 +3,31 @@ package com.holdmyspot.cat.common.optimizer.contract;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 /**
- * The tier that one harness's role runs a kind at, with the model and effort that the tier resolved to when the kind
- * was measured and the record of that measurement.
+ * The tier that one harness's role runs a problem type at, with the model and effort that the tier resolved to when the
+ * problem type was measured and the record of that measurement.
  * <p>
- * An entry whose measurement found a tier that answered every kind case correctly names that tier. An entry whose
- * measurement found none names {@link AgentTier#HIGH} and records that no tier passed; it never names the tier that
- * scored best.
+ * An entry whose measurement found a tier that answered every problem type case correctly names that tier. An entry
+ * whose measurement found none names {@link AgentTier#HIGH} and records that no tier passed; it never names the tier
+ * that scored best.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
- * @param kind        the kind
+ * @param problemType        the problem type
  * @param harness     the harness whose agents the tiers resolved to, such as {@code claude}
- * @param tier        the tier that the kind's sessions run at
- * @param model       the model that {@code tier} resolved to when the kind was measured
- * @param effort      the effort that {@code tier} resolved to when the kind was measured
+ * @param tier        the tier that the problem type's sessions run at
+ * @param model       the model that {@code tier} resolved to when the problem type was measured
+ * @param effort      the effort that {@code tier} resolved to when the problem type was measured
  * @param measurement how the tier was measured
  */
-public record TierMappingEntry(TierKind kind, String harness, AgentTier tier, String model, String effort,
+public record TierMappingEntry(TierProblemType problemType, String harness, AgentTier tier, String model, String effort,
 	TierMeasurementRecord measurement)
 {
 	/**
 	 * Creates an entry.
 	 *
-	 * @param kind        the kind
+	 * @param problemType        the problem type
 	 * @param harness     the harness
-	 * @param tier        the tier that the kind's sessions run at
+	 * @param tier        the tier that the problem type's sessions run at
 	 * @param model       the model that the tier resolved to
 	 * @param effort      the effort that the tier resolved to
 	 * @param measurement how the tier was measured
@@ -40,7 +40,7 @@ public record TierMappingEntry(TierKind kind, String harness, AgentTier tier, St
 	 */
 	public TierMappingEntry
 	{
-		requireThat(kind, "kind").isNotNull();
+		requireThat(problemType, "problemType").isNotNull();
 		requireThat(harness, "harness").isNotBlank();
 		requireThat(tier, "tier").isNotNull();
 		requireThat(model, "model").isNotBlank();
@@ -59,17 +59,17 @@ public record TierMappingEntry(TierKind kind, String harness, AgentTier tier, St
 	}
 
 	/**
-	 * Returns the role that decides the kind.
+	 * Returns the role that decides the problem type.
 	 *
 	 * @return the role
 	 */
 	public RoleAgent role()
 	{
-		return kind.role();
+		return problemType.role();
 	}
 
 	/**
-	 * Indicates whether a tier answered every kind case correctly.
+	 * Indicates whether a tier answered every problem type case correctly.
 	 *
 	 * @return {@code true} if the entry names that tier; {@code false} if it records that no tier passed
 	 */

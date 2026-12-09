@@ -5,7 +5,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
-import com.holdmyspot.cat.common.optimizer.contract.TierKind;
+import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
 import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
 import com.holdmyspot.cat.common.optimizer.execution.CampaignTiers;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -32,7 +32,7 @@ public final class TierMappingTest
 	}
 
 	/**
-	 * An entry that was stored is read back unchanged, and so are the kind cases that it was measured with.
+	 * An entry that was stored is read back unchanged, and so are the problem type cases that it was measured with.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
@@ -43,13 +43,13 @@ public final class TierMappingTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-mapping")));
-			TierMappingEntry entry = rig.noPassEntry(TierKind.BLOCKING);
+			TierMappingEntry entry = rig.noPassEntry(TierProblemType.BLOCKING);
 			rig.store(entry);
 
-			requireThat(rig.mapping.readEntry(TierKind.BLOCKING, TierRig.HARNESS), "entry").
+			requireThat(rig.mapping.readEntry(TierProblemType.BLOCKING, TierRig.HARNESS), "entry").
 				isEqualTo(Optional.of(entry));
-			requireThat(rig.mapping.readCases(TierKind.BLOCKING), "cases").
-				isEqualTo(Optional.of(rig.casesOf(TierKind.BLOCKING)));
+			requireThat(rig.mapping.readCases(TierProblemType.BLOCKING), "cases").
+				isEqualTo(Optional.of(rig.casesOf(TierProblemType.BLOCKING)));
 			requireThat(TierMappingJson.readEntry(TierMappingJson.writeEntry(TierRig.JSON, entry)), "jsonRoundTrip").
 				isEqualTo(entry);
 		}
@@ -67,8 +67,8 @@ public final class TierMappingTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-mapping")));
-			TierMappingEntry blocking = rig.noPassEntry(TierKind.BLOCKING);
-			TierMappingEntry recovering = rig.passedEntry(TierKind.SELF_RECOVERING, AgentTier.MEDIUM);
+			TierMappingEntry blocking = rig.noPassEntry(TierProblemType.BLOCKING);
+			TierMappingEntry recovering = rig.passedEntry(TierProblemType.SELF_RECOVERING, AgentTier.MEDIUM);
 			rig.store(blocking);
 			rig.store(recovering);
 
@@ -78,7 +78,7 @@ public final class TierMappingTest
 	}
 
 	/**
-	 * A kind that has a valid entry starts no measurement: no author session and no session of any tier runs.
+	 * A problem type that has a valid entry starts no measurement: no author session and no session of any tier runs.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
@@ -89,8 +89,8 @@ public final class TierMappingTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-mapping")));
-			for (TierKind kind : TierKind.of(RoleAgent.TRIAL_FAILURE_CLASSIFIER))
-				rig.store(rig.passedEntry(kind, AgentTier.MEDIUM));
+			for (TierProblemType problemType : TierProblemType.of(RoleAgent.TRIAL_FAILURE_CLASSIFIER))
+				rig.store(rig.passedEntry(problemType, AgentTier.MEDIUM));
 
 			AgentTier tier = rig.tiers().tier(RoleAgent.TRIAL_FAILURE_CLASSIFIER);
 
@@ -101,8 +101,9 @@ public final class TierMappingTest
 	}
 
 	/**
-	 * A kind that has no entry is measured before the first session that decides it: looking up the role's tier
-	 * measures every kind that the role decides, stores each entry, and gives the tier that the measurement found.
+	 * A problem type that has no entry is measured before the first session that decides it: looking up the role's tier
+	 * measures every problem type that the role decides, stores each entry, and gives the tier that the measurement
+	 * found.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
@@ -113,24 +114,24 @@ public final class TierMappingTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-mapping")));
-			rig.wrong(TierKind.BLOCKING, AgentTier.LOW, "case-1");
+			rig.wrong(TierProblemType.BLOCKING, AgentTier.LOW, "case-1");
 
 			AgentTier tier = rig.tiers().tier(RoleAgent.TRIAL_FAILURE_CLASSIFIER);
 
 			requireThat(tier, "tier").isEqualTo(AgentTier.MEDIUM);
-			requireThat(rig.written, "written").isEqualTo(List.of(TierKind.BLOCKING, TierKind.SELF_RECOVERING));
+			requireThat(rig.written, "written").isEqualTo(List.of(TierProblemType.BLOCKING, TierProblemType.SELF_RECOVERING));
 			requireThat(rig.sessions.stream().map(SessionRequest::role).distinct().toList(), "roles").
 				isEqualTo(List.of(SessionRole.TRIAL_FAILURE_CLASSIFIER));
-			for (TierKind kind : TierKind.of(RoleAgent.TRIAL_FAILURE_CLASSIFIER))
+			for (TierProblemType problemType : TierProblemType.of(RoleAgent.TRIAL_FAILURE_CLASSIFIER))
 			{
-				requireThat(rig.mapping.readEntry(kind, TierRig.HARNESS).isPresent(), kind + "Entry").isTrue();
-				requireThat(rig.mapping.readCases(kind).isPresent(), kind + "Cases").isTrue();
+				requireThat(rig.mapping.readEntry(problemType, TierRig.HARNESS).isPresent(), problemType + "Entry").isTrue();
+				requireThat(rig.mapping.readCases(problemType).isPresent(), problemType + "Cases").isTrue();
 			}
 		}
 	}
 
 	/**
-	 * A campaign keeps the entry that it started with until it ends, even when another campaign measures the kind
+	 * A campaign keeps the entry that it started with until it ends, even when another campaign measures the problem type
 	 * again and replaces the stored entry.
 	 *
 	 * @throws IOException if the test directory cannot be used
@@ -142,12 +143,12 @@ public final class TierMappingTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-mapping")));
-			for (TierKind kind : TierKind.of(RoleAgent.TRIAL_FAILURE_CLASSIFIER))
-				rig.store(rig.passedEntry(kind, AgentTier.LOW));
+			for (TierProblemType problemType : TierProblemType.of(RoleAgent.TRIAL_FAILURE_CLASSIFIER))
+				rig.store(rig.passedEntry(problemType, AgentTier.LOW));
 			requireThat(rig.tiers().tier(RoleAgent.TRIAL_FAILURE_CLASSIFIER), "first").isEqualTo(AgentTier.LOW);
 
-			for (TierKind kind : TierKind.of(RoleAgent.TRIAL_FAILURE_CLASSIFIER))
-				rig.mapping.writeEntry(rig.passedEntry(kind, AgentTier.HIGH));
+			for (TierProblemType problemType : TierProblemType.of(RoleAgent.TRIAL_FAILURE_CLASSIFIER))
+				rig.mapping.writeEntry(rig.passedEntry(problemType, AgentTier.HIGH));
 			CampaignTiers resumed = rig.tiers();
 
 			requireThat(resumed.tier(RoleAgent.TRIAL_FAILURE_CLASSIFIER), "afterResume").isEqualTo(AgentTier.LOW);
@@ -156,22 +157,22 @@ public final class TierMappingTest
 	}
 
 	/**
-	 * A session that decides several kinds runs at the highest tier among them.
+	 * A session that decides several problem types runs at the highest tier among them.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
 	@Test
-	public void severalKindsRunAtHighestTier() throws IOException
+	public void severalProblemTypesRunAtHighestTier() throws IOException
 	{
 		// Requirement: R-E28
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-mapping")));
-			List<TierKind> kinds = TierKind.of(RoleAgent.ASSERTION_LINTER);
+			List<TierProblemType> problemTypes = TierProblemType.of(RoleAgent.ASSERTION_LINTER);
 			List<AgentTier> tiers = List.of(AgentTier.LOW, AgentTier.MEDIUM, AgentTier.LOW, AgentTier.HIGH,
 				AgentTier.LOW);
-			for (int i = 0; i < kinds.size(); ++i)
-				rig.store(rig.passedEntry(kinds.get(i), tiers.get(i)));
+			for (int i = 0; i < problemTypes.size(); ++i)
+				rig.store(rig.passedEntry(problemTypes.get(i), tiers.get(i)));
 
 			CampaignTiers campaignTiers = rig.tiers();
 
@@ -187,14 +188,14 @@ public final class TierMappingTest
 	 * @throws IOException if the test directory cannot be used
 	 */
 	@Test
-	public void classifierRunsAtHigherOfItsTwoKinds() throws IOException
+	public void classifierRunsAtHigherOfItsProblemTypes() throws IOException
 	{
 		// Requirement: R-E28
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-mapping")));
-			rig.store(rig.passedEntry(TierKind.BLOCKING, AgentTier.LOW));
-			rig.store(rig.passedEntry(TierKind.SELF_RECOVERING, AgentTier.MEDIUM));
+			rig.store(rig.passedEntry(TierProblemType.BLOCKING, AgentTier.LOW));
+			rig.store(rig.passedEntry(TierProblemType.SELF_RECOVERING, AgentTier.MEDIUM));
 
 			requireThat(rig.tiers().tier(RoleAgent.TRIAL_FAILURE_CLASSIFIER), "tier").isEqualTo(AgentTier.MEDIUM);
 		}
@@ -213,7 +214,7 @@ public final class TierMappingTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-mapping")));
-			rig.wrong(TierKind.SELF_RECOVERING, AgentTier.LOW, "case-1");
+			rig.wrong(TierProblemType.SELF_RECOVERING, AgentTier.LOW, "case-1");
 			CampaignTiers campaignTiers = rig.tiers();
 
 			AgentTier first = campaignTiers.tier(RoleAgent.TRIAL_FAILURE_CLASSIFIER);

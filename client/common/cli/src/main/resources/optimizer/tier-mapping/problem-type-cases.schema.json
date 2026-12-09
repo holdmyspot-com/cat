@@ -1,12 +1,12 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
-	"title": "Kind cases",
+	"title": "Problem type cases",
 	"type": "object",
 	"additionalProperties": false,
 	"required": ["cases"],
 	"properties": {
 		"cases": {
-			"description": "The kind cases, each with the answer that a correct session gives it.",
+			"description": "The problem type cases, each with the answer that a correct session gives it.",
 			"type": "array",
 			"minItems": 6,
 			"items": {

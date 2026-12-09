@@ -22,7 +22,7 @@ import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.VariableDeclaration;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Finding;
-import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Kind;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.ProblemType;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionVerdict;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.EvaluatorPrompt;
 import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
@@ -87,11 +87,11 @@ public final class EvaluatedAssertionChecksTest
 		"rationale":"The evaluator found the subject clear."}]}
 		""";
 	private static final String FINDING = """
-		{"reviews":[{"assertion_id":"clear_subject","kind":"response_depends_on_actions",
+		{"reviews":[{"assertion_id":"clear_subject","problem_type":"response_depends_on_actions",
 		"rationale":"Project evidence is needed.","tool":null}]}
 		""";
 	private static final String NO_FINDING = """
-		{"reviews":[{"assertion_id":"clear_subject","kind":"no_finding","rationale":"The scope fits.","tool":null}]}
+		{"reviews":[{"assertion_id":"clear_subject","problem_type":"no_finding","rationale":"The scope fits.","tool":null}]}
 		""";
 	private final JsonMapper json = JsonMapper.builder().build();
 	private final AssertionEvaluatorProfile profile = new EvaluatorTemplate(json, new TrialProfile("frozen-evaluator",
@@ -227,7 +227,7 @@ public final class EvaluatedAssertionChecksTest
 	{
 		return new Object[][]
 			{
-				{FINDING, List.of(new Finding(ASSERTION_ID, Kind.RESPONSE_DEPENDS_ON_ACTIONS,
+				{FINDING, List.of(new Finding(ASSERTION_ID, ProblemType.RESPONSE_DEPENDS_ON_ACTIONS,
 					"Project evidence is needed.", null))},
 				{NO_FINDING, List.of()}
 			};

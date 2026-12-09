@@ -4,7 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
-import com.holdmyspot.cat.common.optimizer.contract.TierKind;
+import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
 import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
 import com.holdmyspot.cat.common.optimizer.contract.TierRun;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
@@ -29,10 +29,11 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * The tiers that one campaign's roles run at.
  * <p>
- * A campaign pins the stored entry of each kind before the first session that decides the kind and keeps that entry
- * until it ends, so that another campaign's measurement never moves a running campaign to another tier. A role that
- * decides several kinds runs at the highest tier among them. A kind without a valid entry is measured first, with the
- * stored kind cases if there are any, and the entry that the measurement found is stored and pinned.
+ * A campaign pins the stored entry of each problem type before the first session that decides the problem type and
+ * keeps that entry until it ends, so that another campaign's measurement never moves a running campaign to another
+ * tier. A role that decides several problem types runs at the highest tier among them. A problem type without a valid
+ * entry is measured first, with the stored problem type cases if there are any, and the entry that the measurement
+ * found is stored and pinned.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -45,8 +46,8 @@ public final class CampaignTiers implements RoleTiers
 	private final TierMapping mapping;
 	private final CampaignStore store;
 	private final TierMeasurement measurement;
-	private final Map<TierKind, TierMappingEntry> pinned = new EnumMap<>(TierKind.class);
-	private boolean removedKindsDeleted;
+	private final Map<TierProblemType, TierMappingEntry> pinned = new EnumMap<>(TierProblemType.class);
+	private boolean removedProblemTypesDeleted;
 
 	/**
 	 * Creates the tiers of a campaign.
@@ -57,7 +58,7 @@ public final class CampaignTiers implements RoleTiers
 	 * @param agents      resolves the model and effort of each tier
 	 * @param mapping     the stored tier mapping
 	 * @param store       the campaign's store, which holds the entries that the campaign pinned
-	 * @param measurement measures a kind that has no valid entry
+	 * @param measurement measures a problem type that has no valid entry
 	 * @throws NullPointerException if any argument is null
 	 */
 	public CampaignTiers(JsonMapper json, String harness, String campaignId, RoleAgents agents, TierMapping mapping,
@@ -82,10 +83,10 @@ public final class CampaignTiers implements RoleTiers
 	/**
 	 * {@inheritDoc}
 	 * <p>
-	 * The first call that decides a kind pins its entry, measuring the kind first if it has no valid entry, and every
-	 * later call gives the pinned tier, so that a retry runs at the tier of the session that failed.
+	 * The first call that decides a problem type pins its entry, measuring the problem type first if it has no valid
+	 * entry, and every later call gives the pinned tier, so that a retry runs at the tier of the session that failed.
 	 *
-	 * @throws InterruptedIOException if the thread is interrupted while a kind is measured
+	 * @throws InterruptedIOException if the thread is interrupted while a problem type is measured
 	 */
 	@Override
 	public AgentTier tier(RoleAgent role) throws IOException
@@ -94,9 +95,9 @@ public final class CampaignTiers implements RoleTiers
 		AgentTier highest = AgentTier.LOW;
 		synchronized (pinned)
 		{
-			for (TierKind kind : TierKind.of(role))
+			for (TierProblemType problemType : TierProblemType.of(role))
 			{
-				AgentTier tier = entry(kind).tier();
+				AgentTier tier = entry(problemType).tier();
 				if (tier.compareTo(highest) > 0)
 					highest = tier;
 			}
@@ -119,61 +120,61 @@ public final class CampaignTiers implements RoleTiers
 	}
 
 	/**
-	 * Returns the entry that the campaign pinned for a kind, pinning it first if the campaign has not.
+	 * Returns the entry that the campaign pinned for a problem type, pinning it first if the campaign has not.
 	 *
-	 * @param kind the kind
+	 * @param problemType the problem type
 	 * @return the entry
 	 * @throws IOException if the entry cannot be read, measured, stored or pinned, or the folder of the tier mapping
 	 *   cannot be written, which is checked before the measurement spends a session
 	 */
-	private TierMappingEntry entry(TierKind kind) throws IOException
+	private TierMappingEntry entry(TierProblemType problemType) throws IOException
 	{
-		TierMappingEntry entry = pinned.get(kind);
+		TierMappingEntry entry = pinned.get(problemType);
 		if (entry != null)
 			return entry;
-		Optional<ObjectNode> pin = store.readAssertionCheck(campaignId, pinKey(harness, kind));
+		Optional<ObjectNode> pin = store.readAssertionCheck(campaignId, pinKey(harness, problemType));
 		if (pin.isPresent())
 			entry = read(pin.get());
 		else
 		{
-			if (!removedKindsDeleted)
+			if (!removedProblemTypesDeleted)
 			{
-				mapping.deleteRemovedKinds();
-				removedKindsDeleted = true;
+				mapping.deleteRemovedProblemTypes();
+				removedProblemTypesDeleted = true;
 			}
-			Optional<TierMappingEntry> valid = mapping.validEntry(kind, harness, agents);
+			Optional<TierMappingEntry> valid = mapping.validEntry(problemType, harness, agents);
 			if (valid.isPresent())
 				entry = valid.get();
 			else
 			{
 				mapping.requireWritable();
-				entry = measure(kind);
+				entry = measure(problemType);
 			}
-			entry = read(store.writeAssertionCheck(campaignId, pinKey(harness, kind),
+			entry = read(store.writeAssertionCheck(campaignId, pinKey(harness, problemType),
 				TierMappingJson.writeEntry(json, entry)));
 		}
-		pinned.put(kind, entry);
+		pinned.put(problemType, entry);
 		return entry;
 	}
 
 	/**
-	 * Measures a kind and stores the entry and the kind cases that the measurement ran.
+	 * Measures a problem type and stores the entry and the problem type cases that the measurement ran.
 	 *
-	 * @param kind the kind
+	 * @param problemType the problem type
 	 * @return the entry
 	 * @throws IOException if a session fails or the result cannot be stored
 	 */
-	private TierMappingEntry measure(TierKind kind) throws IOException
+	private TierMappingEntry measure(TierProblemType problemType) throws IOException
 	{
 		TierMeasurement.Measured measured;
 		try
 		{
-			measured = measurement.measure(kind, harness, mapping.readCases(kind));
+			measured = measurement.measure(problemType, harness, mapping.readCases(problemType));
 		}
 		catch (InterruptedException e)
 		{
 			Thread.currentThread().interrupt();
-			InterruptedIOException wrapper = new InterruptedIOException("The measurement of the " + kind.label() +
+			InterruptedIOException wrapper = new InterruptedIOException("The measurement of the " + problemType.label() +
 				" tier was interrupted");
 			wrapper.initCause(e);
 			throw wrapper;
@@ -203,26 +204,26 @@ public final class CampaignTiers implements RoleTiers
 	}
 
 	/**
-	 * Returns the key under which a campaign stores the entry that it pinned for a kind.
+	 * Returns the key under which a campaign stores the entry that it pinned for a problem type.
 	 *
 	 * @param harness the harness
-	 * @param kind    the kind
+	 * @param problemType    the problem type
 	 * @return the key
 	 */
-	private static Sha256 pinKey(String harness, TierKind kind)
+	private static Sha256 pinKey(String harness, TierProblemType problemType)
 	{
-		return Sha256.of(("tier-mapping-pin\n" + harness + "\n" + kind.label()).getBytes(StandardCharsets.UTF_8));
+		return Sha256.of(("tier-mapping-pin\n" + harness + "\n" + problemType.label()).getBytes(StandardCharsets.UTF_8));
 	}
 
 	/**
-	 * Describes a kind whose measurement found no tier that answered every kind case correctly.
+	 * Describes a problem type whose measurement found no tier that answered every problem type case correctly.
 	 * <p>
 	 * The notice covers the last round only, the round that decided the entry. When a replacement round ran, that is
 	 * the second round, so the notice names the replacement cases and not the void cases that they replaced.
 	 *
-	 * @param entry the kind's entry
-	 * @return the notice, which names the kind, each tier's number of correct answers in the last round and the cases
-	 *         that it answered wrongly in that round
+	 * @param entry the problem type's entry
+	 * @return the notice, which names the problem type, each tier's number of correct answers in the last round and the
+	 *         cases that it answered wrongly in that round
 	 * @throws NullPointerException     if {@code entry} is null
 	 * @throws IllegalArgumentException if the entry passed
 	 */
@@ -230,25 +231,27 @@ public final class CampaignTiers implements RoleTiers
 	{
 		requireThat(entry, "entry").isNotNull();
 		if (entry.passed())
-			throw new IllegalArgumentException("The entry of " + entry.kind().label() + " passed");
+			throw new IllegalArgumentException("The entry of " + entry.problemType().label() + " passed");
 		List<String> counts = new ArrayList<>();
 		for (TierRun run : entry.measurement().lastRound())
 		{
 			counts.add(run.tier().suffix() + " " + run.correctCount() + " of " + run.answers().size() + " (wrong: " +
 				String.join(", ", run.failedCaseIds()) + ")");
 		}
-		return "No tier answered every kind case of " + entry.kind().label() + " correctly, so its sessions run at " +
+		return "No tier answered every problem type case of " + entry.problemType().label() +
+			" correctly, so its sessions run at " +
 			AgentTier.HIGH.suffix() + ". Correct answers: " + String.join("; ", counts) + ".";
 	}
 
 	/**
-	 * Returns the notices for the kinds that a campaign pinned without a tier that answered every kind case correctly.
+	 * Returns the notices for the problem types that a campaign pinned without a tier that answered every problem type
+	 * case correctly.
 	 *
 	 * @param json       the JSON mapper
 	 * @param store      the campaign's store
 	 * @param campaignId the campaign's identifier
 	 * @param harness    the harness
-	 * @return the notices, one per such kind, in the order of the kinds
+	 * @return the notices, one per such problem type, in the order of the problem types
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException          if a pin cannot be read
 	 */
@@ -260,9 +263,9 @@ public final class CampaignTiers implements RoleTiers
 		requireThat(campaignId, "campaignId").isNotBlank();
 		requireThat(harness, "harness").isNotBlank();
 		List<String> notices = new ArrayList<>();
-		for (TierKind kind : TierKind.values())
+		for (TierProblemType problemType : TierProblemType.values())
 		{
-			Optional<ObjectNode> pin = store.readAssertionCheck(campaignId, pinKey(harness, kind));
+			Optional<ObjectNode> pin = store.readAssertionCheck(campaignId, pinKey(harness, problemType));
 			if (pin.isEmpty())
 				continue;
 			TierMappingEntry entry = read(pin.get());

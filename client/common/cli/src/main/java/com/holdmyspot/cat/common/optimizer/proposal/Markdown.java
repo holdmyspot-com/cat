@@ -35,7 +35,7 @@ import com.holdmyspot.cat.common.optimizer.delivery.DeliveredTest;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionLint;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionRewrite;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Finding;
-import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Kind;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.ProblemType;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelection;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult;
 import com.holdmyspot.cat.common.optimizer.execution.PilotResult;
@@ -962,7 +962,7 @@ public final class Markdown
 	 */
 	private static boolean warnsAbout(Finding finding, Assertion assertion)
 	{
-		return !finding.kind().refuses() && finding.assertionId().equals(assertion.id());
+		return !finding.problemType().refuses() && finding.assertionId().equals(assertion.id());
 	}
 
 	/**
@@ -983,7 +983,7 @@ public final class Markdown
 	 */
 	private static String reviewWarningText(Finding finding)
 	{
-		if (finding.kind() == Kind.ASSERTION_NEEDS_DECOMPOSITION)
+		if (finding.problemType() == ProblemType.ASSERTION_NEEDS_DECOMPOSITION)
 		{
 			return "This assertion mixes a part that `" + finding.tool() + "` can decide with a part that needs " +
 				"meaning. " + finding.rationale();

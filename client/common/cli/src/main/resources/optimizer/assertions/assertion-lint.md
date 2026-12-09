@@ -56,8 +56,8 @@ every other decision, `no_finding` included, set `tool` to null.
 
 Return one JSON object matching the result schema. Include one row for each finding of each evaluated assertion, and one
 `no_finding` row for an evaluated assertion with none, and give the concrete reason for each decision. An assertion can have
-findings of several kinds, each in its own row, but never a `no_finding` row beside another row. Cite a statement,
-requirement, or evidence boundary as needed. Every row carries all four keys: `assertion_id`, `kind`, `rationale` and
+findings of several problem types, each in its own row, but never a `no_finding` row beside another row. Cite a statement,
+requirement, or evidence boundary as needed. Every row carries all four keys: `assertion_id`, `problem_type`, `rationale` and
 `tool`. A row that omits `tool` makes the whole review invalid, so write `"tool": null` in every row that no tool
 decides, `no_finding` rows included. Mechanical assertions supply context and receive no rows.
 

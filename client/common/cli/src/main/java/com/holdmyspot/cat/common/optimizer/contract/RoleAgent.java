@@ -10,7 +10,7 @@ import java.util.Optional;
  * and launches the role under them.
  * <p>
  * The assertion linter and the trial failure classifier have one agent for each {@link AgentTier}. The other roles have
- * one agent and no tier suffix. A role has a default tier until a stored tier mapping gives it one for a kind.
+ * one agent and no tier suffix. A role has a default tier until a stored tier mapping gives it one for a problem type.
  */
 public enum RoleAgent
 {

@@ -8,9 +8,9 @@ import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
-import com.holdmyspot.cat.common.optimizer.contract.KindCases;
+import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCases;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
-import com.holdmyspot.cat.common.optimizer.contract.TierKind;
+import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
 import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeRoleAgents;
@@ -45,22 +45,23 @@ public final class TierMergeReportTest
 	}
 
 	/**
-	 * Returns an entry that names a tier for a kind.
+	 * Returns an entry that names a tier for a problem type.
 	 *
 	 * @param harness the harness
-	 * @param kind the kind
+	 * @param problemType the problem type
 	 * @param tier the tier that the entry names
 	 * @return the entry
 	 * @throws IOException if an agent cannot be resolved
 	 */
-	private static TierMappingEntry entry(String harness, TierKind kind, AgentTier tier) throws IOException
+	private static TierMappingEntry entry(String harness, TierProblemType problemType, AgentTier tier) throws IOException
 	{
-		return TierMappingFixture.passedEntry(harness, TierMappingFixture.cases(kind, KindCases.MINIMUM, ""), tier,
+		return TierMappingFixture.passedEntry(harness, TierMappingFixture.cases(problemType, ProblemTypeCases.MINIMUM, ""),
+			tier,
 			AGENTS);
 	}
 
 	/**
-	 * Returns an entry for each kind of a role, each naming the same tier.
+	 * Returns an entry for each problem type of a role, each naming the same tier.
 	 *
 	 * @param harness the harness
 	 * @param role the role
@@ -71,8 +72,8 @@ public final class TierMergeReportTest
 	private static List<TierMappingEntry> entries(String harness, RoleAgent role, AgentTier tier) throws IOException
 	{
 		List<TierMappingEntry> entries = new ArrayList<>();
-		for (TierKind kind : TierKind.of(role))
-			entries.add(entry(harness, kind, tier));
+		for (TierProblemType problemType : TierProblemType.of(role))
+			entries.add(entry(harness, problemType, tier));
 		return entries;
 	}
 
@@ -153,7 +154,7 @@ public final class TierMergeReportTest
 	{
 		// Requirement: R-E29
 		List<TierMappingEntry> entries = new ArrayList<>(entries(CLAUDE, RoleAgent.ASSERTION_LINTER, AgentTier.LOW));
-		entries.set(0, entry(CLAUDE, TierKind.of(RoleAgent.ASSERTION_LINTER).getFirst(), AgentTier.MEDIUM));
+		entries.set(0, entry(CLAUDE, TierProblemType.of(RoleAgent.ASSERTION_LINTER).getFirst(), AgentTier.MEDIUM));
 
 		TierMergeReport report = TierMergeReport.of(entries, List.of());
 
@@ -173,8 +174,9 @@ public final class TierMergeReportTest
 		// Requirement: R-E29
 		List<TierMappingEntry> entries = new ArrayList<>(entries(CLAUDE, RoleAgent.TRIAL_FAILURE_CLASSIFIER,
 			AgentTier.LOW));
-		TierKind blocking = TierKind.BLOCKING;
-		entries.set(0, TierMappingFixture.noPassEntry(CLAUDE, TierMappingFixture.cases(blocking, KindCases.MINIMUM, ""),
+		TierProblemType blocking = TierProblemType.BLOCKING;
+		entries.set(0, TierMappingFixture.noPassEntry(CLAUDE, TierMappingFixture.cases(blocking, ProblemTypeCases.MINIMUM,
+			""),
 			AGENTS));
 		requireThat(entries.get(0).passed(), "passed").isFalse();
 
@@ -301,11 +303,11 @@ public final class TierMergeReportTest
 		{
 			TierMapping mapping = new TierMapping(JsonMapper.builder().build(), Yielding.fileReplacer(),
 				scope.add(Files.createTempDirectory("tier-merge")));
-			for (TierKind kind : TierKind.values())
-				TierMappingFixture.seed(mapping, CLAUDE, AGENTS, kind, AgentTier.LOW);
+			for (TierProblemType problemType : TierProblemType.values())
+				TierMappingFixture.seed(mapping, CLAUDE, AGENTS, problemType, AgentTier.LOW);
 			List<TierMappingEntry> stored = new ArrayList<>();
-			for (TierKind kind : TierKind.values())
-				stored.add(mapping.readEntry(kind, CLAUDE).orElseThrow());
+			for (TierProblemType problemType : TierProblemType.values())
+				stored.add(mapping.readEntry(problemType, CLAUDE).orElseThrow());
 			List<SessionUsageRecord> records = List.of(
 				session(Harness.CLAUDE, RoleAgent.TRIAL_FAILURE_CLASSIFIER, AgentTier.MEDIUM, "s1",
 					new TokenUsage(1_200, 0, 80, 0)));
@@ -316,11 +318,11 @@ public final class TierMergeReportTest
 			requireThat(text, "text").contains("trial failure classifier on claude: medium").
 				contains("merge into low").contains("mean input 1200.0").contains("mean output 80.0").
 				contains("recommendation only");
-			Map<TierKind, TierMappingEntry> after = new EnumMap<>(TierKind.class);
-			for (TierKind kind : TierKind.values())
-				after.put(kind, mapping.readEntry(kind, CLAUDE).orElseThrow());
+			Map<TierProblemType, TierMappingEntry> after = new EnumMap<>(TierProblemType.class);
+			for (TierProblemType problemType : TierProblemType.values())
+				after.put(problemType, mapping.readEntry(problemType, CLAUDE).orElseThrow());
 			for (TierMappingEntry entry : stored)
-				requireThat(after.get(entry.kind()), "entry").isEqualTo(entry);
+				requireThat(after.get(entry.problemType()), "entry").isEqualTo(entry);
 			requireThat(TierMergeReport.of(List.of(), records).render().isEmpty(), "withoutEntries").isTrue();
 		}
 	}

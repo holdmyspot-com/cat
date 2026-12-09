@@ -20,7 +20,7 @@ import java.util.OptionalDouble;
 import java.util.Set;
 
 /**
- * The tiers of the multi-tier roles that no kind maps to, each a candidate to merge into the tier below it.
+ * The tiers of the multi-tier roles that no problem type maps to, each a candidate to merge into the tier below it.
  * <p>
  * A tier is mapped when a stored entry of the role for the harness names it. An entry whose measurement found no
  * passing tier names {@link AgentTier#HIGH} and so maps it. The lowest tier is never a candidate, because no tier is
@@ -28,23 +28,24 @@ import java.util.Set;
  * and no tiers has none at all.
  * <p>
  * The report compares no stored answers of two tiers, because a measurement stops at the first tier that answers every
- * kind case correctly and never runs a higher tier for comparison. It only recommends: it merges no tiers and changes
- * no tier mapping.
+ * problem type case correctly and never runs a higher tier for comparison. It only recommends: it merges no tiers and
+ * changes no tier mapping.
  * <p>
  * <b>Thread Safety:</b> This class is immutable and thread-safe.
  *
- * @param candidates the tiers that no kind maps to, in the order of the roles, then the harnesses, then the tiers
+ * @param candidates the tiers that no problem type maps to, in the order of the roles, then the harnesses, then the
+ *     tiers
  */
 public record TierMergeReport(List<Candidate> candidates)
 {
 	/**
-	 * A tier that no kind maps to, with the tokens of the sessions that ran at it.
+	 * A tier that no problem type maps to, with the tokens of the sessions that ran at it.
 	 * <p>
 	 * <b>Thread Safety:</b> This class is immutable and thread-safe.
 	 *
 	 * @param role the multi-tier role
 	 * @param harness the harness
-	 * @param tier the tier that no kind maps to
+	 * @param tier the tier that no problem type maps to
 	 * @param below the tier below it, which it could merge into
 	 * @param counted the sessions at the tier that have token counts
 	 * @param input the input tokens, including cached ones, of those sessions
@@ -58,7 +59,7 @@ public record TierMergeReport(List<Candidate> candidates)
 		 *
 		 * @param role the multi-tier role
 		 * @param harness the harness
-		 * @param tier the tier that no kind maps to
+		 * @param tier the tier that no problem type maps to
 		 * @param below the tier below it
 		 * @param counted the sessions at the tier that have token counts
 		 * @param input the input tokens of those sessions
@@ -118,7 +119,7 @@ public record TierMergeReport(List<Candidate> candidates)
 	/**
 	 * Creates a report.
 	 *
-	 * @param candidates the tiers that no kind maps to
+	 * @param candidates the tiers that no problem type maps to
 	 * @throws NullPointerException if {@code candidates} is null
 	 */
 	public TierMergeReport
@@ -206,7 +207,7 @@ public record TierMergeReport(List<Candidate> candidates)
 			return List.of();
 		List<String> lines = new ArrayList<>();
 		lines.add("Tier merge candidates, a recommendation only: no tier is merged and no tier mapping changes. A " +
-			"candidate is a tier that no stored kind maps to:");
+			"candidate is a tier that no stored problem type maps to:");
 		for (Candidate candidate : candidates)
 		{
 			String subject = candidate.roleLabel() + " on " + candidate.harness().commandName() + ": " +

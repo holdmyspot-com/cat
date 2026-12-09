@@ -53,7 +53,8 @@ import java.util.TreeMap;
  * @param xhigh the sessions of each harness by role label, classified against the harness's xhigh binding, where
  *   {@link #UNLABELLED} stands for the sessions whose records carry no role label
  * @param evaluatorSessions the evaluator sessions of each harness by stage and agent, in the order of the stages
- * @param tierMerge the tiers of the multi-tier roles that no kind maps to, which could merge into the tier below
+ * @param tierMerge the tiers of the multi-tier roles that no problem type maps to, which could merge into the tier
+ *     below
  */
 public record TokenUsageProfile(Usage total, List<StageUsage> stages, List<StageSubjectUsage> stageSubjects,
 	List<SubjectUsage> subjects, List<SessionUsageRecord> withoutCounts, int withoutSessionId,
@@ -358,7 +359,7 @@ public record TokenUsageProfile(Usage total, List<StageUsage> stages, List<Stage
 	 * @param bindings each harness's xhigh binding
 	 * @param xhigh the sessions of each harness by role label, classified against the harness's xhigh binding
 	 * @param evaluatorSessions the evaluator sessions of each harness by stage and agent
-	 * @param tierMerge the tiers of the multi-tier roles that no kind maps to
+	 * @param tierMerge the tiers of the multi-tier roles that no problem type maps to
 	 * @throws NullPointerException if any argument is null
 	 * @throws IllegalArgumentException if {@code withoutSessionId} is negative
 	 */

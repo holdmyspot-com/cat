@@ -45,7 +45,7 @@ import com.holdmyspot.cat.common.optimizer.contract.ValueGenerators;
 import com.holdmyspot.cat.common.optimizer.contract.VariableDeclaration;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Finding;
-import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Kind;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.ProblemType;
 import com.holdmyspot.cat.common.optimizer.execution.GuardPilot;
 import com.holdmyspot.cat.common.optimizer.execution.PilotResult;
 import com.holdmyspot.cat.common.optimizer.execution.PilotTrial;
@@ -1982,9 +1982,9 @@ public final class ProposalTest
 		Set.of(), SALT);
 		TestReport formatting = new TestReport(List.of(new ExampleEvaluation("uses_requested_tone", "pass_hidden_example",
 			Verdict.PASS, "The held-out reply says 'hidden reply marker'.")), List.of(new Finding("uses_requested_tone",
-			Kind.ACTIONS_DEPENDS_ONLY_ON_REPLIES, "The summary text is enough to check tone.", null)));
+			ProblemType.ACTIONS_DEPENDS_ONLY_ON_REPLIES, "The summary text is enough to check tone.", null)));
 		TestReport plainList = new TestReport(List.of(), List.of(new Finding("keeps_requested_tone",
-			Kind.ACTION_DECIDABLE_BY_TOOL, "A tool call identifies the action.", "tool-used")));
+			ProblemType.ACTION_DECIDABLE_BY_TOOL, "A tool call identifies the action.", "tool-used")));
 		DerivedProposal reported = first.withEvaluatedReports(Map.of("formatting", formatting, "plain_list", plainList));
 
 		String brief = contractAuthor.request(PROMPT_SYSTEM, PROFILES, List.of(), List.of(), Set.of(), reported,
@@ -2011,7 +2011,7 @@ public final class ProposalTest
 		// Requirement: R-L36
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
 			Set.of(), SALT);
-		Finding mixed = new Finding("keeps_requested_tone", Kind.ASSERTION_NEEDS_DECOMPOSITION,
+		Finding mixed = new Finding("keeps_requested_tone", ProblemType.ASSERTION_NEEDS_DECOMPOSITION,
 			"Whether the tone question was asked first is decided from the tool calls.", "tool-used");
 		DerivedProposal reported = derived.withEvaluatedReports(Map.of("plain_list",
 			new TestReport(List.of(), List.of(mixed))));
@@ -2053,7 +2053,7 @@ public final class ProposalTest
 		// Requirement: R-L24
 		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
 			Set.of(), SALT);
-		Finding degreeWord = new Finding("uses_requested_tone", Kind.DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION,
+		Finding degreeWord = new Finding("uses_requested_tone", ProblemType.DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION,
 			"The word 'brief' leaves the length to the evaluator; at most 3 sentences is a measurable condition.", "count");
 		String diagnostic = degreeWord.refusal("formatting").orElseThrow();
 		Map<String, List<LintFailure>> failures = Map.of("formatting",
@@ -3918,7 +3918,7 @@ public final class ProposalTest
 		String exampleId = "fail_omits_answer";
 		TestReport unchanged = new TestReport(List.of(new ExampleEvaluation("uses_requested_tone", "pass_casual_tone",
 			Verdict.PASS, "The summary uses a casual tone.")), List.of(new Finding("uses_requested_tone",
-			Kind.ACTIONS_DEPENDS_ONLY_ON_REPLIES, "The summary text is enough to check tone.", null)));
+			ProblemType.ACTIONS_DEPENDS_ONLY_ON_REPLIES, "The summary text is enough to check tone.", null)));
 		TestReport previous = new TestReport(List.of(new ExampleEvaluation(assertionId, exampleId, Verdict.FAIL,
 			"The old reply gave no answer.")), List.of());
 		TestReport current = new TestReport(List.of(new ExampleEvaluation(assertionId, exampleId, Verdict.FAIL,

@@ -693,7 +693,7 @@ final class ReportJson
 	}
 
 	/**
-	 * Adds the tiers that no kind maps to, which are candidates to merge into the tier below.
+	 * Adds the tiers that no problem type maps to, which are candidates to merge into the tier below.
 	 *
 	 * @param array the array that holds one object for each candidate
 	 * @param report the tier merge report

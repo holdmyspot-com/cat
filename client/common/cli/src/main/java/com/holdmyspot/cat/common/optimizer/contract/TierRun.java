@@ -5,17 +5,17 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import java.util.List;
 
 /**
- * One tier's run of every kind case of a kind: the model and effort that the tier resolved to and its answer to each
- * case.
+ * One tier's run of every problem type case of a problem type: the model and effort that the tier resolved to and its
+ * answer to each case.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
  * @param tier    the tier
  * @param model   the model that the tier's agent resolved to
  * @param effort  the effort that the tier's agent resolved to
- * @param answers the tier's answer to each kind case, in the order that the cases ran
+ * @param answers the tier's answer to each problem type case, in the order that the cases ran
  */
-public record TierRun(AgentTier tier, String model, String effort, List<KindAnswer> answers)
+public record TierRun(AgentTier tier, String model, String effort, List<ProblemTypeAnswer> answers)
 {
 	/**
 	 * Creates a run.
@@ -23,7 +23,7 @@ public record TierRun(AgentTier tier, String model, String effort, List<KindAnsw
 	 * @param tier    the tier
 	 * @param model   the model that the tier resolved to
 	 * @param effort  the effort that the tier resolved to
-	 * @param answers the tier's answer to each kind case
+	 * @param answers the tier's answer to each problem type case
 	 * @throws NullPointerException     if any argument is null
 	 * @throws IllegalArgumentException if {@code model} or {@code effort} are blank, or {@code answers} is empty
 	 */
@@ -37,17 +37,17 @@ public record TierRun(AgentTier tier, String model, String effort, List<KindAnsw
 	}
 
 	/**
-	 * Returns the number of kind cases that the tier answered correctly.
+	 * Returns the number of problem type cases that the tier answered correctly.
 	 *
 	 * @return the count
 	 */
 	public int correctCount()
 	{
-		return (int) answers.stream().filter(KindAnswer::correct).count();
+		return (int) answers.stream().filter(ProblemTypeAnswer::correct).count();
 	}
 
 	/**
-	 * Indicates whether the tier answered every kind case correctly.
+	 * Indicates whether the tier answered every problem type case correctly.
 	 *
 	 * @return {@code true} if it did
 	 */
@@ -57,12 +57,12 @@ public record TierRun(AgentTier tier, String model, String effort, List<KindAnsw
 	}
 
 	/**
-	 * Returns the identifiers of the kind cases that the tier answered wrongly.
+	 * Returns the identifiers of the problem type cases that the tier answered wrongly.
 	 *
 	 * @return the identifiers, in the order that the cases ran
 	 */
 	public List<String> failedCaseIds()
 	{
-		return answers.stream().filter(answer -> !answer.correct()).map(KindAnswer::caseId).toList();
+		return answers.stream().filter(answer -> !answer.correct()).map(ProblemTypeAnswer::caseId).toList();
 	}
 }

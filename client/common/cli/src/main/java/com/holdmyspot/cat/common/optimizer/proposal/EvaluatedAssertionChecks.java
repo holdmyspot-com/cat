@@ -16,7 +16,7 @@ import com.holdmyspot.cat.common.optimizer.evidence.ActivityFile;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionExampleEvidence;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionLint;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Finding;
-import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Kind;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.ProblemType;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionVerdict;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorProtocol;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
@@ -188,7 +188,8 @@ public final class EvaluatedAssertionChecks
 		ArrayNode rows = record.putArray("findings");
 		for (Finding finding : findings.orElseThrow())
 		{
-			rows.addObject().put("assertion_id", finding.assertionId()).put("kind", EnumNames.lowerCase(finding.kind())).
+			rows.addObject().put("assertion_id", finding.assertionId()).put("kind",
+				EnumNames.lowerCase(finding.problemType())).
 				put("rationale", finding.rationale()).put("tool", finding.tool());
 		}
 		ObjectNode first = store.writeAssertionCheck(campaignId, key, record);
@@ -344,8 +345,9 @@ public final class EvaluatedAssertionChecks
 			List<Finding> findings = new ArrayList<>();
 			for (JsonNode row : rows)
 			{
-				Kind kind = EnumNames.parse(text(row, "kind"), Kind.class);
-				findings.add(new Finding(text(row, "assertion_id"), kind, text(row, "rationale"), nullableText(row, "tool")));
+				ProblemType problemType = EnumNames.parse(text(row, "kind"), ProblemType.class);
+				findings.add(new Finding(text(row, "assertion_id"), problemType, text(row, "rationale"), nullableText(row,
+					"tool")));
 			}
 			return List.copyOf(findings);
 		}

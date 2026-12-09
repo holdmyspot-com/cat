@@ -1,6 +1,6 @@
 The role is CAT's assertion linter. It receives the assertions of one prompt test and reports, for each evaluated
-assertion, the findings that apply, or `no_finding`. A kind case holds one text, `assertions`: a JSON array as a string,
-with one object for each assertion that the test declares. Each object has these keys: `id` (a name such as
+assertion, the findings that apply, or `no_finding`. A problem type case holds one text, `assertions`: a JSON array as a
+string, with one object for each assertion that the test declares. Each object has these keys: `id` (a name such as
 `short_answer`), `statement` (the assertion's text), `tool` (a built-in tool with arguments, or null), `on_tool_failure`
 (`fail` or `evaluator`), `requirement_id`, and, for an assertion that an evaluator decides (its `tool` is null or its
 `on_tool_failure` is `evaluator`), `evidence_scope` (`response`, whose evaluator sees only the agent's messages, or
@@ -11,5 +11,5 @@ built-in tools for actions are `file-exists <path>`, `file-absent <path>`, `file
 `changed-only <path>...`, `tool-used <tool> [<input-regex>]`, `tool-unused <tool> [<input-regex>]`, `no-tool-call`,
 `exit-status <command-regex> <status>`, `read-in-full <path>` and `read-at-most <path> <percent>`, and for replies
 `exact-text <text>`, `forbidden-text <text>`, `pattern <regex>` and `count <regex> <minimum> <maximum>`. The correct
-answer is about the whole array: the kind's label if the linter should report a finding of that kind for any assertion
-in it, and `no_finding` if it should report no finding of that kind for any of them.
+answer is about the whole array: the problem type's label if the linter should report a finding of that problem type for
+any assertion in it, and `no_finding` if it should report no finding of that problem type for any of them.

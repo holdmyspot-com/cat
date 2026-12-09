@@ -5,8 +5,8 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClass;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClassification;
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
-import com.holdmyspot.cat.common.optimizer.contract.KindAnswer;
-import com.holdmyspot.cat.common.optimizer.contract.KindCase;
+import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeAnswer;
+import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCase;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
@@ -115,27 +115,28 @@ public final class TrialFailureClassifierPrompt implements TrialFailureClassifie
 	}
 
 	/**
-	 * Builds the request that gives the evidence of one kind case to a fresh classifier session. The case has no
+	 * Builds the request that gives the evidence of one problem type case to a fresh classifier session. The case has no
 	 * trial, so the effects directory and the transcript are the empty ones that the caller supplies.
 	 *
 	 * @param directory  the existing directory that the session works in, which must contain no prompt files
 	 * @param profile    the model and effort that the session runs under
-	 * @param kindCase   the kind case, whose texts are the values that {@link #request} fills in
+	 * @param problemTypeCase   the problem type case, whose texts are the values that {@link #request} fills in
 	 * @param transcript the transcript that the prompt names
 	 * @param effects    the effects directory that the prompt names
 	 * @return the request
 	 * @throws NullPointerException     if any argument is null
 	 * @throws IllegalArgumentException if a JSON text of the case is not JSON
 	 */
-	public SessionRequest kindCaseRequest(Path directory, TrialProfile profile, KindCase kindCase, Path transcript,
+	public SessionRequest problemTypeCaseRequest(Path directory, TrialProfile profile, ProblemTypeCase problemTypeCase,
+		Path transcript,
 		Path effects)
 	{
 		requireThat(directory, "directory").isNotNull();
 		requireThat(profile, "profile").isNotNull();
-		requireThat(kindCase, "kindCase").isNotNull();
+		requireThat(problemTypeCase, "problemTypeCase").isNotNull();
 		requireThat(transcript, "transcript").isNotNull();
 		requireThat(effects, "effects").isNotNull();
-		Map<String, String> input = kindCase.input();
+		Map<String, String> input = problemTypeCase.input();
 		try
 		{
 			return evidenceRequest(directory, profile, Map.of(
@@ -147,25 +148,26 @@ public final class TrialFailureClassifierPrompt implements TrialFailureClassifie
 		}
 		catch (JacksonException e)
 		{
-			throw new IllegalArgumentException("A text of the kind case '" + kindCase.id() + "' is not JSON: " +
+			throw new IllegalArgumentException("A text of the problem type case '" + problemTypeCase.id() +
+				"' is not JSON: " +
 				e.getOriginalMessage(), e);
 		}
 	}
 
 	/**
-	 * Reads the answer of a classifier session to a kind case.
+	 * Reads the answer of a classifier session to a problem type case.
 	 *
 	 * @param result the completed session
-	 * @return the label of the trial failure class that the session chose, or {@link KindAnswer#INVALID} if its final
-	 *         response is not a classification
+	 * @return the label of the trial failure class that the session chose, or {@link ProblemTypeAnswer#INVALID} if its
+	 *         final response is not a classification
 	 * @throws NullPointerException if {@code result} is null
 	 */
-	public String kindAnswer(SessionResult.Completed result)
+	public String problemTypeAnswer(SessionResult.Completed result)
 	{
 		requireThat(result, "result").isNotNull();
 		Optional<TrialFailureClassification> classification = classification(result);
 		if (classification.isEmpty())
-			return KindAnswer.INVALID;
+			return ProblemTypeAnswer.INVALID;
 		return classification.get().trialFailureClass().label();
 	}
 

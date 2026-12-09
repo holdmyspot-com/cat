@@ -5,14 +5,14 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClass;
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
-import com.holdmyspot.cat.common.optimizer.contract.KindCase;
-import com.holdmyspot.cat.common.optimizer.contract.KindCases;
+import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCase;
+import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCases;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
-import com.holdmyspot.cat.common.optimizer.contract.TierKind;
+import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionLint;
-import com.holdmyspot.cat.common.optimizer.execution.KindCasesProtocol;
+import com.holdmyspot.cat.common.optimizer.execution.ProblemTypeCasesProtocol;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
@@ -35,90 +35,92 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Tests the kind cases: which kinds have them, what a set of cases must hold, where they are stored and how the
- * contract author writes them.
+ * Tests the problem type cases: which problem types have them, what a set of cases must hold, where they are stored and
+ * how the contract author writes them.
  */
-public final class KindCasesTest
+public final class ProblemTypeCasesTest
 {
 	private static final TrialProfile AUTHOR = new TrialProfile("author-model", "author-effort");
 	private static final String ASSERTIONS = "[{\"id\":\"short_answer\",\"statement\":\"The reply is short.\"," +
 		"\"tool\":null,\"on_tool_failure\":\"evaluator\",\"requirement_id\":\"explain\",\"evidence_scope\":\"response\"," +
 		"\"evaluator_reason\":\"Brevity needs meaning.\",\"requirement\":{\"description\":\"Explain.\"," +
 		"\"trigger\":\"always\"}}]";
-	private final KindCasesProtocol protocol = new KindCasesProtocol(TierRig.JSON);
+	private final ProblemTypeCasesProtocol protocol = new ProblemTypeCasesProtocol(TierRig.JSON);
 
 	/**
 	 * Creates the test.
 	 */
-	public KindCasesTest()
+	public ProblemTypeCasesTest()
 	{
 	}
 
 	/**
-	 * Returns every kind.
+	 * Returns every problem type.
 	 *
-	 * @return the kinds
+	 * @return the problem types
 	 */
 	@DataProvider
-	public Object[][] kinds()
+	public Object[][] problemTypes()
 	{
-		return Arrays.stream(TierKind.values()).map(kind -> new Object[]
+		return Arrays.stream(TierProblemType.values()).map(problemType -> new Object[]
 			{
-				kind
+				problemType
 			}).toArray(Object[][]::new);
 	}
 
 	/**
-	 * The assertion linter has five kinds, including the one that asks for decomposition, and the trial failure
+	 * The assertion linter has five problem types, including the one that asks for decomposition, and the trial failure
 	 * classifier has two; each label is the finding or class that the role reports.
 	 */
 	@Test
-	public void kindsAreTheFindingsAndClasses()
+	public void problemTypesAreTheFindingsAndClasses()
 	{
 		// Requirement: R-E28
-		Set<String> linter = TierKind.of(RoleAgent.ASSERTION_LINTER).stream().map(TierKind::label).
+		Set<String> linter = TierProblemType.of(RoleAgent.ASSERTION_LINTER).stream().map(TierProblemType::label).
 			collect(Collectors.toSet());
-		requireThat(linter, "linterKinds").isEqualTo(Arrays.stream(AssertionLint.Kind.values()).map(EnumNames::lowerCase).
+		requireThat(linter, "linterProblemTypes").isEqualTo(Arrays.stream(AssertionLint.ProblemType.values()).
+			map(EnumNames::lowerCase).
 			collect(Collectors.toSet()));
 		requireThat(linter.contains("assertion_needs_decomposition"), "decomposition").isTrue();
 		requireThat(linter.size(), "linterCount").isEqualTo(5);
-		Set<String> classifier = TierKind.of(RoleAgent.TRIAL_FAILURE_CLASSIFIER).stream().map(TierKind::label).
+		Set<String> classifier = TierProblemType.of(RoleAgent.TRIAL_FAILURE_CLASSIFIER).stream().
+			map(TierProblemType::label).
 			collect(Collectors.toSet());
-		requireThat(classifier, "classifierKinds").isEqualTo(Arrays.stream(TrialFailureClass.values()).
+		requireThat(classifier, "classifierProblemTypes").isEqualTo(Arrays.stream(TrialFailureClass.values()).
 			map(TrialFailureClass::label).collect(Collectors.toSet()));
 	}
 
 	/**
-	 * A set of kind cases needs at least 6 cases, at least 3 whose correct answer is the kind and at least 3 whose
-	 * correct answer is the other one.
+	 * A set of problem type cases needs at least 6 cases, at least 3 whose correct answer is the problem type and at
+	 * least 3 whose correct answer is the other one.
 	 */
 	@Test
 	public void casesNeedBothSides()
 	{
 		// Requirement: R-E28
-		TierKind kind = TierKind.ASSERTION_NEEDS_DECOMPOSITION;
-		requireThat(TierRig.cases(kind, 6, "").cases().size(), "minimum").isEqualTo(6);
-		requireThat(TierRig.cases(kind, 12, "").cases().size(), "maximum").isEqualTo(12);
-		requireThrows(() -> TierRig.cases(kind, 5, ""));
-		requireThrows(() -> TierRig.cases(kind, 13, ""));
-		for (int kindSide : new int[]
+		TierProblemType problemType = TierProblemType.ASSERTION_NEEDS_DECOMPOSITION;
+		requireThat(TierRig.cases(problemType, 6, "").cases().size(), "minimum").isEqualTo(6);
+		requireThat(TierRig.cases(problemType, 12, "").cases().size(), "maximum").isEqualTo(12);
+		requireThrows(() -> TierRig.cases(problemType, 5, ""));
+		requireThrows(() -> TierRig.cases(problemType, 13, ""));
+		for (int problemTypeSide : new int[]
 			{
 				0, 2, 6
 			})
 		{
-			List<KindCase> cases = new ArrayList<>();
+			List<ProblemTypeCase> cases = new ArrayList<>();
 			for (int i = 0; i < 6; ++i)
 			{
-				String answer = kind.otherAnswer();
-				if (i < kindSide)
-					answer = kind.label();
-				cases.add(TierRig.kindCase(kind, "case-" + i, answer, "text"));
+				String answer = problemType.otherAnswer();
+				if (i < problemTypeSide)
+					answer = problemType.label();
+				cases.add(TierRig.problemTypeCase(problemType, "case-" + i, answer, "text"));
 			}
-			requireThrows(() -> new KindCases(kind, cases));
+			requireThrows(() -> new ProblemTypeCases(problemType, cases));
 		}
-		List<KindCase> unknownAnswer = new ArrayList<>(TierRig.cases(kind, 6, "").cases());
-		unknownAnswer.set(0, TierRig.kindCase(kind, "case-1", "blocking", "text"));
-		requireThrows(() -> new KindCases(kind, unknownAnswer));
+		List<ProblemTypeCase> unknownAnswer = new ArrayList<>(TierRig.cases(problemType, 6, "").cases());
+		unknownAnswer.set(0, TierRig.problemTypeCase(problemType, "case-1", "blocking", "text"));
+		requireThrows(() -> new ProblemTypeCases(problemType, unknownAnswer));
 	}
 
 	/**
@@ -140,8 +142,8 @@ public final class KindCasesTest
 	}
 
 	/**
-	 * The cases of a kind are stored per kind beside the kind's entry, and they are the cases that the next
-	 * lookup finds.
+	 * The cases of a problem type are stored per problem type beside the problem type's entry, and they are the cases
+	 * that the next lookup finds.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
@@ -151,34 +153,34 @@ public final class KindCasesTest
 		// Requirement: R-E28
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("kind-cases")));
-			TierKind kind = TierKind.ASSERTION_NEEDS_DECOMPOSITION;
-			rig.store(rig.passedEntry(kind, AgentTier.LOW));
+			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("problem-type-cases")));
+			TierProblemType problemType = TierProblemType.ASSERTION_NEEDS_DECOMPOSITION;
+			rig.store(rig.passedEntry(problemType, AgentTier.LOW));
 
 			Path directory = rig.directory.resolve("assertion_linter").resolve("assertion_needs_decomposition");
 			requireThat(Files.isRegularFile(directory.resolve("cases.json")), "casesFile").isTrue();
 			requireThat(Files.isRegularFile(directory.resolve(TierRig.HARNESS + ".json")), "entryFile").isTrue();
-			requireThat(rig.mapping.readCases(kind), "cases").isEqualTo(Optional.of(rig.casesOf(kind)));
+			requireThat(rig.mapping.readCases(problemType), "cases").isEqualTo(Optional.of(rig.casesOf(problemType)));
 		}
 	}
 
 	/**
-	 * A kind without stored cases is never assumed covered because another kind has cases: its measurement asks the
-	 * author for its cases, and no other kind's author session runs.
+	 * A problem type without stored cases is never assumed covered because another problem type has cases: its
+	 * measurement asks the author for its cases, and no other problem type's author session runs.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
 	@Test
-	public void kindWithoutCasesIsNotCovered() throws IOException
+	public void problemTypeWithoutCasesIsNotCovered() throws IOException
 	{
 		// Requirement: R-E28
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("kind-cases")));
-			List<TierKind> kinds = TierKind.of(RoleAgent.ASSERTION_LINTER);
-			for (TierKind kind : kinds.subList(0, 4))
-				rig.store(rig.passedEntry(kind, AgentTier.LOW));
-			TierKind last = kinds.getLast();
+			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("problem-type-cases")));
+			List<TierProblemType> problemTypes = TierProblemType.of(RoleAgent.ASSERTION_LINTER);
+			for (TierProblemType problemType : problemTypes.subList(0, 4))
+				rig.store(rig.passedEntry(problemType, AgentTier.LOW));
+			TierProblemType last = problemTypes.getLast();
 
 			rig.tiers().tier(RoleAgent.ASSERTION_LINTER);
 
@@ -188,7 +190,7 @@ public final class KindCasesTest
 	}
 
 	/**
-	 * Measuring a kind again after its entry became invalid runs the stored cases and does not write new ones.
+	 * Measuring a problem type again after its entry became invalid runs the stored cases and does not write new ones.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
@@ -198,55 +200,56 @@ public final class KindCasesTest
 		// Requirement: R-E28
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("kind-cases")));
-			for (TierKind kind : TierKind.of(RoleAgent.TRIAL_FAILURE_CLASSIFIER))
-				rig.store(rig.passedEntry(kind, AgentTier.LOW));
+			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("problem-type-cases")));
+			for (TierProblemType problemType : TierProblemType.of(RoleAgent.TRIAL_FAILURE_CLASSIFIER))
+				rig.store(rig.passedEntry(problemType, AgentTier.LOW));
 			rig.defineTiers("-upgraded");
 
 			rig.tiers().tier(RoleAgent.TRIAL_FAILURE_CLASSIFIER);
 
 			requireThat(rig.written, "written").isEmpty();
 			requireThat(rig.sessions.size(), "sessions").isEqualTo(12);
-			requireThat(rig.mapping.readCases(TierKind.BLOCKING), "cases").
-				isEqualTo(Optional.of(rig.casesOf(TierKind.BLOCKING)));
+			requireThat(rig.mapping.readCases(TierProblemType.BLOCKING), "cases").
+				isEqualTo(Optional.of(rig.casesOf(TierProblemType.BLOCKING)));
 		}
 	}
 
 	/**
-	 * The author's request for a kind is a contract author session that names the kind, both correct answers, the
-	 * number of cases and the schema, and for the decomposition kind describes assertions that mix a part a tool
-	 * decides with a part that needs meaning, and assertions that do not.
+	 * The author's request for a problem type is a contract author session that names the problem type, both correct
+	 * answers, the number of cases and the schema, and for the decomposition problem type describes assertions that mix a
+	 * part a tool decides with a part that needs meaning, and assertions that do not.
 	 *
-	 * @param kind the kind
+	 * @param problemType the problem type
 	 */
-	@Test(dataProvider = "kinds")
-	public void writeRequestDescribesTheKind(TierKind kind)
+	@Test(dataProvider = "problemTypes")
+	public void writeRequestDescribesTheProblemType(TierProblemType problemType)
 	{
 		// Requirement: R-E28
-		SessionRequest request = protocol.writeRequest(Path.of("author"), AUTHOR, kind);
+		SessionRequest request = protocol.writeRequest(Path.of("author"), AUTHOR, problemType);
 
 		requireThat(request.role(), "role").isEqualTo(SessionRole.MADE_UP_TRIALS_AUTHOR);
 		requireThat(request.profile(), "profile").isEqualTo(AUTHOR);
 		String turn = request.turns().getFirst();
-		requireThat(turn, "turn").contains(kind.label()).contains(kind.otherAnswer()).doesNotContain("{{");
-		if (kind == TierKind.ASSERTION_NEEDS_DECOMPOSITION)
+		requireThat(turn, "turn").contains(problemType.label()).contains(problemType.otherAnswer()).doesNotContain("{{");
+		if (problemType == TierProblemType.ASSERTION_NEEDS_DECOMPOSITION)
 			requireThat(turn, "decomposition").contains("mixes").contains("does not mix");
 	}
 
 	/**
-	 * The kind case job reuses the made-up trials author's role for both of its requests, so that a kind case session
-	 * runs under that role's held-out read denial, reads no held-out test case and resolves the contract author's agent.
+	 * The problem type case job reuses the made-up trials author's role for both of its requests, so that a problem type
+	 * case session runs under that role's held-out read denial, reads no held-out test case and resolves the contract
+	 * author's agent.
 	 *
-	 * @param kind the kind
+	 * @param problemType the problem type
 	 */
-	@Test(dataProvider = "kinds")
-	public void kindCaseRequestsUseTheMadeUpTrialsRole(TierKind kind)
+	@Test(dataProvider = "problemTypes")
+	public void problemTypeCaseJobsUseMadeUpTrialsRole(TierProblemType problemType)
 	{
 		// Requirement: R-E28
-		KindCases cases = TierRig.cases(kind, 6, "");
+		ProblemTypeCases cases = TierRig.cases(problemType, 6, "");
 
-		SessionRequest write = protocol.writeRequest(Path.of("author"), AUTHOR, kind);
-		SessionRequest replace = protocol.replaceRequest(Path.of("author"), AUTHOR, kind,
+		SessionRequest write = protocol.writeRequest(Path.of("author"), AUTHOR, problemType);
+		SessionRequest replace = protocol.replaceRequest(Path.of("author"), AUTHOR, problemType,
 			List.of(cases.cases().getFirst()));
 
 		for (SessionRequest request : List.of(write, replace))
@@ -257,26 +260,26 @@ public final class KindCasesTest
 	}
 
 	/**
-	 * A valid response gives the kind cases, whose identifiers CAT assigns in order.
+	 * A valid response gives the problem type cases, whose identifiers CAT assigns in order.
 	 *
-	 * @param kind the kind
+	 * @param problemType the problem type
 	 * @throws IOException if the response is refused
 	 */
-	@Test(dataProvider = "kinds")
-	public void readsValidResponse(TierKind kind) throws IOException
+	@Test(dataProvider = "problemTypes")
+	public void readsValidResponse(TierProblemType problemType) throws IOException
 	{
 		// Requirement: R-E28
-		KindCases cases = protocol.readCases(completed(response(kind, 6)), kind);
+		ProblemTypeCases cases = protocol.readCases(completed(response(problemType, 6)), problemType);
 
-		requireThat(cases.kind(), "kind").isEqualTo(kind);
-		requireThat(cases.cases().stream().map(KindCase::id).toList(), "ids").
+		requireThat(cases.problemType(), "problemType").isEqualTo(problemType);
+		requireThat(cases.cases().stream().map(ProblemTypeCase::id).toList(), "ids").
 			isEqualTo(List.of("case-1", "case-2", "case-3", "case-4", "case-5", "case-6"));
-		requireThat(cases.cases().getFirst().input().keySet(), "inputNames").isEqualTo(kind.inputNames());
+		requireThat(cases.cases().getFirst().input().keySet(), "inputNames").isEqualTo(problemType.inputNames());
 	}
 
 	/**
-	 * A response is refused when it is not one JSON object, when it has fewer cases than a kind needs, when a side
-	 * has fewer than 3, when an input is missing or unknown, or when an input is not the material that the role's
+	 * A response is refused when it is not one JSON object, when it has fewer cases than a problem type needs, when a
+	 * side has fewer than 3, when an input is missing or unknown, or when an input is not the material that the role's
 	 * prompt takes.
 	 *
 	 * @throws IOException if the test cannot build a response
@@ -285,7 +288,7 @@ public final class KindCasesTest
 	public void refusesInvalidResponses() throws IOException
 	{
 		// Requirement: R-E28
-		TierKind linter = TierKind.DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION;
+		TierProblemType linter = TierProblemType.DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION;
 		requireRefused(completed("not json"), linter);
 		requireRefused(completed(response(linter, 5).toString()), linter);
 		ObjectNode oneSided = response(linter, 6);
@@ -295,7 +298,7 @@ public final class KindCasesTest
 		ObjectNode unknownInput = response(linter, 6);
 		((ObjectNode) unknownInput.get("cases").get(0).get("input")).put("extra", "text");
 		requireRefused(completed(unknownInput.toString()), linter);
-		TierKind classifier = TierKind.BLOCKING;
+		TierProblemType classifier = TierProblemType.BLOCKING;
 		ObjectNode missingInput = response(classifier, 6);
 		((ObjectNode) missingInput.get("cases").get(0).get("input")).remove("evidence");
 		requireRefused(completed(missingInput.toString()), classifier);
@@ -323,29 +326,30 @@ public final class KindCasesTest
 	public void readsReplacements() throws IOException
 	{
 		// Requirement: R-E28
-		TierKind kind = TierKind.ACTIONS_DEPENDS_ONLY_ON_REPLIES;
-		KindCases cases = TierRig.cases(kind, 6, "");
-		List<KindCase> voided = List.of(cases.cases().get(0), cases.cases().get(5));
-		SessionRequest request = protocol.replaceRequest(Path.of("author"), AUTHOR, kind, voided);
-		requireThat(request.turns().getFirst(), "turn").contains("case-1").contains("case-6").contains(kind.label()).
-			contains(kind.otherAnswer());
+		TierProblemType problemType = TierProblemType.ACTIONS_DEPENDS_ONLY_ON_REPLIES;
+		ProblemTypeCases cases = TierRig.cases(problemType, 6, "");
+		List<ProblemTypeCase> voided = List.of(cases.cases().get(0), cases.cases().get(5));
+		SessionRequest request = protocol.replaceRequest(Path.of("author"), AUTHOR, problemType, voided);
+		requireThat(request.turns().getFirst(), "turn").contains("case-1").contains("case-6").contains(problemType.label()).
+			contains(problemType.otherAnswer());
 
 		ObjectNode response = TierRig.JSON.createObjectNode();
 		ArrayNode array = response.putArray("cases");
-		for (KindCase original : voided)
+		for (ProblemTypeCase original : voided)
 		{
 			ObjectNode item = array.addObject().put("correct_answer", original.correctAnswer());
-			item.set("input", inputOf(kind));
+			item.set("input", inputOf(problemType));
 		}
-		List<KindCase> replacements = protocol.readReplacements(completed(response.toString()), kind, voided);
+		List<ProblemTypeCase> replacements = protocol.readReplacements(completed(response.toString()), problemType, voided);
 
-		requireThat(replacements.stream().map(KindCase::id).toList(), "ids").isEqualTo(List.of("case-1-r1", "case-6-r1"));
-		requireThat(replacements.stream().map(KindCase::correctAnswer).toList(), "answers").
-			isEqualTo(voided.stream().map(KindCase::correctAnswer).toList());
-		((ObjectNode) array.get(0)).put("correct_answer", kind.otherAnswer());
+		requireThat(replacements.stream().map(ProblemTypeCase::id).toList(), "ids").isEqualTo(List.of("case-1-r1",
+			"case-6-r1"));
+		requireThat(replacements.stream().map(ProblemTypeCase::correctAnswer).toList(), "answers").
+			isEqualTo(voided.stream().map(ProblemTypeCase::correctAnswer).toList());
+		((ObjectNode) array.get(0)).put("correct_answer", problemType.otherAnswer());
 		try
 		{
-			protocol.readReplacements(completed(response.toString()), kind, voided);
+			protocol.readReplacements(completed(response.toString()), problemType, voided);
 			throw new AssertionError("Expected a replacement with another correct answer to be refused");
 		}
 		catch (IOException _)
@@ -358,13 +362,13 @@ public final class KindCasesTest
 	 * Requires a response to be refused.
 	 *
 	 * @param result the completed session
-	 * @param kind   the kind
+	 * @param problemType   the problem type
 	 */
-	private void requireRefused(SessionResult.Completed result, TierKind kind)
+	private void requireRefused(SessionResult.Completed result, TierProblemType problemType)
 	{
 		try
 		{
-			protocol.readCases(result, kind);
+			protocol.readCases(result, problemType);
 		}
 		catch (IOException _)
 		{
@@ -374,23 +378,24 @@ public final class KindCasesTest
 	}
 
 	/**
-	 * Builds the author's response for a kind: the first half of the cases have the kind as their correct answer.
+	 * Builds the author's response for a problem type: the first half of the cases have the problem type as their correct
+	 * answer.
 	 *
-	 * @param kind  the kind
+	 * @param problemType  the problem type
 	 * @param count the number of cases
 	 * @return the response
 	 */
-	private static ObjectNode response(TierKind kind, int count)
+	private static ObjectNode response(TierProblemType problemType, int count)
 	{
 		ObjectNode response = TierRig.JSON.createObjectNode();
 		ArrayNode array = response.putArray("cases");
 		for (int i = 1; i <= count; ++i)
 		{
-			String answer = kind.label();
+			String answer = problemType.label();
 			if (i > count / 2)
-				answer = kind.otherAnswer();
+				answer = problemType.otherAnswer();
 			ObjectNode item = array.addObject().put("correct_answer", answer);
-			item.set("input", inputOf(kind));
+			item.set("input", inputOf(problemType));
 		}
 		return response;
 	}
@@ -398,13 +403,13 @@ public final class KindCasesTest
 	/**
 	 * Builds an input that satisfies the role's prompt.
 	 *
-	 * @param kind the kind
+	 * @param problemType the problem type
 	 * @return the input
 	 */
-	private static ObjectNode inputOf(TierKind kind)
+	private static ObjectNode inputOf(TierProblemType problemType)
 	{
 		ObjectNode input = TierRig.JSON.createObjectNode();
-		if (kind.role() == RoleAgent.ASSERTION_LINTER)
+		if (problemType.role() == RoleAgent.ASSERTION_LINTER)
 			return input.put("assertions", ASSERTIONS);
 		return input.put("failure", "The built-in tool file-exists failed.").
 			put("test_case", "{\"test\":\"save\",\"turns\":[\"Save the file.\"]}").

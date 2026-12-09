@@ -14,7 +14,7 @@ import com.holdmyspot.cat.common.optimizer.contract.SchemaValidator;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionLint;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Finding;
-import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Kind;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.ProblemType;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
@@ -116,12 +116,14 @@ public final class AssertionLintTest
 		List<Finding> findings = lint.findings(completed(output), List.of(FILE, REPLY, COMMAND, MECHANICAL)).
 			orElseThrow();
 		requireThat(findings, "findings").isEqualTo(List.of(
-			new Finding("saved_file", Kind.RESPONSE_DEPENDS_ON_ACTIONS, "Creating a file needs project evidence.", null),
-			new Finding("explained", Kind.ACTIONS_DEPENDS_ONLY_ON_REPLIES, "Only the explanation is checked.", null),
-			new Finding("ran_command", Kind.ACTION_DECIDABLE_BY_TOOL, "A tool call identifies the action.", "tool-used")));
-		requireThat(findings.get(0).kind().refuses(), "refusal").isTrue();
-		requireThat(findings.get(1).kind().refuses(), "replyOnlyWarning").isFalse();
-		requireThat(findings.get(2).kind().refuses(), "builtInToolWarning").isFalse();
+			new Finding("saved_file", ProblemType.RESPONSE_DEPENDS_ON_ACTIONS, "Creating a file needs project evidence.",
+			null),
+			new Finding("explained", ProblemType.ACTIONS_DEPENDS_ONLY_ON_REPLIES, "Only the explanation is checked.", null),
+			new Finding("ran_command", ProblemType.ACTION_DECIDABLE_BY_TOOL, "A tool call identifies the action.",
+			"tool-used")));
+		requireThat(findings.get(0).problemType().refuses(), "refusal").isTrue();
+		requireThat(findings.get(1).problemType().refuses(), "replyOnlyWarning").isFalse();
+		requireThat(findings.get(2).problemType().refuses(), "builtInToolWarning").isFalse();
 	}
 
 	/**
@@ -141,12 +143,12 @@ public final class AssertionLintTest
 		List<Finding> findings = lint.findings(completed(output), List.of(SHORT, COMMAND, MECHANICAL)).orElseThrow();
 
 		requireThat(findings, "findings").isEqualTo(List.of(
-			new Finding("short_answer", Kind.DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION,
+			new Finding("short_answer", ProblemType.DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION,
 				"The word 'short' leaves the length to the evaluator.", "count"),
-			new Finding("ran_command", Kind.DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION,
+			new Finding("ran_command", ProblemType.DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION,
 				"The word 'promptly' sets no time.", null)));
-		requireThat(findings.get(0).kind().refuses(), "withTool").isTrue();
-		requireThat(findings.get(1).kind().refuses(), "withoutTool").isTrue();
+		requireThat(findings.get(0).problemType().refuses(), "withTool").isTrue();
+		requireThat(findings.get(1).problemType().refuses(), "withoutTool").isTrue();
 	}
 
 	/**
@@ -165,8 +167,9 @@ public final class AssertionLintTest
 		List<Finding> findings = lint.findings(completed(output), List.of(COMMAND, SHORT)).orElseThrow();
 
 		requireThat(findings, "findings").isEqualTo(List.of(
-			new Finding("ran_command", Kind.ACTION_DECIDABLE_BY_TOOL, "A tool call identifies the action.", "tool-used"),
-			new Finding("ran_command", Kind.DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION,
+			new Finding("ran_command", ProblemType.ACTION_DECIDABLE_BY_TOOL, "A tool call identifies the action.",
+			"tool-used"),
+			new Finding("ran_command", ProblemType.DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION,
 				"The word 'promptly' sets no time.", null)));
 	}
 
@@ -188,12 +191,12 @@ public final class AssertionLintTest
 		List<Finding> findings = lint.findings(completed(output), List.of(COMMAND, SHORT, MECHANICAL)).orElseThrow();
 
 		requireThat(findings, "findings").isEqualTo(List.of(
-			new Finding("ran_command", Kind.ASSERTION_NEEDS_DECOMPOSITION, part, "tool-used"),
-			new Finding("short_answer", Kind.ASSERTION_NEEDS_DECOMPOSITION,
+			new Finding("ran_command", ProblemType.ASSERTION_NEEDS_DECOMPOSITION, part, "tool-used"),
+			new Finding("short_answer", ProblemType.ASSERTION_NEEDS_DECOMPOSITION,
 				"Whether the reply names the file is decided by text.", "pattern")));
 		for (Finding finding : findings)
 		{
-			requireThat(finding.kind().refuses(), "refuses").isFalse();
+			requireThat(finding.problemType().refuses(), "refuses").isFalse();
 			requireThat(finding.refusal("backup").isEmpty(), "refusal").isTrue();
 		}
 	}
@@ -213,9 +216,9 @@ public final class AssertionLintTest
 		List<Finding> findings = lint.findings(completed(output), List.of(COMMAND)).orElseThrow();
 
 		requireThat(findings, "findings").isEqualTo(List.of(
-			new Finding("ran_command", Kind.ASSERTION_NEEDS_DECOMPOSITION,
+			new Finding("ran_command", ProblemType.ASSERTION_NEEDS_DECOMPOSITION,
 				"Whether the tool ran is decided from the calls.", "tool-used"),
-			new Finding("ran_command", Kind.DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION,
+			new Finding("ran_command", ProblemType.DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION,
 				"The word 'promptly' sets no time.", null)));
 	}
 
@@ -248,11 +251,12 @@ public final class AssertionLintTest
 	public void refusalAsksForMeasurableCondition()
 	{
 		// Requirement: R-L24
-		Finding withTool = new Finding("short_answer", Kind.DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION,
+		Finding withTool = new Finding("short_answer", ProblemType.DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION,
 			"The word 'short' leaves the length to the evaluator.", "count");
-		Finding withoutTool = new Finding("short_answer", Kind.DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION,
+		Finding withoutTool = new Finding("short_answer", ProblemType.DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION,
 			"The word 'short' leaves the length to the evaluator.", null);
-		Finding warning = new Finding("explained", Kind.ACTIONS_DEPENDS_ONLY_ON_REPLIES, "Only the reply matters.", null);
+		Finding warning = new Finding("explained", ProblemType.ACTIONS_DEPENDS_ONLY_ON_REPLIES, "Only the reply matters.",
+			null);
 
 		requireThat(withTool.refusal("brevity").orElseThrow(), "withTool").
 			contains("`brevity`").contains("`short_answer`").contains("The word 'short' leaves the length to the evaluator.").
@@ -337,19 +341,19 @@ public final class AssertionLintTest
 	 * Formats one linter's decision.
 	 *
 	 * @param assertion the linted assertion's identifier
-	 * @param kind the linter's finding, or no finding
+	 * @param problemType the linter's finding, or no finding
 	 * @param rationale what the linter based its decision on
 	 * @param tool the proposed built-in tool line, or {@code null}
 	 * @return the lint row as JSON
 	 */
-	private static String item(String assertion, String kind, String rationale, String tool)
+	private static String item(String assertion, String problemType, String rationale, String tool)
 	{
 		String toolJson = "null";
 		if (tool != null)
 			toolJson = "\"" + tool + "\"";
 		return """
-			{"assertion_id":"%s","kind":"%s","rationale":"%s","tool":%s}
-			""".formatted(assertion, kind, rationale, toolJson);
+			{"assertion_id":"%s","problem_type":"%s","rationale":"%s","tool":%s}
+			""".formatted(assertion, problemType, rationale, toolJson);
 	}
 
 	/**

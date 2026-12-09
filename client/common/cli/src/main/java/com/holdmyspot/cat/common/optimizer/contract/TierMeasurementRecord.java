@@ -5,8 +5,8 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import java.util.List;
 
 /**
- * The record of how a kind's tier was measured: each round's tier runs, the kind cases that were voided, and a digest
- * of the kind cases that the last round ran.
+ * The record of how a problem type's tier was measured: each round's tier runs, the problem type cases that were
+ * voided, and a digest of the problem type cases that the last round ran.
  * <p>
  * A round runs each tier in order from {@link AgentTier#LOW} and ends at the first tier that answers every case
  * correctly, or after {@link AgentTier#HIGH} when none does. A second round exists only after a replacement round.
@@ -14,18 +14,18 @@ import java.util.List;
  * <b>Thread Safety:</b> This class is thread-safe.
  *
  * @param rounds      the rounds, in the order that they ran; each holds the runs of its tiers in the order of the tiers
- * @param voidedCases the kind cases that all three tiers answered wrongly with the same answer, which the replacement
- *                    round replaced; empty if no case was void
- * @param casesDigest the {@link KindCases#digest() digest} of the kind cases that the last round ran
+ * @param voidedCases the problem type cases that all three tiers answered wrongly with the same answer, which the
+ *                    replacement round replaced; empty if no case was void
+ * @param casesDigest the {@link ProblemTypeCases#digest() digest} of the problem type cases that the last round ran
  */
-public record TierMeasurementRecord(List<List<TierRun>> rounds, List<KindCase> voidedCases, String casesDigest)
+public record TierMeasurementRecord(List<List<TierRun>> rounds, List<ProblemTypeCase> voidedCases, String casesDigest)
 {
 	/**
 	 * Creates a record.
 	 *
 	 * @param rounds      the rounds
-	 * @param voidedCases the voided kind cases
-	 * @param casesDigest the digest of the kind cases of the last round
+	 * @param voidedCases the voided problem type cases
+	 * @param casesDigest the digest of the problem type cases of the last round
 	 * @throws NullPointerException     if any argument is null
 	 * @throws IllegalArgumentException if there are no rounds or more than two, a round has no run, a round's tiers are
 	 *                                  not in ascending order without repeats, a round runs a tier after a tier that
@@ -62,7 +62,7 @@ public record TierMeasurementRecord(List<List<TierRun>> rounds, List<KindCase> v
 	}
 
 	/**
-	 * Indicates whether a tier answered every kind case correctly in the last round.
+	 * Indicates whether a tier answered every problem type case correctly in the last round.
 	 *
 	 * @return {@code true} if the last run of the last round answered every case correctly; {@code false} if no tier did
 	 */

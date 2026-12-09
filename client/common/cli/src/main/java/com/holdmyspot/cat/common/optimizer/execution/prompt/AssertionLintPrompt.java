@@ -93,9 +93,10 @@ public final class AssertionLintPrompt
 	}
 
 	/**
-	 * Renders the prompt for the assertions of a kind case, which are the declarations that {@link #render} writes.
+	 * Renders the prompt for the assertions of a problem type case, which are the declarations that {@link #render}
+	 * writes.
 	 *
-	 * @param assertions the declarations, as the JSON array that a kind case holds
+	 * @param assertions the declarations, as the JSON array that a problem type case holds
 	 * @return the linter's prompt
 	 * @throws NullPointerException     if {@code assertions} is null
 	 * @throws IllegalArgumentException if {@code assertions} is not JSON

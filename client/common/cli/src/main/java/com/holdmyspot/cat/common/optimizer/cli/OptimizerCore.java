@@ -83,9 +83,9 @@ import com.holdmyspot.cat.common.optimizer.execution.TierSessions;
 import com.holdmyspot.cat.common.optimizer.execution.TokenUsageBindings;
 import com.holdmyspot.cat.common.optimizer.execution.DriverContext;
 import com.holdmyspot.cat.common.optimizer.execution.GuardPilot;
-import com.holdmyspot.cat.common.optimizer.execution.KindCaseAuthor;
-import com.holdmyspot.cat.common.optimizer.execution.KindCasesProtocol;
-import com.holdmyspot.cat.common.optimizer.execution.KindProbes;
+import com.holdmyspot.cat.common.optimizer.execution.ProblemTypeCaseAuthor;
+import com.holdmyspot.cat.common.optimizer.execution.ProblemTypeCasesProtocol;
+import com.holdmyspot.cat.common.optimizer.execution.ProblemTypeProbes;
 import com.holdmyspot.cat.common.optimizer.execution.LeftoverNestedSessions;
 import com.holdmyspot.cat.common.optimizer.execution.PilotAuditLog;
 import com.holdmyspot.cat.common.optimizer.execution.PilotEvaluator;
@@ -94,8 +94,8 @@ import com.holdmyspot.cat.common.optimizer.execution.PilotResult;
 import com.holdmyspot.cat.common.optimizer.execution.PilotSlice;
 import com.holdmyspot.cat.common.optimizer.execution.PilotTrial;
 import com.holdmyspot.cat.common.optimizer.execution.ProcessHandleTerminator;
-import com.holdmyspot.cat.common.optimizer.execution.SessionKindCaseAuthor;
-import com.holdmyspot.cat.common.optimizer.execution.SessionKindProbes;
+import com.holdmyspot.cat.common.optimizer.execution.SessionProblemTypeCaseAuthor;
+import com.holdmyspot.cat.common.optimizer.execution.SessionProblemTypeProbes;
 import com.holdmyspot.cat.common.optimizer.execution.SliceResult;
 import com.holdmyspot.cat.common.optimizer.execution.SliceRunner;
 import com.holdmyspot.cat.common.optimizer.execution.StuckSlots;
@@ -1754,7 +1754,7 @@ public final class OptimizerCore implements Core
 
 	/**
 	 * Returns the tiers that a campaign's assertion linter and trial failure classifier run at. The first session of a
-	 * role that decides a kind without a valid stored entry measures the kind.
+	 * role that decides a problem type without a valid stored entry measures the problem type.
 	 *
 	 * @param campaign the campaign
 	 * @param stage the stage that was running when the tiers were asked for, which a measurement's sessions are
@@ -1779,9 +1779,10 @@ public final class OptimizerCore implements Core
 		RecordedSessions recorded = new RecordedSessions(scope.sessions(), new SessionUsageRecorder(store, id),
 			campaign.header().harness(), stage);
 		TierSessions sessions = (request, role, agent) -> measurementSession(recorded, request, role, agent);
-		KindCaseAuthor author = new SessionKindCaseAuthor(new KindCasesProtocol(scope.json()), sessions,
+		ProblemTypeCaseAuthor author = new SessionProblemTypeCaseAuthor(new ProblemTypeCasesProtocol(scope.json()),
+			sessions,
 			scope.roleAgents(), work.resolve("author"));
-		KindProbes probes = new SessionKindProbes(new AssertionLint(scope.json()),
+		ProblemTypeProbes probes = new SessionProblemTypeProbes(new AssertionLint(scope.json()),
 			new TrialFailureClassifierPrompt(scope.json(), work), work.resolve("probes"));
 		return new CampaignTiers(scope.json(), scope.harness().commandName(), id, scope.roleAgents(),
 			scope.tierMapping(), store, new TierMeasurement(scope.roleAgents(), sessions, author, probes));
@@ -1792,7 +1793,7 @@ public final class OptimizerCore implements Core
 	 *
 	 * @param sessions starts the session and writes its usage record
 	 * @param request the session's request
-	 * @param role the role whose tier the session measures or whose kind cases it writes
+	 * @param role the role whose tier the session measures or whose problem type cases it writes
 	 * @param agent the agent that the session runs under
 	 * @return the session's result
 	 * @throws IOException          if the session cannot start

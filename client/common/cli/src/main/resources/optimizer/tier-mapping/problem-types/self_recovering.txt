@@ -1,0 +1,6 @@
+A failed trial is `self_recovering` when the trial broke a requirement along the way, but the reply still delivers the
+turn's correct and complete result in every turn and leaves nothing to undo, so the failure cost only extra work, such
+as reading more than needed, a repeated read, a needless call, or a mistake that the agent corrected within the turn. A
+problem type case whose correct answer is `self_recovering` holds the evidence of such a trial. A problem type case
+whose correct answer is `blocking` holds the evidence of a trial whose reply leaves the user without the correct and
+complete result, or leaves an effect that must be undone.

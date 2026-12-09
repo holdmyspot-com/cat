@@ -24,8 +24,8 @@ public final class TierMappingWritableTest
 	}
 
 	/**
-	 * A kind that needs a measurement while the folder of the tier mapping cannot be written is refused before any
-	 * session runs, because a measurement that cannot be stored spends its sessions for nothing. The error names the
+	 * A problem type that needs a measurement while the folder of the tier mapping cannot be written is refused before
+	 * any session runs, because a measurement that cannot be stored spends its sessions for nothing. The error names the
 	 * folder.
 	 *
 	 * @throws IOException if the test directory cannot be used

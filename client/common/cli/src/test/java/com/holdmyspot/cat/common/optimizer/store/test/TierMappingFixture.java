@@ -1,12 +1,12 @@
 package com.holdmyspot.cat.common.optimizer.store.test;
 
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
-import com.holdmyspot.cat.common.optimizer.contract.KindAnswer;
-import com.holdmyspot.cat.common.optimizer.contract.KindCase;
-import com.holdmyspot.cat.common.optimizer.contract.KindCases;
+import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeAnswer;
+import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCase;
+import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCases;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgentResolution;
-import com.holdmyspot.cat.common.optimizer.contract.TierKind;
+import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
 import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
 import com.holdmyspot.cat.common.optimizer.contract.TierMeasurementRecord;
 import com.holdmyspot.cat.common.optimizer.contract.TierRun;
@@ -20,8 +20,8 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * Builds the kind cases and the tier mapping entries that tests store, so that a test that is not about measuring a
- * tier starts with a valid entry for every kind.
+ * Builds the problem type cases and the tier mapping entries that tests store, so that a test that is not about
+ * measuring a tier starts with a valid entry for every problem type.
  */
 public final class TierMappingFixture
 {
@@ -33,42 +33,42 @@ public final class TierMappingFixture
 	}
 
 	/**
-	 * Builds kind cases whose first half have the kind as their correct answer and whose second half have the other
-	 * answer.
+	 * Builds problem type cases whose first half have the problem type as their correct answer and whose second half have
+	 * the other answer.
 	 *
-	 * @param kind   the kind
+	 * @param problemType   the problem type
 	 * @param count  the number of cases
 	 * @param prefix text that each case's identifier starts with
 	 * @return the cases
 	 */
-	public static KindCases cases(TierKind kind, int count, String prefix)
+	public static ProblemTypeCases cases(TierProblemType problemType, int count, String prefix)
 	{
-		List<KindCase> list = new ArrayList<>();
+		List<ProblemTypeCase> list = new ArrayList<>();
 		for (int i = 1; i <= count; ++i)
 		{
-			String answer = kind.label();
+			String answer = problemType.label();
 			if (i > count / 2)
-				answer = kind.otherAnswer();
-			list.add(kindCase(kind, prefix + "case-" + i, answer, "text"));
+				answer = problemType.otherAnswer();
+			list.add(problemTypeCase(problemType, prefix + "case-" + i, answer, "text"));
 		}
-		return new KindCases(kind, list);
+		return new ProblemTypeCases(problemType, list);
 	}
 
 	/**
-	 * Builds one kind case.
+	 * Builds one problem type case.
 	 *
-	 * @param kind    the kind
+	 * @param problemType    the problem type
 	 * @param id      the case's identifier
 	 * @param answer  the correct answer
 	 * @param content text that each input value holds
 	 * @return the case
 	 */
-	public static KindCase kindCase(TierKind kind, String id, String answer, String content)
+	public static ProblemTypeCase problemTypeCase(TierProblemType problemType, String id, String answer, String content)
 	{
 		Map<String, String> input = new TreeMap<>();
-		for (String name : kind.inputNames())
+		for (String name : problemType.inputNames())
 			input.put(name, content + " of " + name + " in " + id);
-		return new KindCase(id, answer, input);
+		return new ProblemTypeCase(id, answer, input);
 	}
 
 	/**
@@ -82,19 +82,19 @@ public final class TierMappingFixture
 	 * @return the entry
 	 * @throws IOException if an agent cannot be resolved
 	 */
-	public static TierMappingEntry passedEntry(String harness, KindCases cases, AgentTier tier, RoleAgents agents)
+	public static TierMappingEntry passedEntry(String harness, ProblemTypeCases cases, AgentTier tier, RoleAgents agents)
 		throws IOException
 	{
-		TierKind kind = cases.kind();
+		TierProblemType problemType = cases.problemType();
 		List<TierRun> runs = new ArrayList<>();
 		for (AgentTier candidate : AgentTier.values())
 		{
-			runs.add(run(kind, cases, candidate, candidate != tier, agents));
+			runs.add(run(problemType, cases, candidate, candidate != tier, agents));
 			if (candidate == tier)
 				break;
 		}
-		RoleAgentResolution resolution = agents.resolve(kind.role(), tier);
-		return new TierMappingEntry(kind, harness, tier, resolution.model(), resolution.effort(),
+		RoleAgentResolution resolution = agents.resolve(problemType.role(), tier);
+		return new TierMappingEntry(problemType, harness, tier, resolution.model(), resolution.effort(),
 			new TierMeasurementRecord(List.of(runs), List.of(), cases.digest()));
 	}
 
@@ -108,14 +108,15 @@ public final class TierMappingFixture
 	 * @return the entry
 	 * @throws IOException if an agent cannot be resolved
 	 */
-	public static TierMappingEntry noPassEntry(String harness, KindCases cases, RoleAgents agents) throws IOException
+	public static TierMappingEntry noPassEntry(String harness, ProblemTypeCases cases,
+		RoleAgents agents) throws IOException
 	{
-		TierKind kind = cases.kind();
+		TierProblemType problemType = cases.problemType();
 		List<TierRun> runs = new ArrayList<>();
 		for (AgentTier candidate : AgentTier.values())
-			runs.add(run(kind, cases, candidate, true, agents));
-		RoleAgentResolution high = agents.resolve(kind.role(), AgentTier.HIGH);
-		return new TierMappingEntry(kind, harness, AgentTier.HIGH, high.model(), high.effort(),
+			runs.add(run(problemType, cases, candidate, true, agents));
+		RoleAgentResolution high = agents.resolve(problemType.role(), AgentTier.HIGH);
+		return new TierMappingEntry(problemType, harness, AgentTier.HIGH, high.model(), high.effort(),
 			new TierMeasurementRecord(List.of(runs), List.of(), cases.digest()));
 	}
 
@@ -131,27 +132,28 @@ public final class TierMappingFixture
 	 *         with the first replaced by a case whose identifier ends with {@code -r1}
 	 * @throws IOException if an agent cannot be resolved
 	 */
-	public static TierMappingEntry noPassAfterReplacementEntry(String harness, KindCases cases, RoleAgents agents)
+	public static TierMappingEntry noPassAfterReplacementEntry(String harness, ProblemTypeCases cases, RoleAgents agents)
 		throws IOException
 	{
-		TierKind kind = cases.kind();
-		KindCase voided = cases.cases().getFirst();
-		KindCase replacement = kindCase(kind, voided.id() + "-r1", voided.correctAnswer(), "replacement");
-		KindCases replaced = cases.replacing(List.of(voided), List.of(replacement));
+		TierProblemType problemType = cases.problemType();
+		ProblemTypeCase voided = cases.cases().getFirst();
+		ProblemTypeCase replacement = problemTypeCase(problemType, voided.id() + "-r1", voided.correctAnswer(),
+			"replacement");
+		ProblemTypeCases replaced = cases.replacing(List.of(voided), List.of(replacement));
 		List<TierRun> first = new ArrayList<>();
 		List<TierRun> second = new ArrayList<>();
 		for (AgentTier candidate : AgentTier.values())
 		{
-			first.add(run(kind, cases, candidate, true, agents));
-			second.add(run(kind, replaced, candidate, true, agents));
+			first.add(run(problemType, cases, candidate, true, agents));
+			second.add(run(problemType, replaced, candidate, true, agents));
 		}
-		RoleAgentResolution high = agents.resolve(kind.role(), AgentTier.HIGH);
-		return new TierMappingEntry(kind, harness, AgentTier.HIGH, high.model(), high.effort(),
+		RoleAgentResolution high = agents.resolve(problemType.role(), AgentTier.HIGH);
+		return new TierMappingEntry(problemType, harness, AgentTier.HIGH, high.model(), high.effort(),
 			new TierMeasurementRecord(List.of(first, second), List.of(voided), replaced.digest()));
 	}
 
 	/**
-	 * Stores, for every kind, cases and a passed entry at the default tier of the kind's role.
+	 * Stores, for every problem type, cases and a passed entry at the default tier of the problem type's role.
 	 *
 	 * @param mapping the tier mapping
 	 * @param harness the harness
@@ -160,27 +162,29 @@ public final class TierMappingFixture
 	 */
 	public static void seed(TierMapping mapping, String harness, RoleAgents agents) throws IOException
 	{
-		for (TierKind kind : TierKind.values())
+		for (TierProblemType problemType : TierProblemType.values())
 		{
-			AgentTier tier = kind.role().defaultTier().orElseThrow();
-			seed(mapping, harness, agents, kind, tier);
+			AgentTier tier = problemType.role().defaultTier().orElseThrow();
+			seed(mapping, harness, agents, problemType, tier);
 		}
 	}
 
 	/**
-	 * Stores cases and a passed entry for one kind.
+	 * Stores cases and a passed entry for one problem type.
 	 *
 	 * @param mapping the tier mapping
 	 * @param harness the harness
 	 * @param agents  resolves the model and effort of each tier
-	 * @param kind    the kind
+	 * @param problemType    the problem type
 	 * @param tier    the tier that the entry names
 	 * @throws IOException if the mapping cannot be written or an agent cannot be resolved
 	 */
-	public static void seed(TierMapping mapping, String harness, RoleAgents agents, TierKind kind, AgentTier tier)
+	public static void seed(TierMapping mapping, String harness, RoleAgents agents, TierProblemType problemType,
+		AgentTier tier)
 		throws IOException
 	{
-		KindCases cases = mapping.readCases(kind).orElseGet(() -> cases(kind, KindCases.MINIMUM, ""));
+		ProblemTypeCases cases = mapping.readCases(problemType).orElseGet(() -> cases(problemType, ProblemTypeCases.MINIMUM,
+			""));
 		mapping.writeCases(cases);
 		mapping.writeEntry(passedEntry(harness, cases, tier, agents));
 	}
@@ -188,7 +192,7 @@ public final class TierMappingFixture
 	/**
 	 * Builds the run of a tier.
 	 *
-	 * @param kind   the kind
+	 * @param problemType   the problem type
 	 * @param cases  the cases
 	 * @param tier   the tier
 	 * @param misses whether the tier answers the first case wrongly
@@ -196,24 +200,25 @@ public final class TierMappingFixture
 	 * @return the run
 	 * @throws IOException if the agent cannot be resolved
 	 */
-	private static TierRun run(TierKind kind, KindCases cases, AgentTier tier, boolean misses, RoleAgents agents)
+	private static TierRun run(TierProblemType problemType, ProblemTypeCases cases, AgentTier tier, boolean misses,
+		RoleAgents agents)
 		throws IOException
 	{
-		RoleAgent role = kind.role();
+		RoleAgent role = problemType.role();
 		RoleAgentResolution resolution = agents.resolve(role, tier);
-		List<KindAnswer> answers = new ArrayList<>();
+		List<ProblemTypeAnswer> answers = new ArrayList<>();
 		for (int i = 0; i < cases.cases().size(); ++i)
 		{
-			KindCase kindCase = cases.cases().get(i);
-			String answer = kindCase.correctAnswer();
+			ProblemTypeCase problemTypeCase = cases.cases().get(i);
+			String answer = problemTypeCase.correctAnswer();
 			if (misses && i == 0)
 			{
-				if (answer.equals(kind.label()))
-					answer = kind.otherAnswer();
+				if (answer.equals(problemType.label()))
+					answer = problemType.otherAnswer();
 				else
-					answer = kind.label();
+					answer = problemType.label();
 			}
-			answers.add(new KindAnswer(kindCase.id(), kindCase.correctAnswer(), answer));
+			answers.add(new ProblemTypeAnswer(problemTypeCase.id(), problemTypeCase.correctAnswer(), answer));
 		}
 		return new TierRun(tier, resolution.model(), resolution.effort(), answers);
 	}

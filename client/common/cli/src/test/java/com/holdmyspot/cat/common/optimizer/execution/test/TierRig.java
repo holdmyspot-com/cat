@@ -2,17 +2,17 @@ package com.holdmyspot.cat.common.optimizer.execution.test;
 
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
-import com.holdmyspot.cat.common.optimizer.contract.KindCase;
-import com.holdmyspot.cat.common.optimizer.contract.KindCases;
+import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCase;
+import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCases;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgentResolution;
-import com.holdmyspot.cat.common.optimizer.contract.TierKind;
+import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
 import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.execution.CampaignTiers;
-import com.holdmyspot.cat.common.optimizer.execution.KindCaseAuthor;
-import com.holdmyspot.cat.common.optimizer.execution.KindProbe;
+import com.holdmyspot.cat.common.optimizer.execution.ProblemTypeCaseAuthor;
+import com.holdmyspot.cat.common.optimizer.execution.ProblemTypeProbe;
 import com.holdmyspot.cat.common.optimizer.execution.TierMeasurement;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
@@ -36,8 +36,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The fakes and builders that the tier mapping tests share: role agents whose tiers resolve to distinct models, a
- * scripted session port that answers kind cases, a kind case author that records its jobs, and the stored tier
- * mapping.
+ * scripted session port that answers problem type cases, a problem type case author that records its jobs, and the
+ * stored tier mapping.
  */
 final class TierRig
 {
@@ -51,12 +51,12 @@ final class TierRig
 	final List<SessionRequest> sessions = new ArrayList<>();
 	final List<RoleAgent> roles = new ArrayList<>();
 	final List<String> agentNames = new ArrayList<>();
-	final List<TierKind> written = new ArrayList<>();
-	final List<List<KindCase>> replaced = new ArrayList<>();
-	private final Map<TierKind, KindCases> cases = new EnumMap<>(TierKind.class);
-	private final Map<TierKind, List<KindCase>> replacements = new EnumMap<>(TierKind.class);
+	final List<TierProblemType> written = new ArrayList<>();
+	final List<List<ProblemTypeCase>> replaced = new ArrayList<>();
+	private final Map<TierProblemType, ProblemTypeCases> cases = new EnumMap<>(TierProblemType.class);
+	private final Map<TierProblemType, List<ProblemTypeCase>> replacements = new EnumMap<>(TierProblemType.class);
 	private final Map<String, String> answers = new HashMap<>();
-	private int casesPerKind = KindCases.MINIMUM;
+	private int casesPerProblemType = ProblemTypeCases.MINIMUM;
 
 	/**
 	 * Creates a rig whose tier mapping lives in a directory.
@@ -109,88 +109,89 @@ final class TierRig
 	}
 
 	/**
-	 * Sets how many kind cases the author writes for each kind.
+	 * Sets how many problem type cases the author writes for each problem type.
 	 *
 	 * @param count the number of cases
 	 * @return this rig
 	 */
-	TierRig casesPerKind(int count)
+	TierRig casesPerProblemType(int count)
 	{
-		this.casesPerKind = count;
+		this.casesPerProblemType = count;
 		return this;
 	}
 
 	/**
 	 * Makes the sessions of a model answer a case with a given answer instead of the correct one.
 	 *
-	 * @param kind   the kind
+	 * @param problemType   the problem type
 	 * @param model  the model whose sessions answer
 	 * @param caseId the case's identifier
 	 * @param answer the answer
 	 * @return this rig
 	 */
-	TierRig answer(TierKind kind, String model, String caseId, String answer)
+	TierRig answer(TierProblemType problemType, String model, String caseId, String answer)
 	{
-		answers.put(key(kind, model, caseId), answer);
+		answers.put(key(problemType, model, caseId), answer);
 		return this;
 	}
 
 	/**
-	 * Makes the sessions of a tier answer a case wrongly, with the kind's other answer, or with the kind's own label if
-	 * the case's correct answer is the other one.
+	 * Makes the sessions of a tier answer a case wrongly, with the problem type's other answer, or with the problem
+	 * type's own label if the case's correct answer is the other one.
 	 *
-	 * @param kind   the kind
+	 * @param problemType   the problem type
 	 * @param tier   the tier
 	 * @param caseId the case's identifier
 	 * @return this rig
 	 */
-	TierRig wrong(TierKind kind, AgentTier tier, String caseId)
+	TierRig wrong(TierProblemType problemType, AgentTier tier, String caseId)
 	{
-		KindCase kindCase = casesOf(kind).cases().stream().filter(candidate -> candidate.id().equals(caseId)).findFirst().
+		ProblemTypeCase problemTypeCase = casesOf(problemType).cases().stream().filter(candidate -> candidate.id().
+			equals(caseId)).findFirst().
 			orElseThrow();
-		String wrongAnswer = kind.label();
-		if (kindCase.correctAnswer().equals(kind.label()))
-			wrongAnswer = kind.otherAnswer();
-		return answer(kind, model(tier), caseId, wrongAnswer);
+		String wrongAnswer = problemType.label();
+		if (problemTypeCase.correctAnswer().equals(problemType.label()))
+			wrongAnswer = problemType.otherAnswer();
+		return answer(problemType, model(tier), caseId, wrongAnswer);
 	}
 
 	/**
-	 * Returns the kind cases that the author writes for a kind, creating them on first use.
+	 * Returns the problem type cases that the author writes for a problem type, creating them on first use.
 	 *
-	 * @param kind the kind
+	 * @param problemType the problem type
 	 * @return the cases
 	 */
-	KindCases casesOf(TierKind kind)
+	ProblemTypeCases casesOf(TierProblemType problemType)
 	{
-		return cases.computeIfAbsent(kind, _ -> cases(kind, casesPerKind, ""));
+		return cases.computeIfAbsent(problemType, _ -> cases(problemType, casesPerProblemType, ""));
 	}
 
 	/**
-	 * Builds kind cases whose first half have the kind as their correct answer and whose second half have the other
-	 * answer.
+	 * Builds problem type cases whose first half have the problem type as their correct answer and whose second half have
+	 * the other answer.
 	 *
-	 * @param kind   the kind
+	 * @param problemType   the problem type
 	 * @param count  the number of cases
 	 * @param prefix text that each case's identifier starts with
 	 * @return the cases
 	 */
-	static KindCases cases(TierKind kind, int count, String prefix)
+	static ProblemTypeCases cases(TierProblemType problemType, int count, String prefix)
 	{
-		return TierMappingFixture.cases(kind, count, prefix);
+		return TierMappingFixture.cases(problemType, count, prefix);
 	}
 
 	/**
-	 * Builds one kind case.
+	 * Builds one problem type case.
 	 *
-	 * @param kind    the kind
+	 * @param problemType    the problem type
 	 * @param id      the case's identifier
 	 * @param answer  the correct answer
 	 * @param content text that each input value holds
 	 * @return the case
 	 */
-	static KindCase kindCase(TierKind kind, String id, String answer, String content)
+	static ProblemTypeCase problemTypeCase(TierProblemType problemType, String id, String answer, String content)
 	{
-		return TierMappingFixture.kindCase(kind, id, answer, content);
+		return TierMappingFixture.problemTypeCase(problemType, id, answer, content);
 	}
 
 	/**
@@ -227,13 +228,13 @@ final class TierRig
 		roles.add(role);
 		agentNames.add(agent);
 		String[] turn = request.turns().getFirst().split("\\|");
-		TierKind kind = TierKind.valueOf(turn[0].toUpperCase(Locale.ROOT));
+		TierProblemType problemType = TierProblemType.valueOf(turn[0].toUpperCase(Locale.ROOT));
 		String caseId = turn[1];
-		String answer = answers.get(key(kind, request.profile().model(), caseId));
+		String answer = answers.get(key(problemType, request.profile().model(), caseId));
 		if (answer == null)
 		{
-			List<KindCase> known = new ArrayList<>(casesOf(kind).cases());
-			known.addAll(replacements.getOrDefault(kind, List.of()));
+			List<ProblemTypeCase> known = new ArrayList<>(casesOf(problemType).cases());
+			known.addAll(replacements.getOrDefault(problemType, List.of()));
 			answer = known.stream().filter(candidate -> candidate.id().equals(caseId)).findFirst().orElseThrow().
 				correctAnswer();
 		}
@@ -257,15 +258,15 @@ final class TierRig
 	 * Builds the entry that a measurement that passed at a tier would have stored, with each tier below it answering
 	 * one case wrongly.
 	 *
-	 * @param kind the kind
+	 * @param problemType the problem type
 	 * @param tier the tier that passed
-	 * @return the entry, measured with the cases that {@link #casesOf(TierKind)} returns
+	 * @return the entry, measured with the cases that {@link #casesOf(TierProblemType)} returns
 	 */
-	TierMappingEntry passedEntry(TierKind kind, AgentTier tier)
+	TierMappingEntry passedEntry(TierProblemType problemType, AgentTier tier)
 	{
 		try
 		{
-			return TierMappingFixture.passedEntry(HARNESS, casesOf(kind), tier, agents);
+			return TierMappingFixture.passedEntry(HARNESS, casesOf(problemType), tier, agents);
 		}
 		catch (IOException e)
 		{
@@ -277,14 +278,14 @@ final class TierRig
 	 * Builds the entry that a measurement that found no passing tier would have stored: every tier answers the first
 	 * case wrongly.
 	 *
-	 * @param kind the kind
-	 * @return the entry, measured with the cases that {@link #casesOf(TierKind)} returns
+	 * @param problemType the problem type
+	 * @return the entry, measured with the cases that {@link #casesOf(TierProblemType)} returns
 	 */
-	TierMappingEntry noPassEntry(TierKind kind)
+	TierMappingEntry noPassEntry(TierProblemType problemType)
 	{
 		try
 		{
-			return TierMappingFixture.noPassEntry(HARNESS, casesOf(kind), agents);
+			return TierMappingFixture.noPassEntry(HARNESS, casesOf(problemType), agents);
 		}
 		catch (IOException e)
 		{
@@ -300,7 +301,7 @@ final class TierRig
 	 */
 	void store(TierMappingEntry entry) throws IOException
 	{
-		mapping.writeCases(casesOf(entry.kind()));
+		mapping.writeCases(casesOf(entry.problemType()));
 		mapping.writeEntry(entry);
 	}
 
@@ -320,36 +321,37 @@ final class TierRig
 	/**
 	 * Builds the key of an answer override.
 	 *
-	 * @param kind   the kind
+	 * @param problemType   the problem type
 	 * @param model  the model
 	 * @param caseId the case
 	 * @return the key
 	 */
-	private static String key(TierKind kind, String model, String caseId)
+	private static String key(TierProblemType problemType, String model, String caseId)
 	{
-		return kind.label() + "|" + model + "|" + caseId;
+		return problemType.label() + "|" + model + "|" + caseId;
 	}
 
 	/**
-	 * The kind case author that records its jobs and writes cases that this rig describes.
+	 * The problem type case author that records its jobs and writes cases that this rig describes.
 	 */
-	private final class RigAuthor implements KindCaseAuthor
+	private final class RigAuthor implements ProblemTypeCaseAuthor
 	{
 		@Override
-		public KindCases write(TierKind kind)
+		public ProblemTypeCases write(TierProblemType problemType)
 		{
-			written.add(kind);
-			return casesOf(kind);
+			written.add(problemType);
+			return casesOf(problemType);
 		}
 
 		@Override
-		public List<KindCase> replace(TierKind kind, List<KindCase> voided)
+		public List<ProblemTypeCase> replace(TierProblemType problemType, List<ProblemTypeCase> voided)
 		{
 			replaced.add(voided);
-			List<KindCase> replacementCases = new ArrayList<>();
-			for (KindCase original : voided)
-				replacementCases.add(kindCase(kind, original.id() + "-r1", original.correctAnswer(), "replacement"));
-			replacements.computeIfAbsent(kind, _ -> new ArrayList<>()).addAll(replacementCases);
+			List<ProblemTypeCase> replacementCases = new ArrayList<>();
+			for (ProblemTypeCase original : voided)
+				replacementCases.add(problemTypeCase(problemType, original.id() + "-r1", original.correctAnswer(),
+					"replacement"));
+			replacements.computeIfAbsent(problemType, _ -> new ArrayList<>()).addAll(replacementCases);
 			return replacementCases;
 		}
 	}
@@ -357,31 +359,31 @@ final class TierRig
 	/**
 	 * Asks a case by naming it in the turn, and reads the session's final message as the answer.
 	 */
-	private static final class RigProbe implements KindProbe
+	private static final class RigProbe implements ProblemTypeProbe
 	{
-		private final TierKind kind;
+		private final TierProblemType problemType;
 
 		/**
 		 * Creates a probe.
 		 *
-		 * @param kind the kind
+		 * @param problemType the problem type
 		 */
-		RigProbe(TierKind kind)
+		RigProbe(TierProblemType problemType)
 		{
-			this.kind = kind;
+			this.problemType = problemType;
 		}
 
 		@Override
-		public SessionRequest request(TrialProfile profile, KindCase kindCase)
+		public SessionRequest request(TrialProfile profile, ProblemTypeCase problemTypeCase)
 		{
 			SessionRole role = SessionRole.TRIAL_FAILURE_CLASSIFIER;
 			Part part = Part.DEVELOPMENT;
-			if (kind.role() == RoleAgent.ASSERTION_LINTER)
+			if (problemType.role() == RoleAgent.ASSERTION_LINTER)
 			{
 				role = SessionRole.EVALUATOR;
 				part = Part.HELD_OUT;
 			}
-			return new SessionRequest(role, part, Path.of("probe"), List.of(kind.label() + "|" + kindCase.id()),
+			return new SessionRequest(role, part, Path.of("probe"), List.of(problemType.label() + "|" + problemTypeCase.id()),
 				List.of(), Duration.ofMinutes(1), profile);
 		}
 

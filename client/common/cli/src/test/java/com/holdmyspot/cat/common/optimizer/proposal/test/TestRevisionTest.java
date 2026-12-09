@@ -13,7 +13,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Finding;
-import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Kind;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.ProblemType;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.port.FollowUp;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -280,9 +280,9 @@ public final class TestRevisionTest
 		Examination examined = examination();
 		TestReport formatting = new TestReport(List.of(new ExampleEvaluation("uses_requested_tone", "fail_hidden_example",
 			Verdict.FAIL, "The held-out reply says 'hidden reply marker'.")), List.of(new Finding("uses_requested_tone",
-			Kind.ACTION_DECIDABLE_BY_TOOL, "A recorded update identifies the action.", "file-exists")));
+			ProblemType.ACTION_DECIDABLE_BY_TOOL, "A recorded update identifies the action.", "file-exists")));
 		TestReport plainList = new TestReport(List.of(), List.of(new Finding("keeps_requested_tone",
-			Kind.ACTIONS_DEPENDS_ONLY_ON_REPLIES, "Only the sibling reply matters.", null)));
+			ProblemType.ACTIONS_DEPENDS_ONLY_ON_REPLIES, "Only the sibling reply matters.", null)));
 		DerivedProposal confirmed = examined.confirmed().withEvaluatedReports(
 			Map.of("formatting", formatting, "plain_list", plainList));
 		Examination reported = new Examination(confirmed, examined.profiles(), examined.request(),

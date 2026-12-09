@@ -4,10 +4,10 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.TemporaryDirectories;
-import com.holdmyspot.cat.common.optimizer.contract.KindCases;
+import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCases;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgentResolution;
-import com.holdmyspot.cat.common.optimizer.contract.TierKind;
+import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
 import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
 import com.holdmyspot.cat.common.optimizer.contract.TierRun;
 import com.holdmyspot.cat.common.optimizer.port.RoleAgents;
@@ -29,17 +29,18 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The tier mapping of one harness: the tier that each kind's sessions run at, kept in the user's CAT lock
+ * The tier mapping of one harness: the tier that each problem type's sessions run at, kept in the user's CAT lock
  * directory, outside every project and in the one place that a sandboxed command may write.
  * <p>
- * The directory holds one subdirectory per role and, in it, one per kind. A kind's directory holds {@code cases.json},
- * the kind cases that the harnesses share, and one {@code <harness>.json} entry per harness.
+ * The directory holds one subdirectory per role and, in it, one per problem type. A problem type's directory holds
+ * {@code cases.json}, the problem type cases that the harnesses share, and one {@code <harness>.json} entry per
+ * harness.
  * <p>
  * An entry stays valid until the models or efforts that it was measured with change. A passed entry is invalid when
  * the model or the effort of its tier changed. An entry that found no passing tier is invalid when the model or the
- * effort of any tier that it measured changed, or when the kind cases changed after the measurement. An entry
- * without stored kind cases is invalid. An edit of an agent's description or body that leaves its model and effort
- * as they were changes nothing.
+ * effort of any tier that it measured changed, or when the problem type cases changed after the measurement. An entry
+ * without stored problem type cases is invalid. An edit of an agent's description or body that leaves its model and
+ * effort as they were changes nothing.
  */
 public final class TierMapping
 {
@@ -69,26 +70,27 @@ public final class TierMapping
 	}
 
 	/**
-	 * Returns the stored entry of a kind.
+	 * Returns the stored entry of a problem type.
 	 *
-	 * @param kind    the kind
+	 * @param problemType    the problem type
 	 * @param harness the harness
 	 * @return the entry, or empty if none is stored; the entry may be invalid
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException          if the file cannot be read or does not describe a valid entry
 	 */
-	public Optional<TierMappingEntry> readEntry(TierKind kind, String harness) throws IOException
+	public Optional<TierMappingEntry> readEntry(TierProblemType problemType, String harness) throws IOException
 	{
-		requireThat(kind, "kind").isNotNull();
+		requireThat(problemType, "problemType").isNotNull();
 		requireThat(harness, "harness").isNotBlank();
 		if (!HARNESS.matcher(harness).matches())
 			throw new IllegalArgumentException("harness: must be lower-case letters, digits and hyphens, but was " + harness);
-		Path file = entryFile(kind, harness);
+		Path file = entryFile(problemType, harness);
 		if (!Files.isRegularFile(file))
 			return Optional.empty();
 		TierMappingEntry entry = JsonFiles.read(json, file, TierMappingJson::readEntry, MALFORMED);
-		if (entry.kind() != kind || !entry.harness().equals(harness))
-			throw new IOException("The file " + file + " " + MALFORMED + ": it holds the entry of " + entry.kind().label() +
+		if (entry.problemType() != problemType || !entry.harness().equals(harness))
+			throw new IOException("The file " + file + " " + MALFORMED + ": it holds the entry of " + entry.problemType().
+				label() +
 				" for " + entry.harness());
 		return Optional.of(entry);
 	}
@@ -97,7 +99,7 @@ public final class TierMapping
 	 * Returns every entry that is stored for a harness, valid or not.
 	 *
 	 * @param harness the harness
-	 * @return the entries, in the order of {@link TierKind}'s declaration; empty if none is stored
+	 * @return the entries, in the order of {@link TierProblemType}'s declaration; empty if none is stored
 	 * @throws NullPointerException if {@code harness} is null
 	 * @throws IOException          if a file cannot be read or does not describe a valid entry
 	 */
@@ -105,49 +107,51 @@ public final class TierMapping
 	{
 		requireThat(harness, "harness").isNotBlank();
 		List<TierMappingEntry> entries = new ArrayList<>();
-		for (TierKind kind : TierKind.values())
-			readEntry(kind, harness).ifPresent(entries::add);
+		for (TierProblemType problemType : TierProblemType.values())
+			readEntry(problemType, harness).ifPresent(entries::add);
 		return entries;
 	}
 
 	/**
-	 * Returns the stored kind cases of a kind.
+	 * Returns the stored problem type cases of a problem type.
 	 *
-	 * @param kind the kind
+	 * @param problemType the problem type
 	 * @return the cases, or empty if none are stored
-	 * @throws NullPointerException if {@code kind} is null
-	 * @throws IOException          if the file cannot be read or does not describe valid kind cases
+	 * @throws NullPointerException if {@code problemType} is null
+	 * @throws IOException          if the file cannot be read or does not describe valid problem type cases
 	 */
-	public Optional<KindCases> readCases(TierKind kind) throws IOException
+	public Optional<ProblemTypeCases> readCases(TierProblemType problemType) throws IOException
 	{
-		requireThat(kind, "kind").isNotNull();
-		Path file = casesFile(kind);
+		requireThat(problemType, "problemType").isNotNull();
+		Path file = casesFile(problemType);
 		if (!Files.isRegularFile(file))
 			return Optional.empty();
-		KindCases cases = JsonFiles.read(json, file, TierMappingJson::readCases, MALFORMED);
-		if (cases.kind() != kind)
-			throw new IOException("The file " + file + " " + MALFORMED + ": it holds the cases of " + cases.kind().label());
+		ProblemTypeCases cases = JsonFiles.read(json, file, TierMappingJson::readCases, MALFORMED);
+		if (cases.problemType() != problemType)
+			throw new IOException("The file " + file + " " + MALFORMED + ": it holds the cases of " + cases.problemType().
+				label());
 		return Optional.of(cases);
 	}
 
 	/**
-	 * Returns the stored entry of a kind if it is still valid.
+	 * Returns the stored entry of a problem type if it is still valid.
 	 *
-	 * @param kind    the kind
+	 * @param problemType    the problem type
 	 * @param harness the harness
-	 * @param agents  resolves the model and effort that each tier gives the kind's role now
+	 * @param agents  resolves the model and effort that each tier gives the problem type's role now
 	 * @return the entry, or empty if none is stored or the stored one is invalid
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException          if a file cannot be read or does not describe a valid value, or a tier's agent
 	 *                              cannot be resolved
 	 */
-	public Optional<TierMappingEntry> validEntry(TierKind kind, String harness, RoleAgents agents) throws IOException
+	public Optional<TierMappingEntry> validEntry(TierProblemType problemType, String harness,
+		RoleAgents agents) throws IOException
 	{
 		requireThat(agents, "agents").isNotNull();
-		Optional<TierMappingEntry> entry = readEntry(kind, harness);
+		Optional<TierMappingEntry> entry = readEntry(problemType, harness);
 		if (entry.isEmpty())
 			return entry;
-		Optional<KindCases> cases = readCases(kind);
+		Optional<ProblemTypeCases> cases = readCases(problemType);
 		if (cases.isEmpty())
 			return Optional.empty();
 		TierMappingEntry stored = entry.get();
@@ -170,16 +174,16 @@ public final class TierMapping
 	}
 
 	/**
-	 * Stores the kind cases of a kind, replacing the stored ones.
+	 * Stores the problem type cases of a problem type, replacing the stored ones.
 	 *
 	 * @param cases the cases
 	 * @throws NullPointerException if {@code cases} is null
 	 * @throws IOException          if the file cannot be written
 	 */
-	public void writeCases(KindCases cases) throws IOException
+	public void writeCases(ProblemTypeCases cases) throws IOException
 	{
 		requireThat(cases, "cases").isNotNull();
-		write(casesFile(cases.kind()), TierMappingJson.writeCases(json, cases));
+		write(casesFile(cases.problemType()), TierMappingJson.writeCases(json, cases));
 	}
 
 	/**
@@ -192,7 +196,7 @@ public final class TierMapping
 	public void writeEntry(TierMappingEntry entry) throws IOException
 	{
 		requireThat(entry, "entry").isNotNull();
-		write(entryFile(entry.kind(), entry.harness()), TierMappingJson.writeEntry(json, entry));
+		write(entryFile(entry.problemType(), entry.harness()), TierMappingJson.writeEntry(json, entry));
 	}
 
 	/**
@@ -216,12 +220,12 @@ public final class TierMapping
 	}
 
 	/**
-	 * Deletes the directories of the kinds that no longer exist, with their entries and cases, and leaves the
-	 * directories of every other kind untouched.
+	 * Deletes the directories of the problem types that no longer exist, with their entries and cases, and leaves the
+	 * directories of every other problem type untouched.
 	 *
 	 * @throws IOException if a directory cannot be listed or deleted
 	 */
-	public void deleteRemovedKinds() throws IOException
+	public void deleteRemovedProblemTypes() throws IOException
 	{
 		if (!Files.isDirectory(directory))
 			return;
@@ -235,12 +239,13 @@ public final class TierMapping
 				TemporaryDirectories.deleteRecursively(roleDirectory);
 				continue;
 			}
-			Set<String> kinds = TierKind.of(EnumNames.parse(roleName, RoleAgent.class)).stream().map(TierKind::label).
+			Set<String> problemTypes = TierProblemType.of(EnumNames.parse(roleName, RoleAgent.class)).stream().
+				map(TierProblemType::label).
 				collect(Collectors.toSet());
-			for (Path kindDirectory : children(roleDirectory))
+			for (Path problemTypeDirectory : children(roleDirectory))
 			{
-				if (!kinds.contains(kindDirectory.getFileName().toString()))
-					TemporaryDirectories.deleteRecursively(kindDirectory);
+				if (!problemTypes.contains(problemTypeDirectory.getFileName().toString()))
+					TemporaryDirectories.deleteRecursively(problemTypeDirectory);
 			}
 		}
 	}
@@ -277,36 +282,36 @@ public final class TierMapping
 	}
 
 	/**
-	 * Returns the directory of a kind.
+	 * Returns the directory of a problem type.
 	 *
-	 * @param kind the kind
+	 * @param problemType the problem type
 	 * @return the directory
 	 */
-	private Path kindDirectory(TierKind kind)
+	private Path problemTypeDirectory(TierProblemType problemType)
 	{
-		return directory.resolve(EnumNames.lowerCase(kind.role())).resolve(kind.label());
+		return directory.resolve(EnumNames.lowerCase(problemType.role())).resolve(problemType.label());
 	}
 
 	/**
-	 * Returns the file of a kind's cases.
+	 * Returns the file of a problem type's cases.
 	 *
-	 * @param kind the kind
+	 * @param problemType the problem type
 	 * @return the file
 	 */
-	private Path casesFile(TierKind kind)
+	private Path casesFile(TierProblemType problemType)
 	{
-		return kindDirectory(kind).resolve(CASES_FILE);
+		return problemTypeDirectory(problemType).resolve(CASES_FILE);
 	}
 
 	/**
-	 * Returns the file of a kind's entry.
+	 * Returns the file of a problem type's entry.
 	 *
-	 * @param kind    the kind
+	 * @param problemType    the problem type
 	 * @param harness the harness
 	 * @return the file
 	 */
-	private Path entryFile(TierKind kind, String harness)
+	private Path entryFile(TierProblemType problemType, String harness)
 	{
-		return kindDirectory(kind).resolve(harness + ".json");
+		return problemTypeDirectory(problemType).resolve(harness + ".json");
 	}
 }

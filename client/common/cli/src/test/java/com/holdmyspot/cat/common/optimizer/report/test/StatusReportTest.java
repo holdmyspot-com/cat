@@ -63,9 +63,9 @@ import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
-import com.holdmyspot.cat.common.optimizer.contract.KindCases;
+import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCases;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
-import com.holdmyspot.cat.common.optimizer.contract.TierKind;
+import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
 import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeRoleAgents;
 import com.holdmyspot.cat.common.optimizer.store.test.TierMappingFixture;
@@ -2859,7 +2859,7 @@ public final class StatusReportTest
 	}
 
 	/**
-	 * Status and the report show the tier merge report: the tiers that no kind maps to, each with the role, the
+	 * Status and the report show the tier merge report: the tiers that no problem type maps to, each with the role, the
 	 * harness, the tier below and the mean tokens, or the statement that it has no session with counts.
 	 *
 	 * @throws IOException if an agent cannot be resolved
@@ -2870,8 +2870,9 @@ public final class StatusReportTest
 		// Requirement: R-E29
 		FakeRoleAgents agents = new FakeRoleAgents();
 		List<TierMappingEntry> entries = new ArrayList<>();
-		for (TierKind kind : TierKind.of(RoleAgent.ASSERTION_LINTER))
-			entries.add(TierMappingFixture.passedEntry("claude", TierMappingFixture.cases(kind, KindCases.MINIMUM, ""),
+		for (TierProblemType problemType : TierProblemType.of(RoleAgent.ASSERTION_LINTER))
+			entries.add(TierMappingFixture.passedEntry("claude", TierMappingFixture.cases(problemType,
+				ProblemTypeCases.MINIMUM, ""),
 				AgentTier.LOW, agents));
 		List<SessionUsageRecord> records = List.of(
 			new SessionUsageRecord(Harness.CLAUDE, OptimizationStage.LINT, "assertion linter",

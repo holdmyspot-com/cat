@@ -3,10 +3,10 @@ package com.holdmyspot.cat.common.optimizer.store;
 import static com.holdmyspot.cat.common.optimizer.store.JsonFields.VERSION;
 
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
-import com.holdmyspot.cat.common.optimizer.contract.KindAnswer;
-import com.holdmyspot.cat.common.optimizer.contract.KindCase;
-import com.holdmyspot.cat.common.optimizer.contract.KindCases;
-import com.holdmyspot.cat.common.optimizer.contract.TierKind;
+import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeAnswer;
+import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCase;
+import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCases;
+import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
 import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
 import com.holdmyspot.cat.common.optimizer.contract.TierMeasurementRecord;
 import com.holdmyspot.cat.common.optimizer.contract.TierRun;
@@ -23,7 +23,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Converts the entries and the kind cases of the tier mapping to and from JSON.
+ * Converts the entries and the problem type cases of the tier mapping to and from JSON.
  * <p>
  * Each document starts with {@code format_version}. Keys are snake_case and constants are written by name in lower
  * case.
@@ -34,7 +34,7 @@ import tools.jackson.databind.node.ObjectNode;
 public final class TierMappingJson
 {
 	private static final int FORMAT_VERSION = 1;
-	private static final String KIND = "kind";
+	private static final String PROBLEM_TYPE = "problem_type";
 	private static final String CASES = "cases";
 
 	/**
@@ -54,7 +54,8 @@ public final class TierMappingJson
 	 */
 	public static ObjectNode writeEntry(JsonMapper json, TierMappingEntry entry)
 	{
-		ObjectNode root = json.createObjectNode().put(VERSION, FORMAT_VERSION).put(KIND, entry.kind().label()).
+		ObjectNode root = json.createObjectNode().put(VERSION, FORMAT_VERSION).put(PROBLEM_TYPE, entry.problemType().
+			label()).
 			put("harness", entry.harness()).put("tier", EnumNames.lowerCase(entry.tier())).put("model", entry.model()).
 			put("effort", entry.effort());
 		TierMeasurementRecord measurement = entry.measurement();
@@ -68,7 +69,7 @@ public final class TierMappingJson
 				ObjectNode node = runs.addObject().put("tier", EnumNames.lowerCase(run.tier())).put("model", run.model()).
 					put("effort", run.effort());
 				ArrayNode answers = node.putArray("answers");
-				for (KindAnswer answer : run.answers())
+				for (ProblemTypeAnswer answer : run.answers())
 				{
 					answers.addObject().put("case_id", answer.caseId()).put("correct_answer", answer.correctAnswer()).
 						put("answer", answer.answer());
@@ -76,7 +77,7 @@ public final class TierMappingJson
 			}
 		}
 		ArrayNode voided = record.putArray("voided_cases");
-		measurement.voidedCases().forEach(kindCase -> writeCase(voided.addObject(), kindCase));
+		measurement.voidedCases().forEach(problemTypeCase -> writeCase(voided.addObject(), problemTypeCase));
 		record.put("cases_digest", measurement.casesDigest());
 		return root;
 	}
@@ -91,7 +92,7 @@ public final class TierMappingJson
 	public static TierMappingEntry readEntry(JsonNode root)
 	{
 		JsonFields.requireVersion(root, FORMAT_VERSION);
-		requireFields(root, Set.of(VERSION, KIND, "harness", "tier", "model", "effort", "measurement"));
+		requireFields(root, Set.of(VERSION, PROBLEM_TYPE, "harness", "tier", "model", "effort", "measurement"));
 		JsonNode record = JsonFields.field(root, "measurement");
 		JsonFields.requireObject(record, "measurement");
 		requireFields(record, Set.of("rounds", "voided_cases", "cases_digest"));
@@ -103,11 +104,12 @@ public final class TierMappingJson
 			for (JsonNode run : JsonFields.elements(round, "runs"))
 			{
 				requireFields(run, Set.of("tier", "model", "effort", "answers"));
-				List<KindAnswer> answers = new ArrayList<>();
+				List<ProblemTypeAnswer> answers = new ArrayList<>();
 				for (JsonNode answer : JsonFields.elements(run, "answers"))
 				{
 					requireFields(answer, Set.of("case_id", "correct_answer", "answer"));
-					answers.add(new KindAnswer(JsonFields.text(answer, "case_id"), JsonFields.text(answer, "correct_answer"),
+					answers.add(new ProblemTypeAnswer(JsonFields.text(answer, "case_id"), JsonFields.text(answer,
+						"correct_answer"),
 						JsonFields.text(answer, "answer")));
 				}
 				runs.add(new TierRun(EnumNames.parse(JsonFields.text(run, "tier"), AgentTier.class),
@@ -115,70 +117,71 @@ public final class TierMappingJson
 			}
 			rounds.add(runs);
 		}
-		List<KindCase> voided = new ArrayList<>();
+		List<ProblemTypeCase> voided = new ArrayList<>();
 		for (JsonNode node : JsonFields.elements(record, "voided_cases"))
 			voided.add(readCase(node));
 		TierMeasurementRecord measurement = new TierMeasurementRecord(rounds, voided,
 			JsonFields.text(record, "cases_digest"));
-		return new TierMappingEntry(EnumNames.parse(JsonFields.text(root, KIND), TierKind.class),
+		return new TierMappingEntry(EnumNames.parse(JsonFields.text(root, PROBLEM_TYPE), TierProblemType.class),
 			JsonFields.text(root, "harness"), EnumNames.parse(JsonFields.text(root, "tier"), AgentTier.class),
 			JsonFields.text(root, "model"), JsonFields.text(root, "effort"), measurement);
 	}
 
 	/**
-	 * Converts the kind cases of a kind to JSON.
+	 * Converts the problem type cases of a problem type to JSON.
 	 *
 	 * @param json  the JSON mapper
-	 * @param cases the kind cases
+	 * @param cases the problem type cases
 	 * @return the document
 	 * @throws NullPointerException if any argument is null
 	 */
-	public static ObjectNode writeCases(JsonMapper json, KindCases cases)
+	public static ObjectNode writeCases(JsonMapper json, ProblemTypeCases cases)
 	{
-		ObjectNode root = json.createObjectNode().put(VERSION, FORMAT_VERSION).put(KIND, cases.kind().label());
+		ObjectNode root = json.createObjectNode().put(VERSION, FORMAT_VERSION).put(PROBLEM_TYPE, cases.problemType().
+			label());
 		ArrayNode array = root.putArray(CASES);
-		cases.cases().forEach(kindCase -> writeCase(array.addObject(), kindCase));
+		cases.cases().forEach(problemTypeCase -> writeCase(array.addObject(), problemTypeCase));
 		return root;
 	}
 
 	/**
-	 * Reads the kind cases of a kind.
+	 * Reads the problem type cases of a problem type.
 	 *
 	 * @param root the document
-	 * @return the kind cases
-	 * @throws IllegalArgumentException if the document does not describe valid kind cases
+	 * @return the problem type cases
+	 * @throws IllegalArgumentException if the document does not describe valid problem type cases
 	 */
-	public static KindCases readCases(JsonNode root)
+	public static ProblemTypeCases readCases(JsonNode root)
 	{
 		JsonFields.requireVersion(root, FORMAT_VERSION);
-		requireFields(root, Set.of(VERSION, KIND, CASES));
-		List<KindCase> cases = new ArrayList<>();
+		requireFields(root, Set.of(VERSION, PROBLEM_TYPE, CASES));
+		List<ProblemTypeCase> cases = new ArrayList<>();
 		for (JsonNode node : JsonFields.elements(root, CASES))
 			cases.add(readCase(node));
-		return new KindCases(EnumNames.parse(JsonFields.text(root, KIND), TierKind.class), cases);
+		return new ProblemTypeCases(EnumNames.parse(JsonFields.text(root, PROBLEM_TYPE), TierProblemType.class), cases);
 	}
 
 	/**
-	 * Writes a kind case.
+	 * Writes a problem type case.
 	 *
 	 * @param node     the object to write the case into
-	 * @param kindCase the case
+	 * @param problemTypeCase the case
 	 */
-	private static void writeCase(ObjectNode node, KindCase kindCase)
+	private static void writeCase(ObjectNode node, ProblemTypeCase problemTypeCase)
 	{
-		node.put("id", kindCase.id()).put("correct_answer", kindCase.correctAnswer());
+		node.put("id", problemTypeCase.id()).put("correct_answer", problemTypeCase.correctAnswer());
 		ObjectNode input = node.putObject("input");
-		new TreeMap<>(kindCase.input()).forEach(input::put);
+		new TreeMap<>(problemTypeCase.input()).forEach(input::put);
 	}
 
 	/**
-	 * Reads a kind case.
+	 * Reads a problem type case.
 	 *
 	 * @param node the case
 	 * @return the case
 	 * @throws IllegalArgumentException if the node does not describe a valid case
 	 */
-	private static KindCase readCase(JsonNode node)
+	private static ProblemTypeCase readCase(JsonNode node)
 	{
 		requireFields(node, Set.of("id", "correct_answer", "input"));
 		JsonNode input = JsonFields.field(node, "input");
@@ -186,7 +189,7 @@ public final class TierMappingJson
 		Map<String, String> texts = new TreeMap<>();
 		input.properties().forEach(entry -> texts.put(entry.getKey(), JsonFields.stringValue(entry.getValue(),
 			entry.getKey())));
-		return new KindCase(JsonFields.text(node, "id"), JsonFields.text(node, "correct_answer"), texts);
+		return new ProblemTypeCase(JsonFields.text(node, "id"), JsonFields.text(node, "correct_answer"), texts);
 	}
 
 	/**

@@ -2,12 +2,12 @@ package com.holdmyspot.cat.common.optimizer.execution;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
-import com.holdmyspot.cat.common.optimizer.contract.KindCase;
-import com.holdmyspot.cat.common.optimizer.contract.KindCases;
+import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCase;
+import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCases;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
 import com.holdmyspot.cat.common.optimizer.contract.SchemaValidator;
-import com.holdmyspot.cat.common.optimizer.contract.TierKind;
+import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
@@ -32,12 +32,13 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Builds the contract author's requests to write the kind cases of a kind and to replace voided ones, and reads and
- * checks the cases that its final response holds. CAT, not the author, assigns the identifiers of the cases.
+ * Builds the contract author's requests to write the problem type cases of a problem type and to replace voided ones,
+ * and reads and checks the cases that its final response holds. CAT, not the author, assigns the identifiers of the
+ * cases.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
-public final class KindCasesProtocol
+public final class ProblemTypeCasesProtocol
 {
 	private static final String RESOURCES = "/optimizer/tier-mapping/";
 	private static final Duration TIME_LIMIT = Duration.ofMinutes(30);
@@ -54,42 +55,43 @@ public final class KindCasesProtocol
 	 * @throws NullPointerException if {@code json} is null
 	 * @throws UncheckedIOException if a packaged prompt or schema cannot be read
 	 */
-	public KindCasesProtocol(JsonMapper json)
+	public ProblemTypeCasesProtocol(JsonMapper json)
 	{
 		requireThat(json, "json").isNotNull();
 		this.json = json;
-		this.writePrompt = PromptTemplate.load(RESOURCES + "kind-cases.md");
-		this.replacePrompt = PromptTemplate.load(RESOURCES + "kind-case-replacements.md");
+		this.writePrompt = PromptTemplate.load(RESOURCES + "problem-type-cases.md");
+		this.replacePrompt = PromptTemplate.load(RESOURCES + "problem-type-case-replacements.md");
 		this.responses = new JsonResponse(json);
 	}
 
 	/**
 	 * Returns the schema that the author's final response must satisfy.
 	 *
-	 * @param kind  the kind
+	 * @param problemType  the problem type
 	 * @param least the fewest cases
 	 * @param most  the most cases
-	 * @return the schema, whose answers are the two answers of the kind and whose input names are the kind's
-	 * @throws NullPointerException if {@code kind} is null
+	 * @return the schema, whose answers are the two answers of the problem type and whose input names are the problem
+	 *     type's
+	 * @throws NullPointerException if {@code problemType} is null
 	 * @throws UncheckedIOException if the packaged schema cannot be read
 	 */
-	public static String resultSchema(TierKind kind, int least, int most)
+	public static String resultSchema(TierProblemType problemType, int least, int most)
 	{
-		requireThat(kind, "kind").isNotNull();
+		requireThat(problemType, "problemType").isNotNull();
 		JsonMapper mapper = JsonMapper.builder().build();
-		JsonNode schema = mapper.readTree(PromptTemplate.load(RESOURCES + "kind-cases.schema.json").text());
+		JsonNode schema = mapper.readTree(PromptTemplate.load(RESOURCES + "problem-type-cases.schema.json").text());
 		ObjectNode cases = (ObjectNode) schema.get("properties").get("cases");
 		cases.put("minItems", least);
 		cases.put("maxItems", most);
 		ObjectNode itemProperties = (ObjectNode) cases.get("items").get("properties");
 		itemProperties.putObject("correct_answer").
 			put("description", "The answer of a correct session.").
-			putArray("enum").add(kind.label()).add(kind.otherAnswer());
+			putArray("enum").add(problemType.label()).add(problemType.otherAnswer());
 		ObjectNode input = (ObjectNode) itemProperties.get("input");
 		input.put("additionalProperties", false);
 		ArrayNode required = input.putArray("required");
 		ObjectNode properties = input.putObject("properties");
-		for (String name : kind.inputNames().stream().sorted().toList())
+		for (String name : problemType.inputNames().stream().sorted().toList())
 		{
 			required.add(name);
 			properties.putObject(name).put("type", "string").put("pattern", "\\S");
@@ -98,29 +100,29 @@ public final class KindCasesProtocol
 	}
 
 	/**
-	 * Builds the request that asks for the kind cases of a kind.
+	 * Builds the request that asks for the problem type cases of a problem type.
 	 *
 	 * @param directory the existing, empty directory that the session works in
 	 * @param profile   the profile that the contract author's sessions run in
-	 * @param kind      the kind
+	 * @param problemType      the problem type
 	 * @return the request
 	 * @throws NullPointerException if any argument is null
 	 * @throws UncheckedIOException if a packaged description cannot be read
 	 */
-	public SessionRequest writeRequest(Path directory, TrialProfile profile, TierKind kind)
+	public SessionRequest writeRequest(Path directory, TrialProfile profile, TierProblemType problemType)
 	{
 		requireThat(directory, "directory").isNotNull();
 		requireThat(profile, "profile").isNotNull();
-		requireThat(kind, "kind").isNotNull();
+		requireThat(problemType, "problemType").isNotNull();
 		String turn = writePrompt.fill(Map.of(
-			"kind", kind.label(),
-			"other_answer", kind.otherAnswer(),
-			"kind_description", description(kind),
-			"input_description", inputDescription(kind),
-			"minimum", String.valueOf(KindCases.MINIMUM),
-			"maximum", String.valueOf(KindCases.MAXIMUM),
-			"per_side", String.valueOf(KindCases.MINIMUM_PER_SIDE),
-			"result_schema", resultSchema(kind, KindCases.MINIMUM, KindCases.MAXIMUM)));
+			"problem_type", problemType.label(),
+			"other_answer", problemType.otherAnswer(),
+			"problem_type_description", description(problemType),
+			"input_description", inputDescription(problemType),
+			"minimum", String.valueOf(ProblemTypeCases.MINIMUM),
+			"maximum", String.valueOf(ProblemTypeCases.MAXIMUM),
+			"per_side", String.valueOf(ProblemTypeCases.MINIMUM_PER_SIDE),
+			"result_schema", resultSchema(problemType, ProblemTypeCases.MINIMUM, ProblemTypeCases.MAXIMUM)));
 		return request(directory, profile, turn);
 	}
 
@@ -129,63 +131,64 @@ public final class KindCasesProtocol
 	 *
 	 * @param directory the existing, empty directory that the session works in
 	 * @param profile   the profile that the contract author's sessions run in
-	 * @param kind      the kind
+	 * @param problemType      the problem type
 	 * @param voided    the voided cases
 	 * @return the request
 	 * @throws NullPointerException     if any argument is null
 	 * @throws IllegalArgumentException if {@code voided} is empty
 	 * @throws UncheckedIOException     if a packaged description cannot be read
 	 */
-	public SessionRequest replaceRequest(Path directory, TrialProfile profile, TierKind kind, List<KindCase> voided)
+	public SessionRequest replaceRequest(Path directory, TrialProfile profile, TierProblemType problemType,
+		List<ProblemTypeCase> voided)
 	{
 		requireThat(directory, "directory").isNotNull();
 		requireThat(profile, "profile").isNotNull();
-		requireThat(kind, "kind").isNotNull();
+		requireThat(problemType, "problemType").isNotNull();
 		requireThat(voided, "voided").isNotEmpty();
 		ArrayNode array = json.createArrayNode();
-		for (KindCase kindCase : voided)
+		for (ProblemTypeCase problemTypeCase : voided)
 		{
 			ObjectNode item = array.addObject().
-				put("id", kindCase.id()).
-				put("correct_answer", kindCase.correctAnswer());
+				put("id", problemTypeCase.id()).
+				put("correct_answer", problemTypeCase.correctAnswer());
 			ObjectNode input = item.putObject("input");
-			new TreeMap<>(kindCase.input()).forEach(input::put);
+			new TreeMap<>(problemTypeCase.input()).forEach(input::put);
 		}
 		String turn = replacePrompt.fill(Map.of(
-			"kind", kind.label(),
-			"other_answer", kind.otherAnswer(),
-			"kind_description", description(kind),
-			"input_description", inputDescription(kind),
+			"problem_type", problemType.label(),
+			"other_answer", problemType.otherAnswer(),
+			"problem_type_description", description(problemType),
+			"input_description", inputDescription(problemType),
 			"voided", json.writerWithDefaultPrettyPrinter().writeValueAsString(array),
-			"result_schema", resultSchema(kind, voided.size(), voided.size())));
+			"result_schema", resultSchema(problemType, voided.size(), voided.size())));
 		return request(directory, profile, turn);
 	}
 
 	/**
-	 * Reads and checks the kind cases of the author's final response.
+	 * Reads and checks the problem type cases of the author's final response.
 	 *
 	 * @param result the completed session
-	 * @param kind   the kind
+	 * @param problemType   the problem type
 	 * @return the cases, whose identifiers are {@code case-1}, {@code case-2} and so on, in the author's order
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException          if the response is not one JSON object of the schema, a case's input does not suit
 	 *                              the role's prompt, or the cases do not have enough of each correct answer
 	 */
-	public KindCases readCases(SessionResult.Completed result, TierKind kind) throws IOException
+	public ProblemTypeCases readCases(SessionResult.Completed result, TierProblemType problemType) throws IOException
 	{
 		requireThat(result, "result").isNotNull();
-		requireThat(kind, "kind").isNotNull();
-		JsonNode array = items(result, kind, KindCases.MINIMUM, KindCases.MAXIMUM);
-		List<KindCase> cases = new ArrayList<>();
+		requireThat(problemType, "problemType").isNotNull();
+		JsonNode array = items(result, problemType, ProblemTypeCases.MINIMUM, ProblemTypeCases.MAXIMUM);
+		List<ProblemTypeCase> cases = new ArrayList<>();
 		for (int i = 0; i < array.size(); ++i)
-			cases.add(readCase(array.get(i), kind, "case-" + (i + 1)));
+			cases.add(readCase(array.get(i), problemType, "case-" + (i + 1)));
 		try
 		{
-			return new KindCases(kind, cases);
+			return new ProblemTypeCases(problemType, cases);
 		}
 		catch (IllegalArgumentException e)
 		{
-			throw new IOException("The kind cases of " + kind.label() + " are invalid: " + e.getMessage(), e);
+			throw new IOException("The problem type cases of " + problemType.label() + " are invalid: " + e.getMessage(), e);
 		}
 	}
 
@@ -193,7 +196,7 @@ public final class KindCasesProtocol
 	 * Reads and checks the replacements of the author's final response.
 	 *
 	 * @param result the completed session
-	 * @param kind   the kind
+	 * @param problemType   the problem type
 	 * @param voided the voided cases that the author replaced
 	 * @return the replacements, in the order of {@code voided}, each with the identifier of the case that it replaces
 	 *         followed by {@code -r1}
@@ -202,18 +205,19 @@ public final class KindCasesProtocol
 	 *                              voided case, a replacement's input does not suit the role's prompt, or a replacement's
 	 *                              correct answer differs from the voided case's
 	 */
-	public List<KindCase> readReplacements(SessionResult.Completed result, TierKind kind, List<KindCase> voided)
+	public List<ProblemTypeCase> readReplacements(SessionResult.Completed result, TierProblemType problemType,
+		List<ProblemTypeCase> voided)
 		throws IOException
 	{
 		requireThat(result, "result").isNotNull();
-		requireThat(kind, "kind").isNotNull();
+		requireThat(problemType, "problemType").isNotNull();
 		requireThat(voided, "voided").isNotEmpty();
-		JsonNode array = items(result, kind, voided.size(), voided.size());
-		List<KindCase> replacements = new ArrayList<>();
+		JsonNode array = items(result, problemType, voided.size(), voided.size());
+		List<ProblemTypeCase> replacements = new ArrayList<>();
 		for (int i = 0; i < array.size(); ++i)
 		{
-			KindCase original = voided.get(i);
-			KindCase replacement = readCase(array.get(i), kind, original.id() + REPLACEMENT_SUFFIX);
+			ProblemTypeCase original = voided.get(i);
+			ProblemTypeCase replacement = readCase(array.get(i), problemType, original.id() + REPLACEMENT_SUFFIX);
 			if (!replacement.correctAnswer().equals(original.correctAnswer()))
 			{
 				throw new IOException("The replacement " + (i + 1) + " has the correct answer '" +
@@ -240,26 +244,26 @@ public final class KindCasesProtocol
 	}
 
 	/**
-	 * Returns the description of a kind.
+	 * Returns the description of a problem type.
 	 *
-	 * @param kind the kind
+	 * @param problemType the problem type
 	 * @return the text
 	 */
-	private static String description(TierKind kind)
+	private static String description(TierProblemType problemType)
 	{
-		return PromptTemplate.load(RESOURCES + "kinds/" + kind.label() + ".txt").text().strip();
+		return PromptTemplate.load(RESOURCES + "problem-types/" + problemType.label() + ".txt").text().strip();
 	}
 
 	/**
-	 * Returns the description of the input that a kind's role takes.
+	 * Returns the description of the input that a problem type's role takes.
 	 *
-	 * @param kind the kind
+	 * @param problemType the problem type
 	 * @return the text
 	 */
-	private static String inputDescription(TierKind kind)
+	private static String inputDescription(TierProblemType problemType)
 	{
 		String name = "trial-failure-classifier";
-		if (kind.role() == RoleAgent.ASSERTION_LINTER)
+		if (problemType.role() == RoleAgent.ASSERTION_LINTER)
 			name = "assertion-linter";
 		return PromptTemplate.load(RESOURCES + "inputs/" + name + ".txt").text().strip();
 	}
@@ -268,20 +272,23 @@ public final class KindCasesProtocol
 	 * Returns the cases array of a final response after the schema accepted it.
 	 *
 	 * @param result the completed session
-	 * @param kind   the kind
+	 * @param problemType   the problem type
 	 * @param least  the fewest cases
 	 * @param most   the most cases
 	 * @return the array
 	 * @throws IOException if the response is not one JSON object that satisfies the schema
 	 */
-	private JsonNode items(SessionResult.Completed result, TierKind kind, int least, int most) throws IOException
+	private JsonNode items(SessionResult.Completed result, TierProblemType problemType, int least,
+		int most) throws IOException
 	{
 		ObjectNode output = responses.parseFinalResponse(result).orElse(null);
 		if (output == null)
-			throw new IOException("The final response of the kind cases session is not one JSON object");
-		List<String> violations = new SchemaValidator(json.readTree(resultSchema(kind, least, most))).violations(output);
+			throw new IOException("The final response of the problem type cases session is not one JSON object");
+		List<String> violations = new SchemaValidator(json.readTree(resultSchema(problemType, least, most))).
+			violations(output);
 		if (!violations.isEmpty())
-			throw new IOException("The kind cases do not satisfy the result schema: " + String.join("; ", violations));
+			throw new IOException("The problem type cases do not satisfy the result schema: " + String.join("; ",
+				violations));
 		return output.get("cases");
 	}
 
@@ -289,31 +296,31 @@ public final class KindCasesProtocol
 	 * Reads one case after the schema accepted it.
 	 *
 	 * @param node the case's JSON
-	 * @param kind the kind
+	 * @param problemType the problem type
 	 * @param id   the identifier to give the case
 	 * @return the case
 	 * @throws IOException if an input does not suit the role's prompt
 	 */
-	private KindCase readCase(JsonNode node, TierKind kind, String id) throws IOException
+	private ProblemTypeCase readCase(JsonNode node, TierProblemType problemType, String id) throws IOException
 	{
 		Map<String, String> input = new TreeMap<>();
 		node.get("input").propertyNames().forEach(name -> input.put(name, node.get("input").get(name).asString()));
-		requireInput(kind, id, input);
-		return new KindCase(id, node.get("correct_answer").asString(), input);
+		requireInput(problemType, id, input);
+		return new ProblemTypeCase(id, node.get("correct_answer").asString(), input);
 	}
 
 	/**
 	 * Requires the texts of an input to be what the role's prompt takes.
 	 *
-	 * @param kind  the kind
+	 * @param problemType  the problem type
 	 * @param id    the case's identifier
 	 * @param input the case's texts
 	 * @throws IOException if a text is not the JSON that the prompt expects
 	 */
-	private void requireInput(TierKind kind, String id, Map<String, String> input) throws IOException
+	private void requireInput(TierProblemType problemType, String id, Map<String, String> input) throws IOException
 	{
-		String where = "The kind case '" + id + "' of " + kind.label() + " ";
-		if (kind.role() == RoleAgent.ASSERTION_LINTER)
+		String where = "The problem type case '" + id + "' of " + problemType.label() + " ";
+		if (problemType.role() == RoleAgent.ASSERTION_LINTER)
 		{
 			JsonNode assertions = parse(input.get("assertions"), where, "assertions");
 			if (!assertions.isArray() || assertions.isEmpty())

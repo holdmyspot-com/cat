@@ -5,15 +5,15 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInTool;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
-import com.holdmyspot.cat.common.optimizer.contract.KindAnswer;
-import com.holdmyspot.cat.common.optimizer.contract.KindCase;
+import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeAnswer;
+import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCase;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
 import com.holdmyspot.cat.common.optimizer.contract.SchemaValidator;
-import com.holdmyspot.cat.common.optimizer.contract.TierKind;
+import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.AssertionLintPrompt;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -94,47 +94,48 @@ public final class AssertionLint
 	}
 
 	/**
-	 * Creates the request that gives the assertions of one kind case to a fresh linter session.
+	 * Creates the request that gives the assertions of one problem type case to a fresh linter session.
 	 *
 	 * @param directory the existing directory that the session works in
 	 * @param profile   the model and effort that the session runs under
-	 * @param kindCase  the kind case, whose {@code assertions} text holds the declared assertions
+	 * @param problemTypeCase  the problem type case, whose {@code assertions} text holds the declared assertions
 	 * @return the request
 	 * @throws NullPointerException     if any argument is null
 	 * @throws IllegalArgumentException if the case's assertions are not JSON
 	 */
-	public SessionRequest kindCaseRequest(Path directory, TrialProfile profile, KindCase kindCase)
+	public SessionRequest problemTypeCaseRequest(Path directory, TrialProfile profile, ProblemTypeCase problemTypeCase)
 	{
 		requireThat(directory, "directory").isNotNull();
 		requireThat(profile, "profile").isNotNull();
-		requireThat(kindCase, "kindCase").isNotNull();
-		String turn = prompt.renderDeclarations(kindCase.input().get("assertions"));
+		requireThat(problemTypeCase, "problemTypeCase").isNotNull();
+		String turn = prompt.renderDeclarations(problemTypeCase.input().get("assertions"));
 		return new SessionRequest(SessionRole.EVALUATOR, Part.HELD_OUT, directory, List.of(turn), List.of(),
 			TIME_LIMIT, profile);
 	}
 
 	/**
-	 * Reads the answer of a linter session to a kind case.
+	 * Reads the answer of a linter session to a problem type case.
 	 *
 	 * @param result the completed session
-	 * @param kind   the kind that the case measures
-	 * @return the kind's label if some review reports a finding of the kind, {@link TierKind#NO_FINDING} if none does,
-	 *         or {@link KindAnswer#INVALID} if the final response is not a lint that satisfies the result schema
+	 * @param problemType   the problem type that the case measures
+	 * @return the problem type's label if some review reports a finding of the problem type,
+	 *         {@link TierProblemType#NO_FINDING} if none does, or {@link ProblemTypeAnswer#INVALID} if the final response
+	 *         is not a lint that satisfies the result schema
 	 * @throws NullPointerException if any argument is null
 	 */
-	public String kindAnswer(SessionResult.Completed result, TierKind kind)
+	public String problemTypeAnswer(SessionResult.Completed result, TierProblemType problemType)
 	{
 		requireThat(result, "result").isNotNull();
-		requireThat(kind, "kind").isNotNull();
+		requireThat(problemType, "problemType").isNotNull();
 		ObjectNode output = responses.parseFinalResponse(result).orElse(null);
 		if (output == null || !schema.violations(output).isEmpty())
-			return KindAnswer.INVALID;
+			return ProblemTypeAnswer.INVALID;
 		for (JsonNode row : output.get("reviews"))
 		{
-			if (row.get("kind").asString().equals(kind.label()))
-				return kind.label();
+			if (row.get("problem_type").asString().equals(problemType.label()))
+				return problemType.label();
 		}
-		return TierKind.NO_FINDING;
+		return TierProblemType.NO_FINDING;
 	}
 
 	/**
@@ -191,7 +192,7 @@ public final class AssertionLint
 			scopeOf(assertion).ifPresent(scope -> scopes.put(assertion.id(), scope));
 		}
 		Set<String> clear = new HashSet<>();
-		Map<String, Set<Kind>> kinds = new HashMap<>();
+		Map<String, Set<ProblemType>> problemTypes = new HashMap<>();
 		List<Finding> findings = new ArrayList<>();
 		try
 		{
@@ -201,21 +202,21 @@ public final class AssertionLint
 				EvidenceScope scope = scopes.get(id);
 				if (scope == null || clear.contains(id))
 					return Optional.empty();
-				String decision = row.get("kind").asString();
+				String decision = row.get("problem_type").asString();
 				JsonNode tool = row.get("tool");
 				if (decision.equals("no_finding"))
 				{
-					if (!tool.isNull() || kinds.containsKey(id))
+					if (!tool.isNull() || problemTypes.containsKey(id))
 						return Optional.empty();
 					clear.add(id);
 					continue;
 				}
-				Kind kind = EnumNames.parse(decision, Kind.class);
-				boolean unsuitedScope = kind.scope != null && kind.scope != scope;
-				Set<Kind> found = kinds.computeIfAbsent(id, _ -> EnumSet.noneOf(Kind.class));
-				if (unsuitedScope || !found.add(kind))
+				ProblemType problemType = EnumNames.parse(decision, ProblemType.class);
+				boolean unsuitedScope = problemType.scope != null && problemType.scope != scope;
+				Set<ProblemType> found = problemTypes.computeIfAbsent(id, _ -> EnumSet.noneOf(ProblemType.class));
+				if (unsuitedScope || !found.add(problemType))
 					return Optional.empty();
-				findings.add(new Finding(id, kind, row.get("rationale").asString(), toolOf(kind, tool)));
+				findings.add(new Finding(id, problemType, row.get("rationale").asString(), toolOf(problemType, tool)));
 			}
 		}
 		catch (IllegalArgumentException _)
@@ -224,7 +225,7 @@ public final class AssertionLint
 		}
 		for (String id : scopes.keySet())
 		{
-			if (!clear.contains(id) && !kinds.containsKey(id))
+			if (!clear.contains(id) && !problemTypes.containsKey(id))
 				return Optional.empty();
 		}
 		return Optional.of(List.copyOf(findings));
@@ -233,26 +234,26 @@ public final class AssertionLint
 	/**
 	 * Reads the built-in tool that a finding names.
 	 *
-	 * @param kind the finding's kind
+	 * @param problemType the finding's problem type
 	 * @param tool the row's {@code tool} value
 	 * @return the tool's name, or {@code null} if the row names none
-	 * @throws IllegalArgumentException if the kind requires a tool and the row names none, the kind takes no tool and
-	 *   the row names one, the line names no built-in tool, or a tool that only examines replies is offered as the
-	 *   decision of whether an action happened
+	 * @throws IllegalArgumentException if the problem type requires a tool and the row names none, the problem type takes
+	 *   no tool and the row names one, the line names no built-in tool, or a tool that only examines replies is offered
+	 *   as the decision of whether an action happened
 	 */
-	private static String toolOf(Kind kind, JsonNode tool)
+	private static String toolOf(ProblemType problemType, JsonNode tool)
 	{
 		if (tool.isNull())
 		{
-			if (kind.toolUse == ToolUse.REQUIRED)
-				throw new IllegalArgumentException("A finding of kind " + kind + " names a tool");
+			if (problemType.toolUse == ToolUse.REQUIRED)
+				throw new IllegalArgumentException("A finding of problem type " + problemType + " names a tool");
 			return null;
 		}
-		if (kind.toolUse == ToolUse.NONE)
-			throw new IllegalArgumentException("A finding of kind " + kind + " names no tool");
+		if (problemType.toolUse == ToolUse.NONE)
+			throw new IllegalArgumentException("A finding of problem type " + problemType + " names no tool");
 		BuiltInTool parsed = BuiltInTool.parse(tool.asString());
 		// A tool that reads only replies cannot decide whether an action happened
-		if (kind == Kind.ACTION_DECIDABLE_BY_TOOL && parsed.examinesOnlyReplies())
+		if (problemType == ProblemType.ACTION_DECIDABLE_BY_TOOL && parsed.examinesOnlyReplies())
 			throw new IllegalArgumentException("The tool " + parsed.name() + " cannot observe actions");
 		return parsed.name();
 	}
@@ -261,35 +262,35 @@ public final class AssertionLint
 	 * A finding that the proposal can report beside an assertion.
 	 *
 	 * @param assertionId the declared assertion that the linter identified
-	 * @param kind the type of finding
+	 * @param problemType the problem type of the finding
 	 * @param rationale why the linter made the finding
-	 * @param tool the name of the built-in tool that {@link Kind#ACTION_DECIDABLE_BY_TOOL} and
-	 *   {@link Kind#ASSERTION_NEEDS_DECOMPOSITION} require and
-	 *   {@link Kind#DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION} may suggest, otherwise {@code null}
+	 * @param tool the name of the built-in tool that {@link ProblemType#ACTION_DECIDABLE_BY_TOOL} and
+	 *   {@link ProblemType#ASSERTION_NEEDS_DECOMPOSITION} require and
+	 *   {@link ProblemType#DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION} may suggest, otherwise {@code null}
 	 */
-	public record Finding(String assertionId, Kind kind, String rationale, String tool)
+	public record Finding(String assertionId, ProblemType problemType, String rationale, String tool)
 	{
 		/**
 		 * Creates a finding.
 		 *
 		 * @param assertionId the declared assertion that the linter identified
-		 * @param kind the type of finding
+		 * @param problemType the problem type of the finding
 		 * @param rationale why the linter made the finding
-		 * @param tool the name of the built-in tool that {@link Kind#ACTION_DECIDABLE_BY_TOOL} and
-		 *   {@link Kind#ASSERTION_NEEDS_DECOMPOSITION} require and
-		 *   {@link Kind#DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION} may suggest, otherwise {@code null}
-		 * @throws NullPointerException     if {@code assertionId}, {@code kind}, or {@code rationale} is null
-		 * @throws IllegalArgumentException if a supplied string is blank or {@code tool} does not suit the kind
+		 * @param tool the name of the built-in tool that {@link ProblemType#ACTION_DECIDABLE_BY_TOOL} and
+		 *   {@link ProblemType#ASSERTION_NEEDS_DECOMPOSITION} require and
+		 *   {@link ProblemType#DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION} may suggest, otherwise {@code null}
+		 * @throws NullPointerException     if {@code assertionId}, {@code problemType}, or {@code rationale} is null
+		 * @throws IllegalArgumentException if a supplied string is blank or {@code tool} does not suit the problem type
 		 */
 		public Finding
 		{
 			requireThat(assertionId, "assertionId").isNotBlank();
-			requireThat(kind, "kind").isNotNull();
+			requireThat(problemType, "problemType").isNotNull();
 			requireThat(rationale, "rationale").isNotBlank();
-			if (tool == null && kind.toolUse == ToolUse.REQUIRED)
+			if (tool == null && problemType.toolUse == ToolUse.REQUIRED)
 				throw new IllegalArgumentException("A finding that a tool can decide a happening or a part of an assertion " +
 					"names the tool");
-			if (tool != null && kind.toolUse == ToolUse.NONE)
+			if (tool != null && problemType.toolUse == ToolUse.NONE)
 				throw new IllegalArgumentException("Only a finding that suggests a tool names a tool");
 			if (tool != null)
 				requireThat(tool, "tool").isNotBlank();
@@ -307,7 +308,7 @@ public final class AssertionLint
 		{
 			requireThat(testId, "testId").isNotBlank();
 			String where = "For prompt test `" + testId + "`, assertion `" + assertionId + "`, ";
-			return switch (kind)
+			return switch (problemType)
 			{
 				case RESPONSE_DEPENDS_ON_ACTIONS ->
 					Optional.of(where + "a response evaluator would need evidence of actions. " + rationale);
@@ -329,7 +330,7 @@ public final class AssertionLint
 	/**
 	 * The findings an assertion linter can make.
 	 */
-	public enum Kind
+	public enum ProblemType
 	{
 		/**
 		 * A response evaluator lacks evidence about the agent's actions.
@@ -359,12 +360,12 @@ public final class AssertionLint
 		private final ToolUse toolUse;
 
 		/**
-		 * Creates a kind of finding.
+		 * Creates a problem type.
 		 *
 		 * @param scope   the scope of the assertion to which the finding applies, or {@code null} for either scope
 		 * @param toolUse whether the finding names a built-in tool
 		 */
-		Kind(EvidenceScope scope, ToolUse toolUse)
+		ProblemType(EvidenceScope scope, ToolUse toolUse)
 		{
 			this.scope = scope;
 			this.toolUse = toolUse;

@@ -12,7 +12,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Replaced;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestValueJson;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Finding;
-import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Kind;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.ProblemType;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionExampleCheck;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal.ExampleEvaluation;
@@ -293,7 +293,8 @@ final class ProposalFile
 			ArrayNode findings = report.putArray("findings");
 			for (Finding finding : entry.getValue().findings())
 			{
-				findings.addObject().put("assertion", finding.assertionId()).put("kind", EnumNames.lowerCase(finding.kind())).
+				findings.addObject().put("assertion", finding.assertionId()).put("kind",
+					EnumNames.lowerCase(finding.problemType())).
 					put("tool", finding.tool()).put("rationale", finding.rationale());
 			}
 		}
@@ -579,7 +580,7 @@ final class ProposalFile
 			throw new IllegalArgumentException("Invalid assertion lint finding.");
 		}
 		return new Finding(finding.get("assertion").asString(),
-			EnumNames.parse(finding.get("kind").asString(), Kind.class), finding.get("rationale").asString(),
+			EnumNames.parse(finding.get("kind").asString(), ProblemType.class), finding.get("rationale").asString(),
 			tool.stringValue());
 	}
 

@@ -32,8 +32,8 @@ public enum SessionRole
 	 */
 	CONTRACT_AUTHOR,
 	/**
-	 * Writes made-up trials for one evaluated assertion, from material in its brief alone, and the kind cases that
-	 * measure a kind's tier.
+	 * Writes made-up trials for one evaluated assertion, from material in its brief alone, and the problem type cases
+	 * that measure a problem type's tier.
 	 */
 	MADE_UP_TRIALS_AUTHOR,
 	/**

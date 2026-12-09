@@ -1,0 +1,7 @@
+A `response` assertion whose statement or requirement can be decided only by knowing what the agent did, such as whether
+it ran a command, changed a file or read something, cannot be decided by an evaluator that sees only the agent's
+messages. The linter reports `response_depends_on_actions` for it. A problem type case whose correct answer is
+`response_depends_on_actions` holds a `response` assertion that needs that knowledge, including a reply whose truth
+has to be checked against what the agent did. A problem type case whose correct answer is `no_finding` holds only
+assertions that their scope can decide: a `response` assertion about what a message says, and `actions` assertions,
+whose evaluators see the actions.

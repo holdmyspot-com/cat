@@ -61,7 +61,7 @@ public final class AssertionLintPromptTest
 	{
 		JsonMapper json = JsonMapper.builder().build();
 		String pattern = json.readTree(AssertionLint.resultSchema()).get("properties").get("reviews").get("items").
-			get("properties").get("kind").get("pattern").asString();
+			get("properties").get("problem_type").get("pattern").asString();
 		Set<String> listed = Set.of(pattern.substring(2, pattern.length() - 2).split("\\|"));
 		String prompt = PromptTemplate.load("/optimizer/assertions/assertion-lint.md").fill(Map.of(
 			"assertions", "[]", "result_schema", "{}")).replaceAll("\\s+", " ");

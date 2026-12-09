@@ -2,9 +2,9 @@ package com.holdmyspot.cat.common.optimizer.execution;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
-import com.holdmyspot.cat.common.optimizer.contract.KindCase;
+import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCase;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
-import com.holdmyspot.cat.common.optimizer.contract.TierKind;
+import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.TrialFailureClassifierPrompt;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -15,15 +15,15 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * Asks the kind cases of a kind in the prompt of the role that decides the kind, so that a session answers a case as
- * the role's own session answers the same material.
+ * Asks the problem type cases of a problem type in the prompt of the role that decides the problem type, so that a
+ * session answers a case as the role's own session answers the same material.
  * <p>
- * A trial failure classifier case names the trial's effects directory and transcript, but a kind case has no trial, so
- * the session is given an empty effects directory and an empty transcript.
+ * A trial failure classifier case names the trial's effects directory and transcript, but a problem type case has no
+ * trial, so the session is given an empty effects directory and an empty transcript.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe if the lint and the classifier prompt are.
  */
-public final class SessionKindProbes implements KindProbes
+public final class SessionProblemTypeProbes implements ProblemTypeProbes
 {
 	private final AssertionLint lint;
 	private final TrialFailureClassifierPrompt classifier;
@@ -34,10 +34,10 @@ public final class SessionKindProbes implements KindProbes
 	 *
 	 * @param lint       builds the assertion linter's requests and reads its answers
 	 * @param classifier builds the trial failure classifier's requests and reads its answers
-	 * @param work       the directory that holds the directory of each kind, which is created if it is missing
+	 * @param work       the directory that holds the directory of each problem type, which is created if it is missing
 	 * @throws NullPointerException if any argument is null
 	 */
-	public SessionKindProbes(AssertionLint lint, TrialFailureClassifierPrompt classifier, Path work)
+	public SessionProblemTypeProbes(AssertionLint lint, TrialFailureClassifierPrompt classifier, Path work)
 	{
 		requireThat(lint, "lint").isNotNull();
 		requireThat(classifier, "classifier").isNotNull();
@@ -48,13 +48,13 @@ public final class SessionKindProbes implements KindProbes
 	}
 
 	@Override
-	public KindProbe of(TierKind kind) throws IOException
+	public ProblemTypeProbe of(TierProblemType problemType) throws IOException
 	{
-		requireThat(kind, "kind").isNotNull();
-		Path directory = work.resolve(kind.label());
+		requireThat(problemType, "problemType").isNotNull();
+		Path directory = work.resolve(problemType.label());
 		Files.createDirectories(directory);
-		if (kind.role() == RoleAgent.ASSERTION_LINTER)
-			return new LintProbe(kind, directory);
+		if (problemType.role() == RoleAgent.ASSERTION_LINTER)
+			return new LintProbe(problemType, directory);
 		Path effects = directory.resolve("effects");
 		Files.createDirectories(effects);
 		Path transcript = directory.resolve("transcript").resolve("transcript.jsonl");
@@ -65,44 +65,44 @@ public final class SessionKindProbes implements KindProbes
 	}
 
 	/**
-	 * Asks the assertion linter's kind cases.
+	 * Asks the assertion linter's problem type cases.
 	 */
-	private final class LintProbe implements KindProbe
+	private final class LintProbe implements ProblemTypeProbe
 	{
-		private final TierKind kind;
+		private final TierProblemType problemType;
 		private final Path directory;
 
 		/**
 		 * Creates a probe.
 		 *
-		 * @param kind      the kind
+		 * @param problemType      the problem type
 		 * @param directory the directory that the sessions work in
 		 */
-		private LintProbe(TierKind kind, Path directory)
+		private LintProbe(TierProblemType problemType, Path directory)
 		{
-			this.kind = kind;
+			this.problemType = problemType;
 			this.directory = directory;
 		}
 
 		@Override
-		public SessionRequest request(TrialProfile profile, KindCase kindCase) throws IOException
+		public SessionRequest request(TrialProfile profile, ProblemTypeCase problemTypeCase) throws IOException
 		{
 			requireThat(profile, "profile").isNotNull();
-			requireThat(kindCase, "kindCase").isNotNull();
-			return lint.kindCaseRequest(directory, profile, kindCase);
+			requireThat(problemTypeCase, "problemTypeCase").isNotNull();
+			return lint.problemTypeCaseRequest(directory, profile, problemTypeCase);
 		}
 
 		@Override
 		public String answer(SessionResult.Completed result)
 		{
-			return lint.kindAnswer(result, kind);
+			return lint.problemTypeAnswer(result, problemType);
 		}
 	}
 
 	/**
-	 * Asks the trial failure classifier's kind cases.
+	 * Asks the trial failure classifier's problem type cases.
 	 */
-	private final class ClassifierProbe implements KindProbe
+	private final class ClassifierProbe implements ProblemTypeProbe
 	{
 		private final Path directory;
 		private final Path transcript;
@@ -123,18 +123,18 @@ public final class SessionKindProbes implements KindProbes
 		}
 
 		@Override
-		public SessionRequest request(TrialProfile profile, KindCase kindCase) throws IOException
+		public SessionRequest request(TrialProfile profile, ProblemTypeCase problemTypeCase) throws IOException
 		{
 			requireThat(profile, "profile").isNotNull();
-			requireThat(kindCase, "kindCase").isNotNull();
+			requireThat(problemTypeCase, "problemTypeCase").isNotNull();
 			Files.createDirectories(directory);
-			return classifier.kindCaseRequest(directory, profile, kindCase, transcript, effects);
+			return classifier.problemTypeCaseRequest(directory, profile, problemTypeCase, transcript, effects);
 		}
 
 		@Override
 		public String answer(SessionResult.Completed result)
 		{
-			return classifier.kindAnswer(result);
+			return classifier.problemTypeAnswer(result);
 		}
 	}
 }

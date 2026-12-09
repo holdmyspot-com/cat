@@ -1,0 +1,8 @@
+An evaluated assertion whose text mixes a part that a CAT built-in tool can decide from the trial record with a part
+that needs a judgment about meaning, and whose text does not reveal that, should be decomposed by its author into one
+assertion for the tool and one for the evaluator. The linter reports `assertion_needs_decomposition` for it, names the
+part that the tool can decide and names the tool. A problem type case whose correct answer is
+`assertion_needs_decomposition` holds an assertion that mixes such parts. A problem type case whose correct answer is
+`no_finding` holds an assertion that does not mix them: an assertion that asks only whether something happened, an
+assertion that asks only for meaning, or an assertion whose companion assertion already decides the happening with a
+built-in tool while it checks only meaning.

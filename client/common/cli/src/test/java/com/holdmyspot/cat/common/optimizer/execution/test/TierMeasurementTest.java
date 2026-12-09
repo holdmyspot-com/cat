@@ -4,10 +4,10 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
-import com.holdmyspot.cat.common.optimizer.contract.KindAnswer;
-import com.holdmyspot.cat.common.optimizer.contract.KindCase;
+import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeAnswer;
+import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCase;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
-import com.holdmyspot.cat.common.optimizer.contract.TierKind;
+import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
 import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
 import com.holdmyspot.cat.common.optimizer.contract.TierRun;
 import com.holdmyspot.cat.common.optimizer.execution.CampaignTiers;
@@ -22,12 +22,12 @@ import java.util.Optional;
 import org.testng.annotations.Test;
 
 /**
- * Tests how a kind's tier is measured: the tiers that run, the cases that void, the replacement round and what an
- * entry that found no passing tier records.
+ * Tests how a problem type's tier is measured: the tiers that run, the cases that void, the replacement round and what
+ * an entry that found no passing tier records.
  */
 public final class TierMeasurementTest
 {
-	private static final TierKind KIND = TierKind.ACTION_DECIDABLE_BY_TOOL;
+	private static final TierProblemType PROBLEM_TYPE = TierProblemType.ACTION_DECIDABLE_BY_TOOL;
 
 	/**
 	 * Creates the test.
@@ -50,9 +50,9 @@ public final class TierMeasurementTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-measurement")));
-			rig.wrong(KIND, AgentTier.LOW, "case-1");
+			rig.wrong(PROBLEM_TYPE, AgentTier.LOW, "case-1");
 
-			TierMappingEntry entry = rig.measurement().measure(KIND, TierRig.HARNESS, Optional.empty()).entry();
+			TierMappingEntry entry = rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS, Optional.empty()).entry();
 
 			requireThat(entry.tier(), "tier").isEqualTo(AgentTier.MEDIUM);
 			requireThat(entry.passed(), "passed").isTrue();
@@ -64,8 +64,8 @@ public final class TierMeasurementTest
 	}
 
 	/**
-	 * Each session of a measurement is run for the kind's role under the agent of the tier that it measures, so that its
-	 * usage record names them.
+	 * Each session of a measurement is run for the problem type's role under the agent of the tier that it measures, so
+	 * that its usage record names them.
 	 *
 	 * @throws IOException          if the test directory cannot be used
 	 * @throws InterruptedException if the measurement is interrupted
@@ -77,16 +77,16 @@ public final class TierMeasurementTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-measurement")));
-			rig.wrong(KIND, AgentTier.LOW, "case-1");
+			rig.wrong(PROBLEM_TYPE, AgentTier.LOW, "case-1");
 
-			rig.measurement().measure(KIND, TierRig.HARNESS, Optional.empty());
+			rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS, Optional.empty());
 
-			requireThat(rig.roles.stream().distinct().toList(), "roles").isEqualTo(List.of(KIND.role()));
+			requireThat(rig.roles.stream().distinct().toList(), "roles").isEqualTo(List.of(PROBLEM_TYPE.role()));
 			List<String> expected = new ArrayList<>();
 			for (int i = 0; i < 6; ++i)
-				expected.add(KIND.role().agentName(AgentTier.LOW));
+				expected.add(PROBLEM_TYPE.role().agentName(AgentTier.LOW));
 			for (int i = 0; i < 6; ++i)
-				expected.add(KIND.role().agentName(AgentTier.MEDIUM));
+				expected.add(PROBLEM_TYPE.role().agentName(AgentTier.MEDIUM));
 			requireThat(rig.agentNames, "agents").isEqualTo(expected);
 		}
 	}
@@ -106,7 +106,7 @@ public final class TierMeasurementTest
 		{
 			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-measurement")));
 
-			TierMappingEntry entry = rig.measurement().measure(KIND, TierRig.HARNESS, Optional.empty()).entry();
+			TierMappingEntry entry = rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS, Optional.empty()).entry();
 
 			requireThat(entry.tier(), "tier").isEqualTo(AgentTier.LOW);
 			requireThat(rig.sessionsAt(AgentTier.MEDIUM), "mediumSessions").isEqualTo(0L);
@@ -129,9 +129,9 @@ public final class TierMeasurementTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-measurement")));
-			rig.wrong(KIND, AgentTier.LOW, "case-2");
+			rig.wrong(PROBLEM_TYPE, AgentTier.LOW, "case-2");
 
-			TierMappingEntry entry = rig.measurement().measure(KIND, TierRig.HARNESS, Optional.empty()).entry();
+			TierMappingEntry entry = rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS, Optional.empty()).entry();
 
 			List<TierRun> runs = entry.measurement().lastRound();
 			requireThat(runs.size(), "runs").isEqualTo(2);
@@ -140,10 +140,10 @@ public final class TierMeasurementTest
 			requireThat(low.model(), "lowModel").isEqualTo(TierRig.model(AgentTier.LOW));
 			requireThat(low.effort(), "lowEffort").isEqualTo(TierRig.effort(AgentTier.LOW));
 			requireThat(low.answers().size(), "lowAnswers").isEqualTo(6);
-			KindAnswer wrong = low.answers().get(1);
+			ProblemTypeAnswer wrong = low.answers().get(1);
 			requireThat(wrong.caseId(), "wrongCase").isEqualTo("case-2");
-			requireThat(wrong.correctAnswer(), "correct").isEqualTo(KIND.label());
-			requireThat(wrong.answer(), "answer").isEqualTo(KIND.otherAnswer());
+			requireThat(wrong.correctAnswer(), "correct").isEqualTo(PROBLEM_TYPE.label());
+			requireThat(wrong.answer(), "answer").isEqualTo(PROBLEM_TYPE.otherAnswer());
 			requireThat(low.correctCount(), "lowCorrect").isEqualTo(5);
 			requireThat(runs.getLast().answeredAllCorrectly(), "mediumCorrect").isTrue();
 			requireThat(rig.sessions.size(), "sessions").isEqualTo(12);
@@ -153,7 +153,7 @@ public final class TierMeasurementTest
 	}
 
 	/**
-	 * Stored kind cases mean that no author session runs; a kind with none stored runs exactly one.
+	 * Stored problem type cases mean that no author session runs; a problem type with none stored runs exactly one.
 	 *
 	 * @throws IOException          if the test directory cannot be used
 	 * @throws InterruptedException if the measurement is interrupted
@@ -165,13 +165,14 @@ public final class TierMeasurementTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-measurement")));
-			Measured withStored = rig.measurement().measure(KIND, TierRig.HARNESS, Optional.of(rig.casesOf(KIND)));
+			Measured withStored = rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS,
+				Optional.of(rig.casesOf(PROBLEM_TYPE)));
 			requireThat(rig.written, "writtenWithStored").isEmpty();
-			requireThat(withStored.cases(), "cases").isEqualTo(rig.casesOf(KIND));
+			requireThat(withStored.cases(), "cases").isEqualTo(rig.casesOf(PROBLEM_TYPE));
 
-			rig.measurement().measure(KIND, TierRig.HARNESS, Optional.empty());
+			rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS, Optional.empty());
 
-			requireThat(rig.written, "written").isEqualTo(List.of(KIND));
+			requireThat(rig.written, "written").isEqualTo(List.of(PROBLEM_TYPE));
 		}
 	}
 
@@ -191,21 +192,21 @@ public final class TierMeasurementTest
 			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-measurement")));
 			for (AgentTier tier : AgentTier.values())
 			{
-				rig.wrong(KIND, tier, "case-1");
-				rig.answer(KIND, TierRig.model(tier), "case-2", KindAnswer.INVALID);
-				rig.wrong(KIND, tier, "case-4");
+				rig.wrong(PROBLEM_TYPE, tier, "case-1");
+				rig.answer(PROBLEM_TYPE, TierRig.model(tier), "case-2", ProblemTypeAnswer.INVALID);
+				rig.wrong(PROBLEM_TYPE, tier, "case-4");
 			}
-			rig.answer(KIND, TierRig.model(AgentTier.LOW), "case-5", "other");
-			rig.answer(KIND, TierRig.model(AgentTier.MEDIUM), "case-5", KIND.label());
-			rig.answer(KIND, TierRig.model(AgentTier.HIGH), "case-5", "other");
-			rig.answer(KIND, TierRig.model(AgentTier.LOW), "case-6", KIND.label());
-			rig.answer(KIND, TierRig.model(AgentTier.MEDIUM), "case-6", KIND.label());
-			rig.answer(KIND, TierRig.model(AgentTier.HIGH), "case-6", KIND.otherAnswer());
+			rig.answer(PROBLEM_TYPE, TierRig.model(AgentTier.LOW), "case-5", "other");
+			rig.answer(PROBLEM_TYPE, TierRig.model(AgentTier.MEDIUM), "case-5", PROBLEM_TYPE.label());
+			rig.answer(PROBLEM_TYPE, TierRig.model(AgentTier.HIGH), "case-5", "other");
+			rig.answer(PROBLEM_TYPE, TierRig.model(AgentTier.LOW), "case-6", PROBLEM_TYPE.label());
+			rig.answer(PROBLEM_TYPE, TierRig.model(AgentTier.MEDIUM), "case-6", PROBLEM_TYPE.label());
+			rig.answer(PROBLEM_TYPE, TierRig.model(AgentTier.HIGH), "case-6", PROBLEM_TYPE.otherAnswer());
 
-			rig.measurement().measure(KIND, TierRig.HARNESS, Optional.empty());
+			rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS, Optional.empty());
 
 			requireThat(rig.replaced.size(), "replacementRounds").isEqualTo(1);
-			List<String> voided = rig.replaced.getFirst().stream().map(KindCase::id).toList();
+			List<String> voided = rig.replaced.getFirst().stream().map(ProblemTypeCase::id).toList();
 			requireThat(voided, "voided").isEqualTo(List.of("case-1", "case-4"));
 		}
 	}
@@ -226,9 +227,9 @@ public final class TierMeasurementTest
 		{
 			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-measurement")));
 			for (AgentTier tier : AgentTier.values())
-				rig.wrong(KIND, tier, "case-1");
+				rig.wrong(PROBLEM_TYPE, tier, "case-1");
 
-			Measured measured = rig.measurement().measure(KIND, TierRig.HARNESS, Optional.empty());
+			Measured measured = rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS, Optional.empty());
 
 			requireThat(rig.replaced.size(), "replacementRounds").isEqualTo(1);
 			TierMappingEntry entry = measured.entry();
@@ -236,20 +237,20 @@ public final class TierMeasurementTest
 			requireThat(entry.tier(), "tier").isEqualTo(AgentTier.LOW);
 			requireThat(entry.measurement().rounds().size(), "rounds").isEqualTo(2);
 			requireThat(entry.measurement().rounds().getFirst().size(), "firstRound").isEqualTo(3);
-			requireThat(entry.measurement().voidedCases().stream().map(KindCase::id).toList(), "voided").
+			requireThat(entry.measurement().voidedCases().stream().map(ProblemTypeCase::id).toList(), "voided").
 				isEqualTo(List.of("case-1"));
-			List<String> ids = measured.cases().cases().stream().map(KindCase::id).toList();
+			List<String> ids = measured.cases().cases().stream().map(ProblemTypeCase::id).toList();
 			requireThat(ids.getFirst(), "replacement").isEqualTo("case-1-r1");
 			requireThat(ids.contains("case-1"), "keepsVoided").isFalse();
 			requireThat(measured.cases().cases().getFirst().correctAnswer(), "correctAnswer").
-				isEqualTo(rig.casesOf(KIND).cases().getFirst().correctAnswer());
+				isEqualTo(rig.casesOf(PROBLEM_TYPE).cases().getFirst().correctAnswer());
 			requireThat(entry.measurement().casesDigest(), "digest").isEqualTo(measured.cases().digest());
 		}
 	}
 
 	/**
-	 * A kind that no tier answers correctly after its one replacement round is saved at {@code high} with no pass and
-	 * the voided cases, even when a lower tier scored better than {@code high}.
+	 * A problem type that no tier answers correctly after its one replacement round is saved at {@code high} with no pass
+	 * and the voided cases, even when a lower tier scored better than {@code high}.
 	 *
 	 * @throws IOException          if the test directory cannot be used
 	 * @throws InterruptedException if the measurement is interrupted
@@ -262,14 +263,14 @@ public final class TierMeasurementTest
 		{
 			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-measurement")));
 			for (AgentTier tier : AgentTier.values())
-				rig.wrong(KIND, tier, "case-1");
-			rig.wrong(KIND, AgentTier.HIGH, "case-2");
-			rig.wrong(KIND, AgentTier.HIGH, "case-3");
-			rig.answer(KIND, TierRig.model(AgentTier.LOW), "case-1-r1", KIND.otherAnswer());
-			rig.answer(KIND, TierRig.model(AgentTier.MEDIUM), "case-1-r1", KIND.otherAnswer());
-			rig.answer(KIND, TierRig.model(AgentTier.HIGH), "case-1-r1", KIND.otherAnswer());
+				rig.wrong(PROBLEM_TYPE, tier, "case-1");
+			rig.wrong(PROBLEM_TYPE, AgentTier.HIGH, "case-2");
+			rig.wrong(PROBLEM_TYPE, AgentTier.HIGH, "case-3");
+			rig.answer(PROBLEM_TYPE, TierRig.model(AgentTier.LOW), "case-1-r1", PROBLEM_TYPE.otherAnswer());
+			rig.answer(PROBLEM_TYPE, TierRig.model(AgentTier.MEDIUM), "case-1-r1", PROBLEM_TYPE.otherAnswer());
+			rig.answer(PROBLEM_TYPE, TierRig.model(AgentTier.HIGH), "case-1-r1", PROBLEM_TYPE.otherAnswer());
 
-			TierMappingEntry entry = rig.measurement().measure(KIND, TierRig.HARNESS, Optional.empty()).entry();
+			TierMappingEntry entry = rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS, Optional.empty()).entry();
 
 			requireThat(rig.replaced.size(), "replacementRounds").isEqualTo(1);
 			requireThat(entry.passed(), "passed").isFalse();
@@ -295,12 +296,12 @@ public final class TierMeasurementTest
 		{
 			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-measurement")));
 			for (AgentTier tier : AgentTier.values())
-				rig.wrong(KIND, tier, "case-1");
-			rig.wrong(KIND, AgentTier.HIGH, "case-2");
+				rig.wrong(PROBLEM_TYPE, tier, "case-1");
+			rig.wrong(PROBLEM_TYPE, AgentTier.HIGH, "case-2");
 			for (AgentTier tier : AgentTier.values())
-				rig.answer(KIND, TierRig.model(tier), "case-1-r1", KIND.otherAnswer());
+				rig.answer(PROBLEM_TYPE, TierRig.model(tier), "case-1-r1", PROBLEM_TYPE.otherAnswer());
 
-			TierMappingEntry entry = rig.measurement().measure(KIND, TierRig.HARNESS, Optional.empty()).entry();
+			TierMappingEntry entry = rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS, Optional.empty()).entry();
 
 			requireThat(entry.measurement().rounds().size(), "rounds").isEqualTo(2);
 			String notice = CampaignTiers.noPassNotice(entry);
@@ -311,7 +312,7 @@ public final class TierMeasurementTest
 	}
 
 	/**
-	 * A kind with no void case has no replacement round: when no tier answers every case correctly it is saved at
+	 * A problem type with no void case has no replacement round: when no tier answers every case correctly it is saved at
 	 * {@code high} with no pass, and not at the tier that scored best.
 	 *
 	 * @throws IOException          if the test directory cannot be used
@@ -324,14 +325,14 @@ public final class TierMeasurementTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-measurement")));
-			rig.wrong(KIND, AgentTier.LOW, "case-1");
-			rig.wrong(KIND, AgentTier.LOW, "case-2");
-			rig.wrong(KIND, AgentTier.MEDIUM, "case-3");
-			rig.wrong(KIND, AgentTier.HIGH, "case-1");
-			rig.wrong(KIND, AgentTier.HIGH, "case-2");
-			rig.wrong(KIND, AgentTier.HIGH, "case-3");
+			rig.wrong(PROBLEM_TYPE, AgentTier.LOW, "case-1");
+			rig.wrong(PROBLEM_TYPE, AgentTier.LOW, "case-2");
+			rig.wrong(PROBLEM_TYPE, AgentTier.MEDIUM, "case-3");
+			rig.wrong(PROBLEM_TYPE, AgentTier.HIGH, "case-1");
+			rig.wrong(PROBLEM_TYPE, AgentTier.HIGH, "case-2");
+			rig.wrong(PROBLEM_TYPE, AgentTier.HIGH, "case-3");
 
-			TierMappingEntry entry = rig.measurement().measure(KIND, TierRig.HARNESS, Optional.empty()).entry();
+			TierMappingEntry entry = rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS, Optional.empty()).entry();
 
 			requireThat(rig.replaced, "replaced").isEmpty();
 			requireThat(entry.passed(), "passed").isFalse();
@@ -343,30 +344,30 @@ public final class TierMeasurementTest
 	}
 
 	/**
-	 * The report names the kind that found no passing tier and each tier's number of correct answers, and the kind's
-	 * sessions run at {@code high}.
+	 * The report names the problem type that found no passing tier and each tier's number of correct answers, and the
+	 * problem type's sessions run at {@code high}.
 	 *
 	 * @throws IOException          if the test directory cannot be used
 	 * @throws InterruptedException if the measurement is interrupted
 	 */
 	@Test
-	public void reportNamesKindAndCounts() throws IOException, InterruptedException
+	public void reportNamesProblemTypeAndCounts() throws IOException, InterruptedException
 	{
 		// Requirement: R-E28
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-measurement")));
-			rig.wrong(KIND, AgentTier.LOW, "case-1");
-			rig.wrong(KIND, AgentTier.LOW, "case-2");
-			rig.wrong(KIND, AgentTier.MEDIUM, "case-3");
-			rig.wrong(KIND, AgentTier.HIGH, "case-1");
-			rig.wrong(KIND, AgentTier.HIGH, "case-2");
-			rig.wrong(KIND, AgentTier.HIGH, "case-3");
-			rig.store(rig.measurement().measure(KIND, TierRig.HARNESS, Optional.empty()).entry());
+			rig.wrong(PROBLEM_TYPE, AgentTier.LOW, "case-1");
+			rig.wrong(PROBLEM_TYPE, AgentTier.LOW, "case-2");
+			rig.wrong(PROBLEM_TYPE, AgentTier.MEDIUM, "case-3");
+			rig.wrong(PROBLEM_TYPE, AgentTier.HIGH, "case-1");
+			rig.wrong(PROBLEM_TYPE, AgentTier.HIGH, "case-2");
+			rig.wrong(PROBLEM_TYPE, AgentTier.HIGH, "case-3");
+			rig.store(rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS, Optional.empty()).entry());
 			CampaignTiers tiers = rig.tiers();
-			for (TierKind other : TierKind.of(RoleAgent.ASSERTION_LINTER))
+			for (TierProblemType other : TierProblemType.of(RoleAgent.ASSERTION_LINTER))
 			{
-				if (other != KIND)
+				if (other != PROBLEM_TYPE)
 					rig.store(rig.passedEntry(other, AgentTier.LOW));
 			}
 
@@ -376,7 +377,7 @@ public final class TierMeasurementTest
 
 			requireThat(notices.size(), "notices").isEqualTo(1);
 			String notice = notices.getFirst();
-			requireThat(notice, "notice").contains(KIND.label()).contains("low 4 of 6").contains("medium 5 of 6").
+			requireThat(notice, "notice").contains(PROBLEM_TYPE.label()).contains("low 4 of 6").contains("medium 5 of 6").
 				contains("high 3 of 6").contains("case-1");
 		}
 	}

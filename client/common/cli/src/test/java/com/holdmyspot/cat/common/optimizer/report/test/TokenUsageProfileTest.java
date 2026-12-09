@@ -6,9 +6,9 @@ import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
-import com.holdmyspot.cat.common.optimizer.contract.KindCases;
+import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCases;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
-import com.holdmyspot.cat.common.optimizer.contract.TierKind;
+import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
 import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeRoleAgents;
@@ -283,8 +283,9 @@ public final class TokenUsageProfileTest
 		// Requirement: R-E29
 		FakeRoleAgents agents = new FakeRoleAgents();
 		List<TierMappingEntry> entries = new ArrayList<>();
-		for (TierKind kind : TierKind.of(RoleAgent.ASSERTION_LINTER))
-			entries.add(TierMappingFixture.passedEntry("claude", TierMappingFixture.cases(kind, KindCases.MINIMUM, ""),
+		for (TierProblemType problemType : TierProblemType.of(RoleAgent.ASSERTION_LINTER))
+			entries.add(TierMappingFixture.passedEntry("claude", TierMappingFixture.cases(problemType,
+				ProblemTypeCases.MINIMUM, ""),
 				AgentTier.LOW, agents));
 		List<SessionUsageRecord> records = new ArrayList<>(fixedRecords());
 		records.add(record("l1", OptimizationStage.LINT, "assertion linter", "assertion-linter-medium", "m1", "e1",

@@ -2,11 +2,11 @@ package com.holdmyspot.cat.common.optimizer.execution;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
-import com.holdmyspot.cat.common.optimizer.contract.KindCase;
-import com.holdmyspot.cat.common.optimizer.contract.KindCases;
+import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCase;
+import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCases;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgentResolution;
-import com.holdmyspot.cat.common.optimizer.contract.TierKind;
+import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
 import com.holdmyspot.cat.common.optimizer.port.RoleAgents;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
@@ -17,14 +17,14 @@ import java.nio.file.Path;
 import java.util.List;
 
 /**
- * Writes kind cases with sessions of the contract author. Each job is one fresh session that runs under the contract
- * author's agent, and a response that the protocol refuses fails the job.
+ * Writes problem type cases with sessions of the contract author. Each job is one fresh session that runs under the
+ * contract author's agent, and a response that the protocol refuses fails the job.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe if the sessions are.
  */
-public final class SessionKindCaseAuthor implements KindCaseAuthor
+public final class SessionProblemTypeCaseAuthor implements ProblemTypeCaseAuthor
 {
-	private final KindCasesProtocol protocol;
+	private final ProblemTypeCasesProtocol protocol;
 	private final TierSessions sessions;
 	private final RoleAgents agents;
 	private final Path work;
@@ -38,7 +38,8 @@ public final class SessionKindCaseAuthor implements KindCaseAuthor
 	 * @param work     the directory that holds the directory of each session, which is created if it is missing
 	 * @throws NullPointerException if any argument is null
 	 */
-	public SessionKindCaseAuthor(KindCasesProtocol protocol, TierSessions sessions, RoleAgents agents, Path work)
+	public SessionProblemTypeCaseAuthor(ProblemTypeCasesProtocol protocol, TierSessions sessions, RoleAgents agents,
+		Path work)
 	{
 		requireThat(protocol, "protocol").isNotNull();
 		requireThat(sessions, "sessions").isNotNull();
@@ -51,23 +52,26 @@ public final class SessionKindCaseAuthor implements KindCaseAuthor
 	}
 
 	@Override
-	public KindCases write(TierKind kind) throws IOException, InterruptedException
+	public ProblemTypeCases write(TierProblemType problemType) throws IOException, InterruptedException
 	{
-		requireThat(kind, "kind").isNotNull();
+		requireThat(problemType, "problemType").isNotNull();
 		RoleAgentResolution author = agents.resolve(RoleAgent.CONTRACT_AUTHOR);
-		SessionRequest request = protocol.writeRequest(directory(), author.profile(), kind);
-		return protocol.readCases(completed(request, author, "write the kind cases of " + kind.label()), kind);
+		SessionRequest request = protocol.writeRequest(directory(), author.profile(), problemType);
+		return protocol.readCases(completed(request, author, "write the problem type cases of " + problemType.label()),
+			problemType);
 	}
 
 	@Override
-	public List<KindCase> replace(TierKind kind, List<KindCase> voided) throws IOException, InterruptedException
+	public List<ProblemTypeCase> replace(TierProblemType problemType, List<ProblemTypeCase> voided) throws IOException,
+		InterruptedException
 	{
-		requireThat(kind, "kind").isNotNull();
+		requireThat(problemType, "problemType").isNotNull();
 		requireThat(voided, "voided").isNotEmpty();
 		RoleAgentResolution author = agents.resolve(RoleAgent.CONTRACT_AUTHOR);
-		SessionRequest request = protocol.replaceRequest(directory(), author.profile(), kind, voided);
-		return protocol.readReplacements(completed(request, author, "replace the void kind cases of " + kind.label()),
-			kind, voided);
+		SessionRequest request = protocol.replaceRequest(directory(), author.profile(), problemType, voided);
+		return protocol.readReplacements(completed(request, author, "replace the void problem type cases of " +
+			problemType.label()),
+			problemType, voided);
 	}
 
 	/**
@@ -79,7 +83,7 @@ public final class SessionKindCaseAuthor implements KindCaseAuthor
 	private Path directory() throws IOException
 	{
 		Files.createDirectories(work);
-		return Files.createTempDirectory(work, "kind-cases-");
+		return Files.createTempDirectory(work, "problem-type-cases-");
 	}
 
 	/**

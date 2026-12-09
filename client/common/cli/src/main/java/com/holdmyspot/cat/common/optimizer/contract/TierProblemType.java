@@ -8,13 +8,13 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * A kind that the tier mapping gives a tier: one finding of the assertion linter, or one trial failure class of the
- * trial failure classifier.
+ * A problem type that the tier mapping gives a tier: one finding of the assertion linter, or one trial failure class of
+ * the trial failure classifier.
  * <p>
- * A kind case has one of two correct answers: the kind's own label, or the answer that means that the kind does not
- * apply ({@link #otherAnswer()}).
+ * A problem type case has one of two correct answers: the problem type's own label, or the answer that means that the
+ * problem type does not apply ({@link #otherAnswer()}).
  */
-public enum TierKind
+public enum TierProblemType
 {
 	/**
 	 * An evaluated {@code response} assertion that depends on what the agent did.
@@ -56,34 +56,35 @@ public enum TierKind
 	private final RoleAgent role;
 
 	/**
-	 * Creates a kind.
+	 * Creates a problem type.
 	 *
-	 * @param role the role that decides the kind
+	 * @param role the role that decides the problem type
 	 */
-	TierKind(RoleAgent role)
+	TierProblemType(RoleAgent role)
 	{
 		this.role = role;
 	}
 
 	/**
-	 * Returns the kinds that a role decides.
+	 * Returns the problem types that a role decides.
 	 *
 	 * @param role a role that has tiers
-	 * @return the role's kinds, in declaration order
+	 * @return the role's problem types, in declaration order
 	 * @throws NullPointerException     if {@code role} is null
 	 * @throws IllegalArgumentException if the role has one agent and no tiers
 	 */
-	public static List<TierKind> of(RoleAgent role)
+	public static List<TierProblemType> of(RoleAgent role)
 	{
 		requireThat(role, "role").isNotNull();
-		List<TierKind> kinds = Arrays.stream(values()).filter(kind -> kind.role == role).toList();
-		if (kinds.isEmpty())
-			throw new IllegalArgumentException(role + " has no kinds");
-		return kinds;
+		List<TierProblemType> problemTypes = Arrays.stream(values()).filter(problemType -> problemType.role == role).
+			toList();
+		if (problemTypes.isEmpty())
+			throw new IllegalArgumentException(role + " has no problem types");
+		return problemTypes;
 	}
 
 	/**
-	 * Returns the role that decides this kind.
+	 * Returns the role that decides this problem type.
 	 *
 	 * @return the role
 	 */
@@ -93,7 +94,8 @@ public enum TierKind
 	}
 
 	/**
-	 * Returns the kind as a stored file and a prompt spell it, which is also the answer of a session that finds the kind.
+	 * Returns the problem type as a stored file and a prompt spell it, which is also the answer of a session that finds
+	 * the problem type.
 	 *
 	 * @return the lower-case name, with underscores
 	 */
@@ -103,8 +105,9 @@ public enum TierKind
 	}
 
 	/**
-	 * Returns the correct answer of a kind case in which the kind does not apply: {@value #NO_FINDING} for a kind of the
-	 * assertion linter, and the other trial failure class for a kind of the trial failure classifier.
+	 * Returns the correct answer of a problem type case in which the problem type does not apply: {@value #NO_FINDING}
+	 * for a problem type of the assertion linter, and the other trial failure class for a problem type of the trial
+	 * failure classifier.
 	 *
 	 * @return the answer
 	 */
@@ -119,10 +122,10 @@ public enum TierKind
 	}
 
 	/**
-	 * Returns the names of the texts that a kind case of this kind holds, which are the values that the role's prompt
-	 * takes.
+	 * Returns the names of the texts that a problem type case of this problem type holds, which are the values that the
+	 * role's prompt takes.
 	 *
-	 * @return the names, which a kind case's input must match exactly
+	 * @return the names, which a problem type case's input must match exactly
 	 */
 	public Set<String> inputNames()
 	{

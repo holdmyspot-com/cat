@@ -62,7 +62,7 @@ import tools.jackson.databind.json.JsonMapper;
  *   temporary directory of the command that runs the driver
  * @param evaluatorTiers resolves the owner harness's assertion evaluator agents to their model and effort
  * @param tierEntries reads the tier mapping entries that are stored for the owner harness, from which the status
- *   reports the tiers that no stored kind maps to
+ *   reports the tiers that no stored problem type maps to
  */
 public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPort sessions, WorkspacePort workspace,
 	HostInterruptSignal interrupts, Clock clock, CandidateOverlays overlays, EvaluatorProtocol evaluator,
