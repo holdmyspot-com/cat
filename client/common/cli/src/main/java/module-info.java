@@ -37,7 +37,8 @@ module com.holdmyspot.cat.common.cli
 	exports com.holdmyspot.cat.common.optimizer.proposal;
 	exports com.holdmyspot.cat.common.optimizer.report;
 	exports com.holdmyspot.cat.common.optimizer.statistics to com.holdmyspot.cat.common.cli.test;
-	exports com.holdmyspot.cat.common.optimizer.store to com.holdmyspot.cat.common.cli.test;
+	exports com.holdmyspot.cat.common.optimizer.store to com.holdmyspot.cat.common.cli.test,
+		com.holdmyspot.cat.claude.cli.test, com.holdmyspot.cat.codex.cli.test;
 	exports com.holdmyspot.cat.common.optimizer.workspace;
 	exports com.holdmyspot.cat.common.release to com.holdmyspot.cat.claude.cli, com.holdmyspot.cat.codex.cli,
 		com.holdmyspot.cat.common.cli.test, com.holdmyspot.cat.common.installer,

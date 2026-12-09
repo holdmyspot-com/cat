@@ -1,0 +1,52 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"title": "Bundled tier mapping",
+	"description": "The tier that CAT ships for each problem type of the agents that have tiers, measured on one harness. It holds no model and no effort, because only the agent definitions of the shipped plugin bind them. A mapping with no entry makes a campaign measure every problem type locally.",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["format_version", "harness", "entries", "definition_digests", "prompt_digests"],
+	"properties": {
+		"format_version": {"description": "The layout version of this document.", "const": 1},
+		"harness": {"description": "The command name of the harness that the tiers were measured on.", "type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+		"entries": {
+			"description": "The tier of each problem type that was measured: either every problem type of both agents or none.",
+			"type": "array",
+			"items": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": ["agent", "problem_type", "tier"],
+				"properties": {
+					"agent": {"description": "The agent that decides the problem type.", "enum": ["assertion_linter", "trial_failure_classifier"]},
+					"problem_type": {"description": "The problem type, whose agent is the one that the entry names.", "type": "string"},
+					"tier": {"description": "The lowest tier whose sessions answered every problem type case correctly.", "enum": ["low", "medium", "high"]}
+				}
+			}
+		},
+		"definition_digests": {
+			"description": "The SHA-256 digest of the definition of each tier of each agent, as the plugin ships it, so that the build fails when a model or an effort that a tier binds changes after the tiers were measured.",
+			"type": "array",
+			"items": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": ["name", "sha256"],
+				"properties": {
+					"name": {"description": "The name of the agent, such as assertion-linter-low.", "type": "string"},
+					"sha256": {"description": "The digest, as 64 lower-case hexadecimal digits.", "type": "string", "pattern": "^[0-9a-f]{64}$"}
+				}
+			}
+		},
+		"prompt_digests": {
+			"description": "The SHA-256 digest of the prompt of each agent, so that the build fails when a prompt changes after the tiers were measured.",
+			"type": "array",
+			"items": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": ["agent", "sha256"],
+				"properties": {
+					"agent": {"description": "The agent whose prompt the digest covers.", "enum": ["assertion_linter", "trial_failure_classifier"]},
+					"sha256": {"description": "The digest, as 64 lower-case hexadecimal digits.", "type": "string", "pattern": "^[0-9a-f]{64}$"}
+				}
+			}
+		}
+	}
+}

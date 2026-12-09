@@ -224,7 +224,7 @@ public final class TierMappingJson
 	 * @param names the names of the defined fields
 	 * @throws IllegalArgumentException if the node is not an object or has another field
 	 */
-	private static void requireFields(JsonNode node, Set<String> names)
+	static void requireFields(JsonNode node, Set<String> names)
 	{
 		JsonFields.requireObject(node, "document");
 		for (String name : node.propertyNames())
