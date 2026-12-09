@@ -10,6 +10,7 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.HarnessProcessResult;
 import com.holdmyspot.cat.common.runner.HarnessSessionTranscripts;
 import com.holdmyspot.cat.common.runner.fakes.test.FakeHarnessCli;
+import com.holdmyspot.cat.common.runner.fakes.test.ServedConversation;
 import com.holdmyspot.cat.common.runner.fakes.test.TestHarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 
@@ -245,6 +246,32 @@ public final class CodexProcessTest
 
 			requireThat(copied.requests("thread/start").getFirst().has("ephemeral"), "ephemeral").isFalse();
 			requireThat(Files.exists(directory.resolve("rollouts/rollout-root.jsonl")), "copied").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that a session that launched a Codex session reads its thread ID from {@code request-session
+	 * --session-id} before any turn, the same answer that a Claude Code session gives once its first turn begins, and
+	 * that the ID stays available after the conversation ended.
+	 *
+	 * @throws IOException if the conversation cannot be served
+	 */
+	@Test(timeOut = 30_000)
+	public void givesThreadIdBeforeAnyTurn() throws IOException
+	{
+		// Requirement: R-I12
+		try (TemporaryDirectories directories = new TemporaryDirectories();
+			CodexProcess process = new AppServer(NO_ANSWER, NO_ANSWER).start(directories))
+		{
+			String notReported = "75|the harness has not reported the session ID yet\n";
+			try (ServedConversation conversation = ServedConversation.start(directories, process))
+			{
+				requireThat(conversation.awaitSessionIdOtherThan(notReported), "beforeAnyTurn").
+					isEqualTo("0|" + ROOT_THREAD + "\n");
+				conversation.send("{\"end\": true}");
+				requireThat(conversation.awaitSessionIdOtherThan(notReported), "afterEnd").
+					isEqualTo("0|" + ROOT_THREAD + "\n");
+			}
 		}
 	}
 

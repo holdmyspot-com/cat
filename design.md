@@ -5211,7 +5211,7 @@ session, which makes Claude Code refuse those calls, was rejected (Q27): it also
 `SSH_AUTH_SOCK`, Git and tool settings and file access from every command (H48), so a child would not get what its
 parent has.
 
-**Requested sessions (user rulings, 2026-10-23):** `request-session` starts a session that requests no sessions of its own, so it refuses `--session-requests`, `--request-depth`, `--agent`, `--max-concurrency` and `--capacity-wait`; those are options of the runner launchers `claude-runner` and `codex-runner`, which the refusal names. Claude reports its session ID, so the `session_id` record, only after the first turn arrives. A launcher that holds a session (`--conversation` or `--input`, including `request-session --conversation`) holds a lock until its process ends, and the server stops the session when the launcher's process ends, including when a shell that ran it exits and takes it along; run the launcher as one command that keeps running until the session ends. A caller that passes `--session-requests <count>` lets the session
+**Requested sessions (user rulings, 2026-10-23):** `request-session` starts a session that requests no sessions of its own, so it refuses `--session-requests`, `--request-depth`, `--agent`, `--max-concurrency` and `--capacity-wait`; those are options of the runner launchers `claude-runner` and `codex-runner`, which the refusal names. Claude reports its session ID, so the `session_id` record, only after the first turn arrives, which is why the asking session reads the ID with `request-session --session-id` ("Resuming a nested session" below) and never waits for the record before it sends the first turn. A launcher that holds a session (`--conversation` or `--input`, including `request-session --conversation`) holds a lock until its process ends, and the server stops the session when the launcher's process ends, including when a shell that ran it exits and takes it along; run the launcher as one command that keeps running until the session ends. A caller that passes `--session-requests <count>` lets the session
 request up to that many sessions over its life; the default, `0`, allows none, and the optimizer allows none in its
 trials. The session requests one by running the `request-session` launcher that the runner names in its environment,
 with the harness, a project directory, one or more prompt files or `--conversation <folder>`, a model and an effort and,
@@ -5820,7 +5820,9 @@ is in `events.jsonl` before its `turn_end` line, so the asking session waits for
 (user request, 2026-11-11: a driving session reads tens of records instead of tens of thousands). `request-session
 --reply <folder> --turn <n>` prints turn `n`'s reply or failure reason and exits 0 when the turn completed, 1 when it
 failed or the conversation ended without it, and 75 while it has not ended; `--status-only` omits the reply, so it
-serves as `wait-until`'s check without putting the reply in the wait's output. An interrupt ends only the turn in
+serves as `wait-until`'s check without putting the reply in the wait's output. `request-session --session-id <folder>`
+prints the harness's ID of the child's session, as "Resuming a nested session" below describes. An interrupt ends only
+the turn in
 progress, with the status `interrupted`, in both harnesses, and the conversation continues; Claude Code reports an
 interrupted turn as failed, and the launcher reports it as interrupted and keeps the child. A turn that fails while the
 harness keeps running, such as one that a provider error or a usage limit rejects, ends only that turn, with the status
@@ -5940,6 +5942,21 @@ emptied as corrupt. A slot holds a retained nested session while its `session.js
 end, so a server that crashed leaves its nested sessions retained too. A nested session that ends any other way, at
 `{"end": true}`, at the end of its `--input`, at a refusal, a failure or its time limit, or when its harness exits,
 ended normally: its results copy is made as for any nested session, its slot is emptied, and it cannot be resumed.
+
+The asking session reads that ID in one way, whichever harness runs the session (user ruling, 2026-12-09):
+`request-session --session-id <path>`, where `<path>` is the conversation's folder, or the file that `--output` names
+for a launch without `--conversation`. The command submits nothing and needs no server. It reads the `session_id` line
+from the file, so it answers the same way when the asking session lost the launcher's output, whether the connection
+dropped, its own context was replaced or the launcher ended, as long as it holds the path. It prints the ID alone and
+exits `0` once the harness has reported it; Codex has reported it by the time the launcher writes `started`, and Claude
+Code only once its `init` event arrives, after the first turn has begun, so the same call on a Claude Code session
+before its first turn answers as below. While the file holds no `session_id` line it prints `the harness has not
+reported the session ID yet` and exits `75`, as `--reply` does for a turn that has not ended, and the caller asks again
+later. For a conversation that ended (its `ended` line) without one it prints `the conversation ended as <status> before
+the harness reported a session ID` and exits `1`, because no ID will come and the session has nothing to resume. A
+transcript has no `ended` line, and a launcher that was killed writes none, so for them the answer stays `75` until the
+line is there. The command exits `2` when `<path>` cannot be read, as `--reply` does. The runner rule tells the asking
+session to send its first turn and then ask for the ID, never to wait for the line first.
 
 Only the session that started a nested session can resume it, through the server that serves that session, after its
 harness has resumed the session under its own ID. It runs the same harness's runner launcher with

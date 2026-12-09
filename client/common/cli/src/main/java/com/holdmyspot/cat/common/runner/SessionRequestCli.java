@@ -48,6 +48,10 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * turn {@code n} of the conversation in {@code <folder>}, as {@link ConversationReply#print} describes, and exits
  * with that method's status, so that it also serves as the check of a wait for the turn to end.
  * <p>
+ * With {@code --session-id <folder-or-transcript>}, the command submits nothing either: it prints the identifier that
+ * the harness gave the session that the conversation's folder, or the transcript of a launch without a conversation,
+ * belongs to, as {@link SessionIdLookup#print} describes, whichever harness runs the session.
+ * <p>
  * Inside a nested session, the command writes its requests for the nested session's runner, which chooses the source
  * home of the requested session, so a request that names {@code --home} is refused with status 2 before it is written.
  * Outside a nested session, a harness session's command writes them for the session's {@link RequestServer}, and is
@@ -55,6 +59,10 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  */
 public final class SessionRequestCli
 {
+	/**
+	 * The option that asks for the identifier that the harness gave a launched session.
+	 */
+	private static final String SESSION_ID_OPTION = "--session-id";
 	private static final String REQUEST_ID_PATTERN = "[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}";
 	/**
 	 * The option of a runner launcher that lets the session it starts request sessions of its own.
@@ -132,7 +140,8 @@ public final class SessionRequestCli
 				"[--plugin <dir>]... --model <name> --effort <level> " +
 				"[--install-cat] [--session-transcripts] [--extra-permissions <file>] " +
 				"[--home <dir>] | " +
-				"--await <id> [--wait <seconds>] | --reply <folder> --turn <n> [--status-only]");
+				"--await <id> [--wait <seconds>] | --reply <folder> --turn <n> [--status-only] | " +
+				"--session-id <folder-or-transcript>");
 			return 0;
 		}
 		if (args.length > 0 && args[0].equals("--reply"))
@@ -145,6 +154,19 @@ public final class SessionRequestCli
 			{
 				// A conversation that cannot be read is not a turn that failed, so a wait on it must not end as failed
 				errors.println("Cannot read the conversation: " + e);
+				return HarnessRunnerOptions.REFUSED_LAUNCH_STATUS;
+			}
+		}
+		if (args.length > 0 && args[0].equals(SESSION_ID_OPTION))
+		{
+			try
+			{
+				return HarnessRunnerOptions.refusingInvalidArguments(() -> sessionId(args, output), errors);
+			}
+			catch (IOException e)
+			{
+				// A record that cannot be read is not an ID that the harness failed to report
+				errors.println("Cannot read the session record: " + e);
 				return HarnessRunnerOptions.REFUSED_LAUNCH_STATUS;
 			}
 		}
@@ -223,6 +245,28 @@ public final class SessionRequestCli
 		if (folder == null || turn == null)
 			throw new InvalidArgumentsException("--reply requires a folder and --turn");
 		return ConversationReply.print(folder, turn, statusOnly, output);
+	}
+
+	/**
+	 * Prints the identifier that the harness gave a launched session, as {@link SessionIdLookup#print} does.
+	 *
+	 * @param args   {@code --session-id <folder-or-transcript>}
+	 * @param output receives the identifier or the reason that there is none
+	 * @return the status that {@link SessionIdLookup#print} returns
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if the options are incomplete, unknown, repeated, or invalid
+	 * @throws IOException              if the record cannot be read
+	 */
+	public static int sessionId(String[] args, PrintWriter output) throws IOException
+	{
+		requireThat(args, "args").isNotNull();
+		requireThat(output, "output").isNotNull();
+		if (args.length != 2 || !args[0].equals(SESSION_ID_OPTION))
+		{
+			throw new InvalidArgumentsException(SESSION_ID_OPTION + " takes one conversation folder or transcript and " +
+				"no other option or argument");
+		}
+		return SessionIdLookup.print(Path.of(args[1]), output);
 	}
 
 	/**

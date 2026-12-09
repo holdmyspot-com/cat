@@ -40,6 +40,14 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 public final class HarnessRunnerBridge
 {
 	/**
+	 * The {@code type} of the record that tells the client the identifier that the harness gave the session.
+	 */
+	static final String SESSION_ID_RECORD = "session_id";
+	/**
+	 * The field of {@link #SESSION_ID_RECORD} that holds the identifier.
+	 */
+	static final String SESSION_ID_FIELD = "session_id";
+	/**
 	 * How often the bridge checks a conversation for the asking session's next message.
 	 */
 	private static final Duration CONVERSATION_POLL = Duration.ofMillis(100);
@@ -1124,8 +1132,8 @@ public final class HarnessRunnerBridge
 			manager.recordHarnessSession(session.nestedSession(), id.get());
 		if (!recorded.compareAndSet(false, true))
 			return;
-		ObjectNode response = event(session.scope(), "session_id");
-		response.put("session_id", id.get());
+		ObjectNode response = event(session.scope(), SESSION_ID_RECORD);
+		response.put(SESSION_ID_FIELD, id.get());
 		client.write(response);
 	}
 
