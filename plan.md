@@ -10842,6 +10842,11 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Not defects:** the owner launcher stays alive until the conversation ends (the E1 loop never sent `{"end": true}`); the rerun loop sends it when it stops.
 - **Tier and dependencies:** `executor-high`. Queued, not started: it waits for the WI-290/291/292 integration so one release carries them, then WI-289 triage decides the order. 2026-12-09.
 
+### WI-294 — The shipped runner rule says the `session_id` line arrives when a session starts (found by WI-291, 2026-12-09)
+
+- **Problem:** `client/common/rules/src/main/resources/rules/include/common/harness-runners.md`, "Resuming a session", says a line beginning `{"type":"session_id"` reaches from-child.jsonl when the launched session starts. For Claude it arrives only after the first turn, so a coordinator that waits for it before sending the first turn waits forever. Rule text goes through the rule-approval route, so the change is proposed to the user, not edited directly.
+- **Tier:** `executor-low` once approved. Queued, 2026-12-09.
+
 ### WI-260 — Select optimizer profiles by role and profile token usage by stage, role and tier
 
 - **Status:** done 2026-12-08 on branch `wi260int`, except the live exercises and the partial points below. Done: the
