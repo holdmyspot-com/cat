@@ -5,6 +5,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.UnwritableFolder;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
+import com.holdmyspot.cat.common.installation.CapacityLocks;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort;
 import com.holdmyspot.cat.common.optimizer.store.TierMapping;
@@ -57,6 +58,33 @@ public final class TierMappingFolderTest
 				TierMappingFixture.seed(mapping, harness, scope.roleAgents());
 
 				requireThat(mapping.readEntries(harness), "entries").isNotEmpty();
+			}
+		}
+	}
+
+	/**
+	 * The folder of the stored tier mapping is below the user's CAT lock directory, the one place outside the project
+	 * that the installer lets every sandboxed command write, and not in the harness's plugin data.
+	 *
+	 * @throws IOException if the test directories cannot be used
+	 */
+	@Test
+	public void folderIsBelowCatLockDirectory() throws IOException
+	{
+		// Requirement: R-E28
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("tier-mapping-folder-project-"));
+			Path home = cleanup.add(Files.createTempDirectory("tier-mapping-folder-home-"));
+			for (Harness harness : Harness.values())
+			{
+				try (TestOptimizerCommandScope<FakeSessionPort> scope = TestOptimizerCommandScope.of(harness, project))
+				{
+					scope.useHome(home);
+
+					requireThat(scope.tierMappingFolder(), "folder").
+						isEqualTo(CapacityLocks.root(home).resolve("tier-mapping"));
+				}
 			}
 		}
 	}

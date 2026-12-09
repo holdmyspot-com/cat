@@ -123,7 +123,8 @@ public final class CampaignTiers implements RoleTiers
 	 *
 	 * @param kind the kind
 	 * @return the entry
-	 * @throws IOException if the entry cannot be read, measured, stored or pinned
+	 * @throws IOException if the entry cannot be read, measured, stored or pinned, or the folder of the tier mapping
+	 *   cannot be written, which is checked before the measurement spends a session
 	 */
 	private TierMappingEntry entry(TierKind kind) throws IOException
 	{
@@ -144,7 +145,10 @@ public final class CampaignTiers implements RoleTiers
 			if (valid.isPresent())
 				entry = valid.get();
 			else
+			{
+				mapping.requireWritable();
 				entry = measure(kind);
+			}
 			entry = read(store.writeAssertionCheck(campaignId, pinKey(harness, kind),
 				TierMappingJson.writeEntry(json, entry)));
 		}

@@ -440,12 +440,6 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 		return home;
 	}
 
-	@Override
-	protected Path dataDirectory()
-	{
-		return home().resolve("plugins/data/cat-cat");
-	}
-
 	/**
 	 * Returns the folder that holds the stored tier mapping, which the scope chooses as a command does.
 	 *

@@ -29,8 +29,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The tier mapping of one harness: the tier that each kind's sessions run at, kept in the harness's CAT data
- * directory outside every project.
+ * The tier mapping of one harness: the tier that each kind's sessions run at, kept in the user's CAT lock
+ * directory, outside every project and in the one place that a sandboxed command may write.
  * <p>
  * The directory holds one subdirectory per role and, in it, one per kind. A kind's directory holds {@code cases.json},
  * the kind cases that the harnesses share, and one {@code <harness>.json} entry per harness.

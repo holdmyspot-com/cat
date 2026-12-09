@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.HomeProject;
 import com.holdmyspot.cat.common.JvmScope;
 import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.SessionIgnore;
+import com.holdmyspot.cat.common.installation.CapacityLocks;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
@@ -741,22 +742,17 @@ public abstract class AbstractOptimizerCommandScope extends AbstractJvmScope imp
 	protected abstract SessionDirectory openSessionDirectory() throws CommandRefusedException, IOException;
 
 	/**
-	 * Returns the harness's CAT data directory, which outlives campaigns, sessions and plugin updates.
-	 *
-	 * @return the directory, which may not exist
-	 * @throws IllegalStateException if this scope is closed
-	 */
-	protected abstract Path dataDirectory();
-
-	/**
-	 * Returns the directory that holds the stored tier mapping, which no project owns.
+	 * Returns the directory that holds the stored tier mapping, which no project owns. It is below the user's CAT lock
+	 * directory and not in the harness's plugin data, because the sandbox of every harness keeps the plugin data
+	 * read-only for the commands that measure, and the lock directory is the one place outside the project that the
+	 * installer lets them write.
 	 *
 	 * @return the directory, which may not exist
 	 * @throws IllegalStateException if this scope is closed
 	 */
 	protected Path tierMappingDirectory()
 	{
-		return dataDirectory().resolve("tier-mapping");
+		return CapacityLocks.tierMapping(home());
 	}
 
 	/**
