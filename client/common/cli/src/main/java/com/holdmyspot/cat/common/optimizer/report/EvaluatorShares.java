@@ -24,11 +24,12 @@ import java.util.TreeMap;
  * @param sessions the evaluator sessions that the harness started
  * @param xhighSessions the evaluator sessions that ran under the xhigh-tier evaluator agent
  * @param sessionsWithoutAgent the evaluator sessions whose records name no agent
- * @param sessionReasons the xhigh-tier evaluator's sessions by the work that they did
+ * @param sessionStages the xhigh-tier evaluator's sessions by the label of the stage that started each, because a
+ *   session's record names a stage and no reason
  */
 public record EvaluatorShares(Harness harness, int assertions, int xhighAssertions,
 	Map<String, Integer> assertionReasons, int sessions, int xhighSessions, int sessionsWithoutAgent,
-	Map<String, Integer> sessionReasons)
+	Map<String, Integer> sessionStages)
 {
 	/**
 	 * Creates the shares of a harness.
@@ -40,7 +41,8 @@ public record EvaluatorShares(Harness harness, int assertions, int xhighAssertio
 	 * @param sessions the evaluator sessions that the harness started
 	 * @param xhighSessions the evaluator sessions that ran under the xhigh-tier evaluator agent
 	 * @param sessionsWithoutAgent the evaluator sessions whose records name no agent
-	 * @param sessionReasons the xhigh-tier evaluator's sessions by the work that they did
+	 * @param sessionStages the xhigh-tier evaluator's sessions by the label of the stage that started each, because a
+ *   session's record names a stage and no reason
 	 * @throws NullPointerException if any argument is null
 	 * @throws IllegalArgumentException if a count is negative or exceeds the count that contains it
 	 */
@@ -54,9 +56,9 @@ public record EvaluatorShares(Harness harness, int assertions, int xhighAssertio
 		requireThat(xhighSessions, "xhighSessions").isNotNegative();
 		requireThat(sessionsWithoutAgent, "sessionsWithoutAgent").isNotNegative();
 		requireThat(xhighSessions + sessionsWithoutAgent, "classifiedSessions").isLessThanOrEqualTo(sessions);
-		requireThat(sessionReasons, "sessionReasons").isNotNull();
+		requireThat(sessionStages, "sessionStages").isNotNull();
 		assertionReasons = Collections.unmodifiableMap(new TreeMap<>(assertionReasons));
-		sessionReasons = Collections.unmodifiableMap(new TreeMap<>(sessionReasons));
+		sessionStages = Collections.unmodifiableMap(new TreeMap<>(sessionStages));
 	}
 
 	/**
@@ -68,7 +70,7 @@ public record EvaluatorShares(Harness harness, int assertions, int xhighAssertio
 	{
 		String line = harness.commandName() + ": " + xhighAssertions + " of " + assertions +
 			" evaluated assertions (" + percent(xhighAssertions, assertions) + ") use the xhigh-tier evaluator";
-		return line + reasons(xhighAssertions, assertionReasons);
+		return line + counts(xhighAssertions, assertionReasons, "");
 	}
 
 	/**
@@ -81,7 +83,7 @@ public record EvaluatorShares(Harness harness, int assertions, int xhighAssertio
 		StringBuilder line = new StringBuilder(harness.commandName());
 		line.append(": ").append(xhighSessions).append(" of ").append(sessions).append(" evaluator sessions (").
 			append(percent(xhighSessions, sessions)).append(") ran on the xhigh-tier evaluator").
-			append(reasons(xhighSessions, sessionReasons));
+			append(counts(xhighSessions, sessionStages, " (by the stage that started them)"));
 		if (sessionsWithoutAgent == 1)
 			line.append("; 1 session without an agent");
 		else if (sessionsWithoutAgent > 1)
@@ -90,20 +92,21 @@ public record EvaluatorShares(Harness harness, int assertions, int xhighAssertio
 	}
 
 	/**
-	 * Returns the text that divides a count by reason.
+	 * Returns the text that divides a count by reason or stage.
 	 *
-	 * @param count the count that the reasons divide
-	 * @param reasons the count of each reason, in the order to show them
-	 * @return the empty text if the count is zero, otherwise a colon and the reasons
+	 * @param count the count that the parts divide
+	 * @param parts the count of each reason or stage, in the order to show them
+	 * @param note the text that says what the parts are, which follows the count and precedes the colon
+	 * @return the empty text if the count is zero, otherwise the note, a colon and the parts
 	 */
-	private static String reasons(int count, Map<String, Integer> reasons)
+	private static String counts(int count, Map<String, Integer> parts, String note)
 	{
 		if (count == 0)
 			return "";
-		List<String> parts = new ArrayList<>();
-		for (Map.Entry<String, Integer> entry : reasons.entrySet())
-			parts.add(entry.getKey() + " " + entry.getValue());
-		return ": " + String.join(", ", parts);
+		List<String> texts = new ArrayList<>();
+		for (Map.Entry<String, Integer> entry : parts.entrySet())
+			texts.add(entry.getKey() + " " + entry.getValue());
+		return note + ": " + String.join(", ", texts);
 	}
 
 	/**

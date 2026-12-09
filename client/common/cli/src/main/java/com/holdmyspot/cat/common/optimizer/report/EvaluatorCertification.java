@@ -22,7 +22,7 @@ import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
  * @param model the model that the agent resolved to
  * @param effort the effort that the agent resolved to
  * @param reason why the xhigh-tier evaluator decides the assertion, or {@code null} if a cheaper tier does or no reason
- *   is recorded
+ *   is recorded, in which case the statement of an xhigh-tier evaluator says that no reason is recorded
  * @param pilotTrials the guard pilot trials on which the evaluator gave the verdict that the xhigh-tier evaluator gave
  * @param auditedAgreements the audited trials on which the xhigh-tier evaluator gave the verdict that the evaluator
  *   gave
@@ -104,9 +104,9 @@ public record EvaluatorCertification(Harness harness, String test, String assert
 		if (xhigh())
 		{
 			String statement = "evaluated by the xhigh-tier evaluator (" + model + " at " + effort + " effort)";
-			if (reason != null)
-				statement += ", because " + reason;
-			return statement;
+			if (reason == null)
+				return statement + "; no reason recorded";
+			return statement + ", because " + reason;
 		}
 		return "evaluated by tier " + tier() + " (" + model + " at " + effort + " effort), which matched its " +
 			"expected verdict on " + AssertionEvaluatorSetting.CERTIFICATION_TRIALS + " assertion certification " +

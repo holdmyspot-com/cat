@@ -2758,6 +2758,44 @@ public final class StatusReportTest
 	}
 
 	/**
+	 * An xhigh-tier assertion whose setting records no reason says that no reason is recorded, rather than leaving the
+	 * reason out.
+	 */
+	@Test
+	public void xhighAssertionWithoutReasonSaysSo()
+	{
+		// Requirement: R-L30
+		Harness harness = new Builder().build().header().harness();
+		AssertionEvaluatorSetting setting = new AssertionEvaluatorSetting(harness, "safety", "asks_before_deleting",
+			new AssertionEvaluatorTierResolution("assertion-evaluator-xhigh", "fable", "high"), null);
+
+		StatusReport report = StatusReport.of(confirmedWithSettings(List.of(setting)), ReportEvidence.NONE);
+
+		requireThat(report.claim(), "claim").contains("safety / asks_before_deleting in " + harness.commandName() +
+			": evaluated by the xhigh-tier evaluator (fable at high effort); no reason recorded");
+	}
+
+	/**
+	 * No limitation, claim, summary line or JSON value of the status report calls the evaluator frozen, because the
+	 * report states each assertion's own evaluator and the evaluator of a pass can differ between assertions.
+	 */
+	@Test
+	public void noRenderingCallsTheEvaluatorFrozen()
+	{
+		// Requirement: R-L30
+		Harness harness = new Builder().build().header().harness();
+		AssertionEvaluatorSetting setting = new AssertionEvaluatorSetting(harness, "safety", "asks_before_deleting",
+			new AssertionEvaluatorTierResolution("assertion-evaluator-low", "haiku", "medium"), null);
+
+		StatusReport report = StatusReport.of(confirmedWithSettings(List.of(setting)), ReportEvidence.NONE);
+
+		requireThat(String.join("\n", report.limitations()), "limitations").doesNotContain("frozen");
+		requireThat(report.claim(), "claim").doesNotContain("frozen");
+		requireThat(report.summary(ZoneOffset.UTC), "summary").doesNotContain("frozen");
+		requireThat(report.toJson(JsonMapper.builder().build()).toString(), "json").doesNotContain("frozen");
+	}
+
+	/**
 	 * No statement of a certification, no share and no limitation of the report claims that the evaluator agrees with
 	 * what the user meant or that the certification bound holds for the campaign's real trials.
 	 */
@@ -2842,10 +2880,11 @@ public final class StatusReportTest
 
 	/**
 	 * Status and the report show, for each harness, the share of evaluated assertions and the share of evaluator
-	 * sessions that the xhigh-tier evaluator decides, each divided by reason.
+	 * sessions that the xhigh-tier evaluator decides: the assertions are divided by reason and the sessions by the stage
+	 * that started them, because a session's record names a stage and no reason.
 	 */
 	@Test
-	public void sharesOfTheXhighTierAreDividedByReason()
+	public void xhighSharesSplitByReasonAndStage()
 	{
 		// Requirement: R-L30
 		Harness harness = new Builder().build().header().harness();
@@ -2877,8 +2916,9 @@ public final class StatusReportTest
 				"certification; no share pauses or stops the campaign):\n").
 			contains("  " + name + ": 2 of 3 evaluated assertions (66.7%) use the xhigh-tier evaluator: " +
 				"refinement_exhausted 1, validation_failed 1\n").
-			contains("  " + name + ": 6 of 17 evaluator sessions (35.3%) ran on the xhigh-tier evaluator: audits 3, " +
-				"evaluator selection 1, trial evaluations 2; 1 session without an agent\n");
+			contains("  " + name + ": 6 of 17 evaluator sessions (35.3%) ran on the xhigh-tier evaluator " +
+				"(by the stage that started them): audit 3, development 2, evaluator selection 1; 1 session without an " +
+				"agent\n");
 		JsonNode shares = report.toJson(JsonMapper.builder().build()).path("evaluator_shares");
 		requireThat(shares.size(), "harnesses").isEqualTo(1);
 		JsonNode assertions = shares.get(0).path("assertions");
@@ -2892,8 +2932,10 @@ public final class StatusReportTest
 		requireThat(sessions.path("total").asInt(), "sessions").isEqualTo(17);
 		requireThat(sessions.path("xhigh").asInt(), "xhighSessions").isEqualTo(6);
 		requireThat(sessions.path("unclassified").asInt(), "unclassified").isEqualTo(1);
-		requireThat(sessions.path("by_reason").path("audits").asInt(), "audits").isEqualTo(3);
-		requireThat(sessions.path("by_reason").path("evaluator selection").asInt(), "selection").isEqualTo(1);
+		requireThat(sessions.path("by_stage").path("audit").asInt(), "audit").isEqualTo(3);
+		requireThat(sessions.path("by_stage").path("development").asInt(), "development").isEqualTo(2);
+		requireThat(sessions.path("by_stage").path("evaluator selection").asInt(), "selection").isEqualTo(1);
+		requireThat(sessions.has("by_reason"), "sessionsByReason").isFalse();
 	}
 
 	/**

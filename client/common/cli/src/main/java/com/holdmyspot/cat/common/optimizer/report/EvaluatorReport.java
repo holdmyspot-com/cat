@@ -6,7 +6,6 @@ import com.holdmyspot.cat.common.optimizer.campaign.AuditEntry;
 import com.holdmyspot.cat.common.optimizer.campaign.AuditLog;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
-import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorSetting;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
@@ -26,9 +25,8 @@ import java.util.TreeMap;
  * does.
  * <p>
  * An assertion that the contract records no setting for is decided by the xhigh-tier evaluator, as a contract confirmed
- * before evaluator selection existed has no settings at all. Audit counts do not name a harness, so a campaign that
- * more than one harness evaluates attributes no audited trial to a harness's evaluator, which can only understate
- * its agreement counts.
+ * before evaluator selection existed has no settings at all. Each audited trial is attributed to the harness whose
+ * evaluators decided it, so a campaign that more than one harness evaluates counts it for that harness only.
  * <p>
  * <b>Thread Safety:</b> This class is immutable and thread-safe.
  *
@@ -77,7 +75,7 @@ public record EvaluatorReport(List<EvaluatorCertification> certifications, List<
 		Contract contract = campaign.contract();
 		TokenUsageProfile usage = evidence.tokenUsage();
 		Set<Harness> harnesses = EnumSet.copyOf(campaign.header().evaluationHarnesses());
-				List<EvaluatorCertification> certifications = new ArrayList<>();
+		List<EvaluatorCertification> certifications = new ArrayList<>();
 		List<EvaluatorShares> shares = new ArrayList<>();
 		for (Harness harness : harnesses)
 		{
@@ -108,7 +106,7 @@ public record EvaluatorReport(List<EvaluatorCertification> certifications, List<
 			int sessions = 0;
 			int xhighSessions = 0;
 			int sessionsWithoutAgent = 0;
-			Map<String, Integer> sessionReasons = new TreeMap<>();
+			Map<String, Integer> sessionStages = new TreeMap<>();
 			if (usage != null)
 			{
 				for (TokenUsageProfile.EvaluatorSessions row : usage.evaluatorSessions())
@@ -121,14 +119,14 @@ public record EvaluatorReport(List<EvaluatorCertification> certifications, List<
 					else if (row.agent().equals(AssertionEvaluatorTiers.XHIGH_AGENT))
 					{
 						xhighSessions += row.sessions();
-						sessionReasons.merge(work(row.stage()), row.sessions(), Integer::sum);
+						sessionStages.merge(row.stage().label(), row.sessions(), Integer::sum);
 					}
 				}
 			}
 			if (assertions > 0 || sessions > 0)
 			{
 				shares.add(new EvaluatorShares(harness, assertions, xhighAssertions, assertionReasons, sessions,
-					xhighSessions, sessionsWithoutAgent, sessionReasons));
+					xhighSessions, sessionsWithoutAgent, sessionStages));
 			}
 		}
 		return new EvaluatorReport(certifications, shares);
@@ -180,24 +178,6 @@ public record EvaluatorReport(List<EvaluatorCertification> certifications, List<
 		AssertionEvaluatorSetting recorded = setting.orElseThrow();
 		return new EvaluatorCertification(harness, test, assertion, recorded.resolution().agent(),
 			recorded.resolution().model(), recorded.resolution().effort(), recorded.reason(), pilot, agreed);
-	}
-
-	/**
-	 * Returns the work that an xhigh-tier evaluator session did, which stands for the reason that it ran because the
-	 * records name no reason for a session.
-	 *
-	 * @param stage the stage that was running when the session started
-	 * @return the work
-	 */
-	private static String work(OptimizationStage stage)
-	{
-		return switch (stage)
-		{
-			case AUDIT -> "audits";
-			case EVALUATOR_SELECTION, GUARD_PILOT -> "evaluator selection";
-			case DEVELOPMENT, BASELINE, CERTIFICATION -> "trial evaluations";
-			case DERIVATION, LINT, REVISION -> "contract checks";
-		};
 	}
 
 	/**

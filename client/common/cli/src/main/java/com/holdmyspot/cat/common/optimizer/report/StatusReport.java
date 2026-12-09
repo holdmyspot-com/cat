@@ -150,7 +150,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	 * The limitations that every result carries.
 	 */
 	private static final List<String> FIXED_LIMITATIONS = List.of(
-		"A pass means the frozen evaluator accepted the response. It is not actual compliance, and the evaluator is not " +
+		"A pass means the evaluator accepted the response. It is not actual compliance, and the evaluator is not " +
 			"calibrated against human review.",
 		"The benchmark covers the contract's tests. It does not cover usage frequencies or scenarios that the " +
 			"contract omits.",
