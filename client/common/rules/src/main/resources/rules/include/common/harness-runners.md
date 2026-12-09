@@ -194,7 +194,7 @@ launch takes this argument list, wrapped here to fit:
 
 The launcher always puts the session's results, its project, artifacts and receipt, into the results folder, which is
 `nested-sessions` in CAT_TEMP when you pass no `--results`. This results copy is the folder `<harness>/<session ID>`
-there, named by the ID that the `session_id` record reports (see "Resuming a session"). Delete that results copy once
+there, named by the nested session's ID (see "Resuming a session"). Delete that results copy once
 nothing needs it.
 
 Every Claude Code session that the launch starts, and every one that its sessions request, uses the credential of a
@@ -345,9 +345,14 @@ line that you wait for will come. The launcher then exits as it does without `--
 ### Resuming a session
 
 A session that you launched stops when this session ends before it, such as when the user stops this session or
-its connection drops, but CAT retains it so that you can continue it later. When the launched session starts, a
-line that begins `{"type":"session_id"` reaches `from-child.jsonl`, or the transcript without `--conversation`, and
-its `session_id` field holds the launched harness session's ID. Note that ID while the session runs.
+its connection drops, but CAT retains it so that you can continue it later. To resume it, you need the harness's ID
+of that session. Do not wait for a `session_id` line in the launcher's output and do not look for the ID in the
+harness's own files: Claude reports its ID only after the first turn begins and Codex reports it at start, and one
+command hides that difference. After you start the session, and in a conversation after you send its first turn,
+read the ID with `request-session --session-id <conversation folder or the --output file>`. It needs no server and
+works after you lost the launcher's output. It exits `0` and prints the ID; it exits `75` and prints "the harness has
+not reported the session ID yet", in which case run it again after the session has made progress; it exits `1` when
+the conversation ended without an ID. Keep the ID with the work it belongs to.
 
 Once this session is resumed, start the request server again as above, then continue the launched session with the
 runner launcher of its harness and a new conversation folder:
