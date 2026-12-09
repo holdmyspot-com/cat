@@ -6,12 +6,13 @@ package com.holdmyspot.cat.common.optimizer.execution;
 public enum AlteredAssertionCheckResult
 {
 	/**
-	 * The check has not run on the entry. A later campaign may reuse the entry.
+	 * The check has not run on the entry, because tuning ended before the tier agreed with every assertion tuning trial
+	 * or before the check started. No later campaign reuses the entry.
 	 */
 	NOT_RUN,
 	/**
 	 * Each altered text drew a verdict that differs from its trial's expected verdict. A later campaign may reuse the
-	 * entry.
+	 * entry. Only an entry with this result is reused.
 	 */
 	PASSED,
 	/**
@@ -23,10 +24,10 @@ public enum AlteredAssertionCheckResult
 	/**
 	 * Indicates whether a later campaign may reuse an entry with this result.
 	 *
-	 * @return {@code true} unless the check failed
+	 * @return {@code true} if the check passed
 	 */
 	public boolean allowsReuse()
 	{
-		return this != FAILED;
+		return this == PASSED;
 	}
 }

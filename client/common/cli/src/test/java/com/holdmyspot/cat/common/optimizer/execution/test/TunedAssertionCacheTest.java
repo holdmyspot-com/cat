@@ -158,9 +158,9 @@ public final class TunedAssertionCacheTest
 		TunedAssertionCache base = baseline();
 		Instant before = fixture().clock.instant().minus(Duration.ofDays(1));
 		CacheEntry first = new CacheEntry(CLAUDE, LOW, "high", "Tuned for the first pair, version 10.", List.of(),
-			AlteredAssertionCheckResult.NOT_RUN, 2, false, ids(base), before);
+			AlteredAssertionCheckResult.PASSED, 2, false, ids(base), before);
 		CacheEntry second = new CacheEntry(CLAUDE, LOW, "medium", "Tuned for the second pair, version 20.", List.of(),
-			AlteredAssertionCheckResult.NOT_RUN, 2, false, ids(base), before);
+			AlteredAssertionCheckResult.PASSED, 2, false, ids(base), before);
 		TunedAssertionCache stored = new TunedAssertionCache(base.assertionId(), base.identity(), base.trials(),
 			List.of(first, second));
 		// The model that two tiers share disagrees on trial 3, and the model of the third tier agrees
@@ -459,6 +459,34 @@ public final class TunedAssertionCacheTest
 	}
 
 	/**
+	 * Verifies that an entry whose altered-assertion check never ran is not reused: the pair is tuned again from the
+	 * user's text and checked, and the new entry replaces the old one.
+	 *
+	 * @throws IOException          if a session or a directory fails
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	@Test
+	public void entryWithoutAPassedCheckIsTunedAgain() throws IOException, InterruptedException
+	{
+		// Requirement: R-L34
+		TunedAssertionCache base = baseline();
+		CacheEntry unchecked = new CacheEntry(CLAUDE, LOW, "high", "Tuned before any check ran, version 5.", List.of(),
+			AlteredAssertionCheckResult.NOT_RUN, 0, true, ids(base), fixture().clock.instant().minus(Duration.ofDays(1)));
+		TunedAssertionCache stored = new TunedAssertionCache(base.assertionId(), base.identity(), base.trials(),
+			List.of(unchecked));
+		SelectionScript script = script(evaluation -> SelectionFixture.expectedOf(evaluation.trial()), new ArrayList<>());
+		EvaluatorSelectionResult result = run(script, fixture().evaluated(), Optional.of(stored), claude(script));
+
+		requireThat(only(result).cacheUses().getFirst().reused(), "reused").isFalse();
+		for (SessionRequest request : script.requests(SessionRole.EVALUATOR))
+			requireThat(request.turns().getFirst(), "evaluatorRequest").doesNotContain("version 5");
+		CacheEntry replaced = entry(result.cache(), CLAUDE, LOW);
+		requireThat(replaced.text(), "text").isEqualTo(ORIGINAL);
+		requireThat(replaced.check(), "check").isEqualTo(AlteredAssertionCheckResult.PASSED);
+		requireThat(result.cache().entries().size(), "entries").isEqualTo(1);
+	}
+
+	/**
 	 * Verifies that tuning and reuse never change the text that the user wrote, and that each harness reads the text of
 	 * its own entry.
 	 *
@@ -574,6 +602,7 @@ public final class TunedAssertionCacheTest
 		requireThat(codex.trialIds().contains("c1-t105"), "codexJoined").isTrue();
 		CacheEntry claude = entry(tuned.cache(), CLAUDE, LOW);
 		requireThat(claude.trialIds().size(), "claudeIds").isEqualTo(SelectionFixture.TRIALS + 1);
+		requireThat(claude.check(), "claudeCheck").isEqualTo(AlteredAssertionCheckResult.PASSED);
 
 		// The claude entry stays valid with the identifiers of the trials that it was tuned on before the trial joined
 		List<String> earlier = claude.trialIds().stream().filter(id -> !id.equals("c1-t105")).toList();

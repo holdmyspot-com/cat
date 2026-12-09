@@ -579,9 +579,20 @@ public final class EvaluatorSelection
 			if (number == MAXIMUM_ATTEMPTS)
 				break;
 			List<TuningRecord> remaining = disagreeing(tune(lane, member, tier, directory, true).records());
-			lane.store(member.harness().name(), tier, remaining.isEmpty(), clock.instant());
+			String name = member.harness().name();
+			lane.store(name, tier, remaining.isEmpty(), clock.instant());
 			if (!remaining.isEmpty())
 				return remaining;
+			// A rewritten text is checked again, because the altered texts are altered versions of the text before it
+			remaining = checkEntry(lane, member, tier, directory);
+			if (!remaining.isEmpty())
+				return remaining;
+			AlteredAssertionCheckResult rechecked = lane.entries.get(State.key(name, tier)).check();
+			if (rechecked == AlteredAssertionCheckResult.FAILED)
+			{
+				attempts.add(new EvaluatorSelectionResult.Attempt(tier, List.of(), List.of(), rechecked));
+				return List.of();
+			}
 		}
 		return List.of();
 	}

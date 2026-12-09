@@ -313,6 +313,36 @@ public final class AlteredAssertionCheckTest
 	}
 
 	/**
+	 * Verifies that a text that a rewrite between validation attempts changed gets altered texts of its own, which the
+	 * check runs again on, and that the entry stores them and its result instead of the earlier text's.
+	 *
+	 * @throws IOException          if a session or a directory fails
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	@Test
+	public void rewrittenTextIsCheckedAgain() throws IOException, InterruptedException
+	{
+		// Requirement: R-L35
+		// The cheapest tier reads certification trial 105 wrongly under the original text only
+		SelectionScript script = new SelectionScript(fixture, evaluation ->
+		{
+			String expected = SelectionFixture.expectedOf(evaluation.trial());
+			if (evaluation.model().equals(CLAUDE_LOW) && evaluation.trial() == 105 && evaluation.version() == 0)
+				return SelectionFixture.opposite(expected);
+			return expected;
+		}, rewriting -> SelectionScript.rewriteAll(fixture, rewriting)).conditions(2);
+		EvaluatorSelectionResult result = run(script, Optional.empty(), claude(script));
+
+		CacheEntry entry = entry(result.cache(), CLAUDE, CLAUDE_LOW);
+		requireThat(entry.text(), "text").isNotEqualTo(SelectionFixture.ORIGINAL_TEXT);
+		requireThat(entry.alteredTexts(), "alteredTexts").isEqualTo(List.of("Altered condition 1 of version 1.",
+			"Altered condition 2 of version 1."));
+		requireThat(entry.check(), "check").isEqualTo(AlteredAssertionCheckResult.PASSED);
+		requireThat(script.checks.stream().filter(request -> request.role() != SessionRole.EVALUATOR).count(),
+			"alteredTextSessions").isEqualTo(2L);
+	}
+
+	/**
 	 * Returns the verdict of an evaluator that ignores the second altered text on the first set of assertion
 	 * certification trials, and reads every other altered text as a different assertion.
 	 *
