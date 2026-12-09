@@ -3773,7 +3773,7 @@ other evaluator tier.
 
 **Xhigh-tier evaluator share.** Status and the report show, for each harness, the share of evaluated assertions whose certified
 evaluator is the xhigh-tier evaluator and the share of evaluator sessions that ran on the xhigh-tier evaluator. The share of assertions is split by reason:
-`refinement_exhausted`, `validation_failed`, `altered_check_failed`, `confirmed_before_calibration`; the share of sessions is split by the stage that started each session (audit, evaluator selection, guard pilot, development, baseline, certification, derivation, lint, revision). The
+`refinement_exhausted`, `validation_failed`, `void_trial_cap` (the last validation attempt ended at the cap of 10 void trials), `altered_check_failed`, `confirmed_before_calibration`; the share of sessions is split by the stage that started each session (audit, evaluator selection, guard pilot, development, baseline, certification, derivation, lint, revision). The
 share is reported and warned on, and CAT sets no cap on it.
 
 The report takes each assertion's reason from its evaluator setting, and from `confirmed_before_calibration` when the contract records
