@@ -4,6 +4,8 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.FailedAssertion;
+import com.holdmyspot.cat.common.optimizer.campaign.Harness;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
@@ -152,6 +154,10 @@ public final class TrialRun
 
 	private final Object checkpointLock = new Object();
 	private final SessionPort sessions;
+	/**
+	 * The evaluator of each harness whose trials are not evaluated by the owner's evaluator.
+	 */
+	private final Map<Harness, PilotEvaluator> harnessEvaluators;
 	private final Path target;
 	private final EvaluatorProtocol evaluator;
 	private final VerdictRecords verdicts;
@@ -212,7 +218,35 @@ public final class TrialRun
 		GuardPilot.DirectoryRemoval directoryRemoval, int ceiling, String noun, Contract contract,
 		List<? extends TrialBatch> batches, Checkpoint checkpoint, PilotSlice slice)
 	{
+		this(sessions, Map.of(), target, evaluator, verdicts, directoryRemoval, ceiling, noun, contract, batches,
+			checkpoint, slice);
+	}
+
+	/**
+	 * Creates a run in which the trials of some harnesses are evaluated by that harness's own evaluator.
+	 *
+	 * @param sessions          the port that starts the evaluators of every other trial
+	 * @param harnessEvaluators the evaluator that decides each harness's trials, which takes the place of
+	 *                          {@code sessions} and the contract's evaluator for them
+	 * @param target            the project-relative path of the target prompt file, which every staged source holds
+	 * @param evaluator         builds evaluator requests and reads their verdicts
+	 * @param verdicts          the campaign's verdict records
+	 * @param directoryRemoval  deletes a passing trial's project copies
+	 * @param ceiling           the most sessions that run at a time
+	 * @param noun              what the trials belong to in messages, such as {@code pilot}
+	 * @param contract          the proposed contract
+	 * @param batches           the batches to run, in contract order
+	 * @param checkpoint        keeps the batches' in-progress launches, observer decisions and trial results
+	 * @param slice             the slice's time bound, or {@code null} if the run lasts until every trial ends or the
+	 *                          run stops
+	 */
+	public TrialRun(SessionPort sessions, Map<Harness, PilotEvaluator> harnessEvaluators, Path target,
+		EvaluatorProtocol evaluator, VerdictRecords verdicts, GuardPilot.DirectoryRemoval directoryRemoval,
+		int ceiling, String noun, Contract contract, List<? extends TrialBatch> batches, Checkpoint checkpoint,
+		PilotSlice slice)
+	{
 		this.sessions = sessions;
+		this.harnessEvaluators = Map.copyOf(harnessEvaluators);
 		this.target = target;
 		this.evaluator = evaluator;
 		this.verdicts = verdicts;
@@ -223,6 +257,49 @@ public final class TrialRun
 		this.batches = List.copyOf(batches);
 		this.checkpoint = checkpoint;
 		this.slice = slice;
+	}
+
+	/**
+	 * Returns the port that starts the evaluator sessions of a batch's trials.
+	 *
+	 * @param batch the batch
+	 * @return its harness's port, or the owner's if the harness has no evaluator of its own
+	 */
+	private SessionPort evaluatorPort(TrialBatch batch)
+	{
+		PilotEvaluator own = harnessEvaluator(batch);
+		if (own != null)
+			return own.port();
+		return sessions;
+	}
+
+	/**
+	 * Returns the evaluator profile that decides a batch's trials.
+	 *
+	 * @param batch the batch
+	 * @return the evaluator under its harness's xhigh-tier model and effort, or the contract's evaluator if the harness
+	 *   has no evaluator of its own
+	 */
+	private AssertionEvaluatorProfile evaluatorProfile(TrialBatch batch)
+	{
+		PilotEvaluator own = harnessEvaluator(batch);
+		if (own != null)
+			return contract.evaluator().withResolution(own.resolution());
+		return contract.evaluator();
+	}
+
+	/**
+	 * Returns the evaluator of a batch's harness.
+	 *
+	 * @param batch the batch
+	 * @return the evaluator, or {@code null} if the harness has none of its own
+	 */
+	private PilotEvaluator harnessEvaluator(TrialBatch batch)
+	{
+		Optional<Harness> harness = batch.cell().harness();
+		if (harness.isEmpty())
+			return null;
+		return harnessEvaluators.get(harness.get());
 	}
 
 	/**
@@ -588,7 +665,8 @@ public final class TrialRun
 			SessionRequest request = switch (job)
 			{
 				case TrialJob trial -> trialRequest(trial);
-				case EvaluatorJob evaluating -> evaluator.request(contract.evaluator(), evaluating.testCase(),
+				case EvaluatorJob evaluating -> evaluator.request(evaluatorProfile(evaluating.batch()),
+					evaluating.testCase(),
 					evaluating.trial(),
 					evaluating.evaluated(), evaluating.results(), evaluating.section());
 			};
@@ -598,6 +676,8 @@ public final class TrialRun
 			SessionPort port = sessions;
 			if (job instanceof TrialJob trial)
 				port = trial.batch().trialSessions();
+			else if (job instanceof EvaluatorJob evaluating)
+				port = evaluatorPort(evaluating.batch());
 			SessionHandle handle;
 			try
 			{
@@ -815,7 +895,7 @@ public final class TrialRun
 			Map<String, VerdictKey> byId = new LinkedHashMap<>();
 			if (entry.getKey() == EvidenceScope.RESPONSE)
 			{
-				List<VerdictKey> keys = verdicts.keys(contract.evaluator(), testCase, assertions, completed);
+				List<VerdictKey> keys = verdicts.keys(evaluatorProfile(batch), testCase, assertions, completed);
 				for (int i = 0; i < assertions.size(); ++i)
 					byId.put(assertions.get(i).assertion().id(), keys.get(i));
 			}
@@ -956,7 +1036,7 @@ public final class TrialRun
 	 */
 	private ScopeDecision recorded(EvaluatorJob evaluating, List<AssertionVerdict> decided) throws IOException
 	{
-		TrialProfile profile = contract.evaluator().profile();
+		TrialProfile profile = evaluatorProfile(evaluating.batch()).profile();
 		String trial = evaluating.trialName();
 		Map<String, VerdictRecord> counted = new HashMap<>(evaluating.stored());
 		if (evaluating.keys().isEmpty())

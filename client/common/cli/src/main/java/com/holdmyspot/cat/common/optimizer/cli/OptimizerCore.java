@@ -86,6 +86,7 @@ import com.holdmyspot.cat.common.optimizer.execution.KindCaseAuthor;
 import com.holdmyspot.cat.common.optimizer.execution.KindCasesProtocol;
 import com.holdmyspot.cat.common.optimizer.execution.KindProbes;
 import com.holdmyspot.cat.common.optimizer.execution.LeftoverNestedSessions;
+import com.holdmyspot.cat.common.optimizer.execution.PilotEvaluator;
 import com.holdmyspot.cat.common.optimizer.execution.PilotResult;
 import com.holdmyspot.cat.common.optimizer.execution.PilotSlice;
 import com.holdmyspot.cat.common.optimizer.execution.ProcessHandleTerminator;
@@ -5300,9 +5301,31 @@ public final class OptimizerCore implements Core
 		SessionPort owner = recordedSessions(campaign, store, OptimizationStage.GUARD_PILOT);
 		VerdictRecords verdicts = new VerdictRecords(store, campaign.header().id(), campaign.header().harness(),
 			owner.evaluatorVersion());
-		return new GuardPilot(owner, trialSessions(campaign, owner, harnesses, store, OptimizationStage.GUARD_PILOT),
-			fork.workspace(), relativeTarget(campaign),
+		Map<Harness, SessionPort> trials = trialSessions(campaign, owner, harnesses, store,
+			OptimizationStage.GUARD_PILOT);
+		return new GuardPilot(owner, trials, peerEvaluators(trials), fork.workspace(), relativeTarget(campaign),
 			evaluatorPrompt(campaign), verdicts, schema, scope.json(), campaign.ceiling());
+	}
+
+	/**
+	 * Returns the evaluator of each peer harness's pilot trials: the peer's own port under the model and effort of the
+	 * peer's xhigh-tier agent. The owner's trials stay with the owner's evaluator.
+	 *
+	 * @param trials the port of each selected harness
+	 * @return the evaluators of the peer harnesses
+	 * @throws IOException if a peer's xhigh-tier agent cannot be resolved
+	 */
+	private Map<Harness, PilotEvaluator> peerEvaluators(Map<Harness, SessionPort> trials) throws IOException
+	{
+		Map<Harness, PilotEvaluator> evaluators = new EnumMap<>(Harness.class);
+		for (Map.Entry<Harness, SessionPort> trial : trials.entrySet())
+		{
+			if (trial.getKey() == scope.harness())
+				continue;
+			evaluators.put(trial.getKey(), new PilotEvaluator(trial.getValue(),
+				scope.peerEvaluatorTiers(trial.getKey()).xhigh()));
+		}
+		return evaluators;
 	}
 
 	/**

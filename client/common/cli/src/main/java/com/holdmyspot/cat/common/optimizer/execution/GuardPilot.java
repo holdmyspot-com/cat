@@ -108,6 +108,10 @@ public final class GuardPilot
 	private static final String UNFINISHED = "The process that ran the pilot ended before every trial did";
 	private final SessionPort sessions;
 	private final Map<Harness, SessionPort> harnesses;
+	/**
+	 * The evaluator of each harness whose pilot trials its own xhigh-tier evaluator decides.
+	 */
+	private final Map<Harness, PilotEvaluator> harnessEvaluators;
 	private final WorkspacePort workspace;
 	private final Path target;
 	private final DirectoryRemoval directoryRemoval;
@@ -158,7 +162,31 @@ public final class GuardPilot
 		Path target, EvaluatorProtocol evaluator, VerdictRecords verdicts, ProposalSchema schema, JsonMapper json,
 			int ceiling)
 	{
-		this(sessions, harnesses, workspace, target, evaluator, verdicts, schema, json, ceiling,
+		this(sessions, harnesses, Map.of(), workspace, target, evaluator, verdicts, schema, json, ceiling,
+			TemporaryDirectories::deleteRecursively);
+	}
+
+	/**
+	 * Creates a guard pilot in which each listed harness's own xhigh-tier evaluator decides that harness's trials.
+	 *
+	 * @param sessions starts the owner evaluator and settles broker launches for removed harnesses
+	 * @param harnesses starts trial sessions for each selected harness
+	 * @param evaluators the evaluator of each harness whose trials the owner's evaluator does not decide
+	 * @param workspace stages the control source that the trials work in
+	 * @param target the normalized relative path of the target prompt
+	 * @param evaluator writes the evaluator requests and reads their verdicts
+	 * @param verdicts the campaign's stored verdicts, which the pilot's trials take and write as any trial does
+	 * @param schema writes the definition of each prompt test
+	 * @param json reads and writes the hook configurations from which control trials remove the target's dependents
+	 * @param ceiling the maximum number of sessions that run at the same time
+	 * @throws NullPointerException     if any argument or map entry is null
+	 * @throws IllegalArgumentException if {@code target} is absolute or {@code ceiling} is not positive
+	 */
+	public GuardPilot(SessionPort sessions, Map<Harness, SessionPort> harnesses, Map<Harness, PilotEvaluator> evaluators,
+		WorkspacePort workspace, Path target, EvaluatorProtocol evaluator, VerdictRecords verdicts,
+		ProposalSchema schema, JsonMapper json, int ceiling)
+	{
+		this(sessions, harnesses, evaluators, workspace, target, evaluator, verdicts, schema, json, ceiling,
 			TemporaryDirectories::deleteRecursively);
 	}
 
@@ -181,7 +209,8 @@ public final class GuardPilot
 	private GuardPilot(SessionPort sessions, WorkspacePort workspace, Path target, EvaluatorProtocol evaluator,
 		VerdictRecords verdicts, ProposalSchema schema, JsonMapper json, int ceiling, DirectoryRemoval directoryRemoval)
 	{
-		this(sessions, Map.of(), workspace, target, evaluator, verdicts, schema, json, ceiling, directoryRemoval);
+		this(sessions, Map.of(), Map.of(), workspace, target, evaluator, verdicts, schema, json, ceiling,
+			directoryRemoval);
 	}
 
 	/**
@@ -189,6 +218,7 @@ public final class GuardPilot
 	 *
 	 * @param sessions starts the owner evaluator and provides the default trial sessions
 	 * @param harnesses starts trial sessions for the selected harnesses
+	 * @param evaluators the evaluator of each harness whose trials the owner's evaluator does not decide
 	 * @param workspace stages the control source that the trials work in
 	 * @param target the normalized relative path of the target prompt
 	 * @param evaluator writes the evaluator requests and reads their verdicts
@@ -198,9 +228,9 @@ public final class GuardPilot
 	 * @param ceiling the maximum number of sessions that run at the same time
 	 * @param directoryRemoval deletes project directories of passing trials
 	 */
-	private GuardPilot(SessionPort sessions, Map<Harness, SessionPort> harnesses, WorkspacePort workspace,
-		Path target, EvaluatorProtocol evaluator, VerdictRecords verdicts, ProposalSchema schema, JsonMapper json,
-			int ceiling,
+	private GuardPilot(SessionPort sessions, Map<Harness, SessionPort> harnesses,
+		Map<Harness, PilotEvaluator> evaluators, WorkspacePort workspace, Path target, EvaluatorProtocol evaluator,
+		VerdictRecords verdicts, ProposalSchema schema, JsonMapper json, int ceiling,
 		DirectoryRemoval directoryRemoval)
 	{
 		requireThat(sessions, "sessions").isNotNull();
@@ -215,6 +245,7 @@ public final class GuardPilot
 		requireThat(ceiling, "ceiling").isPositive();
 		this.sessions = sessions;
 		this.harnesses = Map.copyOf(harnesses);
+		this.harnessEvaluators = Map.copyOf(evaluators);
 		this.workspace = workspace;
 		this.target = target;
 		this.directoryRemoval = directoryRemoval;
@@ -604,8 +635,8 @@ public final class GuardPilot
 				pilot.stagedOn(new TrialSource(source, control.snapshot(), true, directories.get(harness)));
 			}
 			Map<String, PilotResult> places = pilots;
-			new TrialRun(sessions, target, evaluator, verdicts, directoryRemoval, ceiling, "pilot", contract, pending,
-				() -> checkpoint.save(snapshot(places, pending)), slice).run();
+			new TrialRun(sessions, harnessEvaluators, target, evaluator, verdicts, directoryRemoval, ceiling, "pilot",
+				contract, pending, () -> checkpoint.save(snapshot(places, pending)), slice).run();
 		}
 		for (Pilot pilot : pending)
 			pilots.put(pilot.key(), pilot.result());

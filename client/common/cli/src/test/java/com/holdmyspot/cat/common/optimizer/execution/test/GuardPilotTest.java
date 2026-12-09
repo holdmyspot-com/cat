@@ -14,6 +14,10 @@ import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
+import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
+import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
@@ -27,7 +31,10 @@ import com.holdmyspot.cat.common.optimizer.contract.TrialProfiles;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.contract.test.TierFixtures;
 import com.holdmyspot.cat.common.optimizer.execution.Driver;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionVerdict;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorProtocol;
 import com.holdmyspot.cat.common.optimizer.execution.GuardPilot;
+import com.holdmyspot.cat.common.optimizer.execution.PilotEvaluator;
 import com.holdmyspot.cat.common.optimizer.execution.SnapshotMismatchException;
 import com.holdmyspot.cat.common.optimizer.execution.PilotResult;
 import com.holdmyspot.cat.common.optimizer.execution.PilotSlice;
@@ -588,6 +595,50 @@ public final class GuardPilotTest
 			PilotResult resumedPeer = resumed.get("codex:safety");
 			requireThat(resumedPeer.control(), "peerControl").isNotEqualTo(peerSafety.control());
 			requireThat(resumedPeer.passes("asks_before_deleting"), "resumedPeerPasses").isEqualTo(GuardPilot.TRIALS);
+		}
+	}
+
+	/**
+	 * A peer harness's pilot trials are evaluated in sessions of that harness under its own xhigh-tier model and
+	 * effort, while the owner's trials stay with the owner's evaluator, and each harness's verdicts are stored under
+	 * the evaluator that decided them.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the thread is interrupted
+	 */
+	@Test
+	public void peerTrialsUseThePeerXhighEvaluator() throws IOException, InterruptedException
+	{
+		// Requirement: R-C23
+		Contract contract = sharedContract();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("pilot-peer-evaluator"));
+			FakeWorkspacePort workspace = workspace(directory);
+			SessionScript owner = new SessionScript(directory.resolve("owner"), _ -> "pass");
+			SessionScript peer = new SessionScript(directory.resolve("peer"), _ -> "pass");
+			AssertionEvaluatorTierResolution peerResolution = new AssertionEvaluatorTierResolution(
+				"assertion-evaluator-xhigh", "peer-xhigh-model", "xhigh");
+			TrialProfile peerXhigh = peerResolution.profile();
+			PilotEvaluator peerEvaluator = new PilotEvaluator(peer.port(), peerResolution);
+			GuardPilot pilot = new GuardPilot(owner.port(),
+				Map.of(Harness.CLAUDE, owner.port(), Harness.CODEX, peer.port()), Map.of(Harness.CODEX, peerEvaluator),
+				workspace, PROMPT, both(owner, peer), verdicts(new InMemoryCampaignStore()), new ProposalSchema(json),
+				json, 4);
+
+			pilot.run(contract, List.of(), control(), Set.of(), SELECTION, Map.of(), new SplittableRandom(1));
+
+			int trialsPerHarness = contract.tests().size() * GuardPilot.TRIALS;
+			requireThat(owner.requests(SessionRole.EVALUATOR).size(), "ownerEvaluators").isEqualTo(trialsPerHarness);
+			List<SessionRequest> peerEvaluators = peer.requests(SessionRole.EVALUATOR);
+			requireThat(peerEvaluators.size(), "peerEvaluators").isEqualTo(trialsPerHarness);
+			for (SessionRequest request : peerEvaluators)
+				requireThat(request.profile(), "peerEvaluatorProfile").isEqualTo(peerXhigh);
+			for (SessionRequest request : owner.requests(SessionRole.EVALUATOR))
+			{
+				requireThat(request.profile(), "ownerEvaluatorProfile").
+					isEqualTo(contract.evaluator().profile());
+			}
 		}
 	}
 
@@ -2592,6 +2643,38 @@ public final class GuardPilotTest
 	private static VerdictRecords verdicts(InMemoryCampaignStore store)
 	{
 		return new VerdictRecords(store, CAMPAIGN, Harness.CLAUDE, 1);
+	}
+
+	/**
+	 * Returns an evaluator protocol that lets both scripts read the trials that they evaluate, because each script keeps
+	 * the replies of the trials that its own evaluator requests name.
+	 *
+	 * @param owner the owner's script, whose request and verdicts the protocol returns
+	 * @param peer the peer's script
+	 * @return the protocol
+	 */
+	private static EvaluatorProtocol both(SessionScript owner, SessionScript peer)
+	{
+		EvaluatorProtocol ownerProtocol = owner.evaluator();
+		EvaluatorProtocol peerProtocol = peer.evaluator();
+		return new EvaluatorProtocol()
+		{
+			@Override
+			public SessionRequest request(AssertionEvaluatorProfile profile, DrawnTestCase testCase,
+				SessionResult.Completed evidence, List<EvaluatedAssertion> assertions, List<BuiltInToolResult> results,
+				String evidenceSection)
+			{
+				peerProtocol.request(profile, testCase, evidence, assertions, results, evidenceSection);
+				return ownerProtocol.request(profile, testCase, evidence, assertions, results, evidenceSection);
+			}
+
+			@Override
+			public Optional<List<AssertionVerdict>> verdicts(SessionResult.Completed result,
+				List<EvaluatedAssertion> decided)
+			{
+				return ownerProtocol.verdicts(result, decided);
+			}
+		};
 	}
 
 	/**

@@ -4673,6 +4673,13 @@ public final class OptimizerCoreTest
 			requireThat(pilotsByHarness, "pilotsByHarness").isEqualTo(Set.of("codex", "claude"));
 			requireThat(repository.sessions().developmentTrials().size(), "ownerPilot").isEqualTo(20);
 			requireThat(peer.developmentTrials().size(), "peerPilot").isEqualTo(20);
+			List<SessionRequest> peerEvaluators = peer.requests(SessionRole.EVALUATOR);
+			requireThat(peerEvaluators, "peerEvaluators").isNotEmpty();
+			for (SessionRequest evaluator : peerEvaluators)
+			{
+				requireThat(evaluator.profile(), "peerEvaluatorProfile").
+					isEqualTo(new TrialProfile("codex-xhigh", "xhigh"));
+			}
 			sharedTrialPlugins(repository, peer, id);
 
 			String changedLoaderSettings = "instructionFiles=agents-md";
@@ -5022,7 +5029,7 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Supplies the peer's read-only metadata command and model-free trial sessions.
+	 * Supplies the peer's read-only metadata command, model-free trial sessions and evaluator sessions.
 	 *
 	 * @param repository the project and its owner scope
 	 * @param target the shared target
@@ -5036,8 +5043,17 @@ public final class OptimizerCoreTest
 	{
 		Path scratch = cleanup.add(Files.createTempDirectory("shared-peer-"));
 		AtomicInteger sequence = new AtomicInteger();
+		Path evaluatorOutput = Files.createDirectory(scratch.resolve("evaluator"));
+		Path evaluatorTranscript = Files.createFile(evaluatorOutput.resolve("transcript.jsonl"));
+		Path evaluatorEffects = Files.createDirectory(evaluatorOutput.resolve("effects"));
+		Path evaluatorProject = Files.createDirectory(evaluatorOutput.resolve("initial-project"));
 		SessionScript peer = new SessionScript(repository.scope().clock(), request ->
 		{
+			if (request.role() == SessionRole.EVALUATOR)
+			{
+				return new SessionResult.Completed(evaluatorTranscript, List.of(List.of(evaluation(request))),
+					evaluatorEffects, evaluatorProject, "model", null, null, List.of(), "CLAUDE.md", List.of());
+			}
 			requireThat(request.role(), "peerRole").isEqualTo(SessionRole.TRIAL);
 			requireThat(Files.isRegularFile(request.source().resolve(entry)), "peerEntry").isTrue();
 			return trialResult(request, scratch.resolve("trial-" + sequence.incrementAndGet()));
