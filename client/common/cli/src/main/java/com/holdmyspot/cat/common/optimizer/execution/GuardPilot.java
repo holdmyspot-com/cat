@@ -120,6 +120,10 @@ public final class GuardPilot
 	private final ProposalSchema schema;
 	private final JsonMapper json;
 	private final int ceiling;
+	/**
+	 * The consistency checks of the assertions that the certified non-xhigh tiers evaluate.
+	 */
+	private final PilotChecks checks;
 
 	/**
 	 * Creates a guard pilot.
@@ -233,6 +237,32 @@ public final class GuardPilot
 		VerdictRecords verdicts, ProposalSchema schema, JsonMapper json, int ceiling,
 		DirectoryRemoval directoryRemoval)
 	{
+		this(sessions, harnesses, evaluators, workspace, target, evaluator, verdicts, schema, json, ceiling,
+			directoryRemoval, PilotChecks.none());
+	}
+
+	/**
+	 * Creates a guard pilot with consistency checks.
+	 *
+	 * @param sessions starts the owner evaluator and provides the default trial sessions
+	 * @param harnesses starts trial sessions for the selected harnesses
+	 * @param evaluators the evaluator of each harness whose trials the owner's evaluator does not decide
+	 * @param workspace stages the control source that the trials work in
+	 * @param target the normalized relative path of the target prompt
+	 * @param evaluator writes the evaluator requests and reads their verdicts
+	 * @param verdicts the campaign's stored verdicts, which the pilot's trials take and write as any trial does
+	 * @param schema writes the definition of each prompt test
+	 * @param json reads and writes the control hook configurations
+	 * @param ceiling the maximum number of sessions that run at the same time
+	 * @param directoryRemoval deletes project directories of passing trials
+	 * @param checks the consistency checks of the assertions that a certified non-xhigh tier evaluates
+	 */
+	private GuardPilot(SessionPort sessions, Map<Harness, SessionPort> harnesses,
+		Map<Harness, PilotEvaluator> evaluators, WorkspacePort workspace, Path target, EvaluatorProtocol evaluator,
+		VerdictRecords verdicts, ProposalSchema schema, JsonMapper json, int ceiling,
+		DirectoryRemoval directoryRemoval, PilotChecks checks)
+	{
+		requireThat(checks, "checks").isNotNull();
 		requireThat(sessions, "sessions").isNotNull();
 		requireThat(workspace, "workspace").isNotNull();
 		FileInventory.requireInventoryPath(target, "target");
@@ -254,6 +284,23 @@ public final class GuardPilot
 		this.schema = schema;
 		this.json = json;
 		this.ceiling = ceiling;
+		this.checks = checks;
+	}
+
+	/**
+	 * Returns a pilot that also checks the verdicts of the assertions that a certified non-xhigh tier evaluates: that
+	 * tier evaluates each freshly evaluated assertion of each trial twice with the assertion's tuned text. The checks
+	 * decide no rate and no trial's verdict; they only record whether the tier's verdicts agree with each other and
+	 * with the xhigh evaluator's.
+	 *
+	 * @param checks the checks
+	 * @return the pilot
+	 * @throws NullPointerException if {@code checks} is null
+	 */
+	public GuardPilot withChecks(PilotChecks checks)
+	{
+		return new GuardPilot(sessions, harnesses, harnessEvaluators, workspace, target, evaluator, verdicts,
+			schema, json, ceiling, directoryRemoval, checks);
 	}
 
 	/**
@@ -679,8 +726,15 @@ public final class GuardPilot
 		Harness pilotHarness = null;
 		if (shared)
 			pilotHarness = harness;
+		Map<String, PilotCheck> testChecks = Map.of();
+		Sha256 checkDigest = null;
+		if (harness != null)
+		{
+			testChecks = checks.forTest(harness, test.id());
+			checkDigest = checks.digest(harness, test.id());
+		}
 		return new PilotConditions(cell, pilotHarness, trials, definition,
-			controlIdentity(files, selection, trials, harness, plugins), plugins);
+			controlIdentity(files, selection, trials, harness, plugins, checkDigest), plugins, testChecks);
 	}
 
 	/**
@@ -853,9 +907,10 @@ public final class GuardPilot
 	 * @param definition the identity of the prompt test
 	 * @param control the identity of the control source and execution conditions
 	 * @param plugins the plugins installed by these control trials
+	 * @param checks the consistency check of each assertion that has one, by assertion identifier
 	 */
 	private record PilotConditions(Cell cell, Harness harness, SessionPort trialSessions, Sha256 definition,
-		Sha256 control, List<TrialPlugin> plugins)
+		Sha256 control, List<TrialPlugin> plugins, Map<String, PilotCheck> checks)
 	{
 		/**
 		 * Checks that a stored result describes these controls.
@@ -918,6 +973,12 @@ public final class GuardPilot
 		public String key()
 		{
 			return PilotResult.key(test().id(), conditions.harness());
+		}
+
+		@Override
+		public Map<String, PilotCheck> checks()
+		{
+			return conditions.checks();
 		}
 
 		/**
@@ -1022,7 +1083,7 @@ public final class GuardPilot
 			TestCase testCase = decision.testCase().testCase();
 			trials[decision.position()] = new PilotTrial(decision.position(), testCase.describedValues(),
 				testCase.expectedOutcome(), testCase.boundaryClass(), decision.assertions(), decision.record(),
-				infrastructureAttempts);
+				infrastructureAttempts, decision.consistency());
 		}
 
 		@Override
@@ -1090,15 +1151,23 @@ public final class GuardPilot
 	 * @param trials the trial sessions of the selected harness
 	 * @param harness the assigned harness, or null for an unassigned singleton
 	 * @param plugins the selected trial plugins
+	 * @param checkDigest the description of the consistency checks, or {@code null} if the trials have none
 	 * @return the identity
 	 */
 	private Sha256 controlIdentity(Sha256 files, SourceSelection selection, SessionPort trials, Harness harness,
-		List<TrialPlugin> plugins)
+		List<TrialPlugin> plugins, Sha256 checkDigest)
 	{
-		String conditions = files.hex() + "\nselection\n" + selection.describe() + "\nsession environment version " +
-			trials.sessionEnvironmentVersion() + "\nevaluator version " + sessions.evaluatorVersion();
+		StringBuilder conditions = new StringBuilder(files.hex()).append("\nselection\n").
+			append(selection.describe()).append("\nsession environment version ").
+			append(trials.sessionEnvironmentVersion()).append("\nevaluator version ").
+			append(sessions.evaluatorVersion());
 		if (harness != null && !plugins.isEmpty())
-			conditions += "\ntrial plugins " + new TreeMap<>(MeasurementIdentity.ofPlugins(plugins, Map.of()).values());
-		return Sha256.of(conditions.getBytes(UTF_8));
+		{
+			conditions.append("\ntrial plugins ").
+				append(new TreeMap<>(MeasurementIdentity.ofPlugins(plugins, Map.of()).values()));
+		}
+		if (checkDigest != null)
+			conditions.append("\nconsistency checks ").append(checkDigest.hex());
+		return Sha256.of(conditions.toString().getBytes(UTF_8));
 	}
 }

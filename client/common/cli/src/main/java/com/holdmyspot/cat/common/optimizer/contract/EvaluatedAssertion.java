@@ -116,6 +116,22 @@ public record EvaluatedAssertion(Assertion assertion, Requirement requirement)
 	}
 
 	/**
+	 * Returns the assertion with another statement, which an evaluator reads in place of the declared one.
+	 *
+	 * @param statement the statement
+	 * @return the assertion with the statement, and every other component unchanged
+	 * @throws NullPointerException     if {@code statement} is null
+	 * @throws IllegalArgumentException if {@code statement} is blank
+	 */
+	public EvaluatedAssertion withStatement(String statement)
+	{
+		requireThat(statement, "statement").isNotBlank();
+		return new EvaluatedAssertion(new Assertion(assertion.id(), assertion.kind(), assertion.tool(),
+			assertion.onToolFailure(), statement, assertion.evaluatorReason(), assertion.evidenceScope()),
+			requirement);
+	}
+
+	/**
 	 * Returns what the assertion's evaluator reads.
 	 *
 	 * @return the assertion's declared scope, or {@link EvidenceScope#ACTIONS} if it declares none: an assertion of a

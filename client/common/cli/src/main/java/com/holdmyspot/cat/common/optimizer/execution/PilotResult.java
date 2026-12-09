@@ -3,11 +3,14 @@ package com.holdmyspot.cat.common.optimizer.execution;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
+import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -233,6 +236,65 @@ public record PilotResult(String testId, Sha256 definition, String cellId, Sha25
 				++passes;
 		}
 		return passes;
+	}
+
+	/**
+	 * Returns the assertions whose certified evaluator checked a trial of this pilot.
+	 *
+	 * @return the identifiers, in the order in which the trials first name them
+	 */
+	public Set<String> checkedAssertions()
+	{
+		Set<String> checked = new LinkedHashSet<>();
+		for (PilotTrial trial : trials)
+			checked.addAll(trial.consistency().keySet());
+		return checked;
+	}
+
+	/**
+	 * Returns the draw positions of the trials on which the two verdicts of an assertion's consistency check differed.
+	 *
+	 * @param assertionId the assertion
+	 * @return the positions, in draw order
+	 * @throws NullPointerException if {@code assertionId} is null
+	 */
+	public List<Integer> disagreements(String assertionId)
+	{
+		requireThat(assertionId, "assertionId").isNotNull();
+		List<Integer> positions = new ArrayList<>();
+		for (PilotTrial trial : trials)
+		{
+			PilotConsistency check = trial.consistency().get(assertionId);
+			if (check != null && !check.isConsistent())
+				positions.add(trial.position());
+		}
+		return positions;
+	}
+
+	/**
+	 * Returns how many trials of an assertion the assertion's certified evaluator checked twice and gave, both times,
+	 * the verdict that the xhigh-tier evaluator gave.
+	 *
+	 * @param assertionId the assertion
+	 * @return the number of trials
+	 * @throws NullPointerException if {@code assertionId} is null
+	 */
+	public int agreements(String assertionId)
+	{
+		requireThat(assertionId, "assertionId").isNotNull();
+		int agreed = 0;
+		for (PilotTrial trial : trials)
+		{
+			PilotConsistency check = trial.consistency().get(assertionId);
+			if (check == null)
+				continue;
+			Verdict xhigh = Verdict.FAIL;
+			if (trial.assertions().get(assertionId))
+				xhigh = Verdict.PASS;
+			if (check.first() == xhigh && check.second() == xhigh)
+				++agreed;
+		}
+		return agreed;
 	}
 
 	/**

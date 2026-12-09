@@ -4,7 +4,9 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
+import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.execution.GuardPilot;
+import com.holdmyspot.cat.common.optimizer.execution.PilotConsistency;
 import com.holdmyspot.cat.common.optimizer.execution.PilotResult;
 import com.holdmyspot.cat.common.optimizer.execution.PilotTrial;
 import com.holdmyspot.cat.common.optimizer.execution.PilotTrialRecovery;
@@ -63,6 +65,11 @@ final class PilotFile
 	 * The property that holds the boundary class of a trial's test case, which a trial of an untagged test case omits.
 	 */
 	private static final String BOUNDARY_CLASS = "boundary_class";
+	/**
+	 * The property that holds the two verdicts of a trial's consistency checks by assertion, which a trial without
+	 * checks omits.
+	 */
+	private static final String CONSISTENCY = "consistency";
 	/**
 	 * The first version to store unfinished trials.
 	 */
@@ -138,6 +145,16 @@ final class PilotFile
 				node.put("record", trial.record());
 				ArrayNode attempts = node.putArray("infrastructure_attempts");
 				trial.infrastructureAttempts().forEach(attempts::add);
+				if (!trial.consistency().isEmpty())
+				{
+					ObjectNode consistency = node.putObject(CONSISTENCY);
+					for (Map.Entry<String, PilotConsistency> check : trial.consistency().entrySet())
+					{
+						ObjectNode verdicts = consistency.putObject(check.getKey());
+						verdicts.put("first", check.getValue().first().name());
+						verdicts.put("second", check.getValue().second().name());
+					}
+				}
 			}
 			ArrayNode pending = test.putArray("pending_trials");
 			for (Map.Entry<Integer, PilotTrialRecovery> entry : pilot.pendingTrials().entrySet())
@@ -250,8 +267,15 @@ final class PilotFile
 			if (node.has(BOUNDARY_CLASS))
 				boundaryClass = text(node.get(BOUNDARY_CLASS));
 			List<String> attempts = infrastructureAttempts(node);
+			Map<String, PilotConsistency> consistency = new LinkedHashMap<>();
+			for (Map.Entry<String, JsonNode> check : node.path(CONSISTENCY).properties())
+			{
+				consistency.put(check.getKey(), new PilotConsistency(
+					Verdict.valueOf(text(check.getValue().path("first"))),
+					Verdict.valueOf(text(check.getValue().path("second")))));
+			}
 			trials.add(new PilotTrial(node.get("position").asInt(), values, text(node.path("expected_outcome")),
-				boundaryClass, assertions, text(node.path("record")), attempts));
+				boundaryClass, assertions, text(node.path("record")), attempts, consistency));
 		}
 		String stopReason = null;
 		if (!test.path("stop_reason").isNull())

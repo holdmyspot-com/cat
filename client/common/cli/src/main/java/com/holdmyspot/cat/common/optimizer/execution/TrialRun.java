@@ -5,6 +5,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.FailedAssertion;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
+import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
@@ -152,6 +153,10 @@ public final class TrialRun
 		return reason.toString();
 	}
 
+	/**
+	 * How many fresh sessions of its certified tier check each evaluated assertion of a trial.
+	 */
+	private static final int CHECKS_PER_ASSERTION = 2;
 	private final Object checkpointLock = new Object();
 	private final SessionPort sessions;
 	/**
@@ -356,6 +361,7 @@ public final class TrialRun
 				{
 					case TrialJob trial -> trialEnded(trial, ended.result(), ended.failure());
 					case EvaluatorJob evaluator -> evaluatorEnded(evaluator, ended.result(), ended.failure());
+					case CheckJob check -> checkEnded(check, ended.result());
 				}
 				if (endedTrials() > endedBefore)
 					save();
@@ -540,7 +546,7 @@ public final class TrialRun
 			changed |= job.batch().markDiscard(job.position(), intent);
 		for (Job job : queue)
 		{
-			if (job instanceof EvaluatorJob)
+			if (job instanceof EvaluatorJob || job instanceof CheckJob)
 				changed |= job.batch().markDiscard(job.position(), intent);
 		}
 		if (changed)
@@ -662,6 +668,12 @@ public final class TrialRun
 					continue;
 				job = rest.get();
 			}
+			else if (job instanceof CheckJob check && check.held().isDropped(check.assertionId()))
+			{
+				// The other session of the assertion's check ended without a verdict, so this one decides nothing
+				checkEnds(check.held());
+				continue;
+			}
 			SessionRequest request = switch (job)
 			{
 				case TrialJob trial -> trialRequest(trial);
@@ -669,6 +681,9 @@ public final class TrialRun
 					evaluating.testCase(),
 					evaluating.trial(),
 					evaluating.evaluated(), evaluating.results(), evaluating.section());
+				case CheckJob check -> evaluator.request(contract.evaluator().withResolution(
+					check.check().resolution()), check.testCase(), check.trial(), List.of(check.assertion()),
+					check.results(), check.held().section());
 			};
 			if (slice != null)
 				startedAt.put(job, slice.clock().instant());
@@ -678,6 +693,8 @@ public final class TrialRun
 				port = trial.batch().trialSessions();
 			else if (job instanceof EvaluatorJob evaluating)
 				port = evaluatorPort(evaluating.batch());
+			else if (job instanceof CheckJob check)
+				port = evaluatorPort(check.batch());
 			SessionHandle handle;
 			try
 			{
@@ -760,6 +777,8 @@ public final class TrialRun
 				// An abandoned evaluator is dropped at once instead of waiting for a running session
 				case EvaluatorJob evaluating -> evaluating.scopes().isAbandoned() || !waitsForRunningEvaluator(evaluating);
 				case TrialJob trial -> slice == null || isAdmitted(trial);
+				// A check runs while its trial's evidence exists, so it starts before another trial does
+				case CheckJob _ -> true;
 			};
 			if (startable)
 			{
@@ -795,6 +814,7 @@ public final class TrialRun
 		{
 			case TrialJob _ -> "trial";
 			case EvaluatorJob _ -> "evaluator";
+			case CheckJob _ -> "consistency check";
 		};
 	}
 
@@ -936,7 +956,7 @@ public final class TrialRun
 				return Optional.of(evaluating);
 			// The trial kept the verdict of every assertion of the scope
 			decided(evaluating, new ScopeDecision(VerdictRecords.evaluation(evaluating.assertions(), evaluating.stored(),
-				evaluating.trialName()), evaluating.stored()));
+				evaluating.trialName()), evaluating.stored(), Set.of()));
 			return Optional.empty();
 		}
 		Map<String, VerdictRecord> stored = new HashMap<>(evaluating.stored());
@@ -953,7 +973,7 @@ public final class TrialRun
 		if (missing.isEmpty())
 		{
 			decided(evaluating, new ScopeDecision(VerdictRecords.evaluation(evaluating.assertions(), stored,
-				evaluating.trialName()), stored));
+				evaluating.trialName()), stored, Set.of()));
 			return Optional.empty();
 		}
 		return Optional.of(new EvaluatorJob(evaluating.batch(), evaluating.position(), evaluating.testCase(),
@@ -1041,13 +1061,17 @@ public final class TrialRun
 		TrialProfile profile = evaluatorProfile(evaluating.batch()).profile();
 		String trial = evaluating.trialName();
 		Map<String, VerdictRecord> counted = new HashMap<>(evaluating.stored());
+		Set<String> fresh = new HashSet<>();
+		for (AssertionVerdict verdict : decided)
+			fresh.add(verdict.assertion());
 		if (evaluating.keys().isEmpty())
 		{
 			for (AssertionVerdict verdict : decided)
 				counted.put(verdict.assertion(), new VerdictRecord(verdict, profile.model(), profile.effort(), trial));
 			if (evaluating.stored().isEmpty())
-				return new ScopeDecision(AssertionVerdict.evaluation(decided), counted);
-			return new ScopeDecision(VerdictRecords.evaluation(evaluating.assertions(), counted, trial), counted);
+				return new ScopeDecision(AssertionVerdict.evaluation(decided), counted, fresh);
+			return new ScopeDecision(VerdictRecords.evaluation(evaluating.assertions(), counted, trial), counted,
+				fresh);
 		}
 		for (AssertionVerdict verdict : decided)
 		{
@@ -1055,7 +1079,7 @@ public final class TrialRun
 			counted.put(verdict.assertion(), verdicts.write(key, new VerdictRecord(verdict, profile.model(),
 				profile.effort(), trial)));
 		}
-		return new ScopeDecision(VerdictRecords.evaluation(evaluating.assertions(), counted, trial), counted);
+		return new ScopeDecision(VerdictRecords.evaluation(evaluating.assertions(), counted, trial), counted, fresh);
 	}
 
 	/**
@@ -1088,12 +1112,111 @@ public final class TrialRun
 		if (!failedTools.isEmpty())
 			record = Driver.toolRecord("Failed built-in tools:", failedTools) + "\n\n" + record;
 		TrialBatch batch = evaluating.batch();
-		batch.decided(new TrialDecision(evaluating.position(), evaluating.testCase(), evaluating.trial(),
-			evaluating.results(),
-			evaluating.scopes().assertions(), evaluating.scopes().verdicts(), assertions, record));
-		if (assertions.containsValue(false) || !batch.deletesPassingProjects())
+		TrialDecision decision = new TrialDecision(evaluating.position(), evaluating.testCase(), evaluating.trial(),
+			evaluating.results(), evaluating.scopes().assertions(), evaluating.scopes().verdicts(), assertions,
+			record);
+		// The checks read the trial's evidence, which a passing trial's deletion removes
+		List<CheckJob> checks = new ArrayList<>();
+		CheckedTrial held = new CheckedTrial(batch, decision, evaluating.section());
+		for (EvaluatedAssertion assertion : evaluating.scopes().assertions())
+		{
+			String id = assertion.assertion().id();
+			PilotCheck check = batch.checks().get(id);
+			// An assertion whose verdict a stored record gave was not evaluated in this trial's session
+			if (check == null || !evaluating.scopes().fresh().contains(id))
+				continue;
+			EvaluatedAssertion frozen = assertion.withStatement(check.text());
+			held.expect(id);
+			for (int repeat = 0; repeat < CHECKS_PER_ASSERTION; ++repeat)
+			{
+				checks.add(new CheckJob(batch, evaluating.position(), evaluating.testCase(), evaluating.trial(),
+					frozen, check, evaluating.results(), held, repeat, 1));
+			}
+		}
+		if (checks.isEmpty())
+		{
+			settle(decision, batch);
 			return;
-		deleteProjects(evaluating.trial());
+		}
+		for (CheckJob job : checks.reversed())
+			queue.addFirst(job);
+	}
+
+	/**
+	 * Records a trial's decision and, if the trial passed every assertion, deletes its project copies when its batch
+	 * deletes them.
+	 *
+	 * @param decision the trial's decision
+	 * @param batch    the trial's batch
+	 */
+	private void settle(TrialDecision decision, TrialBatch batch)
+	{
+		batch.decided(decision);
+		if (decision.assertions().containsValue(false) || !batch.deletesPassingProjects())
+			return;
+		deleteProjects(decision.trial());
+	}
+
+	/**
+	 * Consumes the end of a consistency check session. The check decides nothing and never fails its trial: a session
+	 * that cannot give a verdict leaves its assertion without one.
+	 *
+	 * @param check   the check
+	 * @param result  the session's result, or {@code null} if the session failed with an exception
+	 * @throws IOException if the checkpoint fails
+	 */
+	private void checkEnded(CheckJob check, SessionResult result) throws IOException
+	{
+		switch (result)
+		{
+			case null -> checkFailed(check);
+			case SessionResult.Completed completed ->
+			{
+				Optional<List<AssertionVerdict>> decided = evaluator.verdicts(completed, List.of(check.assertion()));
+				if (decided.isEmpty() || decided.get().size() != 1)
+				{
+					checkFailed(check);
+					return;
+				}
+				check.held().record(check.assertionId(), check.repeat(), decided.get().getFirst().verdict());
+				checkEnds(check.held());
+			}
+			// A rate limit is not a failure of the check, which reruns once the shared hold ends
+			case SessionResult.RateLimited _ -> queue.addFirst(check);
+			case SessionResult.Refused refused -> refused(check, refused);
+			case SessionResult.Interrupted _ ->
+				stopCancelled(check, "The consistency check session was interrupted");
+			case SessionResult.Failed _ -> checkFailed(check);
+			case SessionResult.LaunchRefused refused -> stopCancelled(check, refused.reason());
+		}
+	}
+
+	/**
+	 * Reruns a check that ended without a verdict until it has failed {@value Driver#EVALUATOR_ATTEMPTS} times, and
+	 * then leaves its assertion without a consistency verdict.
+	 *
+	 * @param check the check
+	 */
+	private void checkFailed(CheckJob check)
+	{
+		if (check.attempt() < Driver.EVALUATOR_ATTEMPTS)
+		{
+			queue.addFirst(check.retry());
+			return;
+		}
+		check.held().drop(check.assertionId());
+		checkEnds(check.held());
+	}
+
+	/**
+	 * Counts a check that ended, and records the trial once every check has.
+	 *
+	 * @param held the trial that waits for its checks
+	 */
+	private void checkEnds(CheckedTrial held)
+	{
+		if (held.ends())
+			settle(held.decision().withConsistency(held.consistency()), held.batch());
 	}
 
 	/**
@@ -1132,6 +1255,7 @@ public final class TrialRun
 	{
 		switch (job)
 		{
+			case CheckJob check -> checkFailed(check);
 			case TrialJob trial -> infrastructureFailed(trial, reason);
 			case EvaluatorJob evaluating when evaluating.attempt() < Driver.EVALUATOR_ATTEMPTS ->
 				queue.addFirst(evaluating.retry());
@@ -1373,6 +1497,178 @@ public final class TrialRun
 	}
 
 	/**
+	 * One of the two sessions in which an assertion's certified tier evaluates a trial, as a consistency check.
+	 *
+	 * @param batch the batch that the trial belongs to
+	 * @param position the trial's position
+	 * @param testCase the trial's test case
+	 * @param trial the trial session's result, whose evidence the check reads
+	 * @param assertion the assertion with its frozen text
+	 * @param check the tier that evaluates it
+	 * @param results the results of the trial's built-in tools
+	 * @param held the trial that waits for its checks
+	 * @param repeat which of the assertion's sessions this is, from 0
+	 * @param attempt the number of this attempt of the session, starting at 1
+	 */
+	private record CheckJob(TrialBatch batch, int position, DrawnTestCase testCase, SessionResult.Completed trial,
+		EvaluatedAssertion assertion, PilotCheck check, List<BuiltInToolResult> results, CheckedTrial held,
+		int repeat, int attempt) implements Job
+	{
+		/**
+		 * Returns the next attempt of the session.
+		 *
+		 * @return the attempt
+		 */
+		CheckJob retry()
+		{
+			return new CheckJob(batch, position, testCase, trial, assertion, check, results, held, repeat,
+				attempt + 1);
+		}
+
+		/**
+		 * Returns the identifier of the assertion that the session evaluates.
+		 *
+		 * @return the identifier
+		 */
+		String assertionId()
+		{
+			return assertion.assertion().id();
+		}
+	}
+
+	/**
+	 * A decided trial that waits for the consistency checks of its assertions before its batch records it and its
+	 * project copies are deleted.
+	 * <p>
+	 * <b>Thread Safety:</b> This class is not thread-safe. The run's thread is its only user.
+	 */
+	private static final class CheckedTrial
+	{
+		private final TrialBatch batch;
+		private final TrialDecision decision;
+		private final String section;
+		private final Map<String, Verdict[]> verdicts = new LinkedHashMap<>();
+		private final Set<String> dropped = new HashSet<>();
+		private int outstanding;
+
+		/**
+		 * Creates a trial that waits for its checks.
+		 *
+		 * @param batch the trial's batch
+		 * @param decision the trial's decision, without consistency verdicts
+		 * @param section the rendered trial evidence, or empty if the evaluator template does not name it
+		 */
+		CheckedTrial(TrialBatch batch, TrialDecision decision, String section)
+		{
+			this.batch = batch;
+			this.decision = decision;
+			this.section = section;
+		}
+
+		/**
+		 * Expects the sessions of an assertion's check.
+		 *
+		 * @param assertionId the assertion
+		 */
+		void expect(String assertionId)
+		{
+			verdicts.put(assertionId, new Verdict[CHECKS_PER_ASSERTION]);
+			outstanding += CHECKS_PER_ASSERTION;
+		}
+
+		/**
+		 * Returns the trial's batch.
+		 *
+		 * @return the batch
+		 */
+		TrialBatch batch()
+		{
+			return batch;
+		}
+
+		/**
+		 * Returns the trial's decision.
+		 *
+		 * @return the decision
+		 */
+		TrialDecision decision()
+		{
+			return decision;
+		}
+
+		/**
+		 * Returns the rendered trial evidence.
+		 *
+		 * @return the evidence, or empty if the evaluator template does not name it
+		 */
+		String section()
+		{
+			return section;
+		}
+
+		/**
+		 * Records the verdict of one session.
+		 *
+		 * @param assertionId the assertion
+		 * @param repeat which of the assertion's sessions gave it
+		 * @param verdict the verdict
+		 */
+		void record(String assertionId, int repeat, Verdict verdict)
+		{
+			verdicts.get(assertionId)[repeat] = verdict;
+		}
+
+		/**
+		 * Leaves an assertion without consistency verdicts, because one of its sessions could not give a verdict.
+		 *
+		 * @param assertionId the assertion
+		 */
+		void drop(String assertionId)
+		{
+			dropped.add(assertionId);
+		}
+
+		/**
+		 * Indicates whether an assertion has no consistency verdicts.
+		 *
+		 * @param assertionId the assertion
+		 * @return {@code true} if one of its sessions could not give a verdict
+		 */
+		boolean isDropped(String assertionId)
+		{
+			return dropped.contains(assertionId);
+		}
+
+		/**
+		 * Counts a session that ended.
+		 *
+		 * @return {@code true} if every session of the trial has ended
+		 */
+		boolean ends()
+		{
+			--outstanding;
+			return outstanding == 0;
+		}
+
+		/**
+		 * Returns the verdicts of the assertions whose sessions both gave one.
+		 *
+		 * @return the verdicts by assertion identifier, in the order of the trial's assertions
+		 */
+		Map<String, PilotConsistency> consistency()
+		{
+			Map<String, PilotConsistency> consistency = new LinkedHashMap<>();
+			for (Map.Entry<String, Verdict[]> entry : verdicts.entrySet())
+			{
+				Verdict[] given = entry.getValue();
+				if (!dropped.contains(entry.getKey()) && given[0] != null && given[1] != null)
+					consistency.put(entry.getKey(), new PilotConsistency(given[0], given[1]));
+			}
+			return consistency;
+		}
+	}
+
+	/**
 	 * The verdicts of a control trial's evidence scopes, each of which its own evaluator session decides. The trial is
 	 * decided once every scope is.
 	 * <p>
@@ -1384,6 +1680,7 @@ public final class TrialRun
 		private final Set<EvidenceScope> scopes = EnumSet.noneOf(EvidenceScope.class);
 		private final Map<EvidenceScope, Evaluation> decided = new EnumMap<>(EvidenceScope.class);
 		private final Map<String, VerdictRecord> verdicts = new HashMap<>();
+		private final Set<String> fresh = new HashSet<>();
 		private boolean abandoned;
 
 		/**
@@ -1419,6 +1716,17 @@ public final class TrialRun
 		}
 
 		/**
+		 * Returns the assertions whose verdict an evaluator session of this trial gave, which excludes those whose
+		 * verdict a stored record gave.
+		 *
+		 * @return the identifiers of the assertions
+		 */
+		Set<String> fresh()
+		{
+			return fresh;
+		}
+
+		/**
 		 * Records the verdict of one scope.
 		 *
 		 * @param scope    the scope
@@ -1429,6 +1737,7 @@ public final class TrialRun
 		{
 			decided.put(scope, decision.evaluation());
 			verdicts.putAll(decision.verdicts());
+			fresh.addAll(decision.fresh());
 			if (!decided.keySet().equals(scopes))
 				return Optional.empty();
 			return Optional.of(TrialEvaluations.merged(List.copyOf(decided.values())));
@@ -1459,8 +1768,9 @@ public final class TrialRun
 	 *
 	 * @param evaluation the verdict of the scope's assertions
 	 * @param verdicts the verdict that counts for each of the scope's assertions, by assertion identifier
+	 * @param fresh the assertions that an evaluator session of this trial decided, rather than a stored record
 	 */
-	private record ScopeDecision(Evaluation evaluation, Map<String, VerdictRecord> verdicts)
+	private record ScopeDecision(Evaluation evaluation, Map<String, VerdictRecord> verdicts, Set<String> fresh)
 	{
 	}
 

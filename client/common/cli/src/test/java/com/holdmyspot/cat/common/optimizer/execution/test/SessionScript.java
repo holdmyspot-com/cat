@@ -64,6 +64,11 @@ final class SessionScript
 	 */
 	private final Map<String, List<EvaluatedAssertion>> evaluated = new HashMap<>();
 	private final List<String> evaluatedReplies = new ArrayList<>();
+	/**
+	 * Chooses the trial reply that an evaluator session reads in place of the trial's own, or {@code null} for the
+	 * trial's own.
+	 */
+	private volatile Function<SessionRequest, String> evaluatorReplies = _ -> null;
 	private final EvaluatorPrompt evaluatorPrompt;
 	private final Map<SessionRole, Deque<SessionResult>> rejections = new EnumMap<>(SessionRole.class);
 	private final Map<SessionRole, Integer> skips = new EnumMap<>(SessionRole.class);
@@ -159,6 +164,33 @@ final class SessionScript
 				return evaluatorPrompt.verdicts(result, decided);
 			}
 		};
+	}
+
+	/**
+	 * Makes an evaluator session read another reply than its trial's, as a test needs to give some evaluator sessions
+	 * another verdict than the others.
+	 *
+	 * @param replies chooses the reply that the session reads, or returns {@code null} to keep the trial's own. The
+	 *   reply follows the convention of the trial replies of this script: {@code fail:<assertion>} fails that
+	 *   assertion and {@code invalid} makes the session's output invalid.
+	 */
+	void evaluatorReads(Function<SessionRequest, String> replies)
+	{
+		evaluatorReplies = replies;
+	}
+
+	/**
+	 * Returns the assertions that an evaluator request asks its session to decide.
+	 *
+	 * @param request the evaluator session's request
+	 * @return the assertions, with the text that the request carries
+	 */
+	List<EvaluatedAssertion> evaluatedAssertions(SessionRequest request)
+	{
+		synchronized (lock)
+		{
+			return evaluated.get(request.turns().getFirst());
+		}
 	}
 
 	/**
@@ -399,6 +431,9 @@ final class SessionScript
 			decided = evaluated.get(turn);
 			evaluatedReplies.add(trialReply);
 		}
+		String chosen = evaluatorReplies.apply(request);
+		if (chosen != null)
+			trialReply = chosen;
 		if (trialReply.equals("invalid"))
 			return trialReply;
 		String failedId = null;

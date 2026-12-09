@@ -198,6 +198,18 @@ public abstract class TrialBatch
 	public abstract boolean isDecided(int position);
 
 	/**
+	 * Returns the consistency checks of the batch's evaluated assertions. In each trial, the cheaper tier that the
+	 * check names evaluates its assertion twice while the trial's evidence still exists, and the two verdicts are part
+	 * of the trial's decision. A check decides nothing and never fails a trial.
+	 *
+	 * @return the check of each assertion that has one, by assertion identifier. The default batch checks none.
+	 */
+	public Map<String, PilotCheck> checks()
+	{
+		return Map.of();
+	}
+
+	/**
 	 * Records a decided trial.
 	 *
 	 * @param decision the trial's decision

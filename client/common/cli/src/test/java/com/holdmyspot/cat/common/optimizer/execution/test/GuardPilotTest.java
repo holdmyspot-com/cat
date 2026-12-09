@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
+import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
@@ -34,6 +35,9 @@ import com.holdmyspot.cat.common.optimizer.execution.Driver;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionVerdict;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorProtocol;
 import com.holdmyspot.cat.common.optimizer.execution.GuardPilot;
+import com.holdmyspot.cat.common.optimizer.execution.PilotCheck;
+import com.holdmyspot.cat.common.optimizer.execution.PilotChecks;
+import com.holdmyspot.cat.common.optimizer.execution.PilotConsistency;
 import com.holdmyspot.cat.common.optimizer.execution.PilotEvaluator;
 import com.holdmyspot.cat.common.optimizer.execution.SnapshotMismatchException;
 import com.holdmyspot.cat.common.optimizer.execution.PilotResult;
@@ -91,9 +95,10 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import java.util.SplittableRandom;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
@@ -148,6 +153,18 @@ public final class GuardPilotTest
 	 * The identifier of the campaign whose verdicts the pilot takes and writes.
 	 */
 	private static final String CAMPAIGN = "pilot-campaign";
+	/**
+	 * The assertion whose consistency the tests check.
+	 */
+	private static final String CHECKED_ASSERTION = "uses_requested_tone";
+	/**
+	 * The model of the cheapest tier in the consistency tests.
+	 */
+	private static final String CHEAP_MODEL = "low-model";
+	/**
+	 * The text that the cheapest tier evaluates in the consistency tests.
+	 */
+	private static final String TUNED_TEXT = "The reply uses the tone that the request names, in every sentence.";
 	private final JsonMapper json = JsonMapper.builder().build();
 
 	/**
@@ -2606,6 +2623,263 @@ public final class GuardPilotTest
 	}
 
 	/**
+	 * The pilot's cheapest tier evaluates each evaluated assertion of each trial twice, in two fresh sessions under its
+	 * tuned text, before the trial's project copies are deleted, and records the two verdicts. The checks decide no
+	 * pass rate.
+	 * <p>
+	 * Runtime includes 80 scripted pilot trials with one session at a time. No harness or model runs.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the thread is interrupted
+	 */
+	@Test
+	public void cheapestTierEvaluatesEachTrialTwice() throws IOException, InterruptedException
+	{
+		// Requirement: R-L28
+		Contract contract = sharedContract();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("pilot-consistency"));
+			SessionScript owner = new SessionScript(directory.resolve("owner"), _ -> "pass");
+			SessionScript peer = new SessionScript(directory.resolve("peer"), _ -> "pass");
+
+			Map<String, PilotResult> pilots = sharedPilot(owner, peer, workspace(directory)).withChecks(cheapCheck()).
+				run(contract, List.of(), control(), Set.of(), SELECTION, Map.of(), new SplittableRandom(1));
+
+			List<SessionRequest> checks = cheapRequests(owner);
+			requireThat(checks.size(), "checks").isEqualTo(2 * GuardPilot.TRIALS);
+			for (SessionRequest request : checks)
+			{
+				requireThat(owner.evaluatedAssertions(request).size(), "assertions").isEqualTo(1);
+				requireThat(owner.evaluatedAssertions(request).getFirst().assertion().statement(), "text").
+					isEqualTo(TUNED_TEXT);
+			}
+			PilotResult formatting = pilots.get("claude:formatting");
+			requireThat(formatting.trials().size(), "trials").isEqualTo(GuardPilot.TRIALS);
+			for (PilotTrial trial : formatting.trials())
+			{
+				requireThat(trial.consistency(), "consistency").
+					isEqualTo(Map.of(CHECKED_ASSERTION, new PilotConsistency(Verdict.PASS, Verdict.PASS)));
+			}
+			requireThat(formatting.passes(CHECKED_ASSERTION), "passes").isEqualTo(GuardPilot.TRIALS);
+			for (PilotTrial trial : pilots.get("claude:safety").trials())
+				requireThat(trial.consistency(), "safetyConsistency").isEmpty();
+			for (PilotTrial trial : pilots.get("codex:formatting").trials())
+				requireThat(trial.consistency(), "peerConsistency").isEmpty();
+		}
+	}
+
+	/**
+	 * The two verdicts of a trial that differ are recorded in the order of their sessions, and they change neither the
+	 * trial's pass nor the assertion's rate, which the xhigh-tier evaluator decides.
+	 * <p>
+	 * Runtime includes 80 scripted pilot trials with one session at a time. No harness or model runs.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the thread is interrupted
+	 */
+	@Test
+	public void differingChecksDecideNoRate() throws IOException, InterruptedException
+	{
+		// Requirement: R-L28
+		Contract contract = sharedContract();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("pilot-consistency-differ"));
+			SessionScript owner = new SessionScript(directory.resolve("owner"), _ -> "pass");
+			SessionScript peer = new SessionScript(directory.resolve("peer"), _ -> "pass");
+			AtomicInteger started = new AtomicInteger();
+			owner.evaluatorReads(request ->
+			{
+				if (!isCheap(request))
+					return null;
+				if (started.incrementAndGet() % 2 == 1)
+					return "fail:" + CHECKED_ASSERTION;
+				return null;
+			});
+
+			Map<String, PilotResult> pilots = sharedPilot(owner, peer, workspace(directory), 1).withChecks(cheapCheck()).
+				run(contract, List.of(), control(), Set.of(), SELECTION, Map.of(), new SplittableRandom(1));
+
+			PilotResult formatting = pilots.get("claude:formatting");
+			requireThat(formatting.trials().size(), "trials").isEqualTo(GuardPilot.TRIALS);
+			for (PilotTrial trial : formatting.trials())
+			{
+				requireThat(trial.consistency().get(CHECKED_ASSERTION), "consistency").
+					isEqualTo(new PilotConsistency(Verdict.FAIL, Verdict.PASS));
+			}
+			requireThat(formatting.passes(CHECKED_ASSERTION), "passes").isEqualTo(GuardPilot.TRIALS);
+			requireThat(formatting.failedTrials(), "failedTrials").isEmpty();
+			requireThat(formatting.disagreements(CHECKED_ASSERTION), "disagreements").
+				isEqualTo(IntStream.range(0, GuardPilot.TRIALS).boxed().toList());
+			requireThat(formatting.agreements(CHECKED_ASSERTION), "agreements").isEqualTo(0);
+		}
+	}
+
+	/**
+	 * A pilot trial whose verdict a stored record gave reaches no evaluator session, so the cheapest tier does not check
+	 * it.
+	 * <p>
+	 * Runtime includes 20 scripted pilot trials with one session at a time. No harness or model runs.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the thread is interrupted
+	 */
+	@Test
+	public void trialsThatTakeARecordAreNotChecked() throws IOException, InterruptedException
+	{
+		// Requirement: R-L28
+		Contract contract = ContractFixtures.withEvidenceScope(sharedContract(), EvidenceScope.RESPONSE);
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("pilot-consistency-records"));
+			SessionScript owner = new SessionScript(directory.resolve("owner"), _ -> "pass");
+			SessionScript peer = new SessionScript(directory.resolve("peer"), _ -> "pass");
+
+			Map<String, PilotResult> pilots = sharedPilot(owner, peer, workspace(directory)).withChecks(cheapCheck()).
+				run(contract, List.of(), control(), Set.of(), SELECTION, Map.of(), new SplittableRandom(1));
+
+			List<PilotTrial> trials = pilots.get("claude:formatting").trials();
+			long checked = 0;
+			long taken = 0;
+			for (PilotTrial trial : trials)
+			{
+				if (trial.record().contains("Recorded verdict of pilot trial "))
+				{
+					++taken;
+					requireThat(trial.consistency(), "consistencyOfTakenRecord").isEmpty();
+				}
+				else
+				{
+					++checked;
+					requireThat(trial.consistency().keySet(), "consistencyOfSession").containsExactly(
+						Set.of(CHECKED_ASSERTION));
+				}
+			}
+			requireThat(taken, "taken").isGreaterThan(0L);
+			requireThat(checked, "checked").isGreaterThan(0L);
+			requireThat((long) cheapRequests(owner).size(), "checks").isEqualTo(2 * checked);
+		}
+	}
+
+	/**
+	 * A check session that cannot produce a verdict never fails the trial: the trial is decided without the verdicts of
+	 * that assertion.
+	 * <p>
+	 * Runtime includes 80 scripted pilot trials with one session at a time. No harness or model runs.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the thread is interrupted
+	 */
+	@Test
+	public void failedChecksNeverFailTheTrial() throws IOException, InterruptedException
+	{
+		// Requirement: R-L28
+		Contract contract = sharedContract();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("pilot-consistency-failed"));
+			SessionScript owner = new SessionScript(directory.resolve("owner"), _ -> "pass");
+			SessionScript peer = new SessionScript(directory.resolve("peer"), _ -> "pass");
+			owner.evaluatorReads(request ->
+			{
+				if (isCheap(request))
+					return "invalid";
+				return null;
+			});
+
+			Map<String, PilotResult> pilots = sharedPilot(owner, peer, workspace(directory)).withChecks(cheapCheck()).
+				run(contract, List.of(), control(), Set.of(), SELECTION, Map.of(), new SplittableRandom(1));
+
+			PilotResult formatting = pilots.get("claude:formatting");
+			requireThat(formatting.trials().size(), "trials").isEqualTo(GuardPilot.TRIALS);
+			requireThat(formatting.stopReason(), "stopReason").isNull();
+			requireThat(formatting.failedTrials(), "failedTrials").isEmpty();
+			for (PilotTrial trial : formatting.trials())
+				requireThat(trial.consistency(), "consistency").isEmpty();
+			requireThat(formatting.passes(CHECKED_ASSERTION), "passes").isEqualTo(GuardPilot.TRIALS);
+		}
+	}
+
+	/**
+	 * A stored pilot that ran under other checks, or none, does not apply: its trials run again with the checks, while a
+	 * stored pilot that ran under the same checks applies and starts no session.
+	 * <p>
+	 * Runtime includes 160 scripted pilot trials with one session at a time. No harness or model runs.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the thread is interrupted
+	 */
+	@Test
+	public void checksAreAPartOfTheControlConditions() throws IOException, InterruptedException
+	{
+		// Requirement: R-L28
+		Contract contract = sharedContract();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("pilot-consistency-identity"));
+			FakeWorkspacePort workspace = workspace(directory);
+			SessionScript first = new SessionScript(directory.resolve("first"), _ -> "pass");
+			SessionScript firstPeer = new SessionScript(directory.resolve("first-peer"), _ -> "pass");
+			Map<String, PilotResult> unchecked = sharedPilot(first, firstPeer, workspace).
+				run(contract, List.of(), control(), Set.of(), SELECTION, Map.of(), new SplittableRandom(1));
+
+			SessionScript second = new SessionScript(directory.resolve("second"), _ -> "pass");
+			SessionScript secondPeer = new SessionScript(directory.resolve("second-peer"), _ -> "pass");
+			Map<String, PilotResult> checked = sharedPilot(second, secondPeer, workspace).withChecks(cheapCheck()).
+				run(contract, List.of(), control(), Set.of(), SELECTION, unchecked, new SplittableRandom(1));
+
+			requireThat(second.requests(SessionRole.TRIAL).size(), "trialsOfOtherChecks").isEqualTo(GuardPilot.TRIALS);
+			requireThat(secondPeer.requests(SessionRole.TRIAL), "peerTrials").isEmpty();
+			requireThat(checked.get("claude:formatting").trials().getFirst().consistency(), "consistency").
+				isNotEmpty();
+
+			SessionScript third = new SessionScript(directory.resolve("third"), _ -> "pass");
+			SessionScript thirdPeer = new SessionScript(directory.resolve("third-peer"), _ -> "pass");
+			Map<String, PilotResult> reused = sharedPilot(third, thirdPeer, workspace).withChecks(cheapCheck()).
+				run(contract, List.of(), control(), Set.of(), SELECTION, checked, new SplittableRandom(1));
+
+			requireThat(third.requests(SessionRole.TRIAL), "trialsOfSameChecks").isEmpty();
+			requireThat(reused, "reused").isEqualTo(checked);
+		}
+	}
+
+	/**
+	 * Returns the check of the {@value #CHECKED_ASSERTION} assertion of the {@code formatting} test in the {@code claude}
+	 * harness: the {@code low} tier under its tuned text.
+	 *
+	 * @return the checks
+	 */
+	private static PilotChecks cheapCheck()
+	{
+		return PilotChecks.of(List.of(new PilotChecks.Entry(Harness.CLAUDE, "formatting", CHECKED_ASSERTION,
+			new PilotCheck(new AssertionEvaluatorTierResolution("assertion-evaluator-low", CHEAP_MODEL, "low"),
+				TUNED_TEXT))));
+	}
+
+	/**
+	 * Indicates whether an evaluator request is a check of the cheapest tier.
+	 *
+	 * @param request the request
+	 * @return {@code true} if the request runs under the cheapest tier's model
+	 */
+	private static boolean isCheap(SessionRequest request)
+	{
+		return request.profile().model().equals(CHEAP_MODEL);
+	}
+
+	/**
+	 * Returns the evaluator requests that run under the cheapest tier.
+	 *
+	 * @param script the script that answers them
+	 * @return the requests, in start order
+	 */
+	private static List<SessionRequest> cheapRequests(SessionScript script)
+	{
+		return script.requests(SessionRole.EVALUATOR).stream().filter(GuardPilotTest::isCheap).toList();
+	}
+
+	/**
 	 * Returns a pilot whose evaluator session replies with the verdict named by the trial's reply.
 	 *
 	 * @param sessions the session port
@@ -2687,8 +2961,23 @@ public final class GuardPilotTest
 	 */
 	private GuardPilot sharedPilot(SessionScript owner, SessionScript peer, FakeWorkspacePort workspace)
 	{
+		return sharedPilot(owner, peer, workspace, 4);
+	}
+
+	/**
+	 * Returns a pilot over a shared contract that runs a limited number of sessions at the same time.
+	 *
+	 * @param owner     the claude harness's sessions and the owner evaluator
+	 * @param peer      the codex harness's sessions
+	 * @param workspace stages the control source
+	 * @param ceiling   the maximum number of sessions that run at the same time
+	 * @return the pilot
+	 */
+	private GuardPilot sharedPilot(SessionScript owner, SessionScript peer, FakeWorkspacePort workspace, int ceiling)
+	{
 		return new GuardPilot(owner.port(), Map.of(Harness.CLAUDE, owner.port(), Harness.CODEX, peer.port()),
-			workspace, PROMPT, owner.evaluator(), verdicts(new InMemoryCampaignStore()), new ProposalSchema(json), json, 4);
+			workspace, PROMPT, owner.evaluator(), verdicts(new InMemoryCampaignStore()), new ProposalSchema(json), json,
+			ceiling);
 	}
 
 	/**
