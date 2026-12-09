@@ -334,11 +334,12 @@ public final class CalibrationValidationTest
 			orElseThrow().text(), "mediumEntryText").isEqualTo(result.cache().entries().stream().
 			filter(entry -> entry.model().equals(LOW)).findFirst().orElseThrow().text());
 		List<Integer> lowCertification = certification(script, LOW);
-		requireThat(lowCertification.size(), "lowCertificationEvaluations").isEqualTo(2 * 59 + 2);
+		requireThat(lowCertification.size(), "lowCertificationEvaluations").isEqualTo(2 * 59 + 4);
 		requireThat(script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).size(), "authorSessions").isEqualTo(4);
 		// The 59 trials of each attempt are different trials, so each is evaluated once. The only trial that is evaluated
-		// again is the joined one of the first attempt, in two fresh sessions. The second attempt's joined trial is not
-		// evaluated by the cheapest tier, because no third attempt follows
+		// again is the joined one of the first attempt, in two fresh sessions under the original text and in two under
+		// the rewritten text. The second attempt's joined trial is not evaluated by the cheapest tier, because no third
+		// attempt follows
 		requireThat(lowCertification.stream().filter(number -> number >= 300).count(), "lowThirdSet").isEqualTo(0L);
 		requireThat(evaluated(script, MEDIUM).stream().filter(number -> number >= 300).count(), "mediumThirdSet").
 			isEqualTo(59L);
