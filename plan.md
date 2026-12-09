@@ -10777,6 +10777,13 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tier and dependencies:** `executor-high`. Independent of WI-290.
 - **Status:** queued, 2026-12-09.
 
+### WI-292 — A rate-limit hold does not pin the admission window at 1 for the rest of a campaign (found in the gate-4 E5 g9b receipts, 2026-12-09; root cause inferred)
+
+- **Problem:** the E5 g9b run ended with `window 1 of ceiling 8, throttle hold until 2026-12-07T06:46:05-05:00 (window cap 1, backoffs 6)` and finished 7 trials in 2 hours. `Throttle.hold` sets `windowCap` and `peakWindow` to 1; `afterCompletion` resets `backoffs` but keeps the cap; only `observe` clears it, and only when the harness reports rate-limit windows below 80% utilization. A harness that reports no windows (Claude, as far as the receipts show) never lifts the cap, and the hold time printed was already past when the new driver started.
+- **Scope:** confirm from the campaign's event store (`HoldAdmissions` and `Observe` events) and the Throttle code that the cap never lifts when `observe` receives no windows; failing test first (`hold`, then `afterCompletion`, then `observe` with no windows must not leave the limit at 1 after `holdUntil` passed and a trial completed); fix by clearing or ramping the cap once the hold has passed and a trial has completed; status line says why the minimum-remaining-trials count rose (list the commit-gate entries per cell, using the existing `Entry` data in `RemainingWork`).
+- **Tier and dependencies:** `executor-high`. Independent of WI-290 and WI-291.
+- **Status:** queued, 2026-12-09.
+
 ### WI-260 — Select optimizer profiles by role and profile token usage by stage, role and tier
 
 - **Status:** done 2026-12-08 on branch `wi260int`, except the live exercises and the partial points below. Done: the
