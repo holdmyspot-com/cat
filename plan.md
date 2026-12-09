@@ -10704,6 +10704,18 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tier and dependencies:** `executor-high`. Overlaps WI-282 in `EvaluatorSelection`, `Driver` audit code and `SelectionFile`: start it after WI-282 is integrated.
 - **Status:** queued. User rulings, 2026-12-08: a certification set is checked again after voiding and replacement (option A), and the report's session share is labelled by stage, not by reason (option A). Design 6.4 and R-L30 change to say so when this item lands.
 
+### WI-285 — The guard pilot checks its cheapest-tier verdicts for consistency, and a campaign reads the project's delivered calibration folder (queued 2026-12-08)
+
+- **Problem:** WI-282 left two points out: the pilot consistency check (two cheapest-tier evaluations per pilot trial, persisted in `PilotResult`/`PilotFile`, with pilot agreement counting the producer) and the cross-campaign read of the project's delivered `calibration/` folder.
+- **Tier and dependencies:** `executor-high`. Start after WI-284 is integrated (both touch `EvaluatorSelection` and `Driver`).
+- **Status:** queued.
+
+### WI-286 — Close the partial points of WI-260 (queued 2026-12-08)
+
+- **Scope:** tier measurement sessions write a usage record (with WI-279's measurement); the evaluator sessions of the assertion lint trials and of the guard pilot record their agent; check whether the two-phase contract author is counted twice. Left as they are: tier entries of the other harness, recorder failure timing, a malformed tier entry, test-revision notices.
+- **Tier and dependencies:** `executor-medium`. Independent of WI-284 except in `RecordedSessions`.
+- **Status:** queued.
+
 ### WI-260 — Select optimizer profiles by role and profile token usage by stage, role and tier
 
 - **Status:** done 2026-12-08 on branch `wi260int`, except the live exercises and the partial points below. Done: the
