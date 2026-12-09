@@ -10763,6 +10763,13 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tier and dependencies:** `research-medium` for the reproduction, then `executor-high` per defect. Waits for the E1/E5 resume.
 - **Status:** queued.
 
+### WI-290 — The tier mapping store is writable in an owner session (found by the gate-4 E1 rerun on 1.0+beeec6d58d11c, 2026-12-09)
+
+- **Problem:** `start` in a nested owner session failed in the lint stage with `FileSystemException: <slot>/home/.claude/plugins/data/cat-cat/tier-mapping: Read-only file system`. The tier mapping store lives in the plugin data folder, and an owner session's `home/.claude/plugins` is a read-only mount, so no campaign can start in an owner session. The unit tests missed it because their scope writes the store to a writable folder.
+- **Scope:** find how the store folder is chosen (`AbstractOptimizerCommandScope`, `CampaignTiers`, `KindCasesProtocol`) and what the owner's sandbox and mounts allow; make the store writable where owner sessions run (preferred: a store location outside the read-only mount, or a writable plugin data mount, whichever the design's "outside every project, in CAT's plugin data" allows; the executor decides and records it); the failing test first, one that runs the store write against a read-only plugin folder and fails today; a clear error that names the folder if it is still unwritable; check every other path an owner session writes under `home/.claude/plugins`; update design 6.4 and 4.1 only through the planning notes in the report.
+- **Tier and dependencies:** `executor-high`. Blocks the E1/E5 reruns and WI-289.
+- **Status:** queued, 2026-12-09.
+
 ### WI-260 — Select optimizer profiles by role and profile token usage by stage, role and tier
 
 - **Status:** done 2026-12-08 on branch `wi260int`, except the live exercises and the partial points below. Done: the
