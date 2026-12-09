@@ -196,6 +196,26 @@ public final class TierMapping
 	}
 
 	/**
+	 * Requires that the directory can be written, creating it if it does not exist. A measurement that cannot be stored
+	 * spends its sessions for nothing, so the caller checks before it measures.
+	 *
+	 * @throws IOException if the directory cannot be created or a file cannot be created in it; the message names the
+	 *                     directory
+	 */
+	public void requireWritable() throws IOException
+	{
+		try
+		{
+			Files.createDirectories(directory);
+			Files.delete(Files.createTempFile(directory, ".writable", ".tmp"));
+		}
+		catch (IOException e)
+		{
+			throw new IOException("The tier mapping folder " + directory + " is not writable: " + e, e);
+		}
+	}
+
+	/**
 	 * Deletes the directories of the kinds that no longer exist, with their entries and cases, and leaves the
 	 * directories of every other kind untouched.
 	 *
