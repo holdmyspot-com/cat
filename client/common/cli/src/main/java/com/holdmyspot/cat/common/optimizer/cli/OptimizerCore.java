@@ -1841,7 +1841,8 @@ public final class OptimizerCore implements Core
 		ProblemTypeProbes probes = new SessionProblemTypeProbes(new AssertionLint(scope.json()),
 			new TrialFailureClassifierPrompt(scope.json(), work), work.resolve("probes"));
 		return new CampaignTiers(scope.json(), scope.harness().commandName(), id, scope.roleAgents(),
-			scope.tierMapping(), store, new TierMeasurement(scope.roleAgents(), sessions, author, probes));
+			scope.tierMapping(), scope.bundledTierMapping(), store,
+			new TierMeasurement(scope.roleAgents(), sessions, author, probes));
 	}
 
 	/**

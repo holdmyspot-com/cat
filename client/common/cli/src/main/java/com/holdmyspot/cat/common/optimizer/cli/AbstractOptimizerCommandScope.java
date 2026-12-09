@@ -26,6 +26,8 @@ import com.holdmyspot.cat.common.optimizer.port.SessionPort;
 import com.holdmyspot.cat.common.optimizer.proposal.SymbolicLinkProbe;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.FileCampaignStore;
+import com.holdmyspot.cat.common.optimizer.store.BundledTierMapping;
+import com.holdmyspot.cat.common.optimizer.store.BundledTierMappings;
 import com.holdmyspot.cat.common.optimizer.store.TierMapping;
 import com.holdmyspot.cat.common.optimizer.store.TrialRecovery;
 import com.holdmyspot.cat.common.optimizer.workspace.Forks;
@@ -765,6 +767,20 @@ public abstract class AbstractOptimizerCommandScope extends AbstractJvmScope imp
 	{
 		ensureOpen();
 		return new TierMapping(json(), fileReplacer(), tierMappingDirectory());
+	}
+
+	/**
+	 * Returns the tier mapping that CAT bundles for this scope's harness, which a campaign reads before it measures a
+	 * tier locally.
+	 *
+	 * @return the mapping
+	 * @throws IllegalStateException if this scope is closed
+	 * @throws IOException           if the plugin ships no valid tier mapping for the harness
+	 */
+	final BundledTierMapping bundledTierMapping() throws IOException
+	{
+		ensureOpen();
+		return BundledTierMappings.load(json(), harness().commandName());
 	}
 
 	/**

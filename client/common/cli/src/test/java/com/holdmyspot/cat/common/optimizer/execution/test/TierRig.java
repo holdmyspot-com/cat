@@ -19,6 +19,7 @@ import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.store.test.InMemoryCampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.test.TierMappingFixture;
+import com.holdmyspot.cat.common.optimizer.store.BundledTierMapping;
 import com.holdmyspot.cat.common.optimizer.store.TierMapping;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeRoleAgents;
 
@@ -211,7 +212,18 @@ final class TierRig
 	 */
 	CampaignTiers tiers()
 	{
-		return new CampaignTiers(JSON, HARNESS, CAMPAIGN, agents, mapping, store, measurement());
+		return tiers(BundledTierMapping.empty(HARNESS));
+	}
+
+	/**
+	 * Returns the tiers of the campaign when CAT bundles a tier mapping for the harness.
+	 *
+	 * @param bundled the bundled tier mapping
+	 * @return the tiers
+	 */
+	CampaignTiers tiers(BundledTierMapping bundled)
+	{
+		return new CampaignTiers(JSON, HARNESS, CAMPAIGN, agents, mapping, bundled, store, measurement());
 	}
 
 	/**

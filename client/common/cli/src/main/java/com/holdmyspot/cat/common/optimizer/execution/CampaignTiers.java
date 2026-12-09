@@ -11,6 +11,8 @@ import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.port.RoleAgents;
 import com.holdmyspot.cat.common.optimizer.port.RoleTiers;
+import com.holdmyspot.cat.common.optimizer.store.BundledTierMapping;
+import com.holdmyspot.cat.common.optimizer.store.BundledTierMappingJson;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.TierMapping;
 import com.holdmyspot.cat.common.optimizer.store.TierMappingJson;
@@ -29,11 +31,12 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * The tiers that one campaign's roles run at.
  * <p>
- * A campaign pins the stored entry of each problem type before the first session that decides the problem type and
- * keeps that entry until it ends, so that another campaign's measurement never moves a running campaign to another
- * tier. A role that decides several problem types runs at the highest tier among them. A problem type without a valid
- * entry is measured first, with the stored problem type cases if there are any, and the entry that the measurement
- * found is stored and pinned.
+ * A campaign pins the tier of each problem type before the first session that decides the problem type and keeps that
+ * tier until it ends, so that another campaign's measurement, or a newer plugin, never moves a running campaign to
+ * another tier. A role that decides several problem types runs at the highest tier among them. The tier that CAT
+ * bundles for the harness comes first. A problem type that the bundled mapping has no entry for takes the valid entry
+ * that a local measurement stored. A problem type without either is measured first, with the stored problem type cases
+ * if there are any, and the entry that the measurement found is stored and pinned.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -44,9 +47,10 @@ public final class CampaignTiers implements RoleTiers
 	private final String campaignId;
 	private final RoleAgents agents;
 	private final TierMapping mapping;
+	private final BundledTierMapping bundled;
 	private final CampaignStore store;
 	private final TierMeasurement measurement;
-	private final Map<TierProblemType, TierMappingEntry> pinned = new EnumMap<>(TierProblemType.class);
+	private final Map<TierProblemType, AgentTier> pinned = new EnumMap<>(TierProblemType.class);
 	private boolean removedProblemTypesDeleted;
 
 	/**
@@ -57,25 +61,34 @@ public final class CampaignTiers implements RoleTiers
 	 * @param campaignId  the campaign's identifier
 	 * @param agents      resolves the model and effort of each tier
 	 * @param mapping     the stored tier mapping
-	 * @param store       the campaign's store, which holds the entries that the campaign pinned
-	 * @param measurement measures a problem type that has no valid entry
-	 * @throws NullPointerException if any argument is null
+	 * @param bundled     the tier mapping that CAT bundles for the harness
+	 * @param store       the campaign's store, which holds the tiers that the campaign pinned
+	 * @param measurement measures a problem type that has no bundled tier and no valid entry
+	 * @throws NullPointerException     if any argument is null
+	 * @throws IllegalArgumentException if {@code bundled} is the mapping of another harness
 	 */
 	public CampaignTiers(JsonMapper json, String harness, String campaignId, RoleAgents agents, TierMapping mapping,
-		CampaignStore store, TierMeasurement measurement)
+		BundledTierMapping bundled, CampaignStore store, TierMeasurement measurement)
 	{
 		requireThat(json, "json").isNotNull();
 		requireThat(harness, "harness").isNotBlank();
 		requireThat(campaignId, "campaignId").isNotBlank();
 		requireThat(agents, "agents").isNotNull();
 		requireThat(mapping, "mapping").isNotNull();
+		requireThat(bundled, "bundled").isNotNull();
 		requireThat(store, "store").isNotNull();
 		requireThat(measurement, "measurement").isNotNull();
 		this.json = json;
 		this.harness = harness;
 		this.campaignId = campaignId;
 		this.agents = agents;
+		if (!bundled.harness().equals(harness))
+		{
+			throw new IllegalArgumentException("bundled: the tier mapping is of " + bundled.harness() +
+				", but the campaign runs on " + harness);
+		}
 		this.mapping = mapping;
+		this.bundled = bundled;
 		this.store = store;
 		this.measurement = measurement;
 	}
@@ -97,7 +110,7 @@ public final class CampaignTiers implements RoleTiers
 		{
 			for (TierProblemType problemType : TierProblemType.of(role))
 			{
-				AgentTier tier = entry(problemType).tier();
+				AgentTier tier = tierOf(problemType);
 				if (tier.compareTo(highest) > 0)
 					highest = tier;
 			}
@@ -120,41 +133,85 @@ public final class CampaignTiers implements RoleTiers
 	}
 
 	/**
-	 * Returns the entry that the campaign pinned for a problem type, pinning it first if the campaign has not.
+	 * Returns the tier that the campaign pinned for a problem type, pinning it first if the campaign has not.
 	 *
 	 * @param problemType the problem type
-	 * @return the entry
-	 * @throws IOException if the entry cannot be read, measured, stored or pinned, or the folder of the tier mapping
-	 *   cannot be written, which is checked before the measurement spends a session
+	 * @return the tier
+	 * @throws IOException if the pin cannot be read or stored, or the problem type cannot be measured, or the folder of
+	 *   the tier mapping cannot be written, which is checked before the measurement spends a session
 	 */
-	private TierMappingEntry entry(TierProblemType problemType) throws IOException
+	private AgentTier tierOf(TierProblemType problemType) throws IOException
 	{
-		TierMappingEntry entry = pinned.get(problemType);
-		if (entry != null)
-			return entry;
+		AgentTier tier = pinned.get(problemType);
+		if (tier != null)
+			return tier;
 		Optional<ObjectNode> pin = store.readAssertionCheck(campaignId, pinKey(harness, problemType));
 		if (pin.isPresent())
-			entry = read(pin.get());
+			tier = readPinned(pin.get(), problemType);
 		else
 		{
-			if (!removedProblemTypesDeleted)
+			Optional<AgentTier> bundledTier = bundled.tier(problemType);
+			if (bundledTier.isPresent())
 			{
-				mapping.deleteRemovedProblemTypes();
-				removedProblemTypesDeleted = true;
+				tier = readPinned(store.writeAssertionCheck(campaignId, pinKey(harness, problemType),
+					BundledTierMappingJson.writePin(json, harness, problemType, bundledTier.get())), problemType);
 			}
-			Optional<TierMappingEntry> valid = mapping.validEntry(problemType, harness, agents);
-			if (valid.isPresent())
-				entry = valid.get();
 			else
-			{
-				mapping.requireWritable();
-				entry = measure(problemType);
-			}
-			entry = read(store.writeAssertionCheck(campaignId, pinKey(harness, problemType),
-				TierMappingJson.writeEntry(json, entry)));
+				tier = pinMeasured(problemType);
 		}
-		pinned.put(problemType, entry);
-		return entry;
+		pinned.put(problemType, tier);
+		return tier;
+	}
+
+	/**
+	 * Takes the valid entry that a local measurement stored for a problem type, or measures the problem type, and pins
+	 * the entry.
+	 *
+	 * @param problemType the problem type
+	 * @return the entry's tier
+	 * @throws IOException if the problem type cannot be measured, stored or pinned, or the folder of the tier mapping
+	 *   cannot be written, which is checked before the measurement spends a session
+	 */
+	private AgentTier pinMeasured(TierProblemType problemType) throws IOException
+	{
+		if (!removedProblemTypesDeleted)
+		{
+			mapping.deleteRemovedProblemTypes();
+			removedProblemTypesDeleted = true;
+		}
+		TierMappingEntry entry;
+		Optional<TierMappingEntry> valid = mapping.validEntry(problemType, harness, agents);
+		if (valid.isPresent())
+			entry = valid.get();
+		else
+		{
+			mapping.requireWritable();
+			entry = measure(problemType);
+		}
+		return read(store.writeAssertionCheck(campaignId, pinKey(harness, problemType),
+			TierMappingJson.writeEntry(json, entry))).tier();
+	}
+
+	/**
+	 * Reads a pin that the campaign stored.
+	 *
+	 * @param pin         the stored pin, of a bundled tier or of a measured entry
+	 * @param problemType the problem type that the pin is stored for
+	 * @return the pinned tier
+	 * @throws IOException if the pin is malformed
+	 */
+	private AgentTier readPinned(ObjectNode pin, TierProblemType problemType) throws IOException
+	{
+		if (!BundledTierMappingJson.isPin(pin))
+			return read(pin).tier();
+		try
+		{
+			return BundledTierMappingJson.readPin(pin, harness, problemType);
+		}
+		catch (IllegalArgumentException e)
+		{
+			throw new IOException("The campaign's pinned tier is malformed: " + e.getMessage(), e);
+		}
 	}
 
 	/**
@@ -267,6 +324,8 @@ public final class CampaignTiers implements RoleTiers
 		{
 			Optional<ObjectNode> pin = store.readAssertionCheck(campaignId, pinKey(harness, problemType));
 			if (pin.isEmpty())
+				continue;
+			if (BundledTierMappingJson.isPin(pin.get()))
 				continue;
 			TierMappingEntry entry = read(pin.get());
 			if (!entry.passed())
