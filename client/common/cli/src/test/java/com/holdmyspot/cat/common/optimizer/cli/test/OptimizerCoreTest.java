@@ -13150,6 +13150,93 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Verifies that the guard pilot audits each trial that its certified tier checked, queues with the trial's final
+	 * response each one on which a certified verdict differs from the xhigh-tier evaluator's, and counts the checked
+	 * trials as candidates of the assertion in the campaign's audit log.
+	 *
+	 * @throws Exception if the campaign cannot start or revise
+	 */
+	@Test
+	public void pilotQueuesCheckedTrialsOfDisagreement() throws Exception
+	{
+		// Requirement: R-L28
+		Function<Integer, String> author = number ->
+		{
+			if (number == 0)
+				return derivation(_ ->
+				{
+				});
+			return derivation(output -> ((ObjectNode) output.get("tests").get(0)).
+				put("expected_behavior", "The summary uses the requested tone and suits the reader."));
+		};
+		Contract probe = probeContract(author);
+		AssertionEvaluatorTierResolution medium =
+			new AssertionEvaluatorTierResolution("assertion-evaluator-medium", "medium-model", "medium");
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, author);
+			repository.scope().evaluatorTiers().define(medium);
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			selections(repository, id).write(List.of(selected(probe, "formatting", "uses_requested_tone", medium, null,
+				"Tuned text of the tone test.")));
+			Path evaluated = scope.add(Files.createTempDirectory("check-evaluator"));
+			Path transcript = Files.createFile(evaluated.resolve("transcript.jsonl"));
+			Path effects = Files.createDirectory(evaluated.resolve("effects"));
+			Path initialProject = Files.createDirectory(evaluated.resolve("initial-project"));
+			AtomicInteger checks = new AtomicInteger();
+			// The second check of each trial passes, which differs from the xhigh-tier evaluator's verdict of a control
+			// trial that fails
+			repository.sessions().evaluatorEnd = request ->
+			{
+				if (!request.profile().model().equals("medium-model") || checks.getAndIncrement() % 2 == 0)
+					return null;
+				return new SessionResult.Completed(transcript,
+					List.of(List.of(passingEvaluation(request.turns().getFirst()))), effects, initialProject, "model",
+					null, null, List.of(), "CLAUDE.md", List.of());
+			};
+
+			repository.core().requestChanges(id, "Say what suits the reader.");
+
+			JsonNode stored = JSON.readTree(Files.readString(repository.directory(id).resolve("held_out/pilot.json")));
+			int disagreeing = 0;
+			for (JsonNode pilot : stored.path("tests"))
+			{
+				if (!pilot.path("test").asString().equals("formatting"))
+					continue;
+				for (JsonNode trial : pilot.path("trials"))
+				{
+					JsonNode consistency = trial.path("consistency").path("uses_requested_tone");
+					String xhigh = "FAIL";
+					if (trial.path("assertions").path("uses_requested_tone").asBoolean())
+						xhigh = "PASS";
+					if (!consistency.path("first").asString().equals(xhigh) ||
+						!consistency.path("second").asString().equals(xhigh))
+					{
+						++disagreeing;
+					}
+				}
+			}
+			requireThat(disagreeing, "disagreeing").isGreaterThan(0);
+			AuditLog log = store(repository).readAuditLog(id);
+			requireThat(log.candidates("formatting", "uses_requested_tone", Harness.CLAUDE), "candidates").
+				isEqualTo(GuardPilot.TRIALS);
+			requireThat(log.audited("formatting", "uses_requested_tone", Harness.CLAUDE), "audited").
+				isEqualTo(GuardPilot.TRIALS);
+			requireThat(log.entries().size(), "entries").isEqualTo(disagreeing);
+			for (AuditEntry entry : log.entries())
+			{
+				requireThat(entry.status(), "status").isEqualTo(AuditEntry.Status.OPEN);
+				requireThat(entry.assertion(), "assertion").isEqualTo("uses_requested_tone");
+				requireThat(entry.trial(), "trial").startsWith("pilot trial");
+				requireThat(entry.response(), "response").isNotBlank();
+				requireThat(entry.certified().agent(), "certifiedAgent").isEqualTo("assertion-evaluator-medium");
+				requireThat(entry.certified().verdict(), "certifiedVerdict").
+					isNotEqualTo(entry.audit().verdict());
+			}
+		}
+	}
+
+	/**
 	 * Verifies that the pilot trials on which an assertion's certified tier gave the xhigh-tier evaluator's verdict
 	 * both times reach the certification of that assertion in the status report of a confirmed campaign, and that the
 	 * trials on which the two verdicts differ do not.
