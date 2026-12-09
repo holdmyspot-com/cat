@@ -3485,7 +3485,11 @@ mechanically wherever that suffices:
 	that passed lint's other checks, and their problems reach the contract author in a lint repair round
 	([§6.1](#61-derivation-and-confirmation), lint). Each problem names the test, the assertion and the example as the
 	author wrote it, with the evaluator's rationale, and names a test case by its position in the values file and its
-	expected outcome. The author names a requirement, adds or rewrites an assertion or an example, or rewrites an
+	expected outcome. A test case whose workspace file lands on a path that the base source holds ([§4.4](#44-trial-staging),
+	test case workspace files) is such a problem as well: the evaluated checks of an assertion that reads the project find it
+	when they stage the project and the test case's workspace files, and the problem carries the file system's message, which
+	names the path. The collision never ends the command or the driver, and a resumed campaign meets the same problem again
+	and starts the repair round. The author names a requirement, adds or rewrites an assertion or an example, or rewrites an
 	outcome. CAT checks the corrected tests again, mechanically and then by the evaluator. A mechanical refusal of a
 	correction ends the derivation, as for any refused proposal; an evaluated refusal leaves the test failing lint. A test
 	revision ([§2.7](#27-development-commit-gate-and-edit-or-continue)) is checked the same way.

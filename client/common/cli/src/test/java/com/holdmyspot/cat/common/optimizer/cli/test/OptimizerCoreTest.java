@@ -12152,6 +12152,49 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Verifies that a drafted test whose workspace file lands on a path that the project already holds is refused to the
+	 * contract author, which opens a lint repair round, instead of ending the command with an exception: the first
+	 * {@code start} returns {@code running} with the round's notice and the refusal's message, and the next
+	 * {@code start}, which reuses the drafted tests, starts the round.
+	 */
+	@Test
+	public void workspaceCollisionOpensRepairRound() throws Exception
+	{
+		// Requirement: R-I92
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> derivation(output ->
+			{
+				ObjectNode test = (ObjectNode) output.get("tests").get(0);
+				test.putArray("workspace_files").addObject().put("path", "CLAUDE.md").put("content", "Another file.\n");
+			}));
+			// The round's session ends without a result, which this test does not examine
+			repository.authorEnd().set(number ->
+			{
+				if (number >= 1)
+					return new SessionResult.Failed("The round fixture stopped.", List.of());
+				return null;
+			});
+			List<String> start = List.of("start", "CLAUDE.md");
+
+			ObjectNode first = output(repository, start);
+
+			requireThat(first.get("status").asString(), "status").withContext(first.toString(), "first").
+				isEqualTo("running");
+			requireThat(first.get("summary").asString(), "notice").contains("prompt test `formatting`").
+				contains("A workspace file lands at a path that the workspace holds").
+				contains("The contract author is revising the test (round 1)");
+			requireThat(repository.sessions().developmentTrials(), "pilotTrials").isEmpty();
+
+			output(repository, start);
+
+			List<SessionRequest> authors = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR);
+			requireThat(authors.size(), "roundAuthors").isGreaterThan(1);
+			requireThat(authors.get(1).turns().getFirst(), "round").startsWith(LINT_REPAIR_ROUND);
+		}
+	}
+
+	/**
 	 * Verifies that an evaluated refusal of a test revision's assertion examples opens a lint repair round instead of
 	 * ending the test revision: {@code continue} returns {@code running} with the round's notice, and the next
 	 * {@code continue} starts the round.

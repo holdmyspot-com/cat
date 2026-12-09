@@ -8,6 +8,7 @@ import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
 import com.holdmyspot.cat.common.optimizer.contract.TestValueJson;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceCollisionException;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Finding;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.lint.EvaluatedChecks;
@@ -172,7 +173,8 @@ final class AssertionCheckRun implements Consumer<Assessment>, EvaluatedChecks
 	 * @param test the test that passed its mechanical checks
 	 * @param inputs the eligible declarations and frozen evaluator
 	 * @param examples the prepared examples of the proposal
-	 * @param refusals the correction diagnostics to append to
+	 * @param refusals the correction diagnostics to append to, which receive a diagnostic for each test case whose
+	 *   workspace file the staged project already holds, once per case
 	 * @return the accepted verdicts and warnings for the proposal
 	 * @throws IOException if the evaluator's input or record cannot be read or written
 	 * @throws InterruptedException if a session or the command is interrupted
@@ -190,7 +192,20 @@ final class AssertionCheckRun implements Consumer<Assessment>, EvaluatedChecks
 				orElse(null);
 			if (selected == null)
 				continue;
-			ExampleResult result = example(definition, inputs, prepared, selected);
+			ExampleResult result;
+			try
+			{
+				result = example(definition, inputs, prepared, selected);
+			}
+			catch (WorkspaceCollisionException e)
+			{
+				// The case's workspace file cannot be staged, so the author corrects the test, and no evaluator runs
+				String refusal = "Prompt test `" + test.id() + "`, values file case " + prepared.casePosition() + ": " +
+					e.getMessage() + ". Give the workspace file another path.";
+				if (!refusals.contains(refusal))
+					refusals.add(refusal);
+				continue;
+			}
 			if (result.disposition() == AssertionChecks.Disposition.REFUSAL)
 				refusals.add(result.diagnostic(prepared).orElseThrow());
 			evaluations.add(ExampleEvaluation.of(result));

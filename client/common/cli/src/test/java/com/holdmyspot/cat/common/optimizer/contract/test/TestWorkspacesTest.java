@@ -10,6 +10,7 @@ import com.holdmyspot.cat.common.optimizer.contract.PromptTestFiles;
 import com.holdmyspot.cat.common.optimizer.contract.ScenarioFormatException;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestValue;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceCollisionException;
 import com.holdmyspot.cat.common.runner.ResultProjectLinks;
 import com.holdmyspot.cat.common.runner.ResultsCopy;
 import com.holdmyspot.cat.common.test.RootedPaths;
@@ -18,7 +19,6 @@ import org.testng.annotations.Test;
 
 import java.io.IOException;
 import java.io.StringWriter;
-import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -587,7 +587,7 @@ public final class TestWorkspacesTest
 					TestWorkspaces.copy(files, testCase("notes.md"), workspace);
 					throw new AssertionError("A colliding workspace file was copied");
 				}
-				catch (FileAlreadyExistsException e)
+				catch (WorkspaceCollisionException e)
 				{
 					requireThat(e.getMessage(), "message").contains("docs/notes.md");
 				}
@@ -602,7 +602,7 @@ public final class TestWorkspacesTest
 					TestWorkspaces.copy(files, testCase("notes.md"), workspace);
 					throw new AssertionError("A workspace file below a file was copied");
 				}
-				catch (FileAlreadyExistsException e)
+				catch (WorkspaceCollisionException e)
 				{
 					requireThat(e.getMessage(), "message").contains("docs");
 				}

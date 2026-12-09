@@ -5,7 +5,6 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -36,11 +35,11 @@ public final class TestWorkspaces
 	 * @param files     the prompt test's files
 	 * @param testCase  a valid test case of the prompt test
 	 * @param workspace the trial's workspace root, which already holds the staged source
-	 * @throws NullPointerException       if any of the arguments are null
-	 * @throws IllegalArgumentException   if the prompt test rejects the test case
-	 * @throws FileAlreadyExistsException if a workspace file's path already exists in the workspace, or one of its parent
-	 *                                    directories exists as another kind of file
-	 * @throws IOException                if a file cannot be read or written
+	 * @throws NullPointerException        if any of the arguments are null
+	 * @throws IllegalArgumentException    if the prompt test rejects the test case
+	 * @throws WorkspaceCollisionException if a workspace file's path already exists in the workspace, or one of its
+	 *                                     parent directories exists as another kind of file
+	 * @throws IOException                 if a file cannot be read or written
 	 */
 	public static void copy(PromptTestFiles files, TestCase testCase, Path workspace) throws IOException
 	{
@@ -51,14 +50,14 @@ public final class TestWorkspaces
 		for (String target : targets.values())
 		{
 			if (Files.exists(workspace.resolve(target), LinkOption.NOFOLLOW_LINKS))
-				throw new FileAlreadyExistsException(target, null, "A workspace file lands at a path that the workspace holds");
+				throw new WorkspaceCollisionException(target, "A workspace file lands at a path that the workspace holds");
 			for (int slash = target.indexOf('/'); slash != -1; slash = target.indexOf('/', slash + 1))
 			{
 				String parent = target.substring(0, slash);
 				Path path = workspace.resolve(parent);
 				if (Files.exists(path, LinkOption.NOFOLLOW_LINKS) && !Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS))
 				{
-					throw new FileAlreadyExistsException(parent, null, "A workspace file needs this path as a directory, but " +
+					throw new WorkspaceCollisionException(parent, "A workspace file needs this path as a directory, but " +
 						"the workspace holds a file there");
 				}
 			}
