@@ -12,6 +12,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * @param id the entry's position in the queue, from 1
  * @param test the identifier of the assertion's prompt test
  * @param assertion the identifier of the audited assertion
+ * @param harness the harness whose evaluators decided and audited the trial
  * @param trial a description of the audited trial
  * @param response the trial's final response, which only the user reads
  * @param certified the verdict that the assertion's certified evaluator gave, which counted for the trial
@@ -19,7 +20,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * @param status where the user's ruling on the disagreement stands
  * @param ruling the user's ruling text, or {@code null} while the entry is {@link Status#OPEN}
  */
-public record AuditEntry(int id, String test, String assertion, String trial, String response,
+public record AuditEntry(int id, String test, String assertion, Harness harness, String trial, String response,
 	EvaluatorVerdict certified, EvaluatorVerdict audit, Status status, String ruling)
 {
 	/**
@@ -47,6 +48,7 @@ public record AuditEntry(int id, String test, String assertion, String trial, St
 	 * @param id the entry's position in the queue, from 1
 	 * @param test the identifier of the assertion's prompt test
 	 * @param assertion the identifier of the audited assertion
+	 * @param harness the harness whose evaluators decided and audited the trial
 	 * @param trial a description of the audited trial
 	 * @param response the trial's final response
 	 * @param certified the verdict that the assertion's certified evaluator gave
@@ -63,6 +65,7 @@ public record AuditEntry(int id, String test, String assertion, String trial, St
 		requireThat(id, "id").isPositive();
 		requireThat(test, "test").isNotBlank();
 		requireThat(assertion, "assertion").isNotBlank();
+		requireThat(harness, "harness").isNotNull();
 		requireThat(trial, "trial").isNotBlank();
 		requireThat(response, "response").isNotNull();
 		requireThat(certified, "certified").isNotNull();
@@ -96,6 +99,6 @@ public record AuditEntry(int id, String test, String assertion, String trial, St
 			ruled = Status.RULED_AGAINST_CERTIFIED;
 		else
 			ruled = Status.RULED_FOR_CERTIFIED;
-		return new AuditEntry(id, test, assertion, trial, response, certified, audit, ruled, ruling);
+		return new AuditEntry(id, test, assertion, harness, trial, response, certified, audit, ruled, ruling);
 	}
 }

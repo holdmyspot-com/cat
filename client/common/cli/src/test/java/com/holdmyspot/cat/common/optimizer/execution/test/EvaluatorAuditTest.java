@@ -243,9 +243,10 @@ public final class EvaluatorAuditTest
 			requireThat(sessions(harness, XHIGH, List.of(SECOND)), "auditsOfSecond").isEqualTo(SAMPLE);
 			requireThat(sessions(harness, XHIGH, List.of(THIRD)), "evaluationsOfThird").isGreaterThan(SAMPLE);
 			AuditLog log = harness.store().readAuditLog(DriverHarness.CAMPAIGN);
-			requireThat(log.audited(TEST, FIRST), "loggedFirst").isEqualTo(SAMPLE);
-			requireThat(log.audited(TEST, SECOND), "loggedSecond").isEqualTo(SAMPLE);
-			requireThat(log.audited(TEST, THIRD), "loggedThird").isEqualTo(0);
+			requireThat(log.audited(TEST, FIRST, Harness.CLAUDE), "loggedFirst").isEqualTo(SAMPLE);
+			requireThat(log.audited(TEST, SECOND, Harness.CLAUDE), "loggedSecond").isEqualTo(SAMPLE);
+			requireThat(log.audited(TEST, THIRD, Harness.CLAUDE), "loggedThird").isEqualTo(0);
+			requireThat(log.audited(TEST, FIRST, Harness.CODEX), "loggedForOtherHarness").isEqualTo(0);
 		}
 	}
 
@@ -373,6 +374,7 @@ public final class EvaluatorAuditTest
 				requireThat(entry.certified().verdict(), "certified").isEqualTo(Verdict.PASS);
 				requireThat(entry.audit().verdict(), "audit").isEqualTo(Verdict.FAIL);
 				requireThat(entry.response(), "response").startsWith("reply ");
+				requireThat(entry.harness(), "harness").isEqualTo(Harness.CLAUDE);
 			}
 		}
 	}
@@ -433,7 +435,7 @@ public final class EvaluatorAuditTest
 				harness.settle(driver);
 			}
 			AuditLog log = harness.store().readAuditLog(DriverHarness.CAMPAIGN);
-			requireThat(log.audited(TEST, FIRST), "audited").isGreaterThan(0);
+			requireThat(log.audited(TEST, FIRST, Harness.CLAUDE), "audited").isGreaterThan(0);
 			requireThat(log.entries(), "entries").isEmpty();
 		}
 	}

@@ -2626,10 +2626,11 @@ public final class StatusReportTest
 	 *
 	 * @param test the assertion's test
 	 * @param assertion the assertion
+	 * @param harness the harness whose evaluators decided and audited the trials
 	 * @param trials the number of audited trials
 	 * @return the log
 	 */
-	private static AuditLog agreeingAudits(String test, String assertion, int trials)
+	private static AuditLog agreeingAudits(String test, String assertion, Harness harness, int trials)
 	{
 		EvaluatorVerdict certified = new EvaluatorVerdict("assertion-evaluator-low", "haiku", "medium", Verdict.PASS,
 			"The reply holds.");
@@ -2637,7 +2638,7 @@ public final class StatusReportTest
 			"The reply holds.");
 		AuditLog log = AuditLog.NONE;
 		for (int i = 1; i <= trials; ++i)
-			log = log.withAudit(test, assertion, "development trial " + i, "A reply.", certified, audit);
+			log = log.withAudit(test, assertion, harness, "development trial " + i, "A reply.", certified, audit);
 		return log;
 	}
 
@@ -2655,7 +2656,7 @@ public final class StatusReportTest
 			new AssertionEvaluatorTierResolution("assertion-evaluator-low", "haiku", "medium"), null);
 		Campaign campaign = confirmedWithSettings(List.of(setting));
 		ReportEvidence evidence = ReportEvidence.NONE.
-			withAuditLog(agreeingAudits("safety", "asks_before_deleting", 3)).
+			withAuditLog(agreeingAudits("safety", "asks_before_deleting", harness, 3)).
 			withPilotAgreements(List.of(new PilotAgreement(harness, "safety", "asks_before_deleting", 20)));
 
 		StatusReport report = StatusReport.of(campaign, evidence);
@@ -2691,6 +2692,43 @@ public final class StatusReportTest
 
 		// the log audited two trials of the assertion and one of them disagreed
 		requireThat(report.claim(), "claim").contains("and the xhigh-tier evaluator on 1 pilot trials and audited trials");
+	}
+
+	/**
+	 * A campaign that two harnesses evaluate counts each audited trial for the harness whose evaluators decided it, and
+	 * an audit of one harness counts for no other.
+	 */
+	@Test
+	public void auditsCountForTheirOwnHarness()
+	{
+		// Requirement: R-L30
+		AssertionEvaluatorTierResolution low = new AssertionEvaluatorTierResolution("assertion-evaluator-low", "haiku",
+			"medium");
+		Contract codex = TierFixtures.tieredContract();
+		TrialProfiles profiles = TrialProfiles.forHarnesses(Map.of(Harness.CLAUDE, codex.profiles(), Harness.CODEX,
+			codex.profiles()));
+		Contract shared = new Contract(codex.requirements(), codex.tests(), profiles, codex.evaluator(),
+			codex.limitations(), codex.minimumPassRate(), codex.salt());
+		String test = shared.tests().getFirst().id();
+		String assertion = shared.tests().getFirst().evaluatedAssertions().getFirst().id();
+		Contract settled = ContractFixtures.withEvaluatorSettings(shared, List.of(
+			new AssertionEvaluatorSetting(Harness.CLAUDE, test, assertion, low, null),
+			new AssertionEvaluatorSetting(Harness.CODEX, test, assertion, low, null)));
+		Path root = Path.of("/project").toAbsolutePath();
+		Header header = new Header("shared-campaign", root, root.resolve("rules.md"), Harness.CODEX, Lifecycle.ACTIVE,
+			null, ExtraPermissions.NONE, profiles.byHarness().keySet());
+		Campaign campaign = new Builder().header(header).confirmed(settled, 1).working(1).readyBaseline().build();
+		AuditLog log = agreeingAudits(test, assertion, Harness.CLAUDE, 3);
+		AuditLog both = log.withAudit(test, assertion, Harness.CODEX, "development trial 9", "A reply.",
+			new EvaluatorVerdict("assertion-evaluator-low", "haiku", "medium", Verdict.PASS, "The reply holds."),
+			new EvaluatorVerdict("assertion-evaluator-xhigh", "fable", "high", Verdict.PASS, "The reply holds."));
+
+		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE.withAuditLog(both));
+
+		String tail = " pilot trials and audited trials";
+		requireThat(report.claim(), "claim").
+			contains(test + " / " + assertion + " in claude: ").contains("and the xhigh-tier evaluator on 3" + tail).
+			contains(test + " / " + assertion + " in codex: ").contains("and the xhigh-tier evaluator on 1" + tail);
 	}
 
 	/**

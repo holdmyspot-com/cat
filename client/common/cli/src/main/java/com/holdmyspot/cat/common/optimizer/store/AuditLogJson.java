@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.AuditEntry;
 import com.holdmyspot.cat.common.optimizer.campaign.AuditLog;
 import com.holdmyspot.cat.common.optimizer.campaign.AuditLog.AuditCount;
 import com.holdmyspot.cat.common.optimizer.campaign.EvaluatorVerdict;
+import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
 import tools.jackson.databind.JsonNode;
@@ -29,7 +30,7 @@ import java.util.List;
  */
 final class AuditLogJson
 {
-	private static final int FORMAT_VERSION = 1;
+	private static final int FORMAT_VERSION = 2;
 	private static final String CERTIFIED = "certified";
 	private static final String AUDIT = "audit";
 
@@ -54,7 +55,7 @@ final class AuditLogJson
 		ArrayNode counts = root.putArray("counts");
 		for (AuditCount count : log.counts())
 			counts.addObject().put("test", count.test()).put("assertion", count.assertion()).
-				put("audited", count.audited());
+				put("harness", count.harness().commandName()).put("audited", count.audited());
 		ArrayNode entries = root.putArray("entries");
 		for (AuditEntry entry : log.entries())
 		{
@@ -62,6 +63,7 @@ final class AuditLogJson
 			node.put("id", entry.id());
 			node.put("test", entry.test());
 			node.put("assertion", entry.assertion());
+			node.put("harness", entry.harness().commandName());
 			node.put("trial", entry.trial());
 			node.put("response", entry.response());
 			writeVerdict(node.putObject(CERTIFIED), entry.certified());
@@ -99,7 +101,8 @@ final class AuditLogJson
 		requireVersion(root, FORMAT_VERSION);
 		List<AuditCount> counts = new ArrayList<>();
 		for (JsonNode node : elements(root, "counts"))
-			counts.add(new AuditCount(text(node, "test"), text(node, "assertion"), integer(node, "audited")));
+			counts.add(new AuditCount(text(node, "test"), text(node, "assertion"), readHarness(node),
+				integer(node, "audited")));
 		List<AuditEntry> entries = new ArrayList<>();
 		for (JsonNode node : elements(root, "entries"))
 		{
@@ -110,11 +113,24 @@ final class AuditLogJson
 			else
 				rulingText = JsonFields.stringValue(ruling, "ruling");
 			entries.add(new AuditEntry(integer(node, "id"), text(node, "test"), text(node, "assertion"),
-				text(node, "trial"), text(node, "response"), readVerdict(JsonFields.field(node, CERTIFIED)),
+				readHarness(node), text(node, "trial"), text(node, "response"), readVerdict(JsonFields.field(node, CERTIFIED)),
 				readVerdict(JsonFields.field(node, AUDIT)),
 				EnumNames.parse(text(node, "status"), AuditEntry.Status.class), rulingText));
 		}
 		return new AuditLog(counts, entries);
+	}
+
+	/**
+	 * Reads the harness whose evaluators decided and audited a trial.
+	 *
+	 * @param node the object that holds the harness
+	 * @return the harness
+	 */
+	private static Harness readHarness(JsonNode node)
+	{
+		String name = text(node, "harness");
+		return Harness.fromCommandName(name).orElseThrow(() ->
+			new IllegalArgumentException("harness: unknown harness " + name));
 	}
 
 	/**

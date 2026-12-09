@@ -187,6 +187,7 @@ final class ReportJson
 			element.put("id", entry.id());
 			element.put("test", entry.test());
 			element.put("assertion", entry.assertion());
+			element.put("harness", entry.harness().commandName());
 			element.put("trial", entry.trial());
 			element.put("response", entry.response());
 			auditVerdict(element.putObject("certified"), entry.certified());

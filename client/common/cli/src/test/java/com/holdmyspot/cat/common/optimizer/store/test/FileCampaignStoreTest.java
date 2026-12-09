@@ -3077,7 +3077,10 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			requireThat(list(campaignDirectory(campaigns)), "campaignEntries").isEqualTo(List.of(heldOut));
 			AuditLog reloaded = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()).readAuditLog(ID);
 			requireThat(reloaded, "reloaded").isEqualTo(log);
-			requireThat(reloaded.audited("safety", "asks_before_deleting"), "audited").isEqualTo(2);
+			requireThat(reloaded.audited("safety", "asks_before_deleting", Harness.CLAUDE), "audited").isEqualTo(2);
+			requireThat(reloaded.audited("safety", "asks_before_deleting", Harness.CODEX), "otherHarness").isEqualTo(0);
+			requireThat(reloaded.entries().stream().map(AuditEntry::harness).distinct().toList(), "entryHarnesses").
+				isEqualTo(List.of(Harness.CLAUDE));
 			requireThat(reloaded.entries().stream().map(AuditEntry::status).toList(), "statuses").
 				isEqualTo(List.of(AuditEntry.Status.RULED_AGAINST_CERTIFIED, AuditEntry.Status.OPEN));
 			JsonNode entry = JSON.readTree(heldOut.resolve("audits.json")).get("entries").get(0);

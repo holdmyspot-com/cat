@@ -12,7 +12,7 @@ import java.util.Optional;
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
- * @param counts the number of audited trials of each assertion that has one
+ * @param counts the number of audited trials of each assertion and harness that has one
  * @param entries every disagreement, in the order the audits found them
  */
 public record AuditLog(List<AuditCount> counts, List<AuditEntry> entries)
@@ -23,21 +23,23 @@ public record AuditLog(List<AuditCount> counts, List<AuditEntry> entries)
 	public static final AuditLog NONE = new AuditLog(List.of(), List.of());
 
 	/**
-	 * The number of audited trials of one assertion.
+	 * The number of audited trials of one assertion that one harness's evaluators decided.
 	 *
 	 * @param test the identifier of the assertion's prompt test
 	 * @param assertion the identifier of the assertion
+	 * @param harness the harness whose evaluators decided and audited the trials
 	 * @param audited the number of audited trials, at least 1
 	 */
-	public record AuditCount(String test, String assertion, int audited)
+	public record AuditCount(String test, String assertion, Harness harness, int audited)
 	{
 		/**
 		 * Creates a count.
 		 *
 		 * @param test the identifier of the assertion's prompt test
 		 * @param assertion the identifier of the assertion
+		 * @param harness the harness whose evaluators decided and audited the trials
 		 * @param audited the number of audited trials
-		 * @throws NullPointerException if {@code test} or {@code assertion} are null
+		 * @throws NullPointerException if {@code test}, {@code assertion} or {@code harness} are null
 		 * @throws IllegalArgumentException if {@code test} or {@code assertion} are blank, or {@code audited} is not
 		 *   positive
 		 */
@@ -45,6 +47,7 @@ public record AuditLog(List<AuditCount> counts, List<AuditEntry> entries)
 		{
 			requireThat(test, "test").isNotBlank();
 			requireThat(assertion, "assertion").isNotBlank();
+			requireThat(harness, "harness").isNotNull();
 			requireThat(audited, "audited").isPositive();
 		}
 	}
@@ -52,10 +55,10 @@ public record AuditLog(List<AuditCount> counts, List<AuditEntry> entries)
 	/**
 	 * Creates a log.
 	 *
-	 * @param counts the number of audited trials of each assertion that has one
+	 * @param counts the number of audited trials of each assertion and harness that has one
 	 * @param entries every disagreement, in the order the audits found them
 	 * @throws NullPointerException if any argument or element is null
-	 * @throws IllegalArgumentException if two counts name one assertion, or the entries' identifiers are not
+	 * @throws IllegalArgumentException if two counts name one assertion and harness, or the entries' identifiers are not
 	 *   1, 2, 3 and so on
 	 */
 	public AuditLog
@@ -67,7 +70,8 @@ public record AuditLog(List<AuditCount> counts, List<AuditEntry> entries)
 			for (int j = i + 1; j < counts.size(); ++j)
 			{
 				requireThat(counts.get(i).test().equals(counts.get(j).test()) &&
-					counts.get(i).assertion().equals(counts.get(j).assertion()), "duplicate").
+					counts.get(i).assertion().equals(counts.get(j).assertion()) &&
+					counts.get(i).harness() == counts.get(j).harness(), "duplicate").
 					withContext(counts.get(i), "count").isFalse();
 			}
 		}
@@ -76,20 +80,23 @@ public record AuditLog(List<AuditCount> counts, List<AuditEntry> entries)
 	}
 
 	/**
-	 * Returns the number of trials of an assertion that the xhigh-tier evaluator audited.
+	 * Returns the number of trials of an assertion that the xhigh-tier evaluator audited and that one harness's
+	 * evaluators decided.
 	 *
 	 * @param test the identifier of the assertion's prompt test
 	 * @param assertion the identifier of the assertion
+	 * @param harness the harness whose evaluators decided and audited the trials
 	 * @return the number of audited trials, 0 if none
 	 * @throws NullPointerException if any argument is null
 	 */
-	public int audited(String test, String assertion)
+	public int audited(String test, String assertion, Harness harness)
 	{
 		requireThat(test, "test").isNotNull();
 		requireThat(assertion, "assertion").isNotNull();
+		requireThat(harness, "harness").isNotNull();
 		for (AuditCount count : counts)
 		{
-			if (count.test().equals(test) && count.assertion().equals(assertion))
+			if (count.test().equals(test) && count.assertion().equals(assertion) && count.harness() == harness)
 				return count.audited();
 		}
 		return 0;
@@ -101,6 +108,7 @@ public record AuditLog(List<AuditCount> counts, List<AuditEntry> entries)
 	 *
 	 * @param test the identifier of the assertion's prompt test
 	 * @param assertion the identifier of the audited assertion
+	 * @param harness the harness whose evaluators decided and audited the trial
 	 * @param trial a description of the audited trial
 	 * @param response the trial's final response
 	 * @param certified the verdict that the assertion's certified evaluator gave
@@ -108,27 +116,27 @@ public record AuditLog(List<AuditCount> counts, List<AuditEntry> entries)
 	 * @return the log with the audit
 	 * @throws NullPointerException if any argument is null
 	 */
-	public AuditLog withAudit(String test, String assertion, String trial, String response,
+	public AuditLog withAudit(String test, String assertion, Harness harness, String trial, String response,
 		EvaluatorVerdict certified, EvaluatorVerdict audit)
 	{
 		List<AuditCount> updated = new ArrayList<>();
 		boolean counted = false;
 		for (AuditCount count : counts)
 		{
-			if (count.test().equals(test) && count.assertion().equals(assertion))
+			if (count.test().equals(test) && count.assertion().equals(assertion) && count.harness() == harness)
 			{
-				updated.add(new AuditCount(test, assertion, count.audited() + 1));
+				updated.add(new AuditCount(test, assertion, harness, count.audited() + 1));
 				counted = true;
 			}
 			else
 				updated.add(count);
 		}
 		if (!counted)
-			updated.add(new AuditCount(test, assertion, 1));
+			updated.add(new AuditCount(test, assertion, harness, 1));
 		List<AuditEntry> queue = new ArrayList<>(entries);
 		if (certified.verdict() != audit.verdict())
 		{
-			queue.add(new AuditEntry(queue.size() + 1, test, assertion, trial, response, certified, audit,
+			queue.add(new AuditEntry(queue.size() + 1, test, assertion, harness, trial, response, certified, audit,
 				AuditEntry.Status.OPEN, null));
 		}
 		return new AuditLog(updated, queue);

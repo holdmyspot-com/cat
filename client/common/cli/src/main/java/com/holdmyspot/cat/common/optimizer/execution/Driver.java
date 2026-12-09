@@ -1639,9 +1639,9 @@ public final class Driver implements AutoCloseable
 		List<Auditing> audits = new ArrayList<>();
 		for (AssertionVerdict verdict : decided)
 		{
-			List<String> subject = List.of(test, verdict.assertion());
+			List<String> subject = List.of(test, verdict.assertion(), evaluatorHarness().commandName());
 			int reserved = reservedAudits.getOrDefault(subject, 0);
-			if (auditLog.audited(test, verdict.assertion()) + reserved >= AUDIT_SAMPLE)
+			if (auditLog.audited(test, verdict.assertion(), evaluatorHarness()) + reserved >= AUDIT_SAMPLE)
 				continue;
 			EvaluatedAssertion assertion = userText(test, evaluating.assertions().stream().
 				filter(candidate -> candidate.assertion().id().equals(verdict.assertion())).findFirst().orElseThrow());
@@ -1653,6 +1653,17 @@ public final class Driver implements AutoCloseable
 			return Optional.empty();
 		auditQueue.addAll(audits);
 		return Optional.of(hold);
+	}
+
+	/**
+	 * Returns the harness whose evaluators decide the campaign's trials and audit them, which is the owner of the
+	 * campaign.
+	 *
+	 * @return the harness
+	 */
+	private Harness evaluatorHarness()
+	{
+		return campaign.header().harness();
 	}
 
 	/**
@@ -1692,7 +1703,7 @@ public final class Driver implements AutoCloseable
 	private void unreserve(Auditing auditing)
 	{
 		List<String> subject = List.of(auditing.hold().evaluating().testCase().testId(),
-			auditing.assertion().assertion().id());
+			auditing.assertion().assertion().id(), evaluatorHarness().commandName());
 		reservedAudits.computeIfPresent(subject, (_, reserved) ->
 		{
 			if (reserved <= 1)
@@ -1831,7 +1842,8 @@ public final class Driver implements AutoCloseable
 		Evaluating evaluating = auditing.hold().evaluating();
 		EvaluatorVerdict audit = evaluatorVerdict(auditor(), decision);
 		AuditLog updated = auditLog.withAudit(evaluating.testCase().testId(), decision.assertion(),
-			trialName(evaluating.key()), finalResponse(evaluating.evidence()), auditing.certified(), audit);
+			evaluatorHarness(), trialName(evaluating.key()), finalResponse(evaluating.evidence()), auditing.certified(),
+			audit);
 		context.store().writeAuditLog(campaignId, updated);
 		auditLog = updated;
 		unreserve(auditing);

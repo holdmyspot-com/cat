@@ -77,8 +77,7 @@ public record EvaluatorReport(List<EvaluatorCertification> certifications, List<
 		Contract contract = campaign.contract();
 		TokenUsageProfile usage = evidence.tokenUsage();
 		Set<Harness> harnesses = EnumSet.copyOf(campaign.header().evaluationHarnesses());
-		boolean auditsAttributed = harnesses.size() == 1;
-		List<EvaluatorCertification> certifications = new ArrayList<>();
+				List<EvaluatorCertification> certifications = new ArrayList<>();
 		List<EvaluatorShares> shares = new ArrayList<>();
 		for (Harness harness : harnesses)
 		{
@@ -93,7 +92,7 @@ public record EvaluatorReport(List<EvaluatorCertification> certifications, List<
 				for (Assertion assertion : test.evaluatedAssertions())
 				{
 					EvaluatorCertification certification = certification(contract, harness, test.id(),
-						assertion.id(), fallback, auditsAttributed, evidence);
+						assertion.id(), fallback, evidence);
 					certifications.add(certification);
 					++assertions;
 					if (certification.xhigh())
@@ -143,12 +142,11 @@ public record EvaluatorReport(List<EvaluatorCertification> certifications, List<
 	 * @param test the identifier of the assertion's test
 	 * @param assertion the identifier of the assertion
 	 * @param fallback the model and effort of the xhigh-tier evaluator for an assertion that has no setting
-	 * @param auditsAttributed {@code true} if the audited trials belong to this harness's evaluator
 	 * @param evidence what the campaign does not persist
 	 * @return the certification
 	 */
 	private static EvaluatorCertification certification(Contract contract, Harness harness, String test,
-		String assertion, TrialProfile fallback, boolean auditsAttributed, ReportEvidence evidence)
+		String assertion, TrialProfile fallback, ReportEvidence evidence)
 	{
 		Optional<AssertionEvaluatorSetting> setting = contract.evaluatorSetting(harness, test, assertion);
 		int pilot = 0;
@@ -160,23 +158,19 @@ public record EvaluatorReport(List<EvaluatorCertification> certifications, List<
 				pilot += agreement.trials();
 			}
 		}
-		int agreed = 0;
-		if (auditsAttributed)
+		int audited = 0;
+		for (AuditLog.AuditCount count : evidence.auditCounts())
 		{
-			int audited = 0;
-			for (AuditLog.AuditCount count : evidence.auditCounts())
-			{
-				if (count.test().equals(test) && count.assertion().equals(assertion))
-					audited += count.audited();
-			}
-			int disagreements = 0;
-			for (AuditEntry entry : evidence.auditQueue())
-			{
-				if (entry.test().equals(test) && entry.assertion().equals(assertion))
-					++disagreements;
-			}
-			agreed = Math.max(0, audited - disagreements);
+			if (count.harness() == harness && count.test().equals(test) && count.assertion().equals(assertion))
+				audited += count.audited();
 		}
+		int disagreements = 0;
+		for (AuditEntry entry : evidence.auditQueue())
+		{
+			if (entry.harness() == harness && entry.test().equals(test) && entry.assertion().equals(assertion))
+				++disagreements;
+		}
+		int agreed = Math.max(0, audited - disagreements);
 		if (setting.isEmpty())
 		{
 			return new EvaluatorCertification(harness, test, assertion, AssertionEvaluatorTiers.XHIGH_AGENT,
