@@ -3512,7 +3512,12 @@ public final class Driver implements AutoCloseable
 		for (DeliveredTest test : DeliveredTest.of(campaign.contract(), campaign.developmentTestCases(), target))
 		{
 			LintRecord lint = context.store().readLintRecord(campaignId, test.id()).orElse(null);
-			tests.add(test.withLintRecord(lint));
+			DeliveredTest withLint = test.withLintRecord(lint);
+			Map<String, TunedAssertionCache> caches = context.store().readTunedAssertionCaches(campaignId, test.id());
+			if (caches.isEmpty())
+				tests.add(withLint);
+			else
+				tests.add(withLint.withCalibration(caches));
 		}
 		if (!incumbentKept && request.label() == Outcome.CERTIFIED)
 		{

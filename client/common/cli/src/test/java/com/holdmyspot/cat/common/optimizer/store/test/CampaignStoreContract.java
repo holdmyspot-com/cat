@@ -4,6 +4,10 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.optimizer.evidence.CommandSummary;
+import com.holdmyspot.cat.common.optimizer.execution.AlteredAssertionCheckResult;
+import com.holdmyspot.cat.common.optimizer.execution.CacheEntry;
+import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCache;
+import com.holdmyspot.cat.common.optimizer.execution.TuningIdentity;
 import com.holdmyspot.cat.common.optimizer.lint.LintRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.Allocation;
 import com.holdmyspot.cat.common.optimizer.campaign.AllocationRule;
@@ -311,6 +315,54 @@ public abstract class CampaignStoreContract
 			requireThat(store.readLintRecord("other-campaign", "formatting"), "otherCampaign").
 				isEqualTo(Optional.empty());
 		}
+	}
+
+	/**
+	 * A test's tuned-assertion caches survive reopening under their campaign and test, a later write of an assertion's
+	 * cache replaces it, and other tests and campaigns hold their own.
+	 *
+	 * @throws IOException if the caches cannot be read or written
+	 */
+	@Test
+	public void keepsTunedAssertionCachesPerTest() throws IOException
+	{
+		try (StoreFixture fixture = open())
+		{
+			Campaign campaign = new Builder().confirmed().working(1).build();
+			CampaignStore store = fixture.store();
+			store.replaceSnapshot(campaign);
+			String id = campaign.header().id();
+			TunedAssertionCache first = tunedCache("summary_given", "First wording.");
+			TunedAssertionCache second = tunedCache("summary_given", "Second wording.");
+			TunedAssertionCache other = tunedCache("keeps_tone", "Tone wording.");
+			requireThat(store.readTunedAssertionCaches(id, "formatting"), "beforeWrite").isEmpty();
+
+			store.writeTunedAssertionCache(id, "formatting", first);
+			store.writeTunedAssertionCache(id, "formatting", other);
+			requireThat(fixture.reopen().readTunedAssertionCaches(id, "formatting"), "reloaded").
+				isEqualTo(Map.of("summary_given", first, "keeps_tone", other));
+			store.writeTunedAssertionCache(id, "formatting", second);
+			requireThat(fixture.reopen().readTunedAssertionCaches(id, "formatting"), "replaced").
+				isEqualTo(Map.of("summary_given", second, "keeps_tone", other));
+			requireThat(store.readTunedAssertionCaches(id, "safety"), "otherTest").isEmpty();
+			requireThat(store.readTunedAssertionCaches("other-campaign", "formatting"), "otherCampaign").isEmpty();
+		}
+	}
+
+	/**
+	 * Returns a tuned-assertion cache with one entry.
+	 *
+	 * @param assertion the assertion's identifier
+	 * @param text the entry's tuned text
+	 * @return the cache
+	 */
+	private static TunedAssertionCache tunedCache(String assertion, String text)
+	{
+		TuningIdentity identity = new TuningIdentity("summarize_notes", "requirement-digest", "response",
+			List.of("short_notes"), List.of("fixture-digest"), "assertion-digest");
+		CacheEntry entry = new CacheEntry("claude", "claude-low", "high", text, List.of(),
+			AlteredAssertionCheckResult.NOT_RUN, 2, true, List.of(), Instant.parse("2026-12-08T09:00:00Z"));
+		return new TunedAssertionCache(assertion, identity, List.of(), List.of(entry));
 	}
 
 	/**

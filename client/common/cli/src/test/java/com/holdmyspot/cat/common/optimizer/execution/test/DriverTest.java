@@ -113,6 +113,8 @@ import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.optimizer.evidence.CommandSummary;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorBrief;
 import com.holdmyspot.cat.common.optimizer.execution.CampaignLock;
+import com.holdmyspot.cat.common.optimizer.execution.AlteredAssertionCheckResult;
+import com.holdmyspot.cat.common.optimizer.execution.CacheEntry;
 import com.holdmyspot.cat.common.optimizer.execution.Driver;
 import com.holdmyspot.cat.common.optimizer.execution.DriverContext;
 import com.holdmyspot.cat.common.optimizer.execution.NeededEdit;
@@ -124,6 +126,9 @@ import com.holdmyspot.cat.common.optimizer.execution.SliceSettings;
 import com.holdmyspot.cat.common.optimizer.execution.SnapshotMismatchException;
 import com.holdmyspot.cat.common.optimizer.execution.Step;
 import com.holdmyspot.cat.common.optimizer.execution.StuckSlots;
+import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCache;
+import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCacheFiles;
+import com.holdmyspot.cat.common.optimizer.execution.TuningIdentity;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictKey;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecord;
 import com.holdmyspot.cat.common.optimizer.execution.fixture.test.FaultingFileChannel;
@@ -3244,6 +3249,59 @@ public final class DriverTest
 				}
 				else
 					requireThat(Files.notExists(file), "unlintedHasNone").withContext(test.id(), "test").isTrue();
+			}
+		}
+	}
+
+	/**
+	 * A finished campaign delivers the tuned-assertion caches that its store holds for a prompt test in the test's
+	 * {@code calibration} folder, and delivers none for a test that holds none.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void deliversStoredTunedCaches() throws IOException
+	{
+		// Requirement: R-I95
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("calibration-delivery"));
+			Path base = Files.createDirectory(root.resolve("base"));
+			Files.writeString(base.resolve(DriverHarness.PROMPT), "fork");
+			FileInventory fork = InventoryScanner.scan(base, Set.of());
+			DriverHarness harness = new DriverHarness(root.resolve("driver"),
+				new Builder().confirmed().working(1).lifecycle(Lifecycle.FINISHED).outcome(Outcome.CERTIFIED).build(),
+				fork, base);
+			List<PromptTest> tests = harness.campaign().contract().tests();
+			requireThat(tests.size(), "tests").isGreaterThan(1);
+			TuningIdentity identity = new TuningIdentity("summarize_notes", "requirement-digest", "response",
+				List.of("short_notes"), List.of("fixture-digest"), "assertion-digest");
+			CacheEntry entry = new CacheEntry("claude", "claude-low", "high", "Tuned wording.", List.of(),
+				AlteredAssertionCheckResult.NOT_RUN, 2, true, List.of(), Instant.parse("2026-12-08T09:00:00Z"));
+			harness.store().writeTunedAssertionCache(DriverHarness.CAMPAIGN, tests.getFirst().id(),
+				new TunedAssertionCache("summary_given", identity, List.of(), List.of(entry)));
+			DriverContext context = deliveryContext(harness);
+			try (Driver driver = Driver.open(context, DriverHarness.CAMPAIGN).orElseThrow())
+			{
+				SliceResult result = harness.runSlice(driver);
+				requireThat(result.delivery().result(), "delivery").isInstanceOf(DeliveryResult.Delivered.class);
+			}
+			Campaign campaign = harness.campaign();
+			Map<String, DeliveredTest> delivered = new LinkedHashMap<>();
+			for (DeliveredTest test : DeliveredTest.of(campaign.contract(), campaign.developmentTestCases(),
+				DriverHarness.PROMPT))
+				delivered.put(test.id(), test);
+			for (PromptTest test : tests)
+			{
+				Path folder = base.resolve(delivered.get(test.id()).location().directory()).
+					resolve(TunedAssertionCacheFiles.FOLDER);
+				if (test == tests.getFirst())
+				{
+					requireThat(Files.isRegularFile(folder.resolve("summary_given").
+						resolve(TunedAssertionCacheFiles.TUNING)), "delivered").isTrue();
+				}
+				else
+					requireThat(Files.notExists(folder), "uncachedHasNone").withContext(test.id(), "test").isTrue();
 			}
 		}
 	}

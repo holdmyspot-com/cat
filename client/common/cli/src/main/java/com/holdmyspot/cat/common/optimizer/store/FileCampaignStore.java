@@ -13,6 +13,8 @@ import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
 import com.holdmyspot.cat.common.optimizer.contract.ScenarioFormatException;
 import com.holdmyspot.cat.common.optimizer.execution.CampaignLock;
+import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCache;
+import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCacheFiles;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictKey;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecord;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
@@ -27,6 +29,10 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -562,6 +568,72 @@ public final class FileCampaignStore extends AbstractCampaignStore
 	}
 
 	@Override
+	public Map<String, TunedAssertionCache> readTunedAssertionCaches(String campaignId, String testId)
+		throws IOException
+	{
+		requireCampaignId(campaignId);
+		requireTestId(testId);
+		Path tests = tunedCachesDirectory(campaignId, testId);
+		Map<String, TunedAssertionCache> caches = new TreeMap<>();
+		if (Files.notExists(tests))
+			return caches;
+		List<Path> folders;
+		try (Stream<Path> listing = Files.list(tests))
+		{
+			folders = listing.filter(Files::isDirectory).toList();
+		}
+		for (Path folder : folders)
+		{
+			String assertionId = folder.getFileName().toString();
+			Map<String, byte[]> files = new HashMap<>();
+			try (Stream<Path> walk = Files.walk(folder))
+			{
+				for (Path file : walk.filter(Files::isRegularFile).toList())
+				{
+					files.put(folder.relativize(file).toString().replace('\\', '/'), Files.readAllBytes(file));
+				}
+			}
+			try
+			{
+				caches.put(assertionId, TunedAssertionCacheFiles.read(json, assertionId, files));
+			}
+			catch (ScenarioFormatException e)
+			{
+				throw new IOException("The tuned-assertion cache " + folder + " " + MALFORMED + ": " + e.getMessage(),
+					e);
+			}
+		}
+		return caches;
+	}
+
+	@Override
+	public void writeTunedAssertionCache(String campaignId, String testId, TunedAssertionCache cache)
+		throws IOException
+	{
+		requireCampaignId(campaignId);
+		requireTestId(testId);
+		requireThat(cache, "cache").isNotNull();
+		requireTestId(cache.assertionId());
+		Path folder = tunedCachesDirectory(campaignId, testId).resolve(cache.assertionId());
+		Map<String, byte[]> files = TunedAssertionCacheFiles.write(json, cache);
+		Set<Path> written = new HashSet<>();
+		for (Map.Entry<String, byte[]> file : files.entrySet())
+		{
+			Path target = folder.resolve(file.getKey());
+			AtomicFiles.createDirectories(replacer, target.getParent());
+			AtomicFiles.replace(replacer, target, file.getValue(), afterStep);
+			written.add(target);
+		}
+		List<Path> stale;
+		try (Stream<Path> walk = Files.walk(folder))
+		{
+			stale = walk.filter(Files::isRegularFile).filter(file -> !written.contains(file)).toList();
+		}
+		for (Path file : stale)
+			Files.delete(file);
+	}
+
+	@Override
 	public Optional<LintState> readLintState(String campaignId) throws IOException
 	{
 		requireCampaignId(campaignId);
@@ -648,6 +720,18 @@ public final class FileCampaignStore extends AbstractCampaignStore
 		{
 			return entries.filter(path -> path.getFileName().toString().endsWith(RECORD_SUFFIX)).sorted().toList();
 		}
+	}
+
+	/**
+	 * Returns the directory that holds the tuned-assertion caches of a prompt test, one folder for each assertion.
+	 *
+	 * @param campaignId the campaign's identifier
+	 * @param testId     the prompt test's identifier
+	 * @return the directory
+	 */
+	private Path tunedCachesDirectory(String campaignId, String testId)
+	{
+		return heldOutDirectory(campaigns, campaignId).resolve(TunedAssertionCacheFiles.FOLDER).resolve(testId);
 	}
 
 	/**

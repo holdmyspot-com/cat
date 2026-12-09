@@ -8,6 +8,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.LogicalTrial;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageLog;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
+import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCache;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictKey;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecord;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
@@ -16,6 +17,7 @@ import com.holdmyspot.cat.common.optimizer.lint.LintState;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import tools.jackson.databind.node.ObjectNode;
@@ -263,6 +265,35 @@ public interface CampaignStore
 	 * @throws IOException              if the record cannot be written
 	 */
 	void writeLintRecord(String campaignId, String testId, LintRecord record) throws IOException;
+
+	/**
+	 * Reads the tuned-assertion caches that evaluator selection produced for the assertions of a prompt test of a
+	 * campaign.
+	 *
+	 * @param campaignId the campaign's identifier
+	 * @param testId     the prompt test's identifier
+	 * @return the cache of each assertion that evaluator selection ran for, by assertion identifier; empty if it ran
+	 *   for none
+	 * @throws NullPointerException     if any argument is null
+	 * @throws IllegalArgumentException if {@code campaignId} or {@code testId} are not a single path segment
+	 * @throws IOException              if a cache cannot be read or is malformed
+	 */
+	Map<String, TunedAssertionCache> readTunedAssertionCaches(String campaignId, String testId) throws IOException;
+
+	/**
+	 * Stores the tuned-assertion cache that evaluator selection produced for an assertion of a prompt test of a
+	 * campaign, replacing the assertion's earlier cache. The cache stays in the campaign's directory until delivery
+	 * writes it beside the test's scenario.
+	 *
+	 * @param campaignId the campaign's identifier
+	 * @param testId     the prompt test's identifier
+	 * @param cache      the cache, which names its assertion
+	 * @throws NullPointerException     if any argument is null
+	 * @throws IllegalArgumentException if {@code campaignId}, {@code testId} or the cache's assertion identifier is
+	 *   not a single path segment
+	 * @throws IOException              if the cache cannot be written
+	 */
+	void writeTunedAssertionCache(String campaignId, String testId, TunedAssertionCache cache) throws IOException;
 
 	/**
 	 * Reads how far lint got with the prompt tests of a campaign.

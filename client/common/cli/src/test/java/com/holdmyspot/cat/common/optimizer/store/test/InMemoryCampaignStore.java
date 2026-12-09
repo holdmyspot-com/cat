@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.Header;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
+import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCache;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictKey;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecord;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
@@ -44,6 +45,7 @@ public final class InMemoryCampaignStore extends AbstractCampaignStore
 	private final Map<String, Map<VerdictKey, VerdictRecord>> verdicts = new ConcurrentHashMap<>();
 	private final Map<String, Map<Sha256, ObjectNode>> assertionChecks = new ConcurrentHashMap<>();
 	private final Map<String, Map<String, LintRecord>> lintRecords = new ConcurrentHashMap<>();
+	private final Map<String, Map<String, Map<String, TunedAssertionCache>>> tunedCaches = new ConcurrentHashMap<>();
 	private final Map<String, LintState> lintStates = new ConcurrentHashMap<>();
 	private final Map<String, AuditLog> auditLogs = new ConcurrentHashMap<>();
 	private final Map<String, List<SessionUsageRecord>> sessionUsage = new ConcurrentHashMap<>();
@@ -157,6 +159,24 @@ public final class InMemoryCampaignStore extends AbstractCampaignStore
 		requireTestId(testId);
 		requireThat(record, "record").isNotNull();
 		lintRecords.computeIfAbsent(campaignId, _ -> new ConcurrentHashMap<>()).put(testId, record);
+	}
+
+	@Override
+	public Map<String, TunedAssertionCache> readTunedAssertionCaches(String campaignId, String testId)
+	{
+		requireCampaignId(campaignId);
+		requireTestId(testId);
+		return Map.copyOf(tunedCaches.getOrDefault(campaignId, Map.of()).getOrDefault(testId, Map.of()));
+	}
+
+	@Override
+	public void writeTunedAssertionCache(String campaignId, String testId, TunedAssertionCache cache)
+	{
+		requireCampaignId(campaignId);
+		requireTestId(testId);
+		requireThat(cache, "cache").isNotNull();
+		tunedCaches.computeIfAbsent(campaignId, _ -> new ConcurrentHashMap<>()).
+			computeIfAbsent(testId, _ -> new ConcurrentHashMap<>()).put(cache.assertionId(), cache);
 	}
 
 	@Override

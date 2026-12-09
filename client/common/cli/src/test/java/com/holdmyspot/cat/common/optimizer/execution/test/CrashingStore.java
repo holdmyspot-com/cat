@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Header;
 import com.holdmyspot.cat.common.optimizer.campaign.LogicalTrial;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
+import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCache;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictKey;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecord;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
@@ -225,6 +226,22 @@ public final class CrashingStore implements CampaignStore
 	{
 		requireAlive();
 		delegate.writeLintRecord(campaignId, testId, record);
+	}
+
+	@Override
+	public Map<String, TunedAssertionCache> readTunedAssertionCaches(String campaignId, String testId)
+		throws IOException
+	{
+		requireAlive();
+		return delegate.readTunedAssertionCaches(campaignId, testId);
+	}
+
+	@Override
+	public void writeTunedAssertionCache(String campaignId, String testId, TunedAssertionCache cache)
+		throws IOException
+	{
+		requireAlive();
+		delegate.writeTunedAssertionCache(campaignId, testId, cache);
 	}
 
 	@Override
