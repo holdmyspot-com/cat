@@ -4349,6 +4349,40 @@ public final class DriverTest
 	}
 
 	/**
+	 * After a rate-limit rejection, a trial session that completes once the hold ended and reports no rate-limit window
+	 * lifts the window cap of 1, so that a harness that reports no windows does not stay at 1 for the rest of
+	 * the campaign.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void completedSessionAfterHoldLiftsCap() throws IOException
+	{
+		// Requirement: R-E6
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
+				developing().window(2).build());
+			Instant resetsAt = DriverHarness.START.plus(Duration.ofMinutes(2));
+			try (Driver driver = harness.open())
+			{
+				driver.step();
+				List<FakeSession> started = harness.runningTrials();
+				started.getFirst().end(new SessionResult.RateLimited(new Hold(resetsAt, 0), List.of()));
+				started.getLast().end(harness.passed());
+				driver.step();
+				requireThat(harness.campaign().throttle().windowCap(), "capDuringHold").isEqualTo(1);
+
+				harness.clock().set(resetsAt);
+				harness.settle(driver);
+				harness.runningTrials().getLast().end(harness.passed());
+				harness.settle(driver);
+				requireThat(ConcurrencyPolicy.window(harness.campaign()), "windowAfterCompletion").isGreaterThan(1);
+			}
+		}
+	}
+
+	/**
 	 * A rate-limit rejection drops the window to 1 and holds admissions, including evaluators, until the
 	 * provider's reset; then the same logical trial reruns. A rejection is not an infrastructure failure.
 	 *
@@ -4467,7 +4501,7 @@ public final class DriverTest
 
 				requireThat(recordedSessions(harness), "sessions").isEqualTo(List.of(new TrialSession(
 					DriverHarness.START, DriverHarness.START.plus(Duration.ofMinutes(1)), 1,
-					new Throttle(resetsAt, 1, 0, 1), windows, null, CommandSummary.UNKNOWN, null)));
+					new Throttle(resetsAt, 1, 0, 0), windows, null, CommandSummary.UNKNOWN, null)));
 				requireThat(harness.campaign().optimization().commands(), "commands").isEmpty();
 			}
 		}

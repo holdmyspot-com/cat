@@ -15,9 +15,12 @@ import java.util.List;
  * harness may draw on several accounts, so only a rejection shows that it cannot start another session. The limit
  * stops at the largest window that any rate-limit report found permitted since the last rejection, so a window that
  * dropped just before the report does not lower it: the window may regrow up to that level. A rate-limit
- * rejection or a provider refusal drops the limit and that level to 1, and no trials start until the harness's shared
- * hold ends; the shared hold, not this throttle, keeps the sequence of hold lengths. While utilization stays at
- * {@value #FREEZE_UTILIZATION} or more after the hold ends, the limit stays 1; a report below it lifts the limit. The
+ * rejection or a provider refusal drops the limit to 1 and forgets that level, and no trials start until the
+ * harness's shared hold ends; the shared hold, not this throttle, keeps the sequence of hold lengths. While
+ * utilization stays at {@value #FREEZE_UTILIZATION} or more after the hold ends, the limit stays 1, and a report below
+ * it lifts the limit. Until the harness reports a rate-limit window, the limit that the rejection set is the only
+ * limit, and each session that completes after the hold ended doubles it, until it reaches the campaign's ceiling
+ * and ends; a harness that reports no windows would otherwise keep the limit at 1 for the rest of the campaign. The
  * response adds no randomized pacing.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
@@ -28,7 +31,7 @@ import java.util.List;
  *                   completed
  * @param peakWindow the largest concurrency window permitted when the harness reported its rate limits since the last
  *                   rejection or refusal, which becomes the window cap while utilization is
- *                   {@value #FREEZE_UTILIZATION} or more; 1 after a rejection, or 0 before any report
+ *                   {@value #FREEZE_UTILIZATION} or more; 0 before any such report, including after a rejection
  */
 public record Throttle(Instant holdUntil, int windowCap, int backoffs, int peakWindow)
 {
@@ -49,7 +52,7 @@ public record Throttle(Instant holdUntil, int windowCap, int backoffs, int peakW
 	 * @param backoffs   the shared hold's number of doubled holds when it last held admissions, or 0 after a trial
 	 *                   completed
 	 * @param peakWindow the largest concurrency window permitted when the harness reported its rate limits since the
-	 *                   last rejection or refusal; 1 after a rejection, or 0 before any report
+	 *                   last rejection or refusal; 0 before any such report, including after a rejection
 	 * @throws NullPointerException     if {@code holdUntil} is null
 	 * @throws IllegalArgumentException if {@code windowCap}, {@code backoffs} or {@code peakWindow} are negative
 	 */
@@ -93,7 +96,7 @@ public record Throttle(Instant holdUntil, int windowCap, int backoffs, int peakW
 	 * @param until    when the shared hold ends
 	 * @param backoffs the shared hold's number of doubled holds
 	 * @return the updated state, which holds admissions until the later of {@code until} and the current hold's end,
-	 *   and whose window cap and peak window are 1
+	 *   whose window cap is 1, and which has no peak window until the harness reports its rate limits again
 	 * @throws NullPointerException     if {@code until} is null
 	 * @throws IllegalArgumentException if {@code backoffs} is negative
 	 */
@@ -104,7 +107,43 @@ public record Throttle(Instant holdUntil, int windowCap, int backoffs, int peakW
 		Instant end = holdUntil;
 		if (until.isAfter(end))
 			end = until;
-		return new Throttle(end, 1, backoffs, 1);
+		return new Throttle(end, 1, backoffs, 0);
+	}
+
+	/**
+	 * Indicates whether a session that completes at the supplied time lifts the window cap by one step. It does when a
+	 * rejection imposed the cap, the harness has reported no rate-limit window since, and the hold has ended.
+	 *
+	 * @param at when the session completed
+	 * @return {@code true} if {@link #ramp(Instant, int)} changes the state
+	 * @throws NullPointerException if {@code at} is null
+	 */
+	public boolean rampsAt(Instant at)
+	{
+		requireThat(at, "at").isNotNull();
+		return windowCap > 0 && peakWindow == 0 && !at.isBefore(holdUntil);
+	}
+
+	/**
+	 * Returns the state after a session completed without reporting a rate-limit window. When
+	 * {@link #rampsAt(Instant) the session lifts the cap}, the window cap doubles, and it ends once it reaches the
+	 * ceiling.
+	 *
+	 * @param at      when the session completed
+	 * @param ceiling the campaign's ceiling
+	 * @return the updated state, or this state if the session lifts nothing
+	 * @throws NullPointerException     if {@code at} is null
+	 * @throws IllegalArgumentException if {@code ceiling} is not positive
+	 */
+	public Throttle ramp(Instant at, int ceiling)
+	{
+		requireThat(ceiling, "ceiling").isPositive();
+		if (!rampsAt(at))
+			return this;
+		long doubled = 2L * windowCap;
+		if (doubled >= ceiling)
+			return new Throttle(holdUntil, 0, backoffs, peakWindow);
+		return new Throttle(holdUntil, (int) doubled, backoffs, peakWindow);
 	}
 
 	/**

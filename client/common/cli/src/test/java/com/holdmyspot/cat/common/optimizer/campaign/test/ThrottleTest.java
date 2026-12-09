@@ -26,6 +26,7 @@ import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -105,12 +106,12 @@ public final class ThrottleTest
 		// Requirement: R-E6
 		Instant end = NOW.plus(Duration.ofMinutes(4));
 		Throttle held = Throttle.NONE.hold(end, 3);
-		requireThat(held, "held").isEqualTo(new Throttle(end, 1, 3, 1));
+		requireThat(held, "held").isEqualTo(new Throttle(end, 1, 3, 0));
 		requireThat(held.allowsAdmission(end.minusMillis(1)), "beforeEnd").isFalse();
 		requireThat(held.allowsAdmission(end), "atEnd").isTrue();
 
 		Throttle earlier = held.hold(NOW.plus(Duration.ofMinutes(1)), 4);
-		requireThat(earlier, "earlier").isEqualTo(new Throttle(end, 1, 4, 1));
+		requireThat(earlier, "earlier").isEqualTo(new Throttle(end, 1, 4, 0));
 	}
 
 	/**
@@ -133,7 +134,7 @@ public final class ThrottleTest
 		LogicalTrial trial = campaign.trials().getFirst();
 		requireThat(trial.state(), "state").isEqualTo(TrialState.ASSIGNED);
 		requireThat(trial.infrastructureFailures(), "infrastructureFailures").isEqualTo(0);
-		requireThat(campaign.throttle(), "throttle").isEqualTo(new Throttle(reset, 1, 2, 1));
+		requireThat(campaign.throttle(), "throttle").isEqualTo(new Throttle(reset, 1, 2, 0));
 		requireThat(ConcurrencyPolicy.window(campaign), "window").isEqualTo(1);
 		requireThat(Scheduler.plan(campaign, reset.minusMillis(1), 8), "beforeReset").isEmpty();
 		requireThat(Scheduler.plan(campaign, reset, 8), "atReset").
@@ -289,5 +290,107 @@ public final class ThrottleTest
 		requireThat(developmentWindow(campaign), "developmentWindow").isEqualTo(8);
 		requireThat(ConcurrencyPolicy.window(campaign), "held").isEqualTo(1);
 		requireThat(campaign.throttle().allowsAdmission(end), "holdEnded").isTrue();
+	}
+
+	/**
+	 * Verifies that when a harness reports no rate-limit windows, a session that completes after a rejection's hold
+	 * ended lifts the hold's window cap, because nothing else can: only a report below 80% clears a cap.
+	 */
+	@Test
+	public void quietSessionLiftsHoldCap()
+	{
+		Campaign campaign = new Builder().confirmed().development("formatting", 100, 0).
+			development("safety", 100, 0).window(8).ceiling(8).build();
+		Instant end = NOW.plus(Duration.ofMinutes(2));
+		campaign = Transitions.apply(campaign, new CampaignEvent.HoldAdmissions(end, 1));
+		requireThat(ConcurrencyPolicy.window(campaign), "held").isEqualTo(1);
+
+		campaign = TransitionSteps.adopt(campaign, Purpose.DEVELOPMENT, "formatting", Verdict.PASS);
+		campaign = Transitions.apply(campaign, new CampaignEvent.ObserveRateLimit(List.of(),
+			end.plusSeconds(30)));
+		requireThat(ConcurrencyPolicy.window(campaign), "afterCompletion").isGreaterThan(1);
+	}
+
+	/**
+	 * Verifies that the hold's window cap doubles for each session that completes without reported windows after the
+	 * hold ended, and is gone once it reaches the campaign's ceiling, so that a harness that serves sessions again
+	 * is not sent a full window at once.
+	 */
+	@Test
+	public void holdCapDoublesToCeiling()
+	{
+		Campaign campaign = new Builder().confirmed().development("formatting", 100, 0).
+			development("safety", 100, 0).window(8).ceiling(8).build();
+		Instant end = NOW.plus(Duration.ofMinutes(2));
+		campaign = Transitions.apply(campaign, new CampaignEvent.HoldAdmissions(end, 1));
+
+		List<Integer> windows = new ArrayList<>();
+		for (int session = 0; session < 3; ++session)
+		{
+			campaign = Transitions.apply(campaign, new CampaignEvent.ObserveRateLimit(List.of(),
+				end.plusSeconds(session)));
+			windows.add(ConcurrencyPolicy.window(campaign));
+		}
+		requireThat(windows, "windows").isEqualTo(List.of(2, 4, 8));
+		requireThat(campaign.throttle().windowCap(), "windowCap").isEqualTo(0);
+	}
+
+	/**
+	 * Verifies that a session that completes before the hold ends, such as one that started before the rejection,
+	 * does not lift the cap.
+	 */
+	@Test
+	public void sessionDuringHoldKeepsCap()
+	{
+		Campaign campaign = new Builder().confirmed().development("formatting", 100, 0).
+			development("safety", 100, 0).window(8).ceiling(8).build();
+		Instant end = NOW.plus(Duration.ofMinutes(2));
+		campaign = Transitions.apply(campaign, new CampaignEvent.HoldAdmissions(end, 1));
+		campaign = Transitions.apply(campaign, new CampaignEvent.ObserveRateLimit(List.of(), end.minusMillis(1)));
+		requireThat(ConcurrencyPolicy.window(campaign), "window").isEqualTo(1);
+		requireThat(campaign.throttle().rampsAt(end.minusMillis(1)), "rampsDuringHold").isFalse();
+		requireThat(campaign.throttle().rampsAt(end), "rampsAtEnd").isTrue();
+	}
+
+	/**
+	 * Verifies that a report at or above 80% since the rejection, not the hold, decides the cap: a session that
+	 * completes without windows afterwards does not lift it, and a report below 80% still does.
+	 */
+	@Test
+	public void highUseReportKeepsCap()
+	{
+		Campaign campaign = new Builder().confirmed().development("formatting", 100, 0).
+			development("safety", 100, 0).window(8).ceiling(8).build();
+		Instant end = NOW.plus(Duration.ofMinutes(2));
+		campaign = Transitions.apply(campaign, new CampaignEvent.HoldAdmissions(end, 1));
+		campaign = Transitions.apply(campaign, new CampaignEvent.ObserveRateLimit(List.of(window(0.90)),
+			end.plusSeconds(1)));
+		campaign = Transitions.apply(campaign, new CampaignEvent.ObserveRateLimit(List.of(),
+			end.plusSeconds(2)));
+		requireThat(ConcurrencyPolicy.window(campaign), "afterQuietSession").isEqualTo(1);
+
+		campaign = Transitions.apply(campaign, new CampaignEvent.ObserveRateLimit(List.of(window(0.50)),
+			end.plusSeconds(3)));
+		requireThat(ConcurrencyPolicy.window(campaign), "afterLowReport").isEqualTo(8);
+	}
+
+	/**
+	 * Verifies that a second rejection after the cap lifted drops the window to 1 again, and that the cap ramps again.
+	 */
+	@Test
+	public void secondRejectionRestartsRamp()
+	{
+		Campaign campaign = new Builder().confirmed().development("formatting", 100, 0).
+			development("safety", 100, 0).window(8).ceiling(8).build();
+		Instant first = NOW.plus(Duration.ofMinutes(2));
+		campaign = Transitions.apply(campaign, new CampaignEvent.HoldAdmissions(first, 1));
+		campaign = Transitions.apply(campaign, new CampaignEvent.ObserveRateLimit(List.of(), first));
+		requireThat(ConcurrencyPolicy.window(campaign), "ramping").isEqualTo(2);
+
+		Instant second = first.plus(Duration.ofMinutes(4));
+		campaign = Transitions.apply(campaign, new CampaignEvent.HoldAdmissions(second, 2));
+		requireThat(ConcurrencyPolicy.window(campaign), "rejected").isEqualTo(1);
+		campaign = Transitions.apply(campaign, new CampaignEvent.ObserveRateLimit(List.of(), second));
+		requireThat(ConcurrencyPolicy.window(campaign), "rampingAgain").isEqualTo(2);
 	}
 }

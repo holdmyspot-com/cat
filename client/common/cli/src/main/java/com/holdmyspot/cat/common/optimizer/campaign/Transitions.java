@@ -77,7 +77,12 @@ public final class Transitions
 			}
 			case CampaignEvent.Fail fail -> fail(draft, fail);
 			case CampaignEvent.ObserveRateLimit observe ->
-				draft.throttle = draft.throttle.observe(observe.windows(), ConcurrencyPolicy.window(campaign));
+			{
+				if (observe.windows().isEmpty())
+					draft.throttle = draft.throttle.ramp(observe.at(), campaign.ceiling());
+				else
+					draft.throttle = draft.throttle.observe(observe.windows(), ConcurrencyPolicy.window(campaign));
+			}
 			case CampaignEvent.HoldAdmissions hold ->
 				draft.throttle = draft.throttle.hold(hold.until(), hold.backoffs());
 			case CampaignEvent.RankApproaches ranked ->

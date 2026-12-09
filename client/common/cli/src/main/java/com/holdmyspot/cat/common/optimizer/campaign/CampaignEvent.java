@@ -431,20 +431,22 @@ public sealed interface CampaignEvent
 	}
 
 	/**
-	 * The harness reported its rate-limit windows.
+	 * The harness reported its rate-limit windows, or a session completed without reporting any.
+	 * <p>
+	 * A session that completes without windows lifts the window cap that a rejection set, once the hold ended.
 	 * <p>
 	 * <b>Thread Safety:</b> This class is thread-safe.
 	 *
-	 * @param windows the reported windows
-	 * @param at when they were reported
+	 * @param windows the reported windows, or none for a session that completed without reporting any
+	 * @param at when they were reported, or when the session completed
 	 */
 	record ObserveRateLimit(List<RateLimitWindow> windows, Instant at) implements CampaignEvent
 	{
 		/**
 		 * Creates the event.
 		 *
-		 * @param windows the reported windows
-		 * @param at when they were reported
+		 * @param windows the reported windows, or none for a session that completed without reporting any
+		 * @param at when they were reported, or when the session completed
 		 * @throws NullPointerException if any argument is null
 		 */
 		public ObserveRateLimit

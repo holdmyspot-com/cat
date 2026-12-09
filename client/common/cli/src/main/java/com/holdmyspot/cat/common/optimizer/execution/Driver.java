@@ -923,7 +923,7 @@ public final class Driver implements AutoCloseable
 
 		if (context.evaluationSessions().isEmpty())
 		{
-			if (result != null && !result.windows().isEmpty())
+			if (result != null && (!result.windows().isEmpty() || liftsHoldCap(result, now)))
 				record(new CampaignEvent.ObserveRateLimit(result.windows(), now));
 			holdAdmissions(result);
 		}
@@ -947,6 +947,20 @@ public final class Driver implements AutoCloseable
 			case InFlight.PromptAuthor promptAuthor -> promptAuthorEnded(promptAuthor, result, event.failure());
 			case InFlight.Values values -> valuesEnded(values, result, event.failure());
 		}
+	}
+
+	/**
+	 * Indicates whether a session that ended without reporting a rate-limit window shows that the harness serves
+	 * sessions again, so that the window cap that a rejection set may lift one step.
+	 *
+	 * @param result the session's result
+	 * @param now the current time
+	 * @return {@code true} if the session completed and the campaign's throttle lifts its cap for a session that
+	 *   completes now
+	 */
+	private boolean liftsHoldCap(SessionResult result, Instant now)
+	{
+		return result instanceof SessionResult.Completed && campaign.throttle().rampsAt(now);
 	}
 
 	/**
