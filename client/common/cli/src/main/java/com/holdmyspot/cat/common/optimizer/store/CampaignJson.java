@@ -137,6 +137,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -1553,6 +1554,8 @@ final class CampaignJson
 		node.put("goal", header.goal());
 		if (!header.extraPermissions().isEmpty())
 			node.set("extra_permissions", header.extraPermissions().toDocument(json));
+		if (header.auditSeed().isPresent())
+			node.put("audit_seed", header.auditSeed().getAsLong());
 		return node;
 	}
 
@@ -1588,9 +1591,12 @@ final class CampaignJson
 				throw new IllegalArgumentException(EVALUATION_HARNESSES + ": harness appears twice: " +
 					harness.commandName());
 		}
+		OptionalLong auditSeed = OptionalLong.empty();
+		if (node.has("audit_seed"))
+			auditSeed = OptionalLong.of(longInteger(node, "audit_seed"));
 		return new Header(text(node, "id"), root, paths.read(text(node, "target")),
 			constant(node, "harness", Harness.class), constant(node, "lifecycle", Lifecycle.class),
-			nullableText(node, "goal"), extra, harnesses);
+			nullableText(node, "goal"), extra, harnesses, auditSeed);
 	}
 
 	/**

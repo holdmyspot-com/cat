@@ -111,6 +111,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
@@ -853,6 +854,36 @@ public abstract class CampaignStoreContract
 				isEqualTo(extra);
 			requireThat(reopened.load("campaign-plain").orElseThrow().header().extraPermissions(), "plain").
 				isEqualTo(ExtraPermissions.NONE);
+		}
+	}
+
+	/**
+	 * The seed that draws the audited trials survives a reload, and a campaign that has not drawn one reloads without
+	 * one.
+	 *
+	 * @throws IOException if the store fails
+	 */
+	@Test
+	public void auditSeedSurvivesReload() throws IOException
+	{
+		// Requirement: R-L29
+		try (StoreFixture fixture = open())
+		{
+			Header drawn = new Header("campaign-seeded", Path.of("/project").toAbsolutePath(),
+				Path.of("/project/AGENTS.md").toAbsolutePath(), Harness.CODEX, Lifecycle.ACTIVE).
+				withAuditSeed(-4_611_686_018_427_387_905L);
+			fixture.store().replaceSnapshot(Campaign.start(drawn, Campaign.DEFAULT_CEILING, Builder.INCUMBENT,
+				Builder.OBSERVED));
+			Header undrawn = new Header("campaign-unseeded", Path.of("/project").toAbsolutePath(),
+				Path.of("/project/AGENTS.md").toAbsolutePath(), Harness.CODEX, Lifecycle.ACTIVE);
+			fixture.store().replaceSnapshot(Campaign.start(undrawn, Campaign.DEFAULT_CEILING, Builder.INCUMBENT,
+				Builder.OBSERVED));
+
+			CampaignStore reopened = fixture.reopen();
+			requireThat(reopened.load("campaign-seeded").orElseThrow().header().auditSeed(), "seeded").
+				isEqualTo(OptionalLong.of(-4_611_686_018_427_387_905L));
+			requireThat(reopened.load("campaign-unseeded").orElseThrow().header().auditSeed(), "unseeded").
+				isEqualTo(OptionalLong.empty());
 		}
 	}
 
