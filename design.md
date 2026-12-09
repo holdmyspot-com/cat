@@ -4266,6 +4266,13 @@ that the candidate and both references pass in every trial needs 105 pairs ([§2
 	reconciled as for a contract revision.
 - **Cancel and resume:** cancelling a campaign that a background driver holds first stops that driver ([§3.7](#37-process-model)); it then schedules no further calls and keeps all history and the spent allowance. Resuming
 	continues from the retained state. Only an explicit new campaign gets a fresh budget.
+	- *A new campaign for a cancelled campaign's target.* A `start` for the target of a cancelled campaign that names a
+		goal, or a file of extra permissions, that differs from the campaign's creates a new campaign with them, before
+		which it closes the cancelled campaign: its lifecycle becomes closed, so it is no longer resumable and the target
+		again has at most one resumable campaign, and its record and spent allowance stay as history. The new campaign has
+		its own budget. A `start` that names no goal and no file, or the cancelled campaign's own, closes nothing. A
+		refused `start`, for example for uncommitted changes, closes nothing. An active campaign is never closed this
+		way: its `start` is refused and says to `stop` it first.
 - **State distinctions:** the persisted state always distinguishes:
 	- confirmed from unconfirmed contracts;
 	- development from formal evidence;
@@ -4386,9 +4393,12 @@ permissions (`--extra-permissions <file>`, the format of the runner launchers' o
 it, and a missing or invalid file. A new campaign reads the file once and records its contents in the campaign's header,
 and applies them to every session it starts, the contract author's and evaluators' included; a resumed campaign keeps the
 permissions and the goal it started with, so a resume that names a file with other contents or a different goal is
-refused, naming the added and removed writes and hosts or both goals and saying to start a new campaign (user ruling,
-2026-11-06), while a resume that names neither, or the same contents, continues; a campaign that named no file asks
-for none. A session whose parent's sandbox lacks
+refused, naming the added and removed writes and hosts or both goals and saying to run `stop` and then `start` again to
+start a new campaign (user ruling, 2026-11-06), while a resume that names neither, or the same contents, continues; a
+campaign that named no file asks for none. `start` never resumes a cancelled campaign (it reports the cancellation and
+the `resume` choice), so a cancelled campaign has no resume for the refusal to protect: a `start` that names another goal
+or a file with other contents for the target of a cancelled campaign is the explicit new campaign that the refusal
+asks for, and starts it ([§7](#7-campaign-lifecycle)). A session whose parent's sandbox lacks
 a listed write or host is refused as any requested session is.
 It reads the prompt test configuration from the target's test directory (below) and refuses a target without one, naming
 the file to write ([§4.4](#44-trial-staging)).

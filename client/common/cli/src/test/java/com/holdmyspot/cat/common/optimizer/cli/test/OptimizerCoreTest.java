@@ -5415,6 +5415,123 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Verifies that {@code start} with a goal that differs from the goal of a cancelled campaign starts a new
+	 * campaign with that goal, closes the cancelled campaign and keeps its record as history, and that a later
+	 * {@code start} continues the new campaign.
+	 *
+	 * @throws Exception if the project cannot be written or a command fails
+	 */
+	@Test
+	public void startAfterCancelNewGoalStartsNew() throws Exception
+	{
+		// Requirement: R-I11
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation());
+			String recorded = "Replies stay brief without dropping facts.";
+			String named = "Replies cite their sources.";
+			String cancelled = repository.core().start(Path.of("CLAUDE.md"), Campaign.DEFAULT_CEILING, recorded).
+				status().campaignId();
+			repository.core().stop(cancelled);
+
+			CommandResult result = repository.core().start(Path.of("CLAUDE.md"), Campaign.DEFAULT_CEILING, named);
+
+			String started = result.status().campaignId();
+			requireThat(started, "started").isNotEqualTo(cancelled);
+			Campaign created = repository.load(started);
+			requireThat(created.lifecycle(), "lifecycle").isEqualTo(Lifecycle.ACTIVE);
+			requireThat(created.header().goal(), "goal").isEqualTo(named);
+			Campaign history = repository.load(cancelled);
+			requireThat(history.lifecycle(), "historyLifecycle").isEqualTo(Lifecycle.CLOSED);
+			requireThat(history.header().goal(), "historyGoal").isEqualTo(recorded);
+			String continued = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			requireThat(continued, "continued").isEqualTo(started);
+		}
+	}
+
+	/**
+	 * Verifies that {@code start} with a file of extra permissions that differs from those of a cancelled campaign
+	 * starts a new campaign with them and closes the cancelled campaign.
+	 *
+	 * @throws Exception if the project cannot be written or a command fails
+	 */
+	@Test
+	public void startAfterCancelNewPermissionsStartsNew() throws Exception
+	{
+		// Requirement: R-I11
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation());
+			Path directory = scope.add(Files.createTempDirectory("cat-extra-"));
+			Path first = extraPermissionsFile(directory, "first.json", List.of(cachePath("one")), "[]");
+			Path second = extraPermissionsFile(directory, "second.json", List.of(cachePath("two")), "[]");
+			String cancelled = repository.core().start(Path.of("CLAUDE.md"), Campaign.DEFAULT_CEILING, null, first).
+				status().campaignId();
+			repository.core().stop(cancelled);
+
+			String started = repository.core().start(Path.of("CLAUDE.md"), Campaign.DEFAULT_CEILING, null, second).
+				status().campaignId();
+
+			requireThat(started, "started").isNotEqualTo(cancelled);
+			requireThat(repository.load(started).header().extraPermissions().writes(), "writes").
+				isEqualTo(List.of(cachePath("two")));
+			requireThat(repository.load(cancelled).lifecycle(), "historyLifecycle").isEqualTo(Lifecycle.CLOSED);
+		}
+	}
+
+	/**
+	 * Verifies that {@code start} that names the goal of a cancelled campaign neither starts a new campaign nor
+	 * closes the cancelled one: it reports the cancellation, as a start that names no goal does.
+	 *
+	 * @throws Exception if the project cannot be written or a command fails
+	 */
+	@Test
+	public void startAfterCancelSameGoalKeepsCancelled() throws Exception
+	{
+		// Requirement: R-I11
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation());
+			String goal = "Replies stay brief without dropping facts.";
+			String id = repository.core().start(Path.of("CLAUDE.md"), Campaign.DEFAULT_CEILING, goal).status().
+				campaignId();
+			repository.core().stop(id);
+			Campaign before = repository.load(id);
+
+			CommandResult result = repository.core().start(Path.of("CLAUDE.md"), Campaign.DEFAULT_CEILING, goal);
+
+			requireThat(result.status().campaignId(), "campaignId").isEqualTo(id);
+			requireThat(result.message(), "message").contains("cancelled");
+			requireThat(repository.load(id), "stored").isEqualTo(before);
+		}
+	}
+
+	/**
+	 * Verifies that {@code start} with a different goal still refuses while the campaign is active, so that the user
+	 * stops it first, and that the refusal changes nothing.
+	 *
+	 * @throws Exception if the project cannot be written or a start fails other than by a refusal
+	 */
+	@Test
+	public void startWithNewGoalOnActiveCampaignRefuses() throws Exception
+	{
+		// Requirement: R-I11
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation());
+			String id = repository.core().start(Path.of("CLAUDE.md"), Campaign.DEFAULT_CEILING, "Stay brief.").
+				status().campaignId();
+			Campaign before = repository.load(id);
+
+			String refusal = refusal(() -> repository.core().start(Path.of("CLAUDE.md"), Campaign.DEFAULT_CEILING,
+				"Cite sources."));
+
+			requireThat(refusal, "refusal").contains("stop " + id);
+			requireThat(repository.load(id), "stored").isEqualTo(before);
+		}
+	}
+
+	/**
 	 * Verifies that a resumed {@code start} whose goal and permissions both differ names both in one refusal.
 	 *
 	 * @throws Exception if the project cannot be written or a start fails other than by a refusal

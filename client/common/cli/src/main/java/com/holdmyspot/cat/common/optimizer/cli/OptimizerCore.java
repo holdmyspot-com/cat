@@ -793,7 +793,13 @@ public final class OptimizerCore implements Core
 				absolute + " is not. Run start with the prompt file to optimize.");
 		}
 		CampaignStore store = scope.store();
-		Registry.Opening opening = Registry.open(headers(), ownerSession, root, absolute, scope.harness());
+		Registry.Opening found = Registry.open(headers(), ownerSession, root, absolute, scope.harness());
+		Header superseded = supersededCampaign(found, goal, extraPermissions);
+		Registry.Opening opening;
+		if (superseded == null)
+			opening = found;
+		else
+			opening = new Registry.Opening.Create();
 		Set<Harness> harnesses = switch (opening)
 		{
 			case Registry.Opening.Refuse refuse -> throw refused(refuse.owner());
@@ -827,8 +833,49 @@ public final class OptimizerCore implements Core
 				requireUnchangedInputs(resume.header(), goal, extraPermissions);
 				return resume(root, store, resume.header(), sliceStart);
 			}
-			return create(root, store, absolute, ceiling, goal, extraPermissions, harnesses, sliceStart);
+			return create(root, store, absolute, ceiling, goal, extraPermissions, harnesses, sliceStart, superseded);
 		});
+	}
+
+	/**
+	 * Returns the cancelled campaign that a {@code start} replaces. {@code start} never resumes a cancelled campaign,
+	 * so a goal or a file of extra permissions that differs from the cancelled campaign's is a request for a new
+	 * campaign, not for a resume that the campaign would refuse.
+	 *
+	 * @param opening what the registry decided for the target
+	 * @param goal the goal that the command names, or {@code null} if it names none
+	 * @param extraPermissions the file of extra permissions that the command names, or {@code null} if it names none
+	 * @return the header of the cancelled campaign that the command replaces, or {@code null} if the command replaces
+	 *   none: the campaign is not cancelled, or the command names nothing that differs from it
+	 * @throws CommandRefusedException if the file of extra permissions is missing or invalid
+	 */
+	private Header supersededCampaign(Registry.Opening opening, String goal, Path extraPermissions)
+		throws CommandRefusedException
+	{
+		if (!(opening instanceof Registry.Opening.Resume resume))
+			return null;
+		Header header = resume.header();
+		if (header.lifecycle() != Lifecycle.CANCELLED || inputDifferences(header, goal, extraPermissions).isEmpty())
+			return null;
+		return header;
+	}
+
+	/**
+	 * Closes the cancelled campaign that a new campaign replaces, so that its record stays as history and the target
+	 * has one resumable campaign again.
+	 *
+	 * @param id the identifier of the cancelled campaign
+	 * @throws CommandRefusedException if another process holds the campaign or the campaign no longer exists
+	 * @throws IOException if the store cannot be written
+	 */
+	private void closeSuperseded(String id) throws CommandRefusedException, IOException
+	{
+		try (CampaignLock _ = lock(id))
+		{
+			Campaign closed = Transitions.apply(require(scope.store(), id, true), new CampaignEvent.Close());
+			scope.store().replaceSnapshot(closed);
+			discardRevision(id);
+		}
 	}
 
 	/**
@@ -1148,9 +1195,31 @@ public final class OptimizerCore implements Core
 	 * @param extraPermissions the file of extra permissions that the command names, or {@code null} if it names none
 	 * @throws CommandRefusedException if the goal differs from the campaign's, or the file is missing or invalid, or
 	 *   holds permissions that differ from the campaign's; the message names the goals and the added and removed
-	 *   writes and hosts, and says to start a new campaign
+	 *   writes and hosts, and says to stop the campaign and start a new one
 	 */
 	private void requireUnchangedInputs(Header header, String goal, Path extraPermissions)
+		throws CommandRefusedException
+	{
+		List<String> differences = inputDifferences(header, goal, extraPermissions);
+		if (differences.isEmpty())
+			return;
+		throw new CommandRefusedException(String.join("\n", differences) + "\nA campaign keeps the goal and the " +
+			"extra permissions it started with. To use these instead, run `stop " + header.id() + "`, then run " +
+			"`start` again to start a new campaign with them. To continue this campaign, run `start` without them.");
+	}
+
+	/**
+	 * Describes how the goal and the file of extra permissions that a command names differ from what a campaign
+	 * recorded.
+	 *
+	 * @param header the campaign's header
+	 * @param goal the goal that the command names, or {@code null} if it names none
+	 * @param extraPermissions the file of extra permissions that the command names, or {@code null} if it names none
+	 * @return a sentence for each difference, which names the goals or the added and removed writes and hosts, or an
+	 *   empty list if the command names nothing that differs
+	 * @throws CommandRefusedException if the file is missing or invalid
+	 */
+	private List<String> inputDifferences(Header header, String goal, Path extraPermissions)
 		throws CommandRefusedException
 	{
 		List<String> differences = new ArrayList<>();
@@ -1185,11 +1254,7 @@ public final class OptimizerCore implements Core
 				differences.add(difference.toString());
 			}
 		}
-		if (differences.isEmpty())
-			return;
-		throw new CommandRefusedException(String.join("\n", differences) + "\nA campaign keeps the goal and the " +
-			"extra permissions it started with. To use these instead, run `stop " + header.id() + "`, then run " +
-			"`start` again to start a new campaign with them. To continue this campaign, run `start` without them.");
+		return differences;
 	}
 
 	/**
@@ -1546,6 +1611,8 @@ public final class OptimizerCore implements Core
 	 *   own, or {@code null} if the user named none
 	 * @param harnesses the validated evaluation harnesses
 	 * @param sliceStart when the command started, which bounds the guard pilot that the command runs
+	 * @param superseded the cancelled campaign that the new campaign replaces, which is closed before the new
+	 *   campaign is stored, or {@code null} if it replaces none
 	 * @return the result
 	 * @throws CommandRefusedException if the file of extra permissions is missing or invalid, the prompt test
 	 *   configuration is missing or invalid, the base worktree has uncommitted changes, or the trial plugins cannot be
@@ -1554,7 +1621,7 @@ public final class OptimizerCore implements Core
 	 * @throws InterruptedException if the thread is interrupted while it waits for a session or a build
 	 */
 	private CommandResult create(Path root, CampaignStore store, Path target, int ceiling, String goal,
-		Path extraPermissions, Set<Harness> harnesses, Instant sliceStart)
+		Path extraPermissions, Set<Harness> harnesses, Instant sliceStart, Header superseded)
 		throws CommandRefusedException, IOException, InterruptedException
 	{
 		ExtraPermissions extra = readExtraPermissions(extraPermissions);
@@ -1586,6 +1653,9 @@ public final class OptimizerCore implements Core
 				MeasurementIdentity identity = campaignEnvironment();
 				if (harnesses.equals(Set.of(scope.harness())))
 					identity = environment(inventory::entry);
+				// The new campaign is stored next, so the target never holds two resumable campaigns
+				if (superseded != null)
+					closeSuperseded(superseded.id());
 				Campaign campaign = Campaign.start(header, ceiling, incumbent.identity(), identity);
 				if (inputs.plugins().isEmpty())
 				{
