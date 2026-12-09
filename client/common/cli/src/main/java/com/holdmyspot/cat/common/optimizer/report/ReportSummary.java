@@ -521,6 +521,18 @@ final class ReportSummary
 			return;
 		}
 		lines.add("Minimum remaining trials if every remaining trial passes: " + remaining.total());
+		List<String> commitGate = new ArrayList<>();
+		for (RemainingWork.Entry entry : remaining.entries())
+		{
+			if (entry.kind() == RemainingWork.Kind.COMMIT_GATE && entry.trials() != null)
+				commitGate.add(entry.cell() + " " + entry.trials());
+		}
+		if (!commitGate.isEmpty())
+		{
+			lines.add("  The commit gate needs, by cell: " + String.join(", ", commitGate) + ". A failure that a cell " +
+				"adopts raises its figure and this count, because the gate needs at least 5 / (1 - minimum pass " +
+				"rate) outcomes for each failure that the cell has.");
+		}
 	}
 
 	/**

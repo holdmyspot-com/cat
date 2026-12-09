@@ -2067,6 +2067,30 @@ public final class StatusReportTest
 	}
 
 	/**
+	 * Verifies that the status text lists the trials that the commit gate still needs of each cell and says that a
+	 * failure that a cell adopts raises its figure, so that a reader who sees the minimum remaining trials rise
+	 * after a failure can tell why.
+	 */
+	@Test
+	public void remainingTrialsNameGateCells()
+	{
+		// Requirement: R-E12
+		// formatting: 60 passes, f = 0 -> 100 - 60 = 40; 60 passes and f = 2 -> max(100, 5 * 2 / 0.05) - 62 = 138
+		Campaign clean = confirmed().development("formatting", 60, 0).development("plain_list", 100, 0).
+			development("safety", 100, 0).build();
+		Campaign failed = confirmed().development("formatting", 60, 2).development("plain_list", 100, 0).
+			development("safety", 100, 0).build();
+
+		String before = StatusReport.of(clean, ReportEvidence.NONE).summary(ZoneOffset.UTC);
+		String after = StatusReport.of(failed, ReportEvidence.NONE).summary(ZoneOffset.UTC);
+		requireThat(before, "before").contains("The commit gate needs, by cell: formatting 40, plain_list 0, safety 0.");
+		requireThat(after, "after").
+			contains("The commit gate needs, by cell: formatting 138, plain_list 0, safety 0. A failure that a cell " +
+				"adopts raises its figure and this count, because the gate needs at least 5 / (1 - minimum pass " +
+				"rate) outcomes for each failure that the cell has.");
+	}
+
+	/**
 	 * Checks that the machine-readable status and the human summary omit forecasts.
 	 *
 	 * @param json the machine-readable status
