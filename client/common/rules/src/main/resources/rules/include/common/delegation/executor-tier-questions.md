@@ -10,6 +10,13 @@
      agent's proposed text and one was a small fix at a known location. -->
 - Choose the tier at each launch from that launch's task contract, so that a tier used for an earlier task, or recorded
 	in notes or a handoff, neither raises nor lowers the cost of this task.
+<!-- A parent gave one executor-xhigh agent a whole report rebuild as one brief: a forecast engine that a comparison
+     script checks, planner logic that unit tests check, interface work, written content and a priced copy with a leak
+     scan. It reasoned that the job was the largest and most error-prone, answered the tier questions for no part of it,
+     and had not reloaded this rule after its context was compacted four times. The agent hit a rate limit before it
+     edited a file. -->
+- Choose the tier of each separable segment of a task, so that the part of a task that needs the highest tier does not
+	raise the cost of the parts that a test, a script or a checklist accepts on a lower tier.
 - Reach exactly one tier for every contract, by questions that are answered in order, so that two parents who read the
 	same contract choose the same tier, and neither the subject, the importance nor the estimated difficulty of a task
 	selects it.
@@ -36,7 +43,15 @@ Before each launch, check that the contract states every behavior that a user or
 `executor-xhigh` agent still implements a decided work item. When the contract leaves such a choice open, settle it
 yourself or have a planner draft it before you launch any executor agent.
 
-Then answer these questions about the whole task contract, in order. A document that the contract refers the agent to
+Before you answer them, split the task into segments that are separate contracts: a segment whose result a check can
+accept without the other segments, such as an engine that a comparison script checks, rules that unit tests check, text
+that a checklist checks and a build or a leak scan. Do this each time you choose a tier, including when the delegation
+rule was read earlier in the session or its text was lost when your context was compacted. Answer the questions below for
+each segment alone: the segment that the questions send to `executor-xhigh` does not raise the tier of the others, and a
+task that you do not split takes the tier that its hardest segment selects. A segment that depends on another waits for it
+and starts after the parent has checked it.
+
+Then answer these questions about each segment's contract, in order. A document that the contract refers the agent to
 counts as content that the contract gives. Each answer is a fact about what the contract states. The subject of the
 task, its importance, an estimate of how hard it is, the tier of a previous attempt and the tier of another agent
 select nothing. The first question that you answer with yes selects its tier, and the last tier is selected when every
