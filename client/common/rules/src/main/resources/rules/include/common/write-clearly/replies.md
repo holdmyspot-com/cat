@@ -23,6 +23,9 @@
 <!-- The user found a reply confusing: an outer point 1 held an inner point also labeled 1. -->
 - Let a reader tell every point of a nested list from its parent and from its siblings at a glance, so that a reference
 	to a point names exactly one.
+<!-- The user found a release explanation unreadable: it said a stored mapping from "kind" to "tier" without saying what a kind or a tier is. -->
+- Let a reader who has never seen the project's vocabulary follow a description of a change, because every word that
+	the project gives a special meaning is explained where the description first uses it.
 
 ## Guidance
 
@@ -139,6 +142,17 @@ another artifact. Rewrite any sentence that fails that check.
 Give an answer once, complete, after your last tool call. Do every check that the answer depends on, such as a tool call
 or a status read, before you write it. Do not write a draft answer and then a fuller version of it after more tool
 calls. Text between tool calls is limited to short status lines and never holds the answer.
+
+A word that is ordinary English is still a project term when the project gives it a specific meaning, such as "kind",
+"tier", "stage", "cell", "gate", "profile" or "role". The check above covers it: do not skip it because the word looks
+familiar. In an explanation of a change, a feature or a defect, define each such word where it first appears by saying
+what it is and giving one concrete example, in the reply that uses it, even when an earlier reply defined it. For
+example, do not write "the assertion linter picks its tier from a stored mapping from kind to tier". Write that the
+assertion linter is the CAT agent that checks whether a test's assertion text is well formed, that a tier is a model
+and effort setting (low, medium or high) it can run at, that a kind is one type of problem it looks for, such as an
+assertion that depends on what the agent did, and that CAT saves which tier answers each kind correctly. Before sending,
+list every project word in the draft and confirm that the draft defines each one, or that the reader's own words
+introduced it.
 
 When the draft repeats an exact identifier, path, command, input, or other machine-readable value that determines the
 reported result or next action, copy it from the evidence and compare every repeated occurrence with that evidence
