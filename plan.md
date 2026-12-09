@@ -10862,6 +10862,24 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tier and dependencies:** `executor-high`. Independent of WI-297.
 - **Status:** done 2026-12-09 on branch `wi298`; `client/mvnw -f client/pom.xml -pl common/cli -am verify` passes. Chosen fix: `start` with a goal, or a file of extra permissions, that differs from a cancelled campaign's starts a new campaign and closes the cancelled one (it stays as history and is no longer resumable); it is closed just before the new campaign is first stored, so a start that is refused earlier closes nothing. The other fix, `stop` as a no-op on a cancelled campaign, would not end the deadlock, because `start` still resumes (and refuses) the cancelled campaign afterwards; and `design.md` section 7 keeps a cancelled campaign resumable. An active campaign with a different goal is still refused and says to run `stop` first. `design.md` section 7 "Cancel and resume" and section 8 (`start`) now say this. Not changed: (a) a `start` with `--harness` that differs from a cancelled campaign's recorded harnesses is still refused with "To change evaluation harnesses, start a new campaign", so the same deadlock remains for a change of harnesses alone; it needs the peer-harness fixtures of `OptimizerCoreTest` for a test and is not queued; (b) `stop` on a cancelled campaign still fails with "The campaign is CANCELLED, not ACTIVE" (an `IllegalStateException` reported as a refusal).
 
+### WI-300 — The harness runner reports a nested session's ID through one interface for both harnesses (user ruling, 2026-12-09)
+
+- **Ruling:** the parent session must not look for the nested session's ID differently for each harness. Today Codex reports the ID at its start and Claude only after its first turn begins (WI-294), and the shipped runner rule (`harness-runners.md`, "Resuming a session") tells the parent to wait for a `session_id` line. Add one method to the harness runner (the class or interface that both `ClaudeRunner` and `CodexRunner` implement, and the launcher interface the parent session uses) that returns the nested session's ID, or says that the harness has not reported it yet, the same way for both harnesses. The method also covers the case that the parent lost the conversation stream.
+- **Change:** design.md first (the launcher's interface and the "Resuming a session" text), then the code, with a failing test per harness. The rule text in `harness-runners.md` goes through the rule-approval route: the executor proposes the sentence and does not edit that file.
+- **Tier and dependencies:** `executor-high`. Replaces WI-294.
+
+### WI-301 — Remove the stored tier mapping; campaigns read only the bundled tier mapping (user ruling, 2026-12-09)
+
+- **Ruling:** remove the stored tier mapping (`~/.cat/locks/tier-mapping`), its local measurement and its cache rules. A campaign reads the bundled tier of each (agent, problem type) pair for its harness. A pair that the bundled file lacks runs at `high` and saves nothing. The generator that fills the bundled files still measures (release tooling). This also removes the `~/.cat/locks` write grant that only the stored mapping needed, if nothing else uses it, and settles WI-296's store-location options.
+- **Check first:** whether an agent file names an exact model ID or an alias that the harness can move; report it, and keep the stale-binding risk visible in the status text if it is an alias.
+- **Change:** design.md (glossary row "Tier mapping", section 3.1 items 1 to 5, D258, the home-state list, the cache-rule references), plan R-E28 and its tests, then code and tests. Failing test first.
+- **Tier and dependencies:** `executor-high`. Lands in the release that carries the filled bundled mapping.
+
+### WI-302 — Find why 12 of 27 linked trials of the E1 g9a campaign read a mangled path (user ruling, 2026-12-09)
+
+- **Ruling:** investigate first. If the cause cannot be found from the receipts, leave the staging as it is and rerun the trial on a release to find the root cause. WI-293 problem 2 stays unchanged until then.
+- **Tier and dependencies:** `research-high` for the receipts; a rerun needs the user's login and is queued only if the receipts do not settle it.
+
 ### WI-299 — Three gaps that WI-293, WI-297 and WI-298 left (found while integrating them, 2026-12-09)
 
 - **Gap 1 (WI-297):** a test whose assertions all use reply tools never stages the project, so a workspace file of one of its cases that lands on a path the project holds is not refused before its trials run. Fix: a mechanical check stages the base project and every case's workspace files (design §4.4 already refuses the collision). Failing test first; confirm what trial staging does with the collision today.
