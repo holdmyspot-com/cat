@@ -56,6 +56,14 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 public final class SessionRequestCli
 {
 	private static final String REQUEST_ID_PATTERN = "[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}";
+	/**
+	 * The option of a runner launcher that lets the session it starts request sessions of its own.
+	 */
+	private static final String SESSION_REQUESTS_OPTION = "--session-requests";
+	/**
+	 * The option of a runner launcher that lets the sessions that the started session requests request sessions in turn.
+	 */
+	private static final String REQUEST_DEPTH_OPTION = "--request-depth";
 
 	/**
 	 * Runs the request launcher using the directories supplied by the owning runner, or outside a nested session, those
@@ -486,6 +494,7 @@ public final class SessionRequestCli
 					}
 					request.put("home", AuthenticationOptions.parseHome(value).toString());
 				}
+				case SESSION_REQUESTS_OPTION, REQUEST_DEPTH_OPTION -> throw sessionRequestOptionRefusal(option, limits);
 				case Conversation.OPTION -> conversation = Path.of(value).toAbsolutePath();
 				case ExtraPermissions.OPTION ->
 				{
@@ -576,6 +585,25 @@ public final class SessionRequestCli
 			}
 			pause.pause();
 		}
+	}
+
+	/**
+	 * Explains why the launcher refuses an option that lets the requested session request sessions.
+	 *
+	 * @param option the option
+	 * @param limits the bounds that tell a request inside a nested session from one outside it
+	 * @return the exception that refuses the option
+	 */
+	private static InvalidArgumentsException sessionRequestOptionRefusal(String option, RequestLimits limits)
+	{
+		if (limits.equals(RequestLimits.IN_NESTED_SESSION))
+		{
+			return new InvalidArgumentsException("Inside a nested session, the parent runner chooses how many " +
+				"sessions a requested session may request. Run the request again without " + option + ".");
+		}
+		return new InvalidArgumentsException("Unsupported option: " + option + ". request-session starts a session " +
+			"that requests no sessions of its own. To start a session that may request sessions, run claude-runner " +
+			"or codex-runner, whichever runs the session's harness, with " + SESSION_REQUESTS_OPTION + " <count>.");
 	}
 
 	/**

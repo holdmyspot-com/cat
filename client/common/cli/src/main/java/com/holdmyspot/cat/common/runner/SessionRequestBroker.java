@@ -139,6 +139,14 @@ public final class SessionRequestBroker implements Closeable
 	 */
 	private static final String ENDED = "ended";
 	/**
+	 * Why a request is stopped when its launcher has ended. A launcher holds its session, so the session ends with the
+	 * launcher's process, however the process ends.
+	 */
+	private static final String LAUNCHER_ENDED = "The launcher that requested the session ended. A session that a " +
+		"launcher holds stops when the launcher's process ends, including when the shell that ran it exits and takes " +
+		"it along. Run the launcher as one command that keeps running until the session ends, in Claude Code as a " +
+		"background command.";
+	/**
 	 * Why a nested session's runner refuses a sandbox status request.
 	 */
 	static final String NESTED_SANDBOX_STATUS = "The sandbox status is reported only for the session that the user " +
@@ -1370,7 +1378,7 @@ public final class SessionRequestBroker implements Closeable
 				if (StreamedRequest.senderRuns(requests, id))
 					stream.take(id, requests);
 				else
-					stop = "The launcher that requested the session ended";
+					stop = LAUNCHER_ENDED;
 			}
 			catch (IOException | JacksonException e)
 			{
@@ -1401,8 +1409,8 @@ public final class SessionRequestBroker implements Closeable
 			if (processes.containsKey(id))
 				HarnessProcessTermination.stopRunner(processes.get(id));
 			Path directory = entry.getValue();
-			respond(id, harnesses.get(id), "stopped", "The launcher that requested the session ended",
-				copyChildEvidence(id, directory), directory);
+			respond(id, harnesses.get(id), "stopped", LAUNCHER_ENDED, copyChildEvidence(id, directory),
+				directory);
 		}
 	}
 
