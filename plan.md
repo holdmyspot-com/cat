@@ -10744,7 +10744,17 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **User ruling, 2026-12-09:** the pilot deletes a trial's projects only after its audit completes, so a disagreeing trial's evidence is kept until then (the design says so).
 - **Scope:** part (2), the end-to-end pilot agreement test, is done. Part (1): a trial on which the two cheapest verdicts differ, and each trial that the audit samples, keeps its evidence until the audit of that trial completes, joins the audit queue with its held-out evidence, and is deleted after the audit; tests that the evidence exists while the audit is open and is gone after it, and that a trial with agreeing verdicts and no audit is deleted as before.
 - **Tier and dependencies:** `executor-high`.
-- **Status:** part (2) done; part (1) queued, 2026-12-09.
+- **Status:** part (2) done; part (1) done 2026-12-09 on branch `wi288b`, except the partial points below. The pilot hands
+	each trial whose certified tier checked an assertion to the audit (`PilotAudits`, `PilotAuditLog`) after the two
+	checks end and before the trial is decided and deleted. The xhigh-tier verdict of the pilot trial is the audit's
+	verdict, so no further xhigh session runs. A trial is audited if its two checks differ or the audit sampling covers it
+	(the first 59 candidates of an assertion with no seed; the seed's draw once the campaign records one); the audit
+	counts a candidate for each checked assertion and queues a disagreement with the trial's final response. A trial
+	whose audit cannot be written keeps its project copies and stops the run. Partial: only the assertions that the
+	certified tier checked are candidates, so an assertion with no check has no audit (the checks exist only for the
+	assertions whose selection certified a tier below xhigh); the pilot never draws or records the audit seed, so a
+	pilot that runs before the campaign has a seed samples the first 59 candidates, and a campaign that later draws a
+	seed continues the same counts.
 
 ### WI-289 — Triage the defects that the gate-4 live exercises showed (queued 2026-12-09)
 
