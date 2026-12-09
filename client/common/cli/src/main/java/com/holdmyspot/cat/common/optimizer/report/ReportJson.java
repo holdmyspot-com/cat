@@ -688,6 +688,36 @@ final class ReportJson
 			for (Map.Entry<String, TokenUsageProfile.XhighCounts> role : byRole.entrySet())
 				xhighCounts(roles.putObject(role.getKey()), role.getValue());
 		}
+		tierMerge(node.putArray("tier_merge"), profile.tierMerge());
+	}
+
+	/**
+	 * Adds the tiers that no kind maps to, which are candidates to merge into the tier below.
+	 *
+	 * @param array the array that holds one object for each candidate
+	 * @param report the tier merge report
+	 */
+	private static void tierMerge(ArrayNode array, TierMergeReport report)
+	{
+		for (TierMergeReport.Candidate candidate : report.candidates())
+		{
+			ObjectNode node = array.addObject();
+			node.put("role", EnumNames.lowerCase(candidate.role()));
+			node.put("harness", candidate.harness().commandName());
+			node.put("tier", candidate.tier().suffix());
+			node.put("below", candidate.below().suffix());
+			node.put("counted", candidate.counted());
+			if (candidate.meanInput().isEmpty())
+			{
+				node.putNull("mean_input");
+				node.putNull("mean_output");
+			}
+			else
+			{
+				node.put("mean_input", candidate.meanInput().getAsDouble());
+				node.put("mean_output", candidate.meanOutput().getAsDouble());
+			}
+		}
 	}
 
 	/**

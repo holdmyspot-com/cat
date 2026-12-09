@@ -21,6 +21,7 @@ import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.optimizer.campaign.AuditLog;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
+import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
 import com.holdmyspot.cat.common.optimizer.campaign.CellTier;
 import com.holdmyspot.cat.common.optimizer.campaign.CertificationHistory;
 import com.holdmyspot.cat.common.optimizer.campaign.CertificationRecord;
@@ -40,6 +41,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.TestRevision;
 import com.holdmyspot.cat.common.optimizer.campaign.TestRevisionRequest;
 import com.holdmyspot.cat.common.optimizer.campaign.Transitions;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialFiles;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
@@ -57,6 +59,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Replaced;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
 import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
+import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
@@ -67,6 +70,8 @@ import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionLint;
 import com.holdmyspot.cat.common.optimizer.execution.CampaignLock;
 import com.holdmyspot.cat.common.optimizer.execution.CampaignTiers;
+import com.holdmyspot.cat.common.optimizer.execution.RecordedSessions;
+import com.holdmyspot.cat.common.optimizer.execution.SessionUsageRecorder;
 import com.holdmyspot.cat.common.optimizer.execution.Cleanup;
 import com.holdmyspot.cat.common.optimizer.execution.DeliveryReport;
 import com.holdmyspot.cat.common.optimizer.execution.Driver;
@@ -123,6 +128,7 @@ import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.port.SourceSelection;
+import com.holdmyspot.cat.common.optimizer.port.StoredTierEntries;
 import com.holdmyspot.cat.common.optimizer.port.UnreachableReference;
 import com.holdmyspot.cat.common.optimizer.port.WorkspacePort;
 import com.holdmyspot.cat.common.runner.TrialPluginInput;
@@ -155,6 +161,7 @@ import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.CertificationHistoryJson;
 import com.holdmyspot.cat.common.optimizer.store.FileCampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.FileCandidateOverlays;
+import com.holdmyspot.cat.common.optimizer.store.TierMapping;
 import com.holdmyspot.cat.common.optimizer.workspace.ControlSource;
 import com.holdmyspot.cat.common.optimizer.workspace.ForkTree;
 import com.holdmyspot.cat.common.optimizer.workspace.ForkView;
@@ -1715,6 +1722,23 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
+	 * Returns the session port that starts a campaign's sessions like {@link #sessions(Campaign)} and writes a usage
+	 * record for each session that it starts, for a command that starts sessions outside the driver.
+	 *
+	 * @param campaign the campaign
+	 * @param store the store that holds the campaign's usage records
+	 * @param stage the stage that the sessions belong to
+	 * @return the port
+	 * @throws IOException if the port cannot be created
+	 */
+	private RecordedSessions recordedSessions(Campaign campaign, CampaignStore store, OptimizationStage stage)
+		throws IOException
+	{
+		return new RecordedSessions(sessions(campaign), new SessionUsageRecorder(store, campaign.header().id()),
+			campaign.header().harness(), stage);
+	}
+
+	/**
 	 * Returns the tiers that a campaign's assertion linter and trial failure classifier run at. The first session of a
 	 * role that decides a kind without a valid stored entry measures the kind.
 	 *
@@ -2853,8 +2877,8 @@ public final class OptimizerCore implements Core
 			TestRevisionProtocol.Examination examination = new TestRevisionProtocol.Examination(current, stored.profiles(),
 				request, evidenceSections(request));
 			String session = "The test revision of `" + request.test() + "`";
-			SessionPort port = sessions(campaign);
 			CampaignStore store = scope.store();
+			RecordedSessions port = recordedSessions(campaign, store, OptimizationStage.REVISION);
 			AssertionCheckRun checks = assertionChecks(store, campaign, staged, port, sliceStart);
 			AuthorDraftFile draft = authorDraft(campaign);
 			long salt = current.contract().salt();
@@ -4360,7 +4384,10 @@ public final class OptimizerCore implements Core
 		Optional<String> failedHooks = checkHooks(root, campaign, fork, incumbent, staged, loaded, harnesses);
 		if (failedHooks.isPresent())
 			throw new DerivationFailed(DerivationFailure.unrepeatable(failedHooks.get(), ""));
-		SessionPort port = sessions(campaign);
+		OptimizationStage stage = OptimizationStage.DERIVATION;
+		if (previous != null)
+			stage = OptimizationStage.REVISION;
+		RecordedSessions port = recordedSessions(campaign, store, stage);
 		AssertionCheckRun checks = assertionChecks(store, campaign, staged, port, sliceStart);
 		AuthorDraftFile draft = authorDraft(campaign);
 		Sha256 operation = authorOperation(campaign, previous, "derive", feedback);
@@ -4846,8 +4873,8 @@ public final class OptimizerCore implements Core
 	{
 		String id = campaign.header().id();
 		Harness starting = campaign.header().harness();
-		SessionPort owner = sessions(campaign);
-		Map<Harness, SessionPort> trialPorts = trialSessions(campaign, owner, harnesses);
+		RecordedSessions owner = recordedSessions(campaign, store, OptimizationStage.LINT);
+		Map<Harness, SessionPort> trialPorts = trialSessions(campaign, owner, harnesses, store, OptimizationStage.LINT);
 		EvaluatorPrompt evaluator = evaluatorPrompt(campaign);
 		Path relative = relativeTarget(campaign);
 		Overlay incumbent = new FileCandidateOverlays(campaignDirectory(id), fork.inventory(), fork::version,
@@ -5245,7 +5272,6 @@ public final class OptimizerCore implements Core
 	private GuardPilot guardPilot(Campaign campaign, ForkView fork, Map<Harness, HarnessMetadata> harnesses)
 		throws IOException
 	{
-		SessionPort owner = sessions(campaign);
 		CampaignStore store;
 		try
 		{
@@ -5256,9 +5282,11 @@ public final class OptimizerCore implements Core
 			// The campaign was read from the store, which this scope keeps open once it has opened it
 			throw new IllegalStateException("The store of campaign " + campaign.header().id() + " is not open", e);
 		}
+		SessionPort owner = recordedSessions(campaign, store, OptimizationStage.GUARD_PILOT);
 		VerdictRecords verdicts = new VerdictRecords(store, campaign.header().id(), campaign.header().harness(),
 			owner.evaluatorVersion());
-		return new GuardPilot(owner, trialSessions(campaign, owner, harnesses), fork.workspace(), relativeTarget(campaign),
+		return new GuardPilot(owner, trialSessions(campaign, owner, harnesses, store, OptimizationStage.GUARD_PILOT),
+			fork.workspace(), relativeTarget(campaign),
 			evaluatorPrompt(campaign), verdicts, schema, scope.json(), campaign.ceiling());
 	}
 
@@ -5772,6 +5800,24 @@ public final class OptimizerCore implements Core
 	private Map<Harness, SessionPort> trialSessions(Campaign campaign, SessionPort owner,
 		Map<Harness, HarnessMetadata> harnesses) throws IOException
 	{
+		return trialSessions(campaign, owner, harnesses, null, null);
+	}
+
+	/**
+	 * Returns trial ports bound to the specified harness metadata, whose peer ports write a usage record for each
+	 * session that they start.
+	 *
+	 * @param campaign the campaign
+	 * @param owner the owner's session port, which already writes the records of its own sessions
+	 * @param harnesses the verified harness reports
+	 * @param store the store that holds the campaign's usage records, or {@code null} to record nothing
+	 * @param stage the stage that the peer sessions belong to, or {@code null} to record nothing
+	 * @return the harness trial ports, or empty for the ordinary owner-only route
+	 * @throws IOException if a required peer port cannot be built
+	 */
+	private Map<Harness, SessionPort> trialSessions(Campaign campaign, SessionPort owner,
+		Map<Harness, HarnessMetadata> harnesses, CampaignStore store, OptimizationStage stage) throws IOException
+	{
 		Map<Harness, SessionPort> sessions = new EnumMap<>(Harness.class);
 		for (HarnessMetadata metadata : harnesses.values())
 		{
@@ -5781,6 +5827,11 @@ public final class OptimizerCore implements Core
 			{
 				port = new ExtraPermissionSessions(scope.peerTrialSessions(harness, metadata),
 					campaign.header().extraPermissions(), scope.roleAgents());
+				if (stage != null)
+				{
+					port = new RecordedSessions(port, new SessionUsageRecorder(store, campaign.header().id()), harness,
+						stage);
+				}
 			}
 			sessions.put(harness, port);
 		}
@@ -5939,7 +5990,9 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Creates the held-out checks of the author draft and uses the frozen evaluator on the campaign's session port.
+	 * Creates the held-out checks of the author draft and uses the frozen evaluator on the campaign's session port. The
+	 * checks are the lint of the evaluated assertions, so their sessions are recorded under the lint stage, whichever
+	 * stage the author that they check belongs to.
 	 *
 	 * @param store the campaign store
 	 * @param campaign the campaign whose assertion check records are used
@@ -5949,17 +6002,37 @@ public final class OptimizerCore implements Core
 	 * @return the check run shared by the first draft and its correction
 	 * @throws IOException if the private evaluator directory cannot be created
 	 */
-	private AssertionCheckRun assertionChecks(CampaignStore store, Campaign campaign, Path project, SessionPort port,
-		Instant sliceStart) throws IOException
+	private AssertionCheckRun assertionChecks(CampaignStore store, Campaign campaign, Path project,
+		RecordedSessions port, Instant sliceStart) throws IOException
 	{
 		String id = campaign.header().id();
 		Path directory = heldOutDirectory(id).resolve("assertion_evaluator");
 		Files.createDirectories(directory);
 		PilotSlice slice = new PilotSlice(scope.clock(), runSettings(), runInterrupts(), sliceStart);
+		RecordedSessions checkSessions = port.withStage(OptimizationStage.LINT);
+		CampaignTiers tiers = tiers(campaign);
+		String linter = RoleAgent.ASSERTION_LINTER.agentName(tiers.tier(RoleAgent.ASSERTION_LINTER));
+		EvaluatedAssertionChecks.EvaluatorCallback callback = new EvaluatedAssertionChecks.EvaluatorCallback()
+		{
+			@Override
+			public SessionResult run(SessionRequest request) throws IOException, InterruptedException
+			{
+				return assertionEvaluator(checkSessions, request, slice, request.role().label(), null);
+			}
+
+			@Override
+			public SessionResult run(SessionRequest request, EvaluatedAssertionChecks.Use use,
+				AssertionEvaluatorProfile profile) throws IOException, InterruptedException
+			{
+				if (use == EvaluatedAssertionChecks.Use.LINT)
+					return assertionEvaluator(checkSessions, request, slice, RoleAgent.ASSERTION_LINTER.label(), linter);
+				return assertionEvaluator(checkSessions, request, slice, request.role().label(), profile.agent());
+			}
+		};
 		EvaluatedAssertionChecks checks = new EvaluatedAssertionChecks(scope.json(), new EvaluatorPrompt(scope.json(),
-			directory), store, id, request -> assertionEvaluator(port, request, slice));
+			directory), store, id, callback);
 		return new AssertionCheckRun(scope.json(), schema, checks, project, directory, campaign.incumbent().snapshot(),
-			assertionAttempts(campaign), tiers(campaign).profile(RoleAgent.ASSERTION_LINTER));
+			assertionAttempts(campaign), tiers.profile(RoleAgent.ASSERTION_LINTER));
 	}
 
 	/**
@@ -5992,15 +6065,17 @@ public final class OptimizerCore implements Core
 	/**
 	 * Runs the frozen evaluator once, retrying a provider hold without charging another infrastructure attempt.
 	 *
-	 * @param port the campaign's session port
+	 * @param port the campaign's session port, which records each session that the evaluator starts
 	 * @param request the held-out evaluator request
 	 * @param slice the command's admission and grace settings
+	 * @param role the role that the evaluator's usage records name
+	 * @param agent the agent that the evaluator's usage records name, or {@code null} if no agent ran it
 	 * @return a completed or failed infrastructure attempt
 	 * @throws IOException if the shared capacity or interrupt signal cannot be read
 	 * @throws InterruptedException if the evaluator or the command is interrupted
 	 */
-	private SessionResult assertionEvaluator(SessionPort port, SessionRequest request, PilotSlice slice)
-		throws IOException, InterruptedException
+	private SessionResult assertionEvaluator(RecordedSessions port, SessionRequest request, PilotSlice slice, String role,
+		String agent) throws IOException, InterruptedException
 	{
 		Instant heldUntil = Instant.MIN;
 		Pause poll = scope.waiting().every(slice.settings().pollInterval());
@@ -6020,7 +6095,7 @@ public final class OptimizerCore implements Core
 				continue;
 			}
 
-			SessionResult result = awaitAssertionEvaluator(port.start(request), slice);
+			SessionResult result = awaitAssertionEvaluator(port.start(request, role, agent), slice);
 			switch (result)
 			{
 				case SessionResult.RateLimited limited -> heldUntil = limited.hold().endsAt();
@@ -6523,9 +6598,24 @@ public final class OptimizerCore implements Core
 		else if (campaign.isConfirmed())
 			bindings = Map.of(campaign.header().harness(), campaign.contract().evaluator().profile());
 		String id = campaign.header().id();
+		List<TierMappingEntry> entries = List.of();
+		if (campaign.header().harness() == scope.harness())
+			entries = storedTierEntries().read();
 		// The campaign may belong to another session, whose store holds its session usage records
 		return TokenUsageProfile.of(bindings, new FileCampaignStore(campaignsOf(id), root, scope.json(),
-			scope.fileReplacer()).readSessionUsage(id));
+			scope.fileReplacer()).readSessionUsage(id), entries);
+	}
+
+	/**
+	 * Returns what reads the tier mapping entries that are stored for the harness of this command.
+	 *
+	 * @return the reader
+	 */
+	private StoredTierEntries storedTierEntries()
+	{
+		TierMapping mapping = scope.tierMapping();
+		String harness = scope.harness().commandName();
+		return () -> mapping.readEntries(harness);
 	}
 
 	/**
@@ -6698,7 +6788,8 @@ public final class OptimizerCore implements Core
 			scope.calibrator(),
 			new ProcessHandleTerminator(), new LeftoverNestedSessions(scope.sessions(), scope.json()), editableFiles,
 			promptSources, known, lockFile(campaign.header().id()), scope.random(),
-			runSettings(), scope.json(), harnesses, scope.temporaryDirectory(), scope.evaluatorTiers());
+			runSettings(), scope.json(), harnesses, scope.temporaryDirectory(), scope.evaluatorTiers(),
+			storedTierEntries());
 	}
 
 	/**

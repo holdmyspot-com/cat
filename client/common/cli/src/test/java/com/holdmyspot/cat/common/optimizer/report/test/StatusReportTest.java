@@ -62,6 +62,13 @@ import com.holdmyspot.cat.common.optimizer.contract.Generator;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
+import com.holdmyspot.cat.common.optimizer.contract.KindCases;
+import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
+import com.holdmyspot.cat.common.optimizer.contract.TierKind;
+import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
+import com.holdmyspot.cat.common.optimizer.port.test.FakeRoleAgents;
+import com.holdmyspot.cat.common.optimizer.store.test.TierMappingFixture;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfiles;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.contract.test.TierFixtures;
@@ -2749,6 +2756,50 @@ public final class StatusReportTest
 		}
 		requireThat(String.join("\n", report.limitations()), "limitations").
 			contains("made-up trials that the contract author wrote").contains("not the campaign's real trials");
+	}
+
+	/**
+	 * Status and the report show the tier merge report: the tiers that no kind maps to, each with the role, the
+	 * harness, the tier below and the mean tokens, or the statement that it has no session with counts.
+	 *
+	 * @throws IOException if an agent cannot be resolved
+	 */
+	@Test
+	public void statusShowsTheTierMergeReport() throws IOException
+	{
+		// Requirement: R-E29
+		FakeRoleAgents agents = new FakeRoleAgents();
+		List<TierMappingEntry> entries = new ArrayList<>();
+		for (TierKind kind : TierKind.of(RoleAgent.ASSERTION_LINTER))
+			entries.add(TierMappingFixture.passedEntry("claude", TierMappingFixture.cases(kind, KindCases.MINIMUM, ""),
+				AgentTier.LOW, agents));
+		List<SessionUsageRecord> records = List.of(
+			new SessionUsageRecord(Harness.CLAUDE, OptimizationStage.LINT, "assertion linter",
+				"assertion-linter-medium", "l1", "m", "e", new TokenUsage(2_000, 0, 300, 0)));
+		StatusReport report = StatusReport.of(new Builder().build(),
+			ReportEvidence.NONE.withTokenUsage(TokenUsageProfile.of(Map.of(), records, entries)));
+
+		String summary = report.summary(ZoneOffset.UTC);
+		requireThat(summary, "summary").
+			contains("  assertion linter on claude: medium is a candidate to merge into low; mean input 2000.0 and " +
+				"mean output 300.0 tokens per session over 1 session with token counts\n").
+			contains("  assertion linter on claude: high is a candidate to merge into medium; it has no session with " +
+				"token counts, so it has no mean\n");
+		JsonNode merge = report.toJson(JsonMapper.builder().build()).path("token_usage").path("tier_merge");
+		requireThat(merge.size(), "candidates").isEqualTo(2);
+		JsonNode medium = merge.get(0);
+		requireThat(medium.path("role").asString(), "role").isEqualTo("assertion_linter");
+		requireThat(medium.path("harness").asString(), "harness").isEqualTo("claude");
+		requireThat(medium.path("tier").asString(), "tier").isEqualTo("medium");
+		requireThat(medium.path("below").asString(), "below").isEqualTo("low");
+		requireThat(medium.path("counted").asInt(), "counted").isEqualTo(1);
+		requireThat(medium.path("mean_input").asDouble(), "meanInput").isEqualTo(2_000.0);
+		requireThat(medium.path("mean_output").asDouble(), "meanOutput").isEqualTo(300.0);
+		JsonNode high = merge.get(1);
+		requireThat(high.path("tier").asString(), "highTier").isEqualTo("high");
+		requireThat(high.path("counted").asInt(), "highCounted").isEqualTo(0);
+		requireThat(high.path("mean_input").isNull(), "highMeanInput").isTrue();
+		requireThat(high.path("mean_output").isNull(), "highMeanOutput").isTrue();
 	}
 
 	/**

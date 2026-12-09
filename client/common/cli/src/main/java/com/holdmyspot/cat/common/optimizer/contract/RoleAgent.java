@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.contract;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import java.util.Locale;
 import java.util.Optional;
 
 /**
@@ -57,6 +58,16 @@ public enum RoleAgent
 	public Optional<AgentTier> defaultTier()
 	{
 		return Optional.ofNullable(defaultTier);
+	}
+
+	/**
+	 * Returns the role's name as session usage records and reports spell it.
+	 *
+	 * @return the lower-case name, with a space between words, such as {@code assertion linter}
+	 */
+	public String label()
+	{
+		return name().toLowerCase(Locale.ROOT).replace('_', ' ');
 	}
 
 	/**

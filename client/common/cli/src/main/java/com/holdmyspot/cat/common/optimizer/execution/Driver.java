@@ -1536,7 +1536,7 @@ public final class Driver implements AutoCloseable
 				continue;
 			}
 			OptimizationStage stage = OptimizationStage.of(evaluating.key().purpose());
-			trackUsage(handle, request, stage, campaign.header().harness());
+			trackUsage(handle, request, stage, campaign.header().harness(), evaluating.evaluator().agent());
 			register(new InFlight.Evaluator(evaluating, handle));
 		}
 		return started;
@@ -1682,7 +1682,8 @@ public final class Driver implements AutoCloseable
 				continue;
 			}
 			started = true;
-			SessionRequest request = context.evaluator().request(auditor(), evaluating.testCase(),
+			AssertionEvaluatorProfile auditor = auditor();
+			SessionRequest request = context.evaluator().request(auditor, evaluating.testCase(),
 				evaluating.evidence(), List.of(auditing.assertion()), evaluating.results(),
 				evaluating.evidenceSection());
 			SessionHandle handle;
@@ -1695,7 +1696,7 @@ public final class Driver implements AutoCloseable
 				auditFailed(auditing, now);
 				continue;
 			}
-			trackUsage(handle, request, OptimizationStage.AUDIT, campaign.header().harness());
+			trackUsage(handle, request, OptimizationStage.AUDIT, campaign.header().harness(), auditor.agent());
 			register(new InFlight.Auditor(auditing, handle));
 		}
 		return started;
@@ -3367,8 +3368,25 @@ public final class Driver implements AutoCloseable
 	 */
 	private void trackUsage(SessionHandle handle, SessionRequest request, OptimizationStage stage, Harness harness)
 	{
+		trackUsage(handle, request, stage, harness, null);
+	}
+
+	/**
+	 * Starts the usage record of an assertion evaluator session that started, under the assertion evaluator agent that
+	 * the session's profile resolved from, so that the record names the agent and, through it, the tier. A session that
+	 * no agent resolved to is recorded without one.
+	 *
+	 * @param handle the session
+	 * @param request the request that started the session
+	 * @param stage the stage that was running when the session started
+	 * @param harness the harness that runs the session
+	 * @param evaluatorAgent the assertion evaluator agent that the session's profile came from, or {@code null} if none
+	 */
+	private void trackUsage(SessionHandle handle, SessionRequest request, OptimizationStage stage, Harness harness,
+		String evaluatorAgent)
+	{
 		TrialProfile profile = request.profile();
-		String agent = null;
+		String agent = evaluatorAgent;
 		if (request.role() != SessionRole.TRIAL)
 		{
 			try
@@ -3724,13 +3742,14 @@ public final class Driver implements AutoCloseable
 	 * harness that owns the campaign, whether or not the campaign has a confirmed contract.
 	 *
 	 * @return the profile
-	 * @throws IOException if the session usage records cannot be read
+	 * @throws IOException if the session usage records or the stored tier mapping entries cannot be read
 	 */
 	private TokenUsageProfile tokenUsage() throws IOException
 	{
 		Map<Harness, TrialProfile> bindings = TokenUsageBindings.of(campaign.header().harness(),
 			context.evaluatorTiers());
-		return TokenUsageProfile.of(bindings, context.store().readSessionUsage(campaignId));
+		return TokenUsageProfile.of(bindings, context.store().readSessionUsage(campaignId),
+			context.tierEntries().read());
 	}
 
 	/**

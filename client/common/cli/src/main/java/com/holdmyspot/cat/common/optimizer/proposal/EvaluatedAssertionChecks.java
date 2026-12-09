@@ -131,7 +131,7 @@ public final class EvaluatedAssertionChecks
 		boolean actions = selected.assertion().scope() == EvidenceScope.ACTIONS;
 		RecordedTrial rendered = prepared.render(json, project, actions, scratch);
 		SessionRequest request = examples.request(profile, testCase, rendered, selected.assertion(), scratch);
-		SessionResult.Completed completed = run(request, profile).orElse(null);
+		SessionResult.Completed completed = run(request, profile, Use.EXAMPLE).orElse(null);
 		if (completed == null)
 			return Optional.empty();
 
@@ -179,7 +179,7 @@ public final class EvaluatedAssertionChecks
 		if (stored != null)
 			return Optional.of(readLint(stored, identity));
 
-		Optional<List<Finding>> findings = run(request, profile).flatMap(result ->
+		Optional<List<Finding>> findings = run(request, profile, Use.LINT).flatMap(result ->
 			lints.findings(result, test.assertions()));
 		if (findings.isEmpty())
 			return Optional.empty();
@@ -200,18 +200,19 @@ public final class EvaluatedAssertionChecks
 	 *
 	 * @param request the evaluator request
 	 * @param profile the frozen evaluator profile
+	 * @param use what the session does
 	 * @return the completed result, or empty if the request did not finish
 	 * @throws IllegalArgumentException if the request does not use the held-out evaluator profile
 	 * @throws IOException if the evaluator cannot start
 	 * @throws InterruptedException if the operation is interrupted
 	 */
-	private Optional<SessionResult.Completed> run(SessionRequest request, AssertionEvaluatorProfile profile)
+	private Optional<SessionResult.Completed> run(SessionRequest request, AssertionEvaluatorProfile profile, Use use)
 		throws IOException, InterruptedException
 	{
 		requireThat(request.role(), "request.role()").isEqualTo(SessionRole.EVALUATOR);
 		requireThat(request.part(), "request.part()").isEqualTo(Part.HELD_OUT);
 		requireThat(request.profile(), "request.profile()").isEqualTo(profile.profile());
-		SessionResult result = callback.run(request);
+		SessionResult result = callback.run(request, use, profile);
 		if (result instanceof SessionResult.Completed completed && !completed.endedEarly() &&
 			completed.requestedTurns() == request.turns().size() && completed.responses().size() == request.turns().size())
 			return Optional.of(completed);
@@ -385,11 +386,42 @@ public final class EvaluatedAssertionChecks
 	}
 
 	/**
+	 * What an evaluator session of the checks does.
+	 */
+	public enum Use
+	{
+		/**
+		 * It decides an assertion of an example.
+		 */
+		EXAMPLE,
+		/**
+		 * It lints a test's assertions.
+		 */
+		LINT
+	}
+
+	/**
 	 * Runs the proposal's evaluator request.
 	 */
 	@FunctionalInterface
 	public interface EvaluatorCallback
 	{
+		/**
+		 * Runs the evaluator for a use and returns its result. The default ignores the use and the profile.
+		 *
+		 * @param request the evaluator request
+		 * @param use what the session does
+		 * @param profile the evaluator profile that built the request, which names the agent whose resolution it holds
+		 * @return the session result
+		 * @throws IOException if the session cannot run
+		 * @throws InterruptedException if the operation is interrupted
+		 */
+		default SessionResult run(SessionRequest request, Use use, AssertionEvaluatorProfile profile)
+			throws IOException, InterruptedException
+		{
+			return run(request);
+		}
+
 		/**
 		 * Runs the evaluator and returns its result.
 		 *

@@ -5,7 +5,14 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
+import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
+import com.holdmyspot.cat.common.optimizer.contract.KindCases;
+import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
+import com.holdmyspot.cat.common.optimizer.contract.TierKind;
+import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
+import com.holdmyspot.cat.common.optimizer.port.test.FakeRoleAgents;
+import com.holdmyspot.cat.common.optimizer.store.test.TierMappingFixture;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 import com.holdmyspot.cat.common.optimizer.report.TokenUsageProfile;
 import com.holdmyspot.cat.common.optimizer.report.TokenUsageProfile.StageSubjectUsage;
@@ -15,6 +22,7 @@ import com.holdmyspot.cat.common.optimizer.report.TokenUsageProfile.SubjectUsage
 import com.holdmyspot.cat.common.optimizer.report.TokenUsageProfile.Usage;
 import com.holdmyspot.cat.common.optimizer.report.TokenUsageProfile.XhighCounts;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -261,5 +269,36 @@ public final class TokenUsageProfileTest
 		requireThat(String.format("%.1f%%", 100.0 * xhigh / started), "roundedShare").isEqualTo("43.1%");
 		requireThat(profile.render().stream().anyMatch(line -> line.contains("1021 xhigh of 2369 started (43.1%)")),
 			"renderedHarnessRow").isTrue();
+	}
+
+	/**
+	 * Verifies that the profile holds the tier merge report that its records and the stored tier mapping give, renders
+	 * it, renders it even when no session started, and holds an empty report when it is given no entries.
+	 *
+	 * @throws IOException if an agent cannot be resolved
+	 */
+	@Test
+	public void profileHoldsTheTierMergeReport() throws IOException
+	{
+		// Requirement: R-E29
+		FakeRoleAgents agents = new FakeRoleAgents();
+		List<TierMappingEntry> entries = new ArrayList<>();
+		for (TierKind kind : TierKind.of(RoleAgent.ASSERTION_LINTER))
+			entries.add(TierMappingFixture.passedEntry("claude", TierMappingFixture.cases(kind, KindCases.MINIMUM, ""),
+				AgentTier.LOW, agents));
+		List<SessionUsageRecord> records = new ArrayList<>(fixedRecords());
+		records.add(record("l1", OptimizationStage.LINT, "assertion linter", "assertion-linter-medium", "m1", "e1",
+			new TokenUsage(2_000, 0, 300, 0)));
+
+		TokenUsageProfile profile = TokenUsageProfile.of(BINDINGS, records, entries);
+
+		requireThat(profile.tierMerge().candidates().size(), "candidates").isEqualTo(2);
+		requireThat(profile.tierMerge().candidates().getFirst().meanInput().getAsDouble(), "meanInput").
+			isEqualTo(2_000.0);
+		requireThat(profile.render().containsAll(profile.tierMerge().render()), "rendered").isTrue();
+		requireThat(TokenUsageProfile.of(BINDINGS, List.of(), entries).render().size(), "withoutSessions").
+			isEqualTo(profile.tierMerge().render().size());
+		requireThat(TokenUsageProfile.of(BINDINGS, records).tierMerge().candidates().isEmpty(), "withoutEntries").
+			isTrue();
 	}
 }

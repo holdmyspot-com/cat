@@ -56,6 +56,28 @@ public final class TierMappingTest
 	}
 
 	/**
+	 * Every entry that is stored for a harness is read back, and the entries of another harness are not.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void entriesOfAHarnessAreAllRead() throws IOException
+	{
+		// Requirement: R-E29
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-mapping")));
+			TierMappingEntry blocking = rig.noPassEntry(TierKind.BLOCKING);
+			TierMappingEntry recovering = rig.passedEntry(TierKind.SELF_RECOVERING, AgentTier.MEDIUM);
+			rig.store(blocking);
+			rig.store(recovering);
+
+			requireThat(rig.mapping.readEntries(TierRig.HARNESS), "entries").isEqualTo(List.of(blocking, recovering));
+			requireThat(rig.mapping.readEntries("other-harness"), "otherHarness").isEmpty();
+		}
+	}
+
+	/**
 	 * A kind that has a valid entry starts no measurement: no author session and no session of any tier runs.
 	 *
 	 * @throws IOException if the test directory cannot be used

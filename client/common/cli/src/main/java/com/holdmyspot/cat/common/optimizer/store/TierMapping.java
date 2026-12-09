@@ -16,6 +16,7 @@ import com.holdmyspot.cat.common.optimizer.report.EnumNames;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -90,6 +91,23 @@ public final class TierMapping
 			throw new IOException("The file " + file + " " + MALFORMED + ": it holds the entry of " + entry.kind().label() +
 				" for " + entry.harness());
 		return Optional.of(entry);
+	}
+
+	/**
+	 * Returns every entry that is stored for a harness, valid or not.
+	 *
+	 * @param harness the harness
+	 * @return the entries, in the order of {@link TierKind}'s declaration; empty if none is stored
+	 * @throws NullPointerException if {@code harness} is null
+	 * @throws IOException          if a file cannot be read or does not describe a valid entry
+	 */
+	public List<TierMappingEntry> readEntries(String harness) throws IOException
+	{
+		requireThat(harness, "harness").isNotBlank();
+		List<TierMappingEntry> entries = new ArrayList<>();
+		for (TierKind kind : TierKind.values())
+			readEntry(kind, harness).ifPresent(entries::add);
+		return entries;
 	}
 
 	/**

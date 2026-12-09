@@ -43,6 +43,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Outcome;
 import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
 import com.holdmyspot.cat.common.optimizer.campaign.PendingDecision;
 import com.holdmyspot.cat.common.optimizer.campaign.PromptAuthorKind;
+import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageLog;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.TestRevision;
 import com.holdmyspot.cat.common.optimizer.campaign.TestRevisionRequest;
@@ -88,6 +89,7 @@ import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.Limit;
 import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
+import com.holdmyspot.cat.common.optimizer.report.TierMergeReport;
 import com.holdmyspot.cat.common.optimizer.report.TokenUsageProfile;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
@@ -181,6 +183,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
@@ -546,6 +549,38 @@ public final class OptimizerCoreTest
 				requireThat(profile.bindings(), "bindings").isEqualTo(Map.of(Harness.CLAUDE, xhigh.profile()));
 				requireThat(profile.xhigh(Harness.CLAUDE).started(), "started").isEqualTo(2);
 				requireThat(profile.xhigh(Harness.CLAUDE).xhigh(), "xhigh").isEqualTo(1);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the status of a campaign reports, from the tier mapping that is stored for the campaign's harness
+	 * and the sessions that the campaign recorded, the tiers that no stored kind maps to.
+	 */
+	@Test
+	public void statusReportsTheTierMergeCandidates() throws Exception
+	{
+		// Requirement: R-E29
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Project project = project(scope, Harness.CLAUDE, true);
+			try (TestOptimizerCommandScope<FakeSessionPort> command = project.scope(Harness.CLAUDE))
+			{
+				TierMapping mapping = new TierMapping(JsonMapper.builder().build(), Yielding.fileReplacer(),
+					command.tierMappingDirectory());
+				for (TierKind kind : TierKind.of(RoleAgent.ASSERTION_LINTER))
+					TierMappingFixture.seed(mapping, Harness.CLAUDE.commandName(), command.roleAgents(), kind, AgentTier.LOW);
+				CampaignStore store = OptimizerCommandScopeSecrets.getOptimizerCommandScopeAccess().store(command);
+				store.appendSessionUsage(project.campaign(), new SessionUsageRecord(Harness.CLAUDE,
+					OptimizationStage.LINT, "assertion linter", RoleAgent.ASSERTION_LINTER.agentName(AgentTier.MEDIUM),
+					"session-1", "model", "effort", new TokenUsage(2000, 300, 0, 0)));
+
+				TierMergeReport report = new OptimizerCore(command).status(project.campaign()).status().tokenUsage().
+					tierMerge();
+
+				requireThat(report.candidates().stream().map(TierMergeReport.Candidate::tier).toList(), "tiers").
+					isEqualTo(List.of(AgentTier.MEDIUM, AgentTier.HIGH));
+				requireThat(report.candidates().getFirst().counted(), "counted").isEqualTo(1);
 			}
 		}
 	}
@@ -3271,6 +3306,145 @@ public final class OptimizerCoreTest
 	{
 		return repository.sessions().requests(SessionRole.EVALUATOR).stream().
 			filter(request -> request.turns().getFirst().startsWith("# Assertion lint")).toList();
+	}
+
+	/**
+	 * Checks that the contract author sessions of a derivation and the assertion lint sessions of its lint have usage
+	 * records that name their stage, role and agent, although a command and not the driver starts them.
+	 *
+	 * @throws Exception if the model-free command or campaign fixture fails
+	 */
+	@Test
+	public void sessionsOutsideTheDriverAreRecorded() throws Exception
+	{
+		// Requirement: R-E17
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation());
+			FakeRoleAgents agents = repository.scope().roleAgents();
+			for (AgentTier tier : AgentTier.values())
+			{
+				agents.define(new RoleAgentResolution(RoleAgent.ASSERTION_LINTER.agentName(tier),
+					"linter-" + tier.suffix() + "-model", "linter-" + tier.suffix() + "-effort"));
+			}
+			TierMapping mapping = new TierMapping(JsonMapper.builder().build(), Yielding.fileReplacer(),
+				repository.scope().tierMappingDirectory());
+			for (TierKind kind : TierKind.of(RoleAgent.ASSERTION_LINTER))
+				TierMappingFixture.seed(mapping, Harness.CLAUDE.commandName(), agents, kind, AgentTier.MEDIUM);
+
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+
+			SessionUsageLog log = SessionUsageLog.EMPTY;
+			for (SessionUsageRecord record : OptimizerCommandScopeSecrets.getOptimizerCommandScopeAccess().
+				store(repository.scope()).readSessionUsage(id))
+			{
+				log = log.with(record);
+			}
+			List<SessionUsageRecord> records = log.records();
+			requireThat(records.size(), "records").isEqualTo(repository.sessions().requests().size());
+			requireThat(records.stream().map(SessionUsageRecord::stage).collect(Collectors.toSet()), "stages").
+				containsAll(Set.of(OptimizationStage.DERIVATION, OptimizationStage.LINT, OptimizationStage.GUARD_PILOT));
+			List<SessionUsageRecord> authors = records.stream().
+				filter(record -> record.role().equals(SessionRole.CONTRACT_AUTHOR.label())).toList();
+			requireThat(authors.size(), "authors").isEqualTo((int) repository.sessions().requests().stream().
+				filter(request -> request.role() == SessionRole.CONTRACT_AUTHOR).count());
+			requireThat(authors, "authors").isNotEmpty();
+			requireThat(authors.stream().map(SessionUsageRecord::stage).toList(), "authorStages").
+				contains(OptimizationStage.DERIVATION);
+			for (SessionUsageRecord record : authors)
+				requireThat(record.agent(), "authorAgent").isEqualTo(RoleAgent.CONTRACT_AUTHOR.agentName());
+			List<SessionUsageRecord> linters = records.stream().filter(record -> record.role().equals("assertion linter")).
+				toList();
+			requireThat(linters, "linters").isNotEmpty();
+			requireThat(linters.size(), "linters").isEqualTo(lints(repository).size());
+			for (SessionUsageRecord record : linters)
+			{
+				requireThat(record.stage(), "linterStage").isEqualTo(OptimizationStage.LINT);
+				requireThat(record.agent(), "linterAgent").isEqualTo(RoleAgent.ASSERTION_LINTER.agentName(AgentTier.MEDIUM));
+				requireThat(record.model(), "linterModel").isEqualTo("linter-medium-model");
+			}
+		}
+	}
+
+	/**
+	 * Returns the sessions that a campaign's usage records describe, a session once.
+	 *
+	 * @param repository the repository
+	 * @param id the campaign's identifier
+	 * @return the records
+	 * @throws Exception if the store cannot be read
+	 */
+	private static List<SessionUsageRecord> recordedSessions(Repository repository, String id) throws Exception
+	{
+		SessionUsageLog log = SessionUsageLog.EMPTY;
+		for (SessionUsageRecord record : OptimizerCommandScopeSecrets.getOptimizerCommandScopeAccess().
+			store(repository.scope()).readSessionUsage(id))
+		{
+			log = log.with(record);
+		}
+		return log.records();
+	}
+
+	/**
+	 * Checks that the contract author sessions of a proposal revision and of a test revision are recorded under the
+	 * revision stage, and that the derivation's stays under the derivation stage.
+	 *
+	 * @throws Exception if the model-free command or campaign fixture fails
+	 */
+	@Test
+	public void proposalRevisionIsRecordedAsRevision() throws Exception
+	{
+		// Requirement: R-E17
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, count -> derivation(output ->
+			{
+				ArrayNode limitations = (ArrayNode) output.get("limitations");
+				limitations.add("Revision number " + count + " limit.");
+			}));
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+
+			repository.core().requestChanges(id, "cover the formal tone");
+
+			List<OptimizationStage> authors = recordedSessions(repository, id).stream().
+				filter(record -> record.role().equals(SessionRole.CONTRACT_AUTHOR.label())).
+				map(SessionUsageRecord::stage).toList();
+			requireThat(authors, "authors").contains(OptimizationStage.DERIVATION);
+			requireThat(authors, "authors").contains(OptimizationStage.REVISION);
+		}
+	}
+
+	/**
+	 * Checks that the contract author session of a test revision is recorded under the revision stage.
+	 *
+	 * @throws Exception if the model-free command or campaign fixture fails
+	 */
+	@Test
+	public void testRevisionIsRecordedAsRevision() throws Exception
+	{
+		// Requirement: R-E17
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, count -> switch (count)
+			{
+				case 0 -> derivation(_ ->
+				{
+				});
+				default -> revisedFormatting(_ ->
+				{
+				});
+			});
+			String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
+			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			requestTestRevisions(repository, id, false, List.of("formatting"));
+
+			repository.core().continueCampaign(id);
+
+			List<OptimizationStage> authors = recordedSessions(repository, id).stream().
+				filter(record -> record.role().equals(SessionRole.CONTRACT_AUTHOR.label())).
+				map(SessionUsageRecord::stage).toList();
+			requireThat(authors, "authors").contains(OptimizationStage.REVISION);
+		}
 	}
 
 	/**

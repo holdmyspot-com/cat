@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.CandidateOverlays;
 import com.holdmyspot.cat.common.optimizer.port.HostInterruptSignal;
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
+import com.holdmyspot.cat.common.optimizer.port.StoredTierEntries;
 import com.holdmyspot.cat.common.optimizer.port.WorkspacePort;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 
@@ -60,6 +61,8 @@ import tools.jackson.databind.json.JsonMapper;
  * @param temporaryDirectory the directory under which the driver creates its temporary directories; the process
  *   temporary directory of the command that runs the driver
  * @param evaluatorTiers resolves the owner harness's assertion evaluator agents to their model and effort
+ * @param tierEntries reads the tier mapping entries that are stored for the owner harness, from which the status
+ *   reports the tiers that no stored kind maps to
  */
 public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPort sessions, WorkspacePort workspace,
 	HostInterruptSignal interrupts, Clock clock, CandidateOverlays overlays, EvaluatorProtocol evaluator,
@@ -70,7 +73,7 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 	EditableFiles editableFiles, Set<Path> promptSources, MeasurementIdentity environment, Path lockFile,
 	RandomGenerator random,
 	SliceSettings settings, JsonMapper json, Map<Harness, SessionPort> evaluationSessions,
-	Path temporaryDirectory, AssertionEvaluatorTiers evaluatorTiers)
+	Path temporaryDirectory, AssertionEvaluatorTiers evaluatorTiers, StoredTierEntries tierEntries)
 {
 	/**
 	 * Creates a context.
@@ -104,6 +107,7 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 	 * @param evaluationSessions the selected evaluation harnesses' session ports
 	 * @param temporaryDirectory the directory under which the driver creates its temporary directories
 	 * @param evaluatorTiers resolves the owner harness's assertion evaluator agents to their model and effort
+	 * @param tierEntries reads the tier mapping entries that are stored for the owner harness
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code environment} records a condition that only sessions observe
 	 */
@@ -142,6 +146,7 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 		requireThat(json, "json").isNotNull();
 		requireThat(temporaryDirectory, "temporaryDirectory").isNotNull();
 		requireThat(evaluatorTiers, "evaluatorTiers").isNotNull();
+		requireThat(tierEntries, "tierEntries").isNotNull();
 		promptSources = Set.copyOf(promptSources);
 		evaluationSessions = Map.copyOf(evaluationSessions);
 	}
@@ -189,6 +194,52 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 		this(fileLocks, store, sessions, workspace, interrupts, clock, overlays, evaluator, classifier, ranking,
 			promptAuthor,
 			values, deliverer, calibrator, terminator, leftoverSessions, editableFiles, promptSources, environment, lockFile,
-			random, settings, json, Map.of(), temporaryDirectory, evaluatorTiers);
+			random, settings, json, Map.of(), temporaryDirectory, evaluatorTiers, StoredTierEntries.NONE);
+	}
+
+	/**
+	 * Creates a context that reads no stored tier mapping entries.
+	 *
+	 * @param fileLocks the process-owned lock coordinator
+	 * @param store the campaign store
+	 * @param sessions starts nested sessions
+	 * @param workspace stages candidates, prepares prompt author copies and reads or writes the optimization worktree
+	 * @param interrupts reports whether the host interrupted the run
+	 * @param clock the clock
+	 * @param overlays the candidates' overlays
+	 * @param evaluator builds evaluator requests and reads their verdicts
+	 * @param classifier builds classifier requests and reads the trial failure classes of failed development trials
+	 * @param ranking builds and validates approach rankings
+	 * @param promptAuthor builds prompt author requests and reads their reports
+	 * @param values builds the requests of the sessions that add development values
+	 * @param deliverer delivers the candidate that the campaign selects
+	 * @param calibrator calibrates the cap of a certification attempt
+	 * @param terminator requests termination of processes that an earlier driver left running
+	 * @param leftoverSessions finds the processes of sessions that an earlier driver left running
+	 * @param editableFiles the confirmed editable files
+	 * @param promptSources the in-project prompt sources, relative to the project
+	 * @param environment the measurement conditions that the driver observes outside trials
+	 * @param lockFile the campaign's write-lock file
+	 * @param random the source of the certification trial stream's seed when a candidate is committed
+	 * @param settings the time limits of one bounded driver run (a slice)
+	 * @param json reads and writes the hook configurations from which control trials remove the target's dependents
+	 * @param evaluationSessions the selected evaluation harnesses' session ports
+	 * @param temporaryDirectory the directory under which the driver creates its temporary directories
+	 * @param evaluatorTiers resolves the owner harness's assertion evaluator agents to their model and effort
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code environment} records a condition that only sessions observe
+	 */
+	public DriverContext(FileLocks fileLocks, CampaignStore store, SessionPort sessions, WorkspacePort workspace,
+		HostInterruptSignal interrupts, Clock clock, CandidateOverlays overlays, EvaluatorProtocol evaluator,
+		TrialFailureClassifierProtocol classifier, ApproachRankingProtocol ranking, PromptAuthorProtocol promptAuthor,
+		ValuesProtocol values, Deliverer deliverer, CapCalibrator calibrator, ProcessTerminator terminator,
+		LeftoverNestedSessions leftoverSessions, EditableFiles editableFiles, Set<Path> promptSources,
+		MeasurementIdentity environment, Path lockFile, RandomGenerator random, SliceSettings settings, JsonMapper json,
+		Map<Harness, SessionPort> evaluationSessions, Path temporaryDirectory, AssertionEvaluatorTiers evaluatorTiers)
+	{
+		this(fileLocks, store, sessions, workspace, interrupts, clock, overlays, evaluator, classifier, ranking,
+			promptAuthor, values, deliverer, calibrator, terminator, leftoverSessions, editableFiles, promptSources,
+			environment, lockFile, random, settings, json, evaluationSessions, temporaryDirectory, evaluatorTiers,
+			StoredTierEntries.NONE);
 	}
 }

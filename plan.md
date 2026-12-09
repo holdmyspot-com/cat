@@ -10706,13 +10706,22 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 
 ### WI-260 — Select optimizer profiles by role and profile token usage by stage, role and tier
 
-- **Status:** partly done 2026-12-08 on branch `wi260b`. Done: the token usage profile, the driver's session usage
-	records for trial, evaluator, trial failure classifier, prompt approach ranker and prompt author sessions in the development, baseline,
-	certification and evaluator selection stages, and the status report's text and JSON. Not done: the explicit per-role
-	profile bindings (WI-278 and WI-279 own them, D258), the tier merge report, the lint, guard pilot and derivation sessions that `OptimizerCore` starts outside the driver, the
-	evaluator agent and tier, and the live exercises. Gaps the `requirements-medium` review found: the xhigh row is bound to the campaign's frozen evaluator profile and only once
-	the campaign is confirmed, not to the harness's xhigh binding; no session is recorded for the `revision` stage (test-revision
-	and contract-correction sessions); `ClopperPearson` and `ProfileInventory` still say "development evaluator" in comments.
+- **Status:** done 2026-12-08 on branch `wi260int`, except the live exercises and the partial points below. Done: the
+	token usage profile; the session usage records for trial, evaluator, trial failure classifier, prompt approach
+	ranker and prompt author sessions in the development, baseline, certification, evaluator selection and audit stages;
+	the records for the `revision` stage (test revision and contract correction sessions); the records for the lint,
+	guard pilot and derivation sessions and the assertion checks that `OptimizerCore` starts outside the driver
+	(`RecordedSessions` wraps each such port with its stage); the evaluator's agent in each evaluator and audit record
+	(the stored evaluator setting's agent, `executor-xhigh` where the setting names the xhigh agent); the tier merge
+	report (R-E29), read from the stored tier mapping through `StoredTierEntries`, shown in the text and JSON status
+	reports; and the status report's text and JSON. The xhigh row is bound to the harness's xhigh binding and is
+	recorded before confirmation (found already integrated in the v1.0 base). The explicit per-role profile bindings
+	remain WI-278 and WI-279's (D258). Partial: tier measurement sessions write no usage record; the evaluator
+	sessions of the assertion lint trials and of the guard pilot record no agent; the tier merge report reads the stored
+	tier entries only for the scope's harness, so a campaign on a harness other than the scope's reports no merge candidate for a
+	peer harness; a two-phase contract author may be counted twice (not verified); a failure of the usage recorder
+	surfaces at the next session start; a malformed stored tier entry fails the status report. Not done: the live
+	exercises.
 
 - **Profiles.** The explicit harness bindings per role that replace the shared `executor-xhigh` binding are the role
 	agents of WI-278 and the tier mapping of WI-279 (D258), so this item adds no binding of its own. It reviews all

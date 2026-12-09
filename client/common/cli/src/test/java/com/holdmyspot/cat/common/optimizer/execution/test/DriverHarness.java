@@ -22,6 +22,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
 import com.holdmyspot.cat.common.optimizer.cli.test.GitlessForks;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestLocations;
 import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
+import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveredTest;
 import com.holdmyspot.cat.common.optimizer.delivery.Delivery;
@@ -91,6 +92,7 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
@@ -178,6 +180,7 @@ public final class DriverHarness
 	private Function<Integer, Optional<List<NeededEdit>>> neededEdits = _ -> Optional.of(List.of());
 	private Function<PromptAuthorBrief, List<PromptAuthorConflict>> conflicts = _ -> List.of();
 	private final FakeAssertionEvaluatorTiers evaluatorTiers = new FakeAssertionEvaluatorTiers();
+	private List<TierMappingEntry> tierEntries = List.of();
 	private Function<SessionRequest, SessionResult> evaluators = this::scriptedEvaluation;
 	private Function<SessionRequest, SessionResult> rankings = _ -> ranked();
 	private Function<SessionRequest, SessionResult> classifiers = _ -> classified(TrialFailureClass.SELF_RECOVERING);
@@ -436,7 +439,7 @@ public final class DriverHarness
 			new EditableFiles(Set.of(PROMPT), Set.of(), fork), promptSources,
 			new MeasurementIdentity(environment, cellConditions), directory.resolve("campaign.lock"), new Random(7),
 			settings, json,
-			harnesses, temporaryDirectory, evaluatorTiers);
+			harnesses, temporaryDirectory, evaluatorTiers, () -> tierEntries);
 	}
 
 	/**
@@ -1369,6 +1372,18 @@ public final class DriverHarness
 	public CrashingStore crashingStore()
 	{
 		return crashingStore;
+	}
+
+	/**
+	 * Sets the tier mapping entries that are stored for the campaign's harness.
+	 *
+	 * @param tierEntries the entries
+	 * @throws NullPointerException if {@code tierEntries} is null
+	 */
+	public void tierEntries(List<TierMappingEntry> tierEntries)
+	{
+		Objects.requireNonNull(tierEntries, "tierEntries");
+		this.tierEntries = List.copyOf(tierEntries);
 	}
 
 	/**

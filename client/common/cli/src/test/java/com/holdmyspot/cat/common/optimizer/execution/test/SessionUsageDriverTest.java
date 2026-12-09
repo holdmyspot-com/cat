@@ -12,6 +12,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
 import com.holdmyspot.cat.common.optimizer.execution.Driver;
 import com.holdmyspot.cat.common.optimizer.execution.DriverContext;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgentResolution;
+import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.ExtraPermissionSessions;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
@@ -75,7 +76,8 @@ public final class SessionUsageDriverTest
 
 	/**
 	 * Requires every session that the driver started to have exactly one record that holds the session's harness,
-	 * stage, role, model and effort, and no agent.
+	 * stage, role, model and effort, and, for an evaluator session, the xhigh assertion evaluator agent that the
+	 * harness resolves, and for any other session, no agent.
 	 *
 	 * @param harness the harness whose driver started the sessions
 	 * @param trialStages the stages that the trial sessions and the evaluator sessions that evaluate them may belong to
@@ -102,7 +104,10 @@ public final class SessionUsageDriverTest
 			SessionRole role = session.request().role();
 			requireThat(record.harness(), "harness").isEqualTo(owner);
 			requireThat(record.role(), "role").isEqualTo(role.label());
-			requireThat(record.agent(), "agent").isNull();
+			if (role == SessionRole.EVALUATOR)
+				requireThat(record.agent(), "agent").isEqualTo(AssertionEvaluatorTiers.XHIGH_AGENT);
+			else
+				requireThat(record.agent(), "agent").isNull();
 			requireThat(record.model(), "model").isEqualTo(session.request().profile().model());
 			requireThat(record.effort(), "effort").isEqualTo(session.request().profile().effort());
 			switch (role)
