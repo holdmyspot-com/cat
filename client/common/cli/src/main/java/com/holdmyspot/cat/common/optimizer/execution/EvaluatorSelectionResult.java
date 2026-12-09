@@ -28,7 +28,8 @@ public record EvaluatorSelectionResult(List<MadeUpTrial> trials, List<HarnessSel
 	 *                      {@value EvaluatorSelection#VALIDATION_FAILED} when it is because no earlier tier passed
 	 *                      validation, {@value EvaluatorSelection#ALTERED_CHECK_FAILED} when it is because the
 	 *                      altered-assertion check failed on a tier's first set of made-up trials and on each
-	 *                      replacement set, otherwise {@code null}
+	 *                      replacement set, {@value EvaluatorSelection#VOID_TRIAL_CAP} when it is because the last
+	 *                      validation attempt ended at the cap on void trials, otherwise {@code null}
 	 * @param disagreements the trials on which the harness's last evaluated tier still disagreed, with that tier's
 	 *                      verdicts alone, empty when the tier agreed
 	 * @param assertionText the text that {@code evaluator} reads: the text of the cache entry for a certified tier's
@@ -151,18 +152,23 @@ public record EvaluatorSelectionResult(List<MadeUpTrial> trials, List<HarnessSel
 	 *                   {@code FAILED} when the first set and each replacement set failed before the tier evaluated
 	 *                   them, so that it evaluated none of them, or when the last set failed again after the
 	 *                   replacement of a voided trial changed it
+	 * @param reason     {@value EvaluatorSelection#VOID_TRIAL_CAP} when a void trial followed the
+	 *                   {@value EvaluatorSelection#MAXIMUM_VOID_TRIALS} trials of the attempt that were voided and
+	 *                   replaced, which failed the attempt, otherwise {@code null}
 	 */
 	public record Attempt(AssertionEvaluatorTierResolution tier, List<MadeUpTrial> trials, List<Mismatch> mismatches,
-		AlteredAssertionCheckResult alteredCheck)
+		AlteredAssertionCheckResult alteredCheck, String reason)
 	{
 		/**
 		 * Creates an attempt.
 		 *
-		 * @param tier       the tier
-		 * @param trials     the trials that were not voided
-		 * @param mismatches the mismatches
+		 * @param tier         the tier
+		 * @param trials       the trials that were not voided
+		 * @param mismatches   the mismatches
 		 * @param alteredCheck the result of the altered-assertion check on the attempt's trials
-		 * @throws NullPointerException if an argument is null
+		 * @param reason       the reason that the attempt failed when it is a cap, otherwise {@code null}
+		 * @throws NullPointerException     if an argument other than {@code reason} is null
+		 * @throws IllegalArgumentException if {@code reason} is blank
 		 */
 		public Attempt
 		{
@@ -170,6 +176,8 @@ public record EvaluatorSelectionResult(List<MadeUpTrial> trials, List<HarnessSel
 			requireThat(trials, "trials").isNotNull();
 			requireThat(mismatches, "mismatches").isNotNull();
 			requireThat(alteredCheck, "alteredCheck").isNotNull();
+			if (reason != null)
+				requireThat(reason, "reason").isNotBlank();
 			trials = List.copyOf(trials);
 			mismatches = List.copyOf(mismatches);
 		}

@@ -6246,6 +6246,26 @@ public final class ProposalTest
 	}
 
 	/**
+	 * Verifies that the evaluator selection section says, for an assertion that the xhigh tier decides because the last
+	 * validation attempt ended at the cap on void trials, that the attempt ended at the cap.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void sectionWarnsForVoidTrialCap() throws InvalidProposalException
+	{
+		// Requirement: R-L28
+		Contract contract = ContractFixtures.contract();
+		RecordedSelection capped = SelectionFixtures.capped(contract, SelectionFixtures.ASSERTION_ID);
+
+		String text = proposalSelecting(new SelectionPlan(List.of(capped), List.of(), List.of())).render();
+
+		requireThat(text, "text").
+			contains("`formatting` / `uses_requested_tone` on claude: WARNING: the xhigh tier decides this " +
+				"assertion because the last validation attempt ended at the cap of 10 void trials (void_trial_cap)");
+	}
+
+	/**
 	 * Verifies that the contract records the evaluator setting of each valid selection.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected

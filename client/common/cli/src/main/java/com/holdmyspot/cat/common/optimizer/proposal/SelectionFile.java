@@ -161,6 +161,8 @@ public final class SelectionFile
 			write(attempt.tier(), attemptNode);
 			attemptNode.put("altered_check", attempt.alteredCheck().name());
 			attemptNode.put("trial_count", attempt.trialCount());
+			if (attempt.reason() != null)
+				attemptNode.put("reason", attempt.reason());
 			ArrayNode mismatches = attemptNode.putArray("mismatches");
 			for (RecordedValidation.Mismatch mismatch : attempt.mismatches())
 			{
@@ -299,9 +301,12 @@ public final class SelectionFile
 					Verdict.valueOf(text(mismatch, "verdict")), crossCheck, mismatch.path("voided").asBoolean(),
 					replacementId));
 			}
+			String reason = null;
+			if (attempt.hasNonNull("reason"))
+				reason = text(attempt, "reason");
 			attempts.add(new RecordedValidation.Attempt(resolution(attempt),
 				AlteredAssertionCheckResult.valueOf(text(attempt, "altered_check")), attempt.path("trial_count").asInt(),
-				mismatches));
+				mismatches, reason));
 		}
 		return new RecordedValidation(node.path("trial_count").asInt(), node.path("weaker_check").asBoolean(),
 			attempts);

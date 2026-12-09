@@ -262,6 +262,7 @@ public final class CalibrationValidationTest
 		requireThat(selection.validation().attempts().size(), "attempts").isEqualTo(2);
 		EvaluatorSelectionResult.Attempt failed = selection.validation().attempts().getFirst();
 		requireThat(failed.passed(), "failedPassed").isFalse();
+		requireThat(failed.reason(), "failedReason").isEqualTo(EvaluatorSelection.VOID_TRIAL_CAP);
 		requireThat(failed.mismatches().size(), "mismatches").isEqualTo(11);
 		requireThat(failed.mismatches().stream().filter(EvaluatorSelectionResult.Mismatch::voided).count(),
 			"voidedTrials").isEqualTo(10L);
@@ -278,8 +279,65 @@ public final class CalibrationValidationTest
 		// The next attempt validated 59 new trials, which no tier voided
 		EvaluatorSelectionResult.Attempt second = selection.validation().attempts().get(1);
 		requireThat(second.passed(), "secondPassed").isTrue();
+		requireThat(second.reason(), "secondReason").isNull();
 		requireThat(second.trials().size(), "secondTrials").isEqualTo(59);
 		requireThat(selection.validation().trialCount(), "N").isEqualTo(59);
+		// The selection record keeps the cap as the reason that the attempt failed, and the 11th trial unreplaced
+		RecordedSelection recorded = RecordedSelection.of("brief_answer", SelectionFixture.ASSERTION_ID, "identity",
+			SelectionFixture.ORIGINAL_TEXT, selection, List.of());
+		RecordedValidation.Attempt kept = recorded.validation().attempts().getFirst();
+		requireThat(kept.reason(), "recordedReason").isEqualTo(EvaluatorSelection.VOID_TRIAL_CAP);
+		requireThat(kept.mismatches().getLast().voided(), "recordedEleventhVoided").isFalse();
+		requireThat(recorded.validation().attempts().get(1).reason(), "recordedSecondReason").isNull();
+		// The tier that passed on the second attempt is the evaluator, with no reason
+		requireThat(recorded.setting().reason(), "settingReason").isNull();
+	}
+
+	/**
+	 * Verifies that a harness whose last validation attempt ended at the cap on void trials ends with its xhigh-tier
+	 * evaluator, with the cap as the reason in the selection and in the evaluator setting, after two attempts at each
+	 * of the three cheaper tiers.
+	 *
+	 * @throws IOException          if a session or a directory fails
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	@Test
+	public void capOfTheLastAttemptIsTheReason() throws IOException, InterruptedException
+	{
+		// Requirement: R-L27
+		// Each tier reads the trials 0 to 10 of each of its own two sets against the author, and the xhigh tier sides with
+		// it, so that the 11th void trial of each attempt fails the attempt
+		SelectionScript script = script(evaluation ->
+		{
+			String expected = SelectionFixture.expectedOf(evaluation.trial());
+			int set = evaluation.trial() / 100;
+			boolean against = evaluation.trial() < SelectionFixture.REPLACEMENT_BASE && evaluation.trial() % 100 <= 10;
+			boolean own = switch (evaluation.model())
+			{
+				case LOW -> set == 1 || set == 2;
+				case MEDIUM -> set == 3 || set == 4;
+				case HIGH -> set == 5 || set == 6;
+				default -> set >= 1 && set <= 6;
+			};
+			boolean first = evaluation.session() == 0 || evaluation.model().equals(XHIGH);
+			if (against && own && first)
+				return opposite(expected);
+			return expected;
+		});
+		EvaluatorSelectionResult result = select(script);
+
+		EvaluatorSelectionResult.HarnessSelection selection = only(result);
+		requireThat(selection.evaluator().agent(), "agent").isEqualTo(AssertionEvaluatorTiers.XHIGH_AGENT);
+		requireThat(selection.reason(), "reason").isEqualTo(EvaluatorSelection.VOID_TRIAL_CAP);
+		List<EvaluatorSelectionResult.Attempt> attempts = selection.validation().attempts();
+		requireThat(attempts.stream().map(attempt -> attempt.tier().model()).toList(), "attemptTiers").
+			isEqualTo(List.of(LOW, LOW, MEDIUM, MEDIUM, HIGH, HIGH));
+		requireThat(attempts.stream().allMatch(attempt -> EvaluatorSelection.VOID_TRIAL_CAP.equals(attempt.reason())),
+			"everyAttemptCapped").isTrue();
+		RecordedSelection recorded = RecordedSelection.of("brief_answer", SelectionFixture.ASSERTION_ID, "identity",
+			SelectionFixture.ORIGINAL_TEXT, selection, List.of());
+		requireThat(recorded.setting().reason(), "settingReason").isEqualTo(EvaluatorSelection.VOID_TRIAL_CAP);
+		requireThat(recorded.setting().tunedText(), "settingText").isNull();
 	}
 
 	/**

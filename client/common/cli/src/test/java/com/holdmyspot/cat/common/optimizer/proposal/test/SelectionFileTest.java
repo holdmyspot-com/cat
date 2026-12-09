@@ -10,8 +10,10 @@ import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorSetting;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.SelectionEvidence;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelection;
 import com.holdmyspot.cat.common.optimizer.proposal.PilotDisagreement;
 import com.holdmyspot.cat.common.optimizer.proposal.RecordedSelection;
+import com.holdmyspot.cat.common.optimizer.proposal.RecordedValidation;
 import com.holdmyspot.cat.common.optimizer.proposal.SelectionFile;
 import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -59,6 +61,53 @@ public final class SelectionFileTest
 			requireThat(new SelectionFile(directory, JsonMapper.builder().build(), Yielding.fileReplacer()).read(),
 				"read").isEqualTo(stored);
 		}
+	}
+
+	/**
+	 * Verifies that an attempt that ended at the cap on void trials reads back with the cap as its reason, and that
+	 * an attempt that did not reads back with no reason.
+	 *
+	 * @throws IOException if the file cannot be written or read
+	 */
+	@Test
+	public void roundTripsTheReasonOfACappedAttempt() throws IOException
+	{
+		// Requirement: R-L28
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "selection"));
+			SelectionFile file = new SelectionFile(directory, JsonMapper.builder().build(), Yielding.fileReplacer());
+			Contract contract = SelectionFixtures.contractWithSecondAssertion("The summary states its tone.");
+			RecordedSelection certified = SelectionFixtures.certified(contract, SelectionFixtures.ASSERTION_ID, 4);
+			RecordedSelection capped = SelectionFixtures.capped(contract, "states_the_tone");
+
+			file.write(List.of(certified, capped));
+
+			List<RecordedSelection> read = new SelectionFile(directory, JsonMapper.builder().build(),
+				Yielding.fileReplacer()).read();
+			requireThat(read.getFirst().validation().attempts().getFirst().reason(), "uncappedReason").isNull();
+			RecordedValidation.Attempt attempt = read.get(1).validation().attempts().getFirst();
+			requireThat(attempt.reason(), "cappedReason").isEqualTo(EvaluatorSelection.VOID_TRIAL_CAP);
+			requireThat(attempt.mismatches().size(), "mismatches").isEqualTo(11);
+			requireThat(read.get(1), "readSelection").isEqualTo(capped);
+		}
+	}
+
+	/**
+	 * Verifies that the evaluator setting of a harness that fell back to the xhigh tier after an attempt that ended at
+	 * the cap on void trials records the cap as its reason.
+	 */
+	@Test
+	public void settingRecordsTheCapAsItsReason()
+	{
+		// Requirement: R-L28
+		Contract contract = SelectionFixtures.contractWithSecondAssertion("The summary states its tone.");
+
+		AssertionEvaluatorSetting setting = SelectionFixtures.capped(contract, "states_the_tone").setting();
+
+		requireThat(setting.reason(), "reason").isEqualTo(EvaluatorSelection.VOID_TRIAL_CAP);
+		requireThat(setting.tunedText(), "tunedText").isNull();
 	}
 
 	/**

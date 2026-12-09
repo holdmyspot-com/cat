@@ -1134,6 +1134,8 @@ public final class Markdown
 			case EvaluatorSelection.ALTERED_CHECK_FAILED -> "the altered-assertion check failed on a set of made-up " +
 				"trials and on each of its " + EvaluatorSelection.MAXIMUM_REPLACEMENT_SETS + " replacement sets (" +
 				reason + ")";
+			case EvaluatorSelection.VOID_TRIAL_CAP -> "the last validation attempt ended at the cap of " +
+				EvaluatorSelection.MAXIMUM_VOID_TRIALS + " void trials (" + reason + ")";
 			default -> reason;
 		};
 	}

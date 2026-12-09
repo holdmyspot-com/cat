@@ -99,8 +99,9 @@ import tools.jackson.databind.json.JsonMapper;
  * trial, the harness tries its next tier, {@code medium} and then {@code high}, with an entry of its own. When no tier
  * of a harness before the xhigh tier passes, the harness's xhigh-tier evaluator is its certified evaluator, which reads
  * the text that the user wrote, with the reason {@value #VALIDATION_FAILED} if a tier agreed with every assertion
- * tuning trial and failed validation, otherwise {@value #REFINEMENT_EXHAUSTED}. No verdict of any evaluator sets or
- * changes an expected verdict.
+ * tuning trial and failed validation, or {@value #VOID_TRIAL_CAP} if the last validation attempt ended at the cap on
+ * void trials, otherwise {@value #REFINEMENT_EXHAUSTED}. No verdict of any evaluator sets or changes an expected
+ * verdict.
  * <p>
  * <b>Thread Safety:</b> This class is not thread-safe.
  */
@@ -134,6 +135,11 @@ public final class EvaluatorSelection
 	 * of the attempt fails it.
 	 */
 	public static final int MAXIMUM_VOID_TRIALS = 10;
+	/**
+	 * The reason that records that a validation attempt ended because a void trial followed the
+	 * {@value #MAXIMUM_VOID_TRIALS} trials of the attempt that were voided and replaced.
+	 */
+	public static final String VOID_TRIAL_CAP = "void_trial_cap";
 	private static final List<String> TIERS = List.of("assertion-evaluator-low", "assertion-evaluator-medium",
 		"assertion-evaluator-high");
 	/**
@@ -504,7 +510,11 @@ public final class EvaluatorSelection
 		}
 		String reason = REFINEMENT_EXHAUSTED;
 		if (failedValidation)
+		{
 			reason = VALIDATION_FAILED;
+			if (VOID_TRIAL_CAP.equals(attempts.getLast().reason()))
+				reason = VOID_TRIAL_CAP;
+		}
 		return harnessSelection(lane, name, member.harness().tiers().xhigh(), reason, remaining,
 			lane.declared.assertion().statement(), attempts, 0, uses);
 	}
@@ -599,7 +609,7 @@ public final class EvaluatorSelection
 			AlteredAssertionCheckResult rechecked = lane.entries.get(State.key(name, tier)).check();
 			if (rechecked == AlteredAssertionCheckResult.FAILED)
 			{
-				attempts.add(new EvaluatorSelectionResult.Attempt(tier, List.of(), List.of(), rechecked));
+				attempts.add(new EvaluatorSelectionResult.Attempt(tier, List.of(), List.of(), rechecked, null));
 				return List.of();
 			}
 		}
@@ -640,24 +650,29 @@ public final class EvaluatorSelection
 			if (altered.result() == AlteredAssertionCheckResult.FAILED)
 			{
 				lane.entries.put(key, lane.entries.get(key).withAlteredCheck(texts, altered.result()));
-				return new EvaluatorSelectionResult.Attempt(tier, List.of(), List.of(), altered.result());
+				return new EvaluatorSelectionResult.Attempt(tier, List.of(), List.of(), altered.result(), null);
 			}
 			List<MadeUpTrial> evaluated = new ArrayList<>(set.trials().size());
 			List<EvaluatorSelectionResult.Mismatch> mismatches = new ArrayList<>();
 			boolean capped = evaluateSet(lane, member, members, tier, frozen, set, directory, voidTrials, evaluated,
 				mismatches);
-			if (capped || mismatches.stream().noneMatch(EvaluatorSelectionResult.Mismatch::voided))
-				return new EvaluatorSelectionResult.Attempt(tier, evaluated, mismatches, altered.result());
+			if (capped)
+			{
+				return new EvaluatorSelectionResult.Attempt(tier, evaluated, mismatches, altered.result(),
+					VOID_TRIAL_CAP);
+			}
+			if (mismatches.stream().noneMatch(EvaluatorSelectionResult.Mismatch::voided))
+				return new EvaluatorSelectionResult.Attempt(tier, evaluated, mismatches, altered.result(), null);
 			voidTrials += (int) mismatches.stream().filter(EvaluatorSelectionResult.Mismatch::voided).count();
 
 			// A voided trial's replacement changed the set, so the check runs again on the set that the tier evaluated
 			altered = alteredCheck(lane, member, texts, evaluated, altered);
 			if (altered.result() == AlteredAssertionCheckResult.PASSED)
-				return new EvaluatorSelectionResult.Attempt(tier, evaluated, mismatches, altered.result());
+				return new EvaluatorSelectionResult.Attempt(tier, evaluated, mismatches, altered.result(), null);
 			if (replacements == MAXIMUM_REPLACEMENT_SETS)
 			{
 				lane.entries.put(key, lane.entries.get(key).withAlteredCheck(texts, altered.result()));
-				return new EvaluatorSelectionResult.Attempt(tier, evaluated, mismatches, altered.result());
+				return new EvaluatorSelectionResult.Attempt(tier, evaluated, mismatches, altered.result(), null);
 			}
 		}
 	}

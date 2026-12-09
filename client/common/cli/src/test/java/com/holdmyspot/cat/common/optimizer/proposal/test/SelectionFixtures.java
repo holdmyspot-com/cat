@@ -18,6 +18,7 @@ import com.holdmyspot.cat.common.optimizer.execution.AssertionRewrite.Settlement
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult.CacheUse;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult.Change;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult.Rewrite;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelection;
 import com.holdmyspot.cat.common.optimizer.execution.MadeUpTrial;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.proposal.PilotDisagreement;
@@ -186,8 +187,31 @@ public final class SelectionFixtures
 				new RecordedValidation.Mismatch("c1-t105", "short_input", MadeUpTrial.Kind.CLEAR_PASS, Verdict.PASS,
 					Verdict.FAIL, List.of(Verdict.PASS, Verdict.PASS), false, null),
 				new RecordedValidation.Mismatch("c1-t112", "long_input", MadeUpTrial.Kind.NEAR_BOUNDARY, Verdict.FAIL,
-					Verdict.PASS, List.of(Verdict.PASS, Verdict.PASS), true, "c1-t10001"))),
-			new RecordedValidation.Attempt(MEDIUM, AlteredAssertionCheckResult.PASSED, 59, List.of())));
+					Verdict.PASS, List.of(Verdict.PASS, Verdict.PASS), true, "c1-t10001")), null),
+			new RecordedValidation.Attempt(MEDIUM, AlteredAssertionCheckResult.PASSED, 59, List.of(), null)));
+	}
+
+	/**
+	 * Returns a validation whose only attempt ended at the cap on void trials: 10 trials were voided and replaced, and
+	 * the 11th void trial was not replaced.
+	 *
+	 * @return the validation
+	 */
+	public static RecordedValidation cappedValidation()
+	{
+		List<RecordedValidation.Mismatch> mismatches = new ArrayList<>();
+		for (int i = 0; i < 11; ++i)
+		{
+			String replacementId = null;
+			boolean voided = i < 10;
+			if (voided)
+				replacementId = "c1-t" + (10_000 + i);
+			mismatches.add(new RecordedValidation.Mismatch("c1-t" + (100 + i), "short_input", MadeUpTrial.Kind.CLEAR_PASS,
+				Verdict.PASS, Verdict.FAIL, List.of(Verdict.FAIL, Verdict.FAIL), voided, replacementId));
+		}
+		return new RecordedValidation(0, false, List.of(
+			new RecordedValidation.Attempt(MEDIUM, AlteredAssertionCheckResult.PASSED, 49, mismatches,
+				EvaluatorSelection.VOID_TRIAL_CAP)));
 	}
 
 	/**
@@ -203,5 +227,19 @@ public final class SelectionFixtures
 	{
 		return new RecordedSelection(harness, TEST_ID, assertionId, identity(contract, assertionId),
 			ORIGINAL_TEXT, XHIGH, reason, ORIGINAL_TEXT, List.of(), List.of(), List.of(), List.of());
+	}
+
+	/**
+	 * Returns a selection that fell back to the xhigh tier because a validation attempt ended at the cap on void trials.
+	 *
+	 * @param contract    the contract that holds the assertion
+	 * @param assertionId the assertion's identifier
+	 * @return the selection
+	 */
+	public static RecordedSelection capped(Contract contract, String assertionId)
+	{
+		return new RecordedSelection(Harness.CLAUDE, TEST_ID, assertionId, identity(contract, assertionId),
+			ORIGINAL_TEXT, XHIGH, EvaluatorSelection.VOID_TRIAL_CAP, ORIGINAL_TEXT, List.of(), List.of(), List.of(),
+			List.of(), cappedValidation());
 	}
 }

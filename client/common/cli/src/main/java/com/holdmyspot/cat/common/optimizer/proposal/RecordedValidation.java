@@ -6,6 +6,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.execution.AlteredAssertionCheckResult;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionVerdict;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelection;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult;
 import com.holdmyspot.cat.common.optimizer.execution.MadeUpTrial;
 
@@ -38,9 +39,11 @@ public record RecordedValidation(int trialCount, boolean weakerCheck, List<Attem
 	 * @param alteredCheck what the altered-assertion check decided for the attempt's trials
 	 * @param trialCount   how many trials the tier evaluated and that were not voided
 	 * @param mismatches   each trial on which the tier's verdict differed from the expected verdict, in order
+	 * @param reason       {@value EvaluatorSelection#VOID_TRIAL_CAP} when the attempt ended at the cap on void trials,
+	 *                     otherwise {@code null}
 	 */
 	public record Attempt(AssertionEvaluatorTierResolution tier, AlteredAssertionCheckResult alteredCheck,
-		int trialCount, List<Mismatch> mismatches)
+		int trialCount, List<Mismatch> mismatches, String reason)
 	{
 		/**
 		 * Creates an attempt.
@@ -49,8 +52,9 @@ public record RecordedValidation(int trialCount, boolean weakerCheck, List<Attem
 		 * @param alteredCheck the result of the altered-assertion check
 		 * @param trialCount   how many trials the tier evaluated and that were not voided
 		 * @param mismatches   the mismatches
-		 * @throws NullPointerException     if an argument is null
-		 * @throws IllegalArgumentException if {@code trialCount} is negative
+		 * @param reason       the reason that the attempt ended at a cap, or {@code null}
+		 * @throws NullPointerException     if an argument other than {@code reason} is null
+		 * @throws IllegalArgumentException if {@code trialCount} is negative or {@code reason} is blank
 		 */
 		public Attempt
 		{
@@ -58,6 +62,8 @@ public record RecordedValidation(int trialCount, boolean weakerCheck, List<Attem
 			requireThat(alteredCheck, "alteredCheck").isNotNull();
 			requireThat(trialCount, "trialCount").isNotNegative();
 			requireThat(mismatches, "mismatches").isNotNull();
+			if (reason != null)
+				requireThat(reason, "reason").isNotBlank();
 			mismatches = List.copyOf(mismatches);
 		}
 	}
@@ -148,7 +154,8 @@ public record RecordedValidation(int trialCount, boolean weakerCheck, List<Attem
 					mismatch.crossCheck().stream().map(AssertionVerdict::verdict).toList(), mismatch.voided(),
 					replacementId));
 			}
-			attempts.add(new Attempt(attempt.tier(), attempt.alteredCheck(), attempt.trials().size(), mismatches));
+			attempts.add(new Attempt(attempt.tier(), attempt.alteredCheck(), attempt.trials().size(), mismatches,
+				attempt.reason()));
 		}
 		return new RecordedValidation(validation.trialCount(), validation.weakerCheck(), attempts);
 	}
