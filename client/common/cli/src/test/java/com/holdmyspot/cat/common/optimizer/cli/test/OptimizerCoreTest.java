@@ -12692,6 +12692,17 @@ public final class OptimizerCoreTest
 				doesNotContain("names the requested tone in its first sentence");
 			requireThat(confirmed.findTest("formatting").orElseThrow().allAssertions().getFirst().statement(),
 				"statement").isEqualTo("The summary uses the requested tone.");
+			// The tuned text is recorded in the setting, and the xhigh-tier evaluator reads the user's text
+			requireThat(confirmed.evaluatorSetting(Harness.CLAUDE, "formatting", "uses_requested_tone").orElseThrow().
+				tunedText(), "tunedText").isEqualTo("The summary names the requested tone in its first sentence.");
+			requireThat(confirmed.evaluatorSetting(Harness.CLAUDE, "plain_list", "keeps_requested_tone").orElseThrow().
+				tunedText(), "xhighText").isNull();
+			// A later change of the selection record does not change the confirmed setting
+			selections(repository, id).write(List.of(
+				selected(probe, "formatting", "uses_requested_tone", medium, null, "Another text.")));
+			requireThat(repository.load(id).contract().evaluatorSetting(Harness.CLAUDE, "formatting",
+				"uses_requested_tone").orElseThrow().tunedText(), "afterwards").
+				isEqualTo("The summary names the requested tone in its first sentence.");
 		}
 	}
 
