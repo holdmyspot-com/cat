@@ -35,6 +35,8 @@ import com.holdmyspot.cat.common.optimizer.execution.Driver;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionVerdict;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorProtocol;
 import com.holdmyspot.cat.common.optimizer.execution.GuardPilot;
+import com.holdmyspot.cat.common.optimizer.execution.PilotAudit;
+import com.holdmyspot.cat.common.optimizer.execution.PilotAudits;
 import com.holdmyspot.cat.common.optimizer.execution.PilotCheck;
 import com.holdmyspot.cat.common.optimizer.execution.PilotChecks;
 import com.holdmyspot.cat.common.optimizer.execution.PilotConsistency;
@@ -54,6 +56,7 @@ import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.InventoryScanner;
 import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.PluginRemovals;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -2717,6 +2720,149 @@ public final class GuardPilotTest
 	}
 
 	/**
+	 * The pilot audits each trial whose assertion the cheapest tier checked while the trial's project copies still
+	 * exist, with the two verdicts of the cheapest tier and the verdict of the xhigh-tier evaluator, and deletes the
+	 * copies of every passing trial after the audit. A trial with no check has no audit and is deleted as before.
+	 * <p>
+	 * Runtime includes 80 scripted pilot trials with one session at a time. No harness or model runs.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the thread is interrupted
+	 */
+	@Test
+	public void passingTrialsAreDeletedAfterTheirAudit() throws IOException, InterruptedException
+	{
+		// Requirement: R-L28
+		Contract contract = sharedContract();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("pilot-audit"));
+			SessionScript owner = new SessionScript(directory.resolve("owner"), _ -> "pass");
+			SessionScript peer = new SessionScript(directory.resolve("peer"), _ -> "pass");
+			RecordedAudits audits = new RecordedAudits();
+
+			sharedPilot(owner, peer, workspace(directory)).withChecks(cheapCheck()).withAudits(audits).
+				run(contract, List.of(), control(), Set.of(), SELECTION, Map.of(), new SplittableRandom(1));
+
+			requireThat(audits.audits.size(), "audits").isEqualTo(GuardPilot.TRIALS);
+			for (PilotAudit audit : audits.audits)
+			{
+				requireThat(audit.harness(), "harness").isEqualTo(Harness.CLAUDE);
+				requireThat(audit.testId(), "testId").isEqualTo("formatting");
+				requireThat(audit.assertions().size(), "assertions").isEqualTo(1);
+				PilotAudit.Assertion checked = audit.assertions().getFirst();
+				requireThat(checked.assertionId(), "assertionId").isEqualTo(CHECKED_ASSERTION);
+				requireThat(checked.first().agent(), "certifiedAgent").isEqualTo("assertion-evaluator-low");
+				requireThat(checked.first().verdict(), "first").isEqualTo(Verdict.PASS);
+				requireThat(checked.second().verdict(), "second").isEqualTo(Verdict.PASS);
+				requireThat(checked.xhigh().agent(), "xhighAgent").isEqualTo(AssertionEvaluatorTiers.XHIGH_AGENT);
+				requireThat(checked.xhigh().verdict(), "xhigh").isEqualTo(Verdict.PASS);
+			}
+			requireThat(audits.copiesExistedDuringAudit, "copiesExistedDuringAudit").
+				isEqualTo(Collections.nCopies(GuardPilot.TRIALS, true));
+			for (SessionResult.Completed trial : owner.trials())
+			{
+				requireThat(Files.notExists(trial.effects()), "effectsRemoved").isTrue();
+				requireThat(Files.notExists(trial.initialProject()), "initialProjectRemoved").isTrue();
+			}
+			for (SessionResult.Completed trial : peer.trials())
+			{
+				requireThat(Files.notExists(trial.effects()), "peerEffectsRemoved").isTrue();
+				requireThat(Files.notExists(trial.initialProject()), "peerInitialProjectRemoved").isTrue();
+			}
+		}
+	}
+
+	/**
+	 * A trial on which the cheapest tier's two verdicts differ is audited as such, with its project copies in place, and
+	 * its copies are deleted after the audit although the trial passed.
+	 * <p>
+	 * Runtime includes 80 scripted pilot trials with one session at a time. No harness or model runs.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the thread is interrupted
+	 */
+	@Test
+	public void differingChecksAreAuditedBeforeDeletion() throws IOException, InterruptedException
+	{
+		// Requirement: R-L28
+		Contract contract = sharedContract();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("pilot-audit-differ"));
+			SessionScript owner = new SessionScript(directory.resolve("owner"), _ -> "pass");
+			SessionScript peer = new SessionScript(directory.resolve("peer"), _ -> "pass");
+			AtomicInteger started = new AtomicInteger();
+			owner.evaluatorReads(request ->
+			{
+				if (!isCheap(request))
+					return null;
+				if (started.incrementAndGet() % 2 == 1)
+					return "fail:" + CHECKED_ASSERTION;
+				return null;
+			});
+			RecordedAudits audits = new RecordedAudits();
+
+			sharedPilot(owner, peer, workspace(directory), 1).withChecks(cheapCheck()).withAudits(audits).
+				run(contract, List.of(), control(), Set.of(), SELECTION, Map.of(), new SplittableRandom(1));
+
+			requireThat(audits.audits.size(), "audits").isEqualTo(GuardPilot.TRIALS);
+			for (PilotAudit audit : audits.audits)
+			{
+				PilotAudit.Assertion checked = audit.assertions().getFirst();
+				requireThat(checked.isInconsistent(), "isInconsistent").isTrue();
+				requireThat(checked.certified().verdict(), "certified").isEqualTo(Verdict.FAIL);
+				requireThat(checked.xhigh().verdict(), "xhigh").isEqualTo(Verdict.PASS);
+			}
+			requireThat(audits.copiesExistedDuringAudit, "copiesExistedDuringAudit").
+				isEqualTo(Collections.nCopies(GuardPilot.TRIALS, true));
+			for (SessionResult.Completed trial : owner.trials())
+			{
+				requireThat(Files.notExists(trial.effects()), "effectsRemoved").isTrue();
+				requireThat(Files.notExists(trial.initialProject()), "initialProjectRemoved").isTrue();
+			}
+		}
+	}
+
+	/**
+	 * A trial whose audit cannot be recorded keeps its project copies and is not decided, and the pilot stops and
+	 * reports the failure, so that a later run audits the trial again.
+	 * <p>
+	 * Runtime ends at the first trial's audit, with one session at a time. No harness or model runs.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the thread is interrupted
+	 */
+	@Test
+	public void failedAuditKeepsEvidenceAndStops() throws IOException, InterruptedException
+	{
+		// Requirement: R-L28
+		Contract contract = sharedContract();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("pilot-audit-failure"));
+			SessionScript owner = new SessionScript(directory.resolve("owner"), _ -> "pass");
+			SessionScript peer = new SessionScript(directory.resolve("peer"), _ -> "pass");
+			IOException failure = new IOException("injected audit failure");
+			AtomicReference<PilotAudit> attempted = new AtomicReference<>();
+			PilotAudits audits = audit ->
+			{
+				attempted.compareAndSet(null, audit);
+				throw failure;
+			};
+
+			IOException thrown = expectThrows(IOException.class, () ->
+				sharedPilot(owner, peer, workspace(directory), 1).withChecks(cheapCheck()).withAudits(audits).
+				run(contract, List.of(), control(), Set.of(), SELECTION, Map.of(), new SplittableRandom(1)));
+
+			requireThat(thrown, "thrown").isReferenceEqualTo(failure, "failure");
+			SessionResult.Completed trial = attempted.get().trial();
+			requireThat(trial.effects(), "effects").isDirectory();
+			requireThat(trial.initialProject(), "initialProject").isDirectory();
+		}
+	}
+
+	/**
 	 * A pilot trial whose verdict a stored record gave reaches no evaluator session, so the cheapest tier does not check
 	 * it.
 	 * <p>
@@ -2841,6 +2987,25 @@ public final class GuardPilotTest
 
 			requireThat(third.requests(SessionRole.TRIAL), "trialsOfSameChecks").isEmpty();
 			requireThat(reused, "reused").isEqualTo(checked);
+		}
+	}
+
+	/**
+	 * Records the audits that a pilot takes and whether each audited trial's project copies existed during its audit.
+	 * <p>
+	 * <b>Thread Safety:</b> This class is not thread-safe. The pilot's run thread is its only user.
+	 */
+	private static final class RecordedAudits implements PilotAudits
+	{
+		private final List<PilotAudit> audits = new ArrayList<>();
+		private final List<Boolean> copiesExistedDuringAudit = new ArrayList<>();
+
+		@Override
+		public void audit(PilotAudit audit)
+		{
+			audits.add(audit);
+			copiesExistedDuringAudit.add(Files.isDirectory(audit.trial().effects()) &&
+				Files.isDirectory(audit.trial().initialProject()));
 		}
 	}
 

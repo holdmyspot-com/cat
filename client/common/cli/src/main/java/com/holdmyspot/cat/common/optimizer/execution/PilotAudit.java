@@ -87,7 +87,7 @@ public record PilotAudit(Harness harness, String testId, String trialName, Sessi
 	 * @param trial      the trial's session result
 	 * @param assertions the trial's checked assertions
 	 * @throws NullPointerException     if any argument other than {@code harness} is null
-	 * @throws IllegalArgumentException if {@code testId} or {@code trialName} is blank, or {@code assertions} is empty
+	 * @throws IllegalArgumentException if {@code assertions} is empty, or {@code testId} or {@code trialName} are blank
 	 */
 	public PilotAudit
 	{
