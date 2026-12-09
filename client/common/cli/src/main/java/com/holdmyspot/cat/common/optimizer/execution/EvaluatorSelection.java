@@ -491,6 +491,8 @@ public final class EvaluatorSelection
 				return harnessSelection(lane, name, tier, null, List.of(), lane.text, attempts,
 					MadeUpTrialsJob.CERTIFICATION.minimum(), uses);
 			}
+			// The next tier starts from the text of this tier's entry as validation left it
+			start = lane.text;
 			failedValidation = true;
 		}
 		String reason = REFINEMENT_EXHAUSTED;

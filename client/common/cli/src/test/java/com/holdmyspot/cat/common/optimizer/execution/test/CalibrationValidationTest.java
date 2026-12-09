@@ -300,13 +300,13 @@ public final class CalibrationValidationTest
 	public void secondFailedAttemptTriesTheNextTier() throws IOException, InterruptedException
 	{
 		// Requirement: R-L27
-		// The cheapest tier reads one trial of each of its two attempts wrongly. The medium tier reads every trial as
-		// expected
+		// The cheapest tier reads one trial of each of its two attempts wrongly, in every session, so the first attempt's
+		// failure rewrites the text. The medium tier reads every trial as expected
 		SelectionScript script = script(evaluation ->
 		{
 			String expected = SelectionFixture.expectedOf(evaluation.trial());
-			if (evaluation.model().equals(LOW) && (evaluation.trial() == 105 || evaluation.trial() == 205) &&
-				evaluation.session() == 0)
+			if (evaluation.model().equals(LOW) && ((evaluation.trial() == 105 && evaluation.version() == 0) ||
+				(evaluation.trial() == 205 && evaluation.version() == 1)))
 			{
 				return opposite(expected);
 			}
@@ -323,6 +323,16 @@ public final class CalibrationValidationTest
 		requireThat(attempts.stream().map(EvaluatorSelectionResult.Attempt::passed).toList(), "attemptsPassed").
 			isEqualTo(List.of(false, false, true));
 		requireThat(selection.validation().trialCount(), "N").isEqualTo(59);
+		// The medium tier starts from the text that the cheapest tier's first attempt left, and not from the user's text
+		requireThat(selection.assertionText(), "mediumText").contains("version 1");
+		for (SessionRequest request : evaluationRequests(script, MEDIUM))
+		{
+			requireThat(request.turns().getFirst(), "mediumRequest").contains("version 1").
+				doesNotContain(SelectionFixture.ORIGINAL_TEXT);
+		}
+		requireThat(result.cache().entries().stream().filter(entry -> entry.model().equals(MEDIUM)).findFirst().
+			orElseThrow().text(), "mediumEntryText").isEqualTo(result.cache().entries().stream().
+			filter(entry -> entry.model().equals(LOW)).findFirst().orElseThrow().text());
 		List<Integer> lowCertification = certification(script, LOW);
 		requireThat(lowCertification.size(), "lowCertificationEvaluations").isEqualTo(2 * 59 + 2);
 		requireThat(script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).size(), "authorSessions").isEqualTo(4);
@@ -371,6 +381,12 @@ public final class CalibrationValidationTest
 			isEqualTo(List.of(LOW, LOW, MEDIUM, MEDIUM, HIGH, HIGH));
 		requireThat(attempts.stream().noneMatch(EvaluatorSelectionResult.Attempt::passed), "anyPassed").isTrue();
 		requireThat(selection.validation().trialCount(), "N").isEqualTo(0);
+		// The xhigh tier reads the text that the user wrote, whatever the lower tiers rewrote it to
+		requireThat(selection.assertionText(), "assertionText").isEqualTo(SelectionFixture.ORIGINAL_TEXT);
+		RecordedSelection recorded = RecordedSelection.of("brief_answer", SelectionFixture.ASSERTION_ID, "identity",
+			SelectionFixture.ORIGINAL_TEXT, selection, List.of());
+		requireThat(recorded.setting().tunedText(), "settingText").isNull();
+		requireThat(recorded.setting().reason(), "settingReason").isEqualTo(EvaluatorSelection.VALIDATION_FAILED);
 		requireThat(script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).size(), "authorSessions").isEqualTo(7);
 		// The xhigh tier only cross-checked the six mismatches, two sessions each, and was not validated itself
 		requireThat(evaluated(script, XHIGH).size(), "xhighEvaluations").isEqualTo(12);
@@ -381,6 +397,50 @@ public final class CalibrationValidationTest
 			List<Integer> numbers = certification(script, model);
 			requireThat(numbers.stream().filter(number -> number >= firstUnused).count(),
 				model + "AfterItsAttempts").isEqualTo(0L);
+		}
+	}
+
+	/**
+	 * Verifies that a harness whose tiers fail validation and are rewritten leaves the other harness's text unchanged:
+	 * the failing harness ends with its xhigh-tier evaluator, which reads the text that the user wrote, and the other
+	 * harness certifies its cheapest tier on the text that the user wrote, which no rewrite reached.
+	 *
+	 * @throws IOException          if a session or a directory fails
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	@Test
+	public void failureLeavesOtherHarnessTextAlone() throws IOException, InterruptedException
+	{
+		// Requirement: R-L27
+		// Each of claude's tiers below xhigh reads trial 105 against the author, and the two xhigh tiers uphold the author
+		SelectionScript script = script(evaluation ->
+		{
+			String expected = SelectionFixture.expectedOf(evaluation.trial());
+			if (evaluation.trial() == 105 && evaluation.model().startsWith("claude-") &&
+				!evaluation.model().endsWith("-xhigh"))
+			{
+				return opposite(expected);
+			}
+			return expected;
+		});
+		EvaluatorSelectionResult result = selectIn(script, root -> List.of(
+			fixture.harness("claude", SelectionFixture.tiersOf("claude"), script, root),
+			fixture.harness("codex", SelectionFixture.tiersOf("codex"), script, root)));
+
+		EvaluatorSelectionResult.HarnessSelection claude = result.harnesses().get(0);
+		requireThat(claude.evaluator().agent(), "claudeAgent").isEqualTo(AssertionEvaluatorTiers.XHIGH_AGENT);
+		requireThat(claude.reason(), "claudeReason").isNotNull();
+		requireThat(claude.assertionText(), "claudeText").isEqualTo(SelectionFixture.ORIGINAL_TEXT);
+		requireThat(script.rewrites(), "rewrites").isGreaterThan(0);
+		EvaluatorSelectionResult.HarnessSelection codex = result.harnesses().get(1);
+		requireThat(codex.evaluator().model(), "codexEvaluator").isEqualTo("codex-low");
+		requireThat(codex.reason(), "codexReason").isNull();
+		requireThat(codex.assertionText(), "codexText").isEqualTo(SelectionFixture.ORIGINAL_TEXT);
+		requireThat(codex.rewrites(), "codexRewrites").isEmpty();
+		for (SessionRequest request : script.requests(SessionRole.EVALUATOR))
+		{
+			if (request.profile().model().startsWith("codex"))
+				requireThat(request.turns().getFirst(), "codexRequest").doesNotContain("version");
 		}
 	}
 
