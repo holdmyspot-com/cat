@@ -10768,7 +10768,30 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Problem:** `start` in a nested owner session failed in the lint stage with `FileSystemException: <slot>/home/.claude/plugins/data/cat-cat/tier-mapping: Read-only file system`. The tier mapping store lives in the plugin data folder, and an owner session's `home/.claude/plugins` is a read-only mount, so no campaign can start in an owner session. The unit tests missed it because their scope writes the store to a writable folder.
 - **Scope:** find how the store folder is chosen (`AbstractOptimizerCommandScope`, `CampaignTiers`, `KindCasesProtocol`) and what the owner's sandbox and mounts allow; make the store writable where owner sessions run (preferred: a store location outside the read-only mount, or a writable plugin data mount, whichever the design's "outside every project, in CAT's plugin data" allows; the executor decides and records it); the failing test first, one that runs the store write against a read-only plugin folder and fails today; a clear error that names the folder if it is still unwritable; check every other path an owner session writes under `home/.claude/plugins`; update design 6.4 and 4.1 only through the planning notes in the report.
 - **Tier and dependencies:** `executor-high`. Blocks the E1/E5 reruns and WI-289.
-- **Status:** queued, 2026-12-09.
+- **Status:** done 2026-12-09 on branch `wi290`, except the live owner rerun and the partial points below. Done: the
+	store folder is `~/.cat/locks/tier-mapping` (`CapacityLocks.tierMapping(home)`), built from the scope's home in
+	`AbstractOptimizerCommandScope.tierMappingDirectory()`, and no longer from the harness's plugin data folder, which the
+	sandbox of both harnesses keeps read-only for every command (Claude Code denies writes to `<config>/plugins`
+	whatever grants exist, D243; the Codex runner's session policy denies `<codex>/plugins`). `~/.cat/locks` is the one
+	folder outside the project that the installers already let sandboxed commands write in both harnesses, so the
+	installers need no change. `CampaignTiers` calls `TierMapping.requireWritable()` before it measures a kind
+	that has no valid entry, so an unwritable folder fails with `The tier mapping folder <folder> is not writable: ...`
+	before any session runs. The test scope now chooses the folder as a command does (its folder override hid the
+	defect). Tests: `TierMappingFolderTest` (a store write while the plugin data folder is unwritable, red on the old
+	code with AccessDenied; the folder is below `.cat/locks` for both harnesses) and `TierMappingWritableTest` (red
+	first: sessions ran and the error was raw). Audit of the other paths under `home/.claude/plugins`: only the
+	sandbox probe of D243/D244 (`plugins/data/cat-cat/sandbox-probes`) is written from the sandbox, and it is meant to
+	be denied; the installer, runner and policy writes there run outside the sandbox. Partial: no live owner run (the
+	E1 rerun waits for the user); the Codex harness is confirmed from code only; a nested owner's `HOME` is its slot's
+	home, so its store is `<slot>/home/.cat/locks/tier-mapping` and an owner session measures afresh instead of reading
+	the user's store, as its capacity locks already are per slot (not verified against a live owner); entries that an
+	earlier build stored in the plugin data folder are abandoned (the feature was never released); the store is
+	shared by both harnesses as before; whether uninstall removes the new folder is not checked. Design text to change
+	(planning notes; design.md is not edited here): the design says only that the store is "outside any project"
+	(3.1 at line 1073, D258), so it names no folder and none contradicts the move; it should say that the store is in
+	`~/.cat/locks/tier-mapping`, the one place that sandboxed commands may write in both harnesses, and why (the
+	plugin data folder is read-only to them); line 1786's list of the user-level state in `~/.cat/` and the installer
+	consent text that names `~/.cat/locks` as the capacity locks should add the tier mapping.
 
 ### WI-291 — `request-session` starts an owner session the way `claude-runner` does (found by the gate-4 E5 rerun, 2026-12-09)
 
