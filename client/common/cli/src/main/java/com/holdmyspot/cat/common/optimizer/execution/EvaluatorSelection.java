@@ -617,26 +617,62 @@ public final class EvaluatorSelection
 		String key = State.key(member.harness().name(), tier);
 		List<String> texts = lane.entries.get(key).alteredTexts();
 		CertificationSet set = certificationSet(lane, frozen, directory, List.of());
-		Check altered = alteredCheck(lane, member, texts, set.trials());
-		for (int replacements = 0; replacements < MAXIMUM_REPLACEMENT_SETS &&
-			altered.result() == AlteredAssertionCheckResult.FAILED; ++replacements)
+		Check altered = alteredCheck(lane, member, texts, set.trials(), Check.NONE);
+		int replacements = 0;
+		while (true)
 		{
-			set = certificationSet(lane, frozen, directory, altered.unmoved());
-			altered = alteredCheck(lane, member, texts, set.trials());
-		}
-		if (altered.result() == AlteredAssertionCheckResult.FAILED)
-		{
-			lane.entries.put(key, lane.entries.get(key).withAlteredCheck(texts, altered.result()));
-			return new EvaluatorSelectionResult.Attempt(tier, List.of(), List.of(), altered.result());
-		}
-		List<MadeUpTrial> trials = set.trials();
-		List<MadeUpTrial> seen = set.seen();
-		AlteredAssertionCheckResult checked = altered.result();
+			for (; replacements < MAXIMUM_REPLACEMENT_SETS && altered.result() == AlteredAssertionCheckResult.FAILED;
+				++replacements)
+			{
+				set = certificationSet(lane, frozen, directory, altered.unmoved());
+				altered = alteredCheck(lane, member, texts, set.trials(), Check.NONE);
+			}
+			if (altered.result() == AlteredAssertionCheckResult.FAILED)
+			{
+				lane.entries.put(key, lane.entries.get(key).withAlteredCheck(texts, altered.result()));
+				return new EvaluatorSelectionResult.Attempt(tier, List.of(), List.of(), altered.result());
+			}
+			List<MadeUpTrial> evaluated = new ArrayList<>(set.trials().size());
+			List<EvaluatorSelectionResult.Mismatch> mismatches = new ArrayList<>();
+			evaluateSet(lane, member, members, tier, frozen, set, directory, evaluated, mismatches);
+			if (mismatches.stream().noneMatch(EvaluatorSelectionResult.Mismatch::voided))
+				return new EvaluatorSelectionResult.Attempt(tier, evaluated, mismatches, altered.result());
 
-		List<MadeUpTrial> evaluated = new ArrayList<>(trials.size());
-		List<EvaluatorSelectionResult.Mismatch> mismatches = new ArrayList<>();
+			// A voided trial's replacement changed the set, so the check runs again on the set that the tier evaluated
+			altered = alteredCheck(lane, member, texts, evaluated, altered);
+			if (altered.result() == AlteredAssertionCheckResult.PASSED)
+				return new EvaluatorSelectionResult.Attempt(tier, evaluated, mismatches, altered.result());
+			if (replacements == MAXIMUM_REPLACEMENT_SETS)
+			{
+				lane.entries.put(key, lane.entries.get(key).withAlteredCheck(texts, altered.result()));
+				return new EvaluatorSelectionResult.Attempt(tier, evaluated, mismatches, altered.result());
+			}
+		}
+	}
+
+	/**
+	 * Has a tier evaluate each trial of a set of assertion certification trials once, cross-checks each mismatch, and
+	 * evaluates the replacement of each voided trial after the trials that are already waiting.
+	 *
+	 * @param lane       the harness's own copy of the state, which this call changes
+	 * @param member     the harness
+	 * @param members    every requested harness
+	 * @param tier       the tier
+	 * @param frozen     the assertion with its frozen text
+	 * @param set        the set
+	 * @param directory  the contract author's directory
+	 * @param evaluated  receives each trial that the tier evaluated and that was not voided
+	 * @param mismatches receives each mismatch
+	 * @throws IOException          if a session does not complete or its output is invalid
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	private void evaluateSet(State lane, Member member, List<Member> members, AssertionEvaluatorTierResolution tier,
+		EvaluatedAssertion frozen, CertificationSet set, Path directory, List<MadeUpTrial> evaluated,
+		List<EvaluatorSelectionResult.Mismatch> mismatches) throws IOException, InterruptedException
+	{
+		List<MadeUpTrial> seen = set.seen();
 		// A voided trial's replacement is evaluated after the trials that are already waiting
-		Deque<MadeUpTrial> waiting = new ArrayDeque<>(trials);
+		Deque<MadeUpTrial> waiting = new ArrayDeque<>(set.trials());
 		while (!waiting.isEmpty())
 		{
 			MadeUpTrial trial = waiting.removeFirst();
@@ -658,7 +694,6 @@ public final class EvaluatorSelection
 				evaluated.add(trial);
 			mismatches.add(new EvaluatorSelectionResult.Mismatch(trial, given, check, voided, replacement));
 		}
-		return new EvaluatorSelectionResult.Attempt(tier, evaluated, mismatches, checked);
 	}
 
 	/**
@@ -747,7 +782,7 @@ public final class EvaluatorSelection
 		List<String> texts = entry.alteredTexts();
 		if (texts.isEmpty())
 			texts = writeAlteredTexts(lane, directory);
-		Check check = alteredCheck(lane, member, texts, lane.live);
+		Check check = alteredCheck(lane, member, texts, lane.live, Check.NONE);
 		lane.entries.put(key, entry.withAlteredCheck(texts, check.result()));
 		for (int replacements = 0; replacements < MAXIMUM_REPLACEMENT_SETS &&
 			check.result() == AlteredAssertionCheckResult.FAILED; ++replacements)
@@ -762,7 +797,7 @@ public final class EvaluatorSelection
 				return remaining;
 			if (!lane.text.equals(tuned))
 				texts = writeAlteredTexts(lane, directory);
-			check = alteredCheck(lane, member, texts, lane.live);
+			check = alteredCheck(lane, member, texts, lane.live, Check.NONE);
 			lane.entries.put(key, lane.entries.get(key).withAlteredCheck(texts, check.result()));
 		}
 		return List.of();
@@ -820,46 +855,66 @@ public final class EvaluatorSelection
 	/**
 	 * What the altered-assertion check decided for a set of made-up trials.
 	 *
-	 * @param result  {@code PASSED} or {@code FAILED}
-	 * @param unmoved the altered texts that drew no verdict that differs from an expected verdict, in order
+	 * @param result    {@code PASSED} or {@code FAILED}
+	 * @param unmoved   the altered texts that drew no verdict that differs from an expected verdict, in order
+	 * @param differing the identifiers of the trials on which each altered text drew a verdict that differs from the
+	 *                  expected verdict, by altered text
+	 * @param read      the identifiers of the trials that the check read
 	 */
-	private record Check(AlteredAssertionCheckResult result, List<String> unmoved)
+	private record Check(AlteredAssertionCheckResult result, List<String> unmoved, Map<String, Set<String>> differing,
+		Set<String> read)
 	{
+		/**
+		 * The check that read no trial.
+		 */
+		private static final Check NONE = new Check(AlteredAssertionCheckResult.PASSED, List.of(), Map.of(), Set.of());
 	}
 
 	/**
 	 * Runs the altered-assertion check: the harness's cheapest tier evaluates each trial once under each altered text.
-	 * The check passes if every altered text draws at least one verdict that differs from an expected verdict.
+	 * The check passes if every altered text draws at least one verdict that differs from an expected verdict. A trial
+	 * that an earlier check of the same altered texts read is not evaluated again.
 	 *
-	 * @param lane   the harness's own copy of the state, which this call changes
-	 * @param member the harness
-	 * @param texts  the altered texts
-	 * @param trials the made-up trials, each with its expected verdict
+	 * @param lane    the harness's own copy of the state, which this call changes
+	 * @param member  the harness
+	 * @param texts   the altered texts
+	 * @param trials  the made-up trials, each with its expected verdict
+	 * @param earlier the earlier check of the same altered texts, which {@code Check.NONE} stands for when there is none
 	 * @return what the check decided
 	 * @throws IOException          if a session does not complete or its verdict is invalid
 	 * @throws InterruptedException if the operation is interrupted
 	 */
-	private Check alteredCheck(State lane, Member member, List<String> texts, List<MadeUpTrial> trials)
+	private Check alteredCheck(State lane, Member member, List<String> texts, List<MadeUpTrial> trials, Check earlier)
 		throws IOException, InterruptedException
 	{
 		AssertionEvaluatorTierResolution cheapest = member.ladder().getFirst();
 		List<String> unmoved = new ArrayList<>();
+		Map<String, Set<String>> differing = new HashMap<>();
+		Set<String> read = new HashSet<>();
+		for (MadeUpTrial trial : trials)
+			read.add(trial.id());
 		for (String text : texts)
 		{
 			EvaluatedAssertion altered = lane.current(text);
-			boolean differs = false;
+			Set<String> moved = new HashSet<>();
 			for (MadeUpTrial trial : trials)
 			{
-				if (evaluate(lane, member, cheapest, altered, trial).verdict() != trial.expectedVerdict())
-					differs = true;
+				boolean differs;
+				if (earlier.read().contains(trial.id()))
+					differs = earlier.differing().getOrDefault(text, Set.of()).contains(trial.id());
+				else
+					differs = evaluate(lane, member, cheapest, altered, trial).verdict() != trial.expectedVerdict();
+				if (differs)
+					moved.add(trial.id());
 			}
-			if (!differs)
+			differing.put(text, moved);
+			if (moved.isEmpty())
 				unmoved.add(text);
 		}
 		AlteredAssertionCheckResult result = AlteredAssertionCheckResult.PASSED;
 		if (!unmoved.isEmpty())
 			result = AlteredAssertionCheckResult.FAILED;
-		return new Check(result, unmoved);
+		return new Check(result, unmoved, differing, read);
 	}
 
 	/**

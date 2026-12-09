@@ -343,6 +343,50 @@ public final class AlteredAssertionCheckTest
 	}
 
 	/**
+	 * Verifies that the check runs again on a set of assertion certification trials that voiding changed: the only
+	 * trial on which an altered text drew a differing verdict is voided and replaced, so the set no longer passes, a
+	 * replacement set is written and checked, and the tier evaluates the replacement set's trials.
+	 *
+	 * @throws IOException          if a session or a directory fails
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	@Test
+	public void setChangedByVoidingIsCheckedAgain() throws IOException, InterruptedException
+	{
+		// Requirement: R-L35
+		// The cheapest tier and the xhigh tier both read certification trial 105 against the author's expected verdict
+		SelectionScript script = new SelectionScript(fixture, evaluation ->
+		{
+			String expected = SelectionFixture.expectedOf(evaluation.trial());
+			if (evaluation.trial() == 105 && (evaluation.model().equals(CLAUDE_LOW) || evaluation.model().endsWith("xhigh")))
+				return SelectionFixture.opposite(expected);
+			return expected;
+		}, rewriting -> SelectionScript.rewriteAll(fixture, rewriting)).conditions(2).altering(evaluation ->
+		{
+			String expected = SelectionFixture.expectedOf(evaluation.trial());
+			if (evaluation.condition() == 1)
+				return SelectionFixture.opposite(expected);
+			// The second altered text changes a verdict on the tuning trials, on trial 105 and on the second set
+			int trial = evaluation.trial();
+			if (trial < 100 || trial == 105 || (trial >= 200 && trial < SelectionFixture.REPLACEMENT_BASE))
+				return SelectionFixture.opposite(expected);
+			return expected;
+		});
+		EvaluatorSelectionResult result = run(script, Optional.empty(), claude(script));
+
+		EvaluatorSelectionResult.HarnessSelection selection = only(result);
+		requireThat(certificationSets(script).size(), "sets").isEqualTo(2);
+		EvaluatorSelectionResult.Attempt attempt = selection.validation().attempts().getFirst();
+		requireThat(attempt.alteredCheck(), "check").isEqualTo(AlteredAssertionCheckResult.PASSED);
+		requireThat(attempt.trials().size(), "trials").isEqualTo(CERTIFICATION_TRIALS);
+		for (MadeUpTrial trial : attempt.trials())
+			requireThat(trial.id(), "trialId").contains("t2");
+		requireThat(attempt.mismatches().isEmpty(), "noMismatch").isTrue();
+		requireThat(selection.evaluator().model(), "evaluator").isEqualTo(CLAUDE_LOW);
+		requireThat(selection.reason(), "reason").isNull();
+	}
+
+	/**
 	 * Returns the verdict of an evaluator that ignores the second altered text on the first set of assertion
 	 * certification trials, and reads every other altered text as a different assertion.
 	 *

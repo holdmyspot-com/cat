@@ -147,9 +147,10 @@ public record EvaluatorSelectionResult(List<MadeUpTrial> trials, List<HarnessSel
 	 * @param trials     the assertion certification trials that the tier evaluated and that were not voided: the 59 of
 	 *                   a passing attempt
 	 * @param mismatches each trial on which the tier's verdict differed from the expected verdict, in order
-	 * @param alteredCheck what the altered-assertion check decided for the attempt's 59 assertion certification trials
-	 *                   before the tier evaluated them: {@code FAILED} when the first set and each replacement set
-	 *                   failed, so that the tier evaluated none of them
+	 * @param alteredCheck what the altered-assertion check decided for the attempt's 59 assertion certification trials:
+	 *                   {@code FAILED} when the first set and each replacement set failed before the tier evaluated
+	 *                   them, so that it evaluated none of them, or when the last set failed again after the
+	 *                   replacement of a voided trial changed it
 	 */
 	public record Attempt(AssertionEvaluatorTierResolution tier, List<MadeUpTrial> trials, List<Mismatch> mismatches,
 		AlteredAssertionCheckResult alteredCheck)
