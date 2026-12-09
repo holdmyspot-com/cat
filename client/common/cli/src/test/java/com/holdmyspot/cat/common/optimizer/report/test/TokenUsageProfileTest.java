@@ -6,13 +6,9 @@ import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
-import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCases;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
 import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
-import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
-import com.holdmyspot.cat.common.optimizer.port.test.FakeRoleAgents;
-import com.holdmyspot.cat.common.optimizer.store.test.TierMappingFixture;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 import com.holdmyspot.cat.common.optimizer.report.TokenUsageProfile;
 import com.holdmyspot.cat.common.optimizer.report.TokenUsageProfile.StageSubjectUsage;
@@ -24,6 +20,7 @@ import com.holdmyspot.cat.common.optimizer.report.TokenUsageProfile.XhighCounts;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import org.testng.annotations.Test;
@@ -281,23 +278,21 @@ public final class TokenUsageProfileTest
 	public void profileHoldsTheTierMergeReport() throws IOException
 	{
 		// Requirement: R-E29
-		FakeRoleAgents agents = new FakeRoleAgents();
-		List<TierMappingEntry> entries = new ArrayList<>();
+		Map<TierProblemType, AgentTier> tiers = new EnumMap<>(TierProblemType.class);
 		for (TierProblemType problemType : TierProblemType.of(RoleAgent.ASSERTION_LINTER))
-			entries.add(TierMappingFixture.passedEntry("claude", TierMappingFixture.cases(problemType,
-				ProblemTypeCases.MINIMUM, ""),
-				AgentTier.LOW, agents));
+			tiers.put(problemType, AgentTier.LOW);
+		Map<Harness, Map<TierProblemType, AgentTier>> bundled = Map.of(Harness.CLAUDE, tiers);
 		List<SessionUsageRecord> records = new ArrayList<>(fixedRecords());
 		records.add(record("l1", OptimizationStage.LINT, "assertion linter", "assertion-linter-medium", "m1", "e1",
 			new TokenUsage(2_000, 0, 300, 0)));
 
-		TokenUsageProfile profile = TokenUsageProfile.of(BINDINGS, records, entries);
+		TokenUsageProfile profile = TokenUsageProfile.of(BINDINGS, records, bundled);
 
 		requireThat(profile.tierMerge().candidates().size(), "candidates").isEqualTo(2);
 		requireThat(profile.tierMerge().candidates().getFirst().meanInput().getAsDouble(), "meanInput").
 			isEqualTo(2_000.0);
 		requireThat(profile.render().containsAll(profile.tierMerge().render()), "rendered").isTrue();
-		requireThat(TokenUsageProfile.of(BINDINGS, List.of(), entries).render().size(), "withoutSessions").
+		requireThat(TokenUsageProfile.of(BINDINGS, List.of(), bundled).render().size(), "withoutSessions").
 			isEqualTo(profile.tierMerge().render().size());
 		requireThat(TokenUsageProfile.of(BINDINGS, records).tierMerge().candidates().isEmpty(), "withoutEntries").
 			isTrue();

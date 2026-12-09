@@ -90,11 +90,11 @@ public final class BundledTierMappingJson
 	public static BundledTierMapping read(JsonNode root)
 	{
 		JsonFields.requireVersion(root, FORMAT_VERSION);
-		TierMappingJson.requireFields(root, Set.of(VERSION, HARNESS, ENTRIES, DEFINITION_DIGESTS, PROMPT_DIGESTS));
+		JsonFields.requireFields(root, Set.of(VERSION, HARNESS, ENTRIES, DEFINITION_DIGESTS, PROMPT_DIGESTS));
 		Map<TierProblemType, AgentTier> tiers = new EnumMap<>(TierProblemType.class);
 		for (JsonNode entry : JsonFields.elements(root, ENTRIES))
 		{
-			TierMappingJson.requireFields(entry, Set.of(AGENT, PROBLEM_TYPE, TIER));
+			JsonFields.requireFields(entry, Set.of(AGENT, PROBLEM_TYPE, TIER));
 			TierProblemType problemType = readProblemType(entry);
 			AgentTier tier = EnumNames.parse(JsonFields.text(entry, TIER), AgentTier.class);
 			if (tiers.put(problemType, tier) != null)
@@ -103,7 +103,7 @@ public final class BundledTierMappingJson
 		Map<String, Sha256> definitions = new TreeMap<>();
 		for (JsonNode digest : JsonFields.elements(root, DEFINITION_DIGESTS))
 		{
-			TierMappingJson.requireFields(digest, Set.of(NAME, SHA256));
+			JsonFields.requireFields(digest, Set.of(NAME, SHA256));
 			String name = JsonFields.text(digest, NAME);
 			if (definitions.put(name, new Sha256(JsonFields.text(digest, SHA256))) != null)
 				throw new IllegalArgumentException(DEFINITION_DIGESTS + ": " + name + " is listed twice");
@@ -111,7 +111,7 @@ public final class BundledTierMappingJson
 		Map<RoleAgent, Sha256> prompts = new EnumMap<>(RoleAgent.class);
 		for (JsonNode digest : JsonFields.elements(root, PROMPT_DIGESTS))
 		{
-			TierMappingJson.requireFields(digest, Set.of(AGENT, SHA256));
+			JsonFields.requireFields(digest, Set.of(AGENT, SHA256));
 			RoleAgent role = EnumNames.parse(JsonFields.text(digest, AGENT), RoleAgent.class);
 			if (prompts.put(role, new Sha256(JsonFields.text(digest, SHA256))) != null)
 				throw new IllegalArgumentException(PROMPT_DIGESTS + ": " + EnumNames.lowerCase(role) + " is listed twice");
@@ -120,13 +120,14 @@ public final class BundledTierMappingJson
 	}
 
 	/**
-	 * Converts the pin of a bundled tier to JSON. A campaign stores it so that the campaign keeps the tier that it
-	 * started with even if a newer plugin bundles another one.
+	 * Converts the pin of a tier to JSON. A campaign stores it so that the campaign keeps the tier that it started
+	 * with even if a newer plugin bundles another one, or bundles one for a problem type that it lacked.
 	 *
 	 * @param json        the JSON mapper
 	 * @param harness     the harness
 	 * @param problemType the problem type
-	 * @param tier        the bundled tier
+	 * @param tier        the tier that the campaign runs the problem type at: the bundled tier, or {@code high} if the
+	 *                    bundled mapping lacks the problem type
 	 * @return the document
 	 * @throws NullPointerException if any argument is null
 	 */
@@ -142,20 +143,7 @@ public final class BundledTierMappingJson
 	}
 
 	/**
-	 * Indicates whether a stored pin is the pin of a bundled tier and not of a measured entry.
-	 *
-	 * @param pin the stored pin
-	 * @return {@code true} if the pin is of a bundled tier
-	 * @throws NullPointerException if {@code pin} is null
-	 */
-	public static boolean isPin(JsonNode pin)
-	{
-		requireThat(pin, "pin").isNotNull();
-		return pin.isObject() && pin.has(SOURCE);
-	}
-
-	/**
-	 * Reads the pin of a bundled tier.
+	 * Reads the pin of a tier.
 	 *
 	 * @param pin         the stored pin
 	 * @param harness     the harness that the campaign runs on
@@ -170,7 +158,7 @@ public final class BundledTierMappingJson
 		requireThat(harness, "harness").isNotBlank();
 		requireThat(problemType, "problemType").isNotNull();
 		JsonFields.requireVersion(pin, FORMAT_VERSION);
-		TierMappingJson.requireFields(pin, Set.of(VERSION, SOURCE, HARNESS, AGENT, PROBLEM_TYPE, TIER));
+		JsonFields.requireFields(pin, Set.of(VERSION, SOURCE, HARNESS, AGENT, PROBLEM_TYPE, TIER));
 		String source = JsonFields.text(pin, SOURCE);
 		if (!source.equals(BUNDLED))
 			throw new IllegalArgumentException(SOURCE + ": is " + source + ", not " + BUNDLED);

@@ -94,27 +94,23 @@ install only when no running campaign, probe or screen in that harness uses the 
 
 CAT ships a tier mapping for each harness, `client/common/cli/src/main/resources/optimizer/tier-mapping/bundled/claude.json`
 and `codex.json`, which holds the tier of each problem type of the assertion linter and the trial failure classifier. A
-campaign reads that tier first and measures a problem type locally only when the file has no entry for it. While a file
-lists no entry, every campaign on that harness measures locally.
+campaign reads only that file: it measures nothing and stores no mapping on the user's machine. A problem type that the
+file lacks runs at `high`. While a file lists no entry, every campaign on that harness runs every problem type at `high`.
 
 The build fails, in `BundledTierMappingStalenessTest` of `client/claude/cli` and `client/codex/cli`, when a file lists
 entries and the definition of a tier's agent or the prompt of an agent changed after the entries were generated. Then
 generate the file again:
 
-1. Ask the user to approve the measurement first. It makes live calls on both harnesses, on a login of each harness and
+1. Ask the user to approve the measurement first. It makes live calls on the harness, on a login of that harness and
 	never on the Claude API key, and it costs the sessions of the measurement (up to 3 tiers, each answering the 6 or more
 	problem type cases of each of the 7 problem types, for each harness).
-2. Build the release commit. Move the local tier mapping folder `~/.cat/locks/tier-mapping` aside, so that every entry
-	that the next step stores is measured with this release's agent definitions.
-3. On each harness's login, run optimizer campaigns until the folder holds a `<harness>.json` entry for each problem
-	type, which are the files `<agent>/<problem type>/<harness>.json`. The generator names each problem type that has no
-	entry, or whose entry found no tier that answered every case, so run it after each campaign to see what is left.
-4. Run the generator once for each harness. Write the class path of the module with
-	`client/mvnw -f client/pom.xml -pl common/cli dependency:build-classpath -Dmdep.outputFile=<file>`, then run
-	`java -cp client/common/cli/target/classes:$(cat <file>) com.holdmyspot.cat.common.optimizer.store.BundledTierMappingGenerator
-	<harness> <tier mapping folder> <the plugin's agents folder> <md for claude, toml for codex> <the harness's file
-	under the bundled folder>`. It measures nothing and writes the file only when every problem type has a passing
-	entry; otherwise it exits with 1 and names the problem types that have none.
-5. Build again and commit both files with the change that made them stale. Then change
+2. Build the release commit, so that the measurement uses this release's agent definitions.
+3. Run `BundledTierMappingGenerator.generate` once for each harness, with a `Measurer` that runs
+	`TierMeasurement.measure` for a problem type on that harness's login, the plugin's agents folder, and `md` for
+	claude or `toml` for codex. It measures every problem type, writes nothing when a problem type found no tier that
+	answered every case, and then throws an `IOException` that names each such problem type with its counts. Write the
+	mapping it returns to the harness's file under the bundled folder with `BundledTierMappingGenerator.write`. No
+	command runs this step yet; the work item that adds one is queued.
+4. Build again and commit both files with the change that made them stale. Then change
 	`BundledTierMappingFilesTest.shippedMappingIsEmptyOrComplete` to require a complete mapping, so that a file that
 	loses entries fails the build.

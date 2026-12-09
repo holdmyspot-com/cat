@@ -11,6 +11,14 @@ import com.holdmyspot.cat.common.fakes.test.GitProjects;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
+import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
+import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
+import com.holdmyspot.cat.common.optimizer.contract.RoleAgentResolution;
+import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
+import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
+import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
+import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.store.BundledTierMapping;
 import com.holdmyspot.cat.common.optimizer.cli.HarnessVersion;
 import com.holdmyspot.cat.common.optimizer.cli.OptimizerCommandScope;
 import com.holdmyspot.cat.common.optimizer.cli.OwnerSandbox;
@@ -34,14 +42,18 @@ import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 import com.holdmyspot.cat.common.test.SessionHarnesses;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
@@ -86,6 +98,7 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 	private final FakeProfileInventory profiles = new FakeProfileInventory();
 	private final FakeAssertionEvaluatorTiers evaluatorTiers = new FakeAssertionEvaluatorTiers();
 	private final FakeRoleAgents roleAgents = new FakeRoleAgents();
+	private Map<TierProblemType, AgentTier> bundledTiers;
 	private String userLoaderSettings;
 	private String launchRefusal;
 	String nestedQuotaRefusal;
@@ -249,6 +262,19 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 		this.directory = directory;
 		this.forks = forks;
 		this.sessions = sessions.apply(clock);
+		// A model name that carries a version does not move, so a campaign of a fixture does not carry the notice that
+		// the tier agents bind a model alias
+		TrialProfile versioned = ContractFixtures.evaluator().profile();
+		for (RoleAgent role : RoleAgent.values())
+		{
+			if (role.defaultTier().isEmpty())
+				continue;
+			for (AgentTier tier : AgentTier.values())
+			{
+				roleAgents.define(new RoleAgentResolution(role.agentName(tier), versioned.model() + "-1",
+					versioned.effort()));
+			}
+		}
 		// The project holds the CAT session directory and the held-out results folder, so a launch that denies it keeps
 		// every held-out file secret
 		if (this.sessions instanceof FakeSessionPort fake)
@@ -441,14 +467,39 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 	}
 
 	/**
-	 * Returns the folder that holds the stored tier mapping, which the scope chooses as a command does.
+	 * Sets the tiers that the bundled tier mapping gives, instead of the default tier of each problem type's role.
 	 *
-	 * @return the folder, which may not exist
+	 * @param tiers the tier of each problem type that the mapping has an entry for; a problem type without one runs at
+	 *   {@code high}
 	 */
-	Path tierMappingFolder()
+	void bundledTiers(Map<TierProblemType, AgentTier> tiers)
 	{
 		ensureOpen();
-		return tierMappingDirectory();
+		this.bundledTiers = new EnumMap<>(TierProblemType.class);
+		this.bundledTiers.putAll(tiers);
+	}
+
+	@Override
+	protected BundledTierMapping bundledTierMapping()
+	{
+		ensureOpen();
+		Map<TierProblemType, AgentTier> tiers = bundledTiers;
+		if (tiers == null)
+		{
+			tiers = new EnumMap<>(TierProblemType.class);
+			for (TierProblemType problemType : TierProblemType.values())
+				tiers.put(problemType, problemType.role().defaultTier().orElseThrow());
+		}
+		Map<String, Sha256> definitions = new TreeMap<>();
+		Map<RoleAgent, Sha256> prompts = new EnumMap<>(RoleAgent.class);
+		for (TierProblemType problemType : tiers.keySet())
+		{
+			RoleAgent role = problemType.role();
+			prompts.put(role, Sha256.of(role.name().getBytes(StandardCharsets.UTF_8)));
+			for (AgentTier tier : AgentTier.values())
+				definitions.put(role.agentName(tier), Sha256.of(role.agentName(tier).getBytes(StandardCharsets.UTF_8)));
+		}
+		return new BundledTierMapping(harness.commandName(), tiers, definitions, prompts);
 	}
 
 	/**

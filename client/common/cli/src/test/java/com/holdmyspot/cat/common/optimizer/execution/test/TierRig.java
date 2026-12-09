@@ -1,6 +1,5 @@
 package com.holdmyspot.cat.common.optimizer.execution.test;
 
-import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
 import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCase;
 import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCases;
@@ -8,7 +7,6 @@ import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgentResolution;
 import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
-import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.execution.CampaignTiers;
 import com.holdmyspot.cat.common.optimizer.execution.ProblemTypeCaseAuthor;
@@ -20,11 +18,9 @@ import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.store.test.InMemoryCampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.test.TierMappingFixture;
 import com.holdmyspot.cat.common.optimizer.store.BundledTierMapping;
-import com.holdmyspot.cat.common.optimizer.store.TierMapping;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeRoleAgents;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -37,8 +33,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The fakes and builders that the tier mapping tests share: role agents whose tiers resolve to distinct models, a
- * scripted session port that answers problem type cases, a problem type case author that records its jobs, and the
- * stored tier mapping.
+ * scripted session port that answers problem type cases, and a problem type case author that records its jobs.
  */
 final class TierRig
 {
@@ -47,7 +42,6 @@ final class TierRig
 	static final String CAMPAIGN = "tier-campaign";
 	final FakeRoleAgents agents = new FakeRoleAgents();
 	final Path directory;
-	final TierMapping mapping;
 	final InMemoryCampaignStore store = new InMemoryCampaignStore();
 	final List<SessionRequest> sessions = new ArrayList<>();
 	final List<RoleAgent> roles = new ArrayList<>();
@@ -60,14 +54,14 @@ final class TierRig
 	private int casesPerProblemType = ProblemTypeCases.MINIMUM;
 
 	/**
-	 * Creates a rig whose tier mapping lives in a directory.
+	 * Creates a rig.
 	 *
-	 * @param directory the directory of the tier mapping
+	 * @param directory a directory that campaigns must leave empty, where the tier mapping that campaigns no longer
+	 *   store used to live
 	 */
 	TierRig(Path directory)
 	{
 		this.directory = directory;
-		this.mapping = new TierMapping(JSON, Yielding.fileReplacer(), directory);
 		defineTiers("");
 	}
 
@@ -196,7 +190,7 @@ final class TierRig
 	}
 
 	/**
-	 * Returns the measurement that uses this rig's agents, sessions, author and probes.
+	 * Returns the measurement that uses this rig's agents, sessions, author and probes, as the generator runs it.
 	 *
 	 * @return the measurement
 	 */
@@ -223,7 +217,7 @@ final class TierRig
 	 */
 	CampaignTiers tiers(BundledTierMapping bundled)
 	{
-		return new CampaignTiers(JSON, HARNESS, CAMPAIGN, agents, mapping, bundled, store, measurement());
+		return new CampaignTiers(JSON, HARNESS, CAMPAIGN, agents, bundled, store);
 	}
 
 	/**
@@ -264,57 +258,6 @@ final class TierRig
 	long sessionsAt(AgentTier tier)
 	{
 		return sessions.stream().filter(request -> request.profile().model().equals(model(tier))).count();
-	}
-
-	/**
-	 * Builds the entry that a measurement that passed at a tier would have stored, with each tier below it answering
-	 * one case wrongly.
-	 *
-	 * @param problemType the problem type
-	 * @param tier the tier that passed
-	 * @return the entry, measured with the cases that {@link #casesOf(TierProblemType)} returns
-	 */
-	TierMappingEntry passedEntry(TierProblemType problemType, AgentTier tier)
-	{
-		try
-		{
-			return TierMappingFixture.passedEntry(HARNESS, casesOf(problemType), tier, agents);
-		}
-		catch (IOException e)
-		{
-			throw new UncheckedIOException(e);
-		}
-	}
-
-	/**
-	 * Builds the entry that a measurement that found no passing tier would have stored: every tier answers the first
-	 * case wrongly.
-	 *
-	 * @param problemType the problem type
-	 * @return the entry, measured with the cases that {@link #casesOf(TierProblemType)} returns
-	 */
-	TierMappingEntry noPassEntry(TierProblemType problemType)
-	{
-		try
-		{
-			return TierMappingFixture.noPassEntry(HARNESS, casesOf(problemType), agents);
-		}
-		catch (IOException e)
-		{
-			throw new UncheckedIOException(e);
-		}
-	}
-
-	/**
-	 * Stores an entry and the cases that it was measured with in the tier mapping.
-	 *
-	 * @param entry the entry
-	 * @throws IOException if the mapping cannot be written
-	 */
-	void store(TierMappingEntry entry) throws IOException
-	{
-		mapping.writeCases(casesOf(entry.problemType()));
-		mapping.writeEntry(entry);
 	}
 
 	/**

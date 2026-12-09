@@ -63,12 +63,8 @@ import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
-import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCases;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
 import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
-import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
-import com.holdmyspot.cat.common.optimizer.port.test.FakeRoleAgents;
-import com.holdmyspot.cat.common.optimizer.store.test.TierMappingFixture;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfiles;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.contract.test.TierFixtures;
@@ -2868,17 +2864,14 @@ public final class StatusReportTest
 	public void statusShowsTheTierMergeReport() throws IOException
 	{
 		// Requirement: R-E29
-		FakeRoleAgents agents = new FakeRoleAgents();
-		List<TierMappingEntry> entries = new ArrayList<>();
+		Map<TierProblemType, AgentTier> tiers = new EnumMap<>(TierProblemType.class);
 		for (TierProblemType problemType : TierProblemType.of(RoleAgent.ASSERTION_LINTER))
-			entries.add(TierMappingFixture.passedEntry("claude", TierMappingFixture.cases(problemType,
-				ProblemTypeCases.MINIMUM, ""),
-				AgentTier.LOW, agents));
+			tiers.put(problemType, AgentTier.LOW);
 		List<SessionUsageRecord> records = List.of(
 			new SessionUsageRecord(Harness.CLAUDE, OptimizationStage.LINT, "assertion linter",
 				"assertion-linter-medium", "l1", "m", "e", new TokenUsage(2_000, 0, 300, 0)));
 		StatusReport report = StatusReport.of(new Builder().build(),
-			ReportEvidence.NONE.withTokenUsage(TokenUsageProfile.of(Map.of(), records, entries)));
+			ReportEvidence.NONE.withTokenUsage(TokenUsageProfile.of(Map.of(), records, Map.of(Harness.CLAUDE, tiers))));
 
 		String summary = report.summary(ZoneOffset.UTC);
 		requireThat(summary, "summary").

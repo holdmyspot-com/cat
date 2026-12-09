@@ -42,6 +42,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.TestRevision;
 import com.holdmyspot.cat.common.optimizer.campaign.TestRevisionRequest;
 import com.holdmyspot.cat.common.optimizer.campaign.Transitions;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialFiles;
+import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
@@ -58,9 +59,9 @@ import com.holdmyspot.cat.common.optimizer.contract.PromptTestFiles;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestLocations;
 import com.holdmyspot.cat.common.optimizer.contract.Replaced;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
+import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
 import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
-import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
@@ -68,7 +69,6 @@ import com.holdmyspot.cat.common.optimizer.delivery.Delivery;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveryResult;
 import com.holdmyspot.cat.common.optimizer.evidence.EvidenceSection;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
-import com.holdmyspot.cat.common.optimizer.execution.AssertionLint;
 import com.holdmyspot.cat.common.optimizer.execution.CampaignLock;
 import com.holdmyspot.cat.common.optimizer.execution.CampaignTiers;
 import com.holdmyspot.cat.common.optimizer.execution.RecordedSessions;
@@ -78,14 +78,9 @@ import com.holdmyspot.cat.common.optimizer.execution.DeliveryReport;
 import com.holdmyspot.cat.common.optimizer.execution.Driver;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionHarness;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionSessions;
-import com.holdmyspot.cat.common.optimizer.execution.TierMeasurement;
-import com.holdmyspot.cat.common.optimizer.execution.TierSessions;
 import com.holdmyspot.cat.common.optimizer.execution.TokenUsageBindings;
 import com.holdmyspot.cat.common.optimizer.execution.DriverContext;
 import com.holdmyspot.cat.common.optimizer.execution.GuardPilot;
-import com.holdmyspot.cat.common.optimizer.execution.ProblemTypeCaseAuthor;
-import com.holdmyspot.cat.common.optimizer.execution.ProblemTypeCasesProtocol;
-import com.holdmyspot.cat.common.optimizer.execution.ProblemTypeProbes;
 import com.holdmyspot.cat.common.optimizer.execution.LeftoverNestedSessions;
 import com.holdmyspot.cat.common.optimizer.execution.PilotAuditLog;
 import com.holdmyspot.cat.common.optimizer.execution.PilotEvaluator;
@@ -94,8 +89,6 @@ import com.holdmyspot.cat.common.optimizer.execution.PilotResult;
 import com.holdmyspot.cat.common.optimizer.execution.PilotSlice;
 import com.holdmyspot.cat.common.optimizer.execution.PilotTrial;
 import com.holdmyspot.cat.common.optimizer.execution.ProcessHandleTerminator;
-import com.holdmyspot.cat.common.optimizer.execution.SessionProblemTypeCaseAuthor;
-import com.holdmyspot.cat.common.optimizer.execution.SessionProblemTypeProbes;
 import com.holdmyspot.cat.common.optimizer.execution.SliceResult;
 import com.holdmyspot.cat.common.optimizer.execution.SliceRunner;
 import com.holdmyspot.cat.common.optimizer.execution.StuckSlots;
@@ -131,12 +124,12 @@ import com.holdmyspot.cat.common.optimizer.port.PluginRemovals;
 import com.holdmyspot.cat.common.optimizer.port.ProfileInventory;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
+import com.holdmyspot.cat.common.optimizer.port.BundledTiers;
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.port.SourceSelection;
-import com.holdmyspot.cat.common.optimizer.port.StoredTierEntries;
 import com.holdmyspot.cat.common.optimizer.port.UnreachableReference;
 import com.holdmyspot.cat.common.optimizer.port.WorkspacePort;
 import com.holdmyspot.cat.common.runner.TrialPluginInput;
@@ -173,7 +166,6 @@ import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.CertificationHistoryJson;
 import com.holdmyspot.cat.common.optimizer.store.FileCampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.FileCandidateOverlays;
-import com.holdmyspot.cat.common.optimizer.store.TierMapping;
 import com.holdmyspot.cat.common.optimizer.workspace.ControlSource;
 import com.holdmyspot.cat.common.optimizer.workspace.ForkTree;
 import com.holdmyspot.cat.common.optimizer.workspace.ForkView;
@@ -1850,15 +1842,13 @@ public final class OptimizerCore implements Core
 	 * Returns the session port that starts a campaign's sessions with the permissions that its user asked for.
 	 *
 	 * @param campaign the campaign
-	 * @param stage the stage that the sessions belong to, which the sessions of a tier measurement that they start are
-	 *   recorded under
 	 * @return the port
 	 * @throws IOException if the port cannot be created
 	 */
-	private SessionPort sessions(Campaign campaign, OptimizationStage stage) throws IOException
+	private SessionPort sessions(Campaign campaign) throws IOException
 	{
 		return new ExtraPermissionSessions(scope.sessions(), campaign.header().extraPermissions(), scope.roleAgents(),
-			tiers(campaign, stage));
+			tiers(campaign));
 	}
 
 	/**
@@ -1874,25 +1864,20 @@ public final class OptimizerCore implements Core
 	private RecordedSessions recordedSessions(Campaign campaign, CampaignStore store, OptimizationStage stage)
 		throws IOException
 	{
-		return new RecordedSessions(sessions(campaign, stage), new SessionUsageRecorder(store, campaign.header().id()),
+		return new RecordedSessions(sessions(campaign), new SessionUsageRecorder(store, campaign.header().id()),
 			campaign.header().harness(), stage);
 	}
 
 	/**
-	 * Returns the tiers that a campaign's assertion linter and trial failure classifier run at. The first session of a
-	 * role that decides a problem type without a valid stored entry measures the problem type.
+	 * Returns the tiers that a campaign's assertion linter and trial failure classifier run at: the tiers that the
+	 * bundled tier mapping gives to their problem types, and {@code high} for a problem type that it lacks.
 	 *
 	 * @param campaign the campaign
-	 * @param stage the stage that was running when the tiers were asked for, which a measurement's sessions are
-	 *   recorded under
 	 * @return the tiers
-	 * @throws IOException if the directory of the measurement's sessions cannot be created
+	 * @throws IOException if the campaign's store cannot be opened or the bundled tier mapping cannot be read
 	 */
-	private CampaignTiers tiers(Campaign campaign, OptimizationStage stage) throws IOException
+	private CampaignTiers tiers(Campaign campaign) throws IOException
 	{
-		String id = campaign.header().id();
-		Path work = campaignDirectory(id).resolve("tier-measurement");
-		Files.createDirectories(work);
 		CampaignStore store;
 		try
 		{
@@ -1902,47 +1887,8 @@ public final class OptimizerCore implements Core
 		{
 			throw new IOException(e.getMessage(), e);
 		}
-		RecordedSessions recorded = new RecordedSessions(scope.sessions(), new SessionUsageRecorder(store, id),
-			campaign.header().harness(), stage);
-		TierSessions sessions = (request, role, agent) -> measurementSession(recorded, request, role, agent);
-		ProblemTypeCaseAuthor author = new SessionProblemTypeCaseAuthor(new ProblemTypeCasesProtocol(scope.json()),
-			sessions,
-			scope.roleAgents(), work.resolve("author"));
-		ProblemTypeProbes probes = new SessionProblemTypeProbes(new AssertionLint(scope.json()),
-			new TrialFailureClassifierPrompt(scope.json(), work), work.resolve("probes"));
-		return new CampaignTiers(scope.json(), scope.harness().commandName(), id, scope.roleAgents(),
-			scope.tierMapping(), scope.bundledTierMapping(), store,
-			new TierMeasurement(scope.roleAgents(), sessions, author, probes));
-	}
-
-	/**
-	 * Runs one session of a tier measurement and waits for its result.
-	 *
-	 * @param sessions starts the session and writes its usage record
-	 * @param request the session's request
-	 * @param role the role whose tier the session measures or whose problem type cases it writes
-	 * @param agent the agent that the session runs under
-	 * @return the session's result
-	 * @throws IOException          if the session cannot start
-	 * @throws InterruptedException if the thread is interrupted while it waits, in which case the session is interrupted
-	 */
-	private SessionResult measurementSession(RecordedSessions sessions, SessionRequest request, RoleAgent role,
-		String agent) throws IOException, InterruptedException
-	{
-		SessionHandle handle = sessions.start(request, role.label(), agent);
-		try
-		{
-			return handle.completion().toCompletableFuture().get();
-		}
-		catch (ExecutionException e)
-		{
-			return new SessionResult.Failed("The measurement session failed: " + e.getCause(), List.of());
-		}
-		catch (InterruptedException e)
-		{
-			handle.interrupt();
-			throw e;
-		}
+		return new CampaignTiers(scope.json(), scope.harness().commandName(), campaign.header().id(),
+			scope.roleAgents(), scope.bundledTierMapping(), store);
 	}
 
 	/**
@@ -5718,7 +5664,7 @@ public final class OptimizerCore implements Core
 		DerivedProposal derived, Map<Harness, HarnessMetadata> harnesses) throws IOException, InterruptedException
 	{
 		String id = campaign.header().id();
-		SessionPort owner = sessions(campaign, OptimizationStage.EVALUATOR_SELECTION);
+		SessionPort owner = sessions(campaign);
 		Map<Harness, SessionPort> ports = trialSessions(campaign, owner, harnesses);
 		EvaluatorPrompt protocol = evaluatorPrompt(campaign);
 		Contract contract = derived.contract();
@@ -6425,7 +6371,7 @@ public final class OptimizerCore implements Core
 		Files.createDirectories(directory);
 		PilotSlice slice = new PilotSlice(scope.clock(), runSettings(), runInterrupts(), sliceStart);
 		RecordedSessions checkSessions = port.withStage(OptimizationStage.LINT);
-		CampaignTiers tiers = tiers(campaign, OptimizationStage.LINT);
+		CampaignTiers tiers = tiers(campaign);
 		String linter = RoleAgent.ASSERTION_LINTER.agentName(tiers.tier(RoleAgent.ASSERTION_LINTER));
 		// The contract's evaluator is the xhigh binding of its harness, and the contract stores no agent for it
 		String xhigh = scope.evaluatorTiers().xhigh().agent();
@@ -6989,9 +6935,8 @@ public final class OptimizerCore implements Core
 		if (Files.isRegularFile(failure))
 			notices.add(Files.readString(failure));
 		notices.addAll(StuckSlots.notices(lockFile(campaign.header().id())));
-		String id = campaign.header().id();
-		notices.addAll(CampaignTiers.noPassNotices(scope.json(), new FileCampaignStore(campaignsOf(id), root,
-			scope.json(), scope.fileReplacer()), id, campaign.header().harness().commandName()));
+		if (campaign.header().harness() == scope.harness())
+			CampaignTiers.aliasNotice(scope.bundledTierMapping(), scope.roleAgents()).ifPresent(notices::add);
 		return result.withNotices(notices);
 	}
 
@@ -7016,24 +6961,24 @@ public final class OptimizerCore implements Core
 		else if (campaign.isConfirmed())
 			bindings = Map.of(campaign.header().harness(), campaign.contract().evaluator().profile());
 		String id = campaign.header().id();
-		List<TierMappingEntry> entries = List.of();
+		Map<Harness, Map<TierProblemType, AgentTier>> bundled = Map.of();
 		if (campaign.header().harness() == scope.harness())
-			entries = storedTierEntries().read();
+			bundled = bundledTiers().read();
 		// The campaign may belong to another session, whose store holds its session usage records
 		return TokenUsageProfile.of(bindings, new FileCampaignStore(campaignsOf(id), root, scope.json(),
-			scope.fileReplacer()).readSessionUsage(id), entries);
+			scope.fileReplacer()).readSessionUsage(id), bundled);
 	}
 
 	/**
-	 * Returns what reads the tier mapping entries that are stored for the harness of this command.
+	 * Returns what reads the tiers that the tier mapping bundled with CAT gives to the problem types of the harness of
+	 * this command.
 	 *
 	 * @return the reader
 	 */
-	private StoredTierEntries storedTierEntries()
+	private BundledTiers bundledTiers()
 	{
-		TierMapping mapping = scope.tierMapping();
-		String harness = scope.harness().commandName();
-		return () -> mapping.readEntries(harness);
+		Harness harness = scope.harness();
+		return () -> Map.of(harness, scope.bundledTierMapping().tiers());
 	}
 
 	/**
@@ -7192,7 +7137,7 @@ public final class OptimizerCore implements Core
 		ValuesPrompt values = new ValuesPrompt(scope.json(), schema, valuesDirectory,
 			new SplittableRandom(scope.random().nextLong()));
 		MeasurementIdentity known = driverEnvironment(campaign, fork);
-		SessionPort owner = sessions(campaign, OptimizationStage.DEVELOPMENT);
+		SessionPort owner = sessions(campaign);
 		Map<Harness, SessionPort> harnesses = Map.of();
 		if (runningSlice)
 			harnesses = trialSessions(campaign, owner);
@@ -7207,7 +7152,7 @@ public final class OptimizerCore implements Core
 			new ProcessHandleTerminator(), new LeftoverNestedSessions(scope.sessions(), scope.json()), editableFiles,
 			promptSources, known, lockFile(campaign.header().id()), scope.random(),
 			runSettings(), scope.json(), harnesses, scope.temporaryDirectory(), scope.evaluatorTiers(),
-			storedTierEntries());
+			bundledTiers());
 	}
 
 	/**

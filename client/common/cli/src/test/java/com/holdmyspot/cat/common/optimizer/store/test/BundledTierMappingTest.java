@@ -222,8 +222,7 @@ public final class BundledTierMappingTest
 	}
 
 	/**
-	 * The pin that a campaign stores for a bundled tier names the harness, the agent and the problem type, and is
-	 * told apart from the pin of a measured entry.
+	 * The pin that a campaign stores for the tier of a problem type names the harness, the agent and the problem type.
 	 */
 	@Test
 	public void pinRoundTrips()
@@ -231,7 +230,6 @@ public final class BundledTierMappingTest
 		// Requirement: R-E28
 		ObjectNode pin = BundledTierMappingJson.writePin(JSON, HARNESS, TierProblemType.BLOCKING, AgentTier.MEDIUM);
 
-		requireThat(BundledTierMappingJson.isPin(pin), "isPin").isTrue();
 		requireThat(pin.path("agent").asString(), "agent").isEqualTo(EnumNames.lowerCase(RoleAgent.
 			TRIAL_FAILURE_CLASSIFIER));
 		requireThat(BundledTierMappingJson.readPin(pin, HARNESS, TierProblemType.BLOCKING), "tier").
@@ -240,18 +238,5 @@ public final class BundledTierMappingTest
 			TierProblemType.BLOCKING));
 		expectThrows(IllegalArgumentException.class, () -> BundledTierMappingJson.readPin(pin, HARNESS,
 			TierProblemType.SELF_RECOVERING));
-	}
-
-	/**
-	 * The pin of a measured entry is not a bundled pin.
-	 */
-	@Test
-	public void measuredPinIsNotBundled()
-	{
-		// Requirement: R-E28
-		ObjectNode measured = JSON.createObjectNode().put("format_version", 1).put("agent", "trial_failure_classifier").
-			put("problem_type", "blocking");
-
-		requireThat(BundledTierMappingJson.isPin(measured), "isPin").isFalse();
 	}
 }

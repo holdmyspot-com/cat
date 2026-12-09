@@ -7,7 +7,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageLog;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
-import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
+import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 
 import java.util.ArrayList;
@@ -22,10 +22,11 @@ import java.util.Set;
 /**
  * The tiers of the multi-tier roles that no problem type maps to, each a candidate to merge into the tier below it.
  * <p>
- * A tier is mapped when a stored entry of the role for the harness names it. An entry whose measurement found no
- * passing tier names {@link AgentTier#HIGH} and so maps it. The lowest tier is never a candidate, because no tier is
- * below it. A role that has no stored entry for a harness has no candidate for that harness, and a role with one agent
- * and no tiers has none at all.
+ * A tier is mapped when the tier mapping that CAT bundles for the harness gives it to a problem type of the role. A
+ * problem type that the bundled mapping lacks runs at {@link AgentTier#HIGH} and so maps it, but only for a role that
+ * the bundled mapping has some entry for. The lowest tier is never a candidate, because no tier is below it. A role
+ * that the bundled mapping has no entry for has no candidate for that harness, and a role with one agent and no tiers
+ * has none at all.
  * <p>
  * The report compares no stored answers of two tiers, because a measurement stops at the first tier that answers every
  * problem type case correctly and never runs a higher tier for comparison. It only recommends: it merges no tiers and
@@ -131,24 +132,35 @@ public record TierMergeReport(List<Candidate> candidates)
 	/**
 	 * Builds the report of a campaign.
 	 *
-	 * @param entries the entries of the stored tier mapping, whether or not each is still valid
+	 * @param bundled the tier that the bundled tier mapping of each harness gives to the problem types that it has an
+	 *   entry for
 	 * @param records every session usage record of the campaign, in the order in which they were written. A session
 	 *   counts once for each harness session ID, as in {@link TokenUsageProfile}.
 	 * @return the report
 	 * @throws NullPointerException if an argument is null or contains null
 	 */
-	public static TierMergeReport of(List<TierMappingEntry> entries, List<SessionUsageRecord> records)
+	public static TierMergeReport of(Map<Harness, Map<TierProblemType, AgentTier>> bundled,
+		List<SessionUsageRecord> records)
 	{
-		requireThat(entries, "entries").isNotNull();
+		requireThat(bundled, "bundled").isNotNull();
 		requireThat(records, "records").isNotNull();
 		Map<RoleAgent, Map<Harness, Set<AgentTier>>> mapped = new EnumMap<>(RoleAgent.class);
-		for (TierMappingEntry entry : entries)
+		for (Map.Entry<Harness, Map<TierProblemType, AgentTier>> harnessTiers : bundled.entrySet())
 		{
-			Harness harness = Harness.fromCommandName(entry.harness()).orElse(null);
-			if (harness == null)
-				continue;
-			mapped.computeIfAbsent(entry.role(), _ -> new EnumMap<>(Harness.class)).
-				computeIfAbsent(harness, _ -> EnumSet.noneOf(AgentTier.class)).add(entry.tier());
+			Harness harness = harnessTiers.getKey();
+			Map<TierProblemType, AgentTier> tiers = harnessTiers.getValue();
+			for (RoleAgent role : RoleAgent.values())
+			{
+				if (role.defaultTier().isEmpty())
+					continue;
+				List<TierProblemType> problemTypes = TierProblemType.of(role);
+				if (problemTypes.stream().noneMatch(tiers::containsKey))
+					continue;
+				Set<AgentTier> roleTiers = mapped.computeIfAbsent(role, _ -> new EnumMap<>(Harness.class)).
+					computeIfAbsent(harness, _ -> EnumSet.noneOf(AgentTier.class));
+				for (TierProblemType problemType : problemTypes)
+					roleTiers.add(tiers.getOrDefault(problemType, AgentTier.HIGH));
+			}
 		}
 		SessionUsageLog log = SessionUsageLog.EMPTY;
 		for (SessionUsageRecord record : records)
@@ -207,7 +219,7 @@ public record TierMergeReport(List<Candidate> candidates)
 			return List.of();
 		List<String> lines = new ArrayList<>();
 		lines.add("Tier merge candidates, a recommendation only: no tier is merged and no tier mapping changes. A " +
-			"candidate is a tier that no stored problem type maps to:");
+			"candidate is a tier that no problem type maps to in the bundled tier mapping:");
 		for (Candidate candidate : candidates)
 		{
 			String subject = candidate.roleLabel() + " on " + candidate.harness().commandName() + ": " +

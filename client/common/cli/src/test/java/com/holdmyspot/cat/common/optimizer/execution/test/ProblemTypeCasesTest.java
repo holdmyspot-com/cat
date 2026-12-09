@@ -4,7 +4,6 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClass;
-import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
 import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCase;
 import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCases;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
@@ -24,9 +23,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -142,75 +141,30 @@ public final class ProblemTypeCasesTest
 	}
 
 	/**
-	 * The cases of a problem type are stored per problem type beside the problem type's entry, and they are the cases
-	 * that the next lookup finds.
+	 * Problem type cases belong to one measurement: each measurement of a problem type asks the author for its cases,
+	 * reuses none from an earlier measurement, and stores none.
 	 *
 	 * @throws IOException if the test directory cannot be used
+	 * @throws InterruptedException if the thread is interrupted
 	 */
 	@Test
-	public void casesAreStoredBesideTheEntry() throws IOException
+	public void casesBelongToOneMeasurement() throws IOException, InterruptedException
 	{
 		// Requirement: R-E28
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("problem-type-cases")));
+			Path directory = cleanup.add(Files.createTempDirectory("problem-type-cases"));
+			TierRig rig = new TierRig(directory);
 			TierProblemType problemType = TierProblemType.ASSERTION_NEEDS_DECOMPOSITION;
-			rig.store(rig.passedEntry(problemType, AgentTier.LOW));
 
-			Path directory = rig.directory.resolve("assertion_linter").resolve("assertion_needs_decomposition");
-			requireThat(Files.isRegularFile(directory.resolve("cases.json")), "casesFile").isTrue();
-			requireThat(Files.isRegularFile(directory.resolve(TierRig.HARNESS + ".json")), "entryFile").isTrue();
-			requireThat(rig.mapping.readCases(problemType), "cases").isEqualTo(Optional.of(rig.casesOf(problemType)));
-		}
-	}
+			rig.measurement().measure(problemType, TierRig.HARNESS);
+			rig.measurement().measure(problemType, TierRig.HARNESS);
 
-	/**
-	 * A problem type without stored cases is never assumed covered because another problem type has cases: its
-	 * measurement asks the author for its cases, and no other problem type's author session runs.
-	 *
-	 * @throws IOException if the test directory cannot be used
-	 */
-	@Test
-	public void problemTypeWithoutCasesIsNotCovered() throws IOException
-	{
-		// Requirement: R-E28
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("problem-type-cases")));
-			List<TierProblemType> problemTypes = TierProblemType.of(RoleAgent.ASSERTION_LINTER);
-			for (TierProblemType problemType : problemTypes.subList(0, 4))
-				rig.store(rig.passedEntry(problemType, AgentTier.LOW));
-			TierProblemType last = problemTypes.getLast();
-
-			rig.tiers().tier(RoleAgent.ASSERTION_LINTER);
-
-			requireThat(rig.written, "written").isEqualTo(List.of(last));
-			requireThat(rig.mapping.readCases(last).isPresent(), "storedCases").isTrue();
-		}
-	}
-
-	/**
-	 * Measuring a problem type again after its entry became invalid runs the stored cases and does not write new ones.
-	 *
-	 * @throws IOException if the test directory cannot be used
-	 */
-	@Test
-	public void remeasurementReusesStoredCases() throws IOException
-	{
-		// Requirement: R-E28
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("problem-type-cases")));
-			for (TierProblemType problemType : TierProblemType.of(RoleAgent.TRIAL_FAILURE_CLASSIFIER))
-				rig.store(rig.passedEntry(problemType, AgentTier.LOW));
-			rig.defineTiers("-upgraded");
-
-			rig.tiers().tier(RoleAgent.TRIAL_FAILURE_CLASSIFIER);
-
-			requireThat(rig.written, "written").isEmpty();
-			requireThat(rig.sessions.size(), "sessions").isEqualTo(12);
-			requireThat(rig.mapping.readCases(TierProblemType.BLOCKING), "cases").
-				isEqualTo(Optional.of(rig.casesOf(TierProblemType.BLOCKING)));
+			requireThat(rig.written, "written").isEqualTo(List.of(problemType, problemType));
+			try (Stream<Path> stored = Files.list(directory))
+			{
+				requireThat(stored.toList(), "stored").isEmpty();
+			}
 		}
 	}
 

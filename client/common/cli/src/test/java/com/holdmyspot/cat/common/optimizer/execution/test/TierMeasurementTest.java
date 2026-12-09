@@ -6,18 +6,16 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
 import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeAnswer;
 import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCase;
-import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
 import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
 import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
 import com.holdmyspot.cat.common.optimizer.contract.TierRun;
-import com.holdmyspot.cat.common.optimizer.execution.CampaignTiers;
 import com.holdmyspot.cat.common.optimizer.execution.TierMeasurement.Measured;
+import com.holdmyspot.cat.common.optimizer.store.BundledTierMappingGenerator;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 import org.testng.annotations.Test;
 
@@ -52,7 +50,7 @@ public final class TierMeasurementTest
 			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-measurement")));
 			rig.wrong(PROBLEM_TYPE, AgentTier.LOW, "case-1");
 
-			TierMappingEntry entry = rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS, Optional.empty()).entry();
+			TierMappingEntry entry = rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS).entry();
 
 			requireThat(entry.tier(), "tier").isEqualTo(AgentTier.MEDIUM);
 			requireThat(entry.passed(), "passed").isTrue();
@@ -79,7 +77,7 @@ public final class TierMeasurementTest
 			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-measurement")));
 			rig.wrong(PROBLEM_TYPE, AgentTier.LOW, "case-1");
 
-			rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS, Optional.empty());
+			rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS);
 
 			requireThat(rig.roles.stream().distinct().toList(), "roles").isEqualTo(List.of(PROBLEM_TYPE.role()));
 			List<String> expected = new ArrayList<>();
@@ -106,7 +104,7 @@ public final class TierMeasurementTest
 		{
 			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-measurement")));
 
-			TierMappingEntry entry = rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS, Optional.empty()).entry();
+			TierMappingEntry entry = rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS).entry();
 
 			requireThat(entry.tier(), "tier").isEqualTo(AgentTier.LOW);
 			requireThat(rig.sessionsAt(AgentTier.MEDIUM), "mediumSessions").isEqualTo(0L);
@@ -131,7 +129,7 @@ public final class TierMeasurementTest
 			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-measurement")));
 			rig.wrong(PROBLEM_TYPE, AgentTier.LOW, "case-2");
 
-			TierMappingEntry entry = rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS, Optional.empty()).entry();
+			TierMappingEntry entry = rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS).entry();
 
 			List<TierRun> runs = entry.measurement().lastRound();
 			requireThat(runs.size(), "runs").isEqualTo(2);
@@ -153,26 +151,27 @@ public final class TierMeasurementTest
 	}
 
 	/**
-	 * Stored problem type cases mean that no author session runs; a problem type with none stored runs exactly one.
+	 * Every measurement of a problem type runs exactly one author session that writes its cases, and none reuses cases
+	 * from an earlier measurement.
 	 *
 	 * @throws IOException          if the test directory cannot be used
 	 * @throws InterruptedException if the measurement is interrupted
 	 */
 	@Test
-	public void authorRunsOnlyWithoutStoredCases() throws IOException, InterruptedException
+	public void authorRunsOncePerMeasurement() throws IOException, InterruptedException
 	{
 		// Requirement: R-E28
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-measurement")));
-			Measured withStored = rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS,
-				Optional.of(rig.casesOf(PROBLEM_TYPE)));
-			requireThat(rig.written, "writtenWithStored").isEmpty();
-			requireThat(withStored.cases(), "cases").isEqualTo(rig.casesOf(PROBLEM_TYPE));
 
-			rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS, Optional.empty());
+			Measured measured = rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS);
+			requireThat(rig.written, "writtenFirst").isEqualTo(List.of(PROBLEM_TYPE));
+			requireThat(measured.cases(), "cases").isEqualTo(rig.casesOf(PROBLEM_TYPE));
 
-			requireThat(rig.written, "written").isEqualTo(List.of(PROBLEM_TYPE));
+			rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS);
+
+			requireThat(rig.written, "written").isEqualTo(List.of(PROBLEM_TYPE, PROBLEM_TYPE));
 		}
 	}
 
@@ -203,7 +202,7 @@ public final class TierMeasurementTest
 			rig.answer(PROBLEM_TYPE, TierRig.model(AgentTier.MEDIUM), "case-6", PROBLEM_TYPE.label());
 			rig.answer(PROBLEM_TYPE, TierRig.model(AgentTier.HIGH), "case-6", PROBLEM_TYPE.otherAnswer());
 
-			rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS, Optional.empty());
+			rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS);
 
 			requireThat(rig.replaced.size(), "replacementRounds").isEqualTo(1);
 			List<String> voided = rig.replaced.getFirst().stream().map(ProblemTypeCase::id).toList();
@@ -229,7 +228,7 @@ public final class TierMeasurementTest
 			for (AgentTier tier : AgentTier.values())
 				rig.wrong(PROBLEM_TYPE, tier, "case-1");
 
-			Measured measured = rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS, Optional.empty());
+			Measured measured = rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS);
 
 			requireThat(rig.replaced.size(), "replacementRounds").isEqualTo(1);
 			TierMappingEntry entry = measured.entry();
@@ -270,7 +269,7 @@ public final class TierMeasurementTest
 			rig.answer(PROBLEM_TYPE, TierRig.model(AgentTier.MEDIUM), "case-1-r1", PROBLEM_TYPE.otherAnswer());
 			rig.answer(PROBLEM_TYPE, TierRig.model(AgentTier.HIGH), "case-1-r1", PROBLEM_TYPE.otherAnswer());
 
-			TierMappingEntry entry = rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS, Optional.empty()).entry();
+			TierMappingEntry entry = rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS).entry();
 
 			requireThat(rig.replaced.size(), "replacementRounds").isEqualTo(1);
 			requireThat(entry.passed(), "passed").isFalse();
@@ -301,10 +300,10 @@ public final class TierMeasurementTest
 			for (AgentTier tier : AgentTier.values())
 				rig.answer(PROBLEM_TYPE, TierRig.model(tier), "case-1-r1", PROBLEM_TYPE.otherAnswer());
 
-			TierMappingEntry entry = rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS, Optional.empty()).entry();
+			TierMappingEntry entry = rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS).entry();
 
 			requireThat(entry.measurement().rounds().size(), "rounds").isEqualTo(2);
-			String notice = CampaignTiers.noPassNotice(entry);
+			String notice = BundledTierMappingGenerator.noPassNotice(entry);
 			requireThat(notice, "notice").contains("low 5 of 6 (wrong: case-1-r1)").
 				contains("medium 5 of 6 (wrong: case-1-r1)").contains("high 4 of 6 (wrong: case-1-r1, case-2)").
 				doesNotContain("(wrong: case-1)").doesNotContain("wrong: case-1, ");
@@ -332,7 +331,7 @@ public final class TierMeasurementTest
 			rig.wrong(PROBLEM_TYPE, AgentTier.HIGH, "case-2");
 			rig.wrong(PROBLEM_TYPE, AgentTier.HIGH, "case-3");
 
-			TierMappingEntry entry = rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS, Optional.empty()).entry();
+			TierMappingEntry entry = rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS).entry();
 
 			requireThat(rig.replaced, "replaced").isEmpty();
 			requireThat(entry.passed(), "passed").isFalse();
@@ -363,20 +362,11 @@ public final class TierMeasurementTest
 			rig.wrong(PROBLEM_TYPE, AgentTier.HIGH, "case-1");
 			rig.wrong(PROBLEM_TYPE, AgentTier.HIGH, "case-2");
 			rig.wrong(PROBLEM_TYPE, AgentTier.HIGH, "case-3");
-			rig.store(rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS, Optional.empty()).entry());
-			CampaignTiers tiers = rig.tiers();
-			for (TierProblemType other : TierProblemType.of(RoleAgent.ASSERTION_LINTER))
-			{
-				if (other != PROBLEM_TYPE)
-					rig.store(rig.passedEntry(other, AgentTier.LOW));
-			}
+			TierMappingEntry entry = rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS).entry();
 
-			requireThat(tiers.tier(RoleAgent.ASSERTION_LINTER), "tier").isEqualTo(AgentTier.HIGH);
-			List<String> notices = CampaignTiers.noPassNotices(TierRig.JSON, rig.store, TierRig.CAMPAIGN,
-				TierRig.HARNESS);
+			requireThat(entry.tier(), "tier").isEqualTo(AgentTier.HIGH);
+			String notice = BundledTierMappingGenerator.noPassNotice(entry);
 
-			requireThat(notices.size(), "notices").isEqualTo(1);
-			String notice = notices.getFirst();
 			requireThat(notice, "notice").contains(PROBLEM_TYPE.label()).contains("low 4 of 6").contains("medium 5 of 6").
 				contains("high 3 of 6").contains("case-1");
 		}

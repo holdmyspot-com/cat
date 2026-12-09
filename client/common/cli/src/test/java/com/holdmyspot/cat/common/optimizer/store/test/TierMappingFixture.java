@@ -11,7 +11,6 @@ import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
 import com.holdmyspot.cat.common.optimizer.contract.TierMeasurementRecord;
 import com.holdmyspot.cat.common.optimizer.contract.TierRun;
 import com.holdmyspot.cat.common.optimizer.port.RoleAgents;
-import com.holdmyspot.cat.common.optimizer.store.TierMapping;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -20,8 +19,8 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * Builds the problem type cases and the tier mapping entries that tests store, so that a test that is not about
- * measuring a tier starts with a valid entry for every problem type.
+ * Builds the problem type cases and the tier mapping entries that a measurement would have found, so that a test
+ * that is not about measuring a tier starts with a valid entry.
  */
 public final class TierMappingFixture
 {
@@ -150,43 +149,6 @@ public final class TierMappingFixture
 		RoleAgentResolution high = agents.resolve(problemType.role(), AgentTier.HIGH);
 		return new TierMappingEntry(problemType, harness, AgentTier.HIGH, high.model(), high.effort(),
 			new TierMeasurementRecord(List.of(first, second), List.of(voided), replaced.digest()));
-	}
-
-	/**
-	 * Stores, for every problem type, cases and a passed entry at the default tier of the problem type's role.
-	 *
-	 * @param mapping the tier mapping
-	 * @param harness the harness
-	 * @param agents  resolves the model and effort of each tier
-	 * @throws IOException if the mapping cannot be written or an agent cannot be resolved
-	 */
-	public static void seed(TierMapping mapping, String harness, RoleAgents agents) throws IOException
-	{
-		for (TierProblemType problemType : TierProblemType.values())
-		{
-			AgentTier tier = problemType.role().defaultTier().orElseThrow();
-			seed(mapping, harness, agents, problemType, tier);
-		}
-	}
-
-	/**
-	 * Stores cases and a passed entry for one problem type.
-	 *
-	 * @param mapping the tier mapping
-	 * @param harness the harness
-	 * @param agents  resolves the model and effort of each tier
-	 * @param problemType    the problem type
-	 * @param tier    the tier that the entry names
-	 * @throws IOException if the mapping cannot be written or an agent cannot be resolved
-	 */
-	public static void seed(TierMapping mapping, String harness, RoleAgents agents, TierProblemType problemType,
-		AgentTier tier)
-		throws IOException
-	{
-		ProblemTypeCases cases = mapping.readCases(problemType).orElseGet(() -> cases(problemType, ProblemTypeCases.MINIMUM,
-			""));
-		mapping.writeCases(cases);
-		mapping.writeEntry(passedEntry(harness, cases, tier, agents));
 	}
 
 	/**

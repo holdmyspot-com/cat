@@ -6,7 +6,8 @@ import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageLog;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
-import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
+import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
+import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
@@ -400,7 +401,7 @@ public record TokenUsageProfile(Usage total, List<StageUsage> stages, List<Stage
 	 */
 	public static TokenUsageProfile of(Map<Harness, TrialProfile> bindings, List<SessionUsageRecord> records)
 	{
-		return of(bindings, records, List.of());
+		return of(bindings, records, Map.of());
 	}
 
 	/**
@@ -410,17 +411,18 @@ public record TokenUsageProfile(Usage total, List<StageUsage> stages, List<Stage
 	 *   has no xhigh row.
 	 * @param records every session usage record of the campaign, in the order in which they were written, which decides
 	 *   which record's value a session keeps when its records differ
-	 * @param entries the entries of the stored tier mapping, which decide which tiers the tier merge report calls mapped
+	 * @param bundled the tier that the bundled tier mapping of each harness gives to the problem types that it has an
+	 *   entry for, which decides which tiers the tier merge report calls mapped
 	 * @return the profile
-	 * @throws NullPointerException if an argument is null, or {@code records} or {@code entries} contains null
+	 * @throws NullPointerException if an argument is null, or {@code records} contains null
 	 * @throws IllegalArgumentException if a binding leaves its model or effort open
 	 */
 	public static TokenUsageProfile of(Map<Harness, TrialProfile> bindings, List<SessionUsageRecord> records,
-		List<TierMappingEntry> entries)
+		Map<Harness, Map<TierProblemType, AgentTier>> bundled)
 	{
 		requireThat(bindings, "bindings").isNotNull();
 		requireThat(records, "records").isNotNull();
-		requireThat(entries, "entries").isNotNull();
+		requireThat(bundled, "bundled").isNotNull();
 		for (Map.Entry<Harness, TrialProfile> binding : bindings.entrySet())
 		{
 			TrialProfile profile = binding.getValue();
@@ -496,7 +498,7 @@ public record TokenUsageProfile(Usage total, List<StageUsage> stages, List<Stage
 		evaluatorSessions.sort(Comparator.comparing(EvaluatorSessions::harness).
 			thenComparing(EvaluatorSessions::stage));
 		return new TokenUsageProfile(total, stages, stageSubjects, subjects, withoutCounts, withoutSessionId,
-			bindings, xhigh, evaluatorSessions, TierMergeReport.of(entries, records));
+			bindings, xhigh, evaluatorSessions, TierMergeReport.of(bundled, records));
 	}
 
 	/**

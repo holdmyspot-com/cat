@@ -20,7 +20,6 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -68,23 +67,16 @@ public final class TierMeasurement
 	 *
 	 * @param problemType    the problem type
 	 * @param harness the harness whose agents are measured
-	 * @param stored  the problem type's stored cases, or empty if none are stored, in which case the author writes them
 	 * @return the entry and the cases that it was measured with
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException          if the author or a session fails, or a session does not complete
 	 * @throws InterruptedException if the thread is interrupted
 	 */
-	public Measured measure(TierProblemType problemType, String harness, Optional<ProblemTypeCases> stored)
-		throws IOException, InterruptedException
+	public Measured measure(TierProblemType problemType, String harness) throws IOException, InterruptedException
 	{
 		requireThat(problemType, "problemType").isNotNull();
 		requireThat(harness, "harness").isNotBlank();
-		requireThat(stored, "stored").isNotNull();
-		ProblemTypeCases cases;
-		if (stored.isPresent())
-			cases = stored.get();
-		else
-			cases = author.write(problemType);
+		ProblemTypeCases cases = author.write(problemType);
 		ProblemTypeProbe probe = probes.of(problemType);
 		List<List<TierRun>> rounds = new ArrayList<>();
 		List<TierRun> first = round(problemType, cases, probe);

@@ -20,9 +20,10 @@ import com.holdmyspot.cat.common.optimizer.campaign.PromptAuthorApproach;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
 import com.holdmyspot.cat.common.optimizer.cli.test.GitlessForks;
+import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestLocations;
 import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
-import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
+import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveredTest;
 import com.holdmyspot.cat.common.optimizer.delivery.Delivery;
@@ -180,7 +181,7 @@ public final class DriverHarness
 	private Function<Integer, Optional<List<NeededEdit>>> neededEdits = _ -> Optional.of(List.of());
 	private Function<PromptAuthorBrief, List<PromptAuthorConflict>> conflicts = _ -> List.of();
 	private final FakeAssertionEvaluatorTiers evaluatorTiers = new FakeAssertionEvaluatorTiers();
-	private List<TierMappingEntry> tierEntries = List.of();
+	private Map<Harness, Map<TierProblemType, AgentTier>> bundledTiers = Map.of();
 	private Function<SessionRequest, SessionResult> evaluators = this::scriptedEvaluation;
 	private Function<SessionRequest, SessionResult> rankings = _ -> ranked();
 	private Function<SessionRequest, SessionResult> classifiers = _ -> classified(TrialFailureClass.SELF_RECOVERING);
@@ -439,7 +440,7 @@ public final class DriverHarness
 			new EditableFiles(Set.of(PROMPT), Set.of(), fork), promptSources,
 			new MeasurementIdentity(environment, cellConditions), directory.resolve("campaign.lock"), new Random(7),
 			settings, json,
-			harnesses, temporaryDirectory, evaluatorTiers, () -> tierEntries);
+			harnesses, temporaryDirectory, evaluatorTiers, () -> bundledTiers);
 	}
 
 	/**
@@ -1375,15 +1376,15 @@ public final class DriverHarness
 	}
 
 	/**
-	 * Sets the tier mapping entries that are stored for the campaign's harness.
+	 * Sets the tiers that the bundled tier mapping gives to the problem types.
 	 *
-	 * @param tierEntries the entries
-	 * @throws NullPointerException if {@code tierEntries} is null
+	 * @param bundledTiers the tier of each problem type that the bundled mapping of each harness has an entry for
+	 * @throws NullPointerException if {@code bundledTiers} is null
 	 */
-	public void tierEntries(List<TierMappingEntry> tierEntries)
+	public void bundledTiers(Map<Harness, Map<TierProblemType, AgentTier>> bundledTiers)
 	{
-		Objects.requireNonNull(tierEntries, "tierEntries");
-		this.tierEntries = List.copyOf(tierEntries);
+		Objects.requireNonNull(bundledTiers, "bundledTiers");
+		this.bundledTiers = Map.copyOf(bundledTiers);
 	}
 
 	/**

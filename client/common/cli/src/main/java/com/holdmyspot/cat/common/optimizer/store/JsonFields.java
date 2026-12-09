@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.common.optimizer.store;
 
 import java.util.List;
+import java.util.Set;
 
 import tools.jackson.databind.JsonNode;
 
@@ -53,6 +54,23 @@ final class JsonFields
 	{
 		if (node == null || !node.isObject())
 			throw new IllegalArgumentException(name + ": must be an object");
+	}
+
+	/**
+	 * Requires an object to have no field other than the ones that the format defines.
+	 *
+	 * @param node  the object
+	 * @param names the names of the defined fields
+	 * @throws IllegalArgumentException if the node is not an object or has another field
+	 */
+	static void requireFields(JsonNode node, Set<String> names)
+	{
+		requireObject(node, "document");
+		for (String name : node.propertyNames())
+		{
+			if (!names.contains(name))
+				throw new IllegalArgumentException(name + ": is not a field of the tier mapping format");
+		}
 	}
 
 	/**

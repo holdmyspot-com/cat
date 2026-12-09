@@ -7,7 +7,6 @@ import com.holdmyspot.cat.common.HomeProject;
 import com.holdmyspot.cat.common.JvmScope;
 import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.SessionIgnore;
-import com.holdmyspot.cat.common.installation.CapacityLocks;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
@@ -28,7 +27,6 @@ import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.FileCampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.BundledTierMapping;
 import com.holdmyspot.cat.common.optimizer.store.BundledTierMappings;
-import com.holdmyspot.cat.common.optimizer.store.TierMapping;
 import com.holdmyspot.cat.common.optimizer.store.TrialRecovery;
 import com.holdmyspot.cat.common.optimizer.workspace.Forks;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
@@ -744,40 +742,14 @@ public abstract class AbstractOptimizerCommandScope extends AbstractJvmScope imp
 	protected abstract SessionDirectory openSessionDirectory() throws CommandRefusedException, IOException;
 
 	/**
-	 * Returns the directory that holds the stored tier mapping, which no project owns. It is below the user's CAT lock
-	 * directory and not in the harness's plugin data, because the sandbox of every harness keeps the plugin data
-	 * read-only for the commands that measure, and the lock directory is the one place outside the project that the
-	 * installer lets them write.
-	 *
-	 * @return the directory, which may not exist
-	 * @throws IllegalStateException if this scope is closed
-	 */
-	protected Path tierMappingDirectory()
-	{
-		return CapacityLocks.tierMapping(home());
-	}
-
-	/**
-	 * Returns the stored tier mapping.
-	 *
-	 * @return the mapping
-	 * @throws IllegalStateException if this scope is closed
-	 */
-	final TierMapping tierMapping()
-	{
-		ensureOpen();
-		return new TierMapping(json(), fileReplacer(), tierMappingDirectory());
-	}
-
-	/**
-	 * Returns the tier mapping that CAT bundles for this scope's harness, which a campaign reads before it measures a
-	 * tier locally.
+	 * Returns the tier mapping that CAT bundles for this scope's harness, which a campaign reads for the tier of each
+	 * problem type.
 	 *
 	 * @return the mapping
 	 * @throws IllegalStateException if this scope is closed
 	 * @throws IOException           if the plugin ships no valid tier mapping for the harness
 	 */
-	final BundledTierMapping bundledTierMapping() throws IOException
+	protected BundledTierMapping bundledTierMapping() throws IOException
 	{
 		ensureOpen();
 		return BundledTierMappings.load(json(), harness().commandName());

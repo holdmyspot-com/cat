@@ -5,6 +5,7 @@ import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
+import com.holdmyspot.cat.common.optimizer.contract.RoleAgentResolution;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
 import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
 import com.holdmyspot.cat.common.optimizer.execution.CampaignTiers;
@@ -14,15 +15,19 @@ import com.holdmyspot.cat.common.optimizer.store.BundledTierMapping;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
+import java.util.stream.Stream;
 import org.testng.annotations.Test;
 
 /**
- * Tests how a campaign looks up the tier of a role when CAT bundles a tier mapping: the bundled tier first, and a local
- * measurement only for a problem type that the bundled mapping has no entry for.
+ * Tests how a campaign looks up the tier of a role: the tier that the bundled tier mapping gives each problem type, and
+ * {@code high} for a problem type that it has no entry for, with no measurement and nothing stored outside the
+ * campaign.
  */
 public final class BundledTierLookupTest
 {
@@ -92,88 +97,67 @@ public final class BundledTierLookupTest
 		// Requirement: R-E28
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-mapping")));
+			Path directory = cleanup.add(Files.createTempDirectory("tier-mapping"));
+			TierRig rig = new TierRig(directory);
 			Map<TierProblemType, AgentTier> tiers = allOf(RoleAgent.TRIAL_FAILURE_CLASSIFIER, AgentTier.LOW);
-			tiers.put(TierProblemType.SELF_RECOVERING, AgentTier.HIGH);
+			tiers.put(TierProblemType.SELF_RECOVERING, AgentTier.MEDIUM);
 
 			AgentTier tier = rig.tiers(bundled(tiers)).tier(RoleAgent.TRIAL_FAILURE_CLASSIFIER);
+
+			requireThat(tier, "tier").isEqualTo(AgentTier.MEDIUM);
+			requireThat(rig.sessions, "sessions").isEmpty();
+			requireThat(rig.written, "written").isEmpty();
+			requireEmpty(directory);
+		}
+	}
+
+	/**
+	 * A role whose problem types the bundled mapping lacks runs at {@code high}: no measurement session runs, no problem
+	 * type case is written, and nothing is stored in the tier mapping folder.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void missingBundledEntryRunsAtHighWritesNone() throws IOException
+	{
+		// Requirement: R-E28
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("tier-mapping"));
+			TierRig rig = new TierRig(directory);
+
+			AgentTier tier = rig.tiers(BundledTierMapping.empty(TierRig.HARNESS)).
+				tier(RoleAgent.TRIAL_FAILURE_CLASSIFIER);
 
 			requireThat(tier, "tier").isEqualTo(AgentTier.HIGH);
 			requireThat(rig.sessions, "sessions").isEmpty();
 			requireThat(rig.written, "written").isEmpty();
-			for (TierProblemType problemType : TierProblemType.of(RoleAgent.TRIAL_FAILURE_CLASSIFIER))
-				requireThat(rig.mapping.readEntry(problemType, TierRig.HARNESS).isPresent(), problemType + "Entry").isFalse();
+			requireEmpty(directory);
 		}
 	}
 
 	/**
-	 * The bundled tier wins over a tier that an earlier local measurement stored.
+	 * A problem type that the bundled mapping has no entry for runs at {@code high} while the problem types that it has
+	 * entries for keep their tiers, so the role runs at the highest of them.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
 	@Test
-	public void bundledTierIsReadBeforeLocalEntry() throws IOException
+	public void onlyMissingProblemTypeRunsAtHigh() throws IOException
 	{
 		// Requirement: R-E28
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-mapping")));
-			for (TierProblemType problemType : TierProblemType.of(RoleAgent.TRIAL_FAILURE_CLASSIFIER))
-				rig.store(rig.passedEntry(problemType, AgentTier.HIGH));
-
-			AgentTier tier = rig.tiers(bundled(allOf(RoleAgent.TRIAL_FAILURE_CLASSIFIER, AgentTier.LOW))).
-				tier(RoleAgent.TRIAL_FAILURE_CLASSIFIER);
-
-			requireThat(tier, "tier").isEqualTo(AgentTier.LOW);
-		}
-	}
-
-	/**
-	 * A problem type that the bundled mapping has no entry for is measured locally, and the problem types that it has
-	 * entries for are not.
-	 *
-	 * @throws IOException if the test directory cannot be used
-	 */
-	@Test
-	public void onlyMissingProblemTypeIsMeasured() throws IOException
-	{
-		// Requirement: R-E28
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-mapping")));
-			rig.wrong(TierProblemType.SELF_RECOVERING, AgentTier.LOW, "case-1");
+			Path directory = cleanup.add(Files.createTempDirectory("tier-mapping"));
+			TierRig rig = new TierRig(directory);
 			Map<TierProblemType, AgentTier> tiers = new EnumMap<>(TierProblemType.class);
 			tiers.put(TierProblemType.BLOCKING, AgentTier.LOW);
 
 			AgentTier tier = rig.tiers(bundled(tiers)).tier(RoleAgent.TRIAL_FAILURE_CLASSIFIER);
 
-			requireThat(tier, "tier").isEqualTo(AgentTier.MEDIUM);
-			requireThat(rig.written, "written").isEqualTo(List.of(TierProblemType.SELF_RECOVERING));
-			requireThat(rig.mapping.readEntry(TierProblemType.BLOCKING, TierRig.HARNESS).isPresent(), "blockingEntry").
-				isFalse();
-			requireThat(rig.mapping.readEntry(TierProblemType.SELF_RECOVERING, TierRig.HARNESS).isPresent(),
-				"selfRecoveringEntry").isTrue();
-		}
-	}
-
-	/**
-	 * A bundled mapping that lists no entry leaves every problem type to the local measurement, as before CAT bundled
-	 * a mapping.
-	 *
-	 * @throws IOException if the test directory cannot be used
-	 */
-	@Test
-	public void emptyBundleMeasuresLocally() throws IOException
-	{
-		// Requirement: R-E28
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-mapping")));
-
-			AgentTier tier = rig.tiers(BundledTierMapping.empty(TierRig.HARNESS)).tier(RoleAgent.TRIAL_FAILURE_CLASSIFIER);
-
-			requireThat(tier, "tier").isEqualTo(AgentTier.LOW);
-			requireThat(rig.written, "written").isEqualTo(List.of(TierProblemType.BLOCKING, TierProblemType.SELF_RECOVERING));
+			requireThat(tier, "tier").isEqualTo(AgentTier.HIGH);
+			requireThat(rig.sessions, "sessions").isEmpty();
+			requireEmpty(directory);
 		}
 	}
 
@@ -200,6 +184,100 @@ public final class BundledTierLookupTest
 	}
 
 	/**
+	 * A campaign keeps {@code high} for a problem type that the bundled mapping lacked when it started, even when a
+	 * newer plugin bundles a lower tier for it.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void campaignKeepsHighForMissingEntry() throws IOException
+	{
+		// Requirement: R-E28
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-mapping")));
+			requireThat(rig.tiers(BundledTierMapping.empty(TierRig.HARNESS)).tier(RoleAgent.ASSERTION_LINTER), "first").
+				isEqualTo(AgentTier.HIGH);
+
+			CampaignTiers resumed = rig.tiers(bundled(allOf(RoleAgent.ASSERTION_LINTER, AgentTier.LOW)));
+
+			requireThat(resumed.tier(RoleAgent.ASSERTION_LINTER), "afterResume").isEqualTo(AgentTier.HIGH);
+		}
+	}
+
+	/**
+	 * A session that decides several problem types runs at the highest tier among them.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void severalProblemTypesRunAtHighestTier() throws IOException
+	{
+		// Requirement: R-E28
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-mapping")));
+			List<TierProblemType> problemTypes = TierProblemType.of(RoleAgent.ASSERTION_LINTER);
+			List<AgentTier> tiers = List.of(AgentTier.LOW, AgentTier.MEDIUM, AgentTier.LOW, AgentTier.MEDIUM,
+				AgentTier.LOW);
+			Map<TierProblemType, AgentTier> bundledTiers = new EnumMap<>(TierProblemType.class);
+			for (int i = 0; i < problemTypes.size(); ++i)
+				bundledTiers.put(problemTypes.get(i), tiers.get(i));
+
+			CampaignTiers campaignTiers = rig.tiers(bundled(bundledTiers));
+
+			requireThat(campaignTiers.tier(RoleAgent.ASSERTION_LINTER), "tier").isEqualTo(AgentTier.MEDIUM);
+			requireThat(campaignTiers.profile(RoleAgent.ASSERTION_LINTER), "profile").
+				isEqualTo(rig.profile(RoleAgent.ASSERTION_LINTER, AgentTier.MEDIUM));
+		}
+	}
+
+	/**
+	 * The classifier runs at the higher tier of the {@code blocking} and {@code self_recovering} entries.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void classifierRunsAtHigherOfItsProblemTypes() throws IOException
+	{
+		// Requirement: R-E28
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-mapping")));
+			Map<TierProblemType, AgentTier> tiers = new EnumMap<>(TierProblemType.class);
+			tiers.put(TierProblemType.BLOCKING, AgentTier.LOW);
+			tiers.put(TierProblemType.SELF_RECOVERING, AgentTier.MEDIUM);
+
+			requireThat(rig.tiers(bundled(tiers)).tier(RoleAgent.TRIAL_FAILURE_CLASSIFIER), "tier").
+				isEqualTo(AgentTier.MEDIUM);
+		}
+	}
+
+	/**
+	 * A session that failed and is retried runs at the same tier: asking again for the tier of a role gives the tier
+	 * that the first session ran at.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void retryRunsAtSameTier() throws IOException
+	{
+		// Requirement: R-E28
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-mapping")));
+			CampaignTiers campaignTiers = rig.tiers(bundled(allOf(RoleAgent.TRIAL_FAILURE_CLASSIFIER, AgentTier.MEDIUM)));
+
+			AgentTier first = campaignTiers.tier(RoleAgent.TRIAL_FAILURE_CLASSIFIER);
+			AgentTier retry = campaignTiers.tier(RoleAgent.TRIAL_FAILURE_CLASSIFIER);
+
+			requireThat(first, "first").isEqualTo(AgentTier.MEDIUM);
+			requireThat(retry, "retry").isEqualTo(first);
+			requireThat(rig.sessions, "sessions").isEmpty();
+		}
+	}
+
+	/**
 	 * A bundled mapping of another harness is refused, because its tiers say nothing about this harness's models.
 	 *
 	 * @throws IOException if the test directory cannot be used
@@ -220,28 +298,85 @@ public final class BundledTierLookupTest
 	}
 
 	/**
-	 * The notices of problem types where no tier passed come from measured entries, so a bundled pin has none and does
-	 * not make the notices fail.
+	 * A harness whose tier agents bind a model alias, which the harness can move to a newer model, gets a notice that
+	 * the bundled tiers may no longer suit the model that the alias names.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
 	@Test
-	public void bundledPinHasNoNotice() throws IOException
+	public void aliasModelGetsStaleBindingNotice() throws IOException
 	{
 		// Requirement: R-E28
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-mapping")));
-			Map<TierProblemType, AgentTier> tiers = allOf(RoleAgent.ASSERTION_LINTER, AgentTier.MEDIUM);
-			tiers.putAll(allOf(RoleAgent.TRIAL_FAILURE_CLASSIFIER, AgentTier.LOW));
-			CampaignTiers campaignTiers = rig.tiers(bundled(tiers));
-			campaignTiers.tier(RoleAgent.ASSERTION_LINTER);
-			campaignTiers.tier(RoleAgent.TRIAL_FAILURE_CLASSIFIER);
+			rig.agents.define(new RoleAgentResolution(RoleAgent.ASSERTION_LINTER.agentName(AgentTier.LOW), "haiku",
+				"low"));
+			rig.agents.define(new RoleAgentResolution(RoleAgent.ASSERTION_LINTER.agentName(AgentTier.MEDIUM), "sonnet",
+				"medium"));
 
-			List<String> notices = CampaignTiers.noPassNotices(TierRig.JSON, rig.store, TierRig.CAMPAIGN,
-				TierRig.HARNESS);
+			Optional<String> notice = CampaignTiers.aliasNotice(bundled(allOf(RoleAgent.ASSERTION_LINTER, AgentTier.LOW)),
+				rig.agents);
 
-			requireThat(notices, "notices").isEmpty();
+			requireThat(notice.isPresent(), "present").isTrue();
+			requireThat(notice.get(), "notice").contains("haiku").contains("sonnet").contains("no longer suit");
+		}
+	}
+
+	/**
+	 * A harness whose tier agents bind model names that carry a version gets no notice, because a version does not
+	 * move.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void versionedModelGetsNoNotice() throws IOException
+	{
+		// Requirement: R-E28
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-mapping")));
+			rig.defineTiers("-1");
+
+			Optional<String> notice = CampaignTiers.aliasNotice(bundled(allOf(RoleAgent.ASSERTION_LINTER, AgentTier.LOW)),
+				rig.agents);
+
+			requireThat(notice.isPresent(), "present").isFalse();
+		}
+	}
+
+	/**
+	 * A bundled mapping that lists no entry has no tier that an alias can make stale, so it gets no notice.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void emptyBundleGetsNoAliasNotice() throws IOException
+	{
+		// Requirement: R-E28
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-mapping")));
+			rig.agents.define(new RoleAgentResolution(RoleAgent.ASSERTION_LINTER.agentName(AgentTier.LOW), "haiku",
+				"low"));
+
+			Optional<String> notice = CampaignTiers.aliasNotice(BundledTierMapping.empty(TierRig.HARNESS), rig.agents);
+
+			requireThat(notice.isPresent(), "present").isFalse();
+		}
+	}
+
+	/**
+	 * Requires that a folder holds nothing, which is how a test shows that no code stored a tier mapping in it.
+	 *
+	 * @param directory the folder
+	 * @throws IOException if the folder cannot be listed
+	 */
+	private static void requireEmpty(Path directory) throws IOException
+	{
+		try (Stream<Path> stored = Files.list(directory))
+		{
+			requireThat(stored.toList(), "stored").isEmpty();
 		}
 	}
 }

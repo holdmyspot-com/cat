@@ -2,41 +2,27 @@ package com.holdmyspot.cat.common.optimizer.report.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
-import com.holdmyspot.cat.common.TemporaryDirectories;
-import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
-import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCases;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
 import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
-import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
-import com.holdmyspot.cat.common.optimizer.port.test.FakeRoleAgents;
 import com.holdmyspot.cat.common.optimizer.report.TierMergeReport;
 import com.holdmyspot.cat.common.optimizer.report.TierMergeReport.Candidate;
-import com.holdmyspot.cat.common.optimizer.store.TierMapping;
-import com.holdmyspot.cat.common.optimizer.store.test.TierMappingFixture;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalDouble;
 import org.testng.annotations.Test;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Tests {@link TierMergeReport}.
  */
 public final class TierMergeReportTest
 {
-	private static final String CLAUDE = Harness.CLAUDE.commandName();
-	private static final FakeRoleAgents AGENTS = new FakeRoleAgents();
-
 	/**
 	 * Creates the test.
 	 */
@@ -45,36 +31,36 @@ public final class TierMergeReportTest
 	}
 
 	/**
-	 * Returns an entry that names a tier for a problem type.
-	 *
-	 * @param harness the harness
-	 * @param problemType the problem type
-	 * @param tier the tier that the entry names
-	 * @return the entry
-	 * @throws IOException if an agent cannot be resolved
-	 */
-	private static TierMappingEntry entry(String harness, TierProblemType problemType, AgentTier tier) throws IOException
-	{
-		return TierMappingFixture.passedEntry(harness, TierMappingFixture.cases(problemType, ProblemTypeCases.MINIMUM, ""),
-			tier,
-			AGENTS);
-	}
-
-	/**
-	 * Returns an entry for each problem type of a role, each naming the same tier.
+	 * Returns the bundled tiers of a harness that give the same tier to every problem type of a role.
 	 *
 	 * @param harness the harness
 	 * @param role the role
-	 * @param tier the tier that every entry names
-	 * @return the entries
-	 * @throws IOException if an agent cannot be resolved
+	 * @param tier the tier that every problem type of the role maps to
+	 * @return the tiers that the bundled mapping of each harness gives, modifiable
 	 */
-	private static List<TierMappingEntry> entries(String harness, RoleAgent role, AgentTier tier) throws IOException
+	private static Map<Harness, Map<TierProblemType, AgentTier>> bundled(Harness harness, RoleAgent role,
+		AgentTier tier)
 	{
-		List<TierMappingEntry> entries = new ArrayList<>();
+		Map<Harness, Map<TierProblemType, AgentTier>> bundled = new EnumMap<>(Harness.class);
+		addRole(bundled, harness, role, tier);
+		return bundled;
+	}
+
+	/**
+	 * Adds the bundled tiers of every problem type of a role.
+	 *
+	 * @param bundled the tiers that the bundled mapping of each harness gives
+	 * @param harness the harness
+	 * @param role the role
+	 * @param tier the tier that every problem type of the role maps to
+	 */
+	private static void addRole(Map<Harness, Map<TierProblemType, AgentTier>> bundled, Harness harness,
+		RoleAgent role, AgentTier tier)
+	{
+		Map<TierProblemType, AgentTier> tiers = bundled.computeIfAbsent(harness,
+			_ -> new EnumMap<>(TierProblemType.class));
 		for (TierProblemType problemType : TierProblemType.of(role))
-			entries.add(entry(harness, problemType, tier));
-		return entries;
+			tiers.put(problemType, tier);
 	}
 
 	/**
@@ -116,21 +102,20 @@ public final class TierMergeReportTest
 	/**
 	 * A tier that no entry of the role and harness names is reported with the role, the harness, the tier, the tier
 	 * below it and the mean input and output tokens per session over the sessions that have counts.
-	 *
-	 * @throws IOException if an agent cannot be resolved
 	 */
 	@Test
-	public void unmappedTierIsReportedWithItsMean() throws IOException
+	public void unmappedTierIsReportedWithItsMean()
 	{
 		// Requirement: R-E29
-		List<TierMappingEntry> entries = entries(CLAUDE, RoleAgent.ASSERTION_LINTER, AgentTier.LOW);
+		Map<Harness, Map<TierProblemType, AgentTier>> bundled = bundled(Harness.CLAUDE, RoleAgent.ASSERTION_LINTER,
+			AgentTier.LOW);
 		List<SessionUsageRecord> records = List.of(
 			session(Harness.CLAUDE, RoleAgent.ASSERTION_LINTER, AgentTier.MEDIUM, "s1", new TokenUsage(1_000, 0, 200, 0)),
 			session(Harness.CLAUDE, RoleAgent.ASSERTION_LINTER, AgentTier.MEDIUM, "s2", new TokenUsage(3_000, 0, 400, 0)),
 			session(Harness.CLAUDE, RoleAgent.ASSERTION_LINTER, AgentTier.MEDIUM, "s3", null),
 			session(Harness.CLAUDE, RoleAgent.ASSERTION_LINTER, AgentTier.LOW, "s4", new TokenUsage(9_000, 0, 900, 0)));
 
-		TierMergeReport report = TierMergeReport.of(entries, records);
+		TierMergeReport report = TierMergeReport.of(bundled, records);
 
 		Candidate medium = candidate(report, RoleAgent.ASSERTION_LINTER, Harness.CLAUDE, AgentTier.MEDIUM);
 		requireThat(medium, "medium").isNotNull();
@@ -145,18 +130,18 @@ public final class TierMergeReportTest
 	}
 
 	/**
-	 * A tier that some entry of the role names is not reported, even if the other entries name another tier.
-	 *
-	 * @throws IOException if an agent cannot be resolved
+	 * A tier that the bundled mapping gives to some problem type of the role is not reported, even if it gives
+	 * another tier to the others.
 	 */
 	@Test
-	public void tierThatAnEntryNamesIsNotReported() throws IOException
+	public void tierThatAnEntryNamesIsNotReported()
 	{
 		// Requirement: R-E29
-		List<TierMappingEntry> entries = new ArrayList<>(entries(CLAUDE, RoleAgent.ASSERTION_LINTER, AgentTier.LOW));
-		entries.set(0, entry(CLAUDE, TierProblemType.of(RoleAgent.ASSERTION_LINTER).getFirst(), AgentTier.MEDIUM));
+		Map<Harness, Map<TierProblemType, AgentTier>> bundled = bundled(Harness.CLAUDE, RoleAgent.ASSERTION_LINTER,
+			AgentTier.LOW);
+		bundled.get(Harness.CLAUDE).put(TierProblemType.of(RoleAgent.ASSERTION_LINTER).getFirst(), AgentTier.MEDIUM);
 
-		TierMergeReport report = TierMergeReport.of(entries, List.of());
+		TierMergeReport report = TierMergeReport.of(bundled, List.of());
 
 		requireThat(candidate(report, RoleAgent.ASSERTION_LINTER, Harness.CLAUDE, AgentTier.MEDIUM), "medium").isNull();
 		requireThat(candidate(report, RoleAgent.ASSERTION_LINTER, Harness.CLAUDE, AgentTier.HIGH), "high").isNotNull();
@@ -164,23 +149,18 @@ public final class TierMergeReportTest
 	}
 
 	/**
-	 * An entry that records that no tier passed maps {@code high}, so {@code high} is not reported.
-	 *
-	 * @throws IOException if an agent cannot be resolved
+	 * A problem type that the bundled mapping lacks runs at {@code high}, so {@code high} is not reported for a role
+	 * that the bundled mapping has another entry for.
 	 */
 	@Test
-	public void noPassEntryMapsHigh() throws IOException
+	public void lackingProblemTypeMapsHigh()
 	{
 		// Requirement: R-E29
-		List<TierMappingEntry> entries = new ArrayList<>(entries(CLAUDE, RoleAgent.TRIAL_FAILURE_CLASSIFIER,
-			AgentTier.LOW));
-		TierProblemType blocking = TierProblemType.BLOCKING;
-		entries.set(0, TierMappingFixture.noPassEntry(CLAUDE, TierMappingFixture.cases(blocking, ProblemTypeCases.MINIMUM,
-			""),
-			AGENTS));
-		requireThat(entries.get(0).passed(), "passed").isFalse();
+		Map<Harness, Map<TierProblemType, AgentTier>> bundled = new EnumMap<>(Harness.class);
+		bundled.put(Harness.CLAUDE, new EnumMap<>(Map.of(TierProblemType.BLOCKING, AgentTier.LOW)));
+		requireThat(TierProblemType.of(RoleAgent.TRIAL_FAILURE_CLASSIFIER).size(), "problemTypes").isGreaterThan(1);
 
-		TierMergeReport report = TierMergeReport.of(entries, List.of());
+		TierMergeReport report = TierMergeReport.of(bundled, List.of());
 
 		requireThat(candidate(report, RoleAgent.TRIAL_FAILURE_CLASSIFIER, Harness.CLAUDE, AgentTier.HIGH), "high").
 			isNull();
@@ -191,16 +171,15 @@ public final class TierMergeReportTest
 
 	/**
 	 * {@code low} is never reported, even if no entry names it.
-	 *
-	 * @throws IOException if an agent cannot be resolved
 	 */
 	@Test
-	public void lowIsNeverReported() throws IOException
+	public void lowIsNeverReported()
 	{
 		// Requirement: R-E29
-		List<TierMappingEntry> entries = entries(CLAUDE, RoleAgent.ASSERTION_LINTER, AgentTier.HIGH);
+		Map<Harness, Map<TierProblemType, AgentTier>> bundled = bundled(Harness.CLAUDE, RoleAgent.ASSERTION_LINTER,
+			AgentTier.HIGH);
 
-		TierMergeReport report = TierMergeReport.of(entries, List.of());
+		TierMergeReport report = TierMergeReport.of(bundled, List.of());
 
 		requireThat(candidate(report, RoleAgent.ASSERTION_LINTER, Harness.CLAUDE, AgentTier.LOW), "low").isNull();
 		requireThat(candidate(report, RoleAgent.ASSERTION_LINTER, Harness.CLAUDE, AgentTier.MEDIUM), "medium").
@@ -211,18 +190,17 @@ public final class TierMergeReportTest
 	/**
 	 * An unmapped tier with no session that has token counts is reported with the statement that it has none and with
 	 * no mean.
-	 *
-	 * @throws IOException if an agent cannot be resolved
 	 */
 	@Test
-	public void unmappedTierWithoutCountsHasNoMean() throws IOException
+	public void unmappedTierWithoutCountsHasNoMean()
 	{
 		// Requirement: R-E29
-		List<TierMappingEntry> entries = entries(CLAUDE, RoleAgent.ASSERTION_LINTER, AgentTier.LOW);
+		Map<Harness, Map<TierProblemType, AgentTier>> bundled = bundled(Harness.CLAUDE, RoleAgent.ASSERTION_LINTER,
+			AgentTier.LOW);
 		List<SessionUsageRecord> records = List.of(
 			session(Harness.CLAUDE, RoleAgent.ASSERTION_LINTER, AgentTier.MEDIUM, "s1", null));
 
-		TierMergeReport report = TierMergeReport.of(entries, records);
+		TierMergeReport report = TierMergeReport.of(bundled, records);
 
 		Candidate medium = candidate(report, RoleAgent.ASSERTION_LINTER, Harness.CLAUDE, AgentTier.MEDIUM);
 		requireThat(medium.counted(), "counted").isEqualTo(0);
@@ -236,20 +214,19 @@ public final class TierMergeReportTest
 	/**
 	 * A role with no entry for a harness is not reported for that harness, and the records of another harness do not
 	 * count.
-	 *
-	 * @throws IOException if an agent cannot be resolved
 	 */
 	@Test
-	public void roleWithoutEntryIsNotReported() throws IOException
+	public void roleWithoutEntryIsNotReported()
 	{
 		// Requirement: R-E29
-		List<TierMappingEntry> entries = new ArrayList<>(entries(CLAUDE, RoleAgent.ASSERTION_LINTER, AgentTier.LOW));
-		entries.addAll(entries(Harness.CODEX.commandName(), RoleAgent.TRIAL_FAILURE_CLASSIFIER, AgentTier.LOW));
+		Map<Harness, Map<TierProblemType, AgentTier>> bundled = bundled(Harness.CLAUDE, RoleAgent.ASSERTION_LINTER,
+			AgentTier.LOW);
+		addRole(bundled, Harness.CODEX, RoleAgent.TRIAL_FAILURE_CLASSIFIER, AgentTier.LOW);
 		List<SessionUsageRecord> records = List.of(
 			session(Harness.CODEX, RoleAgent.ASSERTION_LINTER, AgentTier.MEDIUM, "s1", new TokenUsage(500, 0, 50, 0)),
 			session(Harness.CLAUDE, RoleAgent.ASSERTION_LINTER, AgentTier.MEDIUM, "s2", new TokenUsage(100, 0, 10, 0)));
 
-		TierMergeReport report = TierMergeReport.of(entries, records);
+		TierMergeReport report = TierMergeReport.of(bundled, records);
 
 		requireThat(candidate(report, RoleAgent.ASSERTION_LINTER, Harness.CODEX, AgentTier.MEDIUM), "codexLinter").
 			isNull();
@@ -266,21 +243,20 @@ public final class TierMergeReportTest
 	/**
 	 * A role that has one agent and no tiers is never reported, however many sessions it ran, and a session counts once
 	 * for each harness session ID.
-	 *
-	 * @throws IOException if an agent cannot be resolved
 	 */
 	@Test
-	public void singleTierRolesAreNeverReported() throws IOException
+	public void singleTierRolesAreNeverReported()
 	{
 		// Requirement: R-E29
-		List<TierMappingEntry> entries = entries(CLAUDE, RoleAgent.ASSERTION_LINTER, AgentTier.LOW);
+		Map<Harness, Map<TierProblemType, AgentTier>> bundled = bundled(Harness.CLAUDE, RoleAgent.ASSERTION_LINTER,
+			AgentTier.LOW);
 		SessionUsageRecord repeated = session(Harness.CLAUDE, RoleAgent.ASSERTION_LINTER, AgentTier.MEDIUM, "s1",
 			new TokenUsage(100, 0, 10, 0));
 		List<SessionUsageRecord> records = List.of(repeated, repeated,
 			new SessionUsageRecord(Harness.CLAUDE, OptimizationStage.DERIVATION, "contract author",
 				RoleAgent.CONTRACT_AUTHOR.agentName(), "s2", "model", "effort", new TokenUsage(5_000, 0, 500, 0)));
 
-		TierMergeReport report = TierMergeReport.of(entries, records);
+		TierMergeReport report = TierMergeReport.of(bundled, records);
 
 		for (Candidate candidate : report.candidates())
 			requireThat(candidate.role(), "role").isEqualTo(RoleAgent.ASSERTION_LINTER);
@@ -291,39 +267,26 @@ public final class TierMergeReportTest
 
 	/**
 	 * The report names the role, the harness, the tier, the tier below it and the mean in its text, says that it only
-	 * recommends, and leaves every stored entry as it was.
-	 *
-	 * @throws IOException if the mapping cannot be written or read
+	 * recommends, and leaves the bundled tiers as they were.
 	 */
 	@Test
-	public void reportOnlyRecommends() throws IOException
+	public void reportOnlyRecommends()
 	{
 		// Requirement: R-E29
-		try (TemporaryDirectories scope = new TemporaryDirectories())
-		{
-			TierMapping mapping = new TierMapping(JsonMapper.builder().build(), Yielding.fileReplacer(),
-				scope.add(Files.createTempDirectory("tier-merge")));
-			for (TierProblemType problemType : TierProblemType.values())
-				TierMappingFixture.seed(mapping, CLAUDE, AGENTS, problemType, AgentTier.LOW);
-			List<TierMappingEntry> stored = new ArrayList<>();
-			for (TierProblemType problemType : TierProblemType.values())
-				stored.add(mapping.readEntry(problemType, CLAUDE).orElseThrow());
-			List<SessionUsageRecord> records = List.of(
-				session(Harness.CLAUDE, RoleAgent.TRIAL_FAILURE_CLASSIFIER, AgentTier.MEDIUM, "s1",
-					new TokenUsage(1_200, 0, 80, 0)));
+		Map<Harness, Map<TierProblemType, AgentTier>> bundled = bundled(Harness.CLAUDE,
+			RoleAgent.TRIAL_FAILURE_CLASSIFIER, AgentTier.LOW);
+		Map<TierProblemType, AgentTier> before = new EnumMap<>(bundled.get(Harness.CLAUDE));
+		List<SessionUsageRecord> records = List.of(
+			session(Harness.CLAUDE, RoleAgent.TRIAL_FAILURE_CLASSIFIER, AgentTier.MEDIUM, "s1",
+				new TokenUsage(1_200, 0, 80, 0)));
 
-			TierMergeReport report = TierMergeReport.of(stored, records);
+		TierMergeReport report = TierMergeReport.of(bundled, records);
 
-			String text = String.join("\n", report.render());
-			requireThat(text, "text").contains("trial failure classifier on claude: medium").
-				contains("merge into low").contains("mean input 1200.0").contains("mean output 80.0").
-				contains("recommendation only");
-			Map<TierProblemType, TierMappingEntry> after = new EnumMap<>(TierProblemType.class);
-			for (TierProblemType problemType : TierProblemType.values())
-				after.put(problemType, mapping.readEntry(problemType, CLAUDE).orElseThrow());
-			for (TierMappingEntry entry : stored)
-				requireThat(after.get(entry.problemType()), "entry").isEqualTo(entry);
-			requireThat(TierMergeReport.of(List.of(), records).render().isEmpty(), "withoutEntries").isTrue();
-		}
+		String text = String.join("\n", report.render());
+		requireThat(text, "text").contains("trial failure classifier on claude: medium").
+			contains("merge into low").contains("mean input 1200.0").contains("mean output 80.0").
+			contains("recommendation only");
+		requireThat(bundled.get(Harness.CLAUDE), "after").isEqualTo(before);
+		requireThat(TierMergeReport.of(Map.of(), records).render().isEmpty(), "withoutEntries").isTrue();
 	}
 }

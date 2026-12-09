@@ -8,10 +8,10 @@ import com.holdmyspot.cat.common.optimizer.campaign.MeasurementCondition;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementIdentity;
 import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
+import com.holdmyspot.cat.common.optimizer.port.BundledTiers;
 import com.holdmyspot.cat.common.optimizer.port.CandidateOverlays;
 import com.holdmyspot.cat.common.optimizer.port.HostInterruptSignal;
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
-import com.holdmyspot.cat.common.optimizer.port.StoredTierEntries;
 import com.holdmyspot.cat.common.optimizer.port.WorkspacePort;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 
@@ -61,8 +61,8 @@ import tools.jackson.databind.json.JsonMapper;
  * @param temporaryDirectory the directory under which the driver creates its temporary directories; the process
  *   temporary directory of the command that runs the driver
  * @param evaluatorTiers resolves the owner harness's assertion evaluator agents to their model and effort
- * @param tierEntries reads the tier mapping entries that are stored for the owner harness, from which the status
- *   reports the tiers that no stored problem type maps to
+ * @param bundledTiers reads the tiers that the bundled tier mapping gives to the owner harness's problem types, from
+ *   which the status reports the tiers that no problem type maps to
  */
 public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPort sessions, WorkspacePort workspace,
 	HostInterruptSignal interrupts, Clock clock, CandidateOverlays overlays, EvaluatorProtocol evaluator,
@@ -73,7 +73,7 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 	EditableFiles editableFiles, Set<Path> promptSources, MeasurementIdentity environment, Path lockFile,
 	RandomGenerator random,
 	SliceSettings settings, JsonMapper json, Map<Harness, SessionPort> evaluationSessions,
-	Path temporaryDirectory, AssertionEvaluatorTiers evaluatorTiers, StoredTierEntries tierEntries)
+	Path temporaryDirectory, AssertionEvaluatorTiers evaluatorTiers, BundledTiers bundledTiers)
 {
 	/**
 	 * Creates a context.
@@ -107,7 +107,7 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 	 * @param evaluationSessions the selected evaluation harnesses' session ports
 	 * @param temporaryDirectory the directory under which the driver creates its temporary directories
 	 * @param evaluatorTiers resolves the owner harness's assertion evaluator agents to their model and effort
-	 * @param tierEntries reads the tier mapping entries that are stored for the owner harness
+	 * @param bundledTiers reads the tiers that the bundled tier mapping gives to the owner harness's problem types
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code environment} records a condition that only sessions observe
 	 */
@@ -146,7 +146,7 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 		requireThat(json, "json").isNotNull();
 		requireThat(temporaryDirectory, "temporaryDirectory").isNotNull();
 		requireThat(evaluatorTiers, "evaluatorTiers").isNotNull();
-		requireThat(tierEntries, "tierEntries").isNotNull();
+		requireThat(bundledTiers, "bundledTiers").isNotNull();
 		promptSources = Set.copyOf(promptSources);
 		evaluationSessions = Map.copyOf(evaluationSessions);
 	}
@@ -194,7 +194,7 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 		this(fileLocks, store, sessions, workspace, interrupts, clock, overlays, evaluator, classifier, ranking,
 			promptAuthor,
 			values, deliverer, calibrator, terminator, leftoverSessions, editableFiles, promptSources, environment, lockFile,
-			random, settings, json, Map.of(), temporaryDirectory, evaluatorTiers, StoredTierEntries.NONE);
+			random, settings, json, Map.of(), temporaryDirectory, evaluatorTiers, BundledTiers.NONE);
 	}
 
 	/**
@@ -240,6 +240,6 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 		this(fileLocks, store, sessions, workspace, interrupts, clock, overlays, evaluator, classifier, ranking,
 			promptAuthor, values, deliverer, calibrator, terminator, leftoverSessions, editableFiles, promptSources,
 			environment, lockFile, random, settings, json, evaluationSessions, temporaryDirectory, evaluatorTiers,
-			StoredTierEntries.NONE);
+			BundledTiers.NONE);
 	}
 }

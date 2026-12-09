@@ -37,10 +37,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Development;
 import com.holdmyspot.cat.common.optimizer.campaign.FailureKind;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
-import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCase;
-import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCases;
 import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
-import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
 import com.holdmyspot.cat.common.optimizer.campaign.Header;
 import com.holdmyspot.cat.common.optimizer.campaign.Lifecycle;
@@ -138,8 +135,6 @@ import com.holdmyspot.cat.common.optimizer.lint.TrialCheckFailure;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.FileCampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.FileCandidateOverlays;
-import com.holdmyspot.cat.common.optimizer.store.TierMapping;
-import com.holdmyspot.cat.common.optimizer.store.test.TierMappingFixture;
 import com.holdmyspot.cat.common.optimizer.statistics.CapCalibrationException;
 import com.holdmyspot.cat.common.optimizer.statistics.ComparisonBoundaries;
 import com.holdmyspot.cat.common.optimizer.statistics.DecisionBoundaries;
@@ -567,8 +562,8 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that the status of a campaign reports, from the tier mapping that is stored for the campaign's harness
-	 * and the sessions that the campaign recorded, the tiers that no stored problem type maps to.
+	 * Verifies that the status of a campaign reports, from the tier mapping that CAT bundles for the campaign's harness
+	 * and the sessions that the campaign recorded, the tiers that no problem type maps to.
 	 */
 	@Test
 	public void statusReportsTheTierMergeCandidates() throws Exception
@@ -579,11 +574,10 @@ public final class OptimizerCoreTest
 			Project project = project(scope, Harness.CLAUDE, true);
 			try (TestOptimizerCommandScope<FakeSessionPort> command = project.scope(Harness.CLAUDE))
 			{
-				TierMapping mapping = new TierMapping(JsonMapper.builder().build(), Yielding.fileReplacer(),
-					command.tierMappingFolder());
+				Map<TierProblemType, AgentTier> bundled = new EnumMap<>(TierProblemType.class);
 				for (TierProblemType problemType : TierProblemType.of(RoleAgent.ASSERTION_LINTER))
-					TierMappingFixture.seed(mapping, Harness.CLAUDE.commandName(), command.roleAgents(), problemType,
-						AgentTier.LOW);
+					bundled.put(problemType, AgentTier.LOW);
+				command.bundledTiers(bundled);
 				CampaignStore store = OptimizerCommandScopeSecrets.getOptimizerCommandScopeAccess().store(command);
 				store.appendSessionUsage(project.campaign(), new SessionUsageRecord(Harness.CLAUDE,
 					OptimizationStage.LINT, "assertion linter", RoleAgent.ASSERTION_LINTER.agentName(AgentTier.MEDIUM),
@@ -1072,7 +1066,6 @@ public final class OptimizerCoreTest
 				SessionRole.TRIAL_FAILURE_CLASSIFIER, "trial-failure-classifier-low");
 			for (String agent : new HashSet<>(agents.values()))
 				repository.scope().roleAgents().define(new RoleAgentResolution(agent, agent + "-model", agent + "-effort"));
-			seedTierMapping(repository.scope());
 
 			repository.core().start(Path.of("CLAUDE.md"));
 
@@ -2050,24 +2043,8 @@ public final class OptimizerCoreTest
 			}
 		}
 		scope.add(command.home());
-		seedTierMapping(command);
 		return new Repository(root, command, sessions.get(), new OptimizerCore(command), trialEnd,
 			authorEnd);
-	}
-
-	/**
-	 * Stores, for every problem type, a passed tier mapping entry at the role's default tier, so that the command
-	 * measures no tier. The entries name the models that the scope's role agents resolve to now, so a test that changes
-	 * them stores the entries again.
-	 *
-	 * @param command the command scope
-	 * @throws IOException if the mapping cannot be written
-	 */
-	private static void seedTierMapping(TestOptimizerCommandScope<?> command) throws IOException
-	{
-		TierMapping mapping = new TierMapping(JsonMapper.builder().build(), Yielding.fileReplacer(),
-			command.tierMappingFolder());
-		TierMappingFixture.seed(mapping, Harness.CLAUDE.commandName(), command.roleAgents());
 	}
 
 	/**
@@ -3261,14 +3238,14 @@ public final class OptimizerCoreTest
 
 
 	/**
-	 * Checks that every assertion lint of a campaign runs at the highest tier that the stored mapping gives the five
+	 * Checks that every assertion lint of a campaign runs at the highest tier that the bundled mapping gives the five
 	 * linter problem types, under that tier's model and effort, that no tier is measured, and that the lints that follow
 	 * a paused retry run at the same tier.
 	 *
 	 * @throws Exception if the model-free command or campaign fixture fails
 	 */
 	@Test
-	public void assertionLintsRunAtTheStoredTier() throws Exception
+	public void assertionLintsRunAtTheBundledTier() throws Exception
 	{
 		// Requirement: R-E28
 		try (TemporaryDirectories scope = new TemporaryDirectories())
@@ -3281,15 +3258,15 @@ public final class OptimizerCoreTest
 				agents.define(new RoleAgentResolution(RoleAgent.ASSERTION_LINTER.agentName(tier),
 					"linter-" + tier.suffix() + "-model", "linter-" + tier.suffix() + "-effort"));
 			}
-			TierMapping mapping = new TierMapping(JsonMapper.builder().build(), Yielding.fileReplacer(),
-				repository.scope().tierMappingFolder());
+			Map<TierProblemType, AgentTier> bundled = new EnumMap<>(TierProblemType.class);
 			for (TierProblemType problemType : TierProblemType.of(RoleAgent.ASSERTION_LINTER))
 			{
 				AgentTier tier = AgentTier.MEDIUM;
 				if (problemType == TierProblemType.ASSERTION_NEEDS_DECOMPOSITION)
 					tier = AgentTier.HIGH;
-				TierMappingFixture.seed(mapping, Harness.CLAUDE.commandName(), agents, problemType, tier);
+				bundled.put(problemType, tier);
 			}
+			repository.scope().bundledTiers(bundled);
 			repository.sessions().evaluatorEnd = request ->
 			{
 				if (request.turns().getFirst().startsWith("# Assertion lint"))
@@ -3318,14 +3295,13 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Checks that the report of a campaign carries the notice of a problem type whose stored measurement found no passing
-	 * tier, after a replacement round as well, names the problem type, each tier's count of correct answers and the cases
-	 * that the last round answered wrongly, and that the problem type's sessions run at the highest tier.
+	 * Checks that a campaign whose harness has no bundled tier for the assertion linter runs every lint at the highest
+	 * tier, starts no measurement session, and creates no tier mapping folder in the user's home.
 	 *
 	 * @throws Exception if the model-free command or campaign fixture fails
 	 */
 	@Test
-	public void reportCarriesTheNoPassNotice() throws Exception
+	public void lintAtHighWithoutBundledStoresNothing() throws Exception
 	{
 		// Requirement: R-E28
 		try (TemporaryDirectories scope = new TemporaryDirectories())
@@ -3337,22 +3313,41 @@ public final class OptimizerCoreTest
 				agents.define(new RoleAgentResolution(RoleAgent.ASSERTION_LINTER.agentName(tier),
 					"linter-" + tier.suffix() + "-model", "linter-" + tier.suffix() + "-effort"));
 			}
-			TierMapping mapping = new TierMapping(JsonMapper.builder().build(), Yielding.fileReplacer(),
-				repository.scope().tierMappingFolder());
-			String harness = Harness.CLAUDE.commandName();
-			TierProblemType unmeasurable = TierProblemType.ACTION_DECIDABLE_BY_TOOL;
-			for (TierProblemType problemType : TierProblemType.of(RoleAgent.ASSERTION_LINTER))
+			repository.scope().bundledTiers(Map.of());
+			Path stored = repository.scope().home().resolve(".cat").resolve("locks").resolve("tier-mapping");
+
+			repository.core().start(Path.of("CLAUDE.md"));
+
+			List<SessionRequest> lints = lints(repository);
+			requireThat(lints, "lints").isNotEmpty();
+			TrialProfile high = new TrialProfile("linter-high-model", "linter-high-effort");
+			for (SessionRequest lint : lints)
+				requireThat(lint.profile(), "profile").isEqualTo(high);
+			requireThat(repository.sessions().requests(SessionRole.MADE_UP_TRIALS_AUTHOR), "problemTypeCaseAuthors").
+				isEmpty();
+			requireThat(Files.notExists(stored), "storedIsAbsent").isTrue();
+		}
+	}
+
+	/**
+	 * Checks that the report of a campaign on a harness whose tier agents bind a model alias says that the bundled tiers
+	 * may no longer suit the model that the alias names now, and that the lints still run at the bundled tier.
+	 *
+	 * @throws Exception if the model-free command or campaign fixture fails
+	 */
+	@Test
+	public void reportWarnsThatAnAliasMayMove() throws Exception
+	{
+		// Requirement: R-E28
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation());
+			FakeRoleAgents agents = repository.scope().roleAgents();
+			for (AgentTier tier : AgentTier.values())
 			{
-				if (problemType != unmeasurable)
-					TierMappingFixture.seed(mapping, harness, agents, problemType, AgentTier.LOW);
+				agents.define(new RoleAgentResolution(RoleAgent.ASSERTION_LINTER.agentName(tier),
+					"haiku", "linter-" + tier.suffix() + "-effort"));
 			}
-			ProblemTypeCases cases = TierMappingFixture.cases(unmeasurable, ProblemTypeCases.MINIMUM, "");
-			TierMappingEntry entry = TierMappingFixture.noPassAfterReplacementEntry(harness, cases, agents);
-			ProblemTypeCases replaced = cases.replacing(entry.measurement().voidedCases(),
-				List.of(TierMappingFixture.problemTypeCase(unmeasurable, "case-1-r1", cases.cases().getFirst().correctAnswer(),
-					"replacement")));
-			mapping.writeCases(replaced);
-			mapping.writeEntry(entry);
 			repository.sessions().evaluatorEnd = request ->
 			{
 				if (request.turns().getFirst().startsWith("# Assertion lint"))
@@ -3363,12 +3358,10 @@ public final class OptimizerCoreTest
 			CommandResult paused = repository.core().start(Path.of("CLAUDE.md"));
 
 			String notices = String.join("\n", paused.notices());
-			requireThat(notices, "notices").contains("No tier answered every problem type case of " + unmeasurable.label() +
-				" correctly, so its sessions run at high.").contains("low 5 of 6 (wrong: case-1-r1)").
-				doesNotContain("(wrong: case-1)");
-			TrialProfile high = new TrialProfile("linter-high-model", "linter-high-effort");
+			requireThat(notices, "notices").contains("alias haiku").contains("no longer suit the model that it names");
+			TrialProfile bundled = new TrialProfile("haiku", "linter-medium-effort");
 			for (SessionRequest lint : lints(repository))
-				requireThat(lint.profile(), "profile").isEqualTo(high);
+				requireThat(lint.profile(), "profile").isEqualTo(bundled);
 		}
 	}
 
@@ -3403,10 +3396,10 @@ public final class OptimizerCoreTest
 				agents.define(new RoleAgentResolution(RoleAgent.ASSERTION_LINTER.agentName(tier),
 					"linter-" + tier.suffix() + "-model", "linter-" + tier.suffix() + "-effort"));
 			}
-			TierMapping mapping = new TierMapping(JsonMapper.builder().build(), Yielding.fileReplacer(),
-				repository.scope().tierMappingFolder());
+			Map<TierProblemType, AgentTier> bundled = new EnumMap<>(TierProblemType.class);
 			for (TierProblemType problemType : TierProblemType.of(RoleAgent.ASSERTION_LINTER))
-				TierMappingFixture.seed(mapping, Harness.CLAUDE.commandName(), agents, problemType, AgentTier.MEDIUM);
+				bundled.put(problemType, AgentTier.MEDIUM);
+			repository.scope().bundledTiers(bundled);
 
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 
@@ -3465,70 +3458,6 @@ public final class OptimizerCoreTest
 			requireThat(evaluators.stream().map(SessionUsageRecord::stage).collect(Collectors.toSet()), "stages").
 				contains(OptimizationStage.GUARD_PILOT);
 			requireThat(evaluators.stream().filter(record -> record.agent() == null).toList(), "withoutAgent").isEmpty();
-		}
-	}
-
-	/**
-	 * Checks that the sessions of a tier measurement, which a command and not the driver starts, have usage records that
-	 * name the stage that was running, the role that the tier is for and the agent of the tier that each session ran at.
-	 *
-	 * @throws Exception if the model-free command or campaign fixture fails
-	 */
-	@Test
-	public void tierMeasurementSessionsAreRecorded() throws Exception
-	{
-		// Requirement: R-E17
-		try (TemporaryDirectories scope = new TemporaryDirectories())
-		{
-			Repository repository = repository(scope, _ -> singleTestDerivation());
-			FakeRoleAgents agents = repository.scope().roleAgents();
-			for (AgentTier tier : AgentTier.values())
-			{
-				agents.define(new RoleAgentResolution(RoleAgent.ASSERTION_LINTER.agentName(tier),
-					"linter-" + tier.suffix() + "-model", "linter-" + tier.suffix() + "-effort"));
-			}
-			TierMapping mapping = new TierMapping(JsonMapper.builder().build(), Yielding.fileReplacer(),
-				repository.scope().tierMappingFolder());
-			TierProblemType unmeasured = TierProblemType.ACTION_DECIDABLE_BY_TOOL;
-			for (TierProblemType problemType : TierProblemType.of(RoleAgent.ASSERTION_LINTER))
-			{
-				if (problemType != unmeasured)
-					TierMappingFixture.seed(mapping, Harness.CLAUDE.commandName(), agents, problemType, AgentTier.MEDIUM);
-			}
-			String declared = "[{\"id\":\"ID\",\"statement\":\"The reply is short.\",\"tool\":null," +
-				"\"on_tool_failure\":\"evaluator\",\"requirement_id\":\"explain\",\"evidence_scope\":\"response\"," +
-				"\"evaluator_reason\":\"Brevity needs meaning.\",\"requirement\":{\"description\":\"Explain.\"," +
-				"\"trigger\":\"always\"}}]";
-			List<ProblemTypeCase> problemTypeCases = new ArrayList<>();
-			for (int i = 1; i <= ProblemTypeCases.MINIMUM; ++i)
-			{
-				String answer = unmeasured.label();
-				if (i > ProblemTypeCases.MINIMUM / 2)
-					answer = unmeasured.otherAnswer();
-				String assertionId = "short_answer";
-				if (answer.equals(unmeasured.label()))
-					assertionId = "finding_" + i;
-				problemTypeCases.add(new ProblemTypeCase("case-" + i, answer, Map.of("assertions",
-					declared.replace("\"ID\"", "\"" + assertionId + "\""))));
-			}
-			mapping.writeCases(new ProblemTypeCases(unmeasured, problemTypeCases));
-
-			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-
-			List<SessionUsageRecord> records = recordedSessions(repository, id);
-			requireThat(records.size(), "records").isEqualTo(repository.sessions().requests().size());
-			Set<String> lowAgents = records.stream().filter(record -> record.stage() == OptimizationStage.LINT).
-				map(SessionUsageRecord::agent).collect(Collectors.toSet());
-			requireThat(lowAgents, "lintAgents").contains(RoleAgent.ASSERTION_LINTER.agentName(AgentTier.LOW));
-			for (SessionUsageRecord record : records)
-			{
-				if (record.model().equals("linter-low-model"))
-				{
-					requireThat(record.role(), "measurementRole").isEqualTo("assertion linter");
-					requireThat(record.agent(), "measurementAgent").isEqualTo(
-						RoleAgent.ASSERTION_LINTER.agentName(AgentTier.LOW));
-				}
-			}
 		}
 	}
 

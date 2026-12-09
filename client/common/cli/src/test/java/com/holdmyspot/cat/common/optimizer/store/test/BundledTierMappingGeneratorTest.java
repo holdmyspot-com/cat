@@ -4,32 +4,30 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
-import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
 import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCases;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgentResolution;
+import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
 import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeRoleAgents;
 import com.holdmyspot.cat.common.optimizer.store.BundledTierMapping;
 import com.holdmyspot.cat.common.optimizer.store.BundledTierMappingGenerator;
 import com.holdmyspot.cat.common.optimizer.store.BundledTierMappingJson;
-import com.holdmyspot.cat.common.optimizer.store.TierMapping;
 import com.holdmyspot.cat.common.optimizer.store.TierMappingDigests;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Tests the generator that turns the tiers that a live measurement stored locally into the tier mapping that CAT
+ * Tests the generator that measures the tier of each problem type and turns the result into the tier mapping that CAT
  * bundles.
  */
 public final class BundledTierMappingGeneratorTest
@@ -63,6 +61,32 @@ public final class BundledTierMappingGeneratorTest
 	}
 
 	/**
+	 * Returns the cases that a problem type's measurement ran.
+	 *
+	 * @param problemType the problem type
+	 * @return the cases
+	 */
+	private static ProblemTypeCases cases(TierProblemType problemType)
+	{
+		return TierMappingFixture.cases(problemType, ProblemTypeCases.MINIMUM, "");
+	}
+
+	/**
+	 * Returns the entry of a problem type whose measurement passed at a tier.
+	 *
+	 * @param problemType the problem type
+	 * @param tier        the tier that passed
+	 * @param agents      resolves the model and effort of each tier
+	 * @return the entry
+	 * @throws IOException if an agent cannot be resolved
+	 */
+	private static TierMappingEntry passed(TierProblemType problemType, AgentTier tier, FakeRoleAgents agents)
+		throws IOException
+	{
+		return TierMappingFixture.passedEntry(HARNESS, cases(problemType), tier, agents);
+	}
+
+	/**
 	 * Writes the definition of every tier of every agent that has tiers.
 	 *
 	 * @param folder the agents folder
@@ -80,31 +104,33 @@ public final class BundledTierMappingGeneratorTest
 	}
 
 	/**
-	 * The generator gives each problem type the tier that was measured for it and records the digests that the build
-	 * checks.
+	 * The generator measures every problem type once, gives each the tier that was measured for it and records the
+	 * digests that the build checks.
 	 *
-	 * @throws IOException if the test directory cannot be used
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the generator is interrupted
 	 */
 	@Test
-	public void bundlesMeasuredTiers() throws IOException
+	public void bundlesMeasuredTiers() throws IOException, InterruptedException
 	{
 		// Requirement: R-E28
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			TierMapping local = new TierMapping(JSON, Yielding.fileReplacer(), cleanup.add(Files.createTempDirectory(
-				"tiers")));
 			Path folder = cleanup.add(Files.createTempDirectory("agents"));
 			writeDefinitions(folder);
 			FakeRoleAgents agents = agents();
-			TierMappingFixture.seed(local, HARNESS, agents, TierProblemType.BLOCKING, AgentTier.MEDIUM);
-			for (TierProblemType problemType : TierProblemType.values())
+			List<TierProblemType> measured = new ArrayList<>();
+
+			BundledTierMapping bundled = BundledTierMappingGenerator.generate(HARNESS, problemType ->
 			{
-				if (problemType != TierProblemType.BLOCKING)
-					TierMappingFixture.seed(local, HARNESS, agents, problemType, AgentTier.LOW);
-			}
+				measured.add(problemType);
+				AgentTier tier = AgentTier.LOW;
+				if (problemType == TierProblemType.BLOCKING)
+					tier = AgentTier.MEDIUM;
+				return passed(problemType, tier, agents);
+			}, folder, "md");
 
-			BundledTierMapping bundled = BundledTierMappingGenerator.generate(HARNESS, local, folder, "md");
-
+			requireThat(measured, "measured").isEqualTo(List.of(TierProblemType.values()));
 			requireThat(bundled.missing(), "missing").isEmpty();
 			requireThat(bundled.tier(TierProblemType.BLOCKING), "blocking").isEqualTo(Optional.of(AgentTier.MEDIUM));
 			requireThat(bundled.tier(TierProblemType.SELF_RECOVERING), "selfRecovering").
@@ -116,185 +142,85 @@ public final class BundledTierMappingGeneratorTest
 	}
 
 	/**
-	 * A problem type that has no stored entry is not guessed: the generator names it and writes nothing.
+	 * A problem type where no tier answered every case correctly is not bundled and is not guessed: the generator
+	 * measures every problem type, names each one that found no passing tier with each tier's count of correct answers,
+	 * and writes no mapping.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
 	@Test
-	public void missingEntryIsNamed() throws IOException
+	public void noPassEntryIsRefusedAndNamed() throws IOException
 	{
 		// Requirement: R-E28
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			TierMapping local = new TierMapping(JSON, Yielding.fileReplacer(), cleanup.add(Files.createTempDirectory(
-				"tiers")));
 			Path folder = cleanup.add(Files.createTempDirectory("agents"));
 			writeDefinitions(folder);
 			FakeRoleAgents agents = agents();
-			for (TierProblemType problemType : TierProblemType.values())
-			{
-				if (problemType != TierProblemType.ACTION_DECIDABLE_BY_TOOL)
-					TierMappingFixture.seed(local, HARNESS, agents, problemType, AgentTier.LOW);
-			}
+			List<TierProblemType> measured = new ArrayList<>();
 
-			IOException thrown = expectThrows(IOException.class, () ->
-				BundledTierMappingGenerator.generate(HARNESS, local, folder, "md"));
+			IOException thrown = expectThrows(IOException.class, () -> BundledTierMappingGenerator.generate(HARNESS,
+				problemType ->
+				{
+					measured.add(problemType);
+					if (problemType == TierProblemType.BLOCKING)
+						return TierMappingFixture.noPassEntry(HARNESS, cases(problemType), agents);
+					return passed(problemType, AgentTier.LOW, agents);
+				}, folder, "md"));
 
-			requireThat(thrown.getMessage(), "message").contains("action_decidable_by_tool");
+			requireThat(measured, "measured").isEqualTo(List.of(TierProblemType.values()));
+			requireThat(thrown.getMessage(), "message").contains("blocking").contains("No tier answered").
+				contains("low ");
 		}
 	}
 
 	/**
-	 * An entry of another harness is not an entry of this one.
+	 * A measurement that fails ends the generator with that failure, so that it writes no mapping.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
 	@Test
-	public void entryOfAnotherHarnessIsMissing() throws IOException
+	public void failedMeasurementEndsTheGenerator() throws IOException
 	{
 		// Requirement: R-E28
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			TierMapping local = new TierMapping(JSON, Yielding.fileReplacer(), cleanup.add(Files.createTempDirectory(
-				"tiers")));
 			Path folder = cleanup.add(Files.createTempDirectory("agents"));
 			writeDefinitions(folder);
-			FakeRoleAgents agents = agents();
-			for (TierProblemType problemType : TierProblemType.values())
-				TierMappingFixture.seed(local, "codex", agents, problemType, AgentTier.LOW);
 
-			IOException thrown = expectThrows(IOException.class, () ->
-				BundledTierMappingGenerator.generate(HARNESS, local, folder, "md"));
+			IOException thrown = expectThrows(IOException.class, () -> BundledTierMappingGenerator.generate(HARNESS,
+				problemType ->
+				{
+					throw new IOException("session did not complete");
+				}, folder, "md"));
 
-			requireThat(thrown.getMessage(), "message").contains("response_depends_on_actions");
-		}
-	}
-
-	/**
-	 * A problem type where no tier answered every case correctly is not bundled, because the campaign must tell the user
-	 * so and that notice needs the measurement.
-	 *
-	 * @throws IOException if the test directory cannot be used
-	 */
-	@Test
-	public void noPassEntryIsRefused() throws IOException
-	{
-		// Requirement: R-E28
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			TierMapping local = new TierMapping(JSON, Yielding.fileReplacer(), cleanup.add(Files.createTempDirectory(
-				"tiers")));
-			Path folder = cleanup.add(Files.createTempDirectory("agents"));
-			writeDefinitions(folder);
-			FakeRoleAgents agents = agents();
-			for (TierProblemType problemType : TierProblemType.values())
-				TierMappingFixture.seed(local, HARNESS, agents, problemType, AgentTier.LOW);
-			ProblemTypeCases cases = TierMappingFixture.cases(TierProblemType.BLOCKING, ProblemTypeCases.MINIMUM, "");
-			local.writeCases(cases);
-			local.writeEntry(TierMappingFixture.noPassEntry(HARNESS, cases, agents));
-
-			IOException thrown = expectThrows(IOException.class, () ->
-				BundledTierMappingGenerator.generate(HARNESS, local, folder, "md"));
-
-			requireThat(thrown.getMessage(), "message").contains("blocking").contains("no tier");
+			requireThat(thrown.getMessage(), "message").isEqualTo("session did not complete");
 		}
 	}
 
 	/**
 	 * The generator writes the document that the loader reads back.
 	 *
-	 * @throws IOException if the test directory cannot be used
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the generator is interrupted
 	 */
 	@Test
-	public void writtenFileIsReadBack() throws IOException
+	public void writtenFileIsReadBack() throws IOException, InterruptedException
 	{
 		// Requirement: R-E28
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			TierMapping local = new TierMapping(JSON, Yielding.fileReplacer(), cleanup.add(Files.createTempDirectory(
-				"tiers")));
 			Path folder = cleanup.add(Files.createTempDirectory("agents"));
 			writeDefinitions(folder);
 			FakeRoleAgents agents = agents();
-			TierMappingFixture.seed(local, HARNESS, agents);
 			Path output = cleanup.add(Files.createTempDirectory("out")).resolve("claude.json");
 
-			BundledTierMapping bundled = BundledTierMappingGenerator.generate(HARNESS, local, folder, "md");
+			BundledTierMapping bundled = BundledTierMappingGenerator.generate(HARNESS, problemType ->
+				passed(problemType, AgentTier.LOW, agents), folder, "md");
 			BundledTierMappingGenerator.write(JSON, bundled, output);
 
 			requireThat(BundledTierMappingJson.read(JSON.readTree(Files.readString(output, StandardCharsets.UTF_8))),
 				"readBack").isEqualTo(bundled);
 		}
-	}
-
-	/**
-	 * The command reads the local tier mapping, writes the bundled file and reports it.
-	 *
-	 * @throws IOException if the test directory cannot be used
-	 */
-	@Test
-	public void commandWritesBundledFile() throws IOException
-	{
-		// Requirement: R-E28
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path directory = cleanup.add(Files.createTempDirectory("tiers"));
-			TierMapping local = new TierMapping(JSON, Yielding.fileReplacer(), directory);
-			Path folder = cleanup.add(Files.createTempDirectory("agents"));
-			writeDefinitions(folder);
-			TierMappingFixture.seed(local, HARNESS, agents());
-			Path output = cleanup.add(Files.createTempDirectory("out")).resolve("claude.json");
-			ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-
-			int status = BundledTierMappingGenerator.run(List.of(HARNESS, directory.toString(), folder.toString(), "md",
-				output.toString()), new PrintStream(bytes, true, StandardCharsets.UTF_8));
-
-			requireThat(status, "status").isEqualTo(0);
-			requireThat(BundledTierMappingJson.read(JSON.readTree(Files.readString(output, StandardCharsets.UTF_8))).
-				missing(), "missing").isEmpty();
-			requireThat(bytes.toString(StandardCharsets.UTF_8), "report").contains(output.toString());
-		}
-	}
-
-	/**
-	 * The command writes nothing and exits with 1 when a problem type has no measured entry.
-	 *
-	 * @throws IOException if the test directory cannot be used
-	 */
-	@Test
-	public void commandWritesNothingWithoutEntries() throws IOException
-	{
-		// Requirement: R-E28
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path directory = cleanup.add(Files.createTempDirectory("tiers"));
-			Path folder = cleanup.add(Files.createTempDirectory("agents"));
-			writeDefinitions(folder);
-			Path output = cleanup.add(Files.createTempDirectory("out")).resolve("claude.json");
-			ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-
-			int status = BundledTierMappingGenerator.run(List.of(HARNESS, directory.toString(), folder.toString(), "md",
-				output.toString()), new PrintStream(bytes, true, StandardCharsets.UTF_8));
-
-			requireThat(status, "status").isEqualTo(1);
-			requireThat(Files.exists(output), "exists").isFalse();
-			requireThat(bytes.toString(StandardCharsets.UTF_8), "report").contains("blocking");
-		}
-	}
-
-	/**
-	 * The command refuses the wrong number of arguments and prints how to call it.
-	 */
-	@Test
-	public void commandRefusesWrongArguments()
-	{
-		// Requirement: R-E28
-		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-
-		int status = BundledTierMappingGenerator.run(List.of(HARNESS), new PrintStream(bytes, true,
-			StandardCharsets.UTF_8));
-
-		requireThat(status, "status").isEqualTo(2);
-		requireThat(bytes.toString(StandardCharsets.UTF_8), "usage").contains("Usage");
 	}
 }
