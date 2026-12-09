@@ -89,3 +89,32 @@ Once the release run passes and its contents are verified, install the released 
 yourself through CAT's documented update path (user ruling, 2026-11-03). While the plan defers Codex's live checks, the
 user installs the Codex plugin. The plugin's installing rule still applies:
 install only when no running campaign, probe or screen in that harness uses the installed copy.
+
+### Regenerating the bundled tier mapping
+
+CAT ships a tier mapping for each harness, `client/common/cli/src/main/resources/optimizer/tier-mapping/bundled/claude.json`
+and `codex.json`, which holds the tier of each problem type of the assertion linter and the trial failure classifier. A
+campaign reads that tier first and measures a problem type locally only when the file has no entry for it. While a file
+lists no entry, every campaign on that harness measures locally.
+
+The build fails, in `BundledTierMappingStalenessTest` of `client/claude/cli` and `client/codex/cli`, when a file lists
+entries and the definition of a tier's agent or the prompt of an agent changed after the entries were generated. Then
+generate the file again:
+
+1. Ask the user to approve the measurement first. It makes live calls on both harnesses, on a login of each harness and
+	never on the Claude API key, and it costs the sessions of the measurement (up to 3 tiers, each answering the 6 or more
+	problem type cases of each of the 7 problem types, for each harness).
+2. Build the release commit. Move the local tier mapping folder `~/.cat/locks/tier-mapping` aside, so that every entry
+	that the next step stores is measured with this release's agent definitions.
+3. On each harness's login, run optimizer campaigns until the folder holds a `<harness>.json` entry for each problem
+	type, which are the files `<agent>/<problem type>/<harness>.json`. The generator names each problem type that has no
+	entry, or whose entry found no tier that answered every case, so run it after each campaign to see what is left.
+4. Run the generator once for each harness. Write the class path of the module with
+	`client/mvnw -f client/pom.xml -pl common/cli dependency:build-classpath -Dmdep.outputFile=<file>`, then run
+	`java -cp client/common/cli/target/classes:$(cat <file>) com.holdmyspot.cat.common.optimizer.store.BundledTierMappingGenerator
+	<harness> <tier mapping folder> <the plugin's agents folder> <md for claude, toml for codex> <the harness's file
+	under the bundled folder>`. It measures nothing and writes the file only when every problem type has a passing
+	entry; otherwise it exits with 1 and names the problem types that have none.
+5. Build again and commit both files with the change that made them stale. Then change
+	`BundledTierMappingFilesTest.shippedMappingIsEmptyOrComplete` to require a complete mapping, so that a file that
+	loses entries fails the build.
