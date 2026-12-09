@@ -209,6 +209,80 @@ public final class CalibrationValidationTest
 	}
 
 	/**
+	 * Verifies that an attempt with 10 void trials replaces each of them, that the replacements are not counted among
+	 * the 59, and that the attempt passes.
+	 *
+	 * @throws IOException          if a session or a directory fails
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	@Test
+	public void tenVoidTrialsAreReplaced() throws IOException, InterruptedException
+	{
+		// Requirement: R-L27
+		// The cheapest tier and the xhigh tier read each of the trials 100 to 109 against the author's expected verdict
+		SelectionScript script = script(evaluation -> voidingTrials(evaluation, 100, 10));
+		EvaluatorSelectionResult result = select(script);
+
+		EvaluatorSelectionResult.HarnessSelection selection = only(result);
+		requireThat(selection.evaluator().model(), "evaluator").isEqualTo(LOW);
+		requireThat(selection.validation().attempts().size(), "attempts").isEqualTo(1);
+		EvaluatorSelectionResult.Attempt attempt = selection.validation().attempts().getFirst();
+		requireThat(attempt.passed(), "passed").isTrue();
+		requireThat(attempt.mismatches().size(), "mismatches").isEqualTo(10);
+		requireThat(attempt.mismatches().stream().allMatch(EvaluatorSelectionResult.Mismatch::voided), "allVoided").
+			isTrue();
+		requireThat(attempt.trials().size(), "trials").isEqualTo(59);
+		requireThat(selection.validation().trialCount(), "N").isEqualTo(59);
+		// Each of the 10 replacements was written by its own session and was evaluated once
+		long replacementSessions = script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).stream().
+			filter(request -> request.turns().getFirst().contains("Write exactly 1 made-up trial")).count();
+		requireThat(replacementSessions, "replacementSessions").isEqualTo(10L);
+		requireThat(certification(script, LOW).stream().filter(number -> number >= SelectionFixture.REPLACEMENT_BASE).
+			count(), "replacementEvaluations").isEqualTo(10L);
+	}
+
+	/**
+	 * Verifies that the 11th void trial of an attempt is not replaced and fails the attempt, with the 10 earlier void
+	 * trials replaced, that the 11th trial joins the assertion tuning trials as any other mismatch does, and that the
+	 * next attempt validates 59 new trials.
+	 *
+	 * @throws IOException          if a session or a directory fails
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	@Test
+	public void eleventhVoidTrialFailsTheAttempt() throws IOException, InterruptedException
+	{
+		// Requirement: R-L27
+		// The cheapest tier and the xhigh tier read each of the trials 100 to 110 against the author's expected verdict
+		SelectionScript script = script(evaluation -> voidingTrials(evaluation, 100, 11));
+		EvaluatorSelectionResult result = select(script);
+
+		EvaluatorSelectionResult.HarnessSelection selection = only(result);
+		requireThat(selection.evaluator().model(), "evaluator").isEqualTo(LOW);
+		requireThat(selection.validation().attempts().size(), "attempts").isEqualTo(2);
+		EvaluatorSelectionResult.Attempt failed = selection.validation().attempts().getFirst();
+		requireThat(failed.passed(), "failedPassed").isFalse();
+		requireThat(failed.mismatches().size(), "mismatches").isEqualTo(11);
+		requireThat(failed.mismatches().stream().filter(EvaluatorSelectionResult.Mismatch::voided).count(),
+			"voidedTrials").isEqualTo(10L);
+		EvaluatorSelectionResult.Mismatch eleventh = failed.mismatches().getLast();
+		requireThat(eleventh.trial().id(), "eleventhId").isEqualTo("c1-t110");
+		requireThat(eleventh.voided(), "eleventhVoided").isFalse();
+		requireThat(eleventh.replacement(), "eleventhReplacement").isNull();
+		long replacementSessions = script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).stream().
+			filter(request -> request.turns().getFirst().contains("Write exactly 1 made-up trial")).count();
+		requireThat(replacementSessions, "replacementSessions").isEqualTo(10L);
+		// The 11th trial joined the tuning trials with its expected verdict, as a mismatch that fails the attempt does
+		requireThat(trial(selection.trials(), "c1-t110").expectedVerdict(), "joinedExpected").
+			isEqualTo(eleventh.trial().expectedVerdict());
+		// The next attempt validated 59 new trials, which no tier voided
+		EvaluatorSelectionResult.Attempt second = selection.validation().attempts().get(1);
+		requireThat(second.passed(), "secondPassed").isTrue();
+		requireThat(second.trials().size(), "secondTrials").isEqualTo(59);
+		requireThat(selection.validation().trialCount(), "N").isEqualTo(59);
+	}
+
+	/**
 	 * Verifies that with two harnesses the two xhigh-tier evaluators of the two harnesses check a mismatch, and that
 	 * the weaker check is not recorded.
 	 *
@@ -528,6 +602,26 @@ public final class CalibrationValidationTest
 	private SelectionScript script(SelectionScript.Evaluator evaluator)
 	{
 		return new SelectionScript(fixture, evaluator, rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
+	}
+
+	/**
+	 * Returns the verdict of an evaluator that reads some trials against the author's expected verdict: the cheapest
+	 * tier does so the first time it reads one of them, and the xhigh tier each time, so that each of them is void.
+	 *
+	 * @param evaluation the evaluation
+	 * @param first      the number of the first such trial
+	 * @param count      how many trials, in a row, are read against the expected verdict
+	 * @return {@code pass} or {@code fail}
+	 */
+	private static String voidingTrials(SelectionScript.Evaluation evaluation, int first, int count)
+	{
+		String expected = SelectionFixture.expectedOf(evaluation.trial());
+		boolean against = evaluation.trial() >= first && evaluation.trial() < first + count;
+		if (against && evaluation.model().equals(XHIGH))
+			return opposite(expected);
+		if (against && evaluation.model().equals(LOW) && evaluation.session() == 0)
+			return opposite(expected);
+		return expected;
 	}
 
 	/**

@@ -75,7 +75,9 @@ import tools.jackson.databind.json.JsonMapper;
  * mismatch is checked by two xhigh-tier evaluators of different harnesses, or by two sessions of the one harness's
  * xhigh-tier evaluator when only one harness is requested. A trial on which both side with the tier against the
  * expected verdict is voided and replaced by a trial of the same class and kind that a session writes without seeing
- * a verdict, and that the tier evaluates. Any other mismatch fails the attempt. The mismatched trials then join the
+ * a verdict, and that the tier evaluates. The evaluations of a voided trial are not counted among the 59. At most
+ * {@value #MAXIMUM_VOID_TRIALS} trials of an attempt are voided and replaced: the next void trial is not replaced and
+ * fails the attempt. Any other mismatch fails the attempt. The mismatched trials then join the
  * shared assertion tuning trials, one rewrite session rewrites the entry's text against them without counting toward
  * the limit of {@value #MAXIMUM_REWRITES}, and the tier is validated on 59 new assertion certification trials.
  * <p>
@@ -127,6 +129,11 @@ public final class EvaluatorSelection
 	 * altered-assertion check.
 	 */
 	public static final int MAXIMUM_REPLACEMENT_SETS = 2;
+	/**
+	 * The most assertion certification trials of one validation attempt that are voided and replaced. The next void trial
+	 * of the attempt fails it.
+	 */
+	public static final int MAXIMUM_VOID_TRIALS = 10;
 	private static final List<String> TIERS = List.of("assertion-evaluator-low", "assertion-evaluator-medium",
 		"assertion-evaluator-high");
 	/**
@@ -621,6 +628,7 @@ public final class EvaluatorSelection
 		CertificationSet set = certificationSet(lane, frozen, directory, List.of());
 		Check altered = alteredCheck(lane, member, texts, set.trials(), Check.NONE);
 		int replacements = 0;
+		int voidTrials = 0;
 		while (true)
 		{
 			for (; replacements < MAXIMUM_REPLACEMENT_SETS && altered.result() == AlteredAssertionCheckResult.FAILED;
@@ -636,9 +644,11 @@ public final class EvaluatorSelection
 			}
 			List<MadeUpTrial> evaluated = new ArrayList<>(set.trials().size());
 			List<EvaluatorSelectionResult.Mismatch> mismatches = new ArrayList<>();
-			evaluateSet(lane, member, members, tier, frozen, set, directory, evaluated, mismatches);
-			if (mismatches.stream().noneMatch(EvaluatorSelectionResult.Mismatch::voided))
+			boolean capped = evaluateSet(lane, member, members, tier, frozen, set, directory, voidTrials, evaluated,
+				mismatches);
+			if (capped || mismatches.stream().noneMatch(EvaluatorSelectionResult.Mismatch::voided))
 				return new EvaluatorSelectionResult.Attempt(tier, evaluated, mismatches, altered.result());
+			voidTrials += (int) mismatches.stream().filter(EvaluatorSelectionResult.Mismatch::voided).count();
 
 			// A voided trial's replacement changed the set, so the check runs again on the set that the tier evaluated
 			altered = alteredCheck(lane, member, texts, evaluated, altered);
@@ -654,7 +664,9 @@ public final class EvaluatorSelection
 
 	/**
 	 * Has a tier evaluate each trial of a set of assertion certification trials once, cross-checks each mismatch, and
-	 * evaluates the replacement of each voided trial after the trials that are already waiting.
+	 * evaluates the replacement of each voided trial after the trials that are already waiting. The void trial that
+	 * follows the {@value #MAXIMUM_VOID_TRIALS} voided trials of the attempt is not replaced and counts as any other
+	 * mismatch does, and so does each void trial after it.
 	 *
 	 * @param lane       the harness's own copy of the state, which this call changes
 	 * @param member     the harness
@@ -663,15 +675,20 @@ public final class EvaluatorSelection
 	 * @param frozen     the assertion with its frozen text
 	 * @param set        the set
 	 * @param directory  the contract author's directory
+	 * @param voidTrials how many trials of the attempt were voided before this set
 	 * @param evaluated  receives each trial that the tier evaluated and that was not voided
 	 * @param mismatches receives each mismatch
+	 * @return {@code true} if a void trial followed the {@value #MAXIMUM_VOID_TRIALS} voided trials of the attempt, so
+	 *   that the attempt failed
 	 * @throws IOException          if a session does not complete or its output is invalid
 	 * @throws InterruptedException if the operation is interrupted
 	 */
-	private void evaluateSet(State lane, Member member, List<Member> members, AssertionEvaluatorTierResolution tier,
-		EvaluatedAssertion frozen, CertificationSet set, Path directory, List<MadeUpTrial> evaluated,
+	private boolean evaluateSet(State lane, Member member, List<Member> members, AssertionEvaluatorTierResolution tier,
+		EvaluatedAssertion frozen, CertificationSet set, Path directory, int voidTrials, List<MadeUpTrial> evaluated,
 		List<EvaluatorSelectionResult.Mismatch> mismatches) throws IOException, InterruptedException
 	{
+		int voided = voidTrials;
+		boolean capped = false;
 		List<MadeUpTrial> seen = set.seen();
 		// A voided trial's replacement is evaluated after the trials that are already waiting
 		Deque<MadeUpTrial> waiting = new ArrayDeque<>(set.trials());
@@ -685,17 +702,23 @@ public final class EvaluatorSelection
 				continue;
 			}
 			List<AssertionVerdict> check = crossCheck(lane, members, frozen, trial);
-			boolean voided = check.stream().allMatch(verdict -> verdict.verdict() == given.verdict());
+			boolean sidesWithTier = check.stream().allMatch(verdict -> verdict.verdict() == given.verdict());
 			MadeUpTrial replacement = null;
-			if (voided)
+			if (sidesWithTier && voided < MAXIMUM_VOID_TRIALS)
 			{
+				++voided;
 				replacement = replacement(lane, frozen, trial, seen, directory);
 				waiting.addLast(replacement);
 			}
 			else
+			{
+				if (sidesWithTier)
+					capped = true;
 				evaluated.add(trial);
-			mismatches.add(new EvaluatorSelectionResult.Mismatch(trial, given, check, voided, replacement));
+			}
+			mismatches.add(new EvaluatorSelectionResult.Mismatch(trial, given, check, replacement != null, replacement));
 		}
+		return capped;
 	}
 
 	/**
