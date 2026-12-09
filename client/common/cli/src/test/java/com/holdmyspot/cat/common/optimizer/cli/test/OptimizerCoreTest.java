@@ -4,6 +4,7 @@ import java.util.function.Consumer;
 import java.util.EnumMap;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.execution.BackgroundDriver;
+import com.holdmyspot.cat.common.optimizer.execution.SliceReports;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static org.testng.Assert.expectThrows;
@@ -11355,11 +11356,69 @@ public final class OptimizerCoreTest
 			Files.writeString(identity, "{\"pid\":" + self.pid() + ",\"processStart\":\"" + start +
 				"\",\"started\":\"2026-11-16T17:24:04.105463575Z\",\"token\":\"51e785b3\"}");
 			requireThat(repository.core().status(id).summary(ZoneOffset.UTC), "deadstatus").
-				contains("no longer alive").doesNotContain("Background driver");
+				contains("ended without a record (killed from outside)").doesNotContain("Background driver");
 			repository.core().stop(id);
 			requireThat(Files.exists(identity), "identitydiscarded").isFalse();
 			requireThat(repository.core().status(id).summary(ZoneOffset.UTC), "afterforeground").
-				doesNotContain("no longer alive");
+				doesNotContain("killed from outside");
+		}
+	}
+
+	/**
+	 * A background driver that ends cleanly records its end, with the status it reported and the cause that the
+	 * status carries, so that a later {@code status} names the cause and does not call the driver killed. An end
+	 * that carries no cause says that no reason was recorded. Starting the campaign creates a real Git repository
+	 * and worktrees, which makes the case last about a second. The test keeps that boundary because it asserts the
+	 * files that the real background command writes.
+	 *
+	 * @throws Exception if the fixture cannot be used
+	 */
+	@Test
+	public void backgroundDriverRecordsItsEnd() throws Exception
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Repository repository = repository(cleanup, _ -> singleTestDerivation());
+			CommandResult result = repository.core().background(() -> repository.core().start(Path.of("CLAUDE.md")));
+			String id = result.status().campaignId();
+			Path lockFile = FileCampaignStore.lockFile(repository.campaigns(), id);
+			BackgroundDriver.Ended ended = BackgroundDriver.ended(lockFile, JSON).orElseThrow();
+			requireThat(ended.status(), "recordedstatus").isEqualTo(result.status().status().label());
+			requireThat(ended.reason(), "recordedreason").isEqualTo(result.status().pending());
+			String summary = repository.core().status(id).summary(ZoneOffset.UTC);
+			requireThat(summary, "endstatus").contains("The background driver ended with status " +
+				result.status().status().label()).doesNotContain("killed from outside");
+
+			BackgroundDriver.discardStale(lockFile);
+			try (BackgroundDriver driver = new BackgroundDriver(lockFile, repository.scope().clock().instant(),
+				JSON, Yielding.fileReplacer()))
+			{
+				driver.end(repository.scope().clock().instant(), "running", null);
+			}
+			requireThat(repository.core().status(id).summary(ZoneOffset.UTC), "noreason").
+				contains("The background driver ended with status running: no reason recorded.");
+		}
+	}
+
+	/**
+	 * A background command whose result is still {@code running} reports that the driver paused and that no reason
+	 * is recorded, because nothing in this path records one. It does not send the reader to {@code status} for a
+	 * reason that {@code status} does not hold.
+	 *
+	 * @throws Exception if the fixture cannot be used
+	 */
+	@Test
+	public void backgroundPauseNamesNoReason() throws Exception
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Repository repository = repository(cleanup, _ -> singleTestDerivation());
+			CommandResult started = repository.core().start(Path.of("CLAUDE.md"));
+			CommandResult running = CommandResult.of(SliceReports.awaiting(started.status(),
+				new ReportStatus.Active(Status.RUNNING), null), started.harness());
+			CommandResult paused = repository.core().background(() -> running);
+			String pending = paused.status().pending();
+			requireThat(pending, "pause").contains("no reason recorded").doesNotContain("for its reason");
 		}
 	}
 

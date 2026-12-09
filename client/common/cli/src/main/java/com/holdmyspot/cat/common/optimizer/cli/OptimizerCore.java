@@ -315,7 +315,7 @@ public final class OptimizerCore implements Core
 				result = new CommandResult(SliceReports.awaiting(
 					result.status(), new ReportStatus.Active(
 						Status.AWAITING_USER),
-					"The background driver paused. Use `status` for its reason or `stop` to end it."),
+					"The background driver paused with no reason recorded. Use `status` or `stop`."),
 					result.certification(), result.harness(), result.proposalFile(), result.delivery(), result.message(),
 					result.notices());
 			for (String id : backgroundDrivers.keySet())
@@ -326,6 +326,7 @@ public final class OptimizerCore implements Core
 				if (Cleanup.isRemovable(require(scope.store(), id, true), backgroundDeliveries.get(id)))
 					BackgroundDriver.write(backgroundArchive(id), text, scope.fileReplacer());
 			}
+			recordBackgroundEnds(result);
 			closeBackgroundOwners();
 			releaseBackgroundLocks();
 			List<String> notices = new ArrayList<>();
@@ -366,6 +367,29 @@ public final class OptimizerCore implements Core
 			}
 			backgroundDrivers.clear();
 		}
+	}
+
+	/**
+	 * Records that each background driver of this command exited on its own, with the status that the command reports
+	 * and the cause that its report gives, so that a later {@code status} tells the exit from a stop that came from
+	 * outside.
+	 *
+	 * @param result the command's final result
+	 * @throws IOException if an end record cannot be stored
+	 */
+	@SuppressWarnings("PMD.CloseResource")
+	private void recordBackgroundEnds(CommandResult result) throws IOException
+	{
+		String status = null;
+		String reason = null;
+		if (result.status() != null)
+		{
+			status = result.status().status().label();
+			reason = result.status().pending();
+		}
+		Instant ended = scope.clock().instant();
+		for (BackgroundDriver driver : backgroundDrivers.values())
+			driver.end(ended, status, reason);
 	}
 
 	/**
@@ -505,6 +529,38 @@ public final class OptimizerCore implements Core
 			if (BackgroundDriver.stopRequested(lockFile(id), scope.json()))
 				return true;
 		return false;
+	}
+
+	/**
+	 * Returns the notice for a background driver that no process holds the campaign lock for. The driver recorded its
+	 * end if it exited on its own, and left no end record if it was stopped from outside, such as by the host's limit
+	 * on how long a background command runs.
+	 *
+	 * @param lockFile the campaign lock file, which no process holds
+	 * @return the notice, or empty if no driver is recorded
+	 * @throws IOException if the driver's records cannot be read
+	 */
+	private Optional<String> deadDriverNotice(Path lockFile) throws IOException
+	{
+		Optional<BackgroundDriver.Owner> recorded = BackgroundDriver.recorded(lockFile, scope.json());
+		Optional<BackgroundDriver.Ended> ended = BackgroundDriver.ended(lockFile, scope.json());
+		boolean sameDriver = recorded.isEmpty() ||
+			(ended.isPresent() && recorded.get().token().equals(ended.get().token()));
+		if (ended.isPresent() && sameDriver)
+		{
+			String cause = ended.get().reason();
+			if (cause == null)
+				cause = "no reason recorded";
+			if (!cause.endsWith("."))
+				cause += ".";
+			if (ended.get().status() == null)
+				return Optional.of("The background driver ended without reporting a status: " + cause);
+			return Optional.of("The background driver ended with status " + ended.get().status() + ": " + cause);
+		}
+		if (recorded.isEmpty())
+			return Optional.empty();
+		return Optional.of("The background driver ended without a record (killed from outside). Its lock has no " +
+			"live holder; use `continue` to resume.");
 	}
 
 	/**
@@ -6856,10 +6912,8 @@ public final class OptimizerCore implements Core
 					result.delivery(), result.message(), result.notices(), saved);
 			}
 		}
-		if (owner.isEmpty() &&
-			Files.isRegularFile(lockFile(campaign.header().id()).resolveSibling("background-driver.json")))
-			notices.add("The recorded background driver is no longer alive. Its lock has no live holder; " +
-				"use `continue` to resume.");
+		if (owner.isEmpty())
+			deadDriverNotice(lockFile(campaign.header().id())).ifPresent(notices::add);
 		Path failure = noticeFailureFile(campaign.header().id());
 		if (Files.isRegularFile(failure))
 			notices.add(Files.readString(failure));
