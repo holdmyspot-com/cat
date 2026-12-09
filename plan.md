@@ -10848,6 +10848,18 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Problem:** `client/common/rules/src/main/resources/rules/include/common/harness-runners.md`, "Resuming a session", says a line beginning `{"type":"session_id"` reaches from-child.jsonl when the launched session starts. For Claude it arrives only after the first turn, so a coordinator that waits for it before sending the first turn waits forever. Rule text goes through the rule-approval route, so the change is proposed to the user, not edited directly.
 - **Tier:** `executor-low` once approved. Queued, 2026-12-09.
 
+### WI-297 — A drafted test that writes a path the project already holds goes back to the contract author instead of crashing the driver (found by the E5 gate-4 rerun on 1.0+b2280209e2eb1, 2026-12-09)
+
+- **Problem:** `AssertionCheckRun.refusals` (`AssertionCheckRun.java:142`, called from `LintFlow.check`) throws `UncheckedIOException: FileAlreadyExistsException: queues/billing.md: A workspace file lands at a path that the workspace holds` when a drafted test's workspace file lands on a path the project tracks. The background driver dies, `status` keeps saying `running`, and `start` after a `resume` crashes the same way before any session runs, because it reuses the drafted tests.
+- **Fix:** the check treats that collision as a refusal of the drafted test with the message the exception carries, so the contract author redrafts it (or the owner sees the refusal); no uncaught exception ends the driver. Failing test first: a drafted test whose workspace file collides with a tracked project path yields a refusal, not an exception, and a resumed campaign redrafts it.
+- **Tier and dependencies:** `executor-high`. Independent of WI-293 (which makes the crash visible in `status`).
+
+### WI-298 — A stopped campaign does not block a new campaign with a different goal (found by the E5 gate-4 rerun on 1.0+b2280209e2eb1, 2026-12-09)
+
+- **Problem:** after `stop`, the campaign is `cancelled` (its choices offer only `resume`). `start` with a different goal refuses and says to run `stop` first; `stop` then refuses with "The campaign is CANCELLED, not ACTIVE". No supported command ends the deadlock for that prompt file.
+- **Fix:** `start` with a different goal on a cancelled campaign (and on an interrupted one, after `stop`) starts the new campaign and leaves the old record as history, or `stop` on a cancelled campaign succeeds as a no-op that releases it. Pick the one design.md's campaign lifecycle supports (confirm in §3 first). Failing test first: stop, then start with a new goal succeeds.
+- **Tier and dependencies:** `executor-high`. Independent of WI-297.
+
 ### WI-296 — The tier mapping is keyed by agent and problem type, and CAT ships a measured mapping (user rulings, 2026-12-09)
 
 - **Ruling:** key each entry by the pair (agent, problem type) as well as the harness, model and effort level (an entry already records its harness, model and effort), and store it in the user's folder under a name that is not `locks`.
