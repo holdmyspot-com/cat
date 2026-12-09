@@ -34,6 +34,7 @@ import tools.jackson.databind.node.ObjectNode;
 public final class TierMappingJson
 {
 	private static final int FORMAT_VERSION = 1;
+	private static final String AGENT = "agent";
 	private static final String PROBLEM_TYPE = "problem_type";
 	private static final String CASES = "cases";
 
@@ -54,8 +55,8 @@ public final class TierMappingJson
 	 */
 	public static ObjectNode writeEntry(JsonMapper json, TierMappingEntry entry)
 	{
-		ObjectNode root = json.createObjectNode().put(VERSION, FORMAT_VERSION).put(PROBLEM_TYPE, entry.problemType().
-			label()).
+		ObjectNode root = json.createObjectNode().put(VERSION, FORMAT_VERSION).
+			put(AGENT, EnumNames.lowerCase(entry.problemType().role())).put(PROBLEM_TYPE, entry.problemType().label()).
 			put("harness", entry.harness()).put("tier", EnumNames.lowerCase(entry.tier())).put("model", entry.model()).
 			put("effort", entry.effort());
 		TierMeasurementRecord measurement = entry.measurement();
@@ -92,7 +93,8 @@ public final class TierMappingJson
 	public static TierMappingEntry readEntry(JsonNode root)
 	{
 		JsonFields.requireVersion(root, FORMAT_VERSION);
-		requireFields(root, Set.of(VERSION, PROBLEM_TYPE, "harness", "tier", "model", "effort", "measurement"));
+		requireFields(root, Set.of(VERSION, AGENT, PROBLEM_TYPE, "harness", "tier", "model", "effort", "measurement"));
+		TierProblemType problemType = readProblemType(root);
 		JsonNode record = JsonFields.field(root, "measurement");
 		JsonFields.requireObject(record, "measurement");
 		requireFields(record, Set.of("rounds", "voided_cases", "cases_digest"));
@@ -122,9 +124,9 @@ public final class TierMappingJson
 			voided.add(readCase(node));
 		TierMeasurementRecord measurement = new TierMeasurementRecord(rounds, voided,
 			JsonFields.text(record, "cases_digest"));
-		return new TierMappingEntry(EnumNames.parse(JsonFields.text(root, PROBLEM_TYPE), TierProblemType.class),
-			JsonFields.text(root, "harness"), EnumNames.parse(JsonFields.text(root, "tier"), AgentTier.class),
-			JsonFields.text(root, "model"), JsonFields.text(root, "effort"), measurement);
+		return new TierMappingEntry(problemType, JsonFields.text(root, "harness"),
+			EnumNames.parse(JsonFields.text(root, "tier"), AgentTier.class), JsonFields.text(root, "model"),
+			JsonFields.text(root, "effort"), measurement);
 	}
 
 	/**
@@ -137,8 +139,8 @@ public final class TierMappingJson
 	 */
 	public static ObjectNode writeCases(JsonMapper json, ProblemTypeCases cases)
 	{
-		ObjectNode root = json.createObjectNode().put(VERSION, FORMAT_VERSION).put(PROBLEM_TYPE, cases.problemType().
-			label());
+		ObjectNode root = json.createObjectNode().put(VERSION, FORMAT_VERSION).
+			put(AGENT, EnumNames.lowerCase(cases.problemType().role())).put(PROBLEM_TYPE, cases.problemType().label());
 		ArrayNode array = root.putArray(CASES);
 		cases.cases().forEach(problemTypeCase -> writeCase(array.addObject(), problemTypeCase));
 		return root;
@@ -154,11 +156,34 @@ public final class TierMappingJson
 	public static ProblemTypeCases readCases(JsonNode root)
 	{
 		JsonFields.requireVersion(root, FORMAT_VERSION);
-		requireFields(root, Set.of(VERSION, PROBLEM_TYPE, CASES));
+		requireFields(root, Set.of(VERSION, AGENT, PROBLEM_TYPE, CASES));
+		TierProblemType problemType = readProblemType(root);
 		List<ProblemTypeCase> cases = new ArrayList<>();
 		for (JsonNode node : JsonFields.elements(root, CASES))
 			cases.add(readCase(node));
-		return new ProblemTypeCases(EnumNames.parse(JsonFields.text(root, PROBLEM_TYPE), TierProblemType.class), cases);
+		return new ProblemTypeCases(problemType, cases);
+	}
+
+	/**
+	 * Reads the problem type of a document and requires that the document names the agent that decides it, because a
+	 * problem type is keyed by its agent.
+	 *
+	 * @param root the document
+	 * @return the problem type
+	 * @throws IllegalArgumentException if the document names no agent or problem type, or names another agent than the
+	 *   one that decides the problem type
+	 */
+	private static TierProblemType readProblemType(JsonNode root)
+	{
+		TierProblemType problemType = EnumNames.parse(JsonFields.text(root, PROBLEM_TYPE), TierProblemType.class);
+		String agent = JsonFields.text(root, AGENT);
+		String expected = EnumNames.lowerCase(problemType.role());
+		if (!agent.equals(expected))
+		{
+			throw new IllegalArgumentException(AGENT + ": the problem type " + problemType.label() + " belongs to " +
+				expected + ", but the document names " + agent);
+		}
+		return problemType;
 	}
 
 	/**
