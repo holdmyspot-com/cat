@@ -579,7 +579,7 @@ public final class OptimizerCoreTest
 			try (TestOptimizerCommandScope<FakeSessionPort> command = project.scope(Harness.CLAUDE))
 			{
 				TierMapping mapping = new TierMapping(JsonMapper.builder().build(), Yielding.fileReplacer(),
-					command.tierMappingDirectory());
+					command.tierMappingFolder());
 				for (TierKind kind : TierKind.of(RoleAgent.ASSERTION_LINTER))
 					TierMappingFixture.seed(mapping, Harness.CLAUDE.commandName(), command.roleAgents(), kind, AgentTier.LOW);
 				CampaignStore store = OptimizerCommandScopeSecrets.getOptimizerCommandScopeAccess().store(command);
@@ -2047,7 +2047,7 @@ public final class OptimizerCoreTest
 				throw new IOException(e.getMessage(), e);
 			}
 		}
-		scope.add(command.tierMappingDirectory());
+		scope.add(command.home());
 		seedTierMapping(command);
 		return new Repository(root, command, sessions.get(), new OptimizerCore(command), trialEnd,
 			authorEnd);
@@ -2064,7 +2064,7 @@ public final class OptimizerCoreTest
 	private static void seedTierMapping(TestOptimizerCommandScope<?> command) throws IOException
 	{
 		TierMapping mapping = new TierMapping(JsonMapper.builder().build(), Yielding.fileReplacer(),
-			command.tierMappingDirectory());
+			command.tierMappingFolder());
 		TierMappingFixture.seed(mapping, Harness.CLAUDE.commandName(), command.roleAgents());
 	}
 
@@ -3279,7 +3279,7 @@ public final class OptimizerCoreTest
 					"linter-" + tier.suffix() + "-model", "linter-" + tier.suffix() + "-effort"));
 			}
 			TierMapping mapping = new TierMapping(JsonMapper.builder().build(), Yielding.fileReplacer(),
-				repository.scope().tierMappingDirectory());
+				repository.scope().tierMappingFolder());
 			for (TierKind kind : TierKind.of(RoleAgent.ASSERTION_LINTER))
 			{
 				AgentTier tier = AgentTier.MEDIUM;
@@ -3334,7 +3334,7 @@ public final class OptimizerCoreTest
 					"linter-" + tier.suffix() + "-model", "linter-" + tier.suffix() + "-effort"));
 			}
 			TierMapping mapping = new TierMapping(JsonMapper.builder().build(), Yielding.fileReplacer(),
-				repository.scope().tierMappingDirectory());
+				repository.scope().tierMappingFolder());
 			String harness = Harness.CLAUDE.commandName();
 			TierKind unmeasurable = TierKind.ACTION_DECIDABLE_BY_TOOL;
 			for (TierKind kind : TierKind.of(RoleAgent.ASSERTION_LINTER))
@@ -3400,7 +3400,7 @@ public final class OptimizerCoreTest
 					"linter-" + tier.suffix() + "-model", "linter-" + tier.suffix() + "-effort"));
 			}
 			TierMapping mapping = new TierMapping(JsonMapper.builder().build(), Yielding.fileReplacer(),
-				repository.scope().tierMappingDirectory());
+				repository.scope().tierMappingFolder());
 			for (TierKind kind : TierKind.of(RoleAgent.ASSERTION_LINTER))
 				TierMappingFixture.seed(mapping, Harness.CLAUDE.commandName(), agents, kind, AgentTier.MEDIUM);
 
@@ -3484,7 +3484,7 @@ public final class OptimizerCoreTest
 					"linter-" + tier.suffix() + "-model", "linter-" + tier.suffix() + "-effort"));
 			}
 			TierMapping mapping = new TierMapping(JsonMapper.builder().build(), Yielding.fileReplacer(),
-				repository.scope().tierMappingDirectory());
+				repository.scope().tierMappingFolder());
 			TierKind unmeasured = TierKind.ACTION_DECIDABLE_BY_TOOL;
 			for (TierKind kind : TierKind.of(RoleAgent.ASSERTION_LINTER))
 			{

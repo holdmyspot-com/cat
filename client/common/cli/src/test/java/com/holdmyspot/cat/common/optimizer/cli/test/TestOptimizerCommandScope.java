@@ -141,6 +141,11 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 	private volatile ExecutableFiles.ProcessLauncher processes = ProcessBuilder::start;
 	private volatile GitProjects git = GitProjects.IGNORING;
 	private Path home;
+	/**
+	 * The home folder that no test creates, which belongs to this scope alone and lies outside every project.
+	 */
+	private final Path absentHome = Path.of(System.getProperty("java.io.tmpdir"),
+		"cat-absent-home-" + UUID.randomUUID());
 	private Path peerArtifact;
 	private AuthenticationOptions authentication = AuthenticationOptions.DEFAULT;
 	private SessionPort peerTrials;
@@ -431,7 +436,7 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 	{
 		ensureOpen();
 		if (home == null)
-			return Path.of(System.getProperty("java.io.tmpdir"), "cat-absent-home");
+			return absentHome;
 		return home;
 	}
 
@@ -441,15 +446,21 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 		return home().resolve("plugins/data/cat-cat");
 	}
 
-	@Override
-	protected Path tierMappingDirectory()
+	/**
+	 * Returns the folder that holds the stored tier mapping, which the scope chooses as a command does.
+	 *
+	 * @return the folder, which may not exist
+	 */
+	Path tierMappingFolder()
 	{
-		return directory.resolveSibling(directory.getFileName() + "-tier-mapping");
+		ensureOpen();
+		return tierMappingDirectory();
 	}
 
 	/**
-	 * Sets the user's home folder, which is otherwise a folder that no test creates in the temporary folder, outside
-	 * every project directory, because a project directory that contains the home folder is refused.
+	 * Sets the user's home folder, which is otherwise a folder in the temporary folder that belongs to this scope alone
+	 * and that no test creates, outside every project directory, because a project directory that contains the home
+	 * folder is refused.
 	 *
 	 * @param home the home folder
 	 * @throws NullPointerException if {@code home} is null
