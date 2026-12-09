@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.PromptAuthorApproach;
 import com.holdmyspot.cat.common.optimizer.campaign.Applicability;
 import com.holdmyspot.cat.common.optimizer.campaign.AuditEntry;
 import com.holdmyspot.cat.common.optimizer.campaign.AuditLog;
+import com.holdmyspot.cat.common.optimizer.campaign.AuditSampling;
 import com.holdmyspot.cat.common.optimizer.campaign.AssumptionCheck;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.PromptAuthorDiagnosis;
@@ -148,6 +149,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
@@ -176,7 +178,8 @@ public final class Driver implements AutoCloseable
 	 */
 	public static final int EVALUATOR_ATTEMPTS = 3;
 	/**
-	 * The most trials per evaluated assertion that the xhigh-tier evaluator audits in a campaign.
+	 * The number of trials per evaluated assertion that the campaign's audit seed draws at random for the xhigh-tier
+	 * evaluator to audit, and the number that it audits whenever the assertion has no more candidate trials.
 	 */
 	public static final int AUDIT_SAMPLE = 59;
 	/**
@@ -225,11 +228,6 @@ public final class Driver implements AutoCloseable
 	private final List<Evaluating> evaluatingQueue = new ArrayList<>();
 	private final List<Classifying> classifierQueue = new ArrayList<>();
 	private final List<Auditing> auditQueue = new ArrayList<>();
-	/**
-	 * The number of audits that are queued or running for each assertion, by test and assertion identifier, which the
-	 * audit log does not count yet.
-	 */
-	private final Map<List<String>, Integer> reservedAudits = new HashMap<>();
 	private AuditLog auditLog;
 	private final SliceEvidence evidence = new SliceEvidence();
 	/**
@@ -1646,40 +1644,59 @@ public final class Driver implements AutoCloseable
 
 	/**
 	 * Queues the audits of the assertions that an evaluator session decided, when the assertion's certified evaluator is
-	 * below the xhigh tier and fewer than {@value #AUDIT_SAMPLE} trials of the assertion have been audited or are being
-	 * audited. Only the assertions that the session decided are audited, so a trial that a stored verdict decided is
-	 * never audited.
+	 * below the xhigh tier and the campaign's audit seed draws the trial. Each decided assertion counts one more
+	 * candidate trial, and the seed draws it by the number of candidates that the assertion has had, so the assertion's
+	 * first {@value #AUDIT_SAMPLE} trials are all audited. Only the assertions that the session decided are audited, so
+	 * a trial that a stored verdict decided is never audited.
 	 *
 	 * @param evaluating the evaluated unit
 	 * @param evaluation the verdict that the unit's certified evaluator gave
 	 * @param decided the verdict that the session gave on each assertion
 	 * @return the hold that keeps the unit's verdict until its audits end, or empty if no assertion is audited
+	 * @throws IOException if the store cannot be written
 	 */
 	private Optional<AuditHold> queueAudits(Evaluating evaluating, Evaluation evaluation,
-		List<AssertionVerdict> decided)
+		List<AssertionVerdict> decided) throws IOException
 	{
 		AssertionEvaluatorProfile certified = evaluating.evaluator();
 		if (certified.agent() == null || certified.agent().equals(AssertionEvaluatorTiers.XHIGH_AGENT))
 			return Optional.empty();
 		String test = evaluating.testCase().testId();
+		long seed = auditSeed();
 		AuditHold hold = new AuditHold(evaluating, evaluation);
 		List<Auditing> audits = new ArrayList<>();
 		for (AssertionVerdict verdict : decided)
 		{
-			List<String> subject = List.of(test, verdict.assertion(), evaluatorHarness().commandName());
-			int reserved = reservedAudits.getOrDefault(subject, 0);
-			if (auditLog.audited(test, verdict.assertion(), evaluatorHarness()) + reserved >= AUDIT_SAMPLE)
+			int ordinal = auditLog.candidates(test, verdict.assertion(), evaluatorHarness()) + 1;
+			auditLog = auditLog.withCandidate(test, verdict.assertion(), evaluatorHarness());
+			if (!AuditSampling.covers(seed, test, verdict.assertion(), evaluatorHarness(), ordinal, AUDIT_SAMPLE))
 				continue;
 			EvaluatedAssertion assertion = userText(test, evaluating.assertions().stream().
 				filter(candidate -> candidate.assertion().id().equals(verdict.assertion())).findFirst().orElseThrow());
-			reservedAudits.put(subject, reserved + 1);
 			hold.add();
 			audits.add(new Auditing(hold, assertion, evaluatorVerdict(certified, verdict), 1));
 		}
+		context.store().writeAuditLog(campaignId, auditLog);
 		if (audits.isEmpty())
 			return Optional.empty();
 		auditQueue.addAll(audits);
 		return Optional.of(hold);
+	}
+
+	/**
+	 * Returns the seed that draws the campaign's audited trials. A campaign that has none draws and records one.
+	 *
+	 * @return the seed
+	 * @throws IOException if the store cannot be written
+	 */
+	private long auditSeed() throws IOException
+	{
+		OptionalLong recorded = campaign.header().auditSeed();
+		if (recorded.isPresent())
+			return recorded.getAsLong();
+		long drawn = context.random().nextLong();
+		record(new CampaignEvent.DrawAuditSeed(drawn));
+		return drawn;
 	}
 
 	/**
@@ -1723,23 +1740,6 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Releases the reservation of an audit that will not run.
-	 *
-	 * @param auditing the audit
-	 */
-	private void unreserve(Auditing auditing)
-	{
-		List<String> subject = List.of(auditing.hold().evaluating().testCase().testId(),
-			auditing.assertion().assertion().id(), evaluatorHarness().commandName());
-		reservedAudits.computeIfPresent(subject, (_, reserved) ->
-		{
-			if (reserved <= 1)
-				return null;
-			return reserved - 1;
-		});
-	}
-
-	/**
 	 * Indicates whether an audit session was started or failed to start. Starts the queued audits of passing and failing
 	 * trials while capacity is free and no throttle holds admissions.
 	 *
@@ -1755,10 +1755,7 @@ public final class Driver implements AutoCloseable
 			Auditing auditing = auditQueue.removeFirst();
 			Evaluating evaluating = auditing.hold().evaluating();
 			if (findRunningTrial(evaluating.key()).isEmpty() || isAbandoned(evaluating))
-			{
-				unreserve(auditing);
 				continue;
-			}
 			started = true;
 			AssertionEvaluatorProfile auditor = auditor();
 			SessionRequest request = context.evaluator().request(auditor, evaluating.testCase(),
@@ -1806,10 +1803,7 @@ public final class Driver implements AutoCloseable
 	{
 		Evaluating evaluating = auditing.hold().evaluating();
 		if (findRunningTrial(evaluating.key()).isEmpty() || isAbandoned(evaluating))
-		{
-			unreserve(auditing);
 			return;
-		}
 		switch (result)
 		{
 			case SessionResult.Completed completed ->
@@ -1851,7 +1845,6 @@ public final class Driver implements AutoCloseable
 			auditQueue.add(auditing.retry());
 			return;
 		}
-		unreserve(auditing);
 		endAudit(auditing, now);
 	}
 
@@ -1873,7 +1866,6 @@ public final class Driver implements AutoCloseable
 			audit);
 		context.store().writeAuditLog(campaignId, updated);
 		auditLog = updated;
-		unreserve(auditing);
 		endAudit(auditing, now);
 	}
 
@@ -3641,7 +3633,6 @@ public final class Driver implements AutoCloseable
 		evaluatingQueue.clear();
 		classifierQueue.clear();
 		auditQueue.clear();
-		reservedAudits.clear();
 		Campaign before = campaign;
 		for (TrialKey key : abandoned)
 		{
@@ -3676,10 +3667,7 @@ public final class Driver implements AutoCloseable
 		{
 			Auditing auditing = audits.next();
 			if (isRemoved(auditing.hold().evaluating().key()))
-			{
 				audits.remove();
-				unreserve(auditing);
-			}
 		}
 		IOException failure = null;
 		for (Iterator<InFlight> sessions = inFlight.values().iterator(); sessions.hasNext();)
@@ -3697,8 +3685,6 @@ public final class Driver implements AutoCloseable
 				continue;
 			if (session instanceof InFlight.Evaluator evaluator)
 				discarded.add(evaluator.evaluating());
-			else if (session instanceof InFlight.Auditor auditor)
-				unreserve(auditor.auditing());
 			// The session's late result is ignored
 			sessions.remove();
 			try

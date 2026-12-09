@@ -167,6 +167,7 @@ public final class Transitions
 				draft.header = draft.header.withLifecycle(Lifecycle.CLOSED);
 			}
 			case CampaignEvent.ChangeMeasurement change -> changeMeasurement(draft, change.observed());
+			case CampaignEvent.DrawAuditSeed draw -> draft.header = draft.header.withAuditSeed(draw.seed());
 			case CampaignEvent.DetectUnownedChange change ->
 			{
 				requireActive(draft);

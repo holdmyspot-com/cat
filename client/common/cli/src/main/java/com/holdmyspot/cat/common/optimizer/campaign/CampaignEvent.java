@@ -1035,6 +1035,18 @@ public sealed interface CampaignEvent
 	}
 
 	/**
+	 * The campaign drew the seed that decides which trials the audits of its assertion evaluators cover, the first time
+	 * that it queued an audit.
+	 * <p>
+	 * <b>Thread Safety:</b> This class is thread-safe.
+	 *
+	 * @param seed the seed
+	 */
+	record DrawAuditSeed(long seed) implements CampaignEvent
+	{
+	}
+
+	/**
 	 * Inventory validation found a change in the optimization worktree that CAT did not make.
 	 * <p>
 	 * <b>Thread Safety:</b> This class is thread-safe.

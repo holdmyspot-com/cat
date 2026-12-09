@@ -8,6 +8,8 @@ import com.holdmyspot.cat.common.optimizer.campaign.AuditLog;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CellCounts;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
+import com.holdmyspot.cat.common.optimizer.campaign.Header;
+import com.holdmyspot.cat.common.optimizer.campaign.Lifecycle;
 import com.holdmyspot.cat.common.optimizer.campaign.TestRevisionRequest;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
@@ -27,9 +29,11 @@ import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort.FakeSession;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -53,6 +57,10 @@ public final class EvaluatorAuditTest
 	private static final AssertionEvaluatorTierResolution XHIGH =
 		new AssertionEvaluatorTierResolution("assertion-evaluator-xhigh", "xhigh-model", "xhigh");
 	private static final int SAMPLE = 59;
+	/**
+	 * The number of trials that the certified evaluator of the first assertion decides in a sampling run.
+	 */
+	private static final int SAMPLED_TRIALS = 120;
 
 	/**
 	 * Creates the test.
@@ -118,7 +126,28 @@ public final class EvaluatorAuditTest
 	private static DriverHarness harness(TemporaryDirectories cleanup, Contract contract, Verdict audit)
 		throws IOException
 	{
-		Campaign campaign = new Builder().confirmed(contract, 1).working(1).readyBaseline().
+		return harness(cleanup, contract, audit, OptionalLong.empty());
+	}
+
+	/**
+	 * Creates a harness for a campaign of the contract, whose header holds an audit seed if one is given. Every trial
+	 * replies differently, so that no stored verdict decides a later trial.
+	 *
+	 * @param cleanup removes the harness's directory
+	 * @param contract the confirmed contract
+	 * @param audit the verdict that the xhigh-tier evaluator gives on an audited assertion
+	 * @param auditSeed the campaign's audit seed, or empty if the campaign has drawn none
+	 * @return the harness
+	 * @throws IOException if the test directory cannot be used
+	 */
+	private static DriverHarness harness(TemporaryDirectories cleanup, Contract contract, Verdict audit,
+		OptionalLong auditSeed) throws IOException
+	{
+		Header header = new Header("campaign-1", Path.of("/project").toAbsolutePath(),
+			Path.of("/project/CLAUDE.md").toAbsolutePath(), Harness.CLAUDE, Lifecycle.ACTIVE);
+		if (auditSeed.isPresent())
+			header = header.withAuditSeed(auditSeed.getAsLong());
+		Campaign campaign = new Builder().header(header).confirmed(contract, 1).working(1).readyBaseline().
 			development("formatting", 50, 0).development("plain_list", 50, 0).development("safety", 50, 0).
 			window(8).build();
 		DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("audit")), campaign);
@@ -217,15 +246,139 @@ public final class EvaluatorAuditTest
 	}
 
 	/**
-	 * Verifies that exactly 59 trials per assertion are audited, each by one xhigh-tier session on that assertion alone,
-	 * however many trials the assertion's certified evaluator decided, and that the xhigh-tier fallback assertion is
-	 * not audited.
+	 * Returns the replies of the trials that the xhigh-tier evaluator audited on one assertion, in the order of the
+	 * audits.
+	 *
+	 * @param harness the harness
+	 * @param assertion the assertion's identifier
+	 * @return the replies
+	 */
+	private static List<String> auditedReplies(DriverHarness harness, String assertion)
+	{
+		List<String> replies = new ArrayList<>();
+		for (FakeSession session : List.copyOf(harness.sessions().sessions()))
+		{
+			SessionRequest request = session.request();
+			if (request.role() == SessionRole.EVALUATOR && request.profile().equals(XHIGH.profile()) &&
+				decided(harness, request).equals(List.of(assertion)))
+			{
+				replies.add(harness.replies(request).getFirst().getFirst());
+			}
+		}
+		return replies;
+	}
+
+	/**
+	 * Runs a campaign until its first assertion's certified evaluator has decided {@value #SAMPLED_TRIALS} trials.
+	 *
+	 * @param auditSeed the campaign's audit seed
+	 * @return the replies of the trials that the xhigh-tier evaluator audited on the first assertion, and the number of
+	 *   trials that its certified evaluator decided
+	 * @throws IOException if the test directory cannot be used
+	 */
+	private static Sampled sampledWith(long auditSeed) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = harness(cleanup, contract(EvidenceScope.RESPONSE, LOW, MEDIUM), Verdict.PASS,
+				OptionalLong.of(auditSeed));
+			try (Driver driver = harness.open())
+			{
+				harness.runUntil(driver, () -> sessions(harness, LOW, List.of(FIRST)) >= SAMPLED_TRIALS);
+				harness.settle(driver);
+			}
+			return new Sampled(auditedReplies(harness, FIRST), sessions(harness, LOW, List.of(FIRST)));
+		}
+	}
+
+	/**
+	 * What the audits of one campaign covered.
+	 *
+	 * @param audited the replies of the audited trials, in the order of the audits
+	 * @param decided the number of trials that the certified evaluator decided
+	 */
+	private record Sampled(List<String> audited, int decided)
+	{
+	}
+
+	/**
+	 * Verifies that the campaign draws one audit seed when it first queues an audit, records it in its header, and keeps
+	 * it when it resumes.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void drawsOneSeedAtTheFirstAudit() throws IOException
+	{
+		// Requirement: R-L29
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = harness(cleanup, contract(EvidenceScope.RESPONSE, LOW, MEDIUM), Verdict.PASS);
+			requireThat(harness.campaign().header().auditSeed(), "beforeAudits").isEqualTo(OptionalLong.empty());
+			int before = outcomes(harness.campaign());
+			try (Driver driver = harness.open())
+			{
+				harness.runUntil(driver, state -> outcomes(state) >= before + 6);
+				harness.settle(driver);
+			}
+			OptionalLong drawn = harness.campaign().header().auditSeed();
+			requireThat(drawn, "drawn").isNotEqualTo(OptionalLong.empty());
+
+			int resumedFrom = outcomes(harness.campaign());
+			try (Driver resumed = harness.open())
+			{
+				harness.runUntil(resumed, state -> outcomes(state) >= resumedFrom + 6);
+				harness.settle(resumed);
+			}
+			requireThat(harness.campaign().header().auditSeed(), "afterResume").isEqualTo(drawn);
+			requireThat(harness.store().readAuditLog(DriverHarness.CAMPAIGN).candidates(TEST, FIRST, Harness.CLAUDE),
+				"candidates").isGreaterThanOrEqualTo(sessions(harness, LOW, List.of(FIRST)));
+		}
+	}
+
+	/**
+	 * Verifies that one seed gives one sample: two campaigns with the same seed audit the same trials.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void oneSeedAuditsTheSameTrials() throws IOException
+	{
+		// Requirement: R-L29
+		Sampled first = sampledWith(1234);
+		Sampled again = sampledWith(1234);
+		requireThat(first.audited(), "audited").isNotEmpty().isEqualTo(again.audited());
+	}
+
+	/**
+	 * Verifies that two seeds give two samples: past the first 59 trials, the campaigns audit different trials, and
+	 * neither audits every trial that its certified evaluator decided.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void twoSeedsAuditDifferentTrials() throws IOException
+	{
+		// Requirement: R-L29
+		Sampled first = sampledWith(1234);
+		Sampled second = sampledWith(4321);
+		requireThat(first.audited(), "firstAudited").isNotEqualTo(second.audited());
+		for (Sampled sampled : List.of(first, second))
+		{
+			requireThat(sampled.audited().size(), "audits").isGreaterThanOrEqualTo(SAMPLE).
+				isLessThan(sampled.decided());
+		}
+	}
+
+	/**
+	 * Verifies that at least 59 trials per assertion are audited, each by one xhigh-tier session on that assertion alone,
+	 * when the assertion's certified evaluator decided more, and that the xhigh-tier fallback assertion is not audited.
 	 *
 	 * @param scope the scope of the assertions
 	 * @throws IOException if the test directory cannot be used
 	 */
 	@Test(dataProvider = "scopes")
-	public void auditsFiftyNineTrialsPerAssertion(EvidenceScope scope) throws IOException
+	public void auditsAtLeastFiftyNineTrialsPerAssertion(EvidenceScope scope) throws IOException
 	{
 		// Requirement: R-L29
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -239,12 +392,14 @@ public final class EvaluatorAuditTest
 			}
 			int lowSessions = sessions(harness, LOW, List.of(FIRST));
 			requireThat(lowSessions, "lowSessions").isGreaterThan(SAMPLE);
-			requireThat(sessions(harness, XHIGH, List.of(FIRST)), "auditsOfFirst").isEqualTo(SAMPLE);
-			requireThat(sessions(harness, XHIGH, List.of(SECOND)), "auditsOfSecond").isEqualTo(SAMPLE);
+			int auditsOfFirst = sessions(harness, XHIGH, List.of(FIRST));
+			int auditsOfSecond = sessions(harness, XHIGH, List.of(SECOND));
+			requireThat(auditsOfFirst, "auditsOfFirst").isBetween(SAMPLE, lowSessions);
+			requireThat(auditsOfSecond, "auditsOfSecond").isBetween(SAMPLE, sessions(harness, MEDIUM, List.of(SECOND)));
 			requireThat(sessions(harness, XHIGH, List.of(THIRD)), "evaluationsOfThird").isGreaterThan(SAMPLE);
 			AuditLog log = harness.store().readAuditLog(DriverHarness.CAMPAIGN);
-			requireThat(log.audited(TEST, FIRST, Harness.CLAUDE), "loggedFirst").isEqualTo(SAMPLE);
-			requireThat(log.audited(TEST, SECOND, Harness.CLAUDE), "loggedSecond").isEqualTo(SAMPLE);
+			requireThat(log.audited(TEST, FIRST, Harness.CLAUDE), "loggedFirst").isEqualTo(auditsOfFirst);
+			requireThat(log.audited(TEST, SECOND, Harness.CLAUDE), "loggedSecond").isEqualTo(auditsOfSecond);
 			requireThat(log.audited(TEST, THIRD, Harness.CLAUDE), "loggedThird").isEqualTo(0);
 			requireThat(log.audited(TEST, FIRST, Harness.CODEX), "loggedForOtherHarness").isEqualTo(0);
 		}
@@ -310,6 +465,7 @@ public final class EvaluatorAuditTest
 			for (List<String> ids : deciding)
 				requireThat(ids, "decided").isEqualTo(List.of(FIRST, SECOND, THIRD));
 			requireThat(harness.store().readAuditLog(DriverHarness.CAMPAIGN), "log").isEqualTo(AuditLog.NONE);
+			requireThat(harness.campaign().header().auditSeed(), "seed").isEqualTo(OptionalLong.empty());
 		}
 	}
 
