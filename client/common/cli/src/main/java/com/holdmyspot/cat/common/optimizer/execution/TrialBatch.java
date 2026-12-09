@@ -210,6 +210,17 @@ public abstract class TrialBatch
 	}
 
 	/**
+	 * Returns the audits of the batch's trials. A trial whose assertions a certified non-xhigh tier checked is audited
+	 * after its checks end and before its project copies are deleted.
+	 *
+	 * @return the audits. The default batch audits nothing.
+	 */
+	public PilotAudits audits()
+	{
+		return PilotAudits.none();
+	}
+
+	/**
 	 * Records a decided trial.
 	 *
 	 * @param decision the trial's decision

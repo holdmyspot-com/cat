@@ -124,6 +124,10 @@ public final class GuardPilot
 	 * The consistency checks of the assertions that the certified non-xhigh tiers evaluate.
 	 */
 	private final PilotChecks checks;
+	/**
+	 * Audits the pilot trials whose assertions the checks evaluated.
+	 */
+	private final PilotAudits audits;
 
 	/**
 	 * Creates a guard pilot.
@@ -238,7 +242,7 @@ public final class GuardPilot
 		DirectoryRemoval directoryRemoval)
 	{
 		this(sessions, harnesses, evaluators, workspace, target, evaluator, verdicts, schema, json, ceiling,
-			directoryRemoval, PilotChecks.none());
+			directoryRemoval, PilotChecks.none(), PilotAudits.none());
 	}
 
 	/**
@@ -256,13 +260,15 @@ public final class GuardPilot
 	 * @param ceiling the maximum number of sessions that run at the same time
 	 * @param directoryRemoval deletes project directories of passing trials
 	 * @param checks the consistency checks of the assertions that a certified non-xhigh tier evaluates
+	 * @param audits audits the trials whose assertions the checks evaluated
 	 */
 	private GuardPilot(SessionPort sessions, Map<Harness, SessionPort> harnesses,
 		Map<Harness, PilotEvaluator> evaluators, WorkspacePort workspace, Path target, EvaluatorProtocol evaluator,
 		VerdictRecords verdicts, ProposalSchema schema, JsonMapper json, int ceiling,
-		DirectoryRemoval directoryRemoval, PilotChecks checks)
+		DirectoryRemoval directoryRemoval, PilotChecks checks, PilotAudits audits)
 	{
 		requireThat(checks, "checks").isNotNull();
+		requireThat(audits, "audits").isNotNull();
 		requireThat(sessions, "sessions").isNotNull();
 		requireThat(workspace, "workspace").isNotNull();
 		FileInventory.requireInventoryPath(target, "target");
@@ -285,6 +291,7 @@ public final class GuardPilot
 		this.json = json;
 		this.ceiling = ceiling;
 		this.checks = checks;
+		this.audits = audits;
 	}
 
 	/**
@@ -300,7 +307,21 @@ public final class GuardPilot
 	public GuardPilot withChecks(PilotChecks checks)
 	{
 		return new GuardPilot(sessions, harnesses, harnessEvaluators, workspace, target, evaluator, verdicts,
-			schema, json, ceiling, directoryRemoval, checks);
+			schema, json, ceiling, directoryRemoval, checks, audits);
+	}
+
+	/**
+	 * Returns a pilot that audits each trial whose assertions the checks evaluated. The pilot keeps the trial's project
+	 * copies until the audit has returned, and deletes those of a passing trial after it.
+	 *
+	 * @param audits the audits
+	 * @return the pilot
+	 * @throws NullPointerException if {@code audits} is null
+	 */
+	public GuardPilot withAudits(PilotAudits audits)
+	{
+		return new GuardPilot(sessions, harnesses, harnessEvaluators, workspace, target, evaluator, verdicts,
+			schema, json, ceiling, directoryRemoval, checks, audits);
 	}
 
 	/**
@@ -729,7 +750,7 @@ public final class GuardPilot
 		Map<String, PilotCheck> testChecks = checks.forTest(harness, test.id());
 		Sha256 checkDigest = checks.digest(harness, test.id());
 		return new PilotConditions(cell, pilotHarness, trials, definition,
-			controlIdentity(files, selection, trials, harness, plugins, checkDigest), plugins, testChecks);
+			controlIdentity(files, selection, trials, harness, plugins, checkDigest), plugins, testChecks, audits);
 	}
 
 	/**
@@ -903,9 +924,10 @@ public final class GuardPilot
 	 * @param control the identity of the control source and execution conditions
 	 * @param plugins the plugins installed by these control trials
 	 * @param checks the consistency check of each assertion that has one, by assertion identifier
+	 * @param audits audits the trials whose assertions the checks evaluated
 	 */
 	private record PilotConditions(Cell cell, Harness harness, SessionPort trialSessions, Sha256 definition,
-		Sha256 control, List<TrialPlugin> plugins, Map<String, PilotCheck> checks)
+		Sha256 control, List<TrialPlugin> plugins, Map<String, PilotCheck> checks, PilotAudits audits)
 	{
 		/**
 		 * Checks that a stored result describes these controls.
@@ -974,6 +996,12 @@ public final class GuardPilot
 		public Map<String, PilotCheck> checks()
 		{
 			return conditions.checks();
+		}
+
+		@Override
+		public PilotAudits audits()
+		{
+			return conditions.audits();
 		}
 
 		/**
