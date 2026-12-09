@@ -10631,6 +10631,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
   - `TierMappingCacheRulesTest`, with fake sessions: an entry is invalid after its tier's model changes and after its effort changes, never used, measured again and replaced; an edit to an agent definition's description or body leaves it valid; an entry that records that no tier passed is invalid after the model of any measured tier changes, after its effort changes and after a kind case changes, is then measured again and replaced, and stays valid after an edit to an agent definition's description or body; an entry and its kind cases are deleted when the kind no longer exists, and no other kind's entry changes.
   - `DriverTest` and `OptimizerCoreTest`: no role starts a session at a higher tier because of an earlier failure.
 - **Decision for the user:** none; the user ruled that a kind has at least 6 kind cases and at least 3 on each side (2026-12-08).
+- **Scope note (2026-12-09):** the kind case job reuses the made-up-trials role; the no-pass notice covers the last round only, naming a replacement round's cases and not the voided ones.
 - **Tier and dependencies:** `executor-high`. Needs WI-278 and WI-281 (the fifth finding's name). WI-260's tier merge report needs it.
 - **Verification:** the failing-first tests above; an uncached clean verify; the gate-1 Bats files.
 - **Exit:** the tests pass and the new assertions failed first; gate 1 passes; a `requirements-*` review approves. No design or plan ID appears in code, comments, tests, prompt text or commit messages, except the `// Requirement: R-xx` tags. No hosted CI runs. Closes R-E28.
@@ -10717,6 +10718,12 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 
 - **Scope:** tier measurement sessions write a usage record (with WI-279's measurement); the evaluator sessions of the assertion lint trials and of the guard pilot record their agent; check whether the two-phase contract author is counted twice. Left as they are: tier entries of the other harness, recorder failure timing, a malformed tier entry, test-revision notices.
 - **Tier and dependencies:** `executor-medium`. Independent of WI-284 except in `RecordedSessions`.
+- **Status:** queued.
+
+### WI-287 — Seeded audit sampling, and the bound on a voided replacement (queued 2026-12-09, needs a ruling)
+
+- **Problem:** WI-284 left two points that need a choice. (1) The campaign draws one seed, records it and samples the 59 audited trials with it (design 6.4); `Driver.queueAudits` and `AuditLog` hold no seed. Default to build: draw at campaign start and store in the campaign header (the design's wording). (2) A replacement trial that is itself voided is unbounded, and "no 60th evaluation" is not reconciled with replacement. Options: cap the replacement chain at 1 per slot and then fail the attempt, or count a voided trial's evaluation outside the 59 and say so in the design.
+- **Tier and dependencies:** `executor-high` for (1) once built as defaulted; (2) waits for the user's ruling (questions are held until 2026-12-09 10:00).
 - **Status:** queued.
 
 ### WI-260 — Select optimizer profiles by role and profile token usage by stage, role and tier

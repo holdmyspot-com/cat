@@ -3772,16 +3772,14 @@ nothing. A harness has one evaluator agent family, whose four tiers run from che
 other evaluator tier.
 
 **Xhigh-tier evaluator share.** Status and the report show, for each harness, the share of evaluated assertions whose certified
-evaluator is the xhigh-tier evaluator and the share of evaluator sessions that ran on the xhigh-tier evaluator. Each share is split by reason:
-`refinement_exhausted`, `validation_failed`, `confirmed_before_calibration`, voiding checks in evaluator selection and audits. The
+evaluator is the xhigh-tier evaluator and the share of evaluator sessions that ran on the xhigh-tier evaluator. The share of assertions is split by reason:
+`refinement_exhausted`, `validation_failed`, `altered_check_failed`, `confirmed_before_calibration`; the share of sessions is split by the stage that started each session (audit, evaluator selection, guard pilot, development, baseline, certification, derivation, lint, revision). The
 share is reported and warned on, and CAT sets no cap on it.
 
 The report takes each assertion's reason from its evaluator setting, and from `confirmed_before_calibration` when the contract records
 none. A session's record names no reason, so the sessions' share is divided by the stage that started each session: audits, evaluator
-selection (which holds the voiding checks), trial evaluations and contract checks. A session whose record names no agent is counted in the
-total and in neither share. The claim lists each evaluated assertion as "<test> / <assertion> in <harness>: <statement>". An audit log
-names no harness, so a campaign that more than one harness evaluates attributes no audited trial to a harness's evaluator, which can only
-understate K. A limitation says that the agreement counts hold for made-up trials and for the pilot and audited trials, not for the
+selection (which holds the voiding checks), the guard pilot, development, baseline, certification, derivation, lint and revision. A session whose record names no agent is counted in the
+total and in neither share. The claim lists each evaluated assertion as "<test> / <assertion> in <harness>: <statement>". Each audit count and entry names the harness whose evaluator it audited. A limitation says that the agreement counts hold for made-up trials and for the pilot and audited trials, not for the
 campaign's real trials, and say nothing about what the user wants.
 
 **Contracts confirmed before this ruling.** A contract confirmed before this ruling holds no evaluator settings. Each of
