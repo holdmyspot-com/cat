@@ -7,10 +7,12 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
 import com.holdmyspot.cat.common.optimizer.contract.ScenarioFormatException;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestValue;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
 import com.holdmyspot.cat.common.optimizer.execution.AlteredAssertionCheckResult;
 import com.holdmyspot.cat.common.optimizer.execution.CacheEntry;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelection;
@@ -258,6 +260,49 @@ public final class TunedAssertionCacheTest
 		requireThat(only(ignored).cacheUses().getFirst().reused(), "otherReused").isFalse();
 		requireThat(tuningSessions(ignoring), "otherTuningSessions").isEqualTo(1);
 		requireThat(ignored.cache().assertionId(), "assertionId").isEqualTo(SelectionFixture.ASSERTION_ID);
+	}
+
+	/**
+	 * Verifies that the tuning identity covers a workspace file only when the assertion's evidence scope reads it: an
+	 * assertion that reads the actions has an identity that a changed workspace file changes, an assertion that reads
+	 * the response has one that it leaves unchanged, and an assertion that declares no scope is read as one that reads
+	 * the actions.
+	 */
+	@Test
+	public void identityDigestsOnlyFilesTheScopeReads()
+	{
+		// Requirement: R-L34
+		PromptTest test = fixture().test;
+		PromptTest first = withWorkspace(test, new WorkspaceFile("data/input.txt", "first content"));
+		PromptTest second = withWorkspace(test, new WorkspaceFile("data/input.txt", "second content"));
+		List<TestCase> cases = fixture().developmentCases();
+		EvaluatedAssertion response = fixture().evaluated(ORIGINAL, EvidenceScope.RESPONSE);
+		EvaluatedAssertion actions = fixture().evaluated(ORIGINAL, EvidenceScope.ACTIONS);
+		EvaluatedAssertion unset = fixture().evaluated(ORIGINAL, null);
+
+		requireThat(TuningIdentity.of(second, response, cases), "responseIdentity").
+			isEqualTo(TuningIdentity.of(first, response, cases));
+		requireThat(TuningIdentity.of(second, actions, cases), "actionsIdentity").
+			isNotEqualTo(TuningIdentity.of(first, actions, cases));
+		requireThat(TuningIdentity.of(second, unset, cases), "unsetIdentity").
+			isNotEqualTo(TuningIdentity.of(first, unset, cases));
+		requireThat(TuningIdentity.of(first, unset, cases).fixtureDigests(), "unsetFixtures").
+			isEqualTo(TuningIdentity.of(first, actions, cases).fixtureDigests());
+	}
+
+	/**
+	 * Returns a test with other workspace files.
+	 *
+	 * @param test  the test
+	 * @param files the files
+	 * @return the test
+	 */
+	private static PromptTest withWorkspace(PromptTest test, WorkspaceFile... files)
+	{
+		return new PromptTest(test.id(), test.riskRank(), test.requirementIds(), test.absentTriggers(),
+			test.applicability(), test.turns(), test.timeLimit(), test.expectedBehaviour(), test.uncoveredInteractions(),
+			test.variables(), test.committedTestCases(), test.testCases(), test.assertions(), test.regressionScenarios(),
+			List.of(files), test.draft());
 	}
 
 	/**

@@ -22,8 +22,10 @@ import java.util.TreeSet;
  * What the assertion tuning trials of an evaluated assertion, and the texts that were tuned on them, depend on.
  * <p>
  * Two identities are equal when the assertion's requirement and evidence scope, the boundary classes of its test cases,
- * the fixtures of its test cases and the text that the user wrote in {@code scenario.md} are equal. The identity leaves
- * out the assertion's tool and its {@code judge_reason}, which the certification's assertion identity covers.
+ * the fixtures of its test cases and the text that the user wrote in {@code scenario.md} are equal. A fixture covers
+ * the test's workspace files only for an assertion whose evidence scope reads them, which is {@code actions}, and an
+ * assertion that declares no scope reads the actions. The identity leaves out the assertion's tool and its
+ * {@code judge_reason}, which the certification's assertion identity covers.
  *
  * @param requirement       the identifier of the requirement that the assertion checks
  * @param requirementDigest the digest of the requirement's description, source, trigger and behaviors
@@ -79,13 +81,16 @@ public record TuningIdentity(String requirement, String requirementDigest, Strin
 			append(requirement.source()).append('\0').append(requirement.trigger());
 		for (String behavior : requirement.behaviors())
 			requirementText.append('\0').append(behavior);
-		EvidenceScope scope = assertion.assertion().evidenceScope();
-		if (scope == null)
-			scope = EvidenceScope.ACTIONS;
+		// An assertion that declares no scope reads the actions
+		EvidenceScope scope = assertion.scope();
 
+		// Only an evaluator that reads the trial's project reads the workspace files
 		StringBuilder workspace = new StringBuilder();
-		for (WorkspaceFile file : test.workspaceFiles())
-			workspace.append(file.path()).append('\0').append(Sha256.of(file.bytes()).hex()).append('\0');
+		if (scope == EvidenceScope.ACTIONS)
+		{
+			for (WorkspaceFile file : test.workspaceFiles())
+				workspace.append(file.path()).append('\0').append(Sha256.of(file.bytes()).hex()).append('\0');
+		}
 		String workspaceDigest = digest(workspace.toString());
 		SortedSet<String> boundaryClasses = new TreeSet<>();
 		List<String> fixtures = new ArrayList<>(cases.size());
