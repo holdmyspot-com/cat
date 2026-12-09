@@ -10754,6 +10754,13 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 	`requireFreshPilot` compared the stored pilot with a guard pilot that lacked the selections' checks, so `approve`
 	refused any campaign whose pilot had checks; fixed. Part (1) is not done and still waits for the ruling.
 
+### WI-289 — Triage the defects that the gate-4 live exercises showed (queued 2026-12-09)
+
+- **Problem:** the gate-4 exercises showed these, none yet reproduced in a test: E1 paused itself with no reason; the minimum-remaining-trials count jumped (972 against 486); the E5 guard pilot stood at 0/20; the owner launcher did not exit; codex-runner packing failed on a dangling link; an E2 interrupt blocked head-of-line; E1's restart loop piled up queued Opus turns; a baseline reply claimed that `docs/handbook.md` was a symlink the sandbox denied.
+- **Scope:** for each, reproduce from the recorded logs, write a failing test or record why none is possible, and fix or split into its own item. E1/E5 stay paused until the user clears the procedure update (E1's `conversation/to-child.jsonl` backlog is cleared first and the request server restarted before any session launch).
+- **Tier and dependencies:** `research-medium` for the reproduction, then `executor-high` per defect. Waits for the E1/E5 resume.
+- **Status:** queued.
+
 ### WI-260 — Select optimizer profiles by role and profile token usage by stage, role and tier
 
 - **Status:** done 2026-12-08 on branch `wi260int`, except the live exercises and the partial points below. Done: the
