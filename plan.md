@@ -10732,27 +10732,19 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
     entry, test-revision notices. A measurement that the driver's port starts is recorded under `development` even when
     it starts in a later stage, because the measurement is lazy and the driver's port does not know the running stage.
 
-### WI-287 — Seeded audit sampling, and the bound on a voided replacement (queued 2026-12-09, needs a ruling)
+### WI-287 — Seeded audit sampling, and the bound on void trials (user rulings, 2026-12-09)
 
-- **Problem:** WI-284 left two points that need a choice. (1) The campaign draws one seed, records it and samples the 59 audited trials with it (design 6.4); `Driver.queueAudits` and `AuditLog` hold no seed. Default to build: draw at campaign start and store in the campaign header (the design's wording). (2) A replacement trial that is itself voided is unbounded, and "no 60th evaluation" is not reconciled with replacement. Options: cap the replacement chain at 1 per slot and then fail the attempt, or count a voided trial's evaluation outside the 59 and say so in the design.
-- **Tier and dependencies:** `executor-high` for (1) once built as defaulted; (2) waits for the user's ruling (questions are held until 2026-12-09 10:00).
-- **Status:** part (1) done 2026-12-09 on branch `wi287a`; part (2) queued, waits for the ruling. Done (1): the campaign
-	header stores an optional `audit_seed`; `Driver.queueAudits` draws it once at the first audit queueing (a campaign
-	stored without one draws and records one then, through the `DrawAuditSeed` event) and reuses the recorded one on
-	resume; `AuditSampling.covers` takes the first 59 candidate trials of an assertion and harness and each later
-	candidate k with probability 59/k from a draw of the seed, so one seed gives one sample and two seeds differ; the audit
-	log stores the `candidates` count per assertion and harness (absent reads as the audited count). Left as is: the
-	displaced trials of the sampling also run their audits (about 59 plus 59 times ln(N/59) audits, so the 59 of the
-	final sample is a minimum, not an exact count); the reservoir needs no knowledge of the stream's length.
+- **User rulings, 2026-12-09:** a voided trial's evaluations are not counted among the 59 (option B), and the number of void trials per attempt is capped; the cap is 10, after which the next void trial fails the attempt with the cap recorded as the reason (the design says so). Audit count: the seeded reservoir sampler as built, with more than 59 audits (option A).
+- **Scope:** part (1) is done (seeded sampling, stored in the campaign header). Part (2): count the void trials per attempt, fail the attempt at the cap and record it in the selection record and the setting; replacements still do not count toward the 59; tests that the 10th void trial is replaced and the 11th fails the attempt, and that the reason is stored.
+- **Tier and dependencies:** `executor-high`.
+- **Status:** part (1) done; part (2) queued, 2026-12-09.
 
-### WI-288 — A guard pilot disagreement joins the audit queue, and the pilot agreement reaches the status report end to end (queued 2026-12-09, needs a ruling)
+### WI-288 — A guard pilot disagreement joins the audit queue with its evidence (user ruling, 2026-12-09)
 
-- **Problem:** WI-285 left two points. (1) Design 6.4 puts a pilot disagreement in the step 8 audit queue, but the pilot deletes its passing evidence and `AuditLog` entries need held-out evidence; the ruling needed is which evidence a disagreeing pilot trial keeps (default: keep the trial's evidence only for trials on which the two cheap verdicts differ). (2) `OptimizerCore.pilotAgreements` has no end-to-end test through a confirmed campaign.
-- **Tier and dependencies:** `executor-high`. (1) waits for the user's ruling (questions held until 2026-12-09 10:00); (2) can start at once.
-- **Status:** part (2) done 2026-12-09 on branch `wi288a`: `confirmedStatusCountsPilotAgreements` runs a campaign through the pilot checks and
-	`approve` and finds the agreeing trials in the status report's `EvaluatorCertification.pilotTrials`. It found that
-	`requireFreshPilot` compared the stored pilot with a guard pilot that lacked the selections' checks, so `approve`
-	refused any campaign whose pilot had checks; fixed. Part (1) is not done and still waits for the ruling.
+- **User ruling, 2026-12-09:** the pilot deletes a trial's projects only after its audit completes, so a disagreeing trial's evidence is kept until then (the design says so).
+- **Scope:** part (2), the end-to-end pilot agreement test, is done. Part (1): a trial on which the two cheapest verdicts differ, and each trial that the audit samples, keeps its evidence until the audit of that trial completes, joins the audit queue with its held-out evidence, and is deleted after the audit; tests that the evidence exists while the audit is open and is gone after it, and that a trial with agreeing verdicts and no audit is deleted as before.
+- **Tier and dependencies:** `executor-high`.
+- **Status:** part (2) done; part (1) queued, 2026-12-09.
 
 ### WI-289 — Triage the defects that the gate-4 live exercises showed (queued 2026-12-09)
 
