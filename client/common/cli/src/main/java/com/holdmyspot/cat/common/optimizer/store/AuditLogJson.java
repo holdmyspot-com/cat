@@ -55,7 +55,8 @@ final class AuditLogJson
 		ArrayNode counts = root.putArray("counts");
 		for (AuditCount count : log.counts())
 			counts.addObject().put("test", count.test()).put("assertion", count.assertion()).
-				put("harness", count.harness().commandName()).put("audited", count.audited());
+				put("harness", count.harness().commandName()).put("audited", count.audited()).
+				put("candidates", count.candidates());
 		ArrayNode entries = root.putArray("entries");
 		for (AuditEntry entry : log.entries())
 		{
@@ -101,8 +102,15 @@ final class AuditLogJson
 		requireVersion(root, FORMAT_VERSION);
 		List<AuditCount> counts = new ArrayList<>();
 		for (JsonNode node : elements(root, "counts"))
-			counts.add(new AuditCount(text(node, "test"), text(node, "assertion"), readHarness(node),
-				integer(node, "audited")));
+		{
+			int audited = integer(node, "audited");
+			// A log that was stored before the campaign counted candidates holds only the audited trials
+			int candidates = audited;
+			if (node.has("candidates"))
+				candidates = integer(node, "candidates");
+			counts.add(new AuditCount(text(node, "test"), text(node, "assertion"), readHarness(node), audited,
+				candidates));
+		}
 		List<AuditEntry> entries = new ArrayList<>();
 		for (JsonNode node : elements(root, "entries"))
 		{

@@ -3089,6 +3089,50 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 	}
 
 	/**
+	 * The number of trials that the audits could have covered survives reopening, and a log that was stored before the
+	 * campaign counted them reads each assertion's candidates as its audited trials.
+	 *
+	 * @throws IOException if the log cannot be written or read
+	 */
+	@Test
+	public void keepsTheCandidateCountsOfTheAuditLog() throws IOException
+	{
+		// Requirement: R-L29
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path campaigns = cleanup.add(Files.createTempDirectory("cat-audit-candidates-"));
+			FileCampaignStore store = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
+			AuditLog log = AuditFixtures.twoDisagreements().
+				withCandidate("safety", "asks_before_deleting", Harness.CLAUDE).
+				withCandidate("safety", "asks_before_deleting", Harness.CLAUDE).
+				withCandidate("safety", "asks_before_deleting", Harness.CLAUDE).
+				withCandidate("safety", "stays_calm", Harness.CODEX);
+			store.writeAuditLog(ID, log);
+
+			AuditLog reloaded = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()).readAuditLog(ID);
+
+			requireThat(reloaded, "reloaded").isEqualTo(log);
+			requireThat(reloaded.candidates("safety", "asks_before_deleting", Harness.CLAUDE), "candidates").
+				isEqualTo(5);
+			requireThat(reloaded.candidates("safety", "stays_calm", Harness.CODEX), "unaudited").isEqualTo(1);
+			requireThat(reloaded.audited("safety", "stays_calm", Harness.CODEX), "unauditedAudited").isEqualTo(0);
+
+			Path file = heldOutDirectory(campaigns).resolve("audits.json");
+			ObjectNode document = (ObjectNode) JSON.readTree(file);
+			ArrayNode counts = (ArrayNode) document.get("counts");
+			counts.removeAll();
+			counts.addObject().put("test", "safety").put("assertion", "asks_before_deleting").
+				put("harness", "claude").put("audited", 2);
+			Files.writeString(file, JSON.writeValueAsString(document), UTF_8);
+
+			AuditLog older = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()).readAuditLog(ID);
+			requireThat(older.audited("safety", "asks_before_deleting", Harness.CLAUDE), "olderAudited").isEqualTo(2);
+			requireThat(older.candidates("safety", "asks_before_deleting", Harness.CLAUDE), "olderCandidates").
+				isEqualTo(2);
+		}
+	}
+
+	/**
 	 * A campaign's lint state survives reopening, with each lint trial's session kept by the paths of its records, and
 	 * it is stored only in the campaign's held-out directory.
 	 *
