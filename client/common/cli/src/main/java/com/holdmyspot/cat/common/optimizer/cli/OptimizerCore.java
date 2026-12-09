@@ -140,6 +140,7 @@ import com.holdmyspot.cat.common.runner.TrialPluginInput;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks;
 import com.holdmyspot.cat.common.optimizer.proposal.BlockedEditReport;
 import com.holdmyspot.cat.common.optimizer.proposal.ContractAuthorProtocol;
+import com.holdmyspot.cat.common.optimizer.proposal.DeliveredCalibration;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal;
 import com.holdmyspot.cat.common.optimizer.proposal.DraftDirectory;
 import com.holdmyspot.cat.common.optimizer.proposal.HookReport;
@@ -5515,8 +5516,13 @@ public final class OptimizerCore implements Core
 		SelectionSessions author = request -> selectionSession(owner, request);
 		Overlay incumbent = new FileCandidateOverlays(campaignDirectory(id), fork.inventory(), fork::version,
 			scope.json(), scope.fileReplacer()).require(campaign.incumbent().snapshot());
+		// An assertion that this campaign has not tuned starts from what the project delivered after an earlier campaign
+		Map<String, Path> directories = new HashMap<>();
+		PromptTestLocations.of(contract, relativeTarget(campaign)).forEach(
+			(testId, location) -> directories.put(testId, location.directory()));
 		SelectionRun run = new SelectionRun(scope.json(), scope.fileReplacer(), scope.clock(), store, id,
-			campaignDirectory(id));
+			campaignDirectory(id), DeliveredCalibration.ofProject(scope.json(), campaign.header().root(),
+			directories));
 		return run.run(contract, author, selecting, () -> fork.workspace().stage(incumbent, Set.of()),
 			this::currentTier).notices();
 	}

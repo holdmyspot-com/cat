@@ -9,8 +9,11 @@ import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionHarness;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionSessions;
+import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCache;
+import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCacheFiles;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
+import com.holdmyspot.cat.common.optimizer.proposal.DeliveredCalibration;
 import com.holdmyspot.cat.common.optimizer.proposal.RecordedSelection;
 import com.holdmyspot.cat.common.optimizer.proposal.SelectionFile;
 import com.holdmyspot.cat.common.optimizer.proposal.SelectionRun;
@@ -50,7 +53,7 @@ public final class SelectionRunTest
 			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
 			SelectionScript script = new SelectionScript(fixture, _ -> "pass",
 				rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
-			Rig rig = new Rig(root, script);
+			Rig rig = new Rig(root, script, CAMPAIGN);
 
 			SelectionRun.Result first = rig.run(script);
 
@@ -88,7 +91,7 @@ public final class SelectionRunTest
 			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
 			SelectionScript script = new SelectionScript(fixture, _ -> "pass",
 				rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
-			Rig rig = new Rig(root, script);
+			Rig rig = new Rig(root, script, CAMPAIGN);
 			AtomicBoolean stopped = new AtomicBoolean(true);
 			SelectionSessions flaky = request ->
 			{
@@ -115,10 +118,122 @@ public final class SelectionRunTest
 	}
 
 	/**
+	 * A campaign whose store holds no cache for an assertion reuses the cache that an earlier campaign delivered in the
+	 * project's calibration folder, and tunes nothing.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void anotherCampaignReusesDeliveredCache() throws IOException, InterruptedException
+	{
+		// Requirement: R-L28
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript script = new SelectionScript(fixture, _ -> "pass",
+				rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
+			Rig earlier = new Rig(Files.createDirectory(root.resolve("earlier")), script, CAMPAIGN);
+			earlier.run(script);
+			int authored = script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).size();
+			requireThat(authored, "authored").isEqualTo(1);
+			TunedAssertionCache cache = earlier.store.readTunedAssertionCaches(CAMPAIGN, fixture.test.id()).
+				get(SelectionFixture.ASSERTION_ID);
+			Path project = Files.createDirectory(root.resolve("delivered"));
+			Path testDirectory = Path.of("prompts");
+			Path folder = project.resolve(testDirectory).resolve(TunedAssertionCacheFiles.FOLDER).
+				resolve(SelectionFixture.ASSERTION_ID);
+			for (Map.Entry<String, byte[]> file : TunedAssertionCacheFiles.write(fixture.json, cache).entrySet())
+			{
+				Path target = folder.resolve(file.getKey());
+				Files.createDirectories(target.getParent());
+				Files.write(target, file.getValue());
+			}
+			DeliveredCalibration delivered = DeliveredCalibration.ofProject(fixture.json, project,
+				Map.of(fixture.test.id(), testDirectory));
+			Rig later = new Rig(Files.createDirectory(root.resolve("later")), script, "later-campaign");
+
+			SelectionRun.Result result = later.run(script, delivered);
+
+			requireThat(result.notices(), "notices").isEmpty();
+			requireThat(result.selections().size(), "selections").isEqualTo(1);
+			requireThat(script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).size(), "authoredAfter").
+				isEqualTo(authored);
+		}
+	}
+
+	/**
+	 * A campaign whose store holds a cache for an assertion keeps it, whatever the project's calibration folder holds.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void campaignCacheWinsOverDeliveredCache() throws IOException, InterruptedException
+	{
+		// Requirement: R-L28
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript script = new SelectionScript(fixture, _ -> "pass",
+				rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
+			Rig rig = new Rig(Files.createDirectory(root.resolve("campaign")), script, CAMPAIGN);
+			rig.run(script, DeliveredCalibration.none());
+			int authored = script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).size();
+			Files.delete(rig.directory.resolve(SelectionFile.NAME));
+			Path project = Files.createDirectory(root.resolve("delivered"));
+			Path folder = Files.createDirectories(project.resolve("prompts").resolve(
+				TunedAssertionCacheFiles.FOLDER).resolve(SelectionFixture.ASSERTION_ID));
+			Files.writeString(folder.resolve(TunedAssertionCacheFiles.TUNING), "not json");
+			DeliveredCalibration delivered = DeliveredCalibration.ofProject(fixture.json, project,
+				Map.of(fixture.test.id(), Path.of("prompts")));
+
+			SelectionRun.Result result = rig.run(script, delivered);
+
+			requireThat(result.notices(), "notices").isEmpty();
+			requireThat(result.selections().size(), "selections").isEqualTo(1);
+			requireThat(script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).size(), "authoredAfter").
+				isEqualTo(authored);
+		}
+	}
+
+	/**
+	 * A malformed delivered calibration folder keeps the xhigh tier deciding the assertion and says where the folder is.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void malformedDeliveredCacheIsReported() throws IOException, InterruptedException
+	{
+		// Requirement: R-L28
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript script = new SelectionScript(fixture, _ -> "pass",
+				rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
+			Path project = Files.createDirectory(root.resolve("delivered"));
+			Path folder = Files.createDirectories(project.resolve("prompts").resolve(
+				TunedAssertionCacheFiles.FOLDER).resolve(SelectionFixture.ASSERTION_ID));
+			Files.writeString(folder.resolve(TunedAssertionCacheFiles.TUNING), "not json");
+			DeliveredCalibration delivered = DeliveredCalibration.ofProject(fixture.json, project,
+				Map.of(fixture.test.id(), Path.of("prompts")));
+			Rig rig = new Rig(Files.createDirectory(root.resolve("campaign")), script, CAMPAIGN);
+
+			SelectionRun.Result result = rig.run(script, delivered);
+
+			requireThat(result.selections(), "selections").isEmpty();
+			requireThat(result.notices().size(), "notices").isEqualTo(1);
+			requireThat(result.notices().getFirst(), "notice").contains(TunedAssertionCacheFiles.TUNING);
+		}
+	}
+
+	/**
 	 * The harnesses, store and directories of one campaign.
 	 */
 	private final class Rig
 	{
+		private final String campaign;
 		private final Path directory;
 		private final Path project;
 		private final FileCampaignStore store;
@@ -129,13 +244,15 @@ public final class SelectionRunTest
 		 * Creates the rig.
 		 *
 		 * @param root   an existing directory that holds the campaign
-		 * @param script the sessions of the harness's evaluator
+		 * @param script   the sessions of the harness's evaluator
+		 * @param campaign the campaign's identifier
 		 * @throws IOException if a directory cannot be created
 		 */
-		Rig(Path root, SelectionScript script) throws IOException
+		Rig(Path root, SelectionScript script, String campaign) throws IOException
 		{
+			this.campaign = campaign;
 			Path campaigns = Files.createDirectory(root.resolve("campaigns"));
-			this.directory = Files.createDirectory(campaigns.resolve(CAMPAIGN));
+			this.directory = Files.createDirectory(campaigns.resolve(campaign));
 			this.project = Files.createDirectory(root.resolve("project"));
 			this.store = new FileCampaignStore(campaigns, fixture.json, Yielding.fileReplacer());
 			this.contract = new Contract(List.of(fixture.requirement), List.of(fixture.test),
@@ -154,10 +271,26 @@ public final class SelectionRunTest
 		 */
 		SelectionRun.Result run(SelectionSessions sessions) throws IOException, InterruptedException
 		{
+			return run(sessions, DeliveredCalibration.none());
+		}
+
+		/**
+		 * Runs selection for the campaign's contract.
+		 *
+		 * @param sessions  runs every session
+		 * @param delivered the calibration that the project delivered
+		 * @return the result
+		 * @throws IOException          if a directory cannot be used
+		 * @throws InterruptedException if the test is interrupted
+		 */
+		SelectionRun.Result run(SelectionSessions sessions, DeliveredCalibration delivered)
+			throws IOException, InterruptedException
+		{
 			Map<Harness, SelectionHarness> harnesses = new LinkedHashMap<>();
 			harnesses.put(Harness.CLAUDE, new SelectionHarness(harness.name(), harness.protocol(), harness.evaluator(),
 				harness.tiers(), sessions));
-			return new SelectionRun(fixture.json, Yielding.fileReplacer(), fixture.clock, store, CAMPAIGN, directory).
+			return new SelectionRun(fixture.json, Yielding.fileReplacer(), fixture.clock, store, campaign, directory,
+				delivered).
 				run(contract, sessions, harnesses, () -> project, (_, agent) ->
 			{
 				try

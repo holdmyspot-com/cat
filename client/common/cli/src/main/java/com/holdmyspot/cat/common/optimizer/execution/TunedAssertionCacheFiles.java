@@ -7,14 +7,19 @@ import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.ScenarioFormatException;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
@@ -185,6 +190,38 @@ public final class TunedAssertionCacheFiles
 		catch (IllegalArgumentException e)
 		{
 			throw problem(folder, e.getMessage());
+		}
+	}
+
+	/**
+	 * Reads the cache that an assertion's folder holds on disk.
+	 *
+	 * @param json        the JSON mapper
+	 * @param assertionId the assertion's identifier, which names its folder
+	 * @param folder      the assertion's folder
+	 * @return the cache
+	 * @throws NullPointerException if an argument is null
+	 * @throws IOException          if a file cannot be read or does not follow the format. The message names the file.
+	 */
+	public static TunedAssertionCache readFolder(JsonMapper json, String assertionId, Path folder) throws IOException
+	{
+		requireThat(json, "json").isNotNull();
+		requireThat(assertionId, "assertionId").isNotBlank();
+		requireThat(folder, "folder").isNotNull();
+		Map<String, byte[]> files = new HashMap<>();
+		try (Stream<Path> walk = Files.walk(folder))
+		{
+			for (Path file : walk.filter(Files::isRegularFile).toList())
+				files.put(folder.relativize(file).toString().replace('\\', '/'), Files.readAllBytes(file));
+		}
+		try
+		{
+			return read(json, assertionId, files);
+		}
+		catch (ScenarioFormatException e)
+		{
+			throw new IOException("The tuned-assertion cache " + folder + " does not follow the format: " +
+				e.getMessage() + " " + CORRECTION, e);
 		}
 	}
 

@@ -40,8 +40,9 @@ import java.util.Set;
  * Each assertion works in its own staging directories below the campaign, and each of its sessions that completes is
  * recorded as soon as it ends, so a command that stopped part-way through an assertion repeats none of the sessions
  * that already ran. An assertion's selection and its tuned-assertion cache are stored when the assertion finishes. An
- * assertion whose selection cannot finish stays without a valid selection, which makes the xhigh tier decide it, and
- * the result says why.
+ * assertion that the campaign's store holds no cache for starts from the cache that the project delivered, if it
+ * delivered one. An assertion whose selection cannot finish stays without a valid selection, which makes the xhigh
+ * tier decide it, and the result says why.
  * <p>
  * <b>Thread Safety:</b> This class is not thread-safe.
  */
@@ -54,6 +55,7 @@ public final class SelectionRun
 	private final CampaignStore store;
 	private final String campaignId;
 	private final Path directory;
+	private final DeliveredCalibration delivered;
 
 	/**
 	 * What a run recorded.
@@ -108,18 +110,39 @@ public final class SelectionRun
 	public SelectionRun(JsonMapper json, FileReplacer replacer, Clock clock, CampaignStore store, String campaignId,
 		Path directory)
 	{
+		this(json, replacer, clock, store, campaignId, directory, DeliveredCalibration.none());
+	}
+
+	/**
+	 * Creates the run.
+	 *
+	 * @param json       the JSON mapper
+	 * @param replacer   replaces a file with its new version
+	 * @param clock      stamps each use of a cache entry
+	 * @param store      stores the tuned-assertion caches
+	 * @param campaignId the campaign's identifier
+	 * @param directory  the campaign's directory, which holds its recorded selections and the staging of each assertion
+	 * @param delivered  the caches that the project delivered, which an assertion starts from when the campaign's
+	 *                   store holds none for it
+	 * @throws NullPointerException if any argument is null
+	 */
+	public SelectionRun(JsonMapper json, FileReplacer replacer, Clock clock, CampaignStore store, String campaignId,
+		Path directory, DeliveredCalibration delivered)
+	{
 		requireThat(json, "json").isNotNull();
 		requireThat(replacer, "replacer").isNotNull();
 		requireThat(clock, "clock").isNotNull();
 		requireThat(store, "store").isNotNull();
 		requireThat(campaignId, "campaignId").isNotBlank();
 		requireThat(directory, "directory").isNotNull();
+		requireThat(delivered, "delivered").isNotNull();
 		this.json = json;
 		this.replacer = replacer;
 		this.clock = clock;
 		this.store = store;
 		this.campaignId = campaignId;
 		this.directory = directory;
+		this.delivered = delivered;
 	}
 
 	/**
@@ -225,6 +248,8 @@ public final class SelectionRun
 			new RecordedSelectionSessions(json, replacer, journal.resolve("author"), author), requested, clock);
 		Optional<TunedAssertionCache> stored = Optional.ofNullable(
 			store.readTunedAssertionCaches(campaignId, test.id()).get(assertion.id()));
+		if (stored.isEmpty())
+			stored = delivered.read(test.id(), assertion.id());
 		EvaluatorSelectionResult result = selection.select(test, new EvaluatedAssertion(assertion, requirement),
 			project, authorDirectory, scratch, stored);
 		String identity = SelectionPlan.identity(contract, test, assertion);

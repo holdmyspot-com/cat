@@ -81,6 +81,7 @@ import com.holdmyspot.cat.common.optimizer.execution.CampaignLock;
 import com.holdmyspot.cat.common.optimizer.execution.GuardPilot;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorConflict;
 import com.holdmyspot.cat.common.optimizer.execution.StuckSlots;
+import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCacheFiles;
 import com.holdmyspot.cat.common.optimizer.execution.test.FixedCalibrator;
 import com.holdmyspot.cat.common.optimizer.inventory.InventoryScanner;
 import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
@@ -13072,6 +13073,40 @@ public final class OptimizerCoreTest
 			requireThat(proposalText(result), "proposal").
 				contains("`formatting` / `uses_requested_tone` on claude: no valid evaluator selection");
 			requireThat(selections(repository, result.status().campaignId()).read(), "recorded").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that evaluator selection reads the calibration folder that the project holds beside the assertion's
+	 * scenario, and starts no session for an assertion whose delivered folder it refuses.
+	 *
+	 * @throws Exception if the campaign cannot start
+	 */
+	@Test
+	public void startReadsDeliveredCalibration() throws Exception
+	{
+		// Requirement: R-L28
+		Contract probe = probeContract(_ -> derivation(_ ->
+		{
+		}));
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> derivation(_ ->
+			{
+			}));
+			defineCheaperTiers(repository);
+			Path directory = PromptTestLocations.of(probe, Path.of("CLAUDE.md")).get("formatting").directory();
+			Path folder = Files.createDirectories(repository.root().resolve(directory.toString()).resolve(
+				TunedAssertionCacheFiles.FOLDER).resolve("uses_requested_tone"));
+			Files.writeString(folder.resolve(TunedAssertionCacheFiles.TUNING), "not json");
+
+			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
+
+			List<SessionRequest> authors = repository.sessions().requests(SessionRole.MADE_UP_TRIALS_AUTHOR);
+			requireThat(authors.size(), "authors").isEqualTo(evaluated(probe).size() - 1);
+			requireThat(String.join("\n", result.notices()), "notices").
+				contains("Evaluator selection for `formatting` / `uses_requested_tone` could not finish").
+				contains(TunedAssertionCacheFiles.TUNING);
 		}
 	}
 
