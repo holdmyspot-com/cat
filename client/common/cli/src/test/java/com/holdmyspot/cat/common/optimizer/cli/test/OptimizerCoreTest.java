@@ -114,6 +114,7 @@ import com.holdmyspot.cat.common.optimizer.port.test.FakeRoleAgents;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort;
 import com.holdmyspot.cat.common.optimizer.proposal.ContractContext;
 import com.holdmyspot.cat.common.optimizer.proposal.ProposalCheck;
+import com.holdmyspot.cat.common.optimizer.proposal.PilotDisagreement;
 import com.holdmyspot.cat.common.optimizer.proposal.RecordedSelection;
 import com.holdmyspot.cat.common.optimizer.proposal.SelectionFile;
 import com.holdmyspot.cat.common.optimizer.proposal.SelectionPlan;
@@ -13008,6 +13009,140 @@ public final class OptimizerCoreTest
 				contains("`formatting` / `uses_requested_tone` on claude: the medium tier certified").
 				contains("Text the evaluator reads: Tuned text of the tone test.").
 				doesNotContain("`formatting` / `uses_requested_tone` on claude: no valid evaluator selection");
+		}
+	}
+
+	/**
+	 * Verifies that the guard pilot has an assertion's certified tier evaluate each freshly evaluated trial twice with
+	 * the assertion's tuned text, stores the two verdicts with the trial and counts the trials on which both gave the
+	 * xhigh-tier evaluator's verdict.
+	 *
+	 * @throws Exception if the campaign cannot start or revise
+	 */
+	@Test
+	public void pilotChecksCertifiedTierTwice() throws Exception
+	{
+		// Requirement: R-L28
+		Function<Integer, String> author = number ->
+		{
+			if (number == 0)
+				return derivation(_ ->
+				{
+				});
+			return derivation(output -> ((ObjectNode) output.get("tests").get(0)).
+				put("expected_behavior", "The summary uses the requested tone and suits the reader."));
+		};
+		Contract probe = probeContract(author);
+		AssertionEvaluatorTierResolution medium =
+			new AssertionEvaluatorTierResolution("assertion-evaluator-medium", "medium-model", "medium");
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, author);
+			repository.scope().evaluatorTiers().define(medium);
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			selections(repository, id).write(List.of(selected(probe, "formatting", "uses_requested_tone", medium, null,
+				"Tuned text of the tone test.")));
+			int before = repository.sessions().requests(SessionRole.EVALUATOR).size();
+
+			CommandResult revised = repository.core().requestChanges(id, "Say what suits the reader.");
+
+			List<SessionRequest> checks = repository.sessions().requests(SessionRole.EVALUATOR).stream().
+				skip(before).filter(request -> request.profile().model().equals("medium-model")).toList();
+			requireThat(checks.size(), "checks").isEqualTo(2 * GuardPilot.TRIALS);
+			for (SessionRequest check : checks)
+				requireThat(String.join("\n", check.turns()), "turns").contains("Tuned text of the tone test.");
+			JsonNode stored = JSON.readTree(Files.readString(repository.directory(id).resolve("held_out/pilot.json")));
+			int checked = 0;
+			for (JsonNode pilot : stored.path("tests"))
+			{
+				if (!pilot.path("test").asString().equals("formatting"))
+					continue;
+				for (JsonNode trial : pilot.path("trials"))
+				{
+					JsonNode consistency = trial.path("consistency").path("uses_requested_tone");
+					// The xhigh-tier evaluator fails the control trials that ran without the target prompt
+					String xhigh = "FAIL";
+					if (trial.path("assertions").path("uses_requested_tone").asBoolean())
+						xhigh = "PASS";
+					requireThat(consistency.path("first").asString(), "first").isEqualTo(xhigh);
+					requireThat(consistency.path("second").asString(), "second").isEqualTo(xhigh);
+					requireThat(trial.path("consistency").has("plain_list"), "other").isFalse();
+					++checked;
+				}
+			}
+			requireThat(checked, "checked").isEqualTo(GuardPilot.TRIALS);
+			requireThat(proposalText(revised), "proposal").doesNotContain("the two cheapest verdicts differed");
+		}
+	}
+
+	/**
+	 * Verifies that a pilot trial on which the two verdicts of an assertion's certified tier differ is recorded in the
+	 * assertion's selection under the trial's number and listed in the proposal, and that the status report counts only
+	 * the trials on which both verdicts were the xhigh-tier evaluator's.
+	 *
+	 * @throws Exception if the campaign cannot start or revise
+	 */
+	@Test
+	public void pilotRecordsTrialsWhereChecksDiffer() throws Exception
+	{
+		// Requirement: R-L28
+		Function<Integer, String> author = number ->
+		{
+			if (number == 0)
+				return derivation(_ ->
+				{
+				});
+			return derivation(output -> ((ObjectNode) output.get("tests").get(0)).
+				put("expected_behavior", "The summary uses the requested tone and suits the reader."));
+		};
+		Contract probe = probeContract(author);
+		AssertionEvaluatorTierResolution medium =
+			new AssertionEvaluatorTierResolution("assertion-evaluator-medium", "medium-model", "medium");
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, author);
+			repository.scope().evaluatorTiers().define(medium);
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			selections(repository, id).write(List.of(selected(probe, "formatting", "uses_requested_tone", medium, null,
+				"Tuned text of the tone test.")));
+			Path evaluated = scope.add(Files.createTempDirectory("check-evaluator"));
+			Path transcript = Files.createFile(evaluated.resolve("transcript.jsonl"));
+			Path effects = Files.createDirectory(evaluated.resolve("effects"));
+			Path initialProject = Files.createDirectory(evaluated.resolve("initial-project"));
+			AtomicInteger checks = new AtomicInteger();
+			// The first check of each trial gives the xhigh-tier verdict of the control trials, a fail, and the second
+			// passes
+			repository.sessions().evaluatorEnd = request ->
+			{
+				if (!request.profile().model().equals("medium-model") || checks.getAndIncrement() % 2 == 0)
+					return null;
+				return new SessionResult.Completed(transcript,
+					List.of(List.of(passingEvaluation(request.turns().getFirst()))), effects, initialProject, "model",
+					null, null, List.of(), "CLAUDE.md", List.of());
+			};
+
+			CommandResult revised = repository.core().requestChanges(id, "Say what suits the reader.");
+
+			JsonNode stored = JSON.readTree(Files.readString(repository.directory(id).resolve("held_out/pilot.json")));
+			List<String> differing = new ArrayList<>();
+			for (JsonNode pilot : stored.path("tests"))
+			{
+				if (!pilot.path("test").asString().equals("formatting"))
+					continue;
+				for (JsonNode trial : pilot.path("trials"))
+				{
+					JsonNode consistency = trial.path("consistency").path("uses_requested_tone");
+					if (!consistency.path("first").asString().equals(consistency.path("second").asString()))
+						differing.add("p" + (trial.path("position").asInt() + 1));
+				}
+			}
+			requireThat(differing, "differing").isNotEmpty();
+			RecordedSelection recorded = selections(repository, id).read().stream().
+				filter(selection -> selection.assertionId().equals("uses_requested_tone")).findFirst().orElseThrow();
+			requireThat(recorded.pilotDisagreements().stream().map(PilotDisagreement::trialId).toList(),
+				"recorded").isEqualTo(differing);
+			requireThat(proposalText(revised), "proposal").
+				contains("Pilot trial `" + differing.getFirst() + "`: the two cheapest verdicts differed");
 		}
 	}
 

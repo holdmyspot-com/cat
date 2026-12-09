@@ -94,16 +94,23 @@ public final class PilotChecks
 	/**
 	 * Returns the checks of a test in a harness.
 	 *
-	 * @param harness the harness
+	 * @param harness the harness, or {@code null} for a pilot whose profiles are not assigned to a harness, which the
+	 *                checks serve if they are for one harness only
 	 * @param testId  the identifier of the prompt test
 	 * @return the check of each assertion that has one, by assertion identifier, in the order of the identifiers
-	 * @throws NullPointerException if any argument is null
+	 * @throws NullPointerException if {@code testId} is null
 	 */
 	public Map<String, PilotCheck> forTest(Harness harness, String testId)
 	{
-		requireThat(harness, "harness").isNotNull();
 		requireThat(testId, "testId").isNotNull();
-		Map<String, Map<String, PilotCheck>> tests = byHarness.get(harness);
+		Harness checked = harness;
+		if (checked == null)
+		{
+			if (byHarness.size() != 1)
+				return Map.of();
+			checked = byHarness.keySet().iterator().next();
+		}
+		Map<String, Map<String, PilotCheck>> tests = byHarness.get(checked);
 		if (tests == null)
 			return Map.of();
 		Map<String, PilotCheck> checks = tests.get(testId);
@@ -116,10 +123,10 @@ public final class PilotChecks
 	 * Returns a description of the checks of a test in a harness, which changes with any change to what the checks
 	 * run: the assertion, the tier's model and effort, and the text.
 	 *
-	 * @param harness the harness
+	 * @param harness the harness, or {@code null} for a pilot whose profiles are not assigned to a harness
 	 * @param testId  the identifier of the prompt test
 	 * @return the digest, or {@code null} if the test has no check in the harness
-	 * @throws NullPointerException if any argument is null
+	 * @throws NullPointerException if {@code testId} is null
 	 */
 	public Sha256 digest(Harness harness, String testId)
 	{

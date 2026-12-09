@@ -13,6 +13,8 @@ import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
+import com.holdmyspot.cat.common.optimizer.execution.PilotCheck;
+import com.holdmyspot.cat.common.optimizer.execution.PilotChecks;
 import com.holdmyspot.cat.common.optimizer.execution.TuningIdentity;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
@@ -207,5 +209,25 @@ public record SelectionPlan(List<RecordedSelection> valid, List<RecordedSelectio
 			}
 		}
 		return new SelectionPlan(valid, stale, pending);
+	}
+
+	/**
+	 * Returns the consistency checks that the guard pilot runs: for each valid selection whose certified evaluator is
+	 * not the xhigh tier, the tier and the tuned text that it evaluates the assertion with. An assertion that the
+	 * xhigh-tier evaluator decides has no check, because the pilot's own evaluator is that evaluator.
+	 *
+	 * @return the checks
+	 */
+	public PilotChecks pilotChecks()
+	{
+		List<PilotChecks.Entry> entries = new ArrayList<>();
+		for (RecordedSelection selection : valid)
+		{
+			if (selection.isXhigh())
+				continue;
+			entries.add(new PilotChecks.Entry(selection.harness(), selection.testId(), selection.assertionId(),
+				new PilotCheck(selection.resolution(), selection.tunedText())));
+		}
+		return PilotChecks.of(entries);
 	}
 }

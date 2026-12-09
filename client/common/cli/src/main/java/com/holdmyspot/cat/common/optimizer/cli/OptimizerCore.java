@@ -88,8 +88,10 @@ import com.holdmyspot.cat.common.optimizer.execution.KindCasesProtocol;
 import com.holdmyspot.cat.common.optimizer.execution.KindProbes;
 import com.holdmyspot.cat.common.optimizer.execution.LeftoverNestedSessions;
 import com.holdmyspot.cat.common.optimizer.execution.PilotEvaluator;
+import com.holdmyspot.cat.common.optimizer.execution.PilotConsistency;
 import com.holdmyspot.cat.common.optimizer.execution.PilotResult;
 import com.holdmyspot.cat.common.optimizer.execution.PilotSlice;
+import com.holdmyspot.cat.common.optimizer.execution.PilotTrial;
 import com.holdmyspot.cat.common.optimizer.execution.ProcessHandleTerminator;
 import com.holdmyspot.cat.common.optimizer.execution.SessionKindCaseAuthor;
 import com.holdmyspot.cat.common.optimizer.execution.SessionKindProbes;
@@ -146,6 +148,7 @@ import com.holdmyspot.cat.common.optimizer.proposal.DraftDirectory;
 import com.holdmyspot.cat.common.optimizer.proposal.HookReport;
 import com.holdmyspot.cat.common.optimizer.proposal.EvaluatorTemplate;
 import com.holdmyspot.cat.common.optimizer.proposal.EvaluatedAssertionChecks;
+import com.holdmyspot.cat.common.optimizer.proposal.PilotDisagreement;
 import com.holdmyspot.cat.common.optimizer.proposal.PluginCheck;
 import com.holdmyspot.cat.common.optimizer.proposal.PluginMapping;
 import com.holdmyspot.cat.common.optimizer.proposal.ProfileEvidence;
@@ -161,6 +164,7 @@ import com.holdmyspot.cat.common.optimizer.report.CertificationStatus;
 import com.holdmyspot.cat.common.optimizer.report.CertifiedEnvironment;
 import com.holdmyspot.cat.common.optimizer.report.ChoiceItem;
 import com.holdmyspot.cat.common.optimizer.report.LintReport;
+import com.holdmyspot.cat.common.optimizer.report.PilotAgreement;
 import com.holdmyspot.cat.common.optimizer.report.ReportEvidence;
 import com.holdmyspot.cat.common.optimizer.report.TokenUsageProfile;
 import com.holdmyspot.cat.common.optimizer.report.StatusReport;
@@ -5282,7 +5286,8 @@ public final class OptimizerCore implements Core
 			return Map.of();
 		PilotFile file = pilotFile(campaign);
 		Overlay control = pilotControl(campaign, fork, derived);
-		GuardPilot pilot = guardPilot(campaign, fork, harnesses);
+		GuardPilot pilot = guardPilot(campaign, fork, harnesses).
+			withChecks(selectionPlan(campaign, derived.contract()).pilotChecks());
 		Set<Path> excluded = PromptTestLocations.excluded(derived.contract(), relativeTarget(campaign), root);
 		// Each decided trial is stored as soon as it is decided, so that a command that ends before the pilot does
 		// loses only the trials in flight
@@ -5299,7 +5304,95 @@ public final class OptimizerCore implements Core
 				file.read(), scope.random(), file::write, slice);
 		}
 		file.write(pilots);
+		recordPilotDisagreements(campaign, pilots);
 		return pilots;
+	}
+
+	/**
+	 * Records, for each selection whose certified evaluator the pilot checked, the pilot trials on which the
+	 * evaluator's two verdicts differed, so that the proposal lists them.
+	 *
+	 * @param campaign the campaign
+	 * @param pilots   the pilot results
+	 * @throws IOException if the recorded selections cannot be read or written
+	 */
+	private void recordPilotDisagreements(Campaign campaign, Map<String, PilotResult> pilots) throws IOException
+	{
+		SelectionFile file = new SelectionFile(campaignDirectory(campaign.header().id()), scope.json(),
+			scope.fileReplacer());
+		List<RecordedSelection> recorded = file.read();
+		List<RecordedSelection> updated = new ArrayList<>();
+		boolean changed = false;
+		for (RecordedSelection selection : recorded)
+		{
+			RecordedSelection result = selection;
+			for (PilotResult pilot : pilots.values())
+			{
+				if (!pilot.testId().equals(selection.testId()) || !ranIn(campaign, pilot, selection.harness()) ||
+					!pilot.checkedAssertions().contains(selection.assertionId()))
+				{
+					continue;
+				}
+				List<PilotDisagreement> disagreements = new ArrayList<>();
+				for (PilotTrial trial : pilot.trials())
+				{
+					PilotConsistency check = trial.consistency().get(selection.assertionId());
+					if (check != null && !check.isConsistent())
+					{
+						disagreements.add(new PilotDisagreement("p" + (trial.position() + 1), check.first(),
+							check.second()));
+					}
+				}
+				result = selection.withPilotDisagreements(disagreements);
+			}
+			changed |= !result.equals(selection);
+			updated.add(result);
+		}
+		if (changed)
+			file.write(updated);
+	}
+
+	/**
+	 * Indicates whether a pilot ran in a harness.
+	 *
+	 * @param campaign the campaign
+	 * @param pilot    the pilot
+	 * @param harness  the harness
+	 * @return {@code true} if the pilot names the harness, or names none and the campaign has no other
+	 */
+	private static boolean ranIn(Campaign campaign, PilotResult pilot, Harness harness)
+	{
+		if (pilot.harness() != null)
+			return pilot.harness() == harness;
+		return campaign.header().evaluationHarnesses().equals(Set.of(harness));
+	}
+
+	/**
+	 * Counts, for each assertion that a pilot checked, the trials on which its certified evaluator gave the xhigh-tier
+	 * evaluator's verdict both times.
+	 *
+	 * @param campaign the campaign
+	 * @return the agreements
+	 * @throws IOException if the stored pilot cannot be read
+	 */
+	private List<PilotAgreement> pilotAgreements(Campaign campaign) throws IOException
+	{
+		List<PilotAgreement> agreements = new ArrayList<>();
+		for (PilotResult pilot : pilotFile(campaign).read().values())
+		{
+			for (String assertion : pilot.checkedAssertions())
+			{
+				for (Harness harness : campaign.header().evaluationHarnesses())
+				{
+					if (ranIn(campaign, pilot, harness))
+					{
+						agreements.add(new PilotAgreement(harness, pilot.testId(), assertion,
+							pilot.agreements(assertion)));
+					}
+				}
+			}
+		}
+		return agreements;
 	}
 
 	/**
@@ -6734,7 +6827,7 @@ public final class OptimizerCore implements Core
 		if (pilotUnfinished)
 			evidence = evidence.withUnfinishedPilot();
 		evidence = evidence.withLint(lintReport(root, campaign)).withTokenUsage(tokenUsage(root, campaign)).
-			withAuditLog(auditLog(root, campaign));
+			withAuditLog(auditLog(root, campaign)).withPilotAgreements(pilotAgreements(campaign));
 		Path proposalFile = null;
 		if (proposal != null)
 			proposalFile = new ProposalTextFile(directory, scope.fileReplacer()).write(proposal);

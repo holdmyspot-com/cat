@@ -6,9 +6,11 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
+import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorSetting;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.SelectionEvidence;
+import com.holdmyspot.cat.common.optimizer.proposal.PilotDisagreement;
 import com.holdmyspot.cat.common.optimizer.proposal.RecordedSelection;
 import com.holdmyspot.cat.common.optimizer.proposal.SelectionFile;
 import org.testng.annotations.Test;
@@ -77,5 +79,25 @@ public final class SelectionFileTest
 			List.of(new SelectionEvidence.ReplacedTrial("c1-t112", "c1-t10001"))));
 		requireThat(SelectionFixtures.fellBack(contract, "states_the_tone", "refinement_exhausted", Harness.CLAUDE).
 			setting().evidence(), "xhighEvidence").isNull();
+	}
+
+	/**
+	 * Verifies that the pilot trials on which the two cheapest verdicts differed replace the ones that a selection
+	 * held, and that nothing else of the selection changes.
+	 */
+	@Test
+	public void pilotDisagreementsReplaceTheEarlierOnes()
+	{
+		// Requirement: R-L28
+		Contract contract = SelectionFixtures.contractWithSecondAssertion("The summary states its tone.");
+		RecordedSelection certified = SelectionFixtures.certified(contract, SelectionFixtures.ASSERTION_ID, 4);
+		List<PilotDisagreement> later = List.of(new PilotDisagreement("p7", Verdict.FAIL, Verdict.PASS));
+
+		RecordedSelection updated = certified.withPilotDisagreements(later);
+
+		requireThat(updated.pilotDisagreements(), "disagreements").isEqualTo(later);
+		requireThat(updated.withPilotDisagreements(certified.pilotDisagreements()), "restored").
+			isEqualTo(certified);
+		requireThat(certified.withPilotDisagreements(List.of()).pilotDisagreements(), "none").isEmpty();
 	}
 }

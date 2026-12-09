@@ -173,6 +173,20 @@ public record RecordedSelection(Harness harness, String testId, String assertion
 	}
 
 	/**
+	 * Returns this selection with the pilot trials on which the two cheapest verdicts differed.
+	 *
+	 * @param disagreements the pilot trials, which replace the earlier ones
+	 * @return the selection
+	 * @throws NullPointerException if {@code disagreements} is null
+	 */
+	public RecordedSelection withPilotDisagreements(List<PilotDisagreement> disagreements)
+	{
+		requireThat(disagreements, "disagreements").isNotNull();
+		return new RecordedSelection(harness, testId, assertionId, identity, originalText, resolution, reason,
+			tunedText, rewrites, changes, cacheUses, disagreements, validation);
+	}
+
+	/**
 	 * Returns the name of the evaluator's tier.
 	 *
 	 * @return the tier, such as {@code low}

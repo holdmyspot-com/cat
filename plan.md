@@ -10712,7 +10712,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 
 - **Problem:** WI-282 left two points out: the pilot consistency check (two cheapest-tier evaluations per pilot trial, persisted in `PilotResult`/`PilotFile`, with pilot agreement counting the producer) and the cross-campaign read of the project's delivered `calibration/` folder.
 - **Tier and dependencies:** `executor-high`. Start after WI-284 is integrated (both touch `EvaluatorSelection` and `Driver`).
-- **Status:** queued.
+- **Status:** done 2026-12-09 on branch `wi285`, except the points below. Done: a campaign with no tuned-assertion cache of its own starts from the `calibration/` folder that the project delivered beside the scenario (the campaign's own cache wins; a malformed folder gives a notice and leaves the assertion to the xhigh tier); the guard pilot has the certified tier evaluate each freshly evaluated assertion of a trial twice with the tuned text, stores the two verdicts with the trial in `PilotResult` and `pilot.json` (optional `consistency` field, no version bump), decides no rate and no verdict with them, includes the checks in the pilot's control identity, records the trials on which the two verdicts differed as the selection's pilot disagreements, and reports the trials on which both verdicts equalled the xhigh-tier verdict as the assertion's pilot agreement. Partial: a pilot disagreement does not join the step 8 audit queue (the pilot's passing evidence is deleted, and an audit entry needs held-out evidence); the status report's pilot agreement is wired from the stored pilot but has no end-to-end test through a confirmed campaign.
 
 ### WI-286 — Close the partial points of WI-260 (queued 2026-12-08)
 

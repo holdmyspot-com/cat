@@ -726,13 +726,8 @@ public final class GuardPilot
 		Harness pilotHarness = null;
 		if (shared)
 			pilotHarness = harness;
-		Map<String, PilotCheck> testChecks = Map.of();
-		Sha256 checkDigest = null;
-		if (harness != null)
-		{
-			testChecks = checks.forTest(harness, test.id());
-			checkDigest = checks.digest(harness, test.id());
-		}
+		Map<String, PilotCheck> testChecks = checks.forTest(harness, test.id());
+		Sha256 checkDigest = checks.digest(harness, test.id());
 		return new PilotConditions(cell, pilotHarness, trials, definition,
 			controlIdentity(files, selection, trials, harness, plugins, checkDigest), plugins, testChecks);
 	}

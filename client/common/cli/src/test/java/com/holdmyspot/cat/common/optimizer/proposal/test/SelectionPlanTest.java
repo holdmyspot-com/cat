@@ -8,6 +8,8 @@ import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
+import com.holdmyspot.cat.common.optimizer.execution.PilotCheck;
+import com.holdmyspot.cat.common.optimizer.execution.PilotChecks;
 import com.holdmyspot.cat.common.optimizer.proposal.RecordedSelection;
 import com.holdmyspot.cat.common.optimizer.proposal.SelectionPlan;
 import com.holdmyspot.cat.common.optimizer.proposal.SelectionPlan.Pending;
@@ -15,6 +17,7 @@ import org.testng.annotations.Test;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -59,6 +62,34 @@ public final class SelectionPlanTest
 			toList(), "pendingSecond").isEqualTo(List.of(SECOND_ID));
 		requireThat(plan.pending().stream().map(Pending::assertionId).toList(), "pending").
 			doesNotContain(SelectionFixtures.ASSERTION_ID);
+	}
+
+	/**
+	 * Verifies that the pilot checks the assertions that a certified tier below the xhigh tier decides, with the tier
+	 * and the tuned text, and checks no assertion that the xhigh tier decides or that has no valid selection.
+	 *
+	 * @throws IOException if a tier cannot be resolved
+	 */
+	@Test
+	public void pilotChecksTheCertifiedTiers() throws IOException
+	{
+		// Requirement: R-L28
+		Contract contract = SelectionFixtures.contractWithSecondAssertion("The summary states its tone.");
+		RecordedSelection certified = SelectionFixtures.certified(contract, SelectionFixtures.ASSERTION_ID, 0);
+		RecordedSelection fallback = SelectionFixtures.fellBack(contract, SECOND_ID, "no tier passed",
+			Harness.CLAUDE);
+
+		SelectionPlan plan = SelectionPlan.of(contract, Set.of(Harness.CLAUDE), List.of(certified, fallback),
+			UNCHANGED);
+
+		PilotChecks checks = plan.pilotChecks();
+		Map<String, PilotCheck> forTest = checks.forTest(Harness.CLAUDE, SelectionFixtures.TEST_ID);
+		requireThat(forTest.keySet(), "assertions").isEqualTo(Set.of(SelectionFixtures.ASSERTION_ID));
+		PilotCheck check = forTest.get(SelectionFixtures.ASSERTION_ID);
+		requireThat(check.resolution(), "resolution").isEqualTo(certified.resolution());
+		requireThat(check.text(), "text").isEqualTo(certified.tunedText());
+		requireThat(SelectionPlan.NONE.pilotChecks().forTest(Harness.CLAUDE, SelectionFixtures.TEST_ID), "none").
+			isEmpty();
 	}
 
 	/**
