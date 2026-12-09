@@ -1888,9 +1888,11 @@ public final class Driver implements AutoCloseable
 	 *
 	 * @param trial the trial session's result
 	 * @return the response's messages, or a note if the trial gave none
+	 * @throws NullPointerException if {@code trial} is null
 	 */
-	private static String finalResponse(SessionResult.Completed trial)
+	public static String finalResponse(SessionResult.Completed trial)
 	{
+		requireThat(trial, "trial").isNotNull();
 		if (trial.responses().isEmpty())
 			return "(no response)";
 		List<String> last = trial.responses().getLast();

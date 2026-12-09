@@ -3,10 +3,11 @@ package com.holdmyspot.cat.common.optimizer.execution;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
+import com.holdmyspot.cat.common.optimizer.campaign.EvaluatorVerdict;
 import com.holdmyspot.cat.common.optimizer.campaign.FailedAssertion;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
-import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
@@ -16,6 +17,7 @@ import com.holdmyspot.cat.common.optimizer.contract.TestWorkspace;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.UndecidableToolException;
 import com.holdmyspot.cat.common.optimizer.execution.PilotTrialRecovery.Discard;
+import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -198,6 +200,11 @@ public final class TrialRun
 	 * {@code null} if every deletion succeeded.
 	 */
 	private IOException deletionFailure;
+	/**
+	 * The failure to record the audit of a checked trial, which ends the run once its running sessions end and leaves
+	 * the trial's project copies in place; {@code null} if every audit was recorded.
+	 */
+	private IOException auditFailure;
 	/**
 	 * The first checkpoint failure on a session's turn observer, reported to the run's thread.
 	 */
@@ -387,6 +394,8 @@ public final class TrialRun
 		}
 		if (deletionFailure != null)
 			throw deletionFailure;
+		if (auditFailure != null)
+			throw auditFailure;
 		// Trials that the slice's admission rule left in the queue run in a later command
 		if (stopReason == null && !queue.isEmpty())
 			stop(SLICE_ENDED);
@@ -1178,7 +1187,7 @@ public final class TrialRun
 					checkFailed(check);
 					return;
 				}
-				check.held().record(check.assertionId(), check.repeat(), decided.get().getFirst().verdict());
+				check.held().record(check.assertionId(), check.repeat(), decided.get().getFirst());
 				checkEnds(check.held());
 			}
 			// A rate limit is not a failure of the check, which reruns once the shared hold ends
@@ -1215,8 +1224,66 @@ public final class TrialRun
 	 */
 	private void checkEnds(CheckedTrial held)
 	{
-		if (held.ends())
-			settle(held.decision().withConsistency(held.consistency()), held.batch());
+		if (!held.ends())
+			return;
+		TrialDecision decision = held.decision().withConsistency(held.consistency());
+		try
+		{
+			audit(held);
+		}
+		catch (IOException e)
+		{
+			// The trial stays undecided with its project copies, so that a later run checks and audits it again
+			if (auditFailure == null)
+				auditFailure = e;
+			else
+				auditFailure.addSuppressed(e);
+			stop("The audit of a checked trial could not be recorded: " + Driver.describe(e));
+			return;
+		}
+		settle(decision, held.batch());
+	}
+
+	/**
+	 * Hands a checked trial to its batch's audit while the trial's project copies exist. A trial with no assertion that
+	 * both of its checks decided has nothing to audit.
+	 *
+	 * @param held the trial whose checks ended
+	 * @throws IOException if the audit cannot be recorded
+	 */
+	private void audit(CheckedTrial held) throws IOException
+	{
+		TrialBatch batch = held.batch();
+		TrialDecision decision = held.decision();
+		String xhighAgent = evaluatorProfile(batch).agent();
+		if (xhighAgent == null)
+			xhighAgent = AssertionEvaluatorTiers.XHIGH_AGENT;
+		List<PilotAudit.Assertion> assertions = new ArrayList<>();
+		for (Map.Entry<String, AssertionVerdict[]> entry : held.given().entrySet())
+		{
+			String id = entry.getKey();
+			AssertionEvaluatorTierResolution tier = batch.checks().get(id).resolution();
+			VerdictRecord xhigh = decision.verdicts().get(id);
+			assertions.add(new PilotAudit.Assertion(id, certifiedVerdict(tier, entry.getValue()[0]),
+				certifiedVerdict(tier, entry.getValue()[1]), new EvaluatorVerdict(xhighAgent, xhigh.evaluatorModel(),
+				xhigh.evaluatorEffort(), xhigh.verdict().verdict(), xhigh.verdict().rationale())));
+		}
+		if (assertions.isEmpty())
+			return;
+		batch.audits().audit(new PilotAudit(batch.cell().harness().orElse(null), decision.testCase().testId(),
+			batch.trialName(decision.position()), decision.trial(), assertions));
+	}
+
+	/**
+	 * Returns the verdict of one of a check's sessions.
+	 *
+	 * @param tier    the certified tier that the session ran under
+	 * @param decided the session's decision
+	 * @return the verdict, with the tier's agent, model and effort
+	 */
+	private static EvaluatorVerdict certifiedVerdict(AssertionEvaluatorTierResolution tier, AssertionVerdict decided)
+	{
+		return new EvaluatorVerdict(tier.agent(), tier.model(), tier.effort(), decided.verdict(), decided.rationale());
 	}
 
 	/**
@@ -1547,7 +1614,7 @@ public final class TrialRun
 		private final TrialBatch batch;
 		private final TrialDecision decision;
 		private final String section;
-		private final Map<String, Verdict[]> verdicts = new LinkedHashMap<>();
+		private final Map<String, AssertionVerdict[]> verdicts = new LinkedHashMap<>();
 		private final Set<String> dropped = new HashSet<>();
 		private int outstanding;
 
@@ -1572,7 +1639,7 @@ public final class TrialRun
 		 */
 		void expect(String assertionId)
 		{
-			verdicts.put(assertionId, new Verdict[CHECKS_PER_ASSERTION]);
+			verdicts.put(assertionId, new AssertionVerdict[CHECKS_PER_ASSERTION]);
 			outstanding += CHECKS_PER_ASSERTION;
 		}
 
@@ -1611,9 +1678,9 @@ public final class TrialRun
 		 *
 		 * @param assertionId the assertion
 		 * @param repeat which of the assertion's sessions gave it
-		 * @param verdict the verdict
+		 * @param verdict the session's decision
 		 */
-		void record(String assertionId, int repeat, Verdict verdict)
+		void record(String assertionId, int repeat, AssertionVerdict verdict)
 		{
 			verdicts.get(assertionId)[repeat] = verdict;
 		}
@@ -1651,6 +1718,24 @@ public final class TrialRun
 		}
 
 		/**
+		 * Returns the decisions of the assertions whose sessions both gave one.
+		 *
+		 * @return the decisions of each assertion's sessions, by assertion identifier, in the order of the trial's
+		 *   assertions
+		 */
+		Map<String, AssertionVerdict[]> given()
+		{
+			Map<String, AssertionVerdict[]> given = new LinkedHashMap<>();
+			for (Map.Entry<String, AssertionVerdict[]> entry : verdicts.entrySet())
+			{
+				AssertionVerdict[] decided = entry.getValue();
+				if (!dropped.contains(entry.getKey()) && decided[0] != null && decided[1] != null)
+					given.put(entry.getKey(), decided);
+			}
+			return given;
+		}
+
+		/**
 		 * Returns the verdicts of the assertions whose sessions both gave one.
 		 *
 		 * @return the verdicts by assertion identifier, in the order of the trial's assertions
@@ -1658,11 +1743,10 @@ public final class TrialRun
 		Map<String, PilotConsistency> consistency()
 		{
 			Map<String, PilotConsistency> consistency = new LinkedHashMap<>();
-			for (Map.Entry<String, Verdict[]> entry : verdicts.entrySet())
+			for (Map.Entry<String, AssertionVerdict[]> entry : given().entrySet())
 			{
-				Verdict[] given = entry.getValue();
-				if (!dropped.contains(entry.getKey()) && given[0] != null && given[1] != null)
-					consistency.put(entry.getKey(), new PilotConsistency(given[0], given[1]));
+				consistency.put(entry.getKey(), new PilotConsistency(entry.getValue()[0].verdict(),
+					entry.getValue()[1].verdict()));
 			}
 			return consistency;
 		}
