@@ -11,6 +11,8 @@ import com.holdmyspot.cat.common.optimizer.execution.SelectionHarness;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
+import com.holdmyspot.cat.common.optimizer.proposal.RecordedSelection;
+import com.holdmyspot.cat.common.optimizer.proposal.RecordedValidation;
 import org.testng.annotations.Test;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -187,6 +189,23 @@ public final class CalibrationValidationTest
 		String replacementRequest = writers.get(2).turns().getFirst();
 		requireThat(replacementRequest, "replacementRequest").contains("Write exactly 1 made-up trial").
 			doesNotContain("[t105]").doesNotContain("The evidence decides it.").doesNotContain(XHIGH).doesNotContain(LOW);
+
+		// The selection record keeps N, the weaker check and the attempt's voided trial with its replacement
+		RecordedSelection recorded = RecordedSelection.of("brief_answer", SelectionFixture.ASSERTION_ID, "identity",
+			SelectionFixture.ORIGINAL_TEXT, selection, List.of());
+		RecordedValidation validation = recorded.validation();
+		requireThat(validation.trialCount(), "recordedN").isEqualTo(59);
+		requireThat(validation.weakerCheck(), "recordedWeakerCheck").isTrue();
+		requireThat(validation.attempts().size(), "recordedAttempts").isEqualTo(1);
+		RecordedValidation.Mismatch kept = validation.attempts().getFirst().mismatches().getFirst();
+		requireThat(kept.trialId(), "recordedVoided").isEqualTo("c1-t105");
+		requireThat(kept.voided(), "recordedVoidedFlag").isTrue();
+		requireThat(kept.replacementId(), "recordedReplacement").isEqualTo(voided.replacement().id());
+		requireThat(kept.crossCheck().size(), "recordedCrossCheck").isEqualTo(2);
+		requireThat(recorded.setting().evidence().replacedTrials().getFirst().voidedId(), "settingVoided").
+			isEqualTo("c1-t105");
+		requireThat(recorded.setting().evidence().replacedTrials().getFirst().replacementId(), "settingReplacement").
+			isEqualTo(voided.replacement().id());
 	}
 
 	/**

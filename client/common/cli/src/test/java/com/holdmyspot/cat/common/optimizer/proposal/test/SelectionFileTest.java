@@ -6,7 +6,9 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorSetting;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
+import com.holdmyspot.cat.common.optimizer.contract.SelectionEvidence;
 import com.holdmyspot.cat.common.optimizer.proposal.RecordedSelection;
 import com.holdmyspot.cat.common.optimizer.proposal.SelectionFile;
 import org.testng.annotations.Test;
@@ -55,5 +57,25 @@ public final class SelectionFileTest
 			requireThat(new SelectionFile(directory, JsonMapper.builder().build(), Yielding.fileReplacer()).read(),
 				"read").isEqualTo(stored);
 		}
+	}
+
+	/**
+	 * Verifies that the evaluator setting that a selection yields holds the number of rewrites and attempts, N, whether
+	 * the weaker cross-check ran and each voided trial with its replacement, and that the setting of the xhigh-tier
+	 * evaluator holds none of it.
+	 */
+	@Test
+	public void settingCarriesWhatValidationDecided()
+	{
+		// Requirement: R-L28
+		Contract contract = SelectionFixtures.contractWithSecondAssertion("The summary states its tone.");
+
+		AssertionEvaluatorSetting certified = SelectionFixtures.certified(contract, SelectionFixtures.ASSERTION_ID, 4).
+			setting();
+
+		requireThat(certified.evidence(), "evidence").isEqualTo(new SelectionEvidence(1, 2, 59, true,
+			List.of(new SelectionEvidence.ReplacedTrial("c1-t112", "c1-t10001"))));
+		requireThat(SelectionFixtures.fellBack(contract, "states_the_tone", "refinement_exhausted", Harness.CLAUDE).
+			setting().evidence(), "xhighEvidence").isNull();
 	}
 }

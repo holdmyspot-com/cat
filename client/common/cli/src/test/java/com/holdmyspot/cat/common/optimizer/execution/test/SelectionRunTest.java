@@ -59,8 +59,8 @@ public final class SelectionRunTest
 			RecordedSelection selection = first.selections().getFirst();
 			requireThat(selection.harness(), "harness").isEqualTo(Harness.CLAUDE);
 			requireThat(selection.assertionId(), "assertion").isEqualTo(SelectionFixture.ASSERTION_ID);
-			requireThat(new SelectionFile(rig.directory, fixture.json, Yielding.fileReplacer()).read().size(),
-				"stored").isEqualTo(1);
+			requireThat(new SelectionFile(rig.directory, fixture.json, Yielding.fileReplacer()).read(),
+				"stored").isEqualTo(first.selections());
 			requireThat(rig.store.readTunedAssertionCaches(CAMPAIGN, fixture.test.id()).keySet(), "caches").
 				isEqualTo(Set.of(SelectionFixture.ASSERTION_ID));
 			int sessions = script.everything.size();

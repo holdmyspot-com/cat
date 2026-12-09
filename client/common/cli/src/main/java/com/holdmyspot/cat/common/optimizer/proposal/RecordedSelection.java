@@ -5,12 +5,14 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorSetting;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
+import com.holdmyspot.cat.common.optimizer.contract.SelectionEvidence;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult.CacheUse;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult.Change;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult.HarnessSelection;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult.Rewrite;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -35,16 +37,45 @@ import java.util.List;
  * @param changes             each settlement that the contract author made, in order
  * @param cacheUses           the tuned-assertion cache entry of each tier that the harness tried, in order
  * @param pilotDisagreements  the pilot trials on which the two cheapest verdicts differed
+ * @param validation          what validation on assertion certification trials decided: N, whether the weaker check
+ *                            ran, and each attempt with its mismatches, voided trials and replacements
  */
 public record RecordedSelection(Harness harness, String testId, String assertionId, String identity,
 	String originalText, AssertionEvaluatorTierResolution resolution, String reason, String tunedText,
 	List<Rewrite> rewrites, List<Change> changes, List<CacheUse> cacheUses,
-	List<PilotDisagreement> pilotDisagreements)
+	List<PilotDisagreement> pilotDisagreements, RecordedValidation validation)
 {
 	/**
 	 * The prefix that every assertion evaluator tier's agent name shares.
 	 */
 	private static final String AGENT_PREFIX = "assertion-evaluator-";
+
+	/**
+	 * Creates a recorded selection of a harness that reached no validation.
+	 *
+	 * @param harness            the harness
+	 * @param testId             the test's identifier
+	 * @param assertionId        the assertion's identifier
+	 * @param identity           the assertion's identity
+	 * @param originalText       the assertion's text as the user wrote it
+	 * @param resolution         the evaluator
+	 * @param reason             why the xhigh-tier evaluator was chosen, or {@code null}
+	 * @param tunedText          the text that the evaluator reads
+	 * @param rewrites           the rewrites
+	 * @param changes            the settlements
+	 * @param cacheUses          the cache entries that the harness used
+	 * @param pilotDisagreements the pilot trials on which the two cheapest verdicts differed
+	 * @throws NullPointerException     if an argument other than {@code reason} is null
+	 * @throws IllegalArgumentException if a text is blank
+	 */
+	public RecordedSelection(Harness harness, String testId, String assertionId, String identity,
+		String originalText, AssertionEvaluatorTierResolution resolution, String reason, String tunedText,
+		List<Rewrite> rewrites, List<Change> changes, List<CacheUse> cacheUses,
+		List<PilotDisagreement> pilotDisagreements)
+	{
+		this(harness, testId, assertionId, identity, originalText, resolution, reason, tunedText, rewrites, changes,
+			cacheUses, pilotDisagreements, RecordedValidation.NONE);
+	}
 
 	/**
 	 * Creates a recorded selection.
@@ -61,6 +92,7 @@ public record RecordedSelection(Harness harness, String testId, String assertion
 	 * @param changes            the settlements
 	 * @param cacheUses          the cache entries that the harness used
 	 * @param pilotDisagreements the pilot trials on which the two cheapest verdicts differed
+	 * @param validation         what validation decided
 	 * @throws NullPointerException     if an argument other than {@code reason} is null
 	 * @throws IllegalArgumentException if a text is blank
 	 */
@@ -79,6 +111,7 @@ public record RecordedSelection(Harness harness, String testId, String assertion
 		changes = List.copyOf(changes);
 		cacheUses = List.copyOf(cacheUses);
 		pilotDisagreements = List.copyOf(pilotDisagreements);
+		requireThat(validation, "validation").isNotNull();
 	}
 
 	/**
@@ -102,7 +135,7 @@ public record RecordedSelection(Harness harness, String testId, String assertion
 			new IllegalArgumentException("Unknown harness '" + selection.harness() + "'"));
 		return new RecordedSelection(harness, testId, assertionId, identity, originalText, selection.evaluator(),
 			selection.reason(), selection.assertionText(), selection.rewrites(), selection.changes(),
-			selection.cacheUses(), pilotDisagreements);
+			selection.cacheUses(), pilotDisagreements, RecordedValidation.of(selection.validation()));
 	}
 
 	/**
@@ -112,10 +145,20 @@ public record RecordedSelection(Harness harness, String testId, String assertion
 	 */
 	public AssertionEvaluatorSetting setting()
 	{
-		String text = null;
-		if (reason == null)
-			text = tunedText;
-		return new AssertionEvaluatorSetting(harness, testId, assertionId, resolution, reason, text);
+		if (reason != null)
+			return new AssertionEvaluatorSetting(harness, testId, assertionId, resolution, reason);
+		List<SelectionEvidence.ReplacedTrial> replaced = new ArrayList<>();
+		for (RecordedValidation.Attempt attempt : validation.attempts())
+		{
+			for (RecordedValidation.Mismatch mismatch : attempt.mismatches())
+			{
+				if (mismatch.voided())
+					replaced.add(new SelectionEvidence.ReplacedTrial(mismatch.trialId(), mismatch.replacementId()));
+			}
+		}
+		SelectionEvidence evidence = new SelectionEvidence(rewrites.size(), validation.attempts().size(),
+			validation.trialCount(), validation.weakerCheck(), replaced);
+		return new AssertionEvaluatorSetting(harness, testId, assertionId, resolution, null, tunedText, evidence);
 	}
 
 	/**

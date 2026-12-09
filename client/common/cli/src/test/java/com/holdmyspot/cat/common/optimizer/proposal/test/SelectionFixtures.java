@@ -18,9 +18,11 @@ import com.holdmyspot.cat.common.optimizer.execution.AssertionRewrite.Settlement
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult.CacheUse;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult.Change;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult.Rewrite;
+import com.holdmyspot.cat.common.optimizer.execution.MadeUpTrial;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.proposal.PilotDisagreement;
 import com.holdmyspot.cat.common.optimizer.proposal.RecordedSelection;
+import com.holdmyspot.cat.common.optimizer.proposal.RecordedValidation;
 import com.holdmyspot.cat.common.optimizer.proposal.SelectionPlan;
 
 import java.util.ArrayList;
@@ -168,7 +170,24 @@ public final class SelectionFixtures
 				new Change("low", new Settlement("t7", AssertionRewrite.Kind.VOID,
 					"the requirement does not decide a summary of two tones"))),
 			List.of(new CacheUse(MEDIUM, true, firstRound, AlteredAssertionCheckResult.PASSED)),
-			List.of(new PilotDisagreement("p2", Verdict.PASS, Verdict.FAIL)));
+			List.of(new PilotDisagreement("p2", Verdict.PASS, Verdict.FAIL)), validation());
+	}
+
+	/**
+	 * Returns a validation of two attempts: the first has a mismatch that was upheld and a mismatch that was voided,
+	 * with its replacement, and the second passed. The weaker cross-check ran.
+	 *
+	 * @return the validation
+	 */
+	public static RecordedValidation validation()
+	{
+		return new RecordedValidation(59, true, List.of(
+			new RecordedValidation.Attempt(MEDIUM, AlteredAssertionCheckResult.PASSED, 58, List.of(
+				new RecordedValidation.Mismatch("c1-t105", "short_input", MadeUpTrial.Kind.CLEAR_PASS, Verdict.PASS,
+					Verdict.FAIL, List.of(Verdict.PASS, Verdict.PASS), false, null),
+				new RecordedValidation.Mismatch("c1-t112", "long_input", MadeUpTrial.Kind.NEAR_BOUNDARY, Verdict.FAIL,
+					Verdict.PASS, List.of(Verdict.PASS, Verdict.PASS), true, "c1-t10001"))),
+			new RecordedValidation.Attempt(MEDIUM, AlteredAssertionCheckResult.PASSED, 59, List.of())));
 	}
 
 	/**

@@ -847,6 +847,18 @@ public final class ProposalSchema
 				node.put("reason", setting.reason());
 			if (setting.tunedText() != null)
 				node.put("tuned_text", setting.tunedText());
+			if (setting.evidence() != null)
+			{
+				SelectionEvidence evidence = setting.evidence();
+				ObjectNode evidenceNode = node.putObject("evidence");
+				evidenceNode.put("rewrites", evidence.rewrites());
+				evidenceNode.put("attempts", evidence.attempts());
+				evidenceNode.put("trial_count", evidence.trialCount());
+				evidenceNode.put("weaker_check", evidence.weakerCheck());
+				ArrayNode replaced = evidenceNode.putArray("replaced_trials");
+				for (SelectionEvidence.ReplacedTrial trial : evidence.replacedTrials())
+					replaced.addObject().put("voided_id", trial.voidedId()).put("replacement_id", trial.replacementId());
+			}
 		}
 	}
 
@@ -1288,7 +1300,28 @@ public final class ProposalSchema
 				new IllegalArgumentException("Unknown harness '" + harnessName + "'"));
 			return new AssertionEvaluatorSetting(harness, text(node, "test_id"), text(node, "assertion_id"),
 				new AssertionEvaluatorTierResolution(text(node, "agent"), text(node, "model"), text(node, "effort")),
-				optionalText(node, "reason"), optionalText(node, "tuned_text"));
+				optionalText(node, "reason"), optionalText(node, "tuned_text"), evidence(node.get("evidence")));
+		}
+
+		/**
+		 * Reads what evaluator selection did before it certified a tier.
+		 *
+		 * @param node the evidence object, or {@code null} if the setting has none
+		 * @return the evidence, or {@code null} if the setting has none
+		 * @throws IllegalArgumentException if a property is missing or invalid
+		 */
+		private static SelectionEvidence evidence(JsonNode node)
+		{
+			if (node == null || node.isNull())
+				return null;
+			List<SelectionEvidence.ReplacedTrial> replaced = new ArrayList<>();
+			for (JsonNode trial : node.path("replaced_trials"))
+			{
+				replaced.add(new SelectionEvidence.ReplacedTrial(text(trial, "voided_id"),
+					text(trial, "replacement_id")));
+			}
+			return new SelectionEvidence(node.path("rewrites").asInt(), node.path("attempts").asInt(),
+				node.path("trial_count").asInt(), node.path("weaker_check").asBoolean(), replaced);
 		}
 
 		/**

@@ -19,6 +19,7 @@ import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
+import com.holdmyspot.cat.common.optimizer.contract.SelectionEvidence;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
@@ -234,6 +235,44 @@ public final class ProposalSchemaTest
 			isNotEqualTo(ContractIdentity.of(schema, tuned));
 		requireThat(ContractIdentity.of(schema, untuned), "identityWithoutText").
 			isNotEqualTo(ContractIdentity.of(schema, tuned));
+	}
+
+	/**
+	 * Verifies that what evaluator selection did before it certified a tier survives writing the contract and reading
+	 * it back: the number of rewrites and attempts, N, whether the weaker cross-check ran and each voided trial with its
+	 * replacement, and that a change to any of it changes the contract identity.
+	 *
+	 * @throws InvalidProposalException if the stored contract is rejected
+	 */
+	@Test
+	public void evidenceIsStoredAndInIdentity() throws InvalidProposalException
+	{
+		// Requirement: R-L25
+		ProposalSchema schema = schema();
+		AssertionEvaluatorTierResolution low = new AssertionEvaluatorTierResolution("assertion-evaluator-low", "haiku",
+			"medium");
+		SelectionEvidence evidence = new SelectionEvidence(2, 2, 59, true,
+			List.of(new SelectionEvidence.ReplacedTrial("c1-t112", "c1-t10001")));
+		Contract recorded = ContractFixtures.withEvaluatorSettings(ContractFixtures.contract(), List.of(
+			new AssertionEvaluatorSetting(Harness.CLAUDE, "plain_list", "keeps_requested_tone", low, null,
+				"The reply is friendly.", evidence)));
+		Contract otherCount = ContractFixtures.withEvaluatorSettings(ContractFixtures.contract(), List.of(
+			new AssertionEvaluatorSetting(Harness.CLAUDE, "plain_list", "keeps_requested_tone", low, null,
+				"The reply is friendly.", new SelectionEvidence(2, 2, 58, true, evidence.replacedTrials()))));
+		Contract otherReplacement = ContractFixtures.withEvaluatorSettings(ContractFixtures.contract(), List.of(
+			new AssertionEvaluatorSetting(Harness.CLAUDE, "plain_list", "keeps_requested_tone", low, null,
+				"The reply is friendly.", new SelectionEvidence(2, 2, 59, true,
+					List.of(new SelectionEvidence.ReplacedTrial("c1-t112", "c1-t10011"))))));
+
+		String stored = schema.toJson(recorded);
+		Contract loaded = schema.parse(stored);
+
+		requireThat(loaded.evaluatorSettings().getFirst().evidence(), "evidence").isEqualTo(evidence);
+		requireThat(schema.toJson(loaded), "roundTrip").isEqualTo(stored);
+		requireThat(ContractIdentity.of(schema, otherCount), "identityAfterChangingN").
+			isNotEqualTo(ContractIdentity.of(schema, recorded));
+		requireThat(ContractIdentity.of(schema, otherReplacement), "identityAfterChangingReplacement").
+			isNotEqualTo(ContractIdentity.of(schema, recorded));
 	}
 
 	/**

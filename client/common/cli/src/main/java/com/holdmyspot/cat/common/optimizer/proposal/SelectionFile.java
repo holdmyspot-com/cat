@@ -13,6 +13,7 @@ import com.holdmyspot.cat.common.optimizer.execution.AssertionRewrite.Settlement
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult.CacheUse;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult.Change;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult.Rewrite;
+import com.holdmyspot.cat.common.optimizer.execution.MadeUpTrial;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -140,6 +141,43 @@ public final class SelectionFile
 			pilots.addObject().put(TRIAL_ID, pilot.trialId()).put("first", pilot.first().name()).
 				put("second", pilot.second().name());
 		}
+		write(selection.validation(), node.putObject("validation"));
+	}
+
+	/**
+	 * Writes a validation.
+	 *
+	 * @param validation the validation
+	 * @param node       the object that receives its properties
+	 */
+	private static void write(RecordedValidation validation, ObjectNode node)
+	{
+		node.put("trial_count", validation.trialCount());
+		node.put("weaker_check", validation.weakerCheck());
+		ArrayNode attempts = node.putArray("attempts");
+		for (RecordedValidation.Attempt attempt : validation.attempts())
+		{
+			ObjectNode attemptNode = attempts.addObject();
+			write(attempt.tier(), attemptNode);
+			attemptNode.put("altered_check", attempt.alteredCheck().name());
+			attemptNode.put("trial_count", attempt.trialCount());
+			ArrayNode mismatches = attemptNode.putArray("mismatches");
+			for (RecordedValidation.Mismatch mismatch : attempt.mismatches())
+			{
+				ObjectNode mismatchNode = mismatches.addObject();
+				mismatchNode.put(TRIAL_ID, mismatch.trialId());
+				mismatchNode.put("class", mismatch.trialClass());
+				mismatchNode.put("kind", mismatch.kind().name());
+				mismatchNode.put("expected", mismatch.expected().name());
+				mismatchNode.put("verdict", mismatch.verdict().name());
+				ArrayNode crossCheck = mismatchNode.putArray("cross_check");
+				for (Verdict verdict : mismatch.crossCheck())
+					crossCheck.add(verdict.name());
+				mismatchNode.put("voided", mismatch.voided());
+				if (mismatch.replacementId() != null)
+					mismatchNode.put("replacement_id", mismatch.replacementId());
+			}
+		}
 	}
 
 	/**
@@ -230,7 +268,43 @@ public final class SelectionFile
 			reason = text(node, "reason");
 		return new RecordedSelection(harness, text(node, TEST_ID), text(node, ASSERTION_ID), text(node, "identity"),
 			text(node, "original_text"), resolution(node), reason, text(node, "tuned_text"), rewrites, changes, uses,
-			pilots);
+			pilots, validation(node.path("validation")));
+	}
+
+	/**
+	 * Reads a validation.
+	 *
+	 * @param node the validation's object, which is missing in a file that an earlier version wrote
+	 * @return the validation
+	 * @throws IllegalArgumentException if a property is missing or invalid
+	 */
+	private static RecordedValidation validation(JsonNode node)
+	{
+		if (node.isMissingNode())
+			return RecordedValidation.NONE;
+		List<RecordedValidation.Attempt> attempts = new ArrayList<>();
+		for (JsonNode attempt : node.path("attempts"))
+		{
+			List<RecordedValidation.Mismatch> mismatches = new ArrayList<>();
+			for (JsonNode mismatch : attempt.path("mismatches"))
+			{
+				List<Verdict> crossCheck = new ArrayList<>();
+				for (JsonNode verdict : mismatch.path("cross_check"))
+					crossCheck.add(Verdict.valueOf(verdict.asString()));
+				String replacementId = null;
+				if (mismatch.hasNonNull("replacement_id"))
+					replacementId = text(mismatch, "replacement_id");
+				mismatches.add(new RecordedValidation.Mismatch(text(mismatch, TRIAL_ID), text(mismatch, "class"),
+					MadeUpTrial.Kind.valueOf(text(mismatch, "kind")), Verdict.valueOf(text(mismatch, "expected")),
+					Verdict.valueOf(text(mismatch, "verdict")), crossCheck, mismatch.path("voided").asBoolean(),
+					replacementId));
+			}
+			attempts.add(new RecordedValidation.Attempt(resolution(attempt),
+				AlteredAssertionCheckResult.valueOf(text(attempt, "altered_check")), attempt.path("trial_count").asInt(),
+				mismatches));
+		}
+		return new RecordedValidation(node.path("trial_count").asInt(), node.path("weaker_check").asBoolean(),
+			attempts);
 	}
 
 	/**

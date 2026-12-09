@@ -23,9 +23,12 @@ import com.holdmyspot.cat.common.optimizer.campaign.Harness;
  *   evaluator selection existed, or {@code null} if there is none
  * @param tunedText the assertion text that the certified tier was tuned to and reads, or {@code null} if the evaluator
  *   reads the text that the user wrote, which is the case for every setting that has a {@code reason}
+ * @param evidence what evaluator selection did before it certified the tier: the rewrites, the validation attempts, N,
+ *   the voided and replaced trials and whether the weaker cross-check ran, or {@code null} when the setting has no
+ *   tuned text
  */
 public record AssertionEvaluatorSetting(Harness harness, String testId, String assertionId,
-	AssertionEvaluatorTierResolution resolution, String reason, String tunedText)
+	AssertionEvaluatorTierResolution resolution, String reason, String tunedText, SelectionEvidence evidence)
 {
 	/**
 	 * The reason of the xhigh-tier evaluator of an assertion whose contract was confirmed before evaluator selection
@@ -57,7 +60,7 @@ public record AssertionEvaluatorSetting(Harness harness, String testId, String a
 	}
 
 	/**
-	 * Creates a setting.
+	 * Creates a setting that has no evidence of the selection.
 	 *
 	 * @param harness the harness whose evaluator the setting names
 	 * @param testId the identifier of the prompt test that holds the assertion
@@ -72,6 +75,30 @@ public record AssertionEvaluatorSetting(Harness harness, String testId, String a
 	 * @throws IllegalArgumentException if {@code testId}, {@code assertionId}, a non-null {@code reason} or a non-null
 	 *   {@code tunedText} is blank, or both {@code reason} and {@code tunedText} are present
 	 */
+	public AssertionEvaluatorSetting(Harness harness, String testId, String assertionId,
+		AssertionEvaluatorTierResolution resolution, String reason, String tunedText)
+	{
+		this(harness, testId, assertionId, resolution, reason, tunedText, null);
+	}
+
+	/**
+	 * Creates a setting.
+	 *
+	 * @param harness the harness whose evaluator the setting names
+	 * @param testId the identifier of the prompt test that holds the assertion
+	 * @param assertionId the identifier of the assertion within its test
+	 * @param resolution the evaluator agent and the model and effort that it resolved to
+	 * @param reason why this evaluator was chosen when it is not the result of evaluator selection, or {@code null}
+	 *   if there is none
+	 * @param tunedText the assertion text that the certified tier reads, or {@code null} if the evaluator reads the
+	 *   text that the user wrote
+	 * @param evidence what evaluator selection did before it certified the tier, or {@code null}
+	 * @throws NullPointerException if {@code harness}, {@code testId}, {@code assertionId} or {@code resolution} are
+	 *   null
+	 * @throws IllegalArgumentException if {@code testId}, {@code assertionId}, a non-null {@code reason} or a non-null
+	 *   {@code tunedText} is blank, both {@code reason} and {@code tunedText} are present, or {@code evidence} is given
+	 *   without {@code tunedText}
+	 */
 	public AssertionEvaluatorSetting
 	{
 		requireThat(harness, "harness").isNotNull();
@@ -85,5 +112,7 @@ public record AssertionEvaluatorSetting(Harness harness, String testId, String a
 			requireThat(tunedText, "tunedText").isNotBlank();
 			requireThat(reason, "reason").withContext(tunedText, "tunedText").isNull();
 		}
+		else if (evidence != null)
+			throw new IllegalArgumentException("A setting that has no tuned text has no selection evidence");
 	}
 }

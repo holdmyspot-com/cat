@@ -326,7 +326,30 @@
 					"model": {"type": "string", "pattern": "\\S"},
 					"effort": {"type": "string", "pattern": "\\S"},
 					"reason": {"type": "string", "pattern": "\\S"},
-					"tuned_text": {"type": "string", "pattern": "\\S"}
+					"tuned_text": {"type": "string", "pattern": "\\S"},
+					"evidence": {
+						"type": "object",
+						"additionalProperties": false,
+						"required": ["rewrites", "attempts", "trial_count", "weaker_check", "replaced_trials"],
+						"properties": {
+							"rewrites": {"type": "integer", "minimum": 0},
+							"attempts": {"type": "integer", "minimum": 0},
+							"trial_count": {"type": "integer", "minimum": 0},
+							"weaker_check": {"type": "boolean"},
+							"replaced_trials": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"additionalProperties": false,
+									"required": ["voided_id", "replacement_id"],
+									"properties": {
+										"voided_id": {"type": "string", "pattern": "\\S"},
+										"replacement_id": {"type": "string", "pattern": "\\S"}
+									}
+								}
+							}
+						}
+					}
 				}
 			}
 		}
