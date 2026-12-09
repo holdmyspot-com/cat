@@ -10847,6 +10847,12 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Problem:** `client/common/rules/src/main/resources/rules/include/common/harness-runners.md`, "Resuming a session", says a line beginning `{"type":"session_id"` reaches from-child.jsonl when the launched session starts. For Claude it arrives only after the first turn, so a coordinator that waits for it before sending the first turn waits forever. Rule text goes through the rule-approval route, so the change is proposed to the user, not edited directly.
 - **Tier:** `executor-low` once approved. Queued, 2026-12-09.
 
+### WI-296 — The tier mapping is keyed by agent and problem type, and CAT ships a measured mapping (user rulings, 2026-12-09)
+
+- **Ruling:** key each entry by the pair (agent, problem type) as well as the harness, model and effort level (an entry already records its harness, model and effort), and store it in the user's folder under a name that is not `locks`.
+- **Proposal awaiting the user's decision:** CAT ships a mapping measured at release time for each harness's default models, and reads a local entry only when the user's resolved model and effort level differ; the problem types are fixed lists in CAT (the assertion linter's findings and the trial failure classifier's two failure classes), so the shipped list is complete. The release step would run live sessions on both harnesses.
+- **Tier and order:** `executor-high`; starts after the WI-295 rename lands, because both touch the same files. Queued, 2026-12-09.
+
 ### WI-260 — Select optimizer profiles by role and profile token usage by stage, role and tier
 
 - **Status:** done 2026-12-08 on branch `wi260int`, except the live exercises and the partial points below. Done: the
