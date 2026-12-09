@@ -8,9 +8,12 @@ import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
-import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
+import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
+import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
+import com.holdmyspot.cat.common.optimizer.contract.TestCase;
+import com.holdmyspot.cat.common.optimizer.execution.TuningIdentity;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
 
@@ -106,7 +109,9 @@ public record SelectionPlan(List<RecordedSelection> valid, List<RecordedSelectio
 
 	/**
 	 * Returns the identity of an evaluated assertion: what a recorded selection must still match for its certification
-	 * to hold. The identity covers the assertion's wording, the requirement that it checks and its evidence scope.
+	 * to hold. The identity covers the assertion's wording, the requirement that it checks and its evidence scope, and
+	 * what the tuning identity covers of the test's development test cases: their boundary classes and fixtures, with the
+	 * workspace files when the evidence scope reads them.
 	 *
 	 * @param contract  the contract that holds the requirement
 	 * @param test      the assertion's test
@@ -129,10 +134,18 @@ public record SelectionPlan(List<RecordedSelection> valid, List<RecordedSelectio
 			append(requirement.trigger());
 		for (String behavior : requirement.behaviors())
 			text.append('\0').append(behavior);
-		EvidenceScope scope = assertion.evidenceScope();
-		if (scope == null)
-			scope = EvidenceScope.ACTIONS;
-		text.append('\0').append(EnumNames.lowerCase(scope)).append('\0').append(assertion.statement());
+		EvaluatedAssertion evaluated = new EvaluatedAssertion(assertion, requirement);
+		text.append('\0').append(EnumNames.lowerCase(evaluated.scope())).append('\0').append(assertion.statement());
+		List<TestCase> cases = contract.split().testCases(test, Part.DEVELOPMENT);
+		if (!cases.isEmpty())
+		{
+			// What the assertion tuning trials depend on besides the assertion itself
+			TuningIdentity tuning = TuningIdentity.of(test, evaluated, cases);
+			for (String boundaryClass : tuning.boundaryClasses())
+				text.append('\0').append(boundaryClass);
+			for (String fixture : tuning.fixtureDigests())
+				text.append('\0').append(fixture);
+		}
 		return Sha256.of(text.toString().getBytes(UTF_8)).hex();
 	}
 

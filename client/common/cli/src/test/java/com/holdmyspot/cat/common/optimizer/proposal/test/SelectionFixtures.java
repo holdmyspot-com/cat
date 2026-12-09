@@ -8,6 +8,8 @@ import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
+import com.holdmyspot.cat.common.optimizer.contract.TestCase;
+import com.holdmyspot.cat.common.optimizer.contract.TestValue;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.execution.AlteredAssertionCheckResult;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionRewrite;
@@ -22,6 +24,7 @@ import com.holdmyspot.cat.common.optimizer.proposal.RecordedSelection;
 import com.holdmyspot.cat.common.optimizer.proposal.SelectionPlan;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -94,6 +97,40 @@ public final class SelectionFixtures
 		assertions.set(0, ContractFixtures.evaluated(first.assertion().id(), first.assertion().kind(), text,
 			first.requirementId()));
 		return ContractFixtures.withAssertions(contract, Map.of(TEST_ID, assertions));
+	}
+
+	/**
+	 * Returns a contract whose {@code formatting} test has test cases with another boundary class and other values, and
+	 * the same expected outcomes, so that each stays in its part of the split.
+	 *
+	 * @param contract the contract
+	 * @return the contract
+	 */
+	public static Contract withChangedTestCases(Contract contract)
+	{
+		List<PromptTest> tests = new ArrayList<>();
+		for (PromptTest test : contract.tests())
+		{
+			List<TestCase> cases = test.testCases();
+			if (test.id().equals(TEST_ID))
+			{
+				cases = new ArrayList<>();
+				for (TestCase testCase : test.testCases())
+				{
+					Map<String, TestValue> values = new LinkedHashMap<>();
+					for (Map.Entry<String, TestValue> value : testCase.values().entrySet())
+						values.put(value.getKey(), new TestValue.Text("another " + value.getKey()));
+					cases.add(new TestCase(values, testCase.expectedOutcome(), "another_class"));
+				}
+			}
+			tests.add(new PromptTest(test.id(), test.riskRank(), test.requirementIds(), test.absentTriggers(),
+				test.applicability(), test.turns(), test.timeLimit(), test.expectedBehaviour(),
+				test.uncoveredInteractions(), test.variables(), test.committedTestCases(), cases, test.assertions(),
+				test.regressionScenarios(), test.workspaceFiles(), test.draft()));
+		}
+		return new Contract(contract.requirements(), tests, contract.profiles(), contract.evaluator(),
+			contract.limitations(), contract.minimumPassRate(), contract.salt(), contract.dependents(),
+			contract.referencedFiles());
 	}
 
 	/**

@@ -5,6 +5,8 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
+import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.proposal.RecordedSelection;
 import com.holdmyspot.cat.common.optimizer.proposal.SelectionPlan;
@@ -121,6 +123,36 @@ public final class SelectionPlanTest
 		requireThat(after, "after").isNotEqualTo(before);
 		requireThat(SelectionFixtures.identity(ContractFixtures.contract(), SelectionFixtures.ASSERTION_ID),
 			"again").isEqualTo(before);
+	}
+
+	/**
+	 * Verifies that the identity follows what the tuning identity covers besides the wording: the test cases' values and
+	 * boundary classes, and a workspace file only when the assertion's evidence scope reads it.
+	 */
+	@Test
+	public void identityFollowsWhatTheTuningReads()
+	{
+		// Requirement: R-L28
+		Contract actions = ContractFixtures.withEvidenceScope(ContractFixtures.contract(), EvidenceScope.ACTIONS);
+		Contract response = ContractFixtures.withEvidenceScope(ContractFixtures.contract(), EvidenceScope.RESPONSE);
+		List<WorkspaceFile> files = List.of(new WorkspaceFile("data/input.txt", "first content"));
+		List<WorkspaceFile> changed = List.of(new WorkspaceFile("data/input.txt", "second content"));
+
+		requireThat(SelectionFixtures.identity(SelectionFixtures.withChangedTestCases(actions),
+			SelectionFixtures.ASSERTION_ID), "testCases").
+			isNotEqualTo(SelectionFixtures.identity(actions, SelectionFixtures.ASSERTION_ID));
+		requireThat(SelectionFixtures.identity(
+			ContractFixtures.withWorkspaceFiles(actions, SelectionFixtures.TEST_ID, changed),
+			SelectionFixtures.ASSERTION_ID), "actionsWorkspace").
+			isNotEqualTo(SelectionFixtures.identity(
+				ContractFixtures.withWorkspaceFiles(actions, SelectionFixtures.TEST_ID, files),
+				SelectionFixtures.ASSERTION_ID));
+		requireThat(SelectionFixtures.identity(
+			ContractFixtures.withWorkspaceFiles(response, SelectionFixtures.TEST_ID, changed),
+			SelectionFixtures.ASSERTION_ID), "responseWorkspace").
+			isEqualTo(SelectionFixtures.identity(
+				ContractFixtures.withWorkspaceFiles(response, SelectionFixtures.TEST_ID, files),
+				SelectionFixtures.ASSERTION_ID));
 	}
 
 	/**
