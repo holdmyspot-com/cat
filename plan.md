@@ -10770,6 +10770,13 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tier and dependencies:** `executor-high`. Blocks the E1/E5 reruns and WI-289.
 - **Status:** queued, 2026-12-09.
 
+### WI-291 — `request-session` starts an owner session the way `claude-runner` does (found by the gate-4 E5 rerun, 2026-12-09)
+
+- **Problem:** (1) `request-session` rejects `--session-requests` (`Unsupported option`), which `claude-runner` accepts, so a session started through the request server carries no `session_requests` and cannot start nested sessions. (2) A `request-session` launch with `--conversation` printed `{"type":"started"}` and then nothing: no `session_id`, an empty `events.jsonl`, after about a minute. (3) A request whose launcher ran inside a backgrounded wrapper shell stopped with "The launcher that requested the session ended"; this one may be by design.
+- **Scope:** decide for each whether it is a defect (design §3 request server and §5 owner sessions say what `request-session` must offer), reproduce each with a failing test where it is one, fix it, and record in the report each point that is by design with where the design says so. If (1) is by design because owner sessions start through `claude-runner`, make the error say so and name the command.
+- **Tier and dependencies:** `executor-high`. Independent of WI-290.
+- **Status:** queued, 2026-12-09.
+
 ### WI-260 — Select optimizer profiles by role and profile token usage by stage, role and tier
 
 - **Status:** done 2026-12-08 on branch `wi260int`, except the live exercises and the partial points below. Done: the
