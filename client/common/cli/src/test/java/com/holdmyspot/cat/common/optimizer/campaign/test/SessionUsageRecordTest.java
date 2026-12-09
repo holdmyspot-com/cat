@@ -110,6 +110,25 @@ public final class SessionUsageRecordTest
 	}
 
 	/**
+	 * Verifies that a session that two phases ran in, such as a contract author that a correction turn resumed, is one
+	 * session whose counts are the later phase's cumulative counts, not the first phase's counts and not their sum.
+	 */
+	@Test
+	public void resumedSessionKeepsItsCumulativeCounts()
+	{
+		// Requirement: R-E17
+		TokenUsage firstPhase = new TokenUsage(10, 0, 5, 0);
+		TokenUsage cumulative = new TokenUsage(13, 0, 8, 0);
+		SessionUsageRecord first = started(Harness.CLAUDE, "author").withUsage(firstPhase);
+		SessionUsageRecord second = started(Harness.CLAUDE, "author").withUsage(cumulative);
+
+		SessionUsageLog log = SessionUsageLog.EMPTY.with(started(Harness.CLAUDE, "author")).with(first).
+			with(started(Harness.CLAUDE, "author")).with(second);
+
+		requireThat(log.records(), "records").isEqualTo(List.of(second));
+	}
+
+	/**
 	 * Verifies that the same session ID under two harnesses names two sessions, and that records without a session
 	 * ID are never taken to repeat one another.
 	 */

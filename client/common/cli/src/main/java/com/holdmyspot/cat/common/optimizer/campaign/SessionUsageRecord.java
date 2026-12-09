@@ -70,17 +70,20 @@ public record SessionUsageRecord(Harness harness, OptimizationStage stage, Strin
 	}
 
 	/**
-	 * Returns this record with each value that it lacks taken from another record of the same session.
+	 * Returns this record with each value that it lacks taken from another record of the same session. The other
+	 * record is the later write, and a session that two phases ran in, such as a contract author that a correction turn
+	 * resumed, reports cumulative counts, so the other record's counts replace this record's.
 	 *
-	 * @param other the other record of the session
-	 * @return a record that holds this record's values and, where this record has none, the other's
+	 * @param other the later record of the session
+	 * @return a record that holds this record's values and, where this record has none, the other's, except that the
+	 *   other's counts, if it has any, are the record's counts
 	 * @throws NullPointerException if {@code other} is null
 	 */
 	SessionUsageRecord merge(SessionUsageRecord other)
 	{
 		requireThat(other, "other").isNotNull();
 		return new SessionUsageRecord(harness, stage, first(role, other.role), first(agent, other.agent),
-			sessionId, first(model, other.model), first(effort, other.effort), first(usage, other.usage));
+			sessionId, first(model, other.model), first(effort, other.effort), first(other.usage, usage));
 	}
 
 	/**
