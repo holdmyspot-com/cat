@@ -87,6 +87,7 @@ import com.holdmyspot.cat.common.optimizer.execution.KindCaseAuthor;
 import com.holdmyspot.cat.common.optimizer.execution.KindCasesProtocol;
 import com.holdmyspot.cat.common.optimizer.execution.KindProbes;
 import com.holdmyspot.cat.common.optimizer.execution.LeftoverNestedSessions;
+import com.holdmyspot.cat.common.optimizer.execution.PilotAuditLog;
 import com.holdmyspot.cat.common.optimizer.execution.PilotEvaluator;
 import com.holdmyspot.cat.common.optimizer.execution.PilotConsistency;
 import com.holdmyspot.cat.common.optimizer.execution.PilotResult;
@@ -5451,8 +5452,12 @@ public final class OptimizerCore implements Core
 			owner.evaluatorVersion());
 		Map<Harness, SessionPort> trials = trialSessions(campaign, owner, harnesses, store,
 			OptimizationStage.GUARD_PILOT);
+		Long auditSeed = null;
+		if (campaign.header().auditSeed().isPresent())
+			auditSeed = campaign.header().auditSeed().getAsLong();
+		PilotAuditLog audits = new PilotAuditLog(store, campaign.header().id(), campaign.header().harness(), auditSeed);
 		return new GuardPilot(owner, trials, peerEvaluators(trials), fork.workspace(), relativeTarget(campaign),
-			evaluatorPrompt(campaign), verdicts, schema, scope.json(), campaign.ceiling());
+			evaluatorPrompt(campaign), verdicts, schema, scope.json(), campaign.ceiling()).withAudits(audits);
 	}
 
 	/**
