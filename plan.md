@@ -10798,7 +10798,35 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Problem:** (1) `request-session` rejects `--session-requests` (`Unsupported option`), which `claude-runner` accepts, so a session started through the request server carries no `session_requests` and cannot start nested sessions. (2) A `request-session` launch with `--conversation` printed `{"type":"started"}` and then nothing: no `session_id`, an empty `events.jsonl`, after about a minute. (3) A request whose launcher ran inside a backgrounded wrapper shell stopped with "The launcher that requested the session ended"; this one may be by design.
 - **Scope:** decide for each whether it is a defect (design §3 request server and §5 owner sessions say what `request-session` must offer), reproduce each with a failing test where it is one, fix it, and record in the report each point that is by design with where the design says so. If (1) is by design because owner sessions start through `claude-runner`, make the error say so and name the command.
 - **Tier and dependencies:** `executor-high`. Independent of WI-290.
-- **Status:** queued, 2026-12-09.
+- **Status:** done 2026-12-09 on branch `wi291`, not integrated; no point is a defect of the code, so each fix is a
+	message. Decisions: (1) by design. `request-session` takes the harness, project, prompts or `--conversation`, model,
+	effort, plugins, `--install-cat`, `--session-transcripts`, `--extra-permissions` and, outside a nested session,
+	`--home` and `--harness-home` (design.md, the requested sessions and clients paragraphs of "Requested sessions");
+	the options that give a session its own requests belong to the runner launchers, whose launches the request server
+	serves with `session_requests` and `request_depth` (design.md, "The request server"). An owner session therefore
+	starts through `claude-runner` or `codex-runner`, and `request-session` now says so, naming both, for
+	`--session-requests` and `--request-depth` (inside a nested session it says that the parent runner chooses them).
+	(2) by design, not reproduced: Claude reports its session ID in its `init` event, which it sends only after its first
+	message, so a conversation shows `started` and then nothing, with an empty `events.jsonl`, until the first turn is
+	appended to `to-child.jsonl`; E5's retained conversation shows exactly that (no turn sent, `started`, then
+	`completed`), and `request-session --conversation` through the broker delivers turns as the runner launcher's does
+	(`SessionRequestBrokerTest`). The retained evidence does not show whether the earlier launch had sent a turn.
+	No code changed. (3) by design: a launcher that holds a session, a `--conversation` or `--input` launch, holds a
+	lock until its process ends, and the request server stops the session when the lock is free (design.md, "Resuming a
+	nested session"; `request-session` without `--conversation` holds none and outlives its launcher). The reason now
+	says that the launcher's process must keep running, in Claude Code as a background command. Tests that failed
+	first: `SessionRequestCliTest.namesRunnerForSessionRequestOptions` and `.refusesNestedSessionRequestOptions`, and
+	`SessionRequestBrokerTest.conversationStopsWithLauncher` and `.packedLaunchStopsWithLauncher`. Design text that must
+	change, not edited here: the request-session options of "Requested sessions" and "Runner launches inside a nested
+	session" (say that `--session-requests`, `--request-depth`, `--agent`, `--max-concurrency` and `--capacity-wait`
+	are runner-launcher options and name the refusal); "Resuming a nested session" (say that a launcher holds its
+	session and a `request-session --conversation` is one, and name the reason); and the session ID paragraph (say that
+	Claude's ID, and so the `session_id` record, comes with its first turn). Shipped rule text that must change, not
+	edited here because a rule needs its approval route: `harness-runners.md`'s "When the launched session starts, a
+	line that begins `{"type":"session_id"` reaches `from-child.jsonl`" is wrong for Claude, which reports it after the
+	first turn. Partial: no live run of any of the three points; `request-session`'s refusal of other runner-only
+	options (`--agent`, `--max-concurrency`, `--capacity-wait`, `--output`, `--receipt`, `--results`, `--input`) is
+	still the one-line `Unsupported option: <option>` with no usage line, which `cli-arguments.md` asks for.
 
 ### WI-292 — A rate-limit hold does not pin the admission window at 1 for the rest of a campaign (found in the gate-4 E5 g9b receipts, 2026-12-09; root cause inferred)
 
