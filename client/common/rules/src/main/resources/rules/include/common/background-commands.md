@@ -10,6 +10,10 @@
 	the harness does not hold it open and its report is delivered.
 - A subagent's hand-back or final reply delivers its report to its caller, so that a report that only fills a pause
 	in a wait cannot take the place of the real report.
+<!-- After the user forced Claude to restart to refresh the CAT plugin cache, the agent left its stopped background shells and
+     subagents idle until the user asked whether they had to ask for a restart. -->
+- A background command or subagent that a Claude restart, a lost connection or a machine sleep ended while its result
+	was still needed starts again without the user having to ask, so that the user does not find the work idle.
 
 ## Guidance
 
@@ -50,3 +54,21 @@ infer that it has finished from a process listing: a listing such as `pgrep` can
 the sandbox, and it can report a finished run as running and the reverse. Have the wrapper write the exit status as the
 last line of the log, and read that line.
 
+## After a Restart Ended Background Work
+
+When a notice says that a background command, a monitor or a subagent "didn't finish before the previous session
+ended", or a restart, crash or sleep otherwise ended it, treat that notice as the cue to restart it on the first turn
+that follows, before any other work and without asking the user. List what was running, and for each item decide
+whether its result is still needed.
+
+- For a command whose result is still needed, start it again in the background as a new command from its beginning,
+	because a partial result is not a result. Take its program path from what is installed now: a restart often follows an
+	update, and the old path can be gone.
+- For a subagent that the restart stopped, expect that it cannot be resumed with a message. Start a new subagent in the
+	same working folder, tell it that an earlier agent was cut off, and tell it to read that folder's committed and
+	uncommitted changes, treat them as unreviewed, keep what is right and continue.
+- Do not repeat an effect that the stopped work may already have finished and that cannot be undone, such as a push, a
+	release, a message to another person or a deletion. Check its state first and continue from there.
+- Do not restart what the user told you to stop, and do not restart work that nothing needs any more.
+
+Say in your next reply to the user what you restarted and what you chose not to restart, with the reason for each.
