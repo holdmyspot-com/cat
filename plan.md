@@ -10718,7 +10718,19 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 
 - **Scope:** tier measurement sessions write a usage record (with WI-279's measurement); the evaluator sessions of the assertion lint trials and of the guard pilot record their agent; check whether the two-phase contract author is counted twice. Left as they are: tier entries of the other harness, recorder failure timing, a malformed tier entry, test-revision notices.
 - **Tier and dependencies:** `executor-medium`. Independent of WI-284 except in `RecordedSessions`.
-- **Status:** queued.
+- **Status:** done 2026-12-08 on branch `wi286`, except the points that the scope leaves as they are.
+  - Landed: tier measurement sessions (the kind case author's and the probes') write a usage record under the stage of
+    the port that asked for the tiers (`lint` for the assertion checks, `evaluator selection`, `development` for the
+    driver's port, else the stage of the recorded port), the role of the kind and the agent of the tier that the
+    session ran at; the evaluator sessions of the lint trials and of the guard pilot name the xhigh-tier agent of the
+    evaluator (the contract stores none), and so do the example checks of the assertion checks; `RecordedSessions` and
+    `SessionPort.startEvaluator` carry the agent.
+  - Two-phase contract author: counted once, not twice (both phases run in one harness session, so the log keeps one
+    record), but the correction turn's tokens were lost, because the log kept the first phase's counts and the second
+    phase reports the conversation's cumulative counts. The log now keeps the later counts of a session.
+  - Left as they are, as the scope says: tier entries of the other harness, recorder failure timing, a malformed tier
+    entry, test-revision notices. A measurement that the driver's port starts is recorded under `development` even when
+    it starts in a later stage, because the measurement is lazy and the driver's port does not know the running stage.
 
 ### WI-287 — Seeded audit sampling, and the bound on a voided replacement (queued 2026-12-09, needs a ruling)
 

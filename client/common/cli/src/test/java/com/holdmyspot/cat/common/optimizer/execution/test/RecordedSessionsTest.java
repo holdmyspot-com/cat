@@ -177,6 +177,53 @@ public final class RecordedSessionsTest
 	}
 
 	/**
+	 * An evaluator session whose agent the caller names is recorded under that agent and the request's own model and
+	 * effort, which the agent resolved to.
+	 *
+	 * @throws IOException if the store cannot be read
+	 */
+	@Test
+	public void evaluatorIsRecordedUnderItsAgent() throws IOException
+	{
+		// Requirement: R-E17
+		InMemoryCampaignStore store = new InMemoryCampaignStore();
+		RecordedSessions port = new RecordedSessions(new FakeSessionPort(), new SessionUsageRecorder(store, CAMPAIGN),
+			Harness.CODEX, OptimizationStage.GUARD_PILOT);
+
+		port.startEvaluator(request(SessionRole.EVALUATOR), "assertion-evaluator-xhigh");
+
+		SessionUsageRecord record = store.readSessionUsage(CAMPAIGN).getLast();
+		requireThat(record.stage(), "stage").isEqualTo(OptimizationStage.GUARD_PILOT);
+		requireThat(record.role(), "role").isEqualTo("evaluator");
+		requireThat(record.agent(), "agent").isEqualTo("assertion-evaluator-xhigh");
+		requireThat(record.model(), "model").isEqualTo("model-a");
+		requireThat(record.effort(), "effort").isEqualTo("low");
+	}
+
+	/**
+	 * An evaluator session whose caller names no agent is recorded under the port's evaluator agent, including after the
+	 * port changes its stage, and an agent that the caller names takes its place.
+	 *
+	 * @throws IOException if the store cannot be read
+	 */
+	@Test
+	public void unnamedEvaluatorAgentFallsBackToThePorts() throws IOException
+	{
+		// Requirement: R-E17
+		InMemoryCampaignStore store = new InMemoryCampaignStore();
+		RecordedSessions port = new RecordedSessions(new FakeSessionPort(), new SessionUsageRecorder(store, CAMPAIGN),
+			Harness.CLAUDE, OptimizationStage.LINT).withEvaluatorAgent("assertion-evaluator-xhigh").
+			withStage(OptimizationStage.GUARD_PILOT);
+
+		port.startEvaluator(request(SessionRole.EVALUATOR), null);
+		port.startEvaluator(request(SessionRole.EVALUATOR), "assertion-evaluator-low");
+
+		List<SessionUsageRecord> records = store.readSessionUsage(CAMPAIGN);
+		requireThat(records.stream().map(SessionUsageRecord::agent).toList(), "agents").
+			isEqualTo(List.of("assertion-evaluator-xhigh", "assertion-evaluator-low"));
+	}
+
+	/**
 	 * A trial that a recovering port starts is recorded like any other session.
 	 *
 	 * @throws IOException if the store cannot be read

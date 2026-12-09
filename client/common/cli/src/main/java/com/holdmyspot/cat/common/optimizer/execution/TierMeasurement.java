@@ -127,7 +127,7 @@ public final class TierMeasurement
 			for (KindCase kindCase : cases.cases())
 			{
 				SessionRequest request = probe.request(profile, kindCase);
-				String answer = switch (sessions.run(request))
+				String answer = switch (sessions.run(request, kind.role(), resolution.agent()))
 				{
 					case SessionResult.Completed completed -> probe.answer(completed);
 					case SessionResult other -> throw new IOException("The session that asked the " + kind.label() +

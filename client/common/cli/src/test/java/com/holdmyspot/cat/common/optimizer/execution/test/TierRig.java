@@ -49,6 +49,8 @@ final class TierRig
 	final TierMapping mapping;
 	final InMemoryCampaignStore store = new InMemoryCampaignStore();
 	final List<SessionRequest> sessions = new ArrayList<>();
+	final List<RoleAgent> roles = new ArrayList<>();
+	final List<String> agentNames = new ArrayList<>();
 	final List<TierKind> written = new ArrayList<>();
 	final List<List<KindCase>> replaced = new ArrayList<>();
 	private final Map<TierKind, KindCases> cases = new EnumMap<>(TierKind.class);
@@ -215,11 +217,15 @@ final class TierRig
 	 * Answers a session of the measurement.
 	 *
 	 * @param request the request
+	 * @param role    the role that the session is for
+	 * @param agent   the agent that the session runs under
 	 * @return the result
 	 */
-	private SessionResult run(SessionRequest request)
+	private SessionResult run(SessionRequest request, RoleAgent role, String agent)
 	{
 		sessions.add(request);
+		roles.add(role);
+		agentNames.add(agent);
 		String[] turn = request.turns().getFirst().split("\\|");
 		TierKind kind = TierKind.valueOf(turn[0].toUpperCase(Locale.ROOT));
 		String caseId = turn[1];

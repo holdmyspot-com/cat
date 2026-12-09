@@ -15,6 +15,7 @@ import com.holdmyspot.cat.common.optimizer.execution.TierMeasurement.Measured;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -59,6 +60,34 @@ public final class TierMeasurementTest
 			requireThat(rig.sessionsAt(AgentTier.LOW), "lowSessions").isEqualTo(6L);
 			requireThat(rig.sessionsAt(AgentTier.MEDIUM), "mediumSessions").isEqualTo(6L);
 			requireThat(rig.sessionsAt(AgentTier.HIGH), "highSessions").isEqualTo(0L);
+		}
+	}
+
+	/**
+	 * Each session of a measurement is run for the kind's role under the agent of the tier that it measures, so that its
+	 * usage record names them.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the measurement is interrupted
+	 */
+	@Test
+	public void sessionsNameTheirRoleAndTierAgent() throws IOException, InterruptedException
+	{
+		// Requirement: R-E17
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-measurement")));
+			rig.wrong(KIND, AgentTier.LOW, "case-1");
+
+			rig.measurement().measure(KIND, TierRig.HARNESS, Optional.empty());
+
+			requireThat(rig.roles.stream().distinct().toList(), "roles").isEqualTo(List.of(KIND.role()));
+			List<String> expected = new ArrayList<>();
+			for (int i = 0; i < 6; ++i)
+				expected.add(KIND.role().agentName(AgentTier.LOW));
+			for (int i = 0; i < 6; ++i)
+				expected.add(KIND.role().agentName(AgentTier.MEDIUM));
+			requireThat(rig.agentNames, "agents").isEqualTo(expected);
 		}
 	}
 

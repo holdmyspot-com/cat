@@ -37,6 +37,23 @@ public interface SessionPort
 	SessionHandle start(SessionRequest request) throws IOException;
 
 	/**
+	 * Starts an assertion evaluator session whose agent the caller knows, because the request carries only the model
+	 * and effort that the agent resolved to. A port that writes a usage record for each session names the agent in the
+	 * evaluator's record.
+	 *
+	 * @param request what the evaluator session needs
+	 * @param agent the assertion evaluator agent whose resolution the request's profile holds, or {@code null} if no
+	 *   agent resolved to it
+	 * @return a handle that awaits or interrupts the session
+	 * @throws NullPointerException if {@code request} is null
+	 * @throws IOException if the session cannot be started
+	 */
+	default SessionHandle startEvaluator(SessionRequest request, String agent) throws IOException
+	{
+		return start(request);
+	}
+
+	/**
 	 * Returns the role agent that a session of a request runs under.
 	 *
 	 * @param request what the session needs

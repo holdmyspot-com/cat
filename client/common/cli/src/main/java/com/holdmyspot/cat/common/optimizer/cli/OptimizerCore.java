@@ -1718,13 +1718,15 @@ public final class OptimizerCore implements Core
 	 * Returns the session port that starts a campaign's sessions with the permissions that its user asked for.
 	 *
 	 * @param campaign the campaign
+	 * @param stage the stage that the sessions belong to, which the sessions of a tier measurement that they start are
+	 *   recorded under
 	 * @return the port
 	 * @throws IOException if the port cannot be created
 	 */
-	private SessionPort sessions(Campaign campaign) throws IOException
+	private SessionPort sessions(Campaign campaign, OptimizationStage stage) throws IOException
 	{
 		return new ExtraPermissionSessions(scope.sessions(), campaign.header().extraPermissions(), scope.roleAgents(),
-			tiers(campaign));
+			tiers(campaign, stage));
 	}
 
 	/**
@@ -1740,7 +1742,7 @@ public final class OptimizerCore implements Core
 	private RecordedSessions recordedSessions(Campaign campaign, CampaignStore store, OptimizationStage stage)
 		throws IOException
 	{
-		return new RecordedSessions(sessions(campaign), new SessionUsageRecorder(store, campaign.header().id()),
+		return new RecordedSessions(sessions(campaign, stage), new SessionUsageRecorder(store, campaign.header().id()),
 			campaign.header().harness(), stage);
 	}
 
@@ -1749,19 +1751,16 @@ public final class OptimizerCore implements Core
 	 * role that decides a kind without a valid stored entry measures the kind.
 	 *
 	 * @param campaign the campaign
+	 * @param stage the stage that was running when the tiers were asked for, which a measurement's sessions are
+	 *   recorded under
 	 * @return the tiers
 	 * @throws IOException if the directory of the measurement's sessions cannot be created
 	 */
-	private CampaignTiers tiers(Campaign campaign) throws IOException
+	private CampaignTiers tiers(Campaign campaign, OptimizationStage stage) throws IOException
 	{
 		String id = campaign.header().id();
 		Path work = campaignDirectory(id).resolve("tier-measurement");
 		Files.createDirectories(work);
-		TierSessions sessions = this::measurementSession;
-		KindCaseAuthor author = new SessionKindCaseAuthor(new KindCasesProtocol(scope.json()), sessions,
-			scope.roleAgents(), work.resolve("author"));
-		KindProbes probes = new SessionKindProbes(new AssertionLint(scope.json()),
-			new TrialFailureClassifierPrompt(scope.json(), work), work.resolve("probes"));
 		CampaignStore store;
 		try
 		{
@@ -1771,6 +1770,13 @@ public final class OptimizerCore implements Core
 		{
 			throw new IOException(e.getMessage(), e);
 		}
+		RecordedSessions recorded = new RecordedSessions(scope.sessions(), new SessionUsageRecorder(store, id),
+			campaign.header().harness(), stage);
+		TierSessions sessions = (request, role, agent) -> measurementSession(recorded, request, role, agent);
+		KindCaseAuthor author = new SessionKindCaseAuthor(new KindCasesProtocol(scope.json()), sessions,
+			scope.roleAgents(), work.resolve("author"));
+		KindProbes probes = new SessionKindProbes(new AssertionLint(scope.json()),
+			new TrialFailureClassifierPrompt(scope.json(), work), work.resolve("probes"));
 		return new CampaignTiers(scope.json(), scope.harness().commandName(), id, scope.roleAgents(),
 			scope.tierMapping(), store, new TierMeasurement(scope.roleAgents(), sessions, author, probes));
 	}
@@ -1778,14 +1784,18 @@ public final class OptimizerCore implements Core
 	/**
 	 * Runs one session of a tier measurement and waits for its result.
 	 *
+	 * @param sessions starts the session and writes its usage record
 	 * @param request the session's request
+	 * @param role the role whose tier the session measures or whose kind cases it writes
+	 * @param agent the agent that the session runs under
 	 * @return the session's result
 	 * @throws IOException          if the session cannot start
 	 * @throws InterruptedException if the thread is interrupted while it waits, in which case the session is interrupted
 	 */
-	private SessionResult measurementSession(SessionRequest request) throws IOException, InterruptedException
+	private SessionResult measurementSession(RecordedSessions sessions, SessionRequest request, RoleAgent role,
+		String agent) throws IOException, InterruptedException
 	{
-		SessionHandle handle = scope.sessions().start(request);
+		SessionHandle handle = sessions.start(request, role.label(), agent);
 		try
 		{
 			return handle.completion().toCompletableFuture().get();
@@ -4931,7 +4941,8 @@ public final class OptimizerCore implements Core
 	{
 		String id = campaign.header().id();
 		Harness starting = campaign.header().harness();
-		RecordedSessions owner = recordedSessions(campaign, store, OptimizationStage.LINT);
+		RecordedSessions owner = recordedSessions(campaign, store, OptimizationStage.LINT).
+			withEvaluatorAgent(scope.evaluatorTiers().xhigh().agent());
 		Map<Harness, SessionPort> trialPorts = trialSessions(campaign, owner, harnesses, store, OptimizationStage.LINT);
 		EvaluatorPrompt evaluator = evaluatorPrompt(campaign);
 		Path relative = relativeTarget(campaign);
@@ -5340,7 +5351,8 @@ public final class OptimizerCore implements Core
 			// The campaign was read from the store, which this scope keeps open once it has opened it
 			throw new IllegalStateException("The store of campaign " + campaign.header().id() + " is not open", e);
 		}
-		SessionPort owner = recordedSessions(campaign, store, OptimizationStage.GUARD_PILOT);
+		SessionPort owner = recordedSessions(campaign, store, OptimizationStage.GUARD_PILOT).
+			withEvaluatorAgent(scope.evaluatorTiers().xhigh().agent());
 		VerdictRecords verdicts = new VerdictRecords(store, campaign.header().id(), campaign.header().harness(),
 			owner.evaluatorVersion());
 		Map<Harness, SessionPort> trials = trialSessions(campaign, owner, harnesses, store,
@@ -5479,7 +5491,7 @@ public final class OptimizerCore implements Core
 		DerivedProposal derived, Map<Harness, HarnessMetadata> harnesses) throws IOException, InterruptedException
 	{
 		String id = campaign.header().id();
-		SessionPort owner = sessions(campaign);
+		SessionPort owner = sessions(campaign, OptimizationStage.EVALUATOR_SELECTION);
 		Map<Harness, SessionPort> ports = trialSessions(campaign, owner, harnesses);
 		EvaluatorPrompt protocol = evaluatorPrompt(campaign);
 		Contract contract = derived.contract();
@@ -6181,8 +6193,10 @@ public final class OptimizerCore implements Core
 		Files.createDirectories(directory);
 		PilotSlice slice = new PilotSlice(scope.clock(), runSettings(), runInterrupts(), sliceStart);
 		RecordedSessions checkSessions = port.withStage(OptimizationStage.LINT);
-		CampaignTiers tiers = tiers(campaign);
+		CampaignTiers tiers = tiers(campaign, OptimizationStage.LINT);
 		String linter = RoleAgent.ASSERTION_LINTER.agentName(tiers.tier(RoleAgent.ASSERTION_LINTER));
+		// The contract's evaluator is the xhigh binding of its harness, and the contract stores no agent for it
+		String xhigh = scope.evaluatorTiers().xhigh().agent();
 		EvaluatedAssertionChecks.EvaluatorCallback callback = new EvaluatedAssertionChecks.EvaluatorCallback()
 		{
 			@Override
@@ -6197,7 +6211,10 @@ public final class OptimizerCore implements Core
 			{
 				if (use == EvaluatedAssertionChecks.Use.LINT)
 					return assertionEvaluator(checkSessions, request, slice, RoleAgent.ASSERTION_LINTER.label(), linter);
-				return assertionEvaluator(checkSessions, request, slice, request.role().label(), profile.agent());
+				String agent = profile.agent();
+				if (agent == null)
+					agent = xhigh;
+				return assertionEvaluator(checkSessions, request, slice, request.role().label(), agent);
 			}
 		};
 		EvaluatedAssertionChecks checks = new EvaluatedAssertionChecks(scope.json(), new EvaluatorPrompt(scope.json(),
@@ -6945,7 +6962,7 @@ public final class OptimizerCore implements Core
 		ValuesPrompt values = new ValuesPrompt(scope.json(), schema, valuesDirectory,
 			new SplittableRandom(scope.random().nextLong()));
 		MeasurementIdentity known = driverEnvironment(campaign, fork);
-		SessionPort owner = sessions(campaign);
+		SessionPort owner = sessions(campaign, OptimizationStage.DEVELOPMENT);
 		Map<Harness, SessionPort> harnesses = Map.of();
 		if (runningSlice)
 			harnesses = trialSessions(campaign, owner);

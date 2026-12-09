@@ -48,6 +48,7 @@ public final class RecordedSessions implements SessionPort
 	private final SessionUsageRecorder recorder;
 	private final Harness harness;
 	private final OptimizationStage stage;
+	private final String evaluatorAgent;
 
 	/**
 	 * Creates a port.
@@ -61,6 +62,23 @@ public final class RecordedSessions implements SessionPort
 	public RecordedSessions(SessionPort delegate, SessionUsageRecorder recorder, Harness harness,
 		OptimizationStage stage)
 	{
+		this(delegate, recorder, harness, stage, null);
+	}
+
+	/**
+	 * Creates a port.
+	 *
+	 * @param delegate the port that starts the sessions
+	 * @param recorder writes the records
+	 * @param harness the harness that runs the sessions
+	 * @param stage the stage that the sessions belong to
+	 * @param evaluatorAgent the agent that the record of an evaluator session names when the caller names none, or
+	 *   {@code null} for none
+	 * @throws NullPointerException if any argument other than {@code evaluatorAgent} is null
+	 */
+	private RecordedSessions(SessionPort delegate, SessionUsageRecorder recorder, Harness harness,
+		OptimizationStage stage, String evaluatorAgent)
+	{
 		requireThat(delegate, "delegate").isNotNull();
 		requireThat(recorder, "recorder").isNotNull();
 		requireThat(harness, "harness").isNotNull();
@@ -69,6 +87,23 @@ public final class RecordedSessions implements SessionPort
 		this.recorder = recorder;
 		this.harness = harness;
 		this.stage = stage;
+		this.evaluatorAgent = evaluatorAgent;
+	}
+
+	/**
+	 * Returns a port that names an agent in the record of each evaluator session whose caller names none, with the same
+	 * recorder and stage. The evaluator of a contract runs under its harness's xhigh-tier agent without the contract
+	 * storing the agent's name.
+	 *
+	 * @param agent the agent
+	 * @return the port
+	 * @throws NullPointerException if {@code agent} is null
+	 * @throws IllegalArgumentException if {@code agent} is blank
+	 */
+	public RecordedSessions withEvaluatorAgent(String agent)
+	{
+		requireThat(agent, "agent").isNotBlank();
+		return new RecordedSessions(delegate, recorder, harness, stage, agent);
 	}
 
 	/**
@@ -80,7 +115,7 @@ public final class RecordedSessions implements SessionPort
 	 */
 	public RecordedSessions withStage(OptimizationStage other)
 	{
-		return new RecordedSessions(delegate, recorder, harness, other);
+		return new RecordedSessions(delegate, recorder, harness, other, evaluatorAgent);
 	}
 
 	@Override
@@ -88,6 +123,17 @@ public final class RecordedSessions implements SessionPort
 	{
 		recorder.check();
 		return record(delegate.start(request), request, null, null);
+	}
+
+	@Override
+	public SessionHandle startEvaluator(SessionRequest request, String agent) throws IOException
+	{
+		requireThat(request, "request").isNotNull();
+		recorder.check();
+		String recorded = agent;
+		if (recorded == null)
+			recorded = evaluatorAgent;
+		return record(delegate.start(request), request, request.role().label(), recorded);
 	}
 
 	/**

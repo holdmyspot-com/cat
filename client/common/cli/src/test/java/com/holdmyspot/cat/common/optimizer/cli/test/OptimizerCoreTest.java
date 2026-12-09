@@ -36,6 +36,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Development;
 import com.holdmyspot.cat.common.optimizer.campaign.FailureKind;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
+import com.holdmyspot.cat.common.optimizer.contract.KindCase;
 import com.holdmyspot.cat.common.optimizer.contract.KindCases;
 import com.holdmyspot.cat.common.optimizer.contract.TierKind;
 import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
@@ -2301,7 +2302,8 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Returns a valid assertion lint with no findings for the evaluator fixture.
+	 * Returns a valid assertion lint with no findings for the evaluator fixture, except that an assertion whose
+	 * identifier starts with {@code finding_} gets a finding of the kind that the tier measurement test asks about.
 	 *
 	 * @param turn the lint's prompt
 	 * @return the lint result
@@ -2317,7 +2319,11 @@ public final class OptimizerCoreTest
 		{
 			if (assertion.has("evidence_scope"))
 			{
-				reviews.addObject().put("assertion_id", assertion.get("id").asString()).put("kind", "no_finding").
+				String id = assertion.get("id").asString();
+				String kind = "no_finding";
+				if (id.startsWith("finding_"))
+					kind = TierKind.ACTION_DECIDABLE_BY_TOOL.label();
+				reviews.addObject().put("assertion_id", id).put("kind", kind).
 					put("rationale", "The declared evidence is sufficient.").putNull("tool");
 			}
 		}
@@ -3425,6 +3431,96 @@ public final class OptimizerCoreTest
 				requireThat(record.stage(), "linterStage").isEqualTo(OptimizationStage.LINT);
 				requireThat(record.agent(), "linterAgent").isEqualTo(RoleAgent.ASSERTION_LINTER.agentName(AgentTier.MEDIUM));
 				requireThat(record.model(), "linterModel").isEqualTo("linter-medium-model");
+			}
+		}
+	}
+
+	/**
+	 * Checks that the evaluator sessions of the lint trials and of the guard pilot have usage records that name the
+	 * assertion evaluator agent that they ran under.
+	 *
+	 * @throws Exception if the model-free command or campaign fixture fails
+	 */
+	@Test
+	public void pilotAndLintEvaluatorsRecordTheirAgent() throws Exception
+	{
+		// Requirement: R-E17
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation());
+
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+
+			List<SessionUsageRecord> evaluators = recordedSessions(repository, id).stream().
+				filter(record -> record.role().equals(SessionRole.EVALUATOR.label())).
+				filter(record -> record.stage() == OptimizationStage.LINT ||
+					record.stage() == OptimizationStage.GUARD_PILOT).toList();
+			requireThat(evaluators.stream().map(SessionUsageRecord::stage).collect(Collectors.toSet()), "stages").
+				contains(OptimizationStage.GUARD_PILOT);
+			requireThat(evaluators.stream().filter(record -> record.agent() == null).toList(), "withoutAgent").isEmpty();
+		}
+	}
+
+	/**
+	 * Checks that the sessions of a tier measurement, which a command and not the driver starts, have usage records that
+	 * name the stage that was running, the role that the tier is for and the agent of the tier that each session ran at.
+	 *
+	 * @throws Exception if the model-free command or campaign fixture fails
+	 */
+	@Test
+	public void tierMeasurementSessionsAreRecorded() throws Exception
+	{
+		// Requirement: R-E17
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation());
+			FakeRoleAgents agents = repository.scope().roleAgents();
+			for (AgentTier tier : AgentTier.values())
+			{
+				agents.define(new RoleAgentResolution(RoleAgent.ASSERTION_LINTER.agentName(tier),
+					"linter-" + tier.suffix() + "-model", "linter-" + tier.suffix() + "-effort"));
+			}
+			TierMapping mapping = new TierMapping(JsonMapper.builder().build(), Yielding.fileReplacer(),
+				repository.scope().tierMappingDirectory());
+			TierKind unmeasured = TierKind.ACTION_DECIDABLE_BY_TOOL;
+			for (TierKind kind : TierKind.of(RoleAgent.ASSERTION_LINTER))
+			{
+				if (kind != unmeasured)
+					TierMappingFixture.seed(mapping, Harness.CLAUDE.commandName(), agents, kind, AgentTier.MEDIUM);
+			}
+			String declared = "[{\"id\":\"ID\",\"statement\":\"The reply is short.\",\"tool\":null," +
+				"\"on_tool_failure\":\"evaluator\",\"requirement_id\":\"explain\",\"evidence_scope\":\"response\"," +
+				"\"evaluator_reason\":\"Brevity needs meaning.\",\"requirement\":{\"description\":\"Explain.\"," +
+				"\"trigger\":\"always\"}}]";
+			List<KindCase> kindCases = new ArrayList<>();
+			for (int i = 1; i <= KindCases.MINIMUM; ++i)
+			{
+				String answer = unmeasured.label();
+				if (i > KindCases.MINIMUM / 2)
+					answer = unmeasured.otherAnswer();
+				String assertionId = "short_answer";
+				if (answer.equals(unmeasured.label()))
+					assertionId = "finding_" + i;
+				kindCases.add(new KindCase("case-" + i, answer, Map.of("assertions",
+					declared.replace("\"ID\"", "\"" + assertionId + "\""))));
+			}
+			mapping.writeCases(new KindCases(unmeasured, kindCases));
+
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+
+			List<SessionUsageRecord> records = recordedSessions(repository, id);
+			requireThat(records.size(), "records").isEqualTo(repository.sessions().requests().size());
+			Set<String> lowAgents = records.stream().filter(record -> record.stage() == OptimizationStage.LINT).
+				map(SessionUsageRecord::agent).collect(Collectors.toSet());
+			requireThat(lowAgents, "lintAgents").contains(RoleAgent.ASSERTION_LINTER.agentName(AgentTier.LOW));
+			for (SessionUsageRecord record : records)
+			{
+				if (record.model().equals("linter-low-model"))
+				{
+					requireThat(record.role(), "measurementRole").isEqualTo("assertion linter");
+					requireThat(record.agent(), "measurementAgent").isEqualTo(
+						RoleAgent.ASSERTION_LINTER.agentName(AgentTier.LOW));
+				}
 			}
 		}
 	}

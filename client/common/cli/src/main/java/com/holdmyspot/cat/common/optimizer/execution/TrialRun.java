@@ -686,6 +686,8 @@ public final class TrialRun
 					UUID requestId = trial.batch().recovery(trial.position()).requestId().orElseThrow();
 					handle = port.startTrial(request, requestId, trial.claim());
 				}
+				else if (job instanceof EvaluatorJob evaluating)
+					handle = port.startEvaluator(request, evaluatorProfile(evaluating.batch()).agent());
 				else
 					handle = port.start(request);
 			}

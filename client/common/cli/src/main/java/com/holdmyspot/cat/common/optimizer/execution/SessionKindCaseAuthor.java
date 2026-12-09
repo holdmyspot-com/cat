@@ -5,8 +5,8 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.optimizer.contract.KindCase;
 import com.holdmyspot.cat.common.optimizer.contract.KindCases;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
+import com.holdmyspot.cat.common.optimizer.contract.RoleAgentResolution;
 import com.holdmyspot.cat.common.optimizer.contract.TierKind;
-import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.port.RoleAgents;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
@@ -54,9 +54,9 @@ public final class SessionKindCaseAuthor implements KindCaseAuthor
 	public KindCases write(TierKind kind) throws IOException, InterruptedException
 	{
 		requireThat(kind, "kind").isNotNull();
-		TrialProfile profile = agents.resolve(RoleAgent.CONTRACT_AUTHOR).profile();
-		SessionRequest request = protocol.writeRequest(directory(), profile, kind);
-		return protocol.readCases(completed(request, "write the kind cases of " + kind.label()), kind);
+		RoleAgentResolution author = agents.resolve(RoleAgent.CONTRACT_AUTHOR);
+		SessionRequest request = protocol.writeRequest(directory(), author.profile(), kind);
+		return protocol.readCases(completed(request, author, "write the kind cases of " + kind.label()), kind);
 	}
 
 	@Override
@@ -64,10 +64,10 @@ public final class SessionKindCaseAuthor implements KindCaseAuthor
 	{
 		requireThat(kind, "kind").isNotNull();
 		requireThat(voided, "voided").isNotEmpty();
-		TrialProfile profile = agents.resolve(RoleAgent.CONTRACT_AUTHOR).profile();
-		SessionRequest request = protocol.replaceRequest(directory(), profile, kind, voided);
-		return protocol.readReplacements(completed(request, "replace the void kind cases of " + kind.label()), kind,
-			voided);
+		RoleAgentResolution author = agents.resolve(RoleAgent.CONTRACT_AUTHOR);
+		SessionRequest request = protocol.replaceRequest(directory(), author.profile(), kind, voided);
+		return protocol.readReplacements(completed(request, author, "replace the void kind cases of " + kind.label()),
+			kind, voided);
 	}
 
 	/**
@@ -86,14 +86,16 @@ public final class SessionKindCaseAuthor implements KindCaseAuthor
 	 * Runs a session and requires it to complete.
 	 *
 	 * @param request the request
+	 * @param author  the contract author agent that the session runs under
 	 * @param job     what the session does, for the message of a failure
 	 * @return the completed session
 	 * @throws IOException          if the session does not complete
 	 * @throws InterruptedException if the thread is interrupted
 	 */
-	private SessionResult.Completed completed(SessionRequest request, String job) throws IOException, InterruptedException
+	private SessionResult.Completed completed(SessionRequest request, RoleAgentResolution author, String job)
+		throws IOException, InterruptedException
 	{
-		return switch (sessions.run(request))
+		return switch (sessions.run(request, RoleAgent.CONTRACT_AUTHOR, author.agent()))
 		{
 			case SessionResult.Completed completed -> completed;
 			case SessionResult other -> throw new IOException("The contract author session that was to " + job +
