@@ -18,6 +18,9 @@ import com.holdmyspot.cat.common.optimizer.adapter.Bridge;
 import com.holdmyspot.cat.common.optimizer.adapter.RunnerSessions;
 import com.holdmyspot.cat.common.optimizer.adapter.fakes.test.RoleRuleFixtures;
 import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
+import com.holdmyspot.cat.common.optimizer.contract.KindCase;
+import com.holdmyspot.cat.common.optimizer.contract.TierKind;
+import com.holdmyspot.cat.common.optimizer.execution.KindCasesProtocol;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.TestValue;
 import com.holdmyspot.cat.common.optimizer.contract.TestWorkspace;
@@ -583,6 +586,53 @@ public final class RunnerSessionsTest
 				contains(SessionRole.ASSERTION_REWRITER);
 			// Requirement: R-L35
 			requireThat(roles, "roles").contains(SessionRole.ALTERED_TEXT_AUTHOR);
+		}
+	}
+
+	/**
+	 * Verifies that the requests of the kind case job, which reuses the made-up trials author's role, start their
+	 * sessions with every held-out read denial that the other development sessions receive.
+	 *
+	 * @throws IOException          if a fixture cannot be created or read
+	 * @throws InterruptedException if the wait is interrupted
+	 * @throws ExecutionException   if a session cannot determine a result
+	 * @throws TimeoutException     if a session does not finish
+	 */
+	@Test(timeOut = 120_000)
+	public void kindCaseRequestsDenyHeldOutReads()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		// Requirement: R-E28
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-kind-denials-")).toRealPath();
+			Path source = Files.createDirectories(root.resolve("source"));
+			Path heldOut = Files.createDirectories(root.resolve("held_out"));
+			List<List<String>> arguments = new CopyOnWriteArrayList<>();
+			TestSessions sessions = hostedPort(jvm, root, heldOut, arguments);
+			Set<Path> heldOutDenials = Set.copyOf(sessions.deniedReads(Part.DEVELOPMENT));
+			requireThat(heldOutDenials, "heldOutDenials").contains(heldOut);
+			KindCasesProtocol protocol = new KindCasesProtocol(JsonMapper.builder().build());
+			TierKind kind = TierKind.BLOCKING;
+			KindCase voided = new KindCase("case-1", "blocking", Map.of("failure", "A failure."));
+			List<SessionRequest> requests = List.of(protocol.writeRequest(source, SESSION_PROFILE, kind),
+				protocol.replaceRequest(source, SESSION_PROFILE, kind, List.of(voided)));
+
+			for (SessionRequest request : requests)
+			{
+				arguments.clear();
+				await(sessions.start(request));
+
+				Set<Path> launched = new HashSet<>();
+				List<String> options = arguments.getFirst();
+				for (int i = 0; i < options.size() - 1; ++i)
+				{
+					if (options.get(i).equals("--deny-read"))
+						launched.add(Path.of(options.get(i + 1)));
+				}
+				requireThat(launched, "launched").containsAll(heldOutDenials);
+			}
 		}
 	}
 

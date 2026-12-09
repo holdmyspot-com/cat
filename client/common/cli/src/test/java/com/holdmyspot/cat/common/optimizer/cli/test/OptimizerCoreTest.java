@@ -36,7 +36,9 @@ import com.holdmyspot.cat.common.optimizer.campaign.Development;
 import com.holdmyspot.cat.common.optimizer.campaign.FailureKind;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
+import com.holdmyspot.cat.common.optimizer.contract.KindCases;
 import com.holdmyspot.cat.common.optimizer.contract.TierKind;
+import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
 import com.holdmyspot.cat.common.optimizer.campaign.Header;
 import com.holdmyspot.cat.common.optimizer.campaign.Lifecycle;
@@ -3299,6 +3301,61 @@ public final class OptimizerCoreTest
 			for (SessionRequest lint : lints)
 				requireThat(lint.profile(), "profile").isEqualTo(high);
 			requireThat(repository.sessions().requests(SessionRole.MADE_UP_TRIALS_AUTHOR), "kindCaseAuthors").isEmpty();
+		}
+	}
+
+	/**
+	 * Checks that the report of a campaign carries the notice of a kind whose stored measurement found no passing tier,
+	 * after a replacement round as well, names the kind, each tier's count of correct answers and the cases that the
+	 * last round answered wrongly, and that the kind's sessions run at the highest tier.
+	 *
+	 * @throws Exception if the model-free command or campaign fixture fails
+	 */
+	@Test
+	public void reportCarriesTheNoPassNotice() throws Exception
+	{
+		// Requirement: R-E28
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation());
+			FakeRoleAgents agents = repository.scope().roleAgents();
+			for (AgentTier tier : AgentTier.values())
+			{
+				agents.define(new RoleAgentResolution(RoleAgent.ASSERTION_LINTER.agentName(tier),
+					"linter-" + tier.suffix() + "-model", "linter-" + tier.suffix() + "-effort"));
+			}
+			TierMapping mapping = new TierMapping(JsonMapper.builder().build(), Yielding.fileReplacer(),
+				repository.scope().tierMappingDirectory());
+			String harness = Harness.CLAUDE.commandName();
+			TierKind unmeasurable = TierKind.ACTION_DECIDABLE_BY_TOOL;
+			for (TierKind kind : TierKind.of(RoleAgent.ASSERTION_LINTER))
+			{
+				if (kind != unmeasurable)
+					TierMappingFixture.seed(mapping, harness, agents, kind, AgentTier.LOW);
+			}
+			KindCases cases = TierMappingFixture.cases(unmeasurable, KindCases.MINIMUM, "");
+			TierMappingEntry entry = TierMappingFixture.noPassAfterReplacementEntry(harness, cases, agents);
+			KindCases replaced = cases.replacing(entry.measurement().voidedCases(),
+				List.of(TierMappingFixture.kindCase(unmeasurable, "case-1-r1", cases.cases().getFirst().correctAnswer(),
+					"replacement")));
+			mapping.writeCases(replaced);
+			mapping.writeEntry(entry);
+			repository.sessions().evaluatorEnd = request ->
+			{
+				if (request.turns().getFirst().startsWith("# Assertion lint"))
+					return new SessionResult.Failed("The lint fixture stopped.", List.of());
+				return null;
+			};
+
+			CommandResult paused = repository.core().start(Path.of("CLAUDE.md"));
+
+			String notices = String.join("\n", paused.notices());
+			requireThat(notices, "notices").contains("No tier answered every kind case of " + unmeasurable.label() +
+				" correctly, so its sessions run at high.").contains("low 5 of 6 (wrong: case-1-r1)").
+				doesNotContain("(wrong: case-1)");
+			TrialProfile high = new TrialProfile("linter-high-model", "linter-high-effort");
+			for (SessionRequest lint : lints(repository))
+				requireThat(lint.profile(), "profile").isEqualTo(high);
 		}
 	}
 

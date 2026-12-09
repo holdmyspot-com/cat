@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClass;
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
 import com.holdmyspot.cat.common.optimizer.contract.KindCase;
 import com.holdmyspot.cat.common.optimizer.contract.KindCases;
+import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
 import com.holdmyspot.cat.common.optimizer.contract.TierKind;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
@@ -230,6 +231,29 @@ public final class KindCasesTest
 		requireThat(turn, "turn").contains(kind.label()).contains(kind.otherAnswer()).doesNotContain("{{");
 		if (kind == TierKind.ASSERTION_NEEDS_DECOMPOSITION)
 			requireThat(turn, "decomposition").contains("mixes").contains("does not mix");
+	}
+
+	/**
+	 * The kind case job reuses the made-up trials author's role for both of its requests, so that a kind case session
+	 * runs under that role's held-out read denial, reads no held-out test case and resolves the contract author's agent.
+	 *
+	 * @param kind the kind
+	 */
+	@Test(dataProvider = "kinds")
+	public void kindCaseRequestsUseTheMadeUpTrialsRole(TierKind kind)
+	{
+		// Requirement: R-E28
+		KindCases cases = TierRig.cases(kind, 6, "");
+
+		SessionRequest write = protocol.writeRequest(Path.of("author"), AUTHOR, kind);
+		SessionRequest replace = protocol.replaceRequest(Path.of("author"), AUTHOR, kind,
+			List.of(cases.cases().getFirst()));
+
+		for (SessionRequest request : List.of(write, replace))
+		{
+			requireThat(request.role(), "role").isEqualTo(SessionRole.MADE_UP_TRIALS_AUTHOR);
+			requireThat(request.part(), "part").isEqualTo(Part.DEVELOPMENT);
+		}
 	}
 
 	/**

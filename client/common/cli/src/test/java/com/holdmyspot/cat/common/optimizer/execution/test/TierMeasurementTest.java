@@ -252,6 +252,36 @@ public final class TierMeasurementTest
 	}
 
 	/**
+	 * When a replacement round also finds no passing tier, the notice names the counts and the failed cases of the last
+	 * round, which ran the replacement, and nothing of the first round, whose void case the replacement replaced.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the measurement is interrupted
+	 */
+	@Test
+	public void noPassNoticeCoversTheLastRound() throws IOException, InterruptedException
+	{
+		// Requirement: R-E28
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-measurement")));
+			for (AgentTier tier : AgentTier.values())
+				rig.wrong(KIND, tier, "case-1");
+			rig.wrong(KIND, AgentTier.HIGH, "case-2");
+			for (AgentTier tier : AgentTier.values())
+				rig.answer(KIND, TierRig.model(tier), "case-1-r1", KIND.otherAnswer());
+
+			TierMappingEntry entry = rig.measurement().measure(KIND, TierRig.HARNESS, Optional.empty()).entry();
+
+			requireThat(entry.measurement().rounds().size(), "rounds").isEqualTo(2);
+			String notice = CampaignTiers.noPassNotice(entry);
+			requireThat(notice, "notice").contains("low 5 of 6 (wrong: case-1-r1)").
+				contains("medium 5 of 6 (wrong: case-1-r1)").contains("high 4 of 6 (wrong: case-1-r1, case-2)").
+				doesNotContain("(wrong: case-1)").doesNotContain("wrong: case-1, ");
+		}
+	}
+
+	/**
 	 * A kind with no void case has no replacement round: when no tier answers every case correctly it is saved at
 	 * {@code high} with no pass, and not at the tier that scored best.
 	 *

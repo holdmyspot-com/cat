@@ -120,6 +120,37 @@ public final class TierMappingFixture
 	}
 
 	/**
+	 * Builds the entry that a measurement with a replacement round that still found no passing tier would have stored:
+	 * the first case is void and the replacement round replaces it, and in each round every tier answers the first case
+	 * wrongly.
+	 *
+	 * @param harness the harness
+	 * @param cases   the cases that the first round ran
+	 * @param agents  resolves the model and effort of each tier
+	 * @return the entry, whose last round ran the cases that {@link TierMappingEntry#measurement()} digests: the cases
+	 *         with the first replaced by a case whose identifier ends with {@code -r1}
+	 * @throws IOException if an agent cannot be resolved
+	 */
+	public static TierMappingEntry noPassAfterReplacementEntry(String harness, KindCases cases, RoleAgents agents)
+		throws IOException
+	{
+		TierKind kind = cases.kind();
+		KindCase voided = cases.cases().getFirst();
+		KindCase replacement = kindCase(kind, voided.id() + "-r1", voided.correctAnswer(), "replacement");
+		KindCases replaced = cases.replacing(List.of(voided), List.of(replacement));
+		List<TierRun> first = new ArrayList<>();
+		List<TierRun> second = new ArrayList<>();
+		for (AgentTier candidate : AgentTier.values())
+		{
+			first.add(run(kind, cases, candidate, true, agents));
+			second.add(run(kind, replaced, candidate, true, agents));
+		}
+		RoleAgentResolution high = agents.resolve(kind.role(), AgentTier.HIGH);
+		return new TierMappingEntry(kind, harness, AgentTier.HIGH, high.model(), high.effort(),
+			new TierMeasurementRecord(List.of(first, second), List.of(voided), replaced.digest()));
+	}
+
+	/**
 	 * Stores, for every kind, cases and a passed entry at the default tier of the kind's role.
 	 *
 	 * @param mapping the tier mapping

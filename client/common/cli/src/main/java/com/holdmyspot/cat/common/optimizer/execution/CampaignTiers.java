@@ -212,10 +212,13 @@ public final class CampaignTiers implements RoleTiers
 
 	/**
 	 * Describes a kind whose measurement found no tier that answered every kind case correctly.
+	 * <p>
+	 * The notice covers the last round only, the round that decided the entry. When a replacement round ran, that is
+	 * the second round, so the notice names the replacement cases and not the void cases that they replaced.
 	 *
 	 * @param entry the kind's entry
-	 * @return the notice, which names the kind, each tier's number of correct answers and the cases that it answered
-	 *         wrongly
+	 * @return the notice, which names the kind, each tier's number of correct answers in the last round and the cases
+	 *         that it answered wrongly in that round
 	 * @throws NullPointerException     if {@code entry} is null
 	 * @throws IllegalArgumentException if the entry passed
 	 */
