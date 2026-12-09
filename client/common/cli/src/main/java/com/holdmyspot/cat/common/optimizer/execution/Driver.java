@@ -358,6 +358,33 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
+	 * Rules against the certified evaluator on queued audit disagreements with one ruling text, which requests a revision
+	 * of each ruled assertion's test. Takes ownership of the lock and releases it when done or on failure.
+	 *
+	 * @param context the driver's context with the campaign's stored measurement conditions
+	 * @param campaignId the campaign's identifier
+	 * @param lock the campaign's write lock
+	 * @param entries the identifiers of the queue entries to rule on
+	 * @param ruling the user's ruling text
+	 * @throws NullPointerException if an argument is null
+	 * @throws IllegalArgumentException if the queue holds no such entry or {@code ruling} is blank
+	 * @throws IllegalStateException if the user already ruled on an entry, or the campaign's state does not permit a
+	 *   test revision request
+	 * @throws IOException if the store, worktree or nested session records cannot be read or written
+	 */
+	public static void ruleOnAudits(DriverContext context, String campaignId, CampaignLock lock, List<Integer> entries,
+		String ruling) throws IOException
+	{
+		requireThat(entries, "entries").isNotNull();
+		requireThat(ruling, "ruling").isNotBlank();
+		try (Driver driver = open(context, campaignId, lock, null, false))
+		{
+			for (int entry : entries)
+				driver.ruleOnAudit(entry, true, ruling);
+		}
+	}
+
+	/**
 	 * Reconciles the campaign under the lock and prepares the driver for the requested operation.
 	 *
 	 * @param context the driver's context

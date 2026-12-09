@@ -18,6 +18,8 @@ import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
 import com.holdmyspot.cat.common.optimizer.contract.Cell;
 import com.holdmyspot.cat.common.optimizer.campaign.Applicability;
+import com.holdmyspot.cat.common.optimizer.campaign.AuditEntry;
+import com.holdmyspot.cat.common.optimizer.campaign.AuditLog;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
 import com.holdmyspot.cat.common.optimizer.campaign.Candidate;
@@ -29,6 +31,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.DeliveryLabel;
 import com.holdmyspot.cat.common.optimizer.campaign.Choice;
 import com.holdmyspot.cat.common.optimizer.campaign.DecisionTable;
 import com.holdmyspot.cat.common.optimizer.campaign.DeliveryRequest;
+import com.holdmyspot.cat.common.optimizer.campaign.EvaluatorVerdict;
 import com.holdmyspot.cat.common.optimizer.campaign.Development;
 import com.holdmyspot.cat.common.optimizer.campaign.FailureKind;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
@@ -48,6 +51,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.TestRevision;
 import com.holdmyspot.cat.common.optimizer.campaign.TestRevisionRequest;
 import com.holdmyspot.cat.common.optimizer.campaign.TestRevisions;
+import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.campaign.Transitions;
 import com.holdmyspot.cat.common.optimizer.campaign.WorkUnit;
 import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
@@ -12703,6 +12707,60 @@ public final class OptimizerCoreTest
 			requireThat(repository.load(id).contract().evaluatorSetting(Harness.CLAUDE, "formatting",
 				"uses_requested_tone").orElseThrow().tunedText(), "afterwards").
 				isEqualTo("The summary names the requested tone in its first sentence.");
+		}
+	}
+
+	/**
+	 * Verifies that feedback that names an assertion and the audited trial of an open audit entry is the user's ruling
+	 * against the certified evaluator: the entry is ruled with the feedback, the assertion's test is revised, and
+	 * feedback that names another trial rules on nothing.
+	 *
+	 * @throws Exception if the campaign cannot start or revise
+	 */
+	@Test
+	public void feedbackNamingAnAuditedTrialRules() throws Exception
+	{
+		// Requirement: R-L29
+		Function<Integer, String> author = _ -> derivation(_ ->
+		{
+		});
+		EvaluatorVerdict certified = new EvaluatorVerdict("assertion-evaluator-low", "low-model", "low",
+			Verdict.PASS, "It names a tone.");
+		EvaluatorVerdict audit = new EvaluatorVerdict("assertion-evaluator-xhigh", "xhigh-model", "xhigh",
+			Verdict.FAIL, "The tone is not the requested one.");
+		AuditLog log = AuditLog.NONE.withAudit("formatting", "uses_requested_tone", Harness.CLAUDE, "trial-7",
+			"A polite reply.", certified, audit);
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, author);
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			store(repository).writeAuditLog(id, log);
+			String feedback = "On `uses_requested_tone`, `trial-7` should fail: a polite reply is not the tone.";
+
+			repository.core().requestChanges(id, feedback);
+
+			AuditEntry ruled = store(repository).readAuditLog(id).entries().getFirst();
+			requireThat(ruled.status(), "status").isEqualTo(AuditEntry.Status.RULED_AGAINST_CERTIFIED);
+			requireThat(ruled.ruling(), "ruling").isEqualTo(feedback);
+			Campaign after = repository.load(id);
+			requireThat(after.revisionRequested(), "contractRevision").isFalse();
+			TestRevisionRequest request = after.testRevisions().requests().getFirst();
+			requireThat(request.test(), "test").isEqualTo("formatting");
+			requireThat(request.trigger(), "trigger").isEqualTo(TestRevisionRequest.Trigger.AUDIT_RULING);
+			requireThat(request.rulings().getFirst(), "brief").contains(feedback).doesNotContain("A polite reply.");
+		}
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, author);
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			store(repository).writeAuditLog(id, log);
+
+			repository.core().requestChanges(id, "Rule on `uses_requested_tone` in `trial-9`: ignore the tone.");
+
+			requireThat(store(repository).readAuditLog(id).entries().getFirst().status(), "unrelated").
+				isEqualTo(AuditEntry.Status.OPEN);
 		}
 	}
 

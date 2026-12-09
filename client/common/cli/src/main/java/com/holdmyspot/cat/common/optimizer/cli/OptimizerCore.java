@@ -18,6 +18,7 @@ import com.holdmyspot.cat.common.SessionIgnore;
 import com.holdmyspot.cat.common.ProjectRuleLoader;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.SessionDirectory;
+import com.holdmyspot.cat.common.optimizer.campaign.AuditEntry;
 import com.holdmyspot.cat.common.optimizer.campaign.AuditLog;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
@@ -3899,6 +3900,9 @@ public final class OptimizerCore implements Core
 			}
 			return derive(root, store, loaded, fork, previous, feedback, sliceStart);
 		}
+		Optional<CommandResult> ruled = ruleOnAudits(root, loaded, feedback, lock, sliceStart);
+		if (ruled.isPresent())
+			return ruled.get();
 		// The feedback is kept until the revision's proposal is stored, so that no failure can lose it
 		List<CampaignEvent> events = new ArrayList<>();
 		if (!loaded.revisionRequested())
@@ -3906,6 +3910,44 @@ public final class OptimizerCore implements Core
 		events.add(new CampaignEvent.AwaitRevision(feedback));
 		apply(root, loaded, events, lock);
 		return deriveRevision(root, store, campaign, fork, previous, feedback, sliceStart);
+	}
+
+	/**
+	 * Treats feedback of a confirmed campaign that names an audited assertion and the audited trial of an open audit
+	 * entry as the user's ruling against the certified evaluator on that entry. A ruling revises the assertion's test
+	 * and not the contract, so it is not also kept as a contract revision.
+	 *
+	 * @param root the project root
+	 * @param campaign the confirmed campaign
+	 * @param feedback the user's feedback
+	 * @param lock the campaign's write lock, which the caller holds
+	 * @param sliceStart when the command started
+	 * @return the campaign's result after the ruling, or empty if the feedback rules on no open entry
+	 * @throws CommandRefusedException if the campaign does not accept a test revision now
+	 * @throws IOException if the store or the workspace fails
+	 * @throws InterruptedException if the thread is interrupted while it waits for a session
+	 */
+	private Optional<CommandResult> ruleOnAudits(Path root, Campaign campaign, String feedback, CampaignLock lock,
+		Instant sliceStart) throws CommandRefusedException, IOException, InterruptedException
+	{
+		if (campaign.lifecycle() != Lifecycle.ACTIVE || campaign.revisionRequested())
+			return Optional.empty();
+		List<Integer> named = auditLog(root, campaign).entries().stream().
+			filter(entry -> entry.status() == AuditEntry.Status.OPEN && feedback.contains(entry.assertion()) &&
+				feedback.contains(entry.trial())).map(AuditEntry::id).toList();
+		if (named.isEmpty())
+			return Optional.empty();
+		String id = campaign.header().id();
+		try
+		{
+			Driver.ruleOnAudits(context(root, campaign, false), id, lock.lend(), named, feedback);
+		}
+		catch (IllegalStateException | IllegalArgumentException e)
+		{
+			throw new CommandRefusedException("Campaign " + id + " does not accept this command now: " +
+				e.getMessage(), e);
+		}
+		return Optional.of(runHeld(root, id, lock, sliceStart));
 	}
 
 	@Override
