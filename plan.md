@@ -10784,6 +10784,13 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tier and dependencies:** `executor-high`. Independent of WI-290 and WI-291.
 - **Status:** queued, 2026-12-09.
 
+### WI-293 — A driver cut off from outside leaves a reason, and a trial's linked read-only file is readable (found by the E1 g9a research, 2026-12-09)
+
+- **Problem 1 (defect):** the E1 g9a driver was stopped by the Claude session's two-hour limit on background commands. CAT then showed "The background driver paused. Use `status` for its reason" (`OptimizerCore.java` ~314-319) although nothing records a reason in that path; only the no-work-admitted and infrastructure-failure cases do. Fix: the driver writes a start record and an `ended` record on a clean exit; a dead lock without an `ended` record reads "driver ended without a record (killed from outside)"; the notice names the recorded cause or says "no reason recorded". Failing test first.
+- **Problem 2 (probable, partly model error):** a trial's `docs/handbook.md` is a link with a long absolute target into CAT's read-only staged copy (by design, `StagedSources`); 12 of 27 linked trials show the model Reading a mangled neighbouring path that the session denies. Fix candidate: for a file a trial only reads, stage a regular read-only copy (as `Dereferenced` does) or use a short link target; test that a Read of `docs/handbook.md` in a trial project returns content. Confirm the candidate against design.md before changing.
+- **Not defects:** the owner launcher stays alive until the conversation ends (the E1 loop never sent `{"end": true}`); the rerun loop sends it when it stops.
+- **Tier and dependencies:** `executor-high`. Queued, not started: it waits for the WI-290/291/292 integration so one release carries them, then WI-289 triage decides the order. 2026-12-09.
+
 ### WI-260 — Select optimizer profiles by role and profile token usage by stage, role and tier
 
 - **Status:** done 2026-12-08 on branch `wi260int`, except the live exercises and the partial points below. Done: the
