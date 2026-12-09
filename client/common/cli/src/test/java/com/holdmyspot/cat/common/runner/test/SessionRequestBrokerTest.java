@@ -1669,7 +1669,9 @@ public final class SessionRequestBrokerTest
 				JsonNode response = fixture.await(id);
 				requireThat(response.path("status").asString(), "status").isEqualTo("stopped");
 				requireThat(response.path("reason").asString(), "reason").
-					isEqualTo("The launcher that requested the session ended");
+					contains("The launcher that requested the session ended.").
+					contains("stops when the launcher's process ends").
+					contains("keeps running until the session ends").contains("background command");
 				requireThat(child.get().requests(), "records").
 					isEqualTo(List.of("{\"type\":\"turn\",\"prompt\":\"hold\"}"));
 				// The launcher could not follow the request to its response
@@ -1731,7 +1733,9 @@ public final class SessionRequestBrokerTest
 				JsonNode response = fixture.await(id);
 				requireThat(response.path("status").asString(), "status").isEqualTo("stopped");
 				requireThat(response.path("reason").asString(), "reason").
-					isEqualTo("The launcher that requested the session ended");
+					contains("The launcher that requested the session ended.").
+					contains("stops when the launcher's process ends").
+					contains("keeps running until the session ends").contains("background command");
 			}
 		}
 	}

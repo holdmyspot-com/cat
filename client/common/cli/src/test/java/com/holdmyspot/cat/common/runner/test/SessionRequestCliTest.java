@@ -789,6 +789,86 @@ public final class SessionRequestCliTest
 	}
 
 	/**
+	 * Verifies that a request outside a nested session that names an option that only a runner launcher takes to let
+	 * the requested session request sessions is refused before it packs a request, with a message that says that the
+	 * launcher starts a session that requests none and names the runner launchers that take the option.
+	 *
+	 * @param option the option that lets the requested session request sessions
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "sessionRequestOptions")
+	public void namesRunnerForSessionRequestOptions(String option) throws IOException
+	{
+		String message = refusalOf(RequestLimits.UNBOUNDED, option);
+
+		requireThat(message, "message").contains("Unsupported option: " + option).contains("request-session").
+			contains("claude-runner").contains("codex-runner").contains("--session-requests <count>");
+	}
+
+	/**
+	 * Verifies that a request inside a nested session that names such an option is refused before it packs a request,
+	 * with a message that says that the parent runner chooses what the requested session may request.
+	 *
+	 * @param option the option that lets the requested session request sessions
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "sessionRequestOptions")
+	public void refusesNestedSessionRequestOptions(String option) throws IOException
+	{
+		String message = refusalOf(RequestLimits.IN_NESTED_SESSION, option);
+
+		requireThat(message, "message").contains("parent runner chooses").
+			contains("Run the request again without " + option);
+	}
+
+	/**
+	 * Supplies the options that let a requested session request sessions of its own.
+	 *
+	 * @return each option
+	 */
+	@DataProvider
+	public Object[][] sessionRequestOptions()
+	{
+		return new Object[][]{{"--session-requests"}, {"--request-depth"}};
+	}
+
+	/**
+	 * Submits a request that names an option with a value and returns why it is refused.
+	 *
+	 * @param limits the bounds that tell a request inside a nested session from an unbounded one
+	 * @param option the option
+	 * @return the message that explains the refusal
+	 * @throws IOException if fixture I/O fails
+	 */
+	private static String refusalOf(RequestLimits limits, String option) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "runner-option-")).toRealPath();
+			Path requests = Files.createDirectory(root.resolve("requests"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path prompt = Files.writeString(root.resolve("prompt"), "prompt bytes");
+			String[] arguments = {"--harness", "harness-a", "--project", project.toString(), "--prompt",
+				prompt.toString(), "--model", "model-a", "--effort", "effort-a", option, "3"};
+			StringWriter errors = new StringWriter();
+
+			int status = HarnessRunnerOptions.refusingInvalidArguments(() -> SessionRequestCli.execute(arguments,
+				requests, root.resolve("null-device"), limits, new ManualClock(Instant.EPOCH), () ->
+				{
+					throw new AssertionError("The request was published");
+				}, new PrintWriter(new StringWriter())), new PrintWriter(errors, true));
+
+			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
+			try (Stream<Path> files = Files.list(requests))
+			{
+				requireThat(files.count(), "requests").isEqualTo(0);
+			}
+			return errors.toString();
+		}
+	}
+
+	/**
 	 * Supplies the bounds of a request inside a nested session and of an unbounded request.
 	 *
 	 * @return each bound
