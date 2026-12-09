@@ -10742,7 +10742,10 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 
 - **Problem:** WI-285 left two points. (1) Design 6.4 puts a pilot disagreement in the step 8 audit queue, but the pilot deletes its passing evidence and `AuditLog` entries need held-out evidence; the ruling needed is which evidence a disagreeing pilot trial keeps (default: keep the trial's evidence only for trials on which the two cheap verdicts differ). (2) `OptimizerCore.pilotAgreements` has no end-to-end test through a confirmed campaign.
 - **Tier and dependencies:** `executor-high`. (1) waits for the user's ruling (questions held until 2026-12-09 10:00); (2) can start at once.
-- **Status:** queued.
+- **Status:** part (2) done 2026-12-09 on branch `wi288a`: `confirmedStatusCountsPilotAgreements` runs a campaign through the pilot checks and
+	`approve` and finds the agreeing trials in the status report's `EvaluatorCertification.pilotTrials`. It found that
+	`requireFreshPilot` compared the stored pilot with a guard pilot that lacked the selections' checks, so `approve`
+	refused any campaign whose pilot had checks; fixed. Part (1) is not done and still waits for the ruling.
 
 ### WI-260 — Select optimizer profiles by role and profile token usage by stage, role and tier
 

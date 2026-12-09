@@ -98,6 +98,7 @@ import com.holdmyspot.cat.common.optimizer.inventory.Limit;
 import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
+import com.holdmyspot.cat.common.optimizer.report.EvaluatorCertification;
 import com.holdmyspot.cat.common.optimizer.report.TierMergeReport;
 import com.holdmyspot.cat.common.optimizer.report.TokenUsageProfile;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -12832,6 +12833,8 @@ public final class OptimizerCoreTest
 				selected(probe, "plain_list", "keeps_requested_tone", xhigh, "refinement_exhausted",
 					"The list keeps the requested tone.")));
 			Path heldOut = repository.directory(id).resolve("held_out");
+			// The pilot that the selections' checks change is refreshed before the confirmation, as the refusal says
+			repository.core().start(Path.of("CLAUDE.md"));
 			String draft = JSON.readTree(Files.readString(heldOut.resolve("proposal.json"))).get("draft").asString();
 			Path scenario = heldOut.resolve(draft).resolve(".cat/tests/CLAUDE/formatting/scenario.md");
 			String written = Files.readString(scenario);
@@ -13143,6 +13146,95 @@ public final class OptimizerCoreTest
 				"recorded").isEqualTo(differing);
 			requireThat(proposalText(revised), "proposal").
 				contains("Pilot trial `" + differing.getFirst() + "`: the two cheapest verdicts differed");
+		}
+	}
+
+	/**
+	 * Verifies that the pilot trials on which an assertion's certified tier gave the xhigh-tier evaluator's verdict
+	 * both times reach the certification of that assertion in the status report of a confirmed campaign, and that the
+	 * trials on which the two verdicts differ do not.
+	 *
+	 * @throws Exception if the campaign cannot start, revise, be confirmed or report
+	 */
+	@Test
+	public void confirmedStatusCountsPilotAgreements() throws Exception
+	{
+		// Requirement: R-L28
+		Function<Integer, String> author = number ->
+		{
+			if (number == 0)
+				return derivation(_ ->
+				{
+				});
+			return derivation(output -> ((ObjectNode) output.get("tests").get(0)).
+				put("expected_behavior", "The summary uses the requested tone and suits the reader."));
+		};
+		Contract probe = probeContract(author);
+		AssertionEvaluatorTierResolution medium =
+			new AssertionEvaluatorTierResolution("assertion-evaluator-medium", "medium-model", "medium");
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, author);
+			repository.scope().evaluatorTiers().define(medium);
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			selections(repository, id).write(List.of(selected(probe, "formatting", "uses_requested_tone", medium, null,
+				"Tuned text of the tone test.")));
+			Path evaluated = scope.add(Files.createTempDirectory("check-evaluator"));
+			Path transcript = Files.createFile(evaluated.resolve("transcript.jsonl"));
+			Path effects = Files.createDirectory(evaluated.resolve("effects"));
+			Path initialProject = Files.createDirectory(evaluated.resolve("initial-project"));
+			AtomicInteger checks = new AtomicInteger();
+			// The checks of a trial come in pairs. The second check of every other trial passes, which differs from the
+			// xhigh-tier evaluator's verdict of a control trial that fails
+			repository.sessions().evaluatorEnd = request ->
+			{
+				if (!request.profile().model().equals("medium-model") || checks.getAndIncrement() % 4 != 1)
+					return null;
+				return new SessionResult.Completed(transcript,
+					List.of(List.of(passingEvaluation(request.turns().getFirst()))), effects, initialProject, "model",
+					null, null, List.of(), "CLAUDE.md", List.of());
+			};
+			repository.core().requestChanges(id, "Say what suits the reader.");
+			JsonNode stored = JSON.readTree(Files.readString(repository.directory(id).resolve("held_out/pilot.json")));
+			int agreeing = 0;
+			int differing = 0;
+			for (JsonNode pilot : stored.path("tests"))
+			{
+				if (!pilot.path("test").asString().equals("formatting"))
+					continue;
+				for (JsonNode trial : pilot.path("trials"))
+				{
+					JsonNode consistency = trial.path("consistency").path("uses_requested_tone");
+					String xhigh = "FAIL";
+					if (trial.path("assertions").path("uses_requested_tone").asBoolean())
+						xhigh = "PASS";
+					if (consistency.path("first").asString().equals(xhigh) &&
+						consistency.path("second").asString().equals(xhigh))
+					{
+						++agreeing;
+					}
+					else
+						++differing;
+				}
+			}
+			requireThat(agreeing, "agreeing").isGreaterThan(0);
+			requireThat(differing, "differing").isGreaterThan(0);
+
+			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+
+			Campaign confirmed = repository.load(id);
+			requireThat(confirmed.isConfirmed(), "confirmed").isTrue();
+			List<EvaluatorCertification> certifications = repository.core().status(id).status().evaluators().
+				certifications();
+			EvaluatorCertification tone = certifications.stream().
+				filter(certification -> certification.test().equals("formatting") &&
+					certification.assertion().equals("uses_requested_tone")).findFirst().orElseThrow();
+			requireThat(tone.pilotTrials(), "pilotTrials").isEqualTo(agreeing);
+			for (EvaluatorCertification other : certifications)
+			{
+				if (other != tone)
+					requireThat(other.pilotTrials(), other.test() + "/" + other.assertion()).isEqualTo(0);
+			}
 		}
 	}
 

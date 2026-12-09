@@ -3610,8 +3610,8 @@ public final class OptimizerCore implements Core
 			else
 				plugins.put(harness, harnessPlugins(campaign).get(harness));
 		}
-		if (!guardPilot(campaign, fork).matchesStored(derived.contract(), plugins,
-			pilotControl(campaign, fork, derived), selection, pilots))
+		GuardPilot pilot = guardPilot(campaign, fork).withChecks(selectionPlan(campaign, derived.contract()).pilotChecks());
+		if (!pilot.matchesStored(derived.contract(), plugins, pilotControl(campaign, fork, derived), selection, pilots))
 		{
 			throw new CommandRefusedException("The guard pilot ran under measurement conditions that have changed. " +
 				"Run `start` for the same target to see the proposal with a refreshed guard pilot before confirming it.");
