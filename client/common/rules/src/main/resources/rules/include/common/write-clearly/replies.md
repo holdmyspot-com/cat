@@ -24,8 +24,10 @@
 - Let a reader tell every point of a nested list from its parent and from its siblings at a glance, so that a reference
 	to a point names exactly one.
 <!-- The user found a release explanation unreadable: it said a stored mapping from "kind" to "tier" without saying what a kind or a tier is. -->
-- Let a reader who has never seen the project's vocabulary follow a description of a change, because every word that
-	the project gives a special meaning is explained where the description first uses it.
+<!-- The user then ruled that defining the terms is not enough: "kind" and "tier" were still unclear (a kind of what, whose tier), so the reply must avoid such generic names to begin with. -->
+- Let a reader who has never seen the project's vocabulary follow a description of a change, because it avoids a
+	generic word that names a project concept without saying what it belongs to, and explains each project word it
+	cannot avoid where the description first uses it.
 
 ## Guidance
 
@@ -143,16 +145,20 @@ Give an answer once, complete, after your last tool call. Do every check that th
 or a status read, before you write it. Do not write a draft answer and then a fuller version of it after more tool
 calls. Text between tool calls is limited to short status lines and never holds the answer.
 
-A word that is ordinary English is still a project term when the project gives it a specific meaning, such as "kind",
-"tier", "stage", "cell", "gate", "profile" or "role". The check above covers it: do not skip it because the word looks
-familiar. In an explanation of a change, a feature or a defect, define each such word where it first appears by saying
-what it is and giving one concrete example, in the reply that uses it, even when an earlier reply defined it. For
-example, do not write "the assertion linter picks its tier from a stored mapping from kind to tier". Write that the
-assertion linter is the CAT agent that checks whether a test's assertion text is well formed, that a tier is a model
-and effort setting (low, medium or high) it can run at, that a kind is one type of problem it looks for, such as an
-assertion that depends on what the agent did, and that CAT saves which tier answers each kind correctly. Before sending,
-list every project word in the draft and confirm that the draft defines each one, or that the reader's own words
-introduced it.
+Defining a term does not make it acceptable. Before using a project term in a reply, decide whether the reader needs
+the term at all, and prefer the plain description it stands for. Do not use a generic word as the name of a project
+concept, such as "kind", "type", "tier", "stage", "cell", "gate", "profile" or "role", with the owner or subject left out
+and no qualifier: the reader cannot tell what it is a kind of, or whose tier it is. Name the concept so that the name
+alone says what it is and whose it is, for example "the assertion linter's problem type" and "the assertion linter's
+model and effort level" instead of "kind" and "tier". Write the owner at every use, not only the first, when two or more
+agents, tools or items have one: "the tier" is ambiguous whenever the assertion linter, the trial failure classifier and
+the assertion evaluator all have one. When a term is unavoidable, define it where it first appears with what it is and
+one concrete example, in the reply that uses it, even when an earlier reply defined it. For example, do not write "the
+assertion linter and the trial failure classifier pick their tier from a stored mapping from kind to tier". Write that
+CAT saves, for each problem type that the assertion linter looks for, such as an assertion that depends on what the
+agent did, the cheapest model and effort level at which the assertion linter answers correctly, and the same for the
+trial failure classifier. Before sending, list every project word in the draft and, for each, confirm that the reader
+can tell what it names and whose it is without a definition, or that the draft defines it.
 
 When the draft repeats an exact identifier, path, command, input, or other machine-readable value that determines the
 reported result or next action, copy it from the evidence and compare every repeated occurrence with that evidence
