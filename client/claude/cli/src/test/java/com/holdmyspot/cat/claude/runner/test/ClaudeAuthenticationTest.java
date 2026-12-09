@@ -3,10 +3,12 @@ package com.holdmyspot.cat.claude.runner.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static org.testng.Assert.expectThrows;
 
+import com.holdmyspot.cat.claude.credential.ClaudeCredentialFile;
 import com.holdmyspot.cat.claude.runner.ClaudeAuthentication;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.IOException;
@@ -121,6 +123,39 @@ public final class ClaudeAuthenticationTest
 				environment(root), Platform.current(), SourceHomes.PLUGIN);
 			requireThat(authentication.secretFiles(), "secretFiles").isEqualTo(List.of(
 				helperSource.resolve("key")));
+		}
+	}
+
+	/**
+	 * Verifies that the release measurement's check refuses a source home whose evidence names CAT's credential file
+	 * when the file holds an Anthropic API key, without quoting the key, and accepts a file that holds a setup token,
+	 * and evidence that does not name the file.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesApiKeyInCatCredentialFile() throws IOException
+	{
+		// Requirement: R-E28
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-secrets-")).toRealPath();
+			Path keyHome = SourceHomes.create(root, "key");
+			SourceHomes.ownerOnly(SourceHomes.catCredential(keyHome, SourceHomes.SECRET));
+			Path setupHome = SourceHomes.create(root, "setup");
+			SourceHomes.ownerOnly(SourceHomes.catCredential(setupHome, SourceHomes.SETUP_TOKEN));
+			List<String> parts = List.of(ClaudeCredentialFile.RELATIVE_NAME);
+
+			Optional<String> refusal = ClaudeAuthentication.apiKeyFileRefusal(JSON,
+				new AuthenticationEvidence(keyHome, parts));
+
+			requireThat(refusal, "refusal").isPresent();
+			requireThat(refusal.orElseThrow(), "refusal").contains(ClaudeCredentialFile.RELATIVE_NAME).
+				contains(keyHome.toString()).doesNotContain(SourceHomes.SECRET);
+			requireThat(ClaudeAuthentication.apiKeyFileRefusal(JSON, new AuthenticationEvidence(setupHome, parts)),
+				"setupToken").isEmpty();
+			requireThat(ClaudeAuthentication.apiKeyFileRefusal(JSON, new AuthenticationEvidence(keyHome,
+				List.of("settings.json"))), "otherPart").isEmpty();
 		}
 	}
 

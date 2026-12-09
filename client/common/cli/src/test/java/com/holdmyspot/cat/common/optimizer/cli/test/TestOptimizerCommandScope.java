@@ -26,6 +26,8 @@ import com.holdmyspot.cat.common.optimizer.cli.AbstractOptimizerCommandScope;
 import com.holdmyspot.cat.common.optimizer.cli.HarnessMetadata;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.optimizer.execution.CapCalibrator;
+import com.holdmyspot.cat.common.optimizer.execution.TierMeasurement;
+import com.holdmyspot.cat.common.optimizer.execution.TierSessions;
 import com.holdmyspot.cat.common.optimizer.execution.test.FixedCalibrator;
 import com.holdmyspot.cat.common.optimizer.port.HookInspection;
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
@@ -99,6 +101,8 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 	private final FakeAssertionEvaluatorTiers evaluatorTiers = new FakeAssertionEvaluatorTiers();
 	private final FakeRoleAgents roleAgents = new FakeRoleAgents();
 	private Map<TierProblemType, AgentTier> bundledTiers;
+	private TierMeasurements tierMeasurements;
+	private Path agentsFolder;
 	private String userLoaderSettings;
 	private String launchRefusal;
 	String nestedQuotaRefusal;
@@ -120,6 +124,23 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 		 * @throws IOException if the broker does not answer
 		 */
 		RetainedTrialResponse status(UUID requestId) throws IOException;
+	}
+
+	/**
+	 * Creates what measures the tier of a problem type for the release command.
+	 */
+	@FunctionalInterface
+	interface TierMeasurements
+	{
+		/**
+		 * Creates the measurement.
+		 *
+		 * @param sessions runs one session of the measurement and waits for its result
+		 * @param work     the folder that the sessions work in
+		 * @return the measurement
+		 * @throws IOException if the measurement cannot be created
+		 */
+		TierMeasurement create(TierSessions sessions, Path work) throws IOException;
 	}
 	private String worktreeRefusal;
 	Consumer<String> backgroundNotice = _ ->
@@ -500,6 +521,49 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 				definitions.put(role.agentName(tier), Sha256.of(role.agentName(tier).getBytes(StandardCharsets.UTF_8)));
 		}
 		return new BundledTierMapping(harness.commandName(), tiers, definitions, prompts);
+	}
+
+	/**
+	 * Replaces the contract author and the probes that measure the tier of a problem type for the release command, which
+	 * otherwise run live sessions through the scope's session port.
+	 *
+	 * @param measurements creates the measurement
+	 * @throws NullPointerException if {@code measurements} is null
+	 */
+	void tierMeasurements(TierMeasurements measurements)
+	{
+		requireThat(measurements, "measurements").isNotNull();
+		this.tierMeasurements = measurements;
+	}
+
+	/**
+	 * Sets the folder of the agent definitions whose digests the release command records.
+	 *
+	 * @param agentsFolder the folder
+	 * @throws NullPointerException if {@code agentsFolder} is null
+	 */
+	void agentsFolder(Path agentsFolder)
+	{
+		requireThat(agentsFolder, "agentsFolder").isNotNull();
+		this.agentsFolder = agentsFolder;
+	}
+
+	@Override
+	protected Path agentsFolder() throws IOException
+	{
+		ensureOpen();
+		if (agentsFolder == null)
+			return super.agentsFolder();
+		return agentsFolder;
+	}
+
+	@Override
+	protected TierMeasurement tierMeasurement(TierSessions sessions, Path work) throws IOException
+	{
+		ensureOpen();
+		if (tierMeasurements == null)
+			return super.tierMeasurement(sessions, work);
+		return tierMeasurements.create(sessions, work);
 	}
 
 	/**

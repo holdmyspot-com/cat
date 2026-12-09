@@ -70,6 +70,29 @@ public final class ClaudeCredentialFileTest
 	}
 
 	/**
+	 * A saved Anthropic API key is reported as one and a saved {@code claude setup-token} token is not, so that a
+	 * caller can refuse the key without comparing the token.
+	 *
+	 * @throws IOException                if the file cannot be written or read
+	 * @throws CredentialRefusedException if the file refuses the token
+	 */
+	@Test
+	public void tellsApiKeyFromSetupToken() throws IOException, CredentialRefusedException
+	{
+		// Requirement: R-I18
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path keyHome = cleanup.add(Files.createTempDirectory("cat-credential-")).toRealPath();
+			Path setupHome = cleanup.add(Files.createTempDirectory("cat-credential-")).toRealPath();
+			ClaudeCredentialFile.save(json, keyHome, API_KEY, replacer);
+			ClaudeCredentialFile.save(json, setupHome, SETUP_TOKEN, replacer);
+
+			requireThat(ClaudeCredentialFile.read(json, keyHome).orElseThrow().isApiKey(), "apiKey").isTrue();
+			requireThat(ClaudeCredentialFile.read(json, setupHome).orElseThrow().isApiKey(), "setupToken").isFalse();
+		}
+	}
+
+	/**
 	 * Returns each fixture token that the file accepts.
 	 *
 	 * @return the token

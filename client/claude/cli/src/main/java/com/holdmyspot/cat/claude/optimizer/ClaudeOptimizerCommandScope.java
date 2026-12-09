@@ -20,8 +20,10 @@ import com.holdmyspot.cat.common.optimizer.cli.MainOptimizerCommandScope;
 import com.holdmyspot.cat.common.optimizer.port.HostInterruptSignal;
 import com.holdmyspot.cat.common.optimizer.port.ProfileInventory;
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
+import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
+import com.holdmyspot.cat.claude.runner.ClaudeAuthentication;
 import com.holdmyspot.cat.claude.runner.ClaudeConnectionSettings;
 import com.holdmyspot.cat.claude.runner.ClaudeRunnerCli;
 import com.holdmyspot.cat.claude.secrets.ClaudeOptimizerCommandScopeAccess;
@@ -198,6 +200,15 @@ public final class ClaudeOptimizerCommandScope extends MainOptimizerCommandScope
 		ensureOpen();
 		return ClaudeConnectionSettings.instructionFilesMode(json(), configurationDirectory.resolve("settings.json")).
 			map(mode -> "instructionFiles=" + mode);
+	}
+
+	@Override
+	protected Optional<String> credentialRefusal(AuthenticationEvidence evidence) throws IOException
+	{
+		Optional<String> names = super.credentialRefusal(evidence);
+		if (names.isPresent())
+			return names;
+		return ClaudeAuthentication.apiKeyFileRefusal(json(), evidence);
 	}
 
 	/**

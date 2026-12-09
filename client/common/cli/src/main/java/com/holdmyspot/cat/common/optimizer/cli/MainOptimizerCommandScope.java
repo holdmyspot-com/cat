@@ -635,6 +635,12 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 	 */
 	protected abstract Path plugin();
 
+	@Override
+	protected final Path agentsFolder()
+	{
+		return plugin().resolve("agents");
+	}
+
 	/**
 	 * Returns what finds the installed copies of CAT in the host harness's configuration.
 	 *

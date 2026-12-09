@@ -296,6 +296,40 @@ public final class ClaudeAuthentication
 	}
 
 	/**
+	 * Returns the reason that an authentication's evidence names CAT's credential file when the file holds an Anthropic
+	 * API key, which the release measurement refuses to run on.
+	 *
+	 * @param json     reads the credential file
+	 * @param evidence the names of the settings and files that a session receives, and their source home
+	 * @return the reason, which names the file and the source home and never quotes the key, or empty if the evidence
+	 *   does not name CAT's credential file or the file holds a token that {@code claude setup-token} printed
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if the file cannot be read or is unusable
+	 */
+	public static Optional<String> apiKeyFileRefusal(JsonMapper json, AuthenticationEvidence evidence)
+		throws IOException
+	{
+		requireThat(json, "json").isNotNull();
+		requireThat(evidence, "evidence").isNotNull();
+		if (!evidence.parts().contains(ClaudeCredentialFile.RELATIVE_NAME))
+			return Optional.empty();
+		try
+		{
+			Optional<ClaudeCredentialFile> credential = ClaudeCredentialFile.read(json, evidence.home());
+			if (credential.isEmpty() || !credential.get().isApiKey())
+				return Optional.empty();
+		}
+		catch (CredentialRefusedException e)
+		{
+			throw new IOException(e.getMessage(), e);
+		}
+		return Optional.of("The sessions would use the Anthropic API key in " + ClaudeCredentialFile.RELATIVE_NAME +
+			" of " + evidence.home() + ", which is not a Claude login. The release measurement never runs on the " +
+			"Claude API key. Run it again with " + AuthenticationOptions.HOME_OPTION + " naming a home whose Claude " +
+			"login is a setup token.");
+	}
+
+	/**
 	 * Returns the authentication of a session that runs in a harness home of the caller's choice. The session's Claude
 	 * Code takes its login from that folder, as the user's own Claude Code does, so the runner copies, writes and passes
 	 * no credential: the authentication holds no token and no helper, because the runner does not read the folder's

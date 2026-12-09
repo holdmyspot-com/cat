@@ -105,12 +105,25 @@ generate the file again:
 	never on the Claude API key, and it costs the sessions of the measurement (up to 3 tiers, each answering the 6 or more
 	problem type cases of each of the 7 problem types, for each harness).
 2. Build the release commit, so that the measurement uses this release's agent definitions.
-3. Run `BundledTierMappingGenerator.generate` once for each harness, with a `Measurer` that runs
-	`TierMeasurement.measure` for a problem type on that harness's login, the plugin's agents folder, and `md` for
-	claude or `toml` for codex. It measures every problem type, writes nothing when a problem type found no tier that
-	answered every case, and then throws an `IOException` that names each such problem type with its counts. Write the
-	mapping it returns to the harness's file under the bundled folder with `BundledTierMappingGenerator.write`. No
-	command runs this step yet; the work item that adds one is queued.
+3. Run `prompt-optimizer generate-tier-mapping` once for each harness, from a session of that harness whose plugin
+	is this release's build. It takes the harness, the file to write and `--confirm-live-calls` (without that flag it
+	refuses, because it makes live model calls), and needs no campaign. The harness must be the launcher's own, so run
+	the Claude one in Claude Code and the Codex one in Codex:
+
+	```
+	prompt-optimizer generate-tier-mapping claude client/common/cli/src/main/resources/optimizer/tier-mapping/bundled/claude.json --confirm-live-calls
+	prompt-optimizer generate-tier-mapping codex client/common/cli/src/main/resources/optimizer/tier-mapping/bundled/codex.json --confirm-live-calls
+	```
+
+	The command runs the contract author, the probes and the tier sessions as sessions of that harness, on the source
+	home's login (`--home <source home>` names another one, as for a campaign). On Claude it refuses a home whose
+	credential is `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, an `apiKeyHelper`, or an Anthropic API key in CAT's
+	credential file, and says so before it starts a session; save a `claude setup-token` token with `claude-credential`
+	in that home instead. It reads the agent definitions from the running plugin's `agents` folder (`md` for Claude, `toml`
+	for Codex), measures every problem type with `TierMeasurement.measure`, and writes the file only when every
+	problem type found a tier that answered every case. Otherwise it writes nothing, exits with a failure and names each
+	such problem type with its counts. It reports the pairs it measured, each tier's correct counts, the number of
+	sessions and the summed token usage, also on failure, and never prints a credential.
 4. Build again and commit both files with the change that made them stale. Then change
 	`BundledTierMappingFilesTest.shippedMappingIsEmptyOrComplete` to require a complete mapping, so that a file that
 	loses entries fails the build.

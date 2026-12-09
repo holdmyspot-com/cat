@@ -386,6 +386,16 @@ public final class ClaudeCredentialFile
 	}
 
 	/**
+	 * Returns whether the file's token is an Anthropic API key, which its prefix gives.
+	 *
+	 * @return {@code true} for an API key, {@code false} for a token that {@code claude setup-token} printed
+	 */
+	public boolean isApiKey()
+	{
+		return token.startsWith(API_KEY_PREFIX);
+	}
+
+	/**
 	 * Returns the file's token, which only a session's key file receives.
 	 *
 	 * @return the token

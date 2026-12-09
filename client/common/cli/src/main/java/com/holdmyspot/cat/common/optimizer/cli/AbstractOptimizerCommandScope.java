@@ -1,5 +1,7 @@
 package com.holdmyspot.cat.common.optimizer.cli;
 
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
 
 import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.AbstractJvmScope;
@@ -13,8 +15,17 @@ import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.Lifecycle;
 import com.holdmyspot.cat.common.optimizer.campaign.LogicalTrial;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialState;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionLint;
 import com.holdmyspot.cat.common.optimizer.execution.CapCalibrator;
+import com.holdmyspot.cat.common.optimizer.execution.ProblemTypeCaseAuthor;
+import com.holdmyspot.cat.common.optimizer.execution.ProblemTypeCasesProtocol;
+import com.holdmyspot.cat.common.optimizer.execution.ProblemTypeProbes;
+import com.holdmyspot.cat.common.optimizer.execution.SessionProblemTypeCaseAuthor;
+import com.holdmyspot.cat.common.optimizer.execution.SessionProblemTypeProbes;
 import com.holdmyspot.cat.common.optimizer.execution.SliceSettings;
+import com.holdmyspot.cat.common.optimizer.execution.TierMeasurement;
+import com.holdmyspot.cat.common.optimizer.execution.TierSessions;
+import com.holdmyspot.cat.common.optimizer.execution.prompt.TrialFailureClassifierPrompt;
 import com.holdmyspot.cat.common.optimizer.port.HostInterruptSignal;
 import com.holdmyspot.cat.common.optimizer.port.PluginBase;
 import com.holdmyspot.cat.common.optimizer.port.HookInspection;
@@ -29,6 +40,7 @@ import com.holdmyspot.cat.common.optimizer.store.BundledTierMapping;
 import com.holdmyspot.cat.common.optimizer.store.BundledTierMappings;
 import com.holdmyspot.cat.common.optimizer.store.TrialRecovery;
 import com.holdmyspot.cat.common.optimizer.workspace.Forks;
+import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
 import com.holdmyspot.cat.common.runner.HarnessSandbox;
 import com.holdmyspot.cat.common.runner.RetainedTrialResponse;
@@ -42,6 +54,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.random.RandomGenerator;
 
@@ -98,6 +111,12 @@ public abstract class AbstractOptimizerCommandScope extends AbstractJvmScope imp
 		});
 	}
 
+	/**
+	 * The names that a Claude session's authentication evidence gives to an API key, to the bearer token that a proxy
+	 * takes in its place, and to a helper that prints one.
+	 */
+	private static final Set<String> CLAUDE_API_KEY_PARTS = Set.of("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
+		"apiKeyHelper");
 	private Path projectRoot;
 	private SessionDirectory sessionDirectory;
 	private boolean sessionDirectoryCreated;
@@ -753,6 +772,69 @@ public abstract class AbstractOptimizerCommandScope extends AbstractJvmScope imp
 	{
 		ensureOpen();
 		return BundledTierMappings.load(json(), harness().commandName());
+	}
+
+	/**
+	 * Returns the folder that holds the definitions of the agents that this command's sessions run with, whose files the
+	 * bundled tier mapping records the digests of.
+	 *
+	 * @return the plugin's {@code agents} folder
+	 * @throws IllegalStateException if this scope is closed
+	 * @throws IOException           if this scope has no plugin that defines agents
+	 */
+	protected Path agentsFolder() throws IOException
+	{
+		ensureOpen();
+		throw new IOException("This scope has no plugin whose agents it can run");
+	}
+
+	/**
+	 * Returns what measures the tier of a problem type for the release command: the contract author that writes the
+	 * problem type cases and the probes that ask them, which run their sessions through {@code sessions}.
+	 *
+	 * @param sessions runs one session of the measurement and waits for its result
+	 * @param work     the folder that the sessions of the measurement work in, which is created if it is missing
+	 * @return the measurement
+	 * @throws IllegalStateException if this scope is closed
+	 * @throws IOException           if the role agents cannot be resolved
+	 */
+	protected TierMeasurement tierMeasurement(TierSessions sessions, Path work) throws IOException
+	{
+		ensureOpen();
+		ProblemTypeCaseAuthor author = new SessionProblemTypeCaseAuthor(new ProblemTypeCasesProtocol(json()), sessions,
+			roleAgents(), work.resolve("author"));
+		ProblemTypeProbes probes = new SessionProblemTypeProbes(new AssertionLint(json()),
+			new TrialFailureClassifierPrompt(json(), work), work.resolve("probes"));
+		return new TierMeasurement(roleAgents(), sessions, author, probes);
+	}
+
+	/**
+	 * Returns why the release command may not run its sessions on the credential that they would use, given the names
+	 * of the parts that the credential has.
+	 * <p>
+	 * No session of a tier measurement may use the Claude API key. A Claude session's credential is refused when its
+	 * evidence names an API key, a bearer token that a proxy takes in the place of a login, or a helper that prints one.
+	 * A Codex session uses the login path that Codex already resolves.
+	 *
+	 * @param evidence the names of the settings and files that the sessions receive their credential from
+	 * @return the reason, which names the parts and never a value, or empty if the credential may be used
+	 * @throws IllegalStateException if this scope is closed
+	 * @throws NullPointerException  if {@code evidence} is null
+	 * @throws IOException           if a file that the credential names cannot be read
+	 */
+	protected Optional<String> credentialRefusal(AuthenticationEvidence evidence) throws IOException
+	{
+		requireThat(evidence, "evidence").isNotNull();
+		ensureOpen();
+		if (harness() != Harness.CLAUDE)
+			return Optional.empty();
+		List<String> keys = evidence.parts().stream().filter(CLAUDE_API_KEY_PARTS::contains).toList();
+		if (keys.isEmpty())
+			return Optional.empty();
+		return Optional.of("The sessions would use the Claude credential " + String.join(", ", keys) + " of " +
+			evidence.home() + ", which is not a Claude login. The release measurement never runs on the Claude API key. " +
+			"Run it again with " + AuthenticationOptions.HOME_OPTION + " naming a home whose Claude login is a " +
+			"setup token.");
 	}
 
 	/**
