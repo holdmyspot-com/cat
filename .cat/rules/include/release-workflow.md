@@ -111,9 +111,14 @@ generate the file again:
 	the Claude one in Claude Code and the Codex one in Codex:
 
 	```
-	prompt-optimizer generate-tier-mapping claude client/common/cli/src/main/resources/optimizer/tier-mapping/bundled/claude.json --confirm-live-calls
-	prompt-optimizer generate-tier-mapping codex client/common/cli/src/main/resources/optimizer/tier-mapping/bundled/codex.json --confirm-live-calls
+	prompt-optimizer generate-tier-mapping claude <work folder>/claude.json --confirm-live-calls
+	prompt-optimizer generate-tier-mapping codex <work folder>/codex.json --confirm-live-calls
 	```
+
+	`<work folder>` is a writable folder outside the project, such as a folder of the session's temporary files, so that
+	neither the mapping nor its evidence file reaches the bundled folder, which the build packages. Copy the finished
+	`claude.json` or `codex.json` into
+	`client/common/cli/src/main/resources/optimizer/tier-mapping/bundled/` yourself, in step 4.
 
 	The command runs the contract author, the probes and the tier sessions as sessions of that harness, on the source
 	home's login (`--home <source home>` names another one, as for a campaign). On Claude it refuses a home whose
@@ -138,8 +143,7 @@ generate the file again:
 	the command refuses the mapping because no tier answered every case of a problem type, read that problem type's
 	entry there before deciding whether the tiers or a made-up case is wrong. If two tiers missed the same case, read
 	the case's text and its correct answer: a case that the correct answer does not fit is a defect of the case, not of
-	the tiers. After reading it, delete it before the build of step 4 and do not commit it: the commands above write it
-	into the bundled folder, and the build packages every file of that folder.
-4. Build again and commit both files with the change that made them stale. Then change
+	the tiers. It lies in the work folder, not in the bundled folder: copy only the mapping file, and commit no evidence file.
+4. Copy both files into the bundled folder, build again and commit them with the change that made them stale. Then change
 	`BundledTierMappingFilesTest.shippedMappingIsEmptyOrComplete` to require a complete mapping, so that a file that
 	loses entries fails the build.
