@@ -26,6 +26,13 @@
 	product feature is available, was observed or taken from its authoritative source before it was stated, and is
 	otherwise labelled unverified.
 
+<!-- An agent measured two candidate wordings of a judging rule only on the replies that the current rule already failed,
+     then recommended the stricter wording as the most stable. The user pointed out that the wording might also fail
+     the replies that must pass, here the replies that carry the required closing motto, and the agent had no
+     measurement of that. -->
+- Ensure a recommendation to change a rule, a wording or a setting rests on a measurement of what the change must
+	keep unchanged as well as of what it must fix, or states that the second part was not measured.
+
 ## Guidance
 
 When this rule is read as one step in a declared ordered route, complete that route before applying this rule to
@@ -52,6 +59,13 @@ Keep unsupported conditions unknown. Obtain the smallest safe, authorized observ
 possibilities, reconciling possible side effects before repeating work. When no such observation is available, retain
 the unresolved condition and continue any independent authorized work. Apply the owning workflow's transition rule
 only after its required evidence is established.
+
+Before you recommend a change to a rule, a judging wording, a prompt or a setting, name two sets of cases: the ones that
+the change must fix, and the ones that the current version gets right and that the change must keep. Compare the change
+with the current version on both sets, and read each requirement that the cases must also satisfy, such as a required
+closing line, before you judge what the change forbids. A measurement on the fixed set alone shows that the change
+removes the problem and does not show that it leaves the rest working. When you did not measure the kept set, say so
+in the recommendation and do not call the change the most stable or the safest.
 
 Before you state to the user as fact that a file exists, or that a feature of an account, plan, subscription or product
 is available, observe it with the smallest check that can show it: list or open the file at its path, or read the
