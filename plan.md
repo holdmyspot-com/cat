@@ -10907,6 +10907,13 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
   up-to-date install is not checked, because the running installer is the active build; the replaced release's
   archive stays in the `releases/` cache. Not done and not queued: a live run against a real harness; the
   next real update by the user exercises it, and the tests use fake installers and an owned probe seam.
+  Fixed 2026-12-09 after gate 1 failed 19 `InstallerActivationTest` cases: the assembled test plugin carries a
+  stand-in Java runtime, so its real launcher exited with status 3 ("runtime is missing"), as designed, and the
+  check failed. The product was right: a real release has an executable runtime and answers `--json status` as the
+  same in-process `status` does. The test's harness fixture now answers the check as the release's installer does,
+  by running that version folder's `status` in-process with the installer's environment, so the check passes or
+  fails on the real `status` result in the middle of an update; `installUpdateStatusUninstall` asserts that the
+  update checked the new release.
 
 ### WI-303 — A release command that measures the tiers and writes the bundled tier mapping (queued by WI-301, 2026-12-09)
 

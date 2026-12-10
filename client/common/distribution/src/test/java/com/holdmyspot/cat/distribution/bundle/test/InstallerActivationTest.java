@@ -3,6 +3,7 @@ package com.holdmyspot.cat.distribution.bundle.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
@@ -17,12 +18,15 @@ import com.holdmyspot.cat.common.installer.activation.HarnessIntegration;
 import com.holdmyspot.cat.common.installer.activation.PluginActivation;
 import com.holdmyspot.cat.common.installer.cli.internal.DetachedProcessStarter;
 import com.holdmyspot.cat.common.installer.cli.internal.HarnessCliFactory;
+import com.holdmyspot.cat.common.installer.cli.internal.InstallerProcess;
 import com.holdmyspot.cat.common.installer.cli.internal.Invocation;
 import com.holdmyspot.cat.common.installer.cli.internal.ProcessHarnessCli;
 import com.holdmyspot.cat.common.installer.cli.internal.ProcessTerminal;
 import com.holdmyspot.cat.common.installer.cli.internal.Terminal;
+import com.holdmyspot.cat.common.installer.engine.HttpsReleaseSource;
 import com.holdmyspot.cat.common.installer.fakes.test.ExitedProgram;
 import com.holdmyspot.cat.common.installer.fakes.test.HarnessProgram;
+import com.holdmyspot.cat.common.installer.secrets.InstallerProcessSecrets;
 import com.holdmyspot.cat.common.installer.secrets.ProcessHarnessCliSecrets;
 import com.holdmyspot.cat.common.runner.fakes.test.FakeHarnessCli;
 import com.holdmyspot.cat.distribution.bundle.ApplicationModules;
@@ -41,6 +45,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -292,6 +297,8 @@ public final class InstallerActivationTest
 				isFalse();
 
 			Path versionFolder = integration.installation(home).versionFolder(SECOND);
+			// The update checked the new release with that release's own installer before it deleted anything
+			requireThat(fake.checkedReleases, "checkedReleases").contains(versionFolder);
 			JsonNode status = fake.run(versionFolder, "status");
 			requireThat(status.path("result").asString(), "status").withContext(status, "output").isEqualTo("status");
 			requireThat(status.path("version").asString(), "statusVersion").isEqualTo(SECOND.toString());
@@ -1156,6 +1163,10 @@ public final class InstallerActivationTest
 		 * Whether the fake Codex {@code app-server} answered a {@code hooks/list} request.
 		 */
 		private boolean hookContentHashRequested;
+		/**
+		 * The version folders of the releases that the installer checked with their own installer.
+		 */
+		private final List<Path> checkedReleases = new ArrayList<>();
 
 		/**
 		 * Creates the harness's home, the user's home and the fake program.
@@ -1293,6 +1304,7 @@ public final class InstallerActivationTest
 		{
 			ByteArrayOutputStream output = new ByteArrayOutputStream();
 			ByteArrayOutputStream diagnostics = new ByteArrayOutputStream();
+			int exitStatus;
 			try (PrintStream stdout = new PrintStream(output, false, UTF_8);
 				PrintStream stderr = new PrintStream(diagnostics, false, UTF_8))
 			{
@@ -1301,16 +1313,52 @@ public final class InstallerActivationTest
 				FileReplacer replacer = FileReplacer.withoutForcing(platform, () ->
 				{
 				}, Clock.systemUTC());
-				new Invocation(plugin, platform, environment, null, null,
+				Waiting waiting = _ -> () ->
+				{
+				};
+				InstallerProcess installers = InstallerProcessSecrets.getInstallerProcessAccess().
+					create(platform, environment, this::startInstaller);
+				exitStatus = new Invocation(plugin, platform, environment, null, null,
 					List.copyOf(ServiceLoader.load(PluginActivation.class).stream().map(ServiceLoader.Provider::get).
 						toList()),
 					List.copyOf(ServiceLoader.load(HarnessIntegration.class).stream().map(ServiceLoader.Provider::get).
 						toList()),
-					cliFactory, Clock.systemUTC(), _ -> () ->
-				{
-				}, replacer, terminal, started::add, () -> false, stdout, stderr).run(arguments);
+					cliFactory, Clock.systemUTC(), waiting, replacer, terminal, started::add,
+					releaseBaseUrl -> new HttpsReleaseSource(releaseBaseUrl, environment, Duration.ofSeconds(30),
+						Duration.ofMinutes(5)), installers, () -> false, stdout, stderr).run(arguments);
 			}
-			return new Printed(output.toString(UTF_8), diagnostics.toString(UTF_8));
+			return new Printed(exitStatus, output.toString(UTF_8), diagnostics.toString(UTF_8));
+		}
+
+		/**
+		 * Starts a program that the installer runs. The check that install runs on the release that it installed,
+		 * {@code <version folder>/bin/installer --json status}, starts the release's launcher, which needs a Java
+		 * runtime that this fixture's stand-in does not provide. This fixture answers it as the release's installer
+		 * does: it runs the installer's own {@code status} operation of that version folder, with the environment of
+		 * the installer that asks.
+		 *
+		 * @param builder the program's command line and environment
+		 * @return the started process
+		 * @throws IOException if the program cannot be started
+		 */
+		private Process startInstaller(ProcessBuilder builder) throws IOException
+		{
+			List<String> line = builder.command();
+			if (line.size() >= 3 && line.subList(line.size() - 2, line.size()).equals(List.of("--json", "status")))
+			{
+				Path launcher = Path.of(line.get(line.size() - 3));
+				// The launcher of a release that cannot run its installer exits with status 3 and says what is missing
+				requireThat(Files.isExecutable(launcher) || platform.isWindows(), "launcherExecutable").
+					withContext(launcher, "launcher").isTrue();
+				requireThat(launcher.getParent().getFileName().toString(), "launcherFolder").isEqualTo("bin");
+				checkedReleases.add(launcher.getParent().getParent());
+				Printed status = output(launcher.getParent().getParent(), _ -> Optional.empty(), this::cli,
+					"--json", "status");
+				return new ExitedProgram(new CommandResult(status.exitStatus(), status.output()));
+			}
+			return ExecutableFiles.retrying(_ -> () ->
+			{
+			}).run(builder);
 		}
 
 		/**
@@ -1435,10 +1483,11 @@ public final class InstallerActivationTest
 	/**
 	 * What one installer command printed.
 	 *
+	 * @param exitStatus  the exit status
 	 * @param output      the standard output
 	 * @param diagnostics the standard error
 	 */
-	private record Printed(String output, String diagnostics)
+	private record Printed(int exitStatus, String output, String diagnostics)
 	{
 	}
 }
