@@ -4327,8 +4327,8 @@ public final class OptimizerCore implements Core
 		{
 			Path root = scope.projectRoot();
 			Campaign existing = require(scope.store(), campaign, true);
-			if (existing.lifecycle() == Lifecycle.CANCELLED)
-				return alreadyCancelled(root, existing);
+			if (isStopped(existing))
+				return alreadyStopped(root, existing);
 			Optional<BackgroundDriver.Owner> owner =
 				BackgroundDriver.owner(lockFile(campaign), scope.fileLocks(), scope.json());
 			if (owner.isPresent())
@@ -4357,27 +4357,43 @@ public final class OptimizerCore implements Core
 			try (CampaignLock lock = lock(campaign))
 			{
 				Campaign loaded = require(scope.store(), campaign, true);
-				if (loaded.lifecycle() == Lifecycle.CANCELLED)
-					return alreadyCancelled(root, loaded);
+				if (isStopped(loaded))
+					return alreadyStopped(root, loaded);
 				return apply(root, loaded, List.of(new CampaignEvent.Cancel()), lock);
 			}
 		});
 	}
 
 	/**
-	 * Reports that a campaign is already cancelled, which is the whole of a {@code stop} for it: nothing changes and
-	 * no session starts.
+	 * Indicates whether a {@code stop} has nothing left to do for a campaign.
+	 *
+	 * @param campaign the campaign
+	 * @return {@code true} if the campaign is cancelled or closed
+	 */
+	private static boolean isStopped(Campaign campaign)
+	{
+		return campaign.lifecycle() == Lifecycle.CANCELLED || campaign.lifecycle() == Lifecycle.CLOSED;
+	}
+
+	/**
+	 * Reports that a campaign is already cancelled or closed, which is the whole of a {@code stop} for it: nothing
+	 * changes and no session starts (user rulings, 2026-12-10).
 	 *
 	 * @param root the project root
-	 * @param campaign the cancelled campaign
-	 * @return the result, which says that the campaign is already cancelled
+	 * @param campaign the cancelled or closed campaign
+	 * @return the result, which says that the campaign is already cancelled or already closed
 	 * @throws CommandRefusedException if the campaign cannot be shown
 	 * @throws IOException if the store or the workspace fails
 	 */
-	private CommandResult alreadyCancelled(Path root, Campaign campaign) throws CommandRefusedException, IOException
+	private CommandResult alreadyStopped(Path root, Campaign campaign) throws CommandRefusedException, IOException
 	{
-		return report(root, campaign, null, "The campaign " + campaign.header().id() + " is already cancelled, so " +
-			"stop changed nothing.");
+		String state = switch (campaign.lifecycle())
+		{
+			case CLOSED -> "closed";
+			default -> "cancelled";
+		};
+		return report(root, campaign, null, "The campaign " + campaign.header().id() + " is already " + state +
+			", so stop changed nothing.");
 	}
 
 	/**

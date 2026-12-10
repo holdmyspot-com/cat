@@ -5571,27 +5571,34 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that {@code stop} on a campaign that a {@code start} closed still refuses, because the ruling that makes
-	 * a second {@code stop} a no-op covers a cancelled campaign only.
+	 * Verifies that {@code stop} on a closed campaign succeeds as a no-op that says the campaign is already closed
+	 * (user ruling, 2026-12-10): it changes nothing and starts no session.
 	 *
-	 * @throws Exception if the project cannot be written or a start fails other than by a refusal
+	 * @throws Exception if the project cannot be written or a command fails
 	 */
 	@Test
-	public void stopOnClosedCampaignStillRefuses() throws Exception
+	public void stopOnClosedCampaignSucceedsAsNoOp() throws Exception
 	{
 		// Requirement: R-I11
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
-			String cancelled = repository.core().start(Path.of("CLAUDE.md"), Campaign.DEFAULT_CEILING, "First goal.").
+			String closed = repository.core().start(Path.of("CLAUDE.md"), Campaign.DEFAULT_CEILING, "First goal.").
 				status().campaignId();
-			repository.core().stop(cancelled);
+			repository.core().stop(closed);
 			repository.core().start(Path.of("CLAUDE.md"), Campaign.DEFAULT_CEILING, "Second goal.");
-			requireThat(repository.load(cancelled).lifecycle(), "closed").isEqualTo(Lifecycle.CLOSED);
+			requireThat(repository.load(closed).lifecycle(), "closed").isEqualTo(Lifecycle.CLOSED);
+			Campaign before = repository.load(closed);
+			int requests = repository.sessions().requests().size();
 
-			String refused = refusal(() -> repository.core().stop(cancelled));
+			ObjectNode again = output(repository, List.of("stop", closed));
 
-			requireThat(refused, "refusal").contains("CLOSED");
+			requireThat(again.path("status").asString(), "status").isNotEqualTo("refused");
+			requireThat(again.path("message").asString(), "message").contains(closed).contains("already closed").
+				contains("stop changed nothing");
+			requireThat(repository.core().stop(closed).status().lifecycle(), "lifecycle").isEqualTo(Lifecycle.CLOSED);
+			requireThat(repository.load(closed), "stored").isEqualTo(before);
+			requireThat(repository.sessions().requests().size(), "requests").isEqualTo(requests);
 		}
 	}
 
