@@ -82,23 +82,7 @@ public final class UpdateEngine
 	private final Duration lockWait;
 	private final StartupCacheTrainer trainer;
 	private final MigrationRunner migrations;
-
-	/**
-	 * Creates an engine with a ten-minute lock wait.
-	 *
-	 * @param dataDirectory the harness's protected CAT data directory
-	 * @param policy        protected policy
-	 * @param source        release transport
-	 * @param activation    the selected harness's activation provider
-	 * @param platform      the release platform identifier
-	 * @param clock         operation time source
-	 * @param waiting       creates pauses between lock attempts
-	 */
-	public UpdateEngine(Path dataDirectory, TrustPolicy policy, ReleaseSource source, PluginActivation activation,
-		String platform, Clock clock, Waiting waiting)
-	{
-		this(dataDirectory, policy, source, activation, platform, clock, waiting, OperationLock.WAIT);
-	}
+	private final ReleaseProbe probe;
 
 	/**
 	 * Creates an engine with a ten-minute lock wait and a check of administrative rights, which decides whether startup
@@ -112,35 +96,15 @@ public final class UpdateEngine
 	 * @param clock         operation time source
 	 * @param waiting       creates pauses between lock attempts
 	 * @param elevation     tells whether this process runs with administrative rights
+	 * @param probe         checks an installed release and lists the running programs
 	 * @throws NullPointerException     if any argument is null
 	 * @throws IllegalArgumentException if {@code platform} is blank
 	 */
 	public UpdateEngine(Path dataDirectory, TrustPolicy policy, ReleaseSource source, PluginActivation activation,
-		String platform, Clock clock, Waiting waiting, BooleanSupplier elevation)
+		String platform, Clock clock, Waiting waiting, BooleanSupplier elevation, ReleaseProbe probe)
 	{
 		this(dataDirectory, policy, source, activation, platform, clock, waiting, OperationLock.WAIT, elevation,
-			new ProcessMigrationRunner());
-	}
-
-	/**
-	 * Creates an engine with an explicit lock wait.
-	 *
-	 * @param dataDirectory the harness's protected CAT data directory
-	 * @param policy        protected policy
-	 * @param source        release transport
-	 * @param activation    the selected harness's activation provider
-	 * @param platform      the release platform identifier
-	 * @param clock         operation time source
-	 * @param waiting       creates pauses between lock attempts
-	 * @param lockWait      nonnegative maximum wait for the harness lock
-	 * @throws NullPointerException if any argument is null
-	 * @throws IllegalArgumentException if {@code platform} is blank or {@code lockWait} is negative
-	 */
-	public UpdateEngine(Path dataDirectory, TrustPolicy policy, ReleaseSource source, PluginActivation activation,
-		String platform, Clock clock, Waiting waiting, Duration lockWait)
-	{
-		this(dataDirectory, policy, source, activation, platform, clock, waiting, lockWait,
-			ProcessElevation::isElevated, new ProcessMigrationRunner());
+			new ProcessMigrationRunner(), probe);
 	}
 
 	/**
@@ -157,12 +121,13 @@ public final class UpdateEngine
 	 * @param lockWait      nonnegative maximum wait for the harness lock
 	 * @param elevation     tells whether this process runs with administrative rights
 	 * @param migrations    runs the data migration scripts of the release that install installs
+	 * @param probe         checks an installed release and lists the running programs
 	 * @throws NullPointerException if any argument is null
 	 * @throws IllegalArgumentException if {@code platform} is blank or {@code lockWait} is negative
 	 */
 	public UpdateEngine(Path dataDirectory, TrustPolicy policy, ReleaseSource source, PluginActivation activation,
 		String platform, Clock clock, Waiting waiting, Duration lockWait, BooleanSupplier elevation,
-		MigrationRunner migrations)
+		MigrationRunner migrations, ReleaseProbe probe)
 	{
 		requireThat(dataDirectory, "dataDirectory").isNotNull();
 		requireThat(policy, "policy").isNotNull();
@@ -174,6 +139,8 @@ public final class UpdateEngine
 		requireThat(lockWait, "lockWait").isGreaterThanOrEqualTo(Duration.ZERO);
 		requireThat(elevation, "elevation").isNotNull();
 		requireThat(migrations, "migrations").isNotNull();
+		requireThat(probe, "probe").isNotNull();
+		this.probe = probe;
 		this.state = InstallerState.of(dataDirectory, activation.harness());
 		this.data = dataDirectory.toAbsolutePath().normalize();
 		this.windows = Arrays.stream(Platform.values()).
@@ -887,8 +854,7 @@ public final class UpdateEngine
 		{
 			return stopped(plugin, active, e, versionFolder);
 		}
-		FolderRetention retention = new InstallCompletion(integration, installation, data, state, waiting).complete(plugin,
-			active.plugin(), request.image());
+		FolderRetention retention = completion(integration, installation).complete(plugin, request.image());
 		Optional<Map<String, Path>> replaced = recordEnvironment(request);
 		UpdateResult outcome;
 		// An entry that the configuration lacked changes what the harness's next session allows, so the user must hear
@@ -1042,12 +1008,25 @@ public final class UpdateEngine
 				throw e;
 			return rolledBack(snapshot.get(), e, registering, plugin, active, home, session);
 		}
-		FolderRetention retention;
+		// A caller that keeps what restores the earlier version checks the release and deletes the older ones when it
+		// ends the install, because the installed version's own installer rewrites the entries after this method
+		boolean deferred = snapshot.isPresent() && restoration.isPresent();
+		FolderRetention retention = new FolderRetention(List.of(), List.of());
 		Optional<Map<String, Path>> replaced;
 		try
 		{
-			retention = new InstallCompletion(integration, installation, data, state, waiting).complete(plugin,
-				active.plugin(), request.image());
+			if (!deferred)
+			{
+				Optional<String> failure = probe.check(versionFolder, plugin);
+				if (failure.isPresent())
+				{
+					IOException failed = new IOException(failedCheck(plugin, failure.get()));
+					if (snapshot.isPresent())
+						return rolledBack(snapshot.get(), failed, true, plugin, active, home, session);
+					return stopped(plugin, active, failed, versionFolder);
+				}
+				retention = completion(integration, installation).complete(plugin, request.image());
+			}
 			replaced = recordEnvironment(request);
 		}
 		catch (IOException | RuntimeException e)
@@ -1059,7 +1038,10 @@ public final class UpdateEngine
 		if (snapshot.isPresent())
 		{
 			if (restoration.isPresent())
-				restoration.get().retained = new Retained(snapshot.get(), plugin, active, session);
+			{
+				restoration.get().retained = new Retained(snapshot.get(), plugin, active, session, versionFolder,
+					request.image(), integration, installation);
+			}
 			else
 				entries = discard(snapshot.get(), entries);
 		}
@@ -1072,6 +1054,30 @@ public final class UpdateEngine
 		return warnOfSwitch(request, withStartupCache(retention.addedTo(entries.addedTo(result(Result.UPDATED,
 			plugin.toString(), active.version(), "CAT was updated.", List.of()))), startupCache).
 			withExitDeletions(retention.exitDeletions()), replaced);
+	}
+
+	/**
+	 * Returns the sentence that reports a release that failed its check.
+	 *
+	 * @param plugin the plugin version of the release
+	 * @param reason why the check failed
+	 * @return the sentence
+	 */
+	private static String failedCheck(PluginVersion plugin, String reason)
+	{
+		return "CAT " + plugin + " failed its check: " + reason;
+	}
+
+	/**
+	 * Returns the completion of an install into the harness.
+	 *
+	 * @param integration  the harness's integration
+	 * @param installation the harness installation
+	 * @return the completion
+	 */
+	private InstallCompletion completion(HarnessIntegration integration, HarnessInstallation installation)
+	{
+		return new InstallCompletion(integration, installation, data, state, waiting, probe);
 	}
 
 	/**
@@ -1764,10 +1770,11 @@ public final class UpdateEngine
 			requireThat(result, "result").isNotNull();
 			if (retained.isEmpty())
 				return result;
-			UpdateSnapshot snapshot = retained.get().snapshot();
-			return operate(locked -> result.withWarning("What would have restored the earlier version could not be " +
-					"deleted from " + snapshot.directory() + ": " + locked.message()),
-				_ -> withSnapshotDiscarded(snapshot, result));
+			Retained kept = retained.get();
+			return operate(locked -> result.withWarning("The new release was not checked and no older release " +
+					"was deleted, and what would have restored the earlier version stays in " +
+					kept.snapshot().directory() + ": " + locked.message()),
+				home -> keepChecked(kept, result, home));
 		}
 
 		/**
@@ -1793,6 +1800,41 @@ public final class UpdateEngine
 				home -> log(rolledBack(kept.snapshot(), stopped, true, kept.plugin(), kept.active(), home,
 					kept.session())));
 		}
+	}
+
+	/**
+	 * Ends an update that the caller keeps: checks the new release, which restores the earlier version when the check
+	 * fails, and otherwise deletes the older releases and what would have restored the earlier version. Before this
+	 * step the caller has rewritten the entries with the installed version's own installer, so the check sees the
+	 * installation as the harness will use it.
+	 *
+	 * @param kept   what restores the earlier version
+	 * @param result the outcome to report
+	 * @param home   the protected harness home
+	 * @return the outcome to report
+	 */
+	private UpdateResult keepChecked(Retained kept, UpdateResult result, Path home)
+	{
+		Optional<String> failure = probe.check(kept.versionFolder(), kept.plugin());
+		if (failure.isPresent())
+		{
+			return log(rolledBack(kept.snapshot(), new IOException(failedCheck(kept.plugin(), failure.get())), true,
+				kept.plugin(), kept.active(), home, kept.session()));
+		}
+		UpdateResult outcome = result;
+		try
+		{
+			FolderRetention retention = completion(kept.integration(), kept.installation()).complete(kept.plugin(),
+				kept.running());
+			List<Path> exitDeletions = new ArrayList<>(result.exitDeletions());
+			exitDeletions.addAll(retention.exitDeletions());
+			outcome = retention.addedTo(result).withExitDeletions(exitDeletions);
+		}
+		catch (IOException e)
+		{
+			outcome = outcome.withWarning("The older releases could not be deleted: " + FailureText.describe(e));
+		}
+		return withSnapshotDiscarded(kept.snapshot(), outcome);
 	}
 
 	/**
@@ -1828,14 +1870,19 @@ public final class UpdateEngine
 	}
 
 	/**
-	 * What restores the earlier version after an update succeeded.
+	 * What restores the earlier version after an update succeeded, and what ends the update once the caller keeps it.
 	 *
-	 * @param snapshot the snapshot taken before the update changed anything
-	 * @param plugin   the plugin version that the update installed
-	 * @param active   the harness's CAT version before the update
-	 * @param session  the harness session
+	 * @param snapshot      the snapshot taken before the update changed anything
+	 * @param plugin        the plugin version that the update installed
+	 * @param active        the harness's CAT version before the update
+	 * @param session       the harness session
+	 * @param versionFolder the version folder of the plugin version that the update installed, which the check runs
+	 * @param running       the plugin folder that the running installer belongs to
+	 * @param integration   the harness's integration
+	 * @param installation  the harness installation
 	 */
-	private record Retained(UpdateSnapshot snapshot, PluginVersion plugin, Active active, HarnessSession session)
+	private record Retained(UpdateSnapshot snapshot, PluginVersion plugin, Active active, HarnessSession session,
+		Path versionFolder, Path running, HarnessIntegration integration, HarnessInstallation installation)
 	{
 	}
 }

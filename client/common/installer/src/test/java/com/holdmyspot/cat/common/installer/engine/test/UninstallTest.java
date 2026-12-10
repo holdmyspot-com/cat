@@ -460,7 +460,7 @@ public final class UninstallTest
 				signed.maximumMajor(), signed.harnesses(), Map.of("harness-a",
 					new HarnessCommand(List.of(program.toString()), Map.of())));
 			UpdateEngine engine = new UpdateEngine(data, trust, catalog.source(), new RegisteredProvider(), "linux-x64",
-				Clock.systemUTC(), interval -> () -> {});
+				Clock.systemUTC(), interval -> () -> {}, () -> false, new RecordingProbe());
 			RecordingIntegration integration = new RecordingIntegration().
 				maintain(Map.of("settings.json", List.of("entry"))).fail("unregister");
 			InstallRequest request = new InstallRequest(integration.session(), root.resolve("download/plugin"),

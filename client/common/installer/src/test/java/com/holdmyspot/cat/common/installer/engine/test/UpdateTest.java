@@ -409,7 +409,8 @@ public final class UpdateTest
 
 	/**
 	 * Install from an extracted plugin archive into a harness that has another CAT version updates it like a signed
-	 * release: the harness installs the archive's version into its own version folder.
+	 * release: the harness installs the archive's version into its own version folder, and once that version has
+	 * passed its check, the replaced version's folder is deleted.
 	 *
 	 * @throws IOException    if the fixture cannot be created or inspected
 	 * @throws TrustException if the test policy is invalid
@@ -421,7 +422,7 @@ public final class UpdateTest
 		{
 			EngineFixture fixture = new EngineFixture(cleanup.add(testDirectory("update-archive-")), catalog());
 			Path active = fixture.installActive("1.0");
-			Map<String, String> before = Releases.snapshot(active);
+			fixture.probe.checks.clear();
 			Path archive = fixture.extract("1.1");
 
 			UpdateResult result = fixture.engine().installFrom(archive, fixture.request(archive));
@@ -432,7 +433,10 @@ public final class UpdateTest
 				isEqualTo(Optional.of(Releases.pluginVersion("1.1")));
 			requireThat(Files.readString(fixture.versionFolder("1.1").resolve("bin/VERSION")), "updated").
 				isEqualTo(Releases.pluginVersion("1.1"));
-			requireThat(Releases.snapshot(active), "active").isEqualTo(before);
+			requireThat(fixture.probe.checks, "checks").size().isEqualTo(1);
+			requireThat(fixture.probe.checks.getFirst().versionFolder(), "checked").
+				isEqualTo(fixture.versionFolder("1.1"));
+			requireThat(Files.exists(active, LinkOption.NOFOLLOW_LINKS), "replaced").isFalse();
 		}
 	}
 

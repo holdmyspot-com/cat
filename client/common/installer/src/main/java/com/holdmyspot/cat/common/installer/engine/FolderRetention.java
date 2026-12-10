@@ -6,8 +6,8 @@ import java.util.List;
 /**
  * What an install left of the version folders that the harness no longer needs.
  *
- * @param warnings      a sentence for each folder that was left and for a record of the versions that could not be
- *                      read or written; empty when every unneeded folder was deleted
+ * @param warnings      a sentence for each folder that was left and for each folder that was deleted while a program
+ *                      still ran from it; empty when every unneeded folder was deleted and no program ran from one
  * @param exitDeletions the running installer's folder when the harness would run it instead of the active version's,
  *                      which is deleted once the installer no longer needs its own files
  */

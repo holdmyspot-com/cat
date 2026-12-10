@@ -16,8 +16,10 @@ import com.holdmyspot.cat.common.installer.cli.internal.Invocation;
 import com.holdmyspot.cat.common.installer.cli.internal.ProcessTerminal;
 import com.holdmyspot.cat.common.installer.cli.internal.ReportedEntries;
 import com.holdmyspot.cat.common.installer.engine.UpdateResult.Result;
+import com.holdmyspot.cat.common.installer.engine.HttpsReleaseSource;
 import com.holdmyspot.cat.common.installer.engine.test.RegisteredProvider;
 import com.holdmyspot.cat.common.installer.engine.test.RecordingIntegration;
+import com.holdmyspot.cat.common.installer.secrets.InstallerProcessSecrets;
 import com.holdmyspot.cat.common.installer.trust.TrustException;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -26,6 +28,7 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -591,7 +594,16 @@ public final class HumanReportTest
 					}, Clock.systemUTC()), new ProcessTerminal(Platform.current()), command ->
 					{
 						throw new AssertionError("Started " + command);
-					}, stdout, stderr);
+					}, releaseBaseUrl -> new HttpsReleaseSource(releaseBaseUrl, environment, Duration.ofSeconds(30),
+						Duration.ofMinutes(5)),
+					InstallerProcessSecrets.getInstallerProcessAccess().create(Platform.current(), environment,
+						builder ->
+						{
+							Optional<Process> checked = ReleaseStatusAnswer.answer(builder.command());
+							if (checked.isPresent())
+								return checked.get();
+							throw new AssertionError("Started " + builder.command());
+						}), stdout, stderr);
 				status = invocation.run(arguments.toArray(String[]::new));
 			}
 			return new Run(status, output.toString(UTF_8), diagnostics.toString(UTF_8));

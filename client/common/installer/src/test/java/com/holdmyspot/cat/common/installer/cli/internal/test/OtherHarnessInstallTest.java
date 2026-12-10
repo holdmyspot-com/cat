@@ -421,6 +421,9 @@ public final class OtherHarnessInstallTest
 				}, source::open, InstallerProcessSecrets.getInstallerProcessAccess().create(Platform.current(),
 					environment, builder ->
 				{
+					Optional<Process> checked = ReleaseStatusAnswer.answer(builder.command());
+					if (checked.isPresent())
+						return checked.get();
 					throw new AssertionError("Started " + builder.command());
 				}), stdout, stderr);
 				status = invocation.run(Stream.concat(arguments.stream(), Stream.of("--json")).toArray(String[]::new));

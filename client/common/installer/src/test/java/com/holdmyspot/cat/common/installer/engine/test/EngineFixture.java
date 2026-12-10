@@ -41,6 +41,7 @@ final class EngineFixture
 	final RecordingIntegration integration = new RecordingIntegration();
 	final RegisteredProvider provider;
 	final RecordingMigrations migrations = new RecordingMigrations();
+	final RecordingProbe probe = new RecordingProbe();
 
 	/**
 	 * Creates the harness home.
@@ -383,7 +384,7 @@ final class EngineFixture
 		BooleanSupplier elevation) throws TrustException
 	{
 		return new UpdateEngine(data(), catalog.policy(home, MINIMUM), source, provider, platform, clock, waiting,
-			lockWait, elevation, migrations);
+			lockWait, elevation, migrations, probe);
 	}
 
 	/**

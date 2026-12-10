@@ -10890,6 +10890,23 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Ruling (user, 2026-12-09):** the installer sets up the new release first. If the new release passes the installer's check, it removes every older release; if the check fails, it rolls the installation back (the previous release stays installed and in use, the new release's folder and its settings entries are removed).
 - **Change:** find where the installer prunes versions and where it checks an installation; make the pruning run only after the check passes and the installation is complete; add the rollback of a failed check (restore the settings entries and agent files to the previous state and remove the new folder). Decide, and state in design.md, what the check is (for example that the new release's `bin/` programs start and report their version) and how a release whose request server still runs from an older folder is treated (the ruling removes older releases after a pass, which a still-running server needs; report the running servers in the install result and name the restart). Failing tests first for: no pruning when the check fails, rollback leaves the previous release working, pruning after a pass. Update design.md.
 - **Tier and dependencies:** `executor-high`. Queued 2026-12-09.
+- **Status:** done 2026-12-09 on branch `wi305`, except the points below. Done: after the new release is set up,
+  the installer runs the new release's own launcher with `--json status` and passes it only when the exit status is 0,
+  the reported version is the new one and the installation is consistent (D260, `design.md`). The check runs inline
+  for an install or upgrade with no restoration to defer, and inside `Restorable.keep` for a tag or downgrade. A
+  failed check restores the earlier release through the D214 snapshot and removes the new folder and its settings
+  entries. Only a passed check lets the installer delete older releases; the replaced release is no longer kept.
+  Before a folder is deleted the installer lists up to five programs still running from it, each with its executable
+  and process id, and says to end that harness session and start a new one. Tests (`ReleaseCheckTest`,
+  `ProcessReleaseProbeTest` and the updated engine and CLI tests) were written first and failed first; the full
+  `verify` of `common/installer`, `claude/cli` and `codex/cli` passes. Not done, left as is because the ruling
+  does not ask for it and no requirement names the failure: the check does not run hooks or skills; programs of
+  other accounts are not listed; a Windows folder that is locked is left for the next install. A crash between the
+  check and the prune leaves the extra folders for the next install to delete. Choices to confirm: a first install
+  that fails its check returns FAILED and prunes nothing, because there is no earlier release to restore; an
+  up-to-date install is not checked, because the running installer is the active build; the replaced release's
+  archive stays in the `releases/` cache. Not done and not queued: a live run against a real harness; the
+  next real update by the user exercises it, and the tests use fake installers and an owned probe seam.
 
 ### WI-303 — A release command that measures the tiers and writes the bundled tier mapping (queued by WI-301, 2026-12-09)
 

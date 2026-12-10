@@ -38,6 +38,7 @@ import com.holdmyspot.cat.common.installer.engine.Preparation;
 import com.holdmyspot.cat.common.installer.engine.ProcessElevation;
 import com.holdmyspot.cat.common.installer.engine.ProcessMigrationRunner;
 import com.holdmyspot.cat.common.installer.engine.ReleaseConnection;
+import com.holdmyspot.cat.common.installer.engine.ReleaseProbe;
 import com.holdmyspot.cat.common.installer.engine.ShellStartupFiles;
 import com.holdmyspot.cat.common.installer.engine.StagedInstall;
 import com.holdmyspot.cat.common.installer.engine.internal.FailureText;
@@ -454,7 +455,7 @@ public final class Invocation
 			try (ReleaseConnection source = sources.open(managed.policy().releaseBaseUrl()))
 			{
 				UpdateEngine engine = new UpdateEngine(locations.data(), managed.policy(), source, managed.activation(),
-					platform.id(), clock, waiting, elevation);
+					platform.id(), clock, waiting, elevation, probe());
 				HarnessIntegration integration = integrations.stream().
 					filter(candidate -> candidate.harness().equals(own)).findFirst().orElseThrow();
 				UpdateResult status;
@@ -764,7 +765,7 @@ public final class Invocation
 		try (ReleaseConnection source = sources.open(managed.policy().releaseBaseUrl()))
 		{
 			UpdateEngine engine = new UpdateEngine(locations.data(), managed.policy(), source, managed.activation(),
-				platform.id(), clock, waiting, elevation);
+				platform.id(), clock, waiting, elevation, probe());
 			UserConsent consent = new UserConsent(arguments.createProfile());
 			Preparation preparation = engine.prepare(arguments.tag(), request(managed, locations.image(), consent,
 				installEnvironment, arguments.switchEnvironment()));
@@ -776,6 +777,16 @@ public final class Invocation
 		}
 		result = program.report(result, locations.policy());
 		return print(result, arguments, locations);
+	}
+
+	/**
+	 * Returns the probe that checks an installed release and lists the running programs.
+	 *
+	 * @return the probe, which runs the installed release's own installer through this installer's runner
+	 */
+	private ReleaseProbe probe()
+	{
+		return new ProcessReleaseProbe(installers, platform);
 	}
 
 	/**
@@ -1091,7 +1102,7 @@ public final class Invocation
 		try (ReleaseConnection source = sources.open(managed.policy().releaseBaseUrl()))
 		{
 			UpdateEngine engine = new UpdateEngine(locations.data(), managed.policy(), source, managed.activation(),
-				platform.id(), clock, waiting, elevation);
+				platform.id(), clock, waiting, elevation, probe());
 			result = engine.installOther(activation, release, install);
 		}
 		return install.print(result);
@@ -1199,7 +1210,7 @@ public final class Invocation
 					try (ReleaseConnection source = sources.open(managed.policy().releaseBaseUrl()))
 					{
 						UpdateEngine engine = new UpdateEngine(installation.dataDirectory(), managed.policy(), source,
-							activation, platform.id(), clock, waiting, elevation);
+							activation, platform.id(), clock, waiting, elevation, probe());
 						UserConsent consent = new UserConsent(arguments.createProfile());
 						InstallRequest request = request(managed, startedFrom.orElse(image), consent,
 							installEnvironment, arguments.switchEnvironment());
@@ -1232,7 +1243,11 @@ public final class Invocation
 							PluginVersion installed = PluginVersion.parse(result.version().orElseThrow());
 							UpdateEngine.Restorable restorable = install.orElseThrow();
 							if (installed.equals(own))
+							{
 								result = restorable.keep(result);
+								// A release that fails its check is rolled back, which leaves no install for the keys
+								succeeded = result.result().exitStatus() == 0;
+							}
 							else
 							{
 								result = writeInstalledEntries(result, restorable, managed, arguments, own,
@@ -1795,8 +1810,18 @@ public final class Invocation
 		HarnessInstallation installation = integration.installation(outcome.policy().harnesses().get(harness));
 		resolvedData = installation.dataDirectory();
 		resolvedHarness = harness;
-		FolderRetention retention = new InstallCompletion(integration, installation, waiting).
-			completeLocked(outcome.version(), outcome.before(), image, clock, waiting);
+		Optional<String> failedCheck = probe().check(outcome.versionFolder(), outcome.version());
+		if (failedCheck.isPresent())
+		{
+			// Nothing was installed over a release that the harness ran, so there is nothing to restore; the folders of
+			// older releases stay, and running install again repeats the check
+			UpdateResult failed = failure(Result.FAILED, harness, "CAT " + outcome.version() + " was installed but " +
+				"failed its check: " + failedCheck.get() + ". No older release was deleted; run install again after " +
+				"fixing the cause.", List.of(outcome.versionFolder()));
+			return new Printed(failed, encode(failed));
+		}
+		FolderRetention retention = new InstallCompletion(integration, installation, waiting, probe()).
+			completeLocked(outcome.version(), image, clock, waiting);
 		UpdateResult result = retention.addedTo(outcome.entries().addedTo(new UpdateResult(Result.INSTALLED, harness,
 			Optional.of(outcome.version().release()), Optional.empty(), "CAT is installed for " + harness + ".",
 			List.of(outcome.versionFolder(), installation.policy()), true,

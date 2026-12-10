@@ -329,18 +329,21 @@ For example, Claude Code's installer for the version `1.0+b0123456789ab` on Linu
 harness home. The capacity-lock folder is always `~/.cat/locks`, with `HOME` (`USERPROFILE` on Windows) required to be
 an absolute path. No variable changes where the script downloads from.
 
-The data directory holds `policy.json`; `state/` (the installer's lock, `<h>/update.log`, the record of the active and
-replaced versions, the record of the permission entries it added, the record of the environment that the harness home
-is installed for, and `uninstall.json`, the progress of an uninstall);
+The data directory holds `policy.json`; `state/` (the installer's lock, `<h>/update.log`, the record of the permission
+entries it added, the record of the environment that the harness home is installed for, and `uninstall.json`, the
+progress of an uninstall);
 `releases/` (the signed manifest, its signature and the plugin archive of the active release and of the release it
 replaced, which a later install reuses without downloading when they verify); and `migration-version`. An install never
 deletes the data directory. It stays after an uninstall unless you ask to delete it.
 
-An install keeps the version folder of the active version, the folder of the version it replaced, and the folder of the
-installer that is running, and deletes every other version folder of CAT. In Claude Code, it also deletes every other
-file and folder in `<home>/plugins/cat-marketplace/plugins/cat/`, which only the installer writes. Claude Code runs CAT
-in place from that version folder, so a session that started before the install keeps running from its folder until
-you restart it, which is why the replaced version's folder stays. Codex runs CAT from its own plugin cache, deletes the
+An install sets the new release up and then checks it by running the new release's own installer with the read-only
+`status` operation. Only if the check passes does it delete every older version folder of CAT, keeping the folder of
+the active version and the folder of the installer that is running; if the check fails, it restores the release that
+the harness ran before, and deletes nothing. In Claude Code, it also deletes every other file and folder in
+`<home>/plugins/cat-marketplace/plugins/cat/`, which only the installer writes. Claude Code runs CAT in place from
+the version folder, so a program that a session started from a deleted folder, such as CAT's request server, can start
+no new process; the install lists such programs, with their process ids, and tells you to end that session and start a
+new one. Codex runs CAT from its own plugin cache, deletes the
 old cache folder when it installs the new version, and runs the version folder with the greatest name, so the install
 deletes a folder that Codex would run instead of the active version, such as a newer version's folder after you go
 back to an older release. A folder that the installer cannot delete, such as one whose file a process still has open on

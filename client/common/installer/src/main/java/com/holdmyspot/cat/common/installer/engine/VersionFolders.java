@@ -3,14 +3,12 @@ package com.holdmyspot.cat.common.installer.engine;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
-import com.holdmyspot.cat.common.BoundedInput;
 import com.holdmyspot.cat.common.Waiting;
 import com.holdmyspot.cat.common.installation.HarnessInstallation;
 import com.holdmyspot.cat.common.installation.PluginVersion;
 import com.holdmyspot.cat.common.installer.activation.HarnessIntegration;
 import com.holdmyspot.cat.common.installer.engine.internal.FailureText;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.DirectoryStream;
@@ -23,20 +21,18 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Deletes the version folders of CAT's plugin that a harness no longer needs, and the copies of them that the
- * harness keeps elsewhere, in every folder that the installation's layout declares. A harness session that started
- * before an install keeps running hooks and skills from its version folder until it restarts, so the folders of the
- * active version, of the version that the active one replaced, and the folder that the running installer belongs to
- * stay; every other version folder and copy is deleted without following links, and so is every other file or folder
- * in a folder of version folders that lies inside CAT's marketplace folder, which only the installer writes, such as
- * the plugin that an earlier layout put in that folder itself. A harness that selects the folder
- * it runs by the folder's name would run the replaced version's folder or the running installer's folder instead of
- * the active one's when the name selects it, so neither stays then: the running installer's folder is left for
- * deletion once the installer no longer needs its own files, and the other is deleted. A folder that cannot be
- * deleted, such as one whose file a process still has open on Windows, is left for a later install.
+ * Deletes the version folders of CAT's plugin that an install replaced, and the copies of them that the harness keeps
+ * elsewhere, in every folder that the installation's layout declares, once the install's release has passed its check.
+ * Every version folder and copy except the active version's is deleted without following links, and so is every other
+ * file or folder in a folder of version folders that lies inside CAT's marketplace folder, which only the installer
+ * writes, such as the plugin that an earlier layout put in that folder itself. The folder that the running installer
+ * belongs to stays while the installer runs. A harness that selects the folder it runs by the folder's name would run
+ * the running installer's folder instead of the active one's when the name selects it, so then the running installer's
+ * folder is left for deletion once the installer no longer needs its own files. A folder that cannot be deleted, such
+ * as one whose file a process still has open on Windows, is left for a later install.
  * <p>
- * The installer's state records the active version and the version that it replaced, so that a later install of the
- * same version keeps the replaced version's folder.
+ * A running program that started from a folder that is deleted loses its runtime and can start no new process, so
+ * before it deletes a folder the install asks the {@link ReleaseProbe} which programs run from it and reports them.
  * <p>
  * <b>Thread Safety:</b> This class is immutable, but it reads and deletes files that other processes may change; its
  * callers hold the harness lock.
@@ -44,65 +40,53 @@ import java.util.Optional;
 final class VersionFolders
 {
 	/**
-	 * The largest record of the active and replaced versions that is read.
+	 * The most running programs that a sentence names.
 	 */
-	private static final int MAXIMUM_RECORD_BYTES = 1024;
+	private static final int MAXIMUM_NAMED_PROGRAMS = 5;
 	private final HarnessIntegration integration;
 	private final HarnessInstallation installation;
-	private final InstallerState state;
 	private final Waiting waiting;
+	private final ReleaseProbe probe;
 
 	/**
 	 * Creates the version folders of a harness installation.
 	 *
 	 * @param integration  the harness's integration, which tells which version folder the harness runs
 	 * @param installation the harness installation, whose home bounds every deletion
-	 * @param state        the installer's state of the harness, which holds the record of the versions
 	 * @param waiting      creates the pauses between the retries of a deletion
+	 * @param probe        lists the running programs, so that a deletion reports the ones that run from the folder
 	 * @throws NullPointerException if any of the arguments are null
 	 */
-	VersionFolders(HarnessIntegration integration, HarnessInstallation installation, InstallerState state,
-		Waiting waiting)
+	VersionFolders(HarnessIntegration integration, HarnessInstallation installation, Waiting waiting,
+		ReleaseProbe probe)
 	{
-		requireThat(waiting, "waiting").isNotNull();
-		this.waiting = waiting;
 		requireThat(integration, "integration").isNotNull();
 		requireThat(installation, "installation").isNotNull();
-		requireThat(state, "state").isNotNull();
+		requireThat(waiting, "waiting").isNotNull();
+		requireThat(probe, "probe").isNotNull();
 		this.integration = integration;
 		this.installation = installation;
-		this.state = state;
+		this.waiting = waiting;
+		this.probe = probe;
 	}
 
 	/**
-	 * Records the version that the harness runs after an install, and deletes every version folder other than the
-	 * active version's, the replaced version's and the running installer's, and also those two when the harness would
-	 * run them instead of the active one's. The replaced version is the one that the
-	 * harness ran before the install when that differs from the active one; when the install left the harness's
-	 * version unchanged it is the version that the record names as replaced, and when the harness ran no version
-	 * there is none.
+	 * Deletes every version folder other than the active version's and the running installer's, and also the running
+	 * installer's when the harness would run it instead of the active one's. Before it deletes anything it asks which
+	 * running programs run from a folder that it deletes, and reports each such folder with its programs.
 	 *
 	 * @param active  the version that the harness runs after the install
-	 * @param before  the version that the harness ran before the install, or null when it ran no plugin version
 	 * @param running the plugin folder that the running installer belongs to
-	 * @return the folders that were left and the running installer's folder when it is to be deleted
-	 * @throws NullPointerException if {@code active} or {@code running} are null
+	 * @return the folders that were left, the programs that run from the folders that were deleted, and the running
+	 * 	installer's folder when it is to be deleted
+	 * @throws NullPointerException if any of the arguments are null
 	 */
-	FolderRetention retain(PluginVersion active, PluginVersion before, Path running)
+	FolderRetention retain(PluginVersion active, Path running)
 	{
 		requireThat(active, "active").isNotNull();
 		requireThat(running, "running").isNotNull();
-		PluginVersion replaced;
-		try
-		{
-			replaced = replaced(active, before);
-		}
-		catch (IOException e)
-		{
-			return new FolderRetention(List.of("The record of CAT's versions " + record() + " could not be updated (" +
-				describe(e) + "), so no old version folder was deleted; the next install tries again."), List.of());
-		}
 		List<String> warnings = new ArrayList<>();
+		List<Path> deletions = new ArrayList<>();
 		List<Path> exitDeletions = new ArrayList<>();
 		Path runningFolder = real(running);
 		for (Path folder : installation.versionCopyFolders())
@@ -113,12 +97,12 @@ final class VersionFolders
 			{
 				for (Path child : children)
 				{
-					if (!isUnneeded(folder, child, active, replaced, runningFolder))
+					if (!isUnneeded(folder, child, active, runningFolder))
 						continue;
 					if (child.equals(runningFolder))
 						exitDeletions.add(child);
 					else
-						delete(child, warnings);
+						deletions.add(child);
 				}
 			}
 			catch (IOException e)
@@ -127,110 +111,69 @@ final class VersionFolders
 					"next install tries again.");
 			}
 		}
+		warnings.addAll(runningFrom(deletions));
+		for (Path child : deletions)
+			delete(child, warnings);
 		return new FolderRetention(warnings, exitDeletions);
 	}
 
 	/**
-	 * Returns the version that the active one replaced, and records both when they changed.
+	 * Returns a sentence for each folder that a running program runs from.
 	 *
-	 * @param active the version that the harness runs after the install
-	 * @param before the version that the harness ran before the install, or null when it ran no plugin version
-	 * @return the replaced version, or null when there is none
-	 * @throws IOException if the record cannot be read or written
+	 * @param folders the folders that are about to be deleted
+	 * @return the sentences, which tell what a program that started from the folder can no longer do and how to restart
+	 * 	it; empty when no running program runs from any of the folders
 	 */
-	private PluginVersion replaced(PluginVersion active, PluginVersion before) throws IOException
+	private List<String> runningFrom(List<Path> folders)
 	{
-		List<PluginVersion> recorded = read();
-		PluginVersion replaced;
-		if (before == null)
-			replaced = null;
-		else if (!before.equals(active))
-			replaced = before;
-		else if (recorded.size() == 2 && recorded.getFirst().equals(active))
-			replaced = recorded.getLast();
-		else
-			replaced = null;
-		List<PluginVersion> versions = new ArrayList<>(List.of(active));
-		if (replaced != null)
-			versions.add(replaced);
-		if (!versions.equals(recorded))
-			write(versions);
-		return replaced;
-	}
-
-	/**
-	 * Reads the record of the versions.
-	 *
-	 * @return the active version, then the version that it replaced if any; empty when there is no valid record
-	 * @throws IOException if the record exists but cannot be read
-	 */
-	private List<PluginVersion> read() throws IOException
-	{
-		Path record = record();
-		StateFiles.requireNoLinks(record);
-		if (Files.notExists(record, NOFOLLOW_LINKS))
+		if (folders.isEmpty())
 			return List.of();
-		String text = BoundedInput.readUtf8(record, MAXIMUM_RECORD_BYTES, "The record of CAT's versions");
-		List<PluginVersion> versions = new ArrayList<>();
-		for (String line : text.lines().toList())
+		List<ReleaseProbe.RunningProgram> programs = probe.runningPrograms();
+		List<String> sentences = new ArrayList<>();
+		for (Path folder : folders)
 		{
-			try
+			Path absolute = folder.toAbsolutePath().normalize();
+			Path actual = real(folder);
+			List<String> users = new ArrayList<>();
+			for (ReleaseProbe.RunningProgram program : programs)
 			{
-				versions.add(PluginVersion.parse(line));
+				Path executable = program.executable().toAbsolutePath().normalize();
+				if (executable.startsWith(actual) || executable.startsWith(absolute))
+					users.add(executable + " (process " + program.id() + ")");
 			}
-			catch (IllegalArgumentException _)
+			if (users.isEmpty())
+				continue;
+			List<String> named = users;
+			String more = "";
+			if (users.size() > MAXIMUM_NAMED_PROGRAMS)
 			{
-				// A record that a later install cannot use names no version, and that install writes a valid one
-				return List.of();
+				named = users.subList(0, MAXIMUM_NAMED_PROGRAMS);
+				more = " and " + (users.size() - MAXIMUM_NAMED_PROGRAMS) + " more";
 			}
+			sentences.add("Programs still ran from the old version folder " + folder + " while CAT deleted it: " +
+				String.join(", ", named) + more + ". A request server or runner that started from it can start no new " +
+				"process; end the harness session that started it and start a new session, whose agent starts a new " +
+				"request server.");
 		}
-		if (versions.isEmpty() || versions.size() > 2)
-			return List.of();
-		return versions;
-	}
-
-	/**
-	 * Replaces the record of the versions.
-	 *
-	 * @param versions the active version, then the version that it replaced if any
-	 * @throws IOException if the record cannot be written
-	 */
-	private void write(List<PluginVersion> versions) throws IOException
-	{
-		StringBuilder text = new StringBuilder();
-		for (PluginVersion version : versions)
-			text.append(version).append('\n');
-		StateFiles.createDirectories(state.directory());
-		StateFiles.write(record(), text.toString().getBytes(StandardCharsets.UTF_8));
-	}
-
-	/**
-	 * Returns the record of the active version and the version that it replaced.
-	 *
-	 * @return the record in the installer's state
-	 */
-	private Path record()
-	{
-		return state.directory().resolve("versions");
+		return sentences;
 	}
 
 	/**
 	 * Indicates whether an entry of a folder that holds copies of the plugin versions is the copy of a version that
-	 * the harness no longer needs. A link is never one of CAT's copies. In a folder inside CAT's marketplace folder,
-	 * which only the installer writes, every other entry is CAT's own, so a file, or a folder whose name names no plugin
-	 * version, is what an earlier layout of the plugin left there. Elsewhere, an entry that is not a real directory, or
-	 * whose name names no plugin version in that folder, is not one of CAT's copies.
+	 * the harness no longer needs, which is every version but the active one. A link is never one of CAT's copies.
+	 * In a folder inside CAT's marketplace folder, which only the installer writes, every other entry is CAT's own, so a
+	 * file, or a folder whose name names no plugin version, is what an earlier layout of the plugin left there.
+	 * Elsewhere, an entry that is not a real directory, or whose name names no plugin version in that folder, is not one
+	 * of CAT's copies.
 	 *
 	 * @param folder        the folder, one that the installation's layout declares
 	 * @param child         the entry
 	 * @param active        the version that the harness runs
-	 * @param replaced      the version that the active one replaced, or null when there is none
 	 * @param runningFolder the real path of the plugin folder that the running installer belongs to
 	 * @return true if the entry is to be deleted
 	 * @throws IOException if the entry's attributes cannot be read
 	 */
-	private boolean isUnneeded(Path folder, Path child, PluginVersion active, PluginVersion replaced,
-		Path runningFolder) throws IOException
+	private boolean isUnneeded(Path folder, Path child, PluginVersion active, Path runningFolder) throws IOException
 	{
 		BasicFileAttributes attributes = Files.readAttributes(child, BasicFileAttributes.class, NOFOLLOW_LINKS);
 		// Windows reports a junction as both a directory and "other"
@@ -244,9 +187,8 @@ final class VersionFolders
 			return catOwned;
 		if (version.get().equals(active))
 			return false;
-		// The replaced version's folder and the running installer's folder stay unless the harness would run them
-		boolean kept = version.get().equals(replaced) || child.equals(runningFolder);
-		return !kept || integration.runsInstead(version.get(), active);
+		// The running installer's folder stays unless the harness would run it instead of the active version's
+		return !child.equals(runningFolder) || integration.runsInstead(version.get(), active);
 	}
 
 	/**

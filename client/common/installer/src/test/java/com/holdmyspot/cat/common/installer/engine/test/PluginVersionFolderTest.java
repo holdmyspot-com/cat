@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.installer.engine.test;
 
 import static com.holdmyspot.cat.common.installer.trust.test.ReleaseFixtures.testDirectory;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.installation.PluginVersion;
@@ -11,6 +12,7 @@ import com.holdmyspot.cat.common.installer.engine.UpdateResult.Result;
 import com.holdmyspot.cat.common.installer.trust.TrustException;
 import com.holdmyspot.cat.common.installer.trust.test.ReleaseFixtures;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -45,7 +47,7 @@ public final class PluginVersionFolderTest
 
 	/**
 	 * Installing a build of the active release that differs from the active build installs the signed build into its
-	 * own version folder and leaves the active build's folder as it was.
+	 * own version folder, and deletes the active build's folder once the signed build has passed its check.
 	 *
 	 * @throws IOException    if the fixture cannot be created or inspected
 	 * @throws TrustException if the test policy is invalid
@@ -58,7 +60,6 @@ public final class PluginVersionFolderTest
 			EngineFixture fixture = new EngineFixture(cleanup.add(testDirectory("full-version-rebuild-")),
 				new ReleaseCatalog("1.1", NO_MIGRATION));
 			Path other = fixture.registerExisting(OTHER_BUILD);
-			Map<String, String> before = Releases.snapshot(other);
 
 			UpdateResult result = fixture.install("v1.1");
 
@@ -67,7 +68,8 @@ public final class PluginVersionFolderTest
 			requireThat(result.previousVersion(), "previousVersion").isEqualTo(Optional.of(OTHER_BUILD));
 			requireThat(fixture.provider.installed(fixture.home), "installed").
 				isEqualTo(new InstalledState(Optional.of(Releases.pluginVersion("1.1")), true));
-			requireThat(Releases.snapshot(other), "otherBuild").isEqualTo(before);
+			requireThat(fixture.probe.checks, "checks").size().isEqualTo(1);
+			requireThat(Files.exists(other, NOFOLLOW_LINKS), "otherBuild").isFalse();
 		}
 	}
 

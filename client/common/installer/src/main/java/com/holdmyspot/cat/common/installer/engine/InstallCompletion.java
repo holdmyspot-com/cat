@@ -34,12 +34,14 @@ public final class InstallCompletion
 	 * @param integration  the harness's integration, which tells which version folder the harness runs
 	 * @param installation the harness installation
 	 * @param waiting      creates the pauses between the retries of a deletion
+	 * @param probe        lists the running programs, so that a deletion reports the ones that run from the folder
 	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public InstallCompletion(HarnessIntegration integration, HarnessInstallation installation, Waiting waiting)
+	public InstallCompletion(HarnessIntegration integration, HarnessInstallation installation, Waiting waiting,
+		ReleaseProbe probe)
 	{
 		this(integration, installation, installation.dataDirectory(),
-			InstallerState.of(installation.dataDirectory(), integration.harness()), waiting);
+			InstallerState.of(installation.dataDirectory(), integration.harness()), waiting, probe);
 	}
 
 	/**
@@ -50,13 +52,14 @@ public final class InstallCompletion
 	 * @param data         the installation's installer data directory
 	 * @param state        the installer's state of the harness
 	 * @param waiting      creates the pauses between the retries of a deletion
+	 * @param probe        lists the running programs, so that a deletion reports the ones that run from the folder
 	 * @throws NullPointerException if any of the arguments are null
 	 */
 	InstallCompletion(HarnessIntegration integration, HarnessInstallation installation, Path data,
-		InstallerState state, Waiting waiting)
+		InstallerState state, Waiting waiting, ReleaseProbe probe)
 	{
 		requireThat(data, "data").isNotNull();
-		this.folders = new VersionFolders(integration, installation, state, waiting);
+		this.folders = new VersionFolders(integration, installation, waiting, probe);
 		this.data = data;
 		this.state = state;
 	}
@@ -65,15 +68,14 @@ public final class InstallCompletion
 	 * Completes an install while the caller holds the harness lock.
 	 *
 	 * @param active  the version that the harness runs after the install
-	 * @param before  the version that the harness ran before the install, or null when it ran no plugin version
 	 * @param running the plugin folder that the running installer belongs to
 	 * @return the version folders that were left and the running installer's folder when it is to be deleted
 	 * @throws NullPointerException if {@code active} or {@code running} are null
 	 * @throws IOException          if the uninstall's progress cannot be deleted
 	 */
-	FolderRetention complete(PluginVersion active, PluginVersion before, Path running) throws IOException
+	FolderRetention complete(PluginVersion active, Path running) throws IOException
 	{
-		FolderRetention retention = folders.retain(active, before, running);
+		FolderRetention retention = folders.retain(active, running);
 		Uninstaller.discard(data);
 		return retention;
 	}
@@ -83,7 +85,6 @@ public final class InstallCompletion
 	 * keeps holding the lock, nothing is deleted and the outcome says so.
 	 *
 	 * @param active  the version that the harness runs after the install
-	 * @param before  the version that the harness ran before the install, or empty when it ran no plugin version
 	 * @param running the plugin folder that the running installer belongs to
 	 * @param clock   the source of the lock deadline
 	 * @param waiting creates pauses between lock attempts
@@ -91,10 +92,9 @@ public final class InstallCompletion
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IOException          if the lock cannot be opened or the uninstall's progress cannot be deleted
 	 */
-	public FolderRetention completeLocked(PluginVersion active, Optional<PluginVersion> before, Path running,
-		Clock clock, Waiting waiting) throws IOException
+	public FolderRetention completeLocked(PluginVersion active, Path running, Clock clock,
+		Waiting waiting) throws IOException
 	{
-		requireThat(before, "before").isNotNull();
 		requireThat(clock, "clock").isNotNull();
 		requireThat(waiting, "waiting").isNotNull();
 		FolderRetention locked = new FolderRetention(List.of("Another CAT operation held the harness lock, so no " +
@@ -116,7 +116,7 @@ public final class InstallCompletion
 		{
 			if (!lock.isValid())
 				return locked;
-			return complete(active, before.orElse(null), running);
+			return complete(active, running);
 		}
 	}
 }

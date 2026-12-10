@@ -21,8 +21,8 @@ import org.testng.annotations.Test;
 
 /**
  * Tests that install deletes the version folders that the harness no longer needs: it keeps the folder of the active
- * version, of the version that the active one replaced and of the running installer, and deletes the others on every
- * install, including one that finds the harness up to date.
+ * version and of the running installer, and deletes the others on every install, including one that finds the harness
+ * up to date.
  */
 public final class OldVersionFoldersTest
 {
@@ -43,14 +43,14 @@ public final class OldVersionFoldersTest
 	}
 
 	/**
-	 * After an update of a harness that has the folders of two earlier versions, the folder of the older version is
-	 * deleted, and the folders of the active version and of the version that it replaced stay.
+	 * After an update of a harness that has the folders of two earlier versions, the folders of both are deleted,
+	 * including the one of the version that the update replaced, and the folder of the active version stays.
 	 *
 	 * @throws IOException    if the fixture cannot be created or inspected
 	 * @throws TrustException if the test policy is invalid
 	 */
 	@Test
-	public void deletesVersionsBeforePrevious() throws IOException, TrustException
+	public void deletesEveryEarlierVersion() throws IOException, TrustException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -64,28 +64,27 @@ public final class OldVersionFoldersTest
 			requireUpdated(result);
 			requireThat(result.message(), "message").isEqualTo("CAT was updated.");
 			requireThat(Files.exists(first, NOFOLLOW_LINKS), "first").isFalse();
-			requireThat(fixture.versionFolder("1.1"), "previous").isDirectory();
+			requireThat(Files.exists(fixture.versionFolder("1.1"), NOFOLLOW_LINKS), "replaced").isFalse();
 			requireThat(fixture.versionFolder("1.2"), "active").isDirectory();
 		}
 	}
 
 	/**
 	 * An install that finds the harness up to date still deletes a version folder that an earlier install left
-	 * behind, keeps the folder of the version that the active one replaced, and leaves alone a folder whose name
-	 * names no plugin version.
+	 * behind, and leaves alone a folder whose name names no plugin version.
 	 *
 	 * @throws IOException    if the fixture cannot be created or inspected
 	 * @throws TrustException if the test policy is invalid
 	 */
 	@Test
-	public void upToDateInstallKeepsPrevious() throws IOException, TrustException
+	public void upToDateInstallDeletesLeftBehind() throws IOException, TrustException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			EngineFixture fixture = new EngineFixture(cleanup.add(testDirectory("old-folders-up-to-date-")),
 				catalog());
 			// Stands for the install of 1.0 that the harness ran before the update
-			Path previous = fixture.registerExisting(Releases.pluginVersion("1.0"));
+			fixture.registerExisting(Releases.pluginVersion("1.0"));
 			requireUpdated(fixture.install("v1.1"));
 			Path leftBehind = leftBehind(fixture);
 			Path local = Files.createDirectories(leftBehind.resolveSibling("local"));
@@ -97,21 +96,19 @@ public final class OldVersionFoldersTest
 				isEqualTo(Result.UP_TO_DATE);
 			requireThat(result.message(), "message").isEqualTo("CAT is up to date.");
 			requireThat(Files.exists(leftBehind, NOFOLLOW_LINKS), "leftBehind").isFalse();
-			requireThat(previous, "previous").isDirectory();
 			requireThat(Files.readString(local.resolve("file")), "local").isEqualTo("developer copy");
 		}
 	}
 
 	/**
-	 * The version that the active one replaced is the one that the harness ran before the last update, whatever the
-	 * order of the versions or the age of their folders: after a move back from 1.1 to 1.0 and an update to 1.2, the
-	 * folder of 1.0 stays, even though it is the oldest, and the folder of 1.1 is deleted.
+	 * No earlier version's folder is kept, whatever the order of the versions or the age of their folders: after a move
+	 * back from 1.1 to 1.0 and an update to 1.2, the folders of 1.0 and 1.1 are both deleted.
 	 *
 	 * @throws IOException    if the fixture cannot be created or inspected
 	 * @throws TrustException if the test policy is invalid
 	 */
 	@Test
-	public void previousIsReplacedVersion() throws IOException, TrustException
+	public void deletesEarlierWhateverItsAge() throws IOException, TrustException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -123,14 +120,15 @@ public final class OldVersionFoldersTest
 
 			requireUpdated(fixture.install("v1.2"));
 
-			requireThat(earlier, "replaced").isDirectory();
+			requireThat(Files.exists(earlier, NOFOLLOW_LINKS), "earlier").isFalse();
 			requireThat(Files.exists(later, NOFOLLOW_LINKS), "later").isFalse();
+			requireThat(fixture.versionFolder("1.2"), "active").isDirectory();
 		}
 	}
 
 	/**
-	 * The version folder that the running installer belongs to is never deleted, even when it is neither the active
-	 * version's nor the replaced version's; a later install that runs from elsewhere deletes it.
+	 * The version folder that the running installer belongs to is never deleted, even when it is not the active
+	 * version's; a later install that runs from elsewhere deletes it.
 	 *
 	 * @throws IOException    if the fixture cannot be created or inspected
 	 * @throws TrustException if the test policy is invalid
@@ -284,10 +282,10 @@ public final class OldVersionFoldersTest
 
 	/**
 	 * The copies that the harness keeps of the plugin versions in another folder, under other names, are deleted
-	 * along with the version folders, except for the active version's and the replaced version's.
+	 * along with the version folders, except for the active version's.
 	 * <p>
-	 * Keeps three physical harness copies through an install so pruning must distinguish obsolete, previous and
-	 * active versions in the actual directory layout; a version-list check would not observe deletion.
+	 * Keeps three physical harness copies through an install so pruning must distinguish obsolete and active
+	 * versions in the actual directory layout; a version-list check would not observe deletion.
 	 *
 	 * @throws IOException    if the fixture cannot be created or inspected
 	 * @throws TrustException if the test policy is invalid
@@ -313,7 +311,7 @@ public final class OldVersionFoldersTest
 			requireUpdated(fixture.install("v1.2"));
 
 			requireThat(Files.exists(copies.get(0), NOFOLLOW_LINKS), "firstCopy").isFalse();
-			requireThat(copies.get(1), "previousCopy").isDirectory();
+			requireThat(Files.exists(copies.get(1), NOFOLLOW_LINKS), "replacedCopy").isFalse();
 			requireThat(copies.get(2), "activeCopy").isDirectory();
 		}
 	}

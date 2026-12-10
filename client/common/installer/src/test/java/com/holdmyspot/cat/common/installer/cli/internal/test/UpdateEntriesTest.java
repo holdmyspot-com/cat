@@ -4,6 +4,7 @@ import static com.holdmyspot.cat.common.installer.trust.test.ReleaseFixtures.key
 import static com.holdmyspot.cat.common.installer.trust.test.ReleaseFixtures.testDirectory;
 import static com.holdmyspot.cat.common.installer.trust.test.ReleaseFixtures.trusted;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.FileReplacer;
@@ -338,6 +339,66 @@ public final class UpdateEntriesTest
 	}
 
 	/**
+	 * When the release that an update installed fails its check, the copy that runs the update restores the earlier
+	 * version: the harness has it registered again, its folder is still there, the new release's folder is gone, and
+	 * the failure says what the check found.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void failedCheckOfUpdatedReleaseRestores() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-check-failed-")), OLDER);
+			fixture.checkFailure = "no runtime";
+
+			Run update = fixture.update(UPDATE);
+
+			requireThat(update.status, "status").withContext(update.output, "output").
+				isEqualTo(Result.FAILED.exitStatus());
+			Run copy = fixture.started.getFirst().run();
+			requireThat(copy.result().path("message").stringValue(), "message").withContext(copy.output(), "copyOutput").
+				contains("CAT " + PluginArchive.VERSION + " failed its check: its installer").contains("no runtime").
+				contains("CAT " + OLDER + " was restored");
+			requireThat(fixture.registeredVersion(), "registered").isEqualTo(OLDER);
+			requireThat(fixture.versionFolder(OLDER), "olderFolder").isDirectory();
+			requireThat(Files.exists(fixture.versionFolder(PluginArchive.VERSION), NOFOLLOW_LINKS), "newFolder").
+				isFalse();
+		}
+	}
+
+	/**
+	 * When the installed version's installer, which an update of another build runs to write its entries, finds that
+	 * the release fails its check, the update restores the earlier version: the harness has it registered again, its
+	 * folder is still there, and the new release's folder is gone.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void failedCheckOfInstalledReleaseRestores() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-check-failed-installed-")), OTHER_BUILD);
+			fixture.checkFailure = "no runtime";
+
+			Run update = fixture.runCopy(OTHER_BUILD, UPDATE);
+
+			requireThat(update.status, "status").withContext(update.output, "output").
+				isEqualTo(Result.FAILED.exitStatus());
+			requireThat(update.result().path("message").stringValue(), "message").
+				contains("failed its check").contains("no runtime");
+			requireThat(fixture.registeredVersion(), "registered").isEqualTo(OTHER_BUILD);
+			requireThat(fixture.versionFolder(OTHER_BUILD), "olderFolder").isDirectory();
+			requireThat(Files.exists(fixture.versionFolder(PluginArchive.VERSION), NOFOLLOW_LINKS), "newFolder").
+				isFalse();
+		}
+	}
+
+	/**
 	 * When the copy cannot be started, the update reports the failure itself, changes nothing and deletes the copy.
 	 *
 	 * @throws IOException    if the fixture cannot be created or inspected
@@ -639,10 +700,16 @@ public final class UpdateEntriesTest
 			requireThat(result.path("result").stringValue(), "result").isEqualTo("updated");
 			requireThat(result.path("version").stringValue(), "version").isEqualTo(PluginArchive.VERSION);
 			requireThat(result.path("previous_version").stringValue(), "previousVersion").isEqualTo(OTHER_BUILD);
-			requireThat(fixture.started, "started").size().isEqualTo(1);
+			// The installed version's installer runs twice: once to write its entries, and once to check the release
+			// before the update deletes the older releases
+			requireThat(fixture.started, "started").size().isEqualTo(2);
 			Started installed = fixture.started.getFirst();
 			requireThat(installed.image(), "image").isEqualTo(fixture.versionFolder(PluginArchive.VERSION));
 			requireThat(installed.arguments(), "arguments").isEqualTo(fixture.installedArguments());
+			Started checked = fixture.started.getLast();
+			requireThat(checked.image(), "checkedImage").isEqualTo(fixture.versionFolder(PluginArchive.VERSION));
+			requireThat(checked.arguments(), "checkedArguments").isEqualTo(List.of("--json", "status"));
+			requireThat(checked.run().status(), "checkedStatus").isEqualTo(0);
 			requireThat(installed.environment().get("CAT_INSTALLER_NO_QUESTIONS"), "noQuestions").isEqualTo("1");
 			requireThat(fixture.installed.callsWithSubjects(), "installedCalls").
 				contains("installPermissions " + fixture.installedLauncher());
@@ -676,7 +743,7 @@ public final class UpdateEntriesTest
 
 			requireThat(update.status, "status").withContext(update.output, "output").
 				withContext(update.diagnostics, "diagnostics").isEqualTo(0);
-			requireThat(fixture.started, "started").size().isEqualTo(1);
+			requireThat(fixture.started, "started").size().isEqualTo(2);
 			JsonNode result = update.result();
 			requireThat(result.path("result").stringValue(), "result").isEqualTo("updated");
 			requireThat(ReportedSentences.of(result, "notices"), "notices").withContext(result, "result").
@@ -862,7 +929,7 @@ public final class UpdateEntriesTest
 				withContext(update.diagnostics, "diagnostics").isEqualTo(0);
 			requireThat(fixture.askedByOld, "askedByOld").size().isEqualTo(1);
 			requireThat(fixture.askedByOld.getFirst(), "question").startsWith(QUESTION);
-			requireThat(fixture.started, "started").size().isEqualTo(1);
+			requireThat(fixture.started, "started").size().isEqualTo(2);
 			Run installed = fixture.started.getFirst().run();
 			requireThat(installed.status, "installedStatus").withContext(installed.output, "output").
 				withContext(installed.diagnostics, "diagnostics").isEqualTo(0);
@@ -970,6 +1037,10 @@ public final class UpdateEntriesTest
 		 * started installer prints in place of running release 1.2's code with status 0, or null to run that code.
 		 */
 		private String installedResult;
+		/**
+		 * What the check of the installed release reports, in place of a healthy result, or null for a healthy one.
+		 */
+		private String checkFailure;
 		/**
 		 * The answer that the user types on the terminal of the active version's installer, or null when that
 		 * installer has no terminal.
@@ -1308,15 +1379,28 @@ public final class UpdateEntriesTest
 				++launcher;
 			Path image = Path.of(command.get(launcher)).getParent().getParent();
 			List<String> arguments = List.copyOf(command.subList(launcher + 1, command.size()));
+			if (checkFailure != null && arguments.getLast().equals("status"))
+				return check(command).orElseThrow();
 			if (installedResult != null)
 			{
-				Run run = new Run(0, installedResult, "");
+				// The canned installer wrote no entries, so the check of the release is answered as a healthy installer
+				// would
+				String output = installedResult;
+				if (arguments.getLast().equals("status"))
+				{
+					output = "{\"result\":\"status\",\"version\":\"" + image.getFileName() +
+						"\",\"consistent\":true}";
+				}
+				Run run = new Run(0, output, "");
 				started.add(new Started(image, arguments, Map.copyOf(builder.environment()), run, true));
 				return new ExitedProgram(new CommandResult(run.status, run.output));
 			}
 			InstallerProcess installers = InstallerProcessSecrets.getInstallerProcessAccess().create(Platform.current(),
 				builder.environment(), nested ->
 				{
+					Optional<Process> checked = check(nested.command());
+					if (checked.isPresent())
+						return checked.get();
 					startedByInstalled.add(List.copyOf(nested.command()));
 					throw new IOException("Started " + nested.command());
 				});
@@ -1332,6 +1416,22 @@ public final class UpdateEntriesTest
 			started.add(new Started(image, arguments, Map.copyOf(builder.environment()), run,
 				Files.isDirectory(image.resolve("bin/runtime"))));
 			return new ExitedProgram(new CommandResult(run.status, run.output));
+		}
+
+		/**
+		 * Answers the check of an installed release, which a healthy installer passes unless a test sets a failure.
+		 *
+		 * @param command the command line of the process
+		 * @return the exited process, or empty when the command is no check
+		 */
+		private Optional<Process> check(List<String> command)
+		{
+			if (checkFailure != null && command.getLast().equals("status"))
+			{
+				return Optional.of(new ExitedProgram(new CommandResult(126,
+					"{\"result\":\"failed\",\"message\":\"" + checkFailure + "\"}\n")));
+			}
+			return ReleaseStatusAnswer.answer(command);
 		}
 
 		/**

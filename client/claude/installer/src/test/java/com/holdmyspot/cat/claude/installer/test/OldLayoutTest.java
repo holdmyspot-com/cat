@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.Waiting;
 import com.holdmyspot.cat.common.installation.PluginVersion;
 import com.holdmyspot.cat.common.installer.engine.FolderRetention;
 import com.holdmyspot.cat.common.installer.engine.InstallCompletion;
+import com.holdmyspot.cat.common.installer.engine.ReleaseProbe;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -21,7 +22,7 @@ import org.testng.annotations.Test;
 
 /**
  * Tests that an install into Claude Code deletes what an earlier layout of CAT's plugin left in the folder of the
- * version folders, which only the installer writes, and keeps the version folders that the harness still needs.
+ * version folders, which only the installer writes, and keeps the version folder that the harness runs.
  */
 public final class OldLayoutTest
 {
@@ -30,6 +31,23 @@ public final class OldLayoutTest
 	 */
 	private static final Waiting NO_WAIT = interval -> () ->
 	{
+	};
+	/**
+	 * Stands for the operating system, which this test does not ask: no program runs.
+	 */
+	private static final ReleaseProbe NO_PROBE = new ReleaseProbe()
+	{
+		@Override
+		public Optional<String> check(Path versionFolder, PluginVersion version)
+		{
+			return Optional.empty();
+		}
+
+		@Override
+		public List<RunningProgram> runningPrograms()
+		{
+			return List.of();
+		}
 	};
 	/**
 	 * The version that the harness runs after the install.
@@ -49,7 +67,7 @@ public final class OldLayoutTest
 
 	/**
 	 * The files and folders that the flat layout put directly in the plugin's folder, before the plugin moved into
-	 * version folders, are deleted, while the active and replaced versions' folders stay.
+	 * version folders, are deleted, together with the replaced version's folder, while the active version's folder stays.
 	 *
 	 * @throws IOException if the fixture cannot be created or inspected
 	 */
@@ -78,7 +96,7 @@ public final class OldLayoutTest
 			for (Path leftover : List.of(launchers, plugin.resolve("client"), manifest.getParent(), license))
 				requireThat(Files.exists(leftover, NOFOLLOW_LINKS), leftover.toString()).isFalse();
 			requireThat(active.resolve("bin/VERSION"), "active").isRegularFile();
-			requireThat(replaced.resolve("bin/VERSION"), "replaced").isRegularFile();
+			requireThat(Files.exists(replaced, NOFOLLOW_LINKS), "replaced").isFalse();
 		}
 	}
 
@@ -109,7 +127,7 @@ public final class OldLayoutTest
 	}
 
 	/**
-	 * Completes an install of {@link #ACTIVE}, which replaced {@link #REPLACED}, by an installer that runs from the
+	 * Completes an install of {@link #ACTIVE} by an installer that runs from the
 	 * active version's folder.
 	 *
 	 * @param installation the harness installation
@@ -119,8 +137,9 @@ public final class OldLayoutTest
 	 */
 	private static FolderRetention complete(ClaudeInstallation installation, Path running) throws IOException
 	{
-		return new InstallCompletion(new Integration(Platform.current()), installation, NO_WAIT).completeLocked(
-			ACTIVE, Optional.of(REPLACED), running, Clock.systemUTC(), NO_WAIT);
+		InstallCompletion completion = new InstallCompletion(new Integration(Platform.current()), installation,
+			NO_WAIT, NO_PROBE);
+		return completion.completeLocked(ACTIVE, running, Clock.systemUTC(), NO_WAIT);
 	}
 
 	/**

@@ -26,12 +26,14 @@ import com.holdmyspot.cat.common.installer.cli.internal.Invocation;
 import com.holdmyspot.cat.common.installer.cli.internal.ProcessStarter;
 import com.holdmyspot.cat.common.installer.cli.internal.Terminal;
 import com.holdmyspot.cat.common.installer.engine.EnvironmentRecord;
+import com.holdmyspot.cat.common.installer.engine.HttpsReleaseSource;
 import com.holdmyspot.cat.common.installer.engine.InstallerState;
 import com.holdmyspot.cat.common.installer.engine.PermissionRecord;
 import com.holdmyspot.cat.common.installer.engine.test.RecordingIntegration;
 import com.holdmyspot.cat.common.installer.engine.test.RegisteredProvider;
 import com.holdmyspot.cat.common.installer.engine.test.Releases;
 import com.holdmyspot.cat.common.installer.fakes.test.ExitedProgram;
+import com.holdmyspot.cat.common.installer.secrets.InstallerProcessSecrets;
 import com.holdmyspot.cat.common.installer.secrets.ProcessHarnessCliSecrets;
 import com.holdmyspot.cat.common.installer.trust.TrustException;
 import com.holdmyspot.cat.common.installer.trust.TrustPolicy;
@@ -41,6 +43,7 @@ import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
@@ -1984,7 +1987,15 @@ public final class InvocationTest
 				variables.putIfAbsent(platform.homeVariable(), defaultHome.toString());
 			Invocation invocation = new Invocation(image, platform, variables, ACCOUNT_HOME,
 				WORKING_DIRECTORY, activations, List.of(integration), cliFactory, Clock.systemUTC(),
-				interval -> () -> {}, replacer(), terminal, starter, stdout, stderr);
+				interval -> () -> {}, replacer(), terminal, starter, releaseBaseUrl ->
+					new HttpsReleaseSource(releaseBaseUrl, variables, Duration.ofSeconds(30), Duration.ofMinutes(5)),
+				InstallerProcessSecrets.getInstallerProcessAccess().create(platform, variables, builder ->
+				{
+					Optional<Process> checked = ReleaseStatusAnswer.answer(builder.command());
+					if (checked.isPresent())
+						return checked.get();
+					throw new AssertionError("Started " + builder.command());
+				}), stdout, stderr);
 			status = invocation.run(command.toArray(String[]::new));
 		}
 		return new Run(status, output.toString(UTF_8), diagnostics.toString(UTF_8));
