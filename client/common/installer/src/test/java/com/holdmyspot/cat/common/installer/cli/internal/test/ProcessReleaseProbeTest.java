@@ -29,9 +29,11 @@ public final class ProcessReleaseProbeTest
 	 */
 	private static final PluginVersion VERSION = PluginVersion.parse("1.1+b0123456789ab");
 	/**
-	 * The version folder of that plugin version.
+	 * The version folder of that plugin version. On Windows a path that starts with a slash has no drive, so it is made
+	 * absolute there.
 	 */
-	private static final Path FOLDER = Path.of("/harness/plugins/cache/cat/cat").resolve(VERSION.toString());
+	private static final Path FOLDER = Path.of("/harness/plugins/cache/cat/cat").toAbsolutePath().
+		resolve(VERSION.toString());
 
 	/**
 	 * Creates the test.
