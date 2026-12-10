@@ -1,7 +1,59 @@
 {
-	"format_version": 1,
-	"harness": "claude",
-	"entries": [],
-	"definition_digests": [],
-	"prompt_digests": []
+  "format_version" : 1,
+  "harness" : "claude",
+  "entries" : [ {
+    "agent" : "assertion_linter",
+    "problem_type" : "response_depends_on_actions",
+    "tier" : "low"
+  }, {
+    "agent" : "assertion_linter",
+    "problem_type" : "actions_depends_only_on_replies",
+    "tier" : "medium"
+  }, {
+    "agent" : "assertion_linter",
+    "problem_type" : "action_decidable_by_tool",
+    "tier" : "high"
+  }, {
+    "agent" : "assertion_linter",
+    "problem_type" : "degree_word_without_measurable_condition",
+    "tier" : "high"
+  }, {
+    "agent" : "assertion_linter",
+    "problem_type" : "assertion_needs_decomposition",
+    "tier" : "medium"
+  }, {
+    "agent" : "trial_failure_classifier",
+    "problem_type" : "blocking",
+    "tier" : "medium"
+  }, {
+    "agent" : "trial_failure_classifier",
+    "problem_type" : "self_recovering",
+    "tier" : "low"
+  } ],
+  "definition_digests" : [ {
+    "name" : "assertion-linter-high",
+    "sha256" : "58e745e1a45a4613affa7c1ecc21a71b1ffb33183689fc197516247c43ee44ae"
+  }, {
+    "name" : "assertion-linter-low",
+    "sha256" : "3d9df9c94e3dfef3f2682b3a513a99311ef7e6d7f0ded0bc399511a609449c38"
+  }, {
+    "name" : "assertion-linter-medium",
+    "sha256" : "a06d741dc90c2509159f5765baa3a90565d61dbd7e5fdf09818aadf1f5fcf205"
+  }, {
+    "name" : "trial-failure-classifier-high",
+    "sha256" : "6b9a86fe6108a30a1c3f3b9cd9e8b47fe268f84fad7b2798eb17e0d399b5339a"
+  }, {
+    "name" : "trial-failure-classifier-low",
+    "sha256" : "c6266dcac1f1d7de511b34023c51184948540c2869c85721152f666ade4f4715"
+  }, {
+    "name" : "trial-failure-classifier-medium",
+    "sha256" : "f37a323de84228b0a770e5fcc14e32e91ed72b418042df9a04ee66da689bb89f"
+  } ],
+  "prompt_digests" : [ {
+    "agent" : "assertion_linter",
+    "sha256" : "d7607e50862878db5f81dcc56e994d99f6f4b58e0a7f823c70c2103dee5947be"
+  }, {
+    "agent" : "trial_failure_classifier",
+    "sha256" : "1eb61e36a3328a015f8f40b91a59465944d43636af86a9c0c5a5f5762e67ae96"
+  } ]
 }
