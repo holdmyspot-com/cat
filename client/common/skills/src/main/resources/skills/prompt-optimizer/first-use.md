@@ -104,9 +104,11 @@ and start time, a second `continue` is `busy`, and a refusal of `request-changes
 		`--goal` or the file differs from the campaign's, show its `message` to the user and ask whether to continue the
 		campaign without that option, or to stop it with `stop` and start a new campaign with it. Never stop a
 		campaign on the user's behalf.
-	- When `start` is refused because `--harness` names a different set than the campaign's, run `stop <campaign>` and
-		then run `start` again with the new set, which starts a new campaign. A cancelled campaign is replaced without
-		`stop`.
+	- When `start` is refused because `--harness` names a different set than the campaign's, show its `message` to the
+		user, say that starting with the new set requires stopping the campaign `<campaign>` and starting a new one,
+		and ask whether to proceed. Run `stop <campaign>` and then `start` again with the new set only after the user
+		confirms. When the user declines, continue the campaign with its own set. A cancelled campaign is replaced
+		without `stop`, so it needs no confirmation.
 	- A result may say that CAT added `/.cat/sessions/` to the project's `.gitignore`. Show that text to the user with
 		the rest of the result. The user commits that change: do not stage or commit it yourself. `start` accepts a
 		project whose only uncommitted change is those lines.
