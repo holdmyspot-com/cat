@@ -420,6 +420,234 @@ public final class TierMappingReleaseTest
 	}
 
 	/**
+	 * When every problem type finds a tier, the command also writes the evidence file beside the mapping, which holds for
+	 * each problem type the cases that each round ran and, for each tier that ran, its answer to each case and whether
+	 * the answer was correct, and nothing else: no credential and no session transcript. The report names the file.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void writesTheEvidenceOfTheMeasurement() throws IOException
+	{
+		// Requirement: R-E28
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("tier-release-"));
+			Path agents = cleanup.add(Files.createTempDirectory(project, "agents-"));
+			writeDefinitions(agents, "md");
+			Path output = project.resolve("claude.json");
+			Map<TierProblemType, AgentTier> passesAt = new EnumMap<>(TierProblemType.class);
+			for (TierProblemType problemType : TierProblemType.values())
+				passesAt.put(problemType, AgentTier.LOW);
+			passesAt.put(TierProblemType.BLOCKING, AgentTier.MEDIUM);
+			try (TestOptimizerCommandScope<FakeSessionPort> scope = TestOptimizerCommandScope.of(Harness.CLAUDE, project))
+			{
+				FakeSessionPort sessions = scope.sessions();
+				script(scope, sessions, passesAt);
+				scope.agentsFolder(agents);
+				sessions.supplyAuthentication(new AuthenticationEvidence(project.toAbsolutePath(),
+					List.of("CLAUDE_CODE_OAUTH_TOKEN")));
+
+				Run run = run(scope, COMMAND, "claude", output.toString(), CONFIRMATION);
+
+				requireThat(run.exit(), "exit").isEqualTo(0);
+				Path evidenceFile = evidenceFile(output);
+				requireThat(run.report().path("evidence_file").asString(), "evidenceFile").
+					isEqualTo(evidenceFile.toString());
+				String text = Files.readString(evidenceFile);
+				requireThat(text, "text").doesNotContain("CLAUDE_CODE_OAUTH_TOKEN");
+				JsonNode evidence = JSON.readTree(text);
+				requireThat(new ArrayList<>(evidence.propertyNames()), "fields").
+					isEqualTo(List.of("harness", "problem_types"));
+				requireThat(evidence.path("harness").asString(), "harness").isEqualTo("claude");
+				requireThat(evidence.path("problem_types").size(), "problemTypes").
+					isEqualTo(TierProblemType.values().length);
+				JsonNode blocking = problemTypeEvidence(evidence, TierProblemType.BLOCKING);
+				requireThat(blocking.path("agent").asString(), "agent").
+					isEqualTo(TierProblemType.BLOCKING.role().label());
+				requireThat(blocking.path("passed").asBoolean(), "passed").isTrue();
+				requireThat(blocking.path("tier").asString(), "tier").isEqualTo("medium");
+				requireThat(blocking.path("rounds").size(), "rounds").isEqualTo(1);
+				JsonNode round = blocking.path("rounds").get(0);
+				JsonNode cases = round.path("cases");
+				requireThat(cases.size(), "cases").isEqualTo(6);
+				JsonNode first = cases.get(0);
+				requireThat(first.path("id").asString(), "id").isEqualTo("case-1");
+				requireThat(first.path("correct_answer").asString(), "correctAnswer").
+					isEqualTo(TierProblemType.BLOCKING.label());
+				requireThat(first.path("input").size(), "input").isEqualTo(TierProblemType.BLOCKING.inputNames().size());
+				requireThat(first.path("input").path(TierProblemType.BLOCKING.inputNames().iterator().next()).asString(),
+					"inputText").contains("case-1");
+				JsonNode tiers = round.path("tiers");
+				requireThat(tiers.size(), "tiers").isEqualTo(2);
+				JsonNode low = tiers.get(0);
+				requireThat(low.path("tier").asString(), "lowTier").isEqualTo("low");
+				requireThat(low.path("model").asString(), "model").isEqualTo("model-low");
+				requireThat(low.path("effort").asString(), "effort").isEqualTo("effort-low");
+				JsonNode lowFirst = low.path("answers").get(0);
+				requireThat(lowFirst.path("case_id").asString(), "caseId").isEqualTo("case-1");
+				requireThat(lowFirst.path("correct_answer").asString(), "expected").
+					isEqualTo(TierProblemType.BLOCKING.label());
+				requireThat(lowFirst.path("answer").asString(), "answer").
+					isEqualTo(TierProblemType.BLOCKING.otherAnswer());
+				requireThat(lowFirst.path("correct").asBoolean(), "correct").isFalse();
+				requireThat(low.path("answers").size(), "answers").isEqualTo(6);
+				JsonNode medium = tiers.get(1);
+				requireThat(medium.path("tier").asString(), "mediumTier").isEqualTo("medium");
+				for (JsonNode answer : medium.path("answers"))
+					requireThat(answer.path("correct").asBoolean(), "mediumCorrect").isTrue();
+				JsonNode linter = problemTypeEvidence(evidence, TierProblemType.SELF_RECOVERING);
+				requireThat(linter.path("rounds").get(0).path("tiers").size(), "tiersAtLow").isEqualTo(1);
+			}
+		}
+	}
+
+	/**
+	 * When a problem type has no tier that answers every problem type case correctly, the command writes the evidence
+	 * file anyway, beside the mapping that it does not write. The evidence holds the cases of both rounds, so that the
+	 * first round's void case and its replacement can both be read, with every tier's answer to each case, and the
+	 * report names the file.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void writesEvidenceOfARefusedMapping() throws IOException
+	{
+		// Requirement: R-E28
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("tier-release-"));
+			Path agents = cleanup.add(Files.createTempDirectory(project, "agents-"));
+			writeDefinitions(agents, "md");
+			Path output = project.resolve("claude.json");
+			Map<TierProblemType, AgentTier> passesAt = new EnumMap<>(TierProblemType.class);
+			for (TierProblemType problemType : TierProblemType.values())
+				passesAt.put(problemType, AgentTier.LOW);
+			TierProblemType failing = TierProblemType.SELF_RECOVERING;
+			passesAt.remove(failing);
+			try (TestOptimizerCommandScope<FakeSessionPort> scope = TestOptimizerCommandScope.of(Harness.CLAUDE, project))
+			{
+				FakeSessionPort sessions = scope.sessions();
+				script(scope, sessions, passesAt);
+				scope.agentsFolder(agents);
+				sessions.supplyAuthentication(new AuthenticationEvidence(project.toAbsolutePath(),
+					List.of("CLAUDE_CODE_OAUTH_TOKEN")));
+
+				Run run = run(scope, COMMAND, "claude", output.toString(), CONFIRMATION);
+
+				requireThat(run.exit(), "exit").isEqualTo(1);
+				requireThat(Files.exists(output), "outputExists").isFalse();
+				Path evidenceFile = evidenceFile(output);
+				requireThat(run.report().path("evidence_file").asString(), "evidenceFile").
+					isEqualTo(evidenceFile.toString());
+				JsonNode evidence = JSON.readTree(Files.readString(evidenceFile));
+				requireThat(evidence.path("problem_types").size(), "problemTypes").
+					isEqualTo(TierProblemType.values().length);
+				JsonNode problemType = problemTypeEvidence(evidence, failing);
+				requireThat(problemType.path("passed").asBoolean(), "passed").isFalse();
+				requireThat(problemType.path("tier").asString(), "tier").isEqualTo("high");
+				JsonNode rounds = problemType.path("rounds");
+				requireThat(rounds.size(), "rounds").isEqualTo(2);
+				JsonNode firstRound = rounds.get(0);
+				requireThat(firstRound.path("cases").get(0).path("id").asString(), "voidCase").isEqualTo("case-1");
+				requireThat(firstRound.path("tiers").size(), "firstRoundTiers").isEqualTo(3);
+				JsonNode secondRound = rounds.get(1);
+				JsonNode replacement = secondRound.path("cases").get(0);
+				requireThat(replacement.path("id").asString(), "replacementId").isEqualTo("case-1-r1");
+				requireThat(replacement.path("correct_answer").asString(), "replacementAnswer").
+					isEqualTo(failing.label());
+				requireThat(replacement.path("input").path(failing.inputNames().iterator().next()).asString(),
+					"replacementText").contains("replacement");
+				requireThat(secondRound.path("cases").size(), "secondRoundCases").isEqualTo(6);
+				requireThat(secondRound.path("tiers").size(), "secondRoundTiers").isEqualTo(3);
+				for (JsonNode tier : secondRound.path("tiers"))
+				{
+					JsonNode answers = tier.path("answers");
+					requireThat(answers.get(0).path("case_id").asString(), "caseId").isEqualTo("case-1-r1");
+					requireThat(answers.get(0).path("answer").asString(), "answer").isEqualTo(failing.otherAnswer());
+					requireThat(answers.get(0).path("correct").asBoolean(), "correct").isFalse();
+					requireThat(answers.get(1).path("correct").asBoolean(), "secondCorrect").isTrue();
+				}
+			}
+		}
+	}
+
+	/**
+	 * When the measurement stops before it finishes a problem type, the command replaces the evidence file of an earlier
+	 * run, so that no file beside the output describes a run other than the latest one. The evidence names the
+	 * problem types that finished, which is none here.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void replacesEarlierEvidence() throws IOException
+	{
+		// Requirement: R-E28
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("tier-release-"));
+			Path agents = cleanup.add(Files.createTempDirectory(project, "agents-"));
+			writeDefinitions(agents, "md");
+			Path output = project.resolve("claude.json");
+			Path evidenceFile = evidenceFile(output);
+			Files.writeString(evidenceFile, "earlier evidence");
+			try (TestOptimizerCommandScope<FakeSessionPort> scope = TestOptimizerCommandScope.of(Harness.CLAUDE, project))
+			{
+				FakeSessionPort sessions = scope.sessions();
+				scope.agentsFolder(agents);
+				sessions.supplyAuthentication(new AuthenticationEvidence(project.toAbsolutePath(),
+					List.of("CLAUDE_CODE_OAUTH_TOKEN")));
+				sessions.onStart(session -> session.end(new SessionResult.Failed("The fake session ended.", List.of())));
+
+				Run run = run(scope, COMMAND, "claude", output.toString(), CONFIRMATION);
+
+				requireThat(run.exit(), "exit").isEqualTo(1);
+				requireThat(Files.exists(output), "outputExists").isFalse();
+				requireThat(run.report().path("evidence_file").asString(), "evidenceFile").
+					isEqualTo(evidenceFile.toString());
+				JsonNode evidence = JSON.readTree(Files.readString(evidenceFile));
+				requireThat(evidence.path("harness").asString(), "harness").isEqualTo("claude");
+				requireThat(evidence.path("problem_types").size(), "problemTypes").isEqualTo(0);
+			}
+		}
+	}
+
+	/**
+	 * A command that refuses before it starts a session measures nothing, so it writes no evidence file and names none
+	 * in its report.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void writesNoEvidenceWhenItRefuses() throws IOException
+	{
+		// Requirement: R-E28
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("tier-release-"));
+			Path output = project.resolve("claude.json");
+			Path evidenceFile = evidenceFile(output);
+			Run unconfirmed;
+			try (TestOptimizerCommandScope<FakeSessionPort> scope = TestOptimizerCommandScope.of(Harness.CLAUDE, project))
+			{
+				unconfirmed = run(scope, COMMAND, "claude", output.toString());
+			}
+			Run apiKey;
+			try (TestOptimizerCommandScope<FakeSessionPort> scope = TestOptimizerCommandScope.of(Harness.CLAUDE, project))
+			{
+				scope.sessions().supplyAuthentication(new AuthenticationEvidence(project.toAbsolutePath(),
+					List.of("ANTHROPIC_API_KEY")));
+				apiKey = run(scope, COMMAND, "claude", output.toString(), CONFIRMATION);
+			}
+
+			requireThat(unconfirmed.exit(), "unconfirmedExit").isEqualTo(2);
+			requireThat(apiKey.exit(), "apiKeyExit").isEqualTo(1);
+			requireThat(Files.exists(evidenceFile), "evidenceExists").isFalse();
+			requireThat(apiKey.report().has("evidence_file"), "reportNamesEvidence").isFalse();
+		}
+	}
+
+	/**
 	 * On Codex the command runs on the login path that Codex sessions already resolve, whatever names its evidence gives,
 	 * and records the digests of the {@code toml} definitions of the Codex plugin.
 	 *
@@ -534,6 +762,34 @@ public final class TierMappingReleaseTest
 					isEqualTo(1);
 			}
 		}
+	}
+
+	/**
+	 * Returns the evidence file that the command writes beside an output file.
+	 *
+	 * @param output the output file
+	 * @return the file, which carries the output file's name and the suffix {@code .evidence.json}
+	 */
+	private static Path evidenceFile(Path output)
+	{
+		return output.resolveSibling(output.getFileName() + ".evidence.json");
+	}
+
+	/**
+	 * Returns the evidence of one problem type.
+	 *
+	 * @param evidence    the evidence document
+	 * @param problemType the problem type
+	 * @return the problem type's evidence
+	 */
+	private static JsonNode problemTypeEvidence(JsonNode evidence, TierProblemType problemType)
+	{
+		for (JsonNode candidate : evidence.path("problem_types"))
+		{
+			if (candidate.path("problem_type").asString().equals(problemType.label()))
+				return candidate;
+		}
+		throw new AssertionError("The evidence has no problem type " + problemType.label());
 	}
 
 	/**

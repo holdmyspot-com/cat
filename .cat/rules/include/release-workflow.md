@@ -128,6 +128,18 @@ generate the file again:
 	problem type found a tier that answered every case. Otherwise it writes nothing, exits with a failure and names each
 	such problem type with its counts. It reports the pairs it measured, each tier's correct counts, the number of
 	sessions and the summed token usage, also on failure, and never prints a credential.
+
+	Whenever the command measures, it also writes an evidence file beside the file that it was told to write, named
+	`<output file name>.evidence.json` (`claude.json.evidence.json` and `codex.json.evidence.json` for the commands
+	above), and names it as `evidence_file` in its report. It writes it when it writes the mapping and when it refuses
+	the mapping, replacing the file of an earlier run. For each problem type that it finished, the evidence file holds
+	the cases that each round ran (the identifier, the correct answer and the input texts) and, for each tier that ran,
+	its answer to each case and whether the answer was correct. It holds no credential and no session transcript. When
+	the command refuses the mapping because no tier answered every case of a problem type, read that problem type's
+	entry there before deciding whether the tiers or a made-up case is wrong. If two tiers missed the same case, read
+	the case's text and its correct answer: a case that the correct answer does not fit is a defect of the case, not of
+	the tiers. After reading it, delete it before the build of step 4 and do not commit it: the commands above write it
+	into the bundled folder, and the build packages every file of that folder.
 4. Build again and commit both files with the change that made them stale. Then change
 	`BundledTierMappingFilesTest.shippedMappingIsEmptyOrComplete` to require a complete mapping, so that a file that
 	loses entries fails the build.

@@ -36,7 +36,9 @@ import tools.jackson.databind.node.ObjectNode;
  * author's and each tier's, run through the harness's own runner on the login that the source home gives, and the
  * command refuses before it starts one when that login is the Claude API key. It writes the file only when every
  * problem type has a tier that answered every problem type case correctly, and reports the pairs that it measured and
- * the tokens that its sessions used.
+ * the tokens that its sessions used. Whether or not it writes the file, it writes an evidence file beside it, named
+ * {@code <output file name>.evidence.json}, which holds the cases and each tier's answers for each problem type that it
+ * finished ({@link TierMappingEvidence}).
  * <p>
  * <b>Thread Safety:</b> This class is not thread-safe.
  */
@@ -54,7 +56,10 @@ final class TierMappingRelease
 	private final Harness harness;
 	private final Path output;
 	private final PrintStream out;
-	private final List<TierMappingEntry> measured = new ArrayList<>();
+	private final Path evidenceFile;
+	private final List<TierMeasurement.Measured> measured = new ArrayList<>();
+	private boolean evidenceWritten;
+	private String evidenceFailure = "";
 	private int sessions;
 	private int unreported;
 	private long input;
@@ -135,6 +140,7 @@ final class TierMappingRelease
 		this.scope = scope;
 		this.harness = harness;
 		this.output = output;
+		this.evidenceFile = TierMappingEvidence.fileFor(output);
 		this.out = out;
 	}
 
@@ -160,15 +166,23 @@ final class TierMappingRelease
 			Optional<AuthenticationEvidence> authentication = scope.sessions().authentication();
 			Path work = cleanup.add(Files.createTempDirectory(scope.temporaryDirectory(), "tier-mapping-"));
 			TierMeasurement measurement = scope.tierMeasurement(this::runSession, work);
-			BundledTierMapping mapping = BundledTierMappingGenerator.generate(harness.commandName(), problemType ->
+			BundledTierMapping mapping;
+			try
 			{
-				TierMappingEntry entry = measurement.measure(problemType, harness.commandName()).entry();
-				measured.add(entry);
-				return entry;
-			}, scope.agentsFolder(), extension());
+				mapping = BundledTierMappingGenerator.generate(harness.commandName(), problemType ->
+				{
+					TierMeasurement.Measured result = measurement.measure(problemType, harness.commandName());
+					measured.add(result);
+					return result.entry();
+				}, scope.agentsFolder(), extension());
+			}
+			finally
+			{
+				writeEvidence();
+			}
 			BundledTierMappingGenerator.write(scope.json(), mapping, output);
 			ObjectNode report = report("generated", "Wrote the bundled tier mapping of " + harness.commandName() +
-				" to " + output + ".");
+				" to " + output + "." + evidenceNotice());
 			authentication.ifPresent(evidence -> report.set("authentication", evidence.toJson(scope.json())));
 			out.println(scope.json().writeValueAsString(report));
 			return 0;
@@ -182,6 +196,37 @@ final class TierMappingRelease
 			Thread.currentThread().interrupt();
 			return failure("The measurement was interrupted, and no file was written.");
 		}
+	}
+
+	/**
+	 * Writes the evidence file of the problem types that the measurement finished, whether the measurement succeeded,
+	 * found no tier for a problem type, or stopped. A failure to write it does not replace the measurement's own result:
+	 * it is kept for {@link #report(String, String)}, which names it.
+	 */
+	private void writeEvidence()
+	{
+		try
+		{
+			TierMappingEvidence.write(scope.json(), evidenceFile, harness.commandName(), measured);
+			evidenceWritten = true;
+		}
+		catch (IOException e)
+		{
+			evidenceFailure = "The evidence file " + evidenceFile + " cannot be written: " + e;
+		}
+	}
+
+	/**
+	 * Returns the sentence that tells the reader where the evidence of the measurement is.
+	 *
+	 * @return a sentence that starts with a space and names the evidence file, or an empty string if the file was not
+	 *         written
+	 */
+	private String evidenceNotice()
+	{
+		if (!evidenceWritten)
+			return "";
+		return " The cases and each tier's answers are in " + evidenceFile + ".";
 	}
 
 	/**
@@ -288,8 +333,9 @@ final class TierMappingRelease
 		report.put("message", message);
 		report.put("harness", harness.commandName());
 		ArrayNode pairs = report.putArray("pairs");
-		for (TierMappingEntry entry : measured)
+		for (TierMeasurement.Measured result : measured)
 		{
+			TierMappingEntry entry = result.entry();
 			ObjectNode pair = pairs.addObject();
 			pair.put("agent", entry.role().label());
 			pair.put("problem_type", entry.problemType().label());
@@ -307,6 +353,10 @@ final class TierMappingRelease
 				}
 			}
 		}
+		if (evidenceWritten)
+			report.put("evidence_file", evidenceFile.toString());
+		if (!evidenceFailure.isEmpty())
+			report.put("evidence_error", evidenceFailure);
 		report.put("sessions", sessions);
 		ObjectNode tokens = report.putObject("tokens");
 		tokens.put("input", input);
@@ -325,7 +375,7 @@ final class TierMappingRelease
 	 */
 	private int failure(String message)
 	{
-		out.println(scope.json().writeValueAsString(report("error", message)));
+		out.println(scope.json().writeValueAsString(report("error", message + evidenceNotice())));
 		return 1;
 	}
 
