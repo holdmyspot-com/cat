@@ -61,6 +61,9 @@ task-specific commentary. A generic progress acknowledgement that does not name 
 When you need information that this conversation held before its context was compacted and that your context no longer
 shows, lazy load `../include/common/lost-context.md` before you ask the user about it.
 
+Before you ask the user to approve work that makes many model calls or spends usage that the user pays for, and before
+you hand such work to another agent, lazy load `../include/common/cost-estimates.md`.
+
 Lazy load a rule once when its trigger first applies in a conversation, then reuse that loaded guidance for later
 matching work. Read it again only after the conversation context resets or when the rule might have changed since it was
 loaded.
