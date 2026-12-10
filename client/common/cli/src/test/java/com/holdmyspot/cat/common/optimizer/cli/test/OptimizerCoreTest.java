@@ -11447,6 +11447,45 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * A background driver that dies of an uncaught exception records its end with the exception as the cause, so that
+	 * a later {@code status} names the exception and does not call the driver killed from outside. The exception
+	 * still reaches the caller. Starting the campaign creates a real Git repository and worktrees, which makes the
+	 * case last about a second. The test keeps that boundary because it asserts the files that the real background
+	 * command writes.
+	 *
+	 * @throws Exception if the fixture cannot be used
+	 */
+	@Test
+	public void backgroundDriverRecordsCrash() throws Exception
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Repository repository = repository(cleanup, _ -> singleTestDerivation());
+			String[] campaign = new String[1];
+			try
+			{
+				repository.core().background(() ->
+				{
+					campaign[0] = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+					throw new IllegalStateException("The fixture's driver crashed.");
+				});
+				throw new AssertionError("The crash did not reach the caller");
+			}
+			catch (IllegalStateException e)
+			{
+				requireThat(e.getMessage(), "message").isEqualTo("The fixture's driver crashed.");
+			}
+			Path lockFile = FileCampaignStore.lockFile(repository.campaigns(), campaign[0]);
+			BackgroundDriver.Ended ended = BackgroundDriver.ended(lockFile, JSON).orElseThrow();
+			requireThat(ended.reason(), "recordedreason").contains("IllegalStateException").
+				contains("The fixture's driver crashed.");
+			requireThat(repository.core().status(campaign[0]).summary(ZoneOffset.UTC), "status").
+				contains("The background driver ended without reporting a status: ").
+				contains("IllegalStateException").doesNotContain("killed from outside");
+		}
+	}
+
+	/**
 	 * A background command whose result is still {@code running} reports that the driver paused and that no reason
 	 * is recorded, because nothing in this path records one. It does not send the reader to {@code status} for a
 	 * reason that {@code status} does not hold.
@@ -12199,45 +12238,69 @@ public final class OptimizerCoreTest
 
 	/**
 	 * Verifies that a drafted test whose workspace file lands on a path that the project already holds is refused to the
-	 * contract author, which opens a lint repair round, instead of ending the command with an exception: the first
-	 * {@code start} returns {@code running} with the round's notice and the refusal's message, and the next
-	 * {@code start}, which reuses the drafted tests, starts the round.
+	 * contract author in its correction turn, whatever the test's assertions are, instead of ending the command with
+	 * an exception: the correction names the test, the test case and the path, and the corrected proposal is
+	 * presented.
 	 */
 	@Test
-	public void workspaceCollisionOpensRepairRound() throws Exception
+	public void workspaceCollisionGoesToAuthor() throws Exception
 	{
 		// Requirement: R-I92
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Repository repository = repository(scope, _ -> derivation(output ->
+			Repository repository = repository(scope, reply ->
 			{
-				ObjectNode test = (ObjectNode) output.get("tests").get(0);
-				test.putArray("workspace_files").addObject().put("path", "CLAUDE.md").put("content", "Another file.\n");
-			}));
-			// The round's session ends without a result, which this test does not examine
-			repository.authorEnd().set(number ->
-			{
-				if (number >= 1)
-					return new SessionResult.Failed("The round fixture stopped.", List.of());
-				return null;
+				if (reply == 0)
+					return collidingDerivation();
+				return singleTestDerivation();
 			});
-			List<String> start = List.of("start", "CLAUDE.md");
 
-			ObjectNode first = output(repository, start);
+			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
 
-			requireThat(first.get("status").asString(), "status").withContext(first.toString(), "first").
-				isEqualTo("running");
-			requireThat(first.get("summary").asString(), "notice").contains("prompt test `formatting`").
-				contains("A workspace file lands at a path that the workspace holds").
-				contains("The contract author is revising the test (round 1)");
-			requireThat(repository.sessions().developmentTrials(), "pilotTrials").isEmpty();
-
-			output(repository, start);
-
-			List<SessionRequest> authors = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR);
-			requireThat(authors.size(), "roundAuthors").isGreaterThan(1);
-			requireThat(authors.get(1).turns().getFirst(), "round").startsWith(LINT_REPAIR_ROUND);
+			requireThat(result.message(), "message").isNull();
+			requireThat(repository.sessions().followUps, "followUps").size().isEqualTo(1);
+			requireThat(repository.sessions().followUps.getFirst(), "correction").contains("Prompt test `formatting`").
+				contains("CLAUDE.md: A workspace file lands at a path that the workspace holds");
+			requireThat(Files.exists(repository.directory(result.status().campaignId()).resolve("held_out/proposal.json")),
+				"proposalFileExists").isTrue();
 		}
+	}
+
+	/**
+	 * Verifies that a collision that the contract author does not correct ends the command with a refusal and not an
+	 * exception, and that the next {@code start} meets the same refusal without a crash and sends the author the same
+	 * correction.
+	 */
+	@Test
+	public void uncorrectedCollisionIsRefused() throws Exception
+	{
+		// Requirement: R-I92
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> collidingDerivation());
+
+			CommandResult first = repository.core().start(Path.of("CLAUDE.md"));
+			CommandResult second = repository.core().start(Path.of("CLAUDE.md"));
+
+			requireThat(first.message(), "first").contains("The contract author's proposal is invalid").
+				contains("A workspace file lands at a path that the workspace holds");
+			requireThat(second.message(), "second").contains("A workspace file lands at a path that the workspace holds");
+			requireThat(repository.sessions().followUps.size(), "followUps").isEqualTo(2);
+		}
+	}
+
+	/**
+	 * Returns a contract author output whose test has a workspace file on a path that the project holds.
+	 *
+	 * @return the output as JSON text
+	 */
+	private static String collidingDerivation()
+	{
+		return derivation(OptimizerCoreTest.class, "derivation-one-test.json", output ->
+		{
+			ObjectNode test = (ObjectNode) output.get("tests").get(0);
+			test.putArray("workspace_files").addObject().put("path", "CLAUDE.md").put("content", "Another file.\n");
+		});
 	}
 
 	/**

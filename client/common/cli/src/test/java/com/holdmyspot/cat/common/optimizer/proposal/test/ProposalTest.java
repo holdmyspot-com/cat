@@ -4161,6 +4161,66 @@ public final class ProposalTest
 	}
 
 	/**
+	 * Verifies that a test whose assertions all use reply tools, so that none of its examples stages the project, is
+	 * still refused when a test case's workspace file lands on a path that the project holds (design section 4.4), and
+	 * that the refusal names the test, the test case and the path.
+	 *
+	 * @throws IOException if the draft cannot be written
+	 */
+	@Test
+	public void refusesWorkspaceCollisionOfReplyOnlyTest() throws IOException
+	{
+		// Requirement: R-L15
+		SessionResult.Completed result = session(changedDerivation(proposal ->
+		{
+			ObjectNode test = (ObjectNode) proposal.at("/tests/1");
+			((ObjectNode) test.at("/assertions/0")).put("tool", "pattern \"{{expected_outcome}}\"").
+				put("on_tool_failure", "fail").put("evidence_scope", "response");
+			test.putArray("workspace_files").addObject().put("path", "notes.md").put("content", "Notes.\n");
+		}));
+		Files.writeString(result.effects().resolve("notes.md"), "The project's notes.\n", UTF_8);
+
+		try
+		{
+			contractAuthor.proposal(result, PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
+			throw new AssertionError("Expected the proposal to refuse the workspace file");
+		}
+		catch (InvalidProposalException e)
+		{
+			requireThat(e.getMessage(), "problems").contains("plain_list").contains("values file case 1").
+				contains("notes.md: A workspace file lands at a path that the workspace holds");
+		}
+	}
+
+	/**
+	 * Verifies that the check of workspace files covers every test case of a test, not only the cases that its examples
+	 * use: a workspace file whose path holds a variable collides for one case only, and that case is refused.
+	 *
+	 * @throws IOException if the draft cannot be written
+	 */
+	@Test
+	public void refusesWorkspaceCollisionOfAnyTestCase() throws IOException
+	{
+		// Requirement: R-L15
+		SessionResult.Completed result = session(changedDerivation(proposal ->
+			((ObjectNode) proposal.at("/tests/0")).putArray("workspace_files").addObject().
+				put("path", "{{audience}}.md").put("content", "Notes.\n")));
+		Files.writeString(result.effects().resolve("a novice.md"), "The project's notes.\n", UTF_8);
+
+		try
+		{
+			contractAuthor.proposal(result, PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
+			throw new AssertionError("Expected the proposal to refuse the workspace file");
+		}
+		catch (InvalidProposalException e)
+		{
+			requireThat(e.getMessage(), "problems").contains("formatting").
+				contains("a novice.md: A workspace file lands at a path that the workspace holds").
+				doesNotContain("an expert.md");
+		}
+	}
+
+	/**
 	 * Verifies that a mechanical refusal retains the examples of the tests that passed their mechanical checks.
 	 *
 	 * @throws IOException if the authored draft cannot be read or written

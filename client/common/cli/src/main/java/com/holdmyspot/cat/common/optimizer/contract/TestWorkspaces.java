@@ -12,6 +12,7 @@ import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 
 /**
@@ -46,22 +47,8 @@ public final class TestWorkspaces
 		requireThat(files, "files").isNotNull();
 		requireThat(testCase, "testCase").isNotNull();
 		requireThat(workspace, "workspace").isNotNull();
+		requireFree(files, testCase, workspace, _ -> false);
 		Map<PromptTestFiles.WorkspaceEntry, String> targets = files.targets(testCase);
-		for (String target : targets.values())
-		{
-			if (Files.exists(workspace.resolve(target), LinkOption.NOFOLLOW_LINKS))
-				throw new WorkspaceCollisionException(target, "A workspace file lands at a path that the workspace holds");
-			for (int slash = target.indexOf('/'); slash != -1; slash = target.indexOf('/', slash + 1))
-			{
-				String parent = target.substring(0, slash);
-				Path path = workspace.resolve(parent);
-				if (Files.exists(path, LinkOption.NOFOLLOW_LINKS) && !Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS))
-				{
-					throw new WorkspaceCollisionException(parent, "A workspace file needs this path as a directory, but " +
-						"the workspace holds a file there");
-				}
-			}
-		}
 
 		List<Path> created = new ArrayList<>();
 		try
@@ -95,6 +82,47 @@ public final class TestWorkspaces
 				}
 			}
 			throw e;
+		}
+	}
+
+	/**
+	 * Verifies that no workspace file of a test case lands on a path that a workspace holds, or needs as a directory a
+	 * path where the workspace holds a file, without writing anything.
+	 *
+	 * @param files     the prompt test's files
+	 * @param testCase  a valid test case of the prompt test
+	 * @param workspace a directory that holds the files that a trial's workspace holds before the workspace files
+	 *                  arrive, such as the staged source or the project that it is staged from
+	 * @param omitted   whether the workspace leaves out a path of {@code workspace}, as the staging that copies the
+	 *                  project does for the paths that trials do not receive; an omitted path does not collide
+	 * @throws NullPointerException        if any of the arguments are null
+	 * @throws IllegalArgumentException    if the prompt test rejects the test case
+	 * @throws WorkspaceCollisionException if a workspace file's path exists in the workspace, or one of its parent
+	 *                                     directories exists as another kind of file
+	 */
+	public static void requireFree(PromptTestFiles files, TestCase testCase, Path workspace, Predicate<Path> omitted)
+		throws WorkspaceCollisionException
+	{
+		requireThat(files, "files").isNotNull();
+		requireThat(testCase, "testCase").isNotNull();
+		requireThat(workspace, "workspace").isNotNull();
+		requireThat(omitted, "omitted").isNotNull();
+		for (String target : files.targets(testCase).values())
+		{
+			Path held = workspace.resolve(target);
+			if (Files.exists(held, LinkOption.NOFOLLOW_LINKS) && !omitted.test(held))
+				throw new WorkspaceCollisionException(target, "A workspace file lands at a path that the workspace holds");
+			for (int slash = target.indexOf('/'); slash != -1; slash = target.indexOf('/', slash + 1))
+			{
+				String parent = target.substring(0, slash);
+				Path path = workspace.resolve(parent);
+				if (Files.exists(path, LinkOption.NOFOLLOW_LINKS) && !Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS) &&
+					!omitted.test(path))
+				{
+					throw new WorkspaceCollisionException(parent, "A workspace file needs this path as a directory, but " +
+						"the workspace holds a file there");
+				}
+			}
 		}
 	}
 

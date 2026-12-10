@@ -14,6 +14,7 @@ import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestWorkspaces;
 import com.holdmyspot.cat.common.optimizer.contract.TrialRecord;
 import com.holdmyspot.cat.common.optimizer.contract.UndecidableToolException;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceCollisionException;
 import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks.PreparedExample;
 import com.holdmyspot.cat.common.optimizer.workspace.FileTree;
@@ -143,6 +144,7 @@ final class ExampleChecks
 		PromptTest.Draft draft = test.draft().orElseThrow();
 		Map<String, Set<String>> examples = exampleIds(draft.exampleDirectories());
 		List<PreparedExample> checks = new ArrayList<>();
+		boolean collides = checkWorkspaceFiles(test, files, orderedCases, project, excluded, problems);
 		for (MappedAssertion mapped : test.assertions())
 		{
 			Assertion assertion = mapped.assertion();
@@ -179,6 +181,12 @@ final class ExampleChecks
 					if (passing && tool.examinesOnlyReplies() && !passed)
 						problems.add(name + ": " + tool.name() + " failed a passing example.");
 				}
+				catch (WorkspaceCollisionException e)
+				{
+					// The check of every test case's workspace files reported it, once for each case
+					if (!collides)
+						problems.add(name + ": " + e.getMessage());
+				}
 				catch (IOException | UndecidableToolException | IllegalArgumentException e)
 				{
 					problems.add(name + ": " + e.getMessage());
@@ -186,6 +194,45 @@ final class ExampleChecks
 			}
 		}
 		return checks;
+	}
+
+	/**
+	 * Refuses each test case whose workspace file lands on a path that the staged project holds, or needs as a
+	 * directory a path where it holds a file (design section 4.4). It examines every test case of the values file,
+	 * whatever the test's assertions are and whichever test cases its examples use, because a trial stages the project
+	 * and then the test case's workspace files whether or not an example does.
+	 *
+	 * @param test the parsed prompt test
+	 * @param files the prompt test's source files
+	 * @param orderedCases the test cases in the values file's order
+	 * @param project the base project
+	 * @param excluded the paths relative to the project that trials do not receive
+	 * @param problems receives a problem for each collision, once for each test case and path
+	 * @return whether a test case's workspace file collides
+	 */
+	private static boolean checkWorkspaceFiles(PromptTest test, PromptTestFiles files, List<TestCase> orderedCases,
+		Path project, Set<Path> excluded, List<String> problems)
+	{
+		boolean collides = false;
+		for (int i = 0; i < orderedCases.size(); ++i)
+		{
+			try
+			{
+				TestWorkspaces.requireFree(files, orderedCases.get(i), project,
+					path -> excluded.stream().anyMatch(project.relativize(path)::startsWith));
+			}
+			catch (WorkspaceCollisionException e)
+			{
+				collides = true;
+				problems.add("Prompt test `" + test.id() + "`, values file case " + (i + 1) + ": " + e.getMessage() +
+					". Give the workspace file another path.");
+			}
+			catch (IllegalArgumentException _)
+			{
+				// The mechanical checks of the test case report it
+			}
+		}
+		return collides;
 	}
 
 	/**

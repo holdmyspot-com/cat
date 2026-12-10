@@ -301,7 +301,7 @@ public final class OptimizerCore implements Core
 		backgroundStart = scope.clock().instant();
 		try
 		{
-			CommandResult result = operation.run();
+			CommandResult result = runBackground(operation);
 			// The user sees why the contract author revises a test, and the same command starts the round
 			if (result.status() != null && result.status().status().label().equals("running") && !lintRunning)
 				result = new CommandResult(SliceReports.awaiting(
@@ -359,6 +359,56 @@ public final class OptimizerCore implements Core
 			}
 			backgroundDrivers.clear();
 		}
+	}
+
+	/**
+	 * Runs the background operation. A driver that ends with an exception records its end, with the exception as the
+	 * cause, before the exception reaches the caller, so that a later {@code status} names the cause and does not
+	 * call the driver killed from outside.
+	 *
+	 * @param operation the operation that the driver runs
+	 * @return the operation's result
+	 * @throws CommandRefusedException if the operation is refused
+	 * @throws IOException if the operation fails
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	private CommandResult runBackground(Core.Operation operation)
+		throws CommandRefusedException, IOException, InterruptedException
+	{
+		try
+		{
+			return operation.run();
+		}
+		catch (CommandRefusedException | IOException | InterruptedException | RuntimeException | Error e)
+		{
+			try
+			{
+				recordBackgroundCrash(e);
+			}
+			catch (IOException | RuntimeException storageFailure)
+			{
+				e.addSuppressed(storageFailure);
+			}
+			throw e;
+		}
+	}
+
+	/**
+	 * Records that each background driver of this command ended with an exception, which is the cause that a later
+	 * {@code status} reports.
+	 *
+	 * @param cause the exception that ended the command
+	 * @throws IOException if an end record cannot be stored
+	 */
+	@SuppressWarnings("PMD.CloseResource")
+	private void recordBackgroundCrash(Throwable cause) throws IOException
+	{
+		String reason = cause.getClass().getSimpleName();
+		if (cause.getMessage() != null)
+			reason += ": " + cause.getMessage();
+		Instant ended = scope.clock().instant();
+		for (BackgroundDriver driver : backgroundDrivers.values())
+			driver.end(ended, null, reason);
 	}
 
 	/**

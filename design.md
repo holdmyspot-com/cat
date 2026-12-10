@@ -1608,6 +1608,17 @@ object when the pilot ends. The skill repeats them only after a lint repair noti
 		judge a live driver dead. A command that takes the lock discards any identity left by an earlier driver before
 		it works, so a stale file never passes for the new holder's. Only a lock with no holder is reported as "no
 		longer alive".
+	- The identity file is the driver's start record. A driver that ends on its own writes an end record
+		(`background-ended.json`: the end time, the identity's token, the status that its last report gave and the cause
+		that the report gave), which the next command that takes the lock discards with the identity. `status` reports
+		a lock with no holder and an end record of the same driver as "ended with status <status>: <cause>", with "no
+		reason recorded" when the report gave no cause. A lock with no holder and an identity with no end record of the
+		same driver is reported as ended without a record, killed from outside, such as by the host's limit on how long
+		a background command runs.
+	- A driver that ends with an exception, whether it is uncaught, an interruption or a refusal, writes its end record
+		before the exception reaches the command's caller, with no status and the exception's class name and message as
+		the cause, so that `status` names the cause and does not report the driver as killed from outside. A failure to
+		write the record is attached to the exception and does not replace it.
 	- `status` stays read-only. It reports from the latest snapshot and says that a driver holds the campaign, with the
 		driver's start time.
 	- A second `continue` returns `busy` immediately, as in a foreground slice.
@@ -3488,10 +3499,14 @@ mechanically wherever that suffices:
 	([§6.1](#61-derivation-and-confirmation), lint). Each problem names the test, the assertion and the example as the
 	author wrote it, with the evaluator's rationale, and names a test case by its position in the values file and its
 	expected outcome. A test case whose workspace file lands on a path that the base source holds ([§4.4](#44-trial-staging),
-	test case workspace files) is such a problem as well: the evaluated checks of an assertion that reads the project find it
-	when they stage the project and the test case's workspace files, and the problem carries the file system's message, which
-	names the path. The collision never ends the command or the driver, and a resumed campaign meets the same problem again
-	and starts the repair round. The author names a requirement, adds or rewrites an assertion or an example, or rewrites an
+	test case workspace files) is a problem too, and CAT finds it for every test case of every test, whatever the test's
+	assertions are and whichever test cases its examples use, because a trial stages the project and then the test case's
+	workspace files whether or not an example does. The mechanical checks find it by comparing the paths of each test
+	case's workspace files with the base project that trials receive, without writing a file, and it reaches the author in
+	the correction turn with the test, the test case's position in the values file and the path. The evaluated checks of an
+	assertion that reads the project find it again when they stage the project, as a problem of the lint repair round. The
+	collision never ends the command or the driver, and a resumed campaign meets the same problem again and starts the
+	correction or the repair round. The author names a requirement, adds or rewrites an assertion or an example, or rewrites an
 	outcome. CAT checks the corrected tests again, mechanically and then by the evaluator. A mechanical refusal of a
 	correction ends the derivation, as for any refused proposal; an evaluated refusal leaves the test failing lint. A test
 	revision ([§2.7](#27-development-commit-gate-and-edit-or-continue)) is checked the same way.
