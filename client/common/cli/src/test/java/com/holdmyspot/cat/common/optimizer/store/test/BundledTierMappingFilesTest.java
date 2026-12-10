@@ -50,21 +50,20 @@ public final class BundledTierMappingFilesTest
 
 	/**
 	 * Each harness ships a tier mapping that names the harness. The mapping lists a tier for every problem type of both
-	 * agents, or lists none: until the release step has measured the tiers on a login, the shipped file lists no entry
-	 * and a campaign measures locally.
+	 * agents: a release ships no empty mapping, because the release step measures the tiers before it publishes.
 	 *
 	 * @param harness the harness
 	 * @throws IOException if the shipped file cannot be read
 	 */
 	@Test(dataProvider = "harnesses")
-	public void shippedMappingIsEmptyOrComplete(String harness) throws IOException
+	public void shippedMappingIsComplete(String harness) throws IOException
 	{
 		// Requirement: R-E28
 		BundledTierMapping bundled = BundledTierMappings.load(JSON, harness);
 
 		requireThat(bundled.harness(), "harness").isEqualTo(harness);
-		if (!bundled.isEmpty())
-			requireThat(bundled.missing(), "missing").isEmpty();
+		requireThat(bundled.isEmpty(), "isEmpty").isFalse();
+		requireThat(bundled.missing(), "missing").isEmpty();
 	}
 
 	/**

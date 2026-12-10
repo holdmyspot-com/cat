@@ -1,7 +1,59 @@
 {
-	"format_version": 1,
-	"harness": "codex",
-	"entries": [],
-	"definition_digests": [],
-	"prompt_digests": []
+  "format_version" : 1,
+  "harness" : "codex",
+  "entries" : [ {
+    "agent" : "assertion_linter",
+    "problem_type" : "response_depends_on_actions",
+    "tier" : "medium"
+  }, {
+    "agent" : "assertion_linter",
+    "problem_type" : "actions_depends_only_on_replies",
+    "tier" : "medium"
+  }, {
+    "agent" : "assertion_linter",
+    "problem_type" : "action_decidable_by_tool",
+    "tier" : "low"
+  }, {
+    "agent" : "assertion_linter",
+    "problem_type" : "degree_word_without_measurable_condition",
+    "tier" : "medium"
+  }, {
+    "agent" : "assertion_linter",
+    "problem_type" : "assertion_needs_decomposition",
+    "tier" : "medium"
+  }, {
+    "agent" : "trial_failure_classifier",
+    "problem_type" : "blocking",
+    "tier" : "medium"
+  }, {
+    "agent" : "trial_failure_classifier",
+    "problem_type" : "self_recovering",
+    "tier" : "medium"
+  } ],
+  "definition_digests" : [ {
+    "name" : "assertion-linter-high",
+    "sha256" : "ff859b5da911fe47766f0b410fe1d03c856abf97fb72dfa46d56a6abcbbe9cc0"
+  }, {
+    "name" : "assertion-linter-low",
+    "sha256" : "6fd2d896ef20d76803ac715049ace6af8a19fbe7bc10b0b9b143e74f34fdca22"
+  }, {
+    "name" : "assertion-linter-medium",
+    "sha256" : "c8a0ba3069d424bf2c3266dc26c4c832903f14d9e432f8898e9fa3f3f9c0fb02"
+  }, {
+    "name" : "trial-failure-classifier-high",
+    "sha256" : "2534e2d817e6f9c6df7da8ba0777a7b4fc388392a88b62f6eaf84135c7c49ec0"
+  }, {
+    "name" : "trial-failure-classifier-low",
+    "sha256" : "3c8803105f0663521bc6814127b7b1208759286f297c308c46cd9a6f8c6ab5a7"
+  }, {
+    "name" : "trial-failure-classifier-medium",
+    "sha256" : "505f6c6113f72a466100b760a217911bcf230085201d0781d05ee4f628eec7fe"
+  } ],
+  "prompt_digests" : [ {
+    "agent" : "assertion_linter",
+    "sha256" : "d7607e50862878db5f81dcc56e994d99f6f4b58e0a7f823c70c2103dee5947be"
+  }, {
+    "agent" : "trial_failure_classifier",
+    "sha256" : "1eb61e36a3328a015f8f40b91a59465944d43636af86a9c0c5a5f5762e67ae96"
+  } ]
 }
