@@ -119,7 +119,11 @@ generate the file again:
 	home's login (`--home <source home>` names another one, as for a campaign). On Claude it refuses a home whose
 	credential is `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, an `apiKeyHelper`, or an Anthropic API key in CAT's
 	credential file, and says so before it starts a session; save a `claude setup-token` token with `claude-credential`
-	in that home instead. It reads the agent definitions from the running plugin's `agents` folder (`md` for Claude, `toml`
+	in that home instead. A login that Claude Code's `/login` stores cannot be used, because it cannot be shared safely
+	across several instances: it holds a refresh token, and when one instance uses that refresh token, every other
+	instance that depends on the same login loses its connection. A `claude setup-token` token is not refreshed, so
+	every session can use it at once. Do not copy a `/login` login into the home, and do not ask the user for the token:
+	the user saves it with `claude-credential set` in their own terminal. It reads the agent definitions from the running plugin's `agents` folder (`md` for Claude, `toml`
 	for Codex), measures every problem type with `TierMeasurement.measure`, and writes the file only when every
 	problem type found a tier that answered every case. Otherwise it writes nothing, exits with a failure and names each
 	such problem type with its counts. It reports the pairs it measured, each tier's correct counts, the number of
