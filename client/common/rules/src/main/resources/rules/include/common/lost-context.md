@@ -7,7 +7,7 @@
      user pointed it to the history skill, found the definition in the conversation before the compaction. The user
      ruled that the agent reads that history itself instead of asking. -->
 - An agent that needs a fact, definition, path, identifier, decision or instruction that it had before its context was
-  compacted recovers it from the conversation's own history, so that the user never has to repeat or re-explain what
+	compacted recovers it from the conversation's own history, so that the user never has to repeat or re-explain what
 	the agent was already told.
 
 ## Guidance
