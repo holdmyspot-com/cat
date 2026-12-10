@@ -4284,12 +4284,14 @@ that the candidate and both references pass in every trial needs 105 pairs ([§2
 - **Cancel and resume:** cancelling a campaign that a background driver holds first stops that driver ([§3.7](#37-process-model)); it then schedules no further calls and keeps all history and the spent allowance. Resuming
 	continues from the retained state. Only an explicit new campaign gets a fresh budget.
 	- *A new campaign for a cancelled campaign's target.* A `start` for the target of a cancelled campaign that names a
-		goal, or a file of extra permissions, that differs from the campaign's creates a new campaign with them, before
-		which it closes the cancelled campaign: its lifecycle becomes closed, so it is no longer resumable and the target
-		again has at most one resumable campaign, and its record and spent allowance stay as history. The new campaign has
-		its own budget. A `start` that names no goal and no file, or the cancelled campaign's own, closes nothing. A
-		refused `start`, for example for uncommitted changes, closes nothing. An active campaign is never closed this
-		way: its `start` is refused and says to `stop` it first.
+		goal, a file of extra permissions, or a set of evaluation harnesses
+		([§7.1](#71-shared-optimization-across-harnesses)) that differs from the campaign's creates a new campaign with
+		them (user ruling, 2026-12-10, for the set of harnesses), before which it closes the cancelled campaign: its
+		lifecycle becomes closed, so it is no longer resumable and the target again has at most one resumable campaign,
+		and its record and spent allowance stay as history. The new campaign has its own budget. A `start` that names no
+		goal, no file and no harnesses, or the cancelled campaign's own, closes nothing. A refused `start`, for example
+		for uncommitted changes or a harness that cannot load the target, closes nothing. An active campaign is never
+		closed this way: its `start` is refused and says to `stop` it first.
 - **State distinctions:** the persisted state always distinguishes:
 	- confirmed from unconfirmed contracts;
 	- development from formal evidence;
@@ -4313,7 +4315,11 @@ holds, and the driver enforces the total campaign concurrency ceiling across all
 a new campaign uses the starting harness. The explicit selection is a set of supported harness names, with order
 irrelevant. CAT refuses unknown or repeated names before dispatch or durable state changes. The selection is fixed
 for the campaign, and resume uses the recorded selection by default. CAT refuses an explicit different selection on
-resume before any state changes and reports the recorded and requested sets.
+resume before any state changes and reports the recorded and requested sets. A cancelled campaign has no resume for
+that refusal to protect, so a `start` that names a different set for the target of a cancelled campaign starts a new
+campaign with that set, as a different goal does, and closes the cancelled one ([§7](#7-campaign-lifecycle); user
+ruling, 2026-12-10). A set that differs from an active or otherwise resumable campaign's is still refused, and the
+refusal says to `stop` the campaign and then to `start` again with the set.
 
 **Proposal and pilot.** Before trials, verify that the existing runner routes and target test configurations support
 the selection and that each selected harness loads the same target prompt file. The harnesses may load it through
@@ -4401,7 +4407,9 @@ A former name is refused and is not an alias: `prompt-optimizer run <campaign>` 
 `invalid_input` status object with a message that names `continue`, and exits with status 2, as any malformed command
 does. The contract tools `contract check` and `contract workspace` and the usage request `help` keep their names. The
 `stop` command and the `stop` choice both end the campaign: `stop <campaign>` ends an active campaign, and
-`decide <campaign> stop` answers a pending decision that offers `stop`.
+`decide <campaign> stop` answers a pending decision that offers `stop`. `stop <campaign>` on a cancelled campaign
+succeeds as a no-op: it changes nothing, starts no session and says that the campaign is already cancelled (user ruling,
+2026-12-10). On a closed campaign it is refused, because that campaign is not active.
 
 The harness-specific `prompt-optimizer` launcher provides `start`, `continue`, `status`, `approve`, `request-changes`,
 `decide` and `stop`. `start` takes the target prompt file and, optionally, a repeatable `--harness <harness>` to select
@@ -4413,9 +4421,10 @@ permissions and the goal it started with, so a resume that names a file with oth
 refused, naming the added and removed writes and hosts or both goals and saying to run `stop` and then `start` again to
 start a new campaign (user ruling, 2026-11-06), while a resume that names neither, or the same contents, continues; a
 campaign that named no file asks for none. `start` never resumes a cancelled campaign (it reports the cancellation and
-the `resume` choice), so a cancelled campaign has no resume for the refusal to protect: a `start` that names another goal
-or a file with other contents for the target of a cancelled campaign is the explicit new campaign that the refusal
-asks for, and starts it ([§7](#7-campaign-lifecycle)). A session whose parent's sandbox lacks
+the `resume` choice), so a cancelled campaign has no resume for the refusal to protect: a `start` that names another
+goal, a file with other contents or, under [§7.1](#71-shared-optimization-across-harnesses), another set of harnesses
+for the target of a cancelled campaign is the explicit new campaign that the refusal asks for, and starts it
+([§7](#7-campaign-lifecycle); user ruling, 2026-12-10, for the set of harnesses). A session whose parent's sandbox lacks
 a listed write or host is refused as any requested session is.
 It reads the prompt test configuration from the target's test directory (below) and refuses a target without one, naming
 the file to write ([§4.4](#44-trial-staging)).

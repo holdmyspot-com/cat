@@ -836,7 +836,7 @@ public final class OptimizerCore implements Core
 		}
 		CampaignStore store = scope.store();
 		Registry.Opening found = Registry.open(headers(), ownerSession, root, absolute, scope.harness());
-		Header superseded = supersededCampaign(found, goal, extraPermissions);
+		Header superseded = supersededCampaign(found, goal, extraPermissions, requested);
 		Registry.Opening opening;
 		if (superseded == null)
 			opening = found;
@@ -853,7 +853,8 @@ public final class OptimizerCore implements Core
 				{
 					throw new CommandRefusedException("Campaign " + header.id() + " evaluates with " +
 						harnessNames(recorded) + ". The start command requests " + harnessNames(requested) +
-						". To change evaluation harnesses, start a new campaign.");
+						". To change evaluation harnesses, run `stop` and then `start` again to start a new " +
+							"campaign.");
 				}
 				yield recorded;
 			}
@@ -881,23 +882,27 @@ public final class OptimizerCore implements Core
 
 	/**
 	 * Returns the cancelled campaign that a {@code start} replaces. {@code start} never resumes a cancelled campaign,
-	 * so a goal or a file of extra permissions that differs from the cancelled campaign's is a request for a new
-	 * campaign, not for a resume that the campaign would refuse.
+	 * so a goal, a file of extra permissions or a set of evaluation harnesses that differs from the cancelled
+	 * campaign's is a request for a new campaign, not for a resume that the campaign would refuse.
 	 *
 	 * @param opening what the registry decided for the target
 	 * @param goal the goal that the command names, or {@code null} if it names none
 	 * @param extraPermissions the file of extra permissions that the command names, or {@code null} if it names none
+	 * @param requested the evaluation harnesses that the command names, or empty if it names none
 	 * @return the header of the cancelled campaign that the command replaces, or {@code null} if the command replaces
 	 *   none: the campaign is not cancelled, or the command names nothing that differs from it
 	 * @throws CommandRefusedException if the file of extra permissions is missing or invalid
 	 */
-	private Header supersededCampaign(Registry.Opening opening, String goal, Path extraPermissions)
-		throws CommandRefusedException
+	private Header supersededCampaign(Registry.Opening opening, String goal, Path extraPermissions,
+		Set<Harness> requested) throws CommandRefusedException
 	{
 		if (!(opening instanceof Registry.Opening.Resume resume))
 			return null;
 		Header header = resume.header();
-		if (header.lifecycle() != Lifecycle.CANCELLED || inputDifferences(header, goal, extraPermissions).isEmpty())
+		if (header.lifecycle() != Lifecycle.CANCELLED)
+			return null;
+		boolean otherHarnesses = !requested.isEmpty() && !requested.equals(header.evaluationHarnesses());
+		if (!otherHarnesses && inputDifferences(header, goal, extraPermissions).isEmpty())
 			return null;
 		return header;
 	}
@@ -4321,7 +4326,9 @@ public final class OptimizerCore implements Core
 		return withCleanup(_ ->
 		{
 			Path root = scope.projectRoot();
-			require(scope.store(), campaign, true);
+			Campaign existing = require(scope.store(), campaign, true);
+			if (existing.lifecycle() == Lifecycle.CANCELLED)
+				return alreadyCancelled(root, existing);
 			Optional<BackgroundDriver.Owner> owner =
 				BackgroundDriver.owner(lockFile(campaign), scope.fileLocks(), scope.json());
 			if (owner.isPresent())
@@ -4350,9 +4357,27 @@ public final class OptimizerCore implements Core
 			try (CampaignLock lock = lock(campaign))
 			{
 				Campaign loaded = require(scope.store(), campaign, true);
+				if (loaded.lifecycle() == Lifecycle.CANCELLED)
+					return alreadyCancelled(root, loaded);
 				return apply(root, loaded, List.of(new CampaignEvent.Cancel()), lock);
 			}
 		});
+	}
+
+	/**
+	 * Reports that a campaign is already cancelled, which is the whole of a {@code stop} for it: nothing changes and
+	 * no session starts.
+	 *
+	 * @param root the project root
+	 * @param campaign the cancelled campaign
+	 * @return the result, which says that the campaign is already cancelled
+	 * @throws CommandRefusedException if the campaign cannot be shown
+	 * @throws IOException if the store or the workspace fails
+	 */
+	private CommandResult alreadyCancelled(Path root, Campaign campaign) throws CommandRefusedException, IOException
+	{
+		return report(root, campaign, null, "The campaign " + campaign.header().id() + " is already cancelled, so " +
+			"stop changed nothing.");
 	}
 
 	/**

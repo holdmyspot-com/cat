@@ -4674,7 +4674,7 @@ public final class OptimizerCoreTest
 			JsonNode result = JSON.readTree(bytes.toString(StandardCharsets.UTF_8));
 			requireThat(result.get("status").asString(), "status").isEqualTo("refused");
 			requireThat(result.get("message").asString(), "refusal").contains(Harness.CLAUDE.commandName()).
-				contains(requested).contains("start a new campaign");
+				contains(requested).contains("`stop`").contains("start a new campaign");
 			requireThat(Files.readAllBytes(snapshot), "snapshot").isEqualTo(before);
 			requireThat(repository.sessions().requests().size(), "requests").isEqualTo(requests);
 		}
@@ -5432,6 +5432,166 @@ public final class OptimizerCoreTest
 			requireThat(result.status().campaignId(), "campaignId").isEqualTo(id);
 			requireThat(result.message(), "message").contains("cancelled");
 			requireThat(repository.load(id), "stored").isEqualTo(before);
+		}
+	}
+
+	/**
+	 * Verifies that {@code start --harness} with a harness set that differs from the cancelled campaign's starts a new
+	 * campaign with that set, as a different goal does, closes the cancelled campaign and keeps its record as history
+	 * (user ruling, 2026-12-10).
+	 *
+	 * @throws Exception if the fixture or a command fails
+	 */
+	@Test
+	public void startAfterCancelNewHarnessSet() throws Exception
+	{
+		// Requirement: R-L6
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path target = Path.of("CLAUDE.md");
+			Path entry = Path.of("AGENTS.md");
+			Repository repository = repository(cleanup, _ -> derivation(OptimizerCoreTest::keepFirstTest),
+				Set.of(target, entry));
+			Files.writeString(repository.root().resolve(entry), "Read CLAUDE.md for the shared instructions.\n");
+			configure(repository.root(), """
+				{"claude": {"plugins": []}, "codex": {"plugins": [{"name": "peer-tools@market"}]}}
+				""");
+			SessionScript peer = sharedPeer(repository, target, entry, cleanup);
+			installSharedPeerPlugin(peer, cleanup);
+			String cancelled = output(repository, List.of("start", target.toString())).path("campaign").asString();
+			output(repository, List.of("stop", cancelled));
+
+			ObjectNode started = output(repository, List.of("start", target.toString(), "--harness", "codex",
+				"--max-concurrency", "2"));
+
+			String id = started.path("campaign").asString();
+			requireThat(id, "started").isNotEqualTo(cancelled);
+			Campaign created = repository.load(id);
+			requireThat(created.lifecycle(), "lifecycle").isEqualTo(Lifecycle.ACTIVE);
+			requireThat(created.header().evaluationHarnesses(), "harnesses").isEqualTo(Set.of(Harness.CODEX));
+			Campaign history = repository.load(cancelled);
+			requireThat(history.lifecycle(), "historyLifecycle").isEqualTo(Lifecycle.CLOSED);
+			requireThat(history.header().evaluationHarnesses(), "historyHarnesses").
+				isEqualTo(Set.of(Harness.CLAUDE));
+			String continued = output(repository, List.of("start", target.toString())).path("campaign").asString();
+			requireThat(continued, "continued").isEqualTo(id);
+		}
+	}
+
+	/**
+	 * Verifies that {@code start --harness} that names the cancelled campaign's own harness set, in any order, neither
+	 * starts a new campaign nor closes the cancelled one: it reports the cancellation.
+	 *
+	 * @throws Exception if the project cannot be written or a command fails
+	 */
+	@Test
+	public void startAfterCancelSameHarnessSet() throws Exception
+	{
+		// Requirement: R-L6
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation());
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			repository.core().stop(id);
+			Campaign before = repository.load(id);
+			int requests = repository.sessions().requests().size();
+
+			CommandResult result = repository.core().start(Path.of("CLAUDE.md"), Campaign.DEFAULT_CEILING, null, null,
+				Set.of(Harness.CLAUDE));
+
+			requireThat(result.status().campaignId(), "campaignId").isEqualTo(id);
+			requireThat(result.status().lifecycle(), "lifecycle").isEqualTo(Lifecycle.CANCELLED);
+			requireThat(result.message(), "message").contains("cancelled");
+			requireThat(repository.load(id), "stored").isEqualTo(before);
+			requireThat(repository.sessions().requests().size(), "requests").isEqualTo(requests);
+		}
+	}
+
+	/**
+	 * Verifies that a {@code start --harness} for a cancelled campaign that the peer refuses closes nothing: the
+	 * cancelled campaign stays cancelled and no new campaign is stored, as for any refused start.
+	 *
+	 * @throws Exception if the fixture or a command fails
+	 */
+	@Test
+	public void refusedHarnessStartClosesNothing() throws Exception
+	{
+		// Requirement: R-L6
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path target = Path.of("CLAUDE.md");
+			Path entry = Path.of("AGENTS.md");
+			Repository repository = repository(cleanup, _ -> singleTestDerivation(), Set.of(target, entry));
+			Files.writeString(repository.root().resolve(entry), "Instructions loaded by the peer.");
+			configure(repository.root(), "{\"claude\":{\"plugins\":[]},\"codex\":{\"plugins\":[]}}");
+			String id = repository.core().start(target).status().campaignId();
+			repository.core().stop(id);
+			Campaign before = repository.load(id);
+			repository.scope().usePeerArtifact(repository.root().resolve("installed-peer"));
+			repository.scope().launchProcesses(_ ->
+			{
+				throw new IOException("fixture peer cannot start");
+			});
+
+			String refused = refusal(() -> repository.core().start(target, Campaign.DEFAULT_CEILING, null, null,
+				Set.of(Harness.CLAUDE, Harness.CODEX)));
+
+			requireThat(refused, "refusal").contains("fixture peer cannot start");
+			requireThat(repository.load(id), "stored").isEqualTo(before);
+			requireThat(repository.core().start(target).status().campaignId(), "continued").isEqualTo(id);
+		}
+	}
+
+	/**
+	 * Verifies that {@code stop} on a cancelled campaign succeeds as a no-op that says the campaign is already
+	 * cancelled (user ruling, 2026-12-10): it changes nothing and starts no session.
+	 *
+	 * @throws Exception if the project cannot be written or a command fails
+	 */
+	@Test
+	public void stopOnCancelledCampaignSucceedsAsNoOp() throws Exception
+	{
+		// Requirement: R-I11
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation());
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			repository.core().stop(id);
+			Campaign before = repository.load(id);
+			int requests = repository.sessions().requests().size();
+
+			ObjectNode again = output(repository, List.of("stop", id));
+
+			requireThat(again.path("status").asString(), "status").isNotEqualTo("refused");
+			requireThat(again.path("message").asString(), "message").contains(id).contains("already cancelled");
+			requireThat(repository.core().stop(id).status().lifecycle(), "lifecycle").isEqualTo(Lifecycle.CANCELLED);
+			requireThat(repository.load(id), "stored").isEqualTo(before);
+			requireThat(repository.sessions().requests().size(), "requests").isEqualTo(requests);
+		}
+	}
+
+	/**
+	 * Verifies that {@code stop} on a campaign that a {@code start} closed still refuses, because the ruling that makes
+	 * a second {@code stop} a no-op covers a cancelled campaign only.
+	 *
+	 * @throws Exception if the project cannot be written or a start fails other than by a refusal
+	 */
+	@Test
+	public void stopOnClosedCampaignStillRefuses() throws Exception
+	{
+		// Requirement: R-I11
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation());
+			String cancelled = repository.core().start(Path.of("CLAUDE.md"), Campaign.DEFAULT_CEILING, "First goal.").
+				status().campaignId();
+			repository.core().stop(cancelled);
+			repository.core().start(Path.of("CLAUDE.md"), Campaign.DEFAULT_CEILING, "Second goal.");
+			requireThat(repository.load(cancelled).lifecycle(), "closed").isEqualTo(Lifecycle.CLOSED);
+
+			String refused = refusal(() -> repository.core().stop(cancelled));
+
+			requireThat(refused, "refusal").contains("CLOSED");
 		}
 	}
 

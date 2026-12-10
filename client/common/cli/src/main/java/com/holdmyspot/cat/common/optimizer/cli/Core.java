@@ -157,13 +157,15 @@ public interface Core
 	 * @param goal the user's goal for a new campaign, or {@code null} if the user stated none
 	 * @param extraPermissions the file of extra permissions for a new campaign, or {@code null} for none
 	 * @param evaluationHarnesses the requested harnesses, or an empty set to use the starting harness for a new
-	 *   campaign and the recorded harnesses for a resumed campaign
+	 *   campaign and the recorded harnesses for a resumed campaign. A set that differs from a cancelled campaign's
+	 *   starts a new campaign, as a goal that differs does, and closes the cancelled campaign.
 	 * @return the campaign result
 	 * @throws NullPointerException if {@code target} or {@code evaluationHarnesses} are null, or if the set
 	 *   contains a null entry
 	 * @throws IllegalArgumentException if the ceiling is out of range or a supplied goal is blank
 	 * @throws CommandRefusedException as {@link #start(Path, int, String, Path)} refuses, or if the requested
-	 *   harnesses differ from the campaign's recorded harnesses or cannot evaluate the target
+	 *   harnesses differ from the recorded harnesses of the resumable campaign that is not cancelled, or cannot
+	 *   evaluate the target
 	 * @throws IOException if the store, the workspace or a session fails
 	 * @throws InterruptedException if the thread is interrupted while it waits for a session
 	 */
@@ -263,12 +265,13 @@ public interface Core
 		throws CommandRefusedException, IOException, InterruptedException;
 
 	/**
-	 * Ends a campaign, keeping its history and spent allowance.
+	 * Ends a campaign, keeping its history and spent allowance. A campaign that is already cancelled stays as it is:
+	 * the command changes nothing, starts no session and reports that the campaign is already cancelled.
 	 *
 	 * @param campaign the campaign's identifier
 	 * @return the result
 	 * @throws CommandRefusedException if the campaign does not exist, the other harness started it, another process
-	 *   runs it, or it is not active
+	 *   runs it, or it is neither active nor cancelled
 	 * @throws IOException if the store or the workspace fails
 	 */
 	CommandResult stop(String campaign) throws CommandRefusedException, IOException;
