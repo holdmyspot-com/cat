@@ -58,6 +58,9 @@ A task-specific response that states an intended inspection, plan, implementatio
 for this route. Before the required reads, do not announce such work; either perform the required reads first or give no
 task-specific commentary. A generic progress acknowledgement that does not name or commit to a task action is allowed.
 
+When you need information that this conversation held before its context was compacted and that your context no longer
+shows, lazy load `../include/common/lost-context.md` before you ask the user about it.
+
 Lazy load a rule once when its trigger first applies in a conversation, then reuse that loaded guidance for later
 matching work. Read it again only after the conversation context resets or when the rule might have changed since it was
 loaded.

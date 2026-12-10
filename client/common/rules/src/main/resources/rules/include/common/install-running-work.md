@@ -46,11 +46,21 @@ finish the operation. A restart, unchanged version identity or manually cleared 
 
 First look for running work that uses the installed copy: sessions that you or a runner started, such as probe,
 screen or runner sessions, subagents, and test copies of a plugin that are bound to the installed runtime or version
-folder. Installs keep only the active version and the one it replaced, and delete older version folders, so work bound
-to an older version is endangered by the next install.
+folder. This includes the request server of this session and the launcher sessions that it hosts. An install deletes
+every older version folder once the new version passes its check, so work bound to an older version loses its runtime
+and can start no process.
 
 - When there is none, install.
 - When there is some, wait for it to finish before you install, or install only after you confirm that the work uses its
 	own copied runtime and files that the install does not touch. Do not stop or restart that work to make the install
 	possible.
 - When the user asked for the install and it has to wait, tell the user what it waits for before you wait.
+
+<!-- An agent updated CAT while its own session ran from the old version. The update deleted that version's folder, its
+     request server then started no process, and when the agent next loaded a skill, the skill named the deleted folder
+     as its base directory, so the launcher it pointed to did not exist. -->
+After an install or update in this session, the session still runs from the version it started with: the base directory
+that a skill reports, the hooks, and the request server may name a folder that the install deleted. Before you run a
+launcher that a skill or rule names by that folder, check that it exists. When it does not, use the same launcher in the
+installed version's folder, which the installer's result or `status` names, and replace the request server and any
+launcher session that ran from the deleted folder before you start new sessions.
