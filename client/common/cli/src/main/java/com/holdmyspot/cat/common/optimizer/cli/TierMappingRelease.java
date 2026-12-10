@@ -2,8 +2,10 @@ package com.holdmyspot.cat.common.optimizer.cli;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
+import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
 import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
+import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
 import com.holdmyspot.cat.common.optimizer.contract.TierRun;
 import com.holdmyspot.cat.common.optimizer.execution.TierMeasurement;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
@@ -22,6 +24,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import tools.jackson.databind.json.JsonMapper;
@@ -30,7 +33,8 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * The release command that measures the tier of each problem type of one harness on live sessions and writes that
- * harness's bundled tier mapping: {@code generate-tier-mapping <harness> <output file> --confirm-live-calls}.
+ * harness's bundled tier mapping:
+ * {@code generate-tier-mapping <harness> <output file> --confirm-live-calls [--keep-passed <report file>]}.
  * <p>
  * The command makes live model calls, so it starts nothing without {@value #CONFIRMATION}. Its sessions, the contract
  * author's and each tier's, run through the harness's own runner on the login that the source home gives, and the
@@ -40,13 +44,23 @@ import tools.jackson.databind.node.ObjectNode;
  * {@code <output file name>.evidence.json}, which holds the cases and each tier's answers for each problem type that it
  * finished ({@link TierMappingEvidence}).
  * <p>
+ * {@value #KEEP_PASSED} names the report of an earlier run of this command on the same harness. The command then keeps
+ * each pair that the report passed, measures every other pair, and writes the mapping from both under the same rule. It
+ * lists the kept pairs in its report, counts only the sessions and tokens of the pairs that it measured, and writes
+ * evidence only for those. It cannot tell which agent definitions the earlier run measured, so its report says that
+ * the kept tiers hold only if that report comes from the same release build ({@link TierMappingEarlierReport#CAVEAT}).
+ * <p>
  * <b>Thread Safety:</b> This class is not thread-safe.
  */
 final class TierMappingRelease
 {
 	static final String COMMAND = "generate-tier-mapping";
 	static final String CONFIRMATION = "--confirm-live-calls";
-	private static final String USAGE = COMMAND + " <claude|codex> <output-file> " + CONFIRMATION;
+	static final String KEEP_PASSED = "--keep-passed";
+	private static final String USAGE = COMMAND + " <claude|codex> <output-file> " + CONFIRMATION + " [" + KEEP_PASSED +
+		" <report-file>]";
+	private static final String KEPT = "kept";
+	private static final String KEPT_CAVEAT = "kept_caveat";
 	private static final int MAXIMUM_ARGUMENT_LENGTH = 16_384;
 	/**
 	 * The longest argument that the command names as an unsupported option, so that it never echoes a long value.
@@ -57,6 +71,7 @@ final class TierMappingRelease
 	private final Path output;
 	private final PrintStream out;
 	private final Path evidenceFile;
+	private final Optional<TierMappingEarlierReport> earlier;
 	private final List<TierMeasurement.Measured> measured = new ArrayList<>();
 	private boolean evidenceWritten;
 	private String evidenceFailure = "";
@@ -80,16 +95,34 @@ final class TierMappingRelease
 	static int run(AbstractOptimizerCommandScope scope, List<String> args, PrintStream out)
 	{
 		JsonMapper json = scope.json();
-		Optional<String> option = args.stream().skip(1).
-			filter(value -> value.startsWith("--") && !value.equals(CONFIRMATION) &&
-				value.length() <= MAXIMUM_OPTION_LENGTH).findFirst();
-		if (option.isPresent())
+		List<String> operands = new ArrayList<>();
+		Optional<String> reportName = Optional.empty();
+		for (int index = 1; index < args.size(); ++index)
 		{
-			out.println(Commands.statusMessage(json, "invalid_input", "Unsupported option: " + option.get() +
-				". Expected " + USAGE));
-			return 2;
+			String value = args.get(index);
+			if (value.equals(CONFIRMATION))
+				continue;
+			if (value.equals(KEEP_PASSED))
+			{
+				boolean hasFile = index + 1 < args.size() && !args.get(index + 1).startsWith("--") &&
+					!args.get(index + 1).isBlank() && args.get(index + 1).length() <= MAXIMUM_ARGUMENT_LENGTH;
+				if (reportName.isPresent() || !hasFile)
+				{
+					return invalid(json, out, KEEP_PASSED + " takes the report file of an earlier run, once. Expected " +
+						USAGE);
+				}
+				++index;
+				reportName = Optional.of(args.get(index));
+				continue;
+			}
+			if (value.startsWith("--") && value.length() <= MAXIMUM_OPTION_LENGTH)
+			{
+				out.println(Commands.statusMessage(json, "invalid_input", "Unsupported option: " + value + ". Expected " +
+					USAGE));
+				return 2;
+			}
+			operands.add(value);
 		}
-		List<String> operands = args.stream().skip(1).filter(value -> !value.equals(CONFIRMATION)).toList();
 		if (operands.size() != 2 || operands.stream().anyMatch(value -> value.isBlank() ||
 			value.length() > MAXIMUM_ARGUMENT_LENGTH))
 		{
@@ -124,7 +157,24 @@ final class TierMappingRelease
 			return invalid(json, out, COMMAND + " makes live model calls on the login of " + running.commandName() +
 				" and spends its allowance. Run it again with " + CONFIRMATION + " to start them. Expected " + USAGE);
 		}
-		return new TierMappingRelease(scope, running, output, out).generate();
+		Optional<TierMappingEarlierReport> earlier = Optional.empty();
+		if (reportName.isPresent())
+		{
+			try
+			{
+				Path file = scope.directory().resolve(reportName.get()).normalize();
+				earlier = Optional.of(TierMappingEarlierReport.read(json, file, running));
+			}
+			catch (InvalidPathException _)
+			{
+				return invalid(json, out, "Expected " + USAGE);
+			}
+			catch (IllegalArgumentException e)
+			{
+				return invalid(json, out, e.getMessage());
+			}
+		}
+		return new TierMappingRelease(scope, running, output, earlier, out).generate();
 	}
 
 	/**
@@ -133,19 +183,22 @@ final class TierMappingRelease
 	 * @param scope   the harness's scope
 	 * @param harness the harness whose mapping the command generates
 	 * @param output  the file to write
+	 * @param earlier the report of an earlier run whose passed pairs are kept, or empty to measure every pair
 	 * @param out     receives the report
 	 */
-	private TierMappingRelease(AbstractOptimizerCommandScope scope, Harness harness, Path output, PrintStream out)
+	private TierMappingRelease(AbstractOptimizerCommandScope scope, Harness harness, Path output,
+		Optional<TierMappingEarlierReport> earlier, PrintStream out)
 	{
 		this.scope = scope;
 		this.harness = harness;
 		this.output = output;
 		this.evidenceFile = TierMappingEvidence.fileFor(output);
+		this.earlier = earlier;
 		this.out = out;
 	}
 
 	/**
-	 * Measures every problem type and writes the mapping.
+	 * Measures every problem type that is not kept and writes the mapping.
 	 *
 	 * @return the exit code
 	 */
@@ -169,7 +222,7 @@ final class TierMappingRelease
 			BundledTierMapping mapping;
 			try
 			{
-				mapping = BundledTierMappingGenerator.generate(harness.commandName(), problemType ->
+				mapping = BundledTierMappingGenerator.generate(harness.commandName(), kept(), problemType ->
 				{
 					TierMeasurement.Measured result = measurement.measure(problemType, harness.commandName());
 					measured.add(result);
@@ -182,7 +235,7 @@ final class TierMappingRelease
 			}
 			BundledTierMappingGenerator.write(scope.json(), mapping, output);
 			ObjectNode report = report("generated", "Wrote the bundled tier mapping of " + harness.commandName() +
-				" to " + output + "." + evidenceNotice());
+				" to " + output + "." + keptNotice() + evidenceNotice());
 			authentication.ifPresent(evidence -> report.set("authentication", evidence.toJson(scope.json())));
 			out.println(scope.json().writeValueAsString(report));
 			return 0;
@@ -220,13 +273,43 @@ final class TierMappingRelease
 	 * Returns the sentence that tells the reader where the evidence of the measurement is.
 	 *
 	 * @return a sentence that starts with a space and names the evidence file, or an empty string if the file was not
-	 *         written
+	 *         written. When pairs are kept, the sentence says that the evidence covers only the pairs measured in this
+	 *         run.
 	 */
 	private String evidenceNotice()
 	{
 		if (!evidenceWritten)
 			return "";
+		if (earlier.isPresent())
+		{
+			return " The cases and each tier's answers of the pairs measured in this run are in " + evidenceFile +
+				". It holds none of the kept pairs.";
+		}
 		return " The cases and each tier's answers are in " + evidenceFile + ".";
+	}
+
+	/**
+	 * Returns the sentence that tells the reader which pairs were kept without being measured.
+	 *
+	 * @return a sentence that starts with a space and says how many pairs the earlier report kept, or an empty string
+	 *         if no earlier report was given. It points to the caveat in the report.
+	 */
+	private String keptNotice()
+	{
+		if (earlier.isEmpty())
+			return "";
+		return " It kept " + kept().size() + " pairs of " + earlier.get().file() + " without measuring them; the field " +
+			KEPT_CAVEAT + " says what that means.";
+	}
+
+	/**
+	 * Returns the tier of each pair that this run keeps from the earlier report.
+	 *
+	 * @return the kept tiers, which are empty if no earlier report was given
+	 */
+	private Map<TierProblemType, AgentTier> kept()
+	{
+		return earlier.map(TierMappingEarlierReport::kept).orElse(Map.of());
 	}
 
 	/**
@@ -331,27 +414,29 @@ final class TierMappingRelease
 		ObjectNode report = json.createObjectNode();
 		report.put("status", status);
 		report.put("message", message);
-		report.put("harness", harness.commandName());
-		ArrayNode pairs = report.putArray("pairs");
-		for (TierMeasurement.Measured result : measured)
+		report.put(TierMappingEarlierReport.HARNESS, harness.commandName());
+		ArrayNode pairs = report.putArray(TierMappingEarlierReport.PAIRS);
+		for (TierProblemType problemType : TierProblemType.values())
 		{
-			TierMappingEntry entry = result.entry();
-			ObjectNode pair = pairs.addObject();
-			pair.put("agent", entry.role().label());
-			pair.put("problem_type", entry.problemType().label());
-			pair.put("passed", entry.passed());
-			pair.put("tier", entry.tier().suffix());
-			pair.put("voided_cases", entry.measurement().voidedCases().size());
-			ArrayNode rounds = pair.putArray("rounds");
-			for (List<TierRun> round : entry.measurement().rounds())
+			AgentTier keptTier = kept().get(problemType);
+			if (keptTier != null)
 			{
-				ArrayNode runs = rounds.addArray();
-				for (TierRun run : round)
-				{
-					runs.addObject().put("tier", run.tier().suffix()).put("correct", run.correctCount()).
-						put("cases", run.answers().size());
-				}
+				pairs.addObject().put(TierMappingEarlierReport.AGENT, problemType.role().label()).
+					put(TierMappingEarlierReport.PROBLEM_TYPE, problemType.label()).
+					put(TierMappingEarlierReport.PASSED, true).put(TierMappingEarlierReport.TIER, keptTier.suffix()).
+					put(KEPT, true);
+				continue;
 			}
+			for (TierMeasurement.Measured result : measured)
+			{
+				if (result.entry().problemType() == problemType)
+					addMeasuredPair(pairs.addObject(), result.entry());
+			}
+		}
+		if (earlier.isPresent())
+		{
+			report.put("kept_from", earlier.get().file().toString());
+			report.put(KEPT_CAVEAT, TierMappingEarlierReport.CAVEAT);
 		}
 		if (evidenceWritten)
 			report.put("evidence_file", evidenceFile.toString());
@@ -365,6 +450,33 @@ final class TierMappingRelease
 		tokens.put("reasoning_output", reasoningOutput);
 		tokens.put("sessions_without_usage", unreported);
 		return report;
+	}
+
+	/**
+	 * Describes a pair that this run measured.
+	 *
+	 * @param pair  the object to fill
+	 * @param entry the pair's measurement
+	 */
+	private void addMeasuredPair(ObjectNode pair, TierMappingEntry entry)
+	{
+		pair.put(TierMappingEarlierReport.AGENT, entry.role().label());
+		pair.put(TierMappingEarlierReport.PROBLEM_TYPE, entry.problemType().label());
+		pair.put(TierMappingEarlierReport.PASSED, entry.passed());
+		pair.put(TierMappingEarlierReport.TIER, entry.tier().suffix());
+		if (earlier.isPresent())
+			pair.put(KEPT, false);
+		pair.put("voided_cases", entry.measurement().voidedCases().size());
+		ArrayNode rounds = pair.putArray("rounds");
+		for (List<TierRun> round : entry.measurement().rounds())
+		{
+			ArrayNode runs = rounds.addArray();
+			for (TierRun run : round)
+			{
+				runs.addObject().put("tier", run.tier().suffix()).put("correct", run.correctCount()).
+					put("cases", run.answers().size());
+			}
+		}
 	}
 
 	/**

@@ -21,11 +21,11 @@ import tools.jackson.databind.json.JsonMapper;
  * Measures the tier of each problem type of a harness and turns the result into the tier mapping that CAT bundles for
  * the harness.
  * <p>
- * The generator is the only code that measures a tier. It measures every problem type once, at the bindings that the
- * plugin's agent definitions give now, and writes the mapping only if every problem type has a tier that answered every
- * problem type case correctly. Otherwise it writes nothing and names each problem type that has none, with each tier's
- * count of correct answers and the cases that it answered wrongly. It never bundles the best-scoring tier. The release
- * step runs it once for each harness.
+ * The generator is the only code that measures a tier. It measures every problem type once, except the ones that its
+ * caller keeps from an earlier measurement, at the bindings that the plugin's agent definitions give now, and writes
+ * the mapping only if every problem type has a tier that answered every problem type case correctly. Otherwise it
+ * writes nothing and names each problem type that has none, with each tier's count of correct answers and the cases
+ * that it answered wrongly. It never bundles the best-scoring tier. The release step runs it once for each harness.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -72,7 +72,34 @@ public final class BundledTierMappingGenerator
 	public static BundledTierMapping generate(String harness, Measurer measurer, Path agentsFolder, String extension)
 		throws IOException, InterruptedException
 	{
+		return generate(harness, Map.of(), measurer, agentsFolder, extension);
+	}
+
+	/**
+	 * Builds the bundled mapping of a harness from tiers that an earlier measurement found and the measurement of every
+	 * other problem type.
+	 * <p>
+	 * A kept problem type is not measured, and its tier goes into the mapping as given. The mapping records the digests
+	 * of the definitions and prompts that exist now for every problem type, the kept ones included, so the caller
+	 * answers for the kept tiers having been measured with them.
+	 *
+	 * @param harness      the harness's command name
+	 * @param kept         the tier of each problem type that is not measured again
+	 * @param measurer     measures one problem type on the harness
+	 * @param agentsFolder the plugin's agents folder, whose definitions the measurement ran with
+	 * @param extension    the extension of the harness's agent definitions, without the dot
+	 * @return the mapping
+	 * @throws NullPointerException if any argument is null
+	 * @throws IOException          if a measurement fails, no tier of a problem type answered every problem type case
+	 *                              correctly, or a definition cannot be read. The message of the second case names each
+	 *                              such problem type.
+	 * @throws InterruptedException if the thread is interrupted
+	 */
+	public static BundledTierMapping generate(String harness, Map<TierProblemType, AgentTier> kept, Measurer measurer,
+		Path agentsFolder, String extension) throws IOException, InterruptedException
+	{
 		requireThat(harness, "harness").isNotBlank();
+		requireThat(kept, "kept").isNotNull();
 		requireThat(measurer, "measurer").isNotNull();
 		requireThat(agentsFolder, "agentsFolder").isNotNull();
 		requireThat(extension, "extension").isNotBlank();
@@ -80,6 +107,12 @@ public final class BundledTierMappingGenerator
 		List<String> failed = new ArrayList<>();
 		for (TierProblemType problemType : TierProblemType.values())
 		{
+			AgentTier keptTier = kept.get(problemType);
+			if (keptTier != null)
+			{
+				tiers.put(problemType, keptTier);
+				continue;
+			}
 			TierMappingEntry entry = measurer.measure(problemType);
 			if (entry.passed())
 				tiers.put(problemType, entry.tier());

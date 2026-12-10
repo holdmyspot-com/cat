@@ -144,6 +144,26 @@ generate the file again:
 	entry there before deciding whether the tiers or a made-up case is wrong. If two tiers missed the same case, read
 	the case's text and its correct answer: a case that the correct answer does not fit is a defect of the case, not of
 	the tiers. It lies in the work folder, not in the bundled folder: copy only the mapping file, and commit no evidence file.
+
+	When the command refuses the mapping because some problem types have no tier, the passing problem types of that run
+	need not be measured again. The command prints its report to standard output, so redirect it to a file in the work
+	folder when you run it, and keep that file. After a refusal, run the command again with the option `--keep-passed`
+	and the saved report of the refused run:
+
+	```
+	prompt-optimizer generate-tier-mapping codex <work folder>/codex.json --confirm-live-calls --keep-passed <work folder>/codex-run1-report.json
+	```
+
+	The command then measures only the pairs that the report does not pass, writes the mapping from the kept and the
+	newly measured pairs under the same rule, and lists each kept pair in its report with `kept` true. Its sessions and
+	tokens count only the new measurement, and its evidence file covers only the pairs that it measured, so keep the
+	evidence file of the first run under another name before the second run replaces it. A kept pair is worth only what
+	the earlier run measured: the report holds no digest of the agent definitions or prompts, so the command cannot tell
+	whether they have changed since, and the mapping records this build's digests for the kept pairs as well. Use only a
+	report of a run of the same release build and of the same harness; the command refuses a report of another harness
+	or one that lists a pair that this build does not measure, but it cannot tell a report of an earlier build of the
+	same pairs. After you change an agent definition or a prompt, run the command without the option. The report's
+	`kept_caveat` field says the same.
 4. Copy both files into the bundled folder, build again and commit them with the change that made them stale. Then change
 	`BundledTierMappingFilesTest.shippedMappingIsEmptyOrComplete` to require a complete mapping, so that a file that
 	loses entries fails the build.

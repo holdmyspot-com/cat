@@ -39,10 +39,14 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Tests the release command that measures the tier of each problem type of one harness on live sessions and writes that
@@ -52,6 +56,7 @@ public final class TierMappingReleaseTest
 {
 	private static final String COMMAND = "generate-tier-mapping";
 	private static final String CONFIRMATION = "--confirm-live-calls";
+	private static final String KEEP_PASSED = "--keep-passed";
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 	/**
 	 * The tokens that each session of a script reports.
@@ -762,6 +767,396 @@ public final class TierMappingReleaseTest
 					isEqualTo(1);
 			}
 		}
+	}
+
+	/**
+	 * When the command is given the report of an earlier run that passed six of its seven pairs, it measures only the
+	 * pair that the report did not pass and writes the mapping from the six kept tiers and the new one. Its report marks
+	 * each pair as kept or measured, counts only the sessions and tokens of the new measurement, says that the kept tiers
+	 * come from the earlier run, and its evidence file covers only the measured pair.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void measuresOnlyTheUnpassedPairs() throws IOException
+	{
+		// Requirement: R-E28
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("tier-release-"));
+			Path agents = cleanup.add(Files.createTempDirectory(project, "agents-"));
+			writeDefinitions(agents, "md");
+			Path earlierReport = project.resolve("earlier-report.json");
+			Map<TierProblemType, AgentTier> earlier = new EnumMap<>(TierProblemType.class);
+			for (TierProblemType problemType : TierProblemType.values())
+				earlier.put(problemType, AgentTier.LOW);
+			earlier.put(TierProblemType.ASSERTION_NEEDS_DECOMPOSITION, AgentTier.MEDIUM);
+			earlier.put(TierProblemType.BLOCKING, AgentTier.HIGH);
+			TierProblemType failing = TierProblemType.SELF_RECOVERING;
+			earlier.remove(failing);
+			Outcome first = measure(project, agents, earlier, project.resolve("first.json"), List.of());
+			requireThat(first.run().exit(), "firstExit").isEqualTo(1);
+			Files.writeString(earlierReport, JSON.writeValueAsString(first.run().report()), StandardCharsets.UTF_8);
+			Map<TierProblemType, AgentTier> now = new EnumMap<>(TierProblemType.class);
+			now.put(failing, AgentTier.MEDIUM);
+			Path output = project.resolve("claude.json");
+
+			Outcome second = measure(project, agents, now, output, List.of(KEEP_PASSED, earlierReport.toString()));
+
+			Run run = second.run();
+			requireThat(run.exit(), "exit").isEqualTo(0);
+			Map<TierProblemType, AgentTier> expected = new EnumMap<>(TierProblemType.class);
+			expected.putAll(earlier);
+			expected.put(failing, AgentTier.MEDIUM);
+			BundledTierMapping mapping = BundledTierMappingJson.read(JSON.readTree(Files.readString(output)));
+			requireThat(mapping.tiers(), "tiers").isEqualTo(expected);
+			requireThat(mapping.definitions(), "definitions").
+				isEqualTo(TierMappingDigests.definitionDigests(agents, "md"));
+			requireThat(second.askedProblemTypes(), "askedProblemTypes").isEqualTo(Set.of(failing.label()));
+			// Two tiers (low and medium) each answer the six cases of the one measured pair.
+			requireThat(second.sessionCount(), "startedSessions").isEqualTo(12);
+			requireThat(run.report().path("sessions").asInt(), "sessions").isEqualTo(12);
+			requireThat(run.report().path("tokens").path("input").asLong(), "input").isEqualTo(USAGE.input() * 12);
+			JsonNode pairs = run.report().path("pairs");
+			requireThat(pairs.size(), "pairs").isEqualTo(TierProblemType.values().length);
+			for (JsonNode pair : pairs)
+			{
+				TierProblemType problemType = problemType(pair.path("problem_type").asString());
+				requireThat(pair.path("agent").asString(), "agent").isEqualTo(problemType.role().label());
+				requireThat(pair.path("passed").asBoolean(), "passed").isTrue();
+				requireThat(pair.path("tier").asString(), "tier").isEqualTo(expected.get(problemType).suffix());
+				boolean kept = problemType != failing;
+				requireThat(pair.path("kept").asBoolean(), "kept").isEqualTo(kept);
+				requireThat(pair.has("rounds"), "hasRounds").isEqualTo(!kept);
+			}
+			requireThat(run.report().path("kept_from").asString(), "keptFrom").isEqualTo(earlierReport.toString());
+			requireThat(run.report().path("kept_caveat").asString(), "keptCaveat").contains("same release build");
+			JsonNode evidence = JSON.readTree(Files.readString(evidenceFile(output)));
+			requireThat(evidence.path("problem_types").size(), "evidenceProblemTypes").isEqualTo(1);
+			requireThat(evidence.path("problem_types").get(0).path("problem_type").asString(), "evidenceProblemType").
+				isEqualTo(failing.label());
+			requireThat(run.report().path("message").asString(), "message").contains("measured in this run");
+		}
+	}
+
+	/**
+	 * When a pair that the command measures still has no tier, the command writes nothing, reports the kept pairs
+	 * beside the failed one, and its report can be kept again by the next run, so that a release owner who repeats the
+	 * command measures only the pair that is still missing.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void keepsPassedPairsAfterAnotherFailure() throws IOException
+	{
+		// Requirement: R-E28
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("tier-release-"));
+			Path agents = cleanup.add(Files.createTempDirectory(project, "agents-"));
+			writeDefinitions(agents, "md");
+			Map<TierProblemType, AgentTier> passesAt = new EnumMap<>(TierProblemType.class);
+			for (TierProblemType problemType : TierProblemType.values())
+				passesAt.put(problemType, AgentTier.LOW);
+			TierProblemType failing = TierProblemType.SELF_RECOVERING;
+			passesAt.remove(failing);
+			Outcome first = measure(project, agents, passesAt, project.resolve("first.json"), List.of());
+			Path firstReport = project.resolve("first-report.json");
+			Files.writeString(firstReport, JSON.writeValueAsString(first.run().report()), StandardCharsets.UTF_8);
+			Path output = project.resolve("claude.json");
+			Files.writeString(output, "earlier file");
+
+			Outcome second = measure(project, agents, passesAt, output, List.of(KEEP_PASSED, firstReport.toString()));
+
+			requireThat(second.run().exit(), "secondExit").isEqualTo(1);
+			requireThat(Files.readString(output), "output").isEqualTo("earlier file");
+			requireThat(second.askedProblemTypes(), "secondAsked").isEqualTo(Set.of(failing.label()));
+			JsonNode pairs = second.run().report().path("pairs");
+			requireThat(pairs.size(), "secondPairs").isEqualTo(TierProblemType.values().length);
+			for (JsonNode pair : pairs)
+			{
+				boolean kept = !pair.path("problem_type").asString().equals(failing.label());
+				requireThat(pair.path("kept").asBoolean(), "kept").isEqualTo(kept);
+				requireThat(pair.path("passed").asBoolean(), "passed").isEqualTo(kept);
+			}
+			requireThat(second.run().report().path("message").asString(), "message").
+				contains("No tier answered every problem type case of " + failing.label());
+			Path secondReport = project.resolve("second-report.json");
+			Files.writeString(secondReport, JSON.writeValueAsString(second.run().report()), StandardCharsets.UTF_8);
+			Map<TierProblemType, AgentTier> fixed = new EnumMap<>(TierProblemType.class);
+			fixed.put(failing, AgentTier.HIGH);
+
+			Outcome third = measure(project, agents, fixed, output, List.of(KEEP_PASSED, secondReport.toString()));
+
+			requireThat(third.run().exit(), "thirdExit").isEqualTo(0);
+			requireThat(third.askedProblemTypes(), "thirdAsked").isEqualTo(Set.of(failing.label()));
+			BundledTierMapping mapping = BundledTierMappingJson.read(JSON.readTree(Files.readString(output)));
+			requireThat(mapping.missing(), "missing").isEmpty();
+			requireThat(mapping.tier(failing).orElseThrow(), "tier").isEqualTo(AgentTier.HIGH);
+			requireThat(mapping.tier(TierProblemType.BLOCKING).orElseThrow(), "blockingTier").isEqualTo(AgentTier.LOW);
+		}
+	}
+
+	/**
+	 * A pair that the earlier report does not list is measured, because the report did not pass it, and a pair that it
+	 * lists as not passed is measured even when it names a tier.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void measuresPairsTheReportDoesNotPass() throws IOException
+	{
+		// Requirement: R-E28
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("tier-release-"));
+			Path agents = cleanup.add(Files.createTempDirectory(project, "agents-"));
+			writeDefinitions(agents, "md");
+			TierProblemType kept = TierProblemType.ACTION_DECIDABLE_BY_TOOL;
+			TierProblemType notPassed = TierProblemType.BLOCKING;
+			Path earlierReport = project.resolve("earlier-report.json");
+			Files.writeString(earlierReport, JSON.writeValueAsString(report("claude", pair(kept, true, "medium"),
+				pair(notPassed, false, "low"))), StandardCharsets.UTF_8);
+			Map<TierProblemType, AgentTier> passesAt = new EnumMap<>(TierProblemType.class);
+			for (TierProblemType problemType : TierProblemType.values())
+				passesAt.put(problemType, AgentTier.HIGH);
+			Path output = project.resolve("claude.json");
+
+			Outcome outcome = measure(project, agents, passesAt, output, List.of(KEEP_PASSED, earlierReport.toString()));
+
+			requireThat(outcome.run().exit(), "exit").isEqualTo(0);
+			Set<String> expected = new TreeSet<>();
+			for (TierProblemType problemType : TierProblemType.values())
+			{
+				if (problemType != kept)
+					expected.add(problemType.label());
+			}
+			requireThat(outcome.askedProblemTypes(), "askedProblemTypes").isEqualTo(expected);
+			BundledTierMapping mapping = BundledTierMappingJson.read(JSON.readTree(Files.readString(output)));
+			requireThat(mapping.tier(kept).orElseThrow(), "keptTier").isEqualTo(AgentTier.MEDIUM);
+			requireThat(mapping.tier(notPassed).orElseThrow(), "measuredTier").isEqualTo(AgentTier.HIGH);
+		}
+	}
+
+	/**
+	 * Returns the earlier reports that the command cannot use and the reason that its refusal names.
+	 * <p>
+	 * A row with no report text stands for a report file that does not exist.
+	 *
+	 * @return one row for each report: its name, its text, and a text that the refusal's message contains
+	 */
+	@DataProvider
+	public Object[][] unusableReports()
+	{
+		// A file that is not a report of this command: it cannot be read, is not JSON, or lacks a field that the report
+		// of every run has.
+		Object[][] notAReport =
+			{
+				{"missing", null, "cannot be read"},
+				{"notJson", "not json", "is not JSON"},
+				{"tooLarge", "{\"harness\": \"" + "x".repeat(1_048_576) + "\"}", "is larger than"},
+				{"noHarness", "{\"pairs\": []}", "has no harness"},
+				{"noPairs", "{\"harness\": \"claude\"}", "has no list of pairs"},
+				{"pairWithoutProblemType", JSON.writeValueAsString(report("claude", JSON.createObjectNode().
+					put("agent", "blocking"))), "has no problem_type"},
+				{"pairWithoutPassed", JSON.writeValueAsString(report("claude", JSON.createObjectNode().
+					put("agent", "trial failure classifier").put("problem_type", "blocking"))), "has no passed flag"}
+			};
+		// A report that another harness's run wrote, whose tiers measured other agents.
+		Object[][] otherHarness =
+			{
+				{"otherHarness", JSON.writeValueAsString(report("codex")), "report of codex"}
+			};
+		// A pair that this build does not measure, so the report comes from another release build.
+		Object[][] unknownPair =
+			{
+				{"unknownProblemType", JSON.writeValueAsString(report("claude", JSON.createObjectNode().
+					put("agent", "trial failure classifier").put("problem_type", "frobnicate").put("passed", false))),
+					"frobnicate"},
+				{"unknownAgent", JSON.writeValueAsString(report("claude", JSON.createObjectNode().
+					put("agent", "stranger").put("problem_type", "blocking").put("passed", false))), "stranger"},
+				{"agentOfAnotherProblemType", JSON.writeValueAsString(report("claude",
+					JSON.createObjectNode().put("agent", "assertion linter").put("problem_type", "blocking").
+						put("passed", true).put("tier", "low"))), "assertion linter"}
+			};
+		// A pair that is kept at a tier that the harness does not have, or that the report lists twice.
+		Object[][] unusableKeptPair =
+			{
+				{"unknownTier", JSON.writeValueAsString(report("claude", pair(TierProblemType.BLOCKING, true,
+					"ultra"))), "ultra"},
+				{"keptWithoutTier", JSON.writeValueAsString(report("claude", JSON.createObjectNode().
+					put("agent", "trial failure classifier").put("problem_type", "blocking").put("passed", true))),
+					"with no tier"},
+				{"listedTwice", JSON.writeValueAsString(report("claude", pair(TierProblemType.BLOCKING, true, "low"),
+					pair(TierProblemType.BLOCKING, false, "high"))), "twice"}
+			};
+		List<Object[]> rows = new ArrayList<>();
+		rows.addAll(List.of(notAReport));
+		rows.addAll(List.of(otherHarness));
+		rows.addAll(List.of(unknownPair));
+		rows.addAll(List.of(unusableKeptPair));
+		return rows.toArray(new Object[0][]);
+	}
+
+	/**
+	 * An earlier report that the command cannot use is refused as invalid input, before any session starts and before
+	 * a file is written, and the message names the earlier report and the reason.
+	 *
+	 * @param name     the report's name
+	 * @param text     the report's text, or {@code null} for a file that does not exist
+	 * @param expected a text that the message contains
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test(dataProvider = "unusableReports")
+	public void refusesAnEarlierReportThatItCannotUse(String name, String text, String expected) throws IOException
+	{
+		// Requirement: R-E28
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("tier-release-"));
+			Path agents = cleanup.add(Files.createTempDirectory(project, "agents-"));
+			writeDefinitions(agents, "md");
+			Path earlierReport = project.resolve("earlier-report.json");
+			if (text != null)
+				Files.writeString(earlierReport, text, StandardCharsets.UTF_8);
+			Path output = project.resolve("claude.json");
+			try (TestOptimizerCommandScope<FakeSessionPort> scope = TestOptimizerCommandScope.of(Harness.CLAUDE, project))
+			{
+				FakeSessionPort sessions = scope.sessions();
+				scope.agentsFolder(agents);
+				sessions.supplyAuthentication(new AuthenticationEvidence(project.toAbsolutePath(),
+					List.of("CLAUDE_CODE_OAUTH_TOKEN")));
+
+				Run run = run(scope, COMMAND, "claude", output.toString(), CONFIRMATION, KEEP_PASSED,
+					earlierReport.toString());
+
+				requireThat(run.exit(), name + "Exit").isEqualTo(2);
+				requireThat(run.report().path("status").asString(), name + "Status").isEqualTo("invalid_input");
+				requireThat(run.report().path("message").asString(), name + "Message").
+					contains(earlierReport.toString()).contains(expected);
+				requireThat(sessions.sessions(), name + "Sessions").isEmpty();
+				requireThat(Files.exists(output), name + "OutputExists").isFalse();
+				requireThat(Files.exists(evidenceFile(output)), name + "EvidenceExists").isFalse();
+			}
+		}
+	}
+
+	/**
+	 * The option that names the earlier report takes exactly one report file: the command refuses it without a file,
+	 * with another option in the file's place, or twice, as invalid input that shows the option's usage and starts no
+	 * session.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void refusesKeepOptionWithoutOneFile() throws IOException
+	{
+		// Requirement: R-E28
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("tier-release-"));
+			Path output = project.resolve("claude.json");
+			String[][] invalid =
+				{
+					{COMMAND, "claude", output.toString(), CONFIRMATION, KEEP_PASSED},
+					{COMMAND, "claude", output.toString(), KEEP_PASSED, CONFIRMATION},
+					{COMMAND, "claude", output.toString(), CONFIRMATION, KEEP_PASSED, "first.json", KEEP_PASSED,
+						"second.json"}
+				};
+			for (String[] arguments : invalid)
+			{
+				try (TestOptimizerCommandScope<FakeSessionPort> scope = TestOptimizerCommandScope.of(Harness.CLAUDE,
+					project))
+				{
+					FakeSessionPort sessions = scope.sessions();
+
+					Run run = run(scope, arguments);
+
+					requireThat(run.exit(), "exit").isEqualTo(2);
+					requireThat(run.report().path("status").asString(), "status").isEqualTo("invalid_input");
+					requireThat(run.report().path("message").asString(), "message").
+						contains(KEEP_PASSED + " <report-file>");
+					requireThat(sessions.sessions(), "sessions").isEmpty();
+				}
+			}
+			requireThat(Files.exists(output), "outputExists").isFalse();
+		}
+	}
+
+	/**
+	 * The result of one run of the command that a test scripted.
+	 *
+	 * @param run                the exit code and the report
+	 * @param sessionCount       the number of sessions that the run started
+	 * @param askedProblemTypes  the labels of the problem types that the run's sessions asked about
+	 */
+	private record Outcome(Run run, int sessionCount, Set<String> askedProblemTypes)
+	{
+	}
+
+	/**
+	 * Runs the command on Claude with sessions that answer as tiers of given strength would.
+	 *
+	 * @param project  the project folder
+	 * @param agents   the folder of the agent definitions
+	 * @param passesAt the lowest tier that answers every case of a problem type correctly, if there is one
+	 * @param output   the mapping file to write
+	 * @param options  the options to add after the confirmation
+	 * @return the run and what its sessions asked
+	 * @throws IOException if the agents cannot be defined
+	 */
+	private static Outcome measure(Path project, Path agents, Map<TierProblemType, AgentTier> passesAt, Path output,
+		List<String> options) throws IOException
+	{
+		try (TestOptimizerCommandScope<FakeSessionPort> scope = TestOptimizerCommandScope.of(Harness.CLAUDE, project))
+		{
+			FakeSessionPort sessions = scope.sessions();
+			script(scope, sessions, passesAt);
+			scope.agentsFolder(agents);
+			sessions.supplyAuthentication(new AuthenticationEvidence(project.toAbsolutePath(),
+				List.of("CLAUDE_CODE_OAUTH_TOKEN")));
+			List<String> arguments = new ArrayList<>(List.of(COMMAND, "claude", output.toString(), CONFIRMATION));
+			arguments.addAll(options);
+
+			Run run = run(scope, arguments.toArray(new String[0]));
+
+			Set<String> asked = new TreeSet<>();
+			for (FakeSessionPort.FakeSession session : sessions.sessions())
+				asked.add(session.request().turns().getFirst().split("\\|")[0]);
+			return new Outcome(run, sessions.sessions().size(), asked);
+		}
+	}
+
+	/**
+	 * Builds the report of an earlier run of the command.
+	 *
+	 * @param harness the harness that the report names
+	 * @param pairs   the report's pairs
+	 * @return the report
+	 */
+	private static ObjectNode report(String harness, ObjectNode... pairs)
+	{
+		ObjectNode report = JSON.createObjectNode();
+		report.put("status", "error");
+		report.put("harness", harness);
+		ArrayNode list = report.putArray("pairs");
+		for (ObjectNode pair : pairs)
+			list.add(pair);
+		return report;
+	}
+
+	/**
+	 * Builds one pair of the report of an earlier run.
+	 *
+	 * @param problemType the problem type
+	 * @param passed      indicates whether a tier answered every case correctly
+	 * @param tier        the tier that the pair names
+	 * @return the pair
+	 */
+	private static ObjectNode pair(TierProblemType problemType, boolean passed, String tier)
+	{
+		return JSON.createObjectNode().put("agent", problemType.role().label()).
+			put("problem_type", problemType.label()).put("passed", passed).put("tier", tier);
 	}
 
 	/**
