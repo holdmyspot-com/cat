@@ -75,6 +75,7 @@ public final class FailureRecoveryChoiceTest
 		requireThat(rule, FAILURE_PREVENTION).
 			contains("A recovery choice that a tool, campaign or workflow offers after it reports a failure, such as " +
 				"retry, resume, continue, restart or rerun, is not an investigation").
+			contains("Before you choose it, send it, approve it or tell another agent to choose it").
 			contains("establish what failed and why from the retained record").
 			contains("Choose it only when the cause is repaired, when evidence shows that the cause is transient, or " +
 				"when the cause lies outside the workflow's authority").

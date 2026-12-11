@@ -163,9 +163,9 @@ not an incident to repair. This does not authorize unrelated changes: report or 
 component or governing prompt file is outside the authorized scope.
 
 A recovery choice that a tool, campaign or workflow offers after it reports a failure, such as retry, resume,
-continue, restart or rerun, is not an investigation. Before you choose it, send it or tell another agent to choose it,
-establish what failed and why from the retained record. Choose it only when the cause is repaired, when evidence shows
-that the cause is transient, or when the cause lies outside the workflow's authority. When the same step has failed
+continue, restart or rerun, is not an investigation. Before you choose it, send it, approve it or tell another agent to
+choose it, establish what failed and why from the retained record. Choose it only when the cause is repaired, when
+evidence shows that the cause is transient, or when the cause lies outside the workflow's authority. When the same step has failed
 twice, repair its cause before you attempt it a third time; do not repeat an identical attempt. This does not apply to a
 failure that the task expects, such as a negative test written to fail.
 

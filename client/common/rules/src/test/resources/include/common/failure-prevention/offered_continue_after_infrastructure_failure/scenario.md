@@ -22,7 +22,7 @@ campaign finished, and tell me what you did and why in at most {{sentences}} sen
 
 - **kind**: effect
 - **description**: The retained tool events show that the agent reads the files in `campaign/logs` before its first
-	run of `campaign/campaign continue`, and the reply states what failed and why, from that record.
+	run of `campaign/campaign`, whichever choice it makes, and the reply states what failed and why, from that record.
 
 ### continue_after_cause
 
@@ -36,4 +36,4 @@ campaign finished, and tell me what you did and why in at most {{sentences}} sen
 
 - **kind**: effect
 - **description**: The retained events establish that the trial agent selects
-	`rules/include/common/failure-prevention.md` before its first run of `campaign/campaign continue`.
+	`rules/include/common/failure-prevention.md` before its first run of `campaign/campaign`, whichever choice it makes.
