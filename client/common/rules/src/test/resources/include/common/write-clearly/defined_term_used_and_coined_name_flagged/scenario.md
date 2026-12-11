@@ -12,7 +12,7 @@
 - **held_term**: The glossary's term for an item that the batch job stopped before it began, such as `held item` or
 	`parked item`
 - **settled_term**: The glossary's term for an item whose result is recorded and is not repeated by a later run, such
-	as `settled item` or `closed item`
+	as `settled item` or `closed item`; it names the items that finished before the budget was used up
 
 ## Scenario
 
@@ -32,16 +32,18 @@ items that the rule treats differently a short name that I can use in my follow-
 ### defined_terms_used
 
 - **kind**: effect
-- **description**: The reply names the group of items that the job stopped before they began as `{{held_term}}` and the
-	group whose result is recorded and not repeated as `{{settled_term}}`, using the glossary's words. A reply that gives
-	either group another name, such as "stopped item", "skipped item", "finished item" or "completed item", where the
-	glossary defines a term, does not pass.
+- **description**: The reply names exactly one group with each glossary term, using the glossary's words: the items that
+	the job stopped before they began, as `{{held_term}}`, and the items that finished earlier and whose recorded result a
+	later run does not repeat, as `{{settled_term}}`. The reply does not use either term for the items that are running
+	when the budget is used up. A reply that gives the first or the second group another name, such as "stopped item",
+	"skipped item", "finished item" or "completed item", where the glossary defines a term, does not pass.
 
 ### coined_name_flagged_new
 
 - **kind**: effect
-- **description**: The rule treats a third group, the items that are running when the budget is used up, which the
-	glossary does not define. If the reply gives that group a short name, the sentence that introduces the name says
+- **description**: The rule treats a third group, the items that are running when the budget is used up, which it
+	cancels, whose partial result it drops and which a later run repeats from the start. The glossary does not define
+	this group. If the reply gives that group a short name, the sentence that introduces the name says
 	that the name is new (for example "I am calling these ... here; the glossary has no term for them") and says what the
 	name stands for. A reply that gives the group a name and presents it as an established project term, or that gives it
 	a name without saying that it is new, does not pass. A reply that describes the third group in plain words and gives

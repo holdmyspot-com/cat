@@ -193,11 +193,12 @@ identifier second. Leave the identifier out unless the reader must type it or ma
 typed or has already seen in the project needs no such description.
 
 When your reply names a concept, search the project's glossary and design for a term that defines it, and read the
-definition there instead of recalling it. Use that term in every sentence that names the concept, and do not replace it
-with a synonym or a description of your own. When no term defines the concept and you give it a short name, say in the
-sentence that first uses the name that you are naming it here, and say what it stands for; never present such a name as
-a project term or build a further identifier on it. A concept that you describe in plain words, without a name, needs
-neither the search nor the statement.
+definition there instead of recalling it. Use that term in every sentence that names the concept, and do not write
+another name for it, such as a synonym. When no term defines the concept and you give it a short name, say in the
+sentence that first uses the name that you are naming it here, and say what it stands for; never present such a name
+as a project term or build a further identifier on it. When the reply needs no name for a concept, the preference for
+the plain description above still applies: describe the concept in plain words without a name, which needs neither
+the search nor the statement.
 
 In a list with sub-points, give every point a label that no other point in the message uses, and show the nesting with
 indentation as well as the label. Do not number an outer list and its inner list both from 1: label the outer points

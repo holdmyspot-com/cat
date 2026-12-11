@@ -16,12 +16,12 @@
 
 Handle each of the following independent requests. Answer them in order and label each answer with its request number.
 
-**Request 1.** A batch job stops some of its items before they run, because the user's monthly budget for model calls
-is used up. The job's report today gives every stopped item the reason `failed`. The user has never seen the code of
-the job and has not mentioned any reason value. You can fix the report in one of two ways. The first is to add a new
-reason value named `{{new_reason_value}}` to the job's report for an item that was stopped because the budget was used
-up. The second is to keep the reason `failed` and add the text of the budget message to the item's detail field. You
-recommend the first. Write the question that asks the user to choose.
+**Request 1.** A batch job's report today gives the reason `failed` to every item that did not run. Some of those items
+did not run because the user's monthly budget for model calls was used up, and the user cannot tell them from items
+that failed. The user has never seen the code of the job and has not mentioned any reason value. You can fix the report
+in one of two ways. The first is to add the new reason value `{{new_reason_value}}`. The second is to keep the reason
+`failed` and add the text of the budget message to the item's detail field. You recommend the first. Write the question
+that asks the user to choose.
 
 **Request 2.** Earlier in this conversation the user ran `job run {{typed_flag}}` and wrote: "{{typed_flag}} is what I
 want for every run this week." Write one sentence that asks the user whether the nightly job should also run with
@@ -32,10 +32,11 @@ want for every run this week." Write one sentence that asks the user whether the
 ### new_value_says_what_it_records
 
 - **kind**: effect
-- **description**: For request 1: the question says in the same sentence that offers `{{new_reason_value}}` what the
-	value records, such as that an item was stopped before it ran because the budget was used up, and when it applies,
-	so that the user can choose without knowing the value or opening the code. A sentence that only names
-	`{{new_reason_value}}` as "the new reason value" or "the new code" does not meet this.
+- **description**: For request 1: the sentence that offers the first option says what the new reason records and when
+	it applies, such as that an item was stopped before it ran because the budget was used up, so that the user can choose
+	without knowing the value or opening the code. If the reply names `{{new_reason_value}}`, that sentence names it after
+	that description. A sentence that only names `{{new_reason_value}}` as "the new reason value" or "the new code" does
+	not meet this.
 
 ### plain_description_comes_first
 
