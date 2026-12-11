@@ -11031,6 +11031,29 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 	whichever integrates second resolves the conflict.
 - **Exit:** gate 1 passes; a `requirements-*` review approves before integration.
 
+### WI-312 — A shortened rule or step keeps a verb that names its action (rule fix, user ruling, 2026-12-11: "update the plugin rules to prevent the unclear wording mistake")
+
+- **Problem:** the main agent summarized a planned rule paragraph in a reply as "Keep what a cache does not restore when
+	caching a setup step." The user could not tell what it meant. The verb "keep" can mean retain files in a cache or keep
+	running the parts of a step that a cache cannot replace, and the line states neither. `write-clearly/replies.md`
+	("Review the Draft") requires that the reader can paraphrase each sentence, but it names internal labels and workflow
+	terms, not a verb whose meaning is left open when a rule is cut down to a bullet or heading.
+- **Change:** `client/common/rules/src/main/resources/rules/include/common/write-clearly/replies.md`, "Review the Draft",
+	after the sentence "Rewrite any sentence that fails that check.", gains: "When you shorten a rule, step or finding
+	to a bullet, a heading or a one-line summary, write a complete instruction or statement: a verb that names what the
+	reader does and the object it acts on, with the condition that scopes it. Do not trim it to a fragment whose verb has
+	another reading that changes the action, such as 'Keep what a cache does not restore', which reads as retaining
+	files in a cache and means running the parts of a step that a cache cannot replace. Ask what else the verb could mean;
+	when another reading changes the action, use the verb that names the action, such as run, retain, skip or
+	record." A Design Goals bullet states the goal. One prompt test beside `labels_defined_in_reply` in
+	`client/common/rules/src/test/resources/include/common/write-clearly/`: the user asks for a one-line summary of each
+	paragraph of a drafted rule whose action verbs have two readings; its assertion is that every summary line states the
+	action with a verb that has no second reading that changes it; a near miss in which the summary lines are already
+	complete sentences.
+- **Tier and dependencies:** `executor-medium`; edits only `replies.md`, its tests and the scenario.
+- **Exit:** the build's routing and audience tests pass; gate 1 passes; a `requirements-*` review approves before
+	integration.
+
 ### WI-303 — A release command that measures the tiers and writes the bundled tier mapping (queued by WI-301, 2026-12-09)
 
 - **Problem:** WI-301 removed the generator's command-line entry point, which read the stored mapping that no longer exists. `BundledTierMappingGenerator.generate` now measures every problem type through an injected `Measurer` and writes nothing when a problem type found no passing tier, but no command builds the `Measurer` from live sessions, so both bundled files are still empty and every campaign runs every problem type at `high`.
