@@ -3068,7 +3068,8 @@ public final class DriverTest
 	 */
 	private static CampaignEvent.Confirm confirm()
 	{
-		return new CampaignEvent.Confirm(ContractFixtures.contract().withScope(PromptCertificationScope.LATEST_VERSIONS),
+		return new CampaignEvent.Confirm(Builder.withXhighSettings(
+			ContractFixtures.contract().withScope(PromptCertificationScope.LATEST_VERSIONS), Set.of(Harness.CLAUDE)),
 			Builder.contractHash(), 11);
 	}
 

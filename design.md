@@ -3829,18 +3829,25 @@ other evaluator tier.
 
 **Xhigh-tier evaluator share.** Status and the report show, for each harness, the share of evaluated assertions whose certified
 evaluator is the xhigh-tier evaluator and the share of evaluator sessions that ran on the xhigh-tier evaluator. The share of assertions is split by reason:
-`refinement_exhausted`, `validation_failed`, `void_trial_cap` (the last validation attempt ended at the cap of 10 void trials), `altered_check_failed`, `confirmed_before_calibration`; the share of sessions is split by the stage that started each session (audit, evaluator selection, guard pilot, development, baseline, prompt certification, derivation, lint, revision). The
+`refinement_exhausted`, `validation_failed`, `void_trial_cap` (the last validation attempt ended at the cap of 10 void trials), `altered_check_failed`; the share of sessions is split by the stage that started each session (audit, evaluator selection, guard pilot, development, baseline, prompt certification, derivation, lint, revision). The
 share is reported and warned on, and CAT sets no cap on it.
 
-The report takes each assertion's reason from its evaluator setting, and from `confirmed_before_calibration` when the contract records
-none. A session's record names no reason, so the sessions' share is divided by the stage that started each session: audits, evaluator
+The report takes each assertion's reason from its evaluator setting. An assertion with no valid evaluator setting is not evaluated: the report lists it as not evaluated, with the cause (no setting, or a stale one), and counts it in neither share. A session's record names no reason, so the sessions' share is divided by the stage that started each session: audits, evaluator
 selection (which holds the voiding checks), the guard pilot, development, baseline, prompt certification, derivation, lint and revision. A session whose record names no agent is counted in the
 total and in neither share. The claim lists each evaluated assertion as "<test> / <assertion> in <harness>: <statement>". Each audit count and entry names the harness whose evaluator it audited. A limitation says that the agreement counts hold for made-up trials and for the pilot and audited trials, not for the
 campaign's real trials, and say nothing about what the user wants.
 
-**Contracts confirmed before this ruling.** A contract confirmed before this ruling holds no evaluator settings. Each of
-its evaluated assertions is evaluated by the xhigh-tier evaluator, with the reason `confirmed_before_calibration`, until evaluator selection
-runs for it at the next confirmation. A stored contract or campaign that holds near misses, a development evaluator, shadow
+**Contracts confirmed before this ruling.** A contract confirmed before this ruling holds no evaluator settings, and CAT does not
+evaluate it: no evaluator decides an assertion that has no valid evaluator setting, whether the setting is missing or
+stale. Starting, resuming and asking the status of a campaign whose contract has evaluated assertions and no evaluator setting
+at all stops before any trial runs, with a message that the contract must be confirmed again and that confirmation runs evaluator
+selection; no session starts. The driver stops with an error that names the test, the assertion and the harness when it reaches
+an assertion whose setting is missing or stale, and status lists such an assertion as not evaluated. Confirmation is refused
+while an evaluated assertion of a requested harness has no valid recorded selection; a selection that failed is run again by
+`start`, and the xhigh-tier evaluator does not decide in its place. The lint trials, the guard pilot and the audits use the
+harness's xhigh-tier evaluator as their reference evaluator by design, and not in place of a missing setting. A harness that
+defines no cheaper tier than the xhigh tier records the xhigh tier as the setting of each of its evaluated assertions, with the
+reason `refinement_exhausted`, and the report then says that no tier was tried. A stored contract or campaign that holds near misses, a development evaluator, shadow
 counts or a carried qualification loads, and CAT ignores those values. The data-directory record of a carried
 qualification is never read.
 

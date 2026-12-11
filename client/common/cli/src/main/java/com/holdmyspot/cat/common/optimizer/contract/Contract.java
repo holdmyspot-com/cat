@@ -32,8 +32,8 @@ import java.util.Set;
  * @param referencedFiles the project files that the target prompt file refers to in its text without a loader
  *   loading them, each relative to the project: every trial receives them with the content that the incumbent has, and
  *   no candidate changes them
- * @param evaluatorSettings the certified assertion evaluator of each evaluated assertion that has one, per harness; an
- *   assertion without a setting is decided by the xhigh-tier evaluator
+ * @param evaluatorSettings the certified assertion evaluator of each evaluated assertion, per harness. An evaluated
+ *   assertion that has no setting is not evaluated
  */
 public record Contract(List<Requirement> requirements, List<PromptTest> tests, TrialProfiles profiles,
 	AssertionEvaluatorProfile evaluator, List<String> limitations, BigDecimal minimumPassRate, long salt,

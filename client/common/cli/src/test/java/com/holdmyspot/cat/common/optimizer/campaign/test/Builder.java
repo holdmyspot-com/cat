@@ -45,16 +45,21 @@ import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.AddedTestCases;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorSetting;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.Generator;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
+import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
+import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfiles;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.statistics.PairedComparison;
 import com.holdmyspot.cat.common.optimizer.statistics.DecisionBoundaries;
 import com.holdmyspot.cat.common.optimizer.statistics.ErrorBudget;
@@ -110,6 +115,10 @@ public final class Builder
 		Path.of("/project/CLAUDE.md").toAbsolutePath(), Harness.CLAUDE, Lifecycle.ACTIVE);
 	private int ceiling = Campaign.DEFAULT_CEILING;
 	private Contract contract;
+	private boolean recordsEvaluatorSettings = true;
+	private AssertionEvaluatorTierResolution xhighEvaluator = new AssertionEvaluatorTierResolution(
+		AssertionEvaluatorTiers.XHIGH_AGENT, ContractFixtures.evaluator().profile().model(),
+		ContractFixtures.evaluator().profile().effort());
 	private int lineage;
 	private MeasurementIdentity identity = OBSERVED;
 	private Candidate working = new Candidate(0, INCUMBENT);
@@ -295,6 +304,31 @@ public final class Builder
 		this.contract = confirmedContract;
 		this.lineage = number;
 		identity = withContract(identity);
+		return this;
+	}
+
+	/**
+	 * Makes the confirmed contract record exactly the evaluator settings that it carries, with no setting added for
+	 * an evaluated assertion that has none, like a contract that was confirmed before evaluator selection existed.
+	 *
+	 * @return this builder
+	 */
+	public Builder withoutEvaluatorSettings()
+	{
+		this.recordsEvaluatorSettings = false;
+		return this;
+	}
+
+	/**
+	 * Sets what the xhigh evaluator agent resolves to in the settings that the confirmed contract records when it
+	 * carries none.
+	 *
+	 * @param value the resolution of the xhigh evaluator agent
+	 * @return this builder
+	 */
+	public Builder xhighEvaluator(AssertionEvaluatorTierResolution value)
+	{
+		this.xhighEvaluator = value;
 		return this;
 	}
 
@@ -925,9 +959,53 @@ public final class Builder
 				contract.limitations(), contract.minimumPassRate(), contract.salt(), contract.dependents(),
 				contract.referencedFiles(), contract.evaluatorSettings());
 		}
+		if (recordsEvaluatorSettings && recorded.evaluatorSettings().isEmpty())
+			recorded = withXhighSettings(recorded, header.evaluationHarnesses(), xhighEvaluator);
 		return new Lineage(number, recorded, contractHash(), new DrawStream.State(DrawStream.Kind.DEVELOPMENT,
 			number, 0, true), new DrawStream.State(DrawStream.Kind.BASELINE, number, 0, true), regressions,
 			conditions, addedTestCases);
+	}
+
+	/**
+	 * Returns a contract that records the xhigh tier, under the fixture evaluator's model and effort, as the
+	 * evaluator of every evaluated assertion on each harness, as an evaluator selection that found no cheaper tier
+	 * would.
+	 *
+	 * @param unrecorded the contract
+	 * @param harnesses the harnesses that evaluate the contract's trials
+	 * @return the contract with the settings
+	 */
+	public static Contract withXhighSettings(Contract unrecorded, Set<Harness> harnesses)
+	{
+		TrialProfile xhigh = ContractFixtures.evaluator().profile();
+		return withXhighSettings(unrecorded, harnesses, new AssertionEvaluatorTierResolution(
+			AssertionEvaluatorTiers.XHIGH_AGENT, xhigh.model(), xhigh.effort()));
+	}
+
+	/**
+	 * Returns a contract that records the xhigh tier as the evaluator of every evaluated assertion on each harness.
+	 *
+	 * @param unrecorded the contract
+	 * @param harnesses the harnesses that evaluate the contract's trials
+	 * @param xhigh what the xhigh evaluator agent resolves to
+	 * @return the contract with the settings
+	 */
+	public static Contract withXhighSettings(Contract unrecorded, Set<Harness> harnesses,
+		AssertionEvaluatorTierResolution xhigh)
+	{
+		List<AssertionEvaluatorSetting> settings = new ArrayList<>();
+		for (Harness harness : harnesses)
+		{
+			for (PromptTest test : unrecorded.tests())
+			{
+				for (Assertion assertion : test.evaluatedAssertions())
+				{
+					settings.add(new AssertionEvaluatorSetting(harness, test.id(), assertion.id(), xhigh,
+						"refinement_exhausted"));
+				}
+			}
+		}
+		return ContractFixtures.withEvaluatorSettings(unrecorded, settings);
 	}
 
 	/**

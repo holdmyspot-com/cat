@@ -682,7 +682,8 @@ public final class Proposal
 	 * Returns the reason confirmation with a prompt certification scope is refused, listing blocking links, conflicting
 	 * requirements, dependents that the control source cannot remove, referenced files that a candidate may edit,
 	 * tests with too few distinct expected outcomes in a part, a guard pilot that stopped before it finished,
-	 * tests whose models the ranking does not list and a described scope without described cells, in that order.
+	 * evaluated assertions that have no valid evaluator selection, tests whose models the ranking does not list and a
+	 * described scope without described cells, in that order.
 	 *
 	 * @param scope the prompt certification scope that the user chose
 	 * @return the refusal message, or an empty string if confirmation is allowed
@@ -707,6 +708,12 @@ public final class Proposal
 				reasons.add("The guard pilot of the test `" + entry.getKey() + "` did not finish (" + stopReason +
 					"). Run `start` again to finish it.");
 			}
+		}
+		for (SelectionPlan.Pending pending : selection.pending())
+		{
+			reasons.add("The evaluated assertion `" + pending.testId() + "` / `" + pending.assertionId() + "` on " +
+				pending.harness().commandName() + " has no valid evaluator selection: " + pending.reason() +
+				". Run `start` again to select its evaluator.");
 		}
 		TrialProfiles profiles = contract.profiles();
 		List<String> unrankedTests = profiles.testsWithoutRankedCell();

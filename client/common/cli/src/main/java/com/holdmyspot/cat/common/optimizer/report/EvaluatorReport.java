@@ -12,9 +12,10 @@ import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorSetting;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
-import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelection;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -26,9 +27,10 @@ import java.util.TreeMap;
  * The evaluator of each evaluated assertion in each harness, and how much of the evaluation the xhigh-tier evaluator
  * does.
  * <p>
- * An assertion that the contract records no setting for is decided by the xhigh-tier evaluator, as a contract confirmed
- * before evaluator selection existed has no settings at all. Each audited trial is attributed to the harness whose
- * evaluators decided it, so a campaign that more than one harness evaluates counts it for that harness only.
+ * An assertion that the contract records no valid setting for, because it records none or its setting is stale, is not
+ * evaluated: the report lists it with the cause and counts it in neither share. Each audited trial is attributed to
+ * the harness whose evaluators decided it, so a campaign that more than one harness evaluates counts it for that
+ * harness only.
  * <p>
  * <b>Thread Safety:</b> This class is immutable and thread-safe.
  *
@@ -44,10 +46,6 @@ public record EvaluatorReport(List<EvaluatorSettingEntry> settings, List<Evaluat
 	 */
 	public static final EvaluatorReport NONE = new EvaluatorReport(List.of(), List.of());
 	private static final String UNRECORDED_REASON = "no reason recorded";
-	/**
-	 * The reason that the xhigh-tier evaluator decides an assertion whose evaluator setting is stale.
-	 */
-	private static final String STALE_REASON = "stale_certification";
 
 	/**
 	 * Creates a report.
@@ -85,9 +83,6 @@ public record EvaluatorReport(List<EvaluatorSettingEntry> settings, List<Evaluat
 		List<EvaluatorShares> shares = new ArrayList<>();
 		for (Harness harness : harnesses)
 		{
-			TrialProfile binding = null;
-			if (usage != null)
-				binding = usage.bindings().get(harness);
 			int assertions = 0;
 			int xhighAssertions = 0;
 			Map<String, Integer> assertionReasons = new TreeMap<>();
@@ -95,9 +90,10 @@ public record EvaluatorReport(List<EvaluatorSettingEntry> settings, List<Evaluat
 			{
 				for (Assertion assertion : test.evaluatedAssertions())
 				{
-					EvaluatorSettingEntry entry = entry(contract, harness, test.id(),
-						assertion.id(), binding, evidence);
+					EvaluatorSettingEntry entry = entry(contract, harness, test.id(), assertion.id(), evidence);
 					settings.add(entry);
+					if (!entry.evaluated())
+						continue;
 					++assertions;
 					if (entry.xhigh())
 					{
@@ -141,20 +137,17 @@ public record EvaluatorReport(List<EvaluatorSettingEntry> settings, List<Evaluat
 	/**
 	 * Returns the evaluator of one assertion in one harness.
 	 * <p>
-	 * An assertion whose evaluator setting is stale has no valid evaluator setting, so the xhigh-tier evaluator decides
-	 * it now.
+	 * An assertion that the contract records no setting for, or whose evaluator setting is stale, has no evaluator.
 	 *
 	 * @param contract the confirmed contract
 	 * @param harness the harness
 	 * @param test the identifier of the assertion's test
 	 * @param assertion the identifier of the assertion
-	 * @param binding the model and effort that the token usage binds the harness's xhigh-tier evaluator to, or
-	 *   {@code null} if it binds none
 	 * @param evidence what the campaign does not persist
 	 * @return the evaluator setting
 	 */
 	private static EvaluatorSettingEntry entry(Contract contract, Harness harness, String test,
-		String assertion, TrialProfile binding, ReportEvidence evidence)
+		String assertion, ReportEvidence evidence)
 	{
 		Optional<AssertionEvaluatorSetting> setting = contract.evaluatorSetting(harness, test, assertion);
 		int pilot = 0;
@@ -180,33 +173,18 @@ public record EvaluatorReport(List<EvaluatorSettingEntry> settings, List<Evaluat
 		}
 		int agreed = Math.max(0, audited - disagreements);
 		Map<String, AssertionEvaluatorTierResolution> current = evidence.currentEvaluators().get(harness);
-		String model = null;
-		String effort = null;
-		if (current != null && current.containsKey(AssertionEvaluatorTiers.XHIGH_AGENT))
-		{
-			AssertionEvaluatorTierResolution xhigh = current.get(AssertionEvaluatorTiers.XHIGH_AGENT);
-			model = xhigh.model();
-			effort = xhigh.effort();
-		}
-		else if (binding != null)
-		{
-			model = binding.model();
-			effort = binding.effort();
-		}
 		if (setting.isEmpty())
-		{
-			return new EvaluatorSettingEntry(harness, test, assertion, AssertionEvaluatorTiers.XHIGH_AGENT, model,
-				effort, AssertionEvaluatorSetting.CONFIRMED_BEFORE_CALIBRATION, pilot, agreed, null);
-		}
+			return new EvaluatorSettingEntry(harness, test, assertion, null, null, null, null, 0, 0, null, false);
 		AssertionEvaluatorSetting recorded = setting.orElseThrow();
 		String stale = staleness(harness, recorded.resolution(), current);
 		if (stale != null)
-		{
-			return new EvaluatorSettingEntry(harness, test, assertion, AssertionEvaluatorTiers.XHIGH_AGENT, model,
-				effort, STALE_REASON, pilot, agreed, stale);
-		}
+			return new EvaluatorSettingEntry(harness, test, assertion, null, null, null, null, 0, 0, stale, false);
+		boolean noTierTried = AssertionEvaluatorTiers.XHIGH_AGENT.equals(recorded.resolution().agent()) &&
+			EvaluatorSelection.REFINEMENT_EXHAUSTED.equals(recorded.reason()) && current != null &&
+			!current.keySet().containsAll(AssertionEvaluatorTiers.CHEAPER_AGENTS);
 		return new EvaluatorSettingEntry(harness, test, assertion, recorded.resolution().agent(),
-			recorded.resolution().model(), recorded.resolution().effort(), recorded.reason(), pilot, agreed, null);
+			recorded.resolution().model(), recorded.resolution().effort(), recorded.reason(), pilot, agreed, null,
+			noTierTried);
 	}
 
 	/**
@@ -255,27 +233,52 @@ public record EvaluatorReport(List<EvaluatorSettingEntry> settings, List<Evaluat
 	 */
 	boolean hasCheaperTier()
 	{
-		return settings.stream().anyMatch(entry -> !entry.xhigh());
+		return settings.stream().anyMatch(entry -> entry.evaluated() && !entry.xhigh());
 	}
 
 	/**
-	 * Returns the lines of the text status that show the xhigh-tier evaluator's shares.
+	 * Returns the lines of the text status that show the xhigh-tier evaluator's shares and the assertions that are not
+	 * evaluated.
 	 *
 	 * @return the lines, or none if there is nothing to show
 	 */
 	List<String> render()
 	{
 		List<String> lines = new ArrayList<>();
-		if (shares.isEmpty())
-			return lines;
-		lines.add("Evaluator shares (the xhigh-tier evaluator decides an assertion that has no valid cheaper " +
-			"evaluator setting; no share pauses or stops the campaign):");
-		for (EvaluatorShares share : shares)
+		Map<Harness, Integer> notEvaluated = new EnumMap<>(Harness.class);
+		for (EvaluatorSettingEntry entry : settings)
 		{
-			if (share.assertions() > 0)
-				lines.add("  " + share.assertionLine());
-			if (share.sessions() > 0)
-				lines.add("  " + share.sessionLine());
+			if (!entry.evaluated())
+				notEvaluated.merge(entry.harness(), 1, Integer::sum);
+		}
+		if (shares.isEmpty() && notEvaluated.isEmpty())
+			return lines;
+		lines.add("Evaluator shares (an assertion with no valid evaluator setting is not evaluated and is in neither " +
+			"share; no share pauses or stops the campaign):");
+		for (Harness harness : EnumSet.allOf(Harness.class))
+		{
+			for (EvaluatorShares share : shares)
+			{
+				if (share.harness() != harness)
+					continue;
+				if (share.assertions() > 0)
+					lines.add("  " + share.assertionLine());
+				if (share.sessions() > 0)
+					lines.add("  " + share.sessionLine());
+			}
+			Integer count = notEvaluated.get(harness);
+			if (count == null)
+				continue;
+			if (count == 1)
+			{
+				lines.add("  " + harness.commandName() + ": 1 evaluated assertion is not evaluated because it has no " +
+					"valid evaluator setting");
+			}
+			else
+			{
+				lines.add("  " + harness.commandName() + ": " + count + " evaluated assertions are not evaluated " +
+					"because they have no valid evaluator setting");
+			}
 		}
 		return lines;
 	}

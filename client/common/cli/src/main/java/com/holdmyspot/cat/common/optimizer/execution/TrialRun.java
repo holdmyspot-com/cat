@@ -162,8 +162,9 @@ public final class TrialRun
 	private final Object checkpointLock = new Object();
 	private final SessionPort sessions;
 	/**
-	 * The model and effort that the owner's xhigh-tier evaluator resolves to now, which decides every trial whose
-	 * harness has no evaluator of its own.
+	 * The model and effort that the owner's xhigh-tier evaluator resolves to now. It is the reference evaluator that
+	 * decides every trial whose harness has no evaluator of its own, which are the trials that no campaign verdict
+	 * rests on.
 	 */
 	private final AssertionEvaluatorTierResolution ownerEvaluator;
 	/**
@@ -219,7 +220,7 @@ public final class TrialRun
 	 * Creates a run.
 	 *
 	 * @param sessions         the port that starts evaluators
-	 * @param ownerEvaluator   the owner's xhigh-tier evaluator, which decides every trial
+	 * @param ownerEvaluator   the owner's xhigh-tier evaluator, the reference evaluator that decides every trial
 	 * @param target           the project-relative path of the target prompt file, which every staged source holds
 	 * @param evaluator            builds evaluator requests and reads their verdicts
 	 * @param verdicts         the campaign's verdict records
@@ -244,7 +245,8 @@ public final class TrialRun
 	 * Creates a run in which the trials of some harnesses are evaluated by that harness's own evaluator.
 	 *
 	 * @param sessions          the port that starts the evaluators of every other trial
-	 * @param ownerEvaluator    the owner's xhigh-tier evaluator, which decides the trials of every other harness
+	 * @param ownerEvaluator    the owner's xhigh-tier evaluator, the reference evaluator that decides the trials of every
+	 *                          other harness
 	 * @param harnessEvaluators the evaluator that decides each harness's trials, which takes the place of
 	 *                          {@code sessions} and the contract's evaluator for them
 	 * @param target            the project-relative path of the target prompt file, which every staged source holds

@@ -383,11 +383,11 @@ public final class SessionUsageDriverTest
 		// Requirement: R-L25
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("usage-classifier")),
-				developing().build());
-			harness.trials(_ -> harness.failed());
 			AssertionEvaluatorTierResolution current = new AssertionEvaluatorTierResolution(
 				AssertionEvaluatorTiers.XHIGH_AGENT, "current-xhigh-model", "max");
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("usage-classifier")),
+				developing().xhighEvaluator(current).build());
+			harness.trials(_ -> harness.failed());
 			harness.evaluatorTiers().define(current);
 			try (Driver driver = Driver.open(harness.context(), DriverHarness.CAMPAIGN).orElseThrow())
 			{

@@ -1516,6 +1516,32 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
+	 * Refuses a campaign whose confirmed contract records no evaluator setting for any assertion, as a contract that was
+	 * confirmed before evaluator selection existed. CAT does not evaluate an assertion without one, so no command runs or
+	 * reports such a campaign until the user confirms its contract again, which runs evaluator selection.
+	 *
+	 * @param campaign the campaign
+	 * @throws CommandRefusedException if the campaign is active, confirmed, not waiting for a revised contract, and its
+	 *   contract has evaluated assertions and no evaluator setting
+	 */
+	private static void requireEvaluatorSettings(Campaign campaign) throws CommandRefusedException
+	{
+		if (campaign.lifecycle() != Lifecycle.ACTIVE || !campaign.isConfirmed() || campaign.revisionRequested())
+			return;
+		Contract contract = campaign.contract();
+		if (!contract.evaluatorSettings().isEmpty())
+			return;
+		boolean evaluates = contract.tests().stream().anyMatch(test -> !test.evaluatedAssertions().isEmpty());
+		if (!evaluates)
+			return;
+		String id = campaign.header().id();
+		throw new CommandRefusedException("Campaign " + id + " has a contract that was confirmed before evaluator " +
+			"selection existed, so it records no evaluator for any assertion, and CAT does not evaluate an assertion " +
+			"that has no evaluator. The contract must be confirmed again, and confirming runs evaluator selection. " +
+			"Run `request-changes` with feedback to derive the contract again, then approve the new contract.");
+	}
+
+	/**
 	 * Resumes a campaign that this harness started. A cancelled campaign stays cancelled: the result reports it, names
 	 * it and tells the user to choose its resume, and nothing is presented or started.
 	 *
@@ -1539,6 +1565,7 @@ public final class OptimizerCore implements Core
 			return report(root, campaign, null, "The campaign " + id + " was cancelled, so start did not continue " +
 				"it. To continue it, run `decide " + id + " " + new ChoiceItem(Choice.RESUME, 0, false, 0).id() + "`.");
 		}
+		requireEvaluatorSettings(campaign);
 		if (campaign.pending() instanceof PendingDecision.AssertionCheckFailure)
 			return report(root, campaign, null, assertionChecksPaused(campaign.header().id()));
 		if (campaign.pending() instanceof PendingDecision.PilotFailure)
@@ -2760,6 +2787,7 @@ public final class OptimizerCore implements Core
 		{
 			Path root = scope.projectRoot();
 			Campaign loaded = require(scope.store(), campaign, true);
+			requireEvaluatorSettings(loaded);
 			Optional<CampaignLock> held = CampaignLock.tryAcquire(scope.fileLocks(), lockFile(campaign));
 			if (held.isEmpty())
 			{
@@ -3538,9 +3566,11 @@ public final class OptimizerCore implements Core
 	 * @param root the project root
 	 * @param other the campaign and the session that started it
 	 * @return the result
+	 * @throws CommandRefusedException if the campaign's contract records no evaluator setting
 	 * @throws IOException if the campaign's fork cannot be read
 	 */
-	private CommandResult reportOtherSession(Path root, SessionCampaign other) throws IOException
+	private CommandResult reportOtherSession(Path root, SessionCampaign other)
+		throws CommandRefusedException, IOException
 	{
 		Registry.OwnedHeader owner = new Registry.OwnedHeader(other.sessionId(), other.campaign().header());
 		return reportSavedStatus(root, other.campaign()).
@@ -3553,10 +3583,12 @@ public final class OptimizerCore implements Core
 	 * @param root the project root
 	 * @param campaign the campaign snapshot
 	 * @return the status result
+	 * @throws CommandRefusedException if the campaign's contract records no evaluator setting
 	 * @throws IOException if the lint state, the pilot checkpoint or other status evidence cannot be read
 	 */
-	private CommandResult reportSavedStatus(Path root, Campaign campaign) throws IOException
+	private CommandResult reportSavedStatus(Path root, Campaign campaign) throws CommandRefusedException, IOException
 	{
+		requireEvaluatorSettings(campaign);
 		if (campaign.lifecycle() == Lifecycle.ACTIVE && (!campaign.isConfirmed() || campaign.revisionRequested()) &&
 			campaign.pending() == null)
 		{
@@ -5774,8 +5806,10 @@ public final class OptimizerCore implements Core
 
 	/**
 	 * Selects the evaluator of each evaluated assertion of a proposal that has no valid selection. An assertion whose
-	 * selection cannot finish stays without one, so the xhigh tier decides it, and its notice says why. The sessions of
-	 * a selection that stopped are recorded as they complete, so that running the command again repeats none of them.
+	 * selection cannot finish stays without one, so it is not evaluated until a later {@code start} selects its
+	 * evaluator, and its notice says why. A harness that defines no cheaper agent records the xhigh evaluator.
+	 * The sessions of a selection that stopped are recorded as they complete, so that running the command again
+	 * repeats none of them.
 	 *
 	 * @param store the campaign store
 	 * @param campaign the campaign
@@ -5803,14 +5837,9 @@ public final class OptimizerCore implements Core
 				tiers = scope.evaluatorTiers();
 			else
 				tiers = scope.peerEvaluatorTiers(harness);
-			// A harness without the cheaper tiers has nothing to select among: the xhigh tier decides its assertions
-			if (!definesCheaperTiers(tiers))
-				continue;
 			selecting.put(harness, new SelectionHarness(harness.commandName(), protocol, contract.evaluator(), tiers,
 				request -> selectionSession(port, request)));
 		}
-		if (selecting.isEmpty())
-			return List.of();
 		SelectionSessions author = request -> selectionSession(owner, request);
 		Overlay incumbent = new FileCandidateOverlays(campaignDirectory(id), fork.inventory(), fork::version,
 			scope.json(), scope.fileReplacer()).require(campaign.incumbent().snapshot());
@@ -5823,24 +5852,6 @@ public final class OptimizerCore implements Core
 			directories));
 		return run.run(contract, author, selecting, () -> fork.workspace().stage(incumbent, Set.of()),
 			this::currentTier).notices();
-	}
-
-	/**
-	 * Indicates whether a harness defines the agents of the low, medium and high assertion evaluator tiers.
-	 *
-	 * @param tiers the harness's tiers
-	 * @return {@code true} if all three resolve
-	 * @throws IOException if an agent cannot be resolved
-	 * @throws InterruptedException if the thread is interrupted while an agent resolves
-	 */
-	private static boolean definesCheaperTiers(AssertionEvaluatorTiers tiers) throws IOException, InterruptedException
-	{
-		for (String tier : List.of("low", "medium", "high"))
-		{
-			if (tiers.resolve("assertion-evaluator-" + tier).isEmpty())
-				return false;
-		}
-		return true;
 	}
 
 	/**
@@ -7097,8 +7108,9 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Returns what the evaluator agents of a confirmed campaign resolve to now: the xhigh agent, which evaluates an
-	 * assertion that has no setting, and each agent that a setting records, in each harness that evaluates the target.
+	 * Returns what the evaluator agents of a confirmed campaign resolve to now: the xhigh agent, the cheaper agents,
+	 * whose absence means that the harness has no cheaper tier to try, and each agent that a setting records, in each
+	 * harness that evaluates the target.
 	 *
 	 * @param campaign the campaign
 	 * @return each resolvable harness's agents, without an agent that no longer exists, and without a harness that
@@ -7116,6 +7128,7 @@ public final class OptimizerCore implements Core
 		{
 			Set<String> agents = new TreeSet<>();
 			agents.add(AssertionEvaluatorTiers.XHIGH_AGENT);
+			agents.addAll(AssertionEvaluatorTiers.CHEAPER_AGENTS);
 			for (AssertionEvaluatorSetting setting : campaign.contract().evaluatorSettings())
 			{
 				if (setting.harness() == harness)

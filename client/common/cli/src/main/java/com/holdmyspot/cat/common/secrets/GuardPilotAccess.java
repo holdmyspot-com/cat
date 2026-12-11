@@ -22,7 +22,7 @@ public interface GuardPilotAccess
 	 * Creates a guard pilot whose passing trial project directories are removed by the supplied collaborator.
 	 *
 	 * @param sessions starts the trial and evaluator sessions
-	 * @param ownerEvaluator the owner's xhigh-tier evaluator, which decides every trial
+	 * @param ownerEvaluator the owner's xhigh-tier evaluator, the reference evaluator that decides every trial
 	 * @param workspace stages the control source that the trials work in
 	 * @param target the normalized relative path of the target prompt
 	 * @param evaluator writes the evaluator requests and reads their verdicts

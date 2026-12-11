@@ -6452,7 +6452,34 @@ public final class ProposalTest
 		requireThat(proposal.render(), "render").
 			contains("`formatting` / `uses_requested_tone` on claude: no valid evaluator selection: the certified " +
 				"agent assertion-evaluator-medium no longer resolves to the model and effort that it was " +
-				"certified under. The xhigh tier decides it until an evaluator selection for it is recorded");
+				"certified under. It is not evaluated until an evaluator selection for it is recorded; run `start` again " +
+				"to select it").doesNotContain("The xhigh tier decides it");
+	}
+
+	/**
+	 * Verifies that confirmation is refused while an evaluated assertion of a requested harness has no valid evaluator
+	 * selection, that the refusal names the assertion and tells the user to run {@code start} again, and that the
+	 * xhigh tier is not offered as the evaluator that decides it.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void pendingSelectionRefusesConfirmation() throws InvalidProposalException
+	{
+		// Requirement: R-L25
+		Contract contract = ContractFixtures.contract();
+		RecordedSelection certified = SelectionFixtures.certified(contract, SelectionFixtures.ASSERTION_ID, 0);
+		SelectionPlan.Pending pending = new SelectionPlan.Pending(Harness.CODEX, SelectionFixtures.TEST_ID,
+			SelectionFixtures.ASSERTION_ID, "no evaluator selection has run for it");
+
+		Proposal settled = proposalSelecting(new SelectionPlan(List.of(certified), List.of(), List.of()));
+		Proposal waiting = proposalSelecting(new SelectionPlan(List.of(certified), List.of(), List.of(pending)));
+
+		requireThat(settled.isConfirmable(PromptCertificationScope.WEAKEST_CELL), "settledConfirmable").isTrue();
+		requireThat(waiting.isConfirmable(PromptCertificationScope.WEAKEST_CELL), "waitingConfirmable").isFalse();
+		requireThat(waiting.confirmationRefusal(PromptCertificationScope.WEAKEST_CELL), "refusal").
+			contains("`formatting` / `uses_requested_tone` on codex").contains("no evaluator selection has run for it").
+			contains("Run `start` again").doesNotContain("xhigh");
 	}
 
 	/**

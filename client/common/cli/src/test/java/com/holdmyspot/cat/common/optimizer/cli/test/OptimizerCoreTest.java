@@ -343,6 +343,33 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Creates a project with one campaign whose confirmed contract records no evaluator setting, as a contract that was
+	 * confirmed before evaluator selection existed.
+	 *
+	 * @param scope removes the project
+	 * @param owner the harness that started the campaign
+	 * @return the project
+	 * @throws IOException if the project cannot be written
+	 * @throws CommandRefusedException if the project is not a Git repository
+	 */
+	private static Project legacyProject(TemporaryDirectories scope, Harness owner)
+		throws IOException, CommandRefusedException
+	{
+		Path root = scope.add(Files.createTempDirectory("optimizer-core")).toRealPath();
+		Files.createDirectory(root.resolve(".git"));
+		Path target = root.resolve("CLAUDE.md");
+		Files.writeString(target, "Be brief.\n");
+		Header header = new Header("campaign-1", root, target, owner, Lifecycle.ACTIVE);
+		Campaign campaign = new Builder().withoutEvaluatorSettings().header(header).
+			confirmed(ContractFixtures.contract(), 1).build();
+		try (TestOptimizerCommandScope<FakeSessionPort> command = TestOptimizerCommandScope.of(owner, root))
+		{
+			OptimizerCommandScopeSecrets.getOptimizerCommandScopeAccess().store(command).replaceSnapshot(campaign);
+		}
+		return new Project(root, target, "campaign-1");
+	}
+
+	/**
 	 * Returns the content of every file below a directory.
 	 *
 	 * @param root the directory
@@ -631,12 +658,79 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that the status shows, for an assertion of a contract that records no evaluator setting, the model and
-	 * effort that the xhigh evaluator agent resolves to now, and shows an evaluator setting as stale when its agent
-	 * resolves to another model or effort or no longer exists.
+	 * Verifies that a campaign whose confirmed contract records no evaluator setting is not run: {@code start}, the
+	 * resume command and {@code status}, by identifier, by target and from the other harness, each refuse with a message
+	 * that says the contract must be confirmed again and that confirming runs evaluator selection, and no session
+	 * starts.
 	 */
 	@Test
-	public void statusShowsCurrentXhighAndStaleness() throws Exception
+	public void refusesContractWithoutEvaluatorSettings() throws Exception
+	{
+		// Requirement: R-L25
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Project project = legacyProject(scope, Harness.CLAUDE);
+			try (TestOptimizerCommandScope<FakeSessionPort> command = project.scope(Harness.CLAUDE))
+			{
+				OptimizerCore core = new OptimizerCore(command);
+				String id = project.campaign();
+				List<ThrowingCall> calls = List.of(
+					() -> core.start(project.target()),
+					() -> core.continueCampaign(id),
+					() -> core.status(id),
+					() -> core.status(project.target().toString()));
+				for (ThrowingCall call : calls)
+					requireRefusal(call, id);
+				requireThat(command.sessions().sessions(), "sessions").isEmpty();
+			}
+			try (TestOptimizerCommandScope<FakeSessionPort> command = project.scope(Harness.CODEX))
+			{
+				OptimizerCore core = new OptimizerCore(command);
+				requireRefusal(() -> core.status(project.campaign()), project.campaign());
+				requireThat(command.sessions().sessions(), "sessions").isEmpty();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a campaign whose contract records an evaluator setting for each evaluated assertion is not refused.
+	 */
+	@Test
+	public void reportsContractWithEvaluatorSettings() throws Exception
+	{
+		// Requirement: R-L25
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Project project = project(scope, Harness.CLAUDE);
+			try (TestOptimizerCommandScope<FakeSessionPort> command = project.scope(Harness.CLAUDE))
+			{
+				CommandResult result = new OptimizerCore(command).status(project.campaign());
+
+				requireThat(result.status().campaignId(), "campaignId").isEqualTo(project.campaign());
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a call is refused with the message that tells the user to confirm the contract again.
+	 *
+	 * @param call the call
+	 * @param id the campaign's identifier
+	 */
+	private static void requireRefusal(ThrowingCall call, String id)
+	{
+		CommandRefusedException refusal = expectThrows(CommandRefusedException.class, call::run);
+		requireThat(refusal.getMessage(), "message").contains(id).contains("confirmed again").
+			contains("evaluator selection").contains("request-changes").doesNotContain("xhigh");
+	}
+
+	/**
+	 * Verifies that the status shows an assertion of a contract that records no evaluator setting as not evaluated, with
+	 * no agent, model or effort, shows an evaluator setting as stale when its agent resolves to another model or effort
+	 * or no longer exists, and says that no cheaper tier was tried when the harness defines no cheaper agent.
+	 */
+	@Test
+	public void statusShowsStalenessAndNoTierTried() throws Exception
 	{
 		// Requirement: R-L32
 		AssertionEvaluatorTierResolution xhigh =
@@ -645,46 +739,62 @@ public final class OptimizerCoreTest
 			new AssertionEvaluatorTierResolution("assertion-evaluator-low", "low-model", "low");
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Contract legacy = ContractFixtures.contract();
-			PromptTest test = legacy.tests().getFirst();
+			Contract base = ContractFixtures.contract();
+			PromptTest test = base.tests().getFirst();
 			String assertion = test.evaluatedAssertions().getFirst().id();
-			Contract settled = ContractFixtures.withEvaluatorSettings(legacy,
+			Contract partial = ContractFixtures.withEvaluatorSettings(base,
 				List.of(new AssertionEvaluatorSetting(Harness.CLAUDE, test.id(), assertion, low, null)));
-			Project legacyProject = project(scope, Harness.CLAUDE, legacy);
-			Project settledProject = project(scope, Harness.CLAUDE, settled);
-			try (TestOptimizerCommandScope<FakeSessionPort> command = legacyProject.scope(Harness.CLAUDE))
+			Project partialProject = project(scope, Harness.CLAUDE, partial);
+			Project xhighProject = project(scope, Harness.CLAUDE);
+			try (TestOptimizerCommandScope<FakeSessionPort> command = partialProject.scope(Harness.CLAUDE))
 			{
-				command.evaluatorTiers().define(xhigh);
+				command.evaluatorTiers().define(xhigh).define(low);
 
 				List<EvaluatorSettingEntry> settings = new OptimizerCore(command).
-					status(legacyProject.campaign()).status().evaluators().settings();
+					status(partialProject.campaign()).status().evaluators().settings();
 
-				requireThat(settings, "settings").isNotEmpty();
-				for (EvaluatorSettingEntry entry : settings)
-				{
-					requireThat(entry.model(), "model").isEqualTo("xhigh-model");
-					requireThat(entry.effort(), "effort").isEqualTo("max");
-				}
-			}
-			try (TestOptimizerCommandScope<FakeSessionPort> command = settledProject.scope(Harness.CLAUDE))
-			{
-				command.evaluatorTiers().define(xhigh).define(
+				requireThat(settings.getFirst().agent(), "recordedAgent").isEqualTo(low.agent());
+				EvaluatorSettingEntry missing = settings.stream().filter(entry -> entry.agent() == null).
+					findFirst().orElseThrow();
+				requireThat(missing.model(), "missingModel").isNull();
+				requireThat(missing.stale(), "missingStale").isNull();
+				requireThat(missing.statement(), "missingStatement").contains("not evaluated");
+
+				command.evaluatorTiers().define(
 					new AssertionEvaluatorTierResolution(low.agent(), "low-model-2", low.effort()));
 
-				EvaluatorSettingEntry changed = new OptimizerCore(command).status(settledProject.campaign()).status().
+				EvaluatorSettingEntry changed = new OptimizerCore(command).status(partialProject.campaign()).status().
 					evaluators().settings().stream().filter(entry -> entry.stale() != null).
 					findFirst().orElseThrow();
 
+				requireThat(changed.agent(), "changedAgent").isNull();
 				requireThat(changed.stale(), "changedStale").isEqualTo(
 					"assertion-evaluator-low now resolves to low-model-2 at low effort, not low-model at low effort");
 
 				command.evaluatorTiers().remove(low.agent());
 
-				EvaluatorSettingEntry gone = new OptimizerCore(command).status(settledProject.campaign()).status().
+				EvaluatorSettingEntry gone = new OptimizerCore(command).status(partialProject.campaign()).status().
 					evaluators().settings().stream().filter(entry -> entry.stale() != null).
 					findFirst().orElseThrow();
 
 				requireThat(gone.stale(), "goneStale").isEqualTo("assertion-evaluator-low no longer exists in claude");
+			}
+			// The project records the xhigh agent that a fresh fake defines, so the xhigh setting still holds
+			try (TestOptimizerCommandScope<FakeSessionPort> command = xhighProject.scope(Harness.CLAUDE))
+			{
+				EvaluatorSettingEntry none = new OptimizerCore(command).status(xhighProject.campaign()).status().
+					evaluators().settings().getFirst();
+
+				requireThat(none.statement(), "noTier").contains("no cheaper tier was tried");
+
+				command.evaluatorTiers().define(low).define(
+					new AssertionEvaluatorTierResolution("assertion-evaluator-medium", "medium-model", "medium")).
+					define(new AssertionEvaluatorTierResolution("assertion-evaluator-high", "high-model", "high"));
+
+				EvaluatorSettingEntry defined = new OptimizerCore(command).status(xhighProject.campaign()).status().
+					evaluators().settings().getFirst();
+
+				requireThat(defined.statement(), "definedTiers").doesNotContain("no cheaper tier was tried");
 			}
 		}
 	}
@@ -13444,8 +13554,9 @@ public final class OptimizerCoreTest
 				resolution(), "formatting").isEqualTo(medium);
 			requireThat(confirmed.evaluatorSetting(Harness.CLAUDE, "plain_list", "keeps_requested_tone").orElseThrow().
 				reason(), "plainList").isEqualTo("refinement_exhausted");
-			requireThat(confirmed.evaluatorSetting(Harness.CLAUDE, "safety", "asks_before_deleting").isPresent(),
-				"unselected").isFalse();
+			// The harness defines only the medium agent, so it has no cheaper tiers to try for the unselected assertion
+			requireThat(confirmed.evaluatorSetting(Harness.CLAUDE, "safety", "asks_before_deleting").orElseThrow().
+				reason(), "unselected").isEqualTo("refinement_exhausted");
 			requireThat(repository.sessions().requests().size(), "requests").isEqualTo(requests);
 			requireThat(Files.readString(scenario), "scenario").isEqualTo(written).
 				doesNotContain("names the requested tone in its first sentence");
@@ -13536,6 +13647,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, OptimizerCoreTest::rewordedListAssertion);
 			repository.scope().evaluatorTiers().define(medium);
+			defineCheaperTiers(repository);
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			List<RecordedSelection> recorded = List.of(
 				selected(probe, "formatting", "uses_requested_tone", medium, null, "Tuned text of the tone test."),
@@ -14075,6 +14187,7 @@ public final class OptimizerCoreTest
 			Repository repository = repository(scope, _ -> derivation(_ ->
 			{
 			}));
+			defineCheaperTiers(repository);
 
 			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
 
@@ -14126,8 +14239,8 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that a stale evaluator setting is not reused, is not recorded in the contract, and that no command starts
-	 * a session because of it.
+	 * Verifies that a stale evaluator selection is not reused, is not recorded in the contract, that it refuses the
+	 * confirmation, and that no command starts a session because of it.
 	 *
 	 * @throws Exception if the campaign cannot start or confirm
 	 */
@@ -14145,6 +14258,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, author);
 			repository.scope().evaluatorTiers().define(medium);
+			defineCheaperTiers(repository);
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			selections(repository, id).write(List.of(selected(probe, "formatting", "uses_requested_tone", medium, null,
 				"Tuned text of the tone test.")));
@@ -14153,11 +14267,14 @@ public final class OptimizerCoreTest
 			int requests = repository.sessions().requests().size();
 
 			repository.core().status(id);
-			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			CommandRefusedException refusal = expectThrows(CommandRefusedException.class,
+				() -> repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS));
 
+			requireThat(refusal.getMessage(), "refusal").contains("`formatting` / `uses_requested_tone` on claude " +
+				"has no valid evaluator selection: the certified agent assertion-evaluator-medium no longer " +
+				"resolves").contains("Run `start` again to select its evaluator.");
 			requireThat(repository.sessions().requests().size(), "requests").isEqualTo(requests);
-			requireThat(repository.load(id).contract().evaluatorSetting(Harness.CLAUDE, "formatting",
-				"uses_requested_tone").isPresent(), "recorded").isFalse();
+			requireThat(repository.load(id).isConfirmed(), "confirmed").isFalse();
 			requireThat(selections(repository, id).read().size(), "kept").isEqualTo(1);
 		}
 		List<SessionRole> withStale;
@@ -14166,6 +14283,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, author);
 			repository.scope().evaluatorTiers().define(medium);
+			defineCheaperTiers(repository);
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			selections(repository, id).write(List.of(selected(probe, "formatting", "uses_requested_tone", medium, null,
 				"Tuned text of the tone test.")));
@@ -14182,6 +14300,8 @@ public final class OptimizerCoreTest
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
 			Repository repository = repository(scope, author);
+			repository.scope().evaluatorTiers().define(medium);
+			defineCheaperTiers(repository);
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			int before = repository.sessions().roles().size();
 			repository.core().requestChanges(id, "Say more.");

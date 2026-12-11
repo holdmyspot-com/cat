@@ -18,6 +18,7 @@ import com.holdmyspot.cat.common.optimizer.execution.RecordedSelectionSessions;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionHarness;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionSessions;
 import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCache;
+import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -41,8 +42,10 @@ import java.util.Set;
  * recorded as soon as it ends, so a command that stopped part-way through an assertion repeats none of the sessions
  * that already ran. An assertion's selection and its tuned-assertion cache are stored when the assertion finishes. An
  * assertion that the campaign's store holds no cache for starts from the cache that the project delivered, if it
- * delivered one. An assertion whose selection cannot finish stays without a valid selection, which makes the xhigh
- * tier decide it, and the result says why.
+ * delivered one. An assertion whose selection cannot finish stays without a valid selection, so it is not evaluated
+ * until a later run selects its evaluator, and the result says why. A harness that defines no assertion evaluator
+ * agent cheaper than the xhigh agent has nothing to select among: its assertions record the xhigh evaluator with the
+ * reason that selection exhausted its refinement, and start no session.
  * <p>
  * <b>Thread Safety:</b> This class is not thread-safe.
  */
@@ -188,10 +191,23 @@ public final class SelectionRun
 				pending.assertionId())).findFirst().orElseThrow();
 			try
 			{
-				if (staged == null)
-					staged = project.stage();
-				List<RecordedSelection> selected = select(contract, test, assertion, author, harnesses, needed,
-					staged);
+				List<Harness> choosing = new ArrayList<>();
+				List<RecordedSelection> selected = new ArrayList<>();
+				String identity = SelectionPlan.identity(contract, test, assertion);
+				for (Harness harness : needed)
+				{
+					AssertionEvaluatorTiers harnessTiers = harnesses.get(harness).tiers();
+					if (harnessTiers.definesCheaperAgents())
+						choosing.add(harness);
+					else
+						selected.add(xhighOnly(harness, test, assertion, identity, harnessTiers));
+				}
+				if (!choosing.isEmpty())
+				{
+					if (staged == null)
+						staged = project.stage();
+					selected.addAll(select(contract, test, assertion, author, harnesses, choosing, staged));
+				}
 				kept.removeIf(old -> old.testId().equals(test.id()) && old.assertionId().equals(assertion.id()) &&
 					needed.contains(old.harness()));
 				kept.addAll(selected);
@@ -200,12 +216,32 @@ public final class SelectionRun
 			catch (IOException e)
 			{
 				notices.add("Evaluator selection for `" + test.id() + "` / `" + assertion.id() + "` could not " +
-					"finish: " + e.getMessage() + " The xhigh tier decides the assertion until a later `start` " +
-					"selects its evaluator; the sessions that already completed are kept, so that run repeats none " +
-					"of them.");
+					"finish: " + e.getMessage() + " The assertion is not evaluated until a later `start` selects " +
+					"its evaluator; the sessions that already completed are kept, so that run repeats none of them.");
 			}
 		}
 		return new Result(kept, notices);
+	}
+
+	/**
+	 * Records the xhigh evaluator for an assertion in a harness that defines no cheaper agent, with the text that the
+	 * user wrote.
+	 *
+	 * @param harness   the harness
+	 * @param test      the assertion's prompt test
+	 * @param assertion the assertion
+	 * @param identity  the assertion's identity
+	 * @param tiers     the harness's agents
+	 * @return the harness's selection
+	 * @throws IOException          if the harness defines no xhigh agent
+	 * @throws InterruptedException if the thread is interrupted while the agent resolves
+	 */
+	private static RecordedSelection xhighOnly(Harness harness, PromptTest test, Assertion assertion, String identity,
+		AssertionEvaluatorTiers tiers) throws IOException, InterruptedException
+	{
+		return new RecordedSelection(harness, test.id(), assertion.id(), identity, assertion.statement(),
+			tiers.xhigh(), EvaluatorSelection.REFINEMENT_EXHAUSTED, assertion.statement(), List.of(), List.of(),
+			List.of(), List.of());
 	}
 
 	/**

@@ -15,8 +15,9 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Chooses the assertion evaluator that decides an assertion: the evaluator that the contract certified for the
- * assertion while the evaluator setting holds, and otherwise the xhigh-tier evaluator.
+ * Chooses the assertion evaluator that decides an assertion: the evaluator that the contract recorded for the
+ * assertion while its agent still resolves to the recorded model and effort. An assertion with no such evaluator is not
+ * evaluated.
  * <p>
  * Each agent is resolved at most once, so that every trial of a driver's run is evaluated under the same model and
  * effort.
@@ -47,16 +48,17 @@ final class CertifiedEvaluators
 	/**
 	 * Returns the evaluator that decides an assertion.
 	 * <p>
-	 * An evaluator setting is used when the agent that it records still resolves to the recorded model and effort. A
-	 * contract without a setting for the assertion, and a setting whose agent is gone or resolves to another model or
-	 * effort, leave the assertion with the xhigh-tier evaluator.
+	 * The recorded evaluator is used while the agent that it records still resolves to the recorded model and effort.
+	 * An assertion that the contract records no evaluator for, and an assertion whose recorded agent is gone or resolves
+	 * to another model or effort, is not evaluated: evaluator selection must run again for it.
 	 *
 	 * @param contract the campaign's contract
 	 * @param testId the identifier of the assertion's test
 	 * @param assertionId the identifier of the assertion
 	 * @return the resolution of the evaluator agent that decides the assertion
 	 * @throws NullPointerException if any argument is null
-	 * @throws IOException if an agent cannot be resolved or the harness has no xhigh-tier evaluator
+	 * @throws IOException if an agent cannot be resolved, or the contract records no evaluator for the assertion that
+	 *   still holds
 	 */
 	AssertionEvaluatorTierResolution of(Contract contract, String testId, String assertionId) throws IOException
 	{
@@ -64,19 +66,28 @@ final class CertifiedEvaluators
 		requireThat(testId, "testId").isNotNull();
 		requireThat(assertionId, "assertionId").isNotNull();
 		Optional<AssertionEvaluatorSetting> setting = contract.evaluatorSetting(harness, testId, assertionId);
-		if (setting.isPresent())
+		if (setting.isEmpty())
 		{
-			AssertionEvaluatorTierResolution recorded = setting.get().resolution();
-			if (!Applicability.evaluatorSettingStale(recorded, resolve(recorded.agent())))
-				return recorded;
+			throw new IOException("The contract records no evaluator for assertion " + assertionId + " of test " +
+				testId + " on the " + harness.commandName() + " harness. Evaluator selection must run again for it " +
+				"before the assertion can be evaluated.");
 		}
-		return xhigh();
+		AssertionEvaluatorTierResolution recorded = setting.get().resolution();
+		if (Applicability.evaluatorSettingStale(recorded, resolve(recorded.agent())))
+		{
+			throw new IOException("The evaluator recorded for assertion " + assertionId + " of test " + testId +
+				" on the " + harness.commandName() + " harness, the " + recorded.agent() + " agent with model " +
+				recorded.model() + " and effort " + recorded.effort() + ", no longer exists or no longer resolves to " +
+				"that model and effort. Evaluator selection must run again for the assertion before it can be " +
+				"evaluated.");
+		}
+		return recorded;
 	}
 
 	/**
 	 * Returns the text that the certified tier of an assertion reads in place of the text that the user wrote.
 	 * <p>
-	 * The text is used while the evaluator setting holds, which is when {@link #of} returns the recorded agent.
+	 * The text is used while the recorded evaluator holds, which is when {@link #of} returns the recorded agent.
 	 *
 	 * @param contract the campaign's contract
 	 * @param testId the identifier of the assertion's test
@@ -99,7 +110,8 @@ final class CertifiedEvaluators
 	}
 
 	/**
-	 * Returns the xhigh-tier evaluator.
+	 * Returns the xhigh-tier evaluator, which audits the verdicts of the cheaper evaluators and classifies trial
+	 * failures.
 	 *
 	 * @return the resolution of the xhigh-tier evaluator agent
 	 * @throws IOException if the agent cannot be resolved or the harness defines none
@@ -110,8 +122,8 @@ final class CertifiedEvaluators
 		if (xhigh.isEmpty())
 		{
 			throw new IOException("The " + harness.commandName() + " harness defines no " +
-				AssertionEvaluatorTiers.XHIGH_AGENT + " agent, which evaluates every assertion that has no valid " +
-				"certified evaluator.");
+				AssertionEvaluatorTiers.XHIGH_AGENT + " agent, which audits the verdicts of the cheaper " +
+				"evaluators and classifies trial failures.");
 		}
 		return xhigh.get();
 	}

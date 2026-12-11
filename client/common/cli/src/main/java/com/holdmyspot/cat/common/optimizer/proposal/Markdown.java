@@ -1049,8 +1049,8 @@ public final class Markdown
 		{
 			text.append("- `").append(pending.testId()).append("` / `").append(pending.assertionId()).append("` on ").
 				append(pending.harness().commandName()).append(": no valid evaluator selection: ").
-				append(pending.reason()).append(". The xhigh tier decides it until an evaluator selection for it is " +
-					"recorded\n");
+				append(pending.reason()).append(". It is not evaluated until an evaluator selection for it is " +
+					"recorded; run `start` again to select it\n");
 		}
 	}
 

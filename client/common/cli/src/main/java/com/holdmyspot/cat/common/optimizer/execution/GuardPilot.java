@@ -109,7 +109,8 @@ public final class GuardPilot
 	private static final String UNFINISHED = "The process that ran the pilot ended before every trial did";
 	private final SessionPort sessions;
 	/**
-	 * The model and effort that the owner's xhigh-tier evaluator resolves to now.
+	 * The model and effort that the owner's xhigh-tier evaluator resolves to now, which is the reference evaluator of
+	 * the pilot's trials.
 	 */
 	private final AssertionEvaluatorTierResolution ownerEvaluator;
 	private final Map<Harness, SessionPort> harnesses;
@@ -138,8 +139,8 @@ public final class GuardPilot
 	 * Creates a guard pilot.
 	 *
 	 * @param sessions starts the trial and evaluator sessions
-	 * @param ownerEvaluator the owner's xhigh-tier evaluator, which decides the trials of every harness that has no
-	 *   evaluator of its own
+	 * @param ownerEvaluator the owner's xhigh-tier evaluator, the reference evaluator that decides the trials of every
+	 *   harness that has no evaluator of its own
 	 * @param workspace stages the control source that the trials work in
 	 * @param target the normalized relative path of the target prompt
 	 * @param evaluator writes the evaluator requests and reads their verdicts
@@ -163,8 +164,8 @@ public final class GuardPilot
 	 * Creates a guard pilot with an owner evaluator and harness-specific trial sessions.
 	 *
 	 * @param sessions starts the owner evaluator and settles broker launches for removed harnesses
-	 * @param ownerEvaluator the owner's xhigh-tier evaluator, which decides the trials of every harness that has no
-	 *   evaluator of its own
+	 * @param ownerEvaluator the owner's xhigh-tier evaluator, the reference evaluator that decides the trials of every
+	 *   harness that has no evaluator of its own
 	 * @param harnesses starts trial sessions for each selected harness
 	 * @param workspace stages the control source that the trials work in
 	 * @param target the normalized relative path of the target prompt
@@ -188,8 +189,8 @@ public final class GuardPilot
 	 * Creates a guard pilot in which each listed harness's own xhigh-tier evaluator decides that harness's trials.
 	 *
 	 * @param sessions starts the owner evaluator and settles broker launches for removed harnesses
-	 * @param ownerEvaluator the owner's xhigh-tier evaluator, which decides the trials of every harness that has no
-	 *   evaluator of its own
+	 * @param ownerEvaluator the owner's xhigh-tier evaluator, the reference evaluator that decides the trials of every
+	 *   harness that has no evaluator of its own
 	 * @param harnesses starts trial sessions for each selected harness
 	 * @param evaluators the evaluator of each harness whose trials the owner's evaluator does not decide
 	 * @param workspace stages the control source that the trials work in
@@ -215,8 +216,8 @@ public final class GuardPilot
 	 * Creates a guard pilot with a supplied project-directory remover.
 	 *
 	 * @param sessions starts the trial and evaluator sessions
-	 * @param ownerEvaluator the owner's xhigh-tier evaluator, which decides the trials of every harness that has no
-	 *   evaluator of its own
+	 * @param ownerEvaluator the owner's xhigh-tier evaluator, the reference evaluator that decides the trials of every
+	 *   harness that has no evaluator of its own
 	 * @param workspace stages the control source that the trials work in
 	 * @param target the normalized relative path of the target prompt
 	 * @param evaluator writes the evaluator requests and reads their verdicts
@@ -241,8 +242,8 @@ public final class GuardPilot
 	 * Creates a guard pilot with harness sessions and a supplied project-directory remover.
 	 *
 	 * @param sessions starts the owner evaluator and provides the default trial sessions
-	 * @param ownerEvaluator the owner's xhigh-tier evaluator, which decides the trials of every harness that has no
-	 *   evaluator of its own
+	 * @param ownerEvaluator the owner's xhigh-tier evaluator, the reference evaluator that decides the trials of every
+	 *   harness that has no evaluator of its own
 	 * @param harnesses starts trial sessions for the selected harnesses
 	 * @param evaluators the evaluator of each harness whose trials the owner's evaluator does not decide
 	 * @param workspace stages the control source that the trials work in
@@ -267,8 +268,8 @@ public final class GuardPilot
 	 * Creates a guard pilot with consistency checks.
 	 *
 	 * @param sessions starts the owner evaluator and provides the default trial sessions
-	 * @param ownerEvaluator the owner's xhigh-tier evaluator, which decides the trials of every harness that has no
-	 *   evaluator of its own
+	 * @param ownerEvaluator the owner's xhigh-tier evaluator, the reference evaluator that decides the trials of every
+	 *   harness that has no evaluator of its own
 	 * @param harnesses starts trial sessions for the selected harnesses
 	 * @param evaluators the evaluator of each harness whose trials the owner's evaluator does not decide
 	 * @param workspace stages the control source that the trials work in

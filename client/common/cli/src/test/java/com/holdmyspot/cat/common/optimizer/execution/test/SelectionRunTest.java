@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.optimizer.execution.SelectionHarness;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionSessions;
 import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCache;
 import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCacheFiles;
+import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.proposal.DeliveredCalibration;
@@ -26,6 +27,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -86,6 +88,7 @@ public final class SelectionRunTest
 	public void restartRepeatsNoCompletedSession() throws IOException, InterruptedException
 	{
 		// Requirement: R-L28
+		// Requirement: R-L25
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
@@ -105,7 +108,8 @@ public final class SelectionRunTest
 			requireThat(first.selections(), "selections").isEmpty();
 			requireThat(first.notices().size(), "notices").isEqualTo(1);
 			requireThat(first.notices().getFirst(), "notice").contains(fixture.test.id()).
-				contains(SelectionFixture.ASSERTION_ID).contains("The provider is unavailable.");
+				contains(SelectionFixture.ASSERTION_ID).contains("The provider is unavailable.").
+				contains("`start`").doesNotContain("xhigh");
 			requireThat(script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).size(), "authoredBefore").isEqualTo(1);
 			stopped.set(false);
 
@@ -229,6 +233,55 @@ public final class SelectionRunTest
 	}
 
 	/**
+	 * A harness that defines no assertion evaluator agent cheaper than the xhigh tier has nothing to select among: its
+	 * assertion gets a recorded setting that names the xhigh tier and the reason that no cheaper tier certified,
+	 * without a session or a tuned-assertion cache, and a second run starts no session.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void harnessWithoutCheaperTiersRecordsXhigh() throws IOException, InterruptedException
+	{
+		// Requirement: R-L25
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript script = new SelectionScript(fixture, _ -> "pass",
+				rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
+			AssertionEvaluatorTiers xhighOnly = agent ->
+			{
+				if (!agent.equals(AssertionEvaluatorTiers.XHIGH_AGENT))
+					return Optional.empty();
+				return fixture.tiers.resolve(agent);
+			};
+			Rig rig = new Rig(root, script, CAMPAIGN, xhighOnly);
+
+			SelectionRun.Result first = rig.run(script);
+
+			requireThat(first.notices(), "notices").isEmpty();
+			requireThat(first.selections().size(), "selections").isEqualTo(1);
+			RecordedSelection selection = first.selections().getFirst();
+			requireThat(selection.isXhigh(), "isXhigh").isTrue();
+			requireThat(selection.reason(), "reason").isEqualTo("refinement_exhausted");
+			requireThat(selection.setting().reason(), "settingReason").isEqualTo("refinement_exhausted");
+			requireThat(selection.setting().resolution(), "resolution").
+				isEqualTo(fixture.tiers.resolve(AssertionEvaluatorTiers.XHIGH_AGENT).orElseThrow());
+			requireThat(selection.tunedText(), "tunedText").isEqualTo(selection.originalText());
+			requireThat(script.everything, "sessions").isEmpty();
+			requireThat(rig.store.readTunedAssertionCaches(CAMPAIGN, fixture.test.id()).keySet(), "caches").
+				isEmpty();
+			requireThat(new SelectionFile(rig.directory, fixture.json, Yielding.fileReplacer()).read(),
+				"stored").isEqualTo(first.selections());
+
+			SelectionRun.Result second = rig.run(script);
+
+			requireThat(second.selections(), "secondSelections").isEqualTo(first.selections());
+			requireThat(script.everything, "sessionsAfterSecondRun").isEmpty();
+		}
+	}
+
+	/**
 	 * The harnesses, store and directories of one campaign.
 	 */
 	private final class Rig
@@ -239,6 +292,7 @@ public final class SelectionRunTest
 		private final FileCampaignStore store;
 		private final Contract contract;
 		private final SelectionHarness harness;
+		private final AssertionEvaluatorTiers tiers;
 
 		/**
 		 * Creates the rig.
@@ -250,7 +304,22 @@ public final class SelectionRunTest
 		 */
 		Rig(Path root, SelectionScript script, String campaign) throws IOException
 		{
+			this(root, script, campaign, fixture.tiers);
+		}
+
+		/**
+		 * Creates the rig.
+		 *
+		 * @param root     an existing directory that holds the campaign
+		 * @param script   the sessions of the harness's evaluator
+		 * @param campaign the campaign's identifier
+		 * @param tiers    resolves the harness's assertion evaluator agents
+		 * @throws IOException if a directory cannot be created
+		 */
+		Rig(Path root, SelectionScript script, String campaign, AssertionEvaluatorTiers tiers) throws IOException
+		{
 			this.campaign = campaign;
+			this.tiers = tiers;
 			Path campaigns = Files.createDirectory(root.resolve("campaigns"));
 			this.directory = Files.createDirectory(campaigns.resolve(campaign));
 			this.project = Files.createDirectory(root.resolve("project"));
@@ -258,7 +327,7 @@ public final class SelectionRunTest
 			this.contract = new Contract(List.of(fixture.requirement), List.of(fixture.test),
 				ContractFixtures.profiles(List.of(fixture.requirement), List.of(fixture.test)), fixture.evaluator,
 				List.of(), Contract.DEFAULT_MINIMUM_PASS_RATE, 7);
-			this.harness = fixture.harness("claude", fixture.tiers, script, root);
+			this.harness = fixture.harness("claude", tiers, script, root);
 		}
 
 		/**
@@ -295,7 +364,7 @@ public final class SelectionRunTest
 			{
 				try
 				{
-					return fixture.tiers.resolve(agent);
+					return tiers.resolve(agent);
 				}
 				catch (InterruptedException e)
 				{

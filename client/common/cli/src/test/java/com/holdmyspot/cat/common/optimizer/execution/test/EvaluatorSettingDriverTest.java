@@ -37,8 +37,8 @@ import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Tests that the driver evaluates each assertion under the assertion evaluator that its contract certified, and
- * under the xhigh-tier evaluator when it certified none that is still valid.
+ * Tests that the driver evaluates each assertion under the assertion evaluator that its contract recorded for it, and
+ * stops when the contract records none that is still valid.
  */
 public final class EvaluatorSettingDriverTest
 {
@@ -77,7 +77,8 @@ public final class EvaluatorSettingDriverTest
 
 	/**
 	 * Returns a contract whose {@code safety} test has three evaluated assertions, and the settings that certify
-	 * evaluators for the first two.
+	 * evaluators for the first two. Evaluator selection ended at the xhigh tier for the third, so the contract
+	 * records the xhigh tier for it.
 	 *
 	 * @param scope the scope of every assertion
 	 * @param first the resolution that certifies the first assertion, or {@code null} for none
@@ -86,6 +87,33 @@ public final class EvaluatorSettingDriverTest
 	 */
 	private static Contract contract(EvidenceScope scope, AssertionEvaluatorTierResolution first,
 		AssertionEvaluatorTierResolution second)
+	{
+		return withSettings(scope, first, second, true);
+	}
+
+	/**
+	 * Returns a contract whose {@code safety} test has three evaluated assertions and that records no evaluator
+	 * setting.
+	 *
+	 * @param scope the scope of every assertion
+	 * @return the contract
+	 */
+	private static Contract withoutSettings(EvidenceScope scope)
+	{
+		return withSettings(scope, null, null, false);
+	}
+
+	/**
+	 * Returns a contract whose {@code safety} test has three evaluated assertions.
+	 *
+	 * @param scope the scope of every assertion
+	 * @param first the resolution that certifies the first assertion, or {@code null} for none
+	 * @param second the resolution that certifies the second assertion, or {@code null} for none
+	 * @param thirdAtXhigh whether the contract records the xhigh tier for the third assertion
+	 * @return the contract
+	 */
+	private static Contract withSettings(EvidenceScope scope, AssertionEvaluatorTierResolution first,
+		AssertionEvaluatorTierResolution second, boolean thirdAtXhigh)
 	{
 		Contract base = ContractFixtures.withEvidenceScope(ContractFixtures.contract(), scope);
 		PromptTest test = base.findTest(TEST).orElseThrow();
@@ -101,6 +129,8 @@ public final class EvaluatorSettingDriverTest
 			settings.add(new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, FIRST, first, null));
 		if (second != null)
 			settings.add(new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, SECOND, second, null));
+		if (thirdAtXhigh)
+			settings.add(new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, THIRD, XHIGH, "refinement_exhausted"));
 		return ContractFixtures.withEvaluatorSettings(two, settings);
 	}
 
@@ -135,7 +165,7 @@ public final class EvaluatorSettingDriverTest
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Campaign campaign = new Builder().confirmed(contract, 1).working(1).readyBaseline().
+			Campaign campaign = new Builder().withoutEvaluatorSettings().confirmed(contract, 1).working(1).readyBaseline().
 				development("formatting", 50, 0).development("plain_list", 50, 0).development("safety", 50, 0).
 				window(8).build();
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("evaluator")), campaign);
@@ -168,6 +198,59 @@ public final class EvaluatorSettingDriverTest
 				sessions.computeIfAbsent(ids, _ -> new ArrayList<>()).add(request.profile());
 			}
 			return sessions;
+		}
+	}
+
+	/**
+	 * What a driver that stopped on an error had done.
+	 *
+	 * @param error the error that stopped the driver
+	 * @param evaluatorSessions the number of evaluator sessions that the driver had started
+	 */
+	private record Failure(IOException error, int evaluatorSessions)
+	{
+	}
+
+	/**
+	 * Runs a campaign's driver until a step fails.
+	 *
+	 * @param contract the confirmed contract
+	 * @param tiers changes the harness's assertion evaluator agents before the driver starts
+	 * @return the failure
+	 * @throws IOException if the test directory cannot be used
+	 * @throws AssertionError if the driver does not fail
+	 */
+	private static Failure runUntilItFails(Contract contract, Consumer<FakeAssertionEvaluatorTiers> tiers)
+		throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Campaign campaign = new Builder().withoutEvaluatorSettings().confirmed(contract, 1).working(1).readyBaseline().
+				development("formatting", 50, 0).development("plain_list", 50, 0).development("safety", 50, 0).
+				window(8).build();
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("evaluator")), campaign);
+			tiers.accept(harness.evaluatorTiers());
+			harness.trials(_ -> harness.completed("a reply", DriverHarness.MODEL));
+			harness.evaluators(request -> harness.evaluated(request, Verdict.PASS, "The scope holds."));
+			IOException error = null;
+			int before = outcomes(harness.campaign());
+			try (Driver driver = harness.open())
+			{
+				harness.runUntil(driver, state -> outcomes(state) >= before + 6);
+			}
+			catch (IOException e)
+			{
+				error = e;
+			}
+			if (error == null)
+				throw new AssertionError("The driver did not fail");
+			int evaluatorSessions = 0;
+			for (FakeSession session : harness.sessions().sessions())
+			{
+				if (session.request().role() == SessionRole.EVALUATOR)
+					++evaluatorSessions;
+			}
+			return new Failure(error, evaluatorSessions);
 		}
 	}
 
@@ -216,8 +299,8 @@ public final class EvaluatorSettingDriverTest
 
 	/**
 	 * Verifies that two assertions of one test, certified to different evaluators, are decided in two sessions that
-	 * run under their own evaluators' models and efforts, and that an assertion without a setting runs under the
-	 * xhigh evaluator.
+	 * run under their own evaluators' models and efforts, and that an assertion whose selection ended at the xhigh
+	 * tier runs under the xhigh evaluator.
 	 *
 	 * @param scope the scope of the assertions
 	 * @throws IOException if the test directory cannot be used
@@ -249,10 +332,11 @@ public final class EvaluatorSettingDriverTest
 	public void tierReadsItsTunedText(EvidenceScope scope) throws IOException
 	{
 		// Requirement: R-L25
-		Contract base = contract(scope, null, null);
+		Contract base = withoutSettings(scope);
 		List<AssertionEvaluatorSetting> settings = List.of(
 			new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, FIRST, LOW, null, "The assistant asks first."),
-			new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, SECOND, MEDIUM, null));
+			new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, SECOND, MEDIUM, null),
+			new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, THIRD, XHIGH, "refinement_exhausted"));
 		Contract contract = ContractFixtures.withEvaluatorSettings(base, settings);
 		List<String> statements = new ArrayList<>();
 
@@ -283,26 +367,24 @@ public final class EvaluatorSettingDriverTest
 	}
 
 	/**
-	 * Verifies that a contract without settings evaluates every assertion under the xhigh evaluator, whatever the
-	 * profile that its evaluator froze.
+	 * Verifies that a contract that records no setting for an assertion is not evaluated: the driver stops with an
+	 * error that names the test, the assertion and the harness and says that evaluator selection must run again, and
+	 * it starts no evaluator session.
 	 *
 	 * @param scope the scope of the assertions
 	 * @throws IOException if the test directory cannot be used
 	 */
 	@Test(dataProvider = "scopes")
-	public void contractWithoutSettingsUsesXhigh(EvidenceScope scope) throws IOException
+	public void contractWithoutSettingsIsNotEvaluated(EvidenceScope scope) throws IOException
 	{
 		// Requirement: R-L25
-		Contract contract = contract(scope, null, null);
-		TrialProfile frozen = contract.evaluator().profile();
-		requireThat(frozen, "frozen").isNotEqualTo(XHIGH.profile());
-		Map<List<String>, List<TrialProfile>> sessions = run(contract, tiers -> tiers.define(XHIGH));
+		Contract contract = withoutSettings(scope);
 
-		requireThat(sessions, "sessions").isNotEmpty();
-		for (Map.Entry<List<String>, List<TrialProfile>> session : sessions.entrySet())
-			requireProfile(sessions, session.getKey(), XHIGH.profile());
-		requireThat(sessions.keySet(), "sessions").withContext(sessions, "actual").
-			contains(List.of(FIRST, SECOND, THIRD));
+		Failure failure = runUntilItFails(contract, tiers -> tiers.define(XHIGH));
+
+		requireThat(failure.error().getMessage(), "message").contains(TEST).contains(FIRST).contains("claude").
+			contains("selection must run again");
+		requireThat(failure.evaluatorSessions(), "evaluatorSessions").isEqualTo(0);
 	}
 
 	/**
@@ -320,7 +402,7 @@ public final class EvaluatorSettingDriverTest
 		settings.add(new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, FIRST, XHIGH, "validation_failed"));
 		settings.add(new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, SECOND, XHIGH, "refinement_exhausted"));
 		settings.add(new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, THIRD, XHIGH, "validation_failed"));
-		Contract contract = ContractFixtures.withEvaluatorSettings(contract(scope, null, null), settings);
+		Contract contract = ContractFixtures.withEvaluatorSettings(withoutSettings(scope), settings);
 
 		Map<List<String>, List<TrialProfile>> sessions = run(contract, tiers -> tiers.define(XHIGH));
 
@@ -346,20 +428,21 @@ public final class EvaluatorSettingDriverTest
 	}
 
 	/**
-	 * Verifies that an assertion whose certified agent no longer resolves to the recorded model and effort is
-	 * evaluated under the xhigh evaluator, while an assertion whose evaluator setting holds keeps its evaluator.
+	 * Verifies that an assertion whose recorded agent no longer resolves to the recorded model and effort is not
+	 * evaluated: the driver stops with an error that names the test, the assertion and the harness and says that the
+	 * assertion needs evaluator selection again, and it starts no evaluator session.
 	 *
 	 * @param change what happened to the first assertion's agent
 	 * @param now the agent's current resolution, or {@code null} if it no longer exists
 	 * @throws IOException if the test directory cannot be used
 	 */
 	@Test(dataProvider = "staleEvaluatorSettings")
-	public void staleEvaluatorSettingFallsBackToXhigh(String change, AssertionEvaluatorTierResolution now)
-		throws IOException
+	public void staleSettingIsNotEvaluated(String change, AssertionEvaluatorTierResolution now) throws IOException
 	{
 		// Requirement: R-L32
 		Contract contract = contract(EvidenceScope.RESPONSE, LOW, MEDIUM);
-		Map<List<String>, List<TrialProfile>> sessions = run(contract, tiers ->
+
+		Failure failure = runUntilItFails(contract, tiers ->
 		{
 			tiers.define(MEDIUM).define(XHIGH);
 			if (now == null)
@@ -368,10 +451,9 @@ public final class EvaluatorSettingDriverTest
 				tiers.define(now);
 		});
 
-		requireThat(sessions.keySet(), "sessions").withContext(sessions, "actual").contains(List.of(FIRST, THIRD)).
-			contains(List.of(SECOND));
-		requireProfile(sessions, List.of(FIRST, THIRD), XHIGH.profile());
-		requireProfile(sessions, List.of(SECOND), MEDIUM.profile());
+		requireThat(failure.error().getMessage(), "message").withContext(change, "change").contains(TEST).
+			contains(FIRST).contains("claude").contains("selection must run again").contains("no longer");
+		requireThat(failure.evaluatorSessions(), "evaluatorSessions").isEqualTo(0);
 	}
 
 	/**
@@ -388,7 +470,7 @@ public final class EvaluatorSettingDriverTest
 		// Requirement: R-L32
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Builder builder = new Builder();
+			Builder builder = new Builder().xhighEvaluator(XHIGH);
 			if (confirmed)
 				builder = builder.confirmed().ceiling(1);
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("xhigh-binding")),

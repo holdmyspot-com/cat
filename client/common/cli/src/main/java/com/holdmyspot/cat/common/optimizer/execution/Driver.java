@@ -1214,7 +1214,9 @@ public final class Driver implements AutoCloseable
 
 	/**
 	 * Queues the evaluator sessions of a completed trial. Each assertion is decided by the assertion evaluator that the
-	 * contract certified for it while the evaluator setting holds, and by the xhigh-tier evaluator otherwise.
+	 * contract records for it while the evaluator setting holds. When the contract records none, or the recorded
+	 * evaluator no longer resolves to the model and effort that it was recorded with, the driver stops with a failure
+	 * that names the test, the assertion and the harness.
 	 * <p>
 	 * The trial's evaluated assertions are grouped by evidence scope and certified evaluator, and each group is evaluated
 	 * on its own, the {@code response} scope first.

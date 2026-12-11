@@ -128,6 +128,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
+import java.util.TreeMap;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
@@ -774,8 +775,8 @@ public final class StatusReportTest
 	 * The tolerance for floating-point comparisons.
 	 */
 	private static final double EPSILON = 1e-12;
-	private static final String UNKNOWN_XHIGH = "its model and effort are unknown because the harness's xhigh-tier " +
-		"evaluator agent cannot be resolved";
+	private static final String NOT_EVALUATED_WITHOUT_SETTING = "not evaluated, because the contract records no " +
+		"evaluator setting for it, so evaluator selection must run for it";
 
 	/**
 	 * Creates the test.
@@ -2645,7 +2646,7 @@ public final class StatusReportTest
 	private static Campaign confirmedWithSettings(List<AssertionEvaluatorSetting> settings)
 	{
 		Contract contract = ContractFixtures.withEvaluatorSettings(ContractFixtures.contract(), settings);
-		return new Builder().confirmed(contract, 1).working(1).readyBaseline().build();
+		return new Builder().withoutEvaluatorSettings().confirmed(contract, 1).working(1).readyBaseline().build();
 	}
 
 	/**
@@ -2760,14 +2761,14 @@ public final class StatusReportTest
 	}
 
 	/**
-	 * An assertion that the xhigh-tier evaluator evaluates is stated with its model, effort and reason when the contract
-	 * records the reason, and with its reason and an unknown model and effort when the contract was confirmed before
-	 * evaluator selection and the harness's xhigh-tier evaluator cannot be resolved.
+	 * An assertion that the xhigh-tier evaluator evaluates is stated with its model, effort and recorded reason, and an
+	 * assertion that the contract records no setting for is stated as not evaluated, without a model, an effort or a
+	 * reason that the xhigh-tier evaluator decides it.
 	 */
 	@Test
 	public void xhighAssertionStatesModelEffortReason()
 	{
-		// Requirement: R-L30
+		// Requirement: R-L25
 		Harness harness = new Builder().build().header().harness();
 		AssertionEvaluatorSetting setting = new AssertionEvaluatorSetting(harness, "safety", "asks_before_deleting",
 			new AssertionEvaluatorTierResolution("assertion-evaluator-xhigh", "fable", "high"), "refinement_exhausted");
@@ -2778,69 +2779,85 @@ public final class StatusReportTest
 		requireThat(recorded.claim(), "recordedClaim").contains("safety / asks_before_deleting in " +
 			harness.commandName() + ": evaluated by the xhigh-tier evaluator (fable at high effort), because " +
 			"refinement_exhausted");
+		requireThat(recorded.claim(), "recordedClaim").contains("formatting / uses_requested_tone in " +
+			harness.commandName() + ": " + NOT_EVALUATED_WITHOUT_SETTING);
 		requireThat(legacy.claim(), "legacyClaim").contains("safety / asks_before_deleting in " +
-			harness.commandName() + ": evaluated by the xhigh-tier evaluator (" + UNKNOWN_XHIGH +
-			"), because confirmed_before_calibration");
-		requireThat(legacy.claim(), "legacyClaim").contains("formatting / uses_requested_tone in " +
-			harness.commandName() + ": evaluated by the xhigh-tier evaluator");
+			harness.commandName() + ": " + NOT_EVALUATED_WITHOUT_SETTING).doesNotContain("evaluated by").
+			doesNotContain("confirmed_before_calibration");
 	}
 
 	/**
-	 * An assertion of a contract that records no evaluator setting is stated with the model and effort that the xhigh
-	 * evaluator agent resolves to now, not with the evaluator profile that the contract froze.
+	 * An assertion that the contract records no evaluator setting for is not evaluated: the report lists it with the
+	 * cause, counts it in neither the xhigh-tier share nor the total, and gives it no agent, model or effort, even when
+	 * the harness resolves its xhigh-tier evaluator agent.
 	 */
 	@Test
-	public void legacyAssertionStatesCurrentXhigh()
+	public void assertionWithoutSettingIsNotEvaluated()
 	{
-		// Requirement: R-L32
+		// Requirement: R-L25
 		Harness harness = new Builder().build().header().harness();
 		AssertionEvaluatorTierResolution current =
 			new AssertionEvaluatorTierResolution("assertion-evaluator-xhigh", "current-model", "max");
-		TrialProfile frozen = ContractFixtures.evaluator().profile();
-		requireThat(frozen.model(), "frozen").isNotEqualTo(current.model());
+		Campaign campaign = confirmedWithSettings(List.of());
 
-		StatusReport report = StatusReport.of(confirmedWithSettings(List.of()),
+		StatusReport report = StatusReport.of(campaign,
 			ReportEvidence.NONE.withCurrentEvaluators(Map.of(harness, Map.of(current.agent(), current))));
 
 		requireThat(report.claim(), "claim").contains("safety / asks_before_deleting in " + harness.commandName() +
-			": evaluated by the xhigh-tier evaluator (current-model at max effort), because " +
-			"confirmed_before_calibration");
-	}
-
-	/**
-	 * An assertion that records no evaluator setting, in a harness whose xhigh-tier evaluator agent cannot be resolved
-	 * and that has no xhigh binding in the token usage, says that the xhigh-tier evaluator's model and effort are
-	 * unknown instead of naming the evaluator profile that the contract froze, and the binding of the token usage names
-	 * them when it has one.
-	 */
-	@Test
-	public void unresolvedXhighHasUnknownModel()
-	{
-		// Requirement: R-L32
-		Harness harness = new Builder().build().header().harness();
-		TrialProfile frozen = ContractFixtures.evaluator().profile();
-		String statement = "safety / asks_before_deleting in " + harness.commandName() +
-			": evaluated by the xhigh-tier evaluator (";
-
-		StatusReport none = StatusReport.of(confirmedWithSettings(List.of()), ReportEvidence.NONE);
-		StatusReport unbound = StatusReport.of(confirmedWithSettings(List.of()),
-			ReportEvidence.NONE.withTokenUsage(TokenUsageProfile.of(Map.of(), List.of())));
-		StatusReport bound = StatusReport.of(confirmedWithSettings(List.of()), ReportEvidence.NONE.withTokenUsage(
-			TokenUsageProfile.of(Map.of(harness, new TrialProfile("bound-model", "max")), List.of())));
-
-		requireThat(none.claim(), "noneClaim").contains(statement + UNKNOWN_XHIGH + ")").
-			doesNotContain(frozen.model());
-		requireThat(unbound.claim(), "unboundClaim").contains(statement + UNKNOWN_XHIGH + ")").
-			doesNotContain(frozen.model());
-		requireThat(bound.claim(), "boundClaim").contains(statement + "bound-model at max effort)");
-		JsonNode entry = none.toJson(JsonMapper.builder().build()).path("evaluator_settings").get(0);
+			": " + NOT_EVALUATED_WITHOUT_SETTING).doesNotContain("current-model").
+			doesNotContain("confirmed_before_calibration");
+		requireThat(report.summary(ZoneOffset.UTC), "summary").
+			contains("  " + harness.commandName() + ": 3 evaluated assertions are not evaluated because they have no " +
+				"valid evaluator setting\n").doesNotContain("use the xhigh-tier evaluator");
+		JsonNode json = report.toJson(JsonMapper.builder().build());
+		JsonNode entry = json.path("evaluator_settings").get(0);
+		requireThat(entry.path("agent").isNull(), "jsonAgent").isTrue();
 		requireThat(entry.path("model").isNull(), "jsonModel").isTrue();
 		requireThat(entry.path("effort").isNull(), "jsonEffort").isTrue();
+		requireThat(entry.path("reason").isNull(), "jsonReason").isTrue();
+		requireThat(entry.path("stale").isNull(), "jsonStale").isTrue();
+		requireThat(json.path("evaluator_shares").size(), "shares").isEqualTo(0);
+		requireThat(json.toString(), "json").doesNotContain("confirmed_before_calibration");
 	}
 
 	/**
-	 * A evaluator setting whose agent resolves to another model or effort now, or no longer exists, is shown as stale
-	 * with that cause, and a evaluator setting whose agent still resolves to the recorded model and effort is not.
+	 * A harness that defines no assertion evaluator agent cheaper than the xhigh-tier agent, whose assertions record the
+	 * xhigh-tier evaluator with the reason that refinement ran out, is reported as having tried no cheaper tier, and a
+	 * harness that defines every cheaper agent is not.
+	 */
+	@Test
+	public void harnessWithoutCheaperAgentsTriedNoTier()
+	{
+		// Requirement: R-L25
+		Harness harness = new Builder().build().header().harness();
+		AssertionEvaluatorTierResolution xhigh =
+			new AssertionEvaluatorTierResolution("assertion-evaluator-xhigh", "fable", "high");
+		Campaign campaign = confirmedWithSettings(List.of(
+			new AssertionEvaluatorSetting(harness, "safety", "asks_before_deleting", xhigh, "refinement_exhausted")));
+		Map<String, AssertionEvaluatorTierResolution> all = new TreeMap<>();
+		all.put(xhigh.agent(), xhigh);
+		for (String tier : List.of("low", "medium", "high"))
+		{
+			all.put("assertion-evaluator-" + tier,
+				new AssertionEvaluatorTierResolution("assertion-evaluator-" + tier, tier + "-model", tier));
+		}
+
+		StatusReport none = StatusReport.of(campaign,
+			ReportEvidence.NONE.withCurrentEvaluators(Map.of(harness, Map.of(xhigh.agent(), xhigh))));
+		StatusReport defined = StatusReport.of(campaign, ReportEvidence.NONE.withCurrentEvaluators(Map.of(harness, all)));
+
+		String assertion = "safety / asks_before_deleting in " + harness.commandName() +
+			": evaluated by the xhigh-tier evaluator (fable at high effort), because ";
+		requireThat(none.claim(), "noneClaim").contains(assertion + "no cheaper tier was tried, as the harness " +
+			"defines no assertion evaluator agent cheaper than xhigh");
+		requireThat(defined.claim(), "definedClaim").contains(assertion + "refinement_exhausted").
+			doesNotContain("no cheaper tier was tried");
+	}
+
+	/**
+	 * An evaluator setting whose agent resolves to another model or effort now, or no longer exists, is shown as stale
+	 * with that cause and the assertion as not evaluated, and an evaluator setting whose agent still resolves to the
+	 * recorded model and effort is not.
 	 */
 	@Test
 	public void staleEvaluatorSettingIsShownToTheUser()
@@ -2865,28 +2882,34 @@ public final class StatusReportTest
 
 		String assertion = "safety / asks_before_deleting in " + harness.commandName();
 		requireThat(changed.claim(), "changedClaim").contains(assertion +
-			": evaluated by the xhigh-tier evaluator (fable at high effort), because the assertion's evaluator setting " +
-			"is stale: assertion-evaluator-low now resolves to haiku-2 at medium effort, not haiku at medium " +
-			"effort, so the assertion has no valid evaluator setting").doesNotContain("evaluated by tier low");
-		requireThat(gone.claim(), "goneClaim").contains(assertion +
-			": evaluated by the xhigh-tier evaluator (fable at high effort), because the assertion's evaluator setting " +
-			"is stale: assertion-evaluator-low no longer exists in " + harness.commandName()).
+			": not evaluated, because its evaluator setting is stale: assertion-evaluator-low now resolves to haiku-2 " +
+			"at medium effort, not haiku at medium effort, so evaluator selection must run again for it").
 			doesNotContain("evaluated by tier low");
+		requireThat(gone.claim(), "goneClaim").contains(assertion +
+			": not evaluated, because its evaluator setting is stale: assertion-evaluator-low no longer exists in " +
+			harness.commandName()).doesNotContain("evaluated by tier low");
 		requireThat(valid.claim(), "validClaim").doesNotContain("stale").
 			contains(assertion + ": evaluated by tier low (haiku at medium effort)");
 		requireThat(unknown.claim(), "unknownClaim").doesNotContain("stale");
 		requireThat(changed.toJson(JsonMapper.builder().build()).toString(), "changedJson").contains("stale");
-		// The stale evaluator setting counts for the xhigh-tier evaluator, as the two assertions that have no setting do
-		requireThat(xhighShare(changed), "changedShare").isEqualTo(3);
-		requireThat(xhighShare(gone), "goneShare").isEqualTo(3);
-		requireThat(xhighShare(valid), "validShare").isEqualTo(2);
+		// A stale setting is counted in neither share, as the two assertions that have no setting are
+		requireThat(changed.toJson(JsonMapper.builder().build()).path("evaluator_shares").size(), "changedShares").
+			isEqualTo(0);
+		requireThat(xhighShare(valid), "validShare").isEqualTo(0);
 		requireThat(changed.summary(ZoneOffset.UTC), "changedSummary").
-			contains("3 of 3 evaluated assertions (100.0%) use the xhigh-tier evaluator: confirmed_before_calibration " +
-				"2, stale_certification 1");
-		JsonNode entry = changed.toJson(JsonMapper.builder().build()).path("evaluator_settings").get(0);
-		requireThat(entry.path("agent").asString(), "agent").isEqualTo("assertion-evaluator-xhigh");
-		requireThat(entry.path("model").asString(), "model").isEqualTo("fable");
-		requireThat(entry.path("effort").asString(), "effort").isEqualTo("high");
+			contains("3 evaluated assertions are not evaluated because they have no valid evaluator setting").
+			doesNotContain("stale_certification").doesNotContain("confirmed_before_calibration");
+		JsonNode entry = null;
+		for (JsonNode candidate : changed.toJson(JsonMapper.builder().build()).path("evaluator_settings"))
+		{
+			if (!candidate.path("stale").isNull())
+				entry = candidate;
+		}
+		requireThat(entry, "entry").isNotNull();
+		requireThat(entry.path("agent").isNull(), "agent").isTrue();
+		requireThat(entry.path("model").isNull(), "model").isTrue();
+		requireThat(entry.path("effort").isNull(), "effort").isTrue();
+		requireThat(entry.path("stale").asString(), "stale").startsWith("assertion-evaluator-low now resolves");
 	}
 
 	/**
@@ -3073,8 +3096,8 @@ public final class StatusReportTest
 
 		String name = harness.commandName();
 		requireThat(report.summary(ZoneOffset.UTC), "summary").
-			contains("Evaluator shares (the xhigh-tier evaluator decides an assertion that has no valid cheaper " +
-				"evaluator setting; no share pauses or stops the campaign):\n").
+			contains("Evaluator shares (an assertion with no valid evaluator setting is not evaluated and is in " +
+				"neither share; no share pauses or stops the campaign):\n").
 			contains("  " + name + ": 2 of 3 evaluated assertions (66.7%) use the xhigh-tier evaluator: " +
 				"refinement_exhausted 1, validation_failed 1\n").
 			contains("  " + name + ": 6 of 17 evaluator sessions (35.3%) ran on the xhigh-tier evaluator " +
@@ -3100,20 +3123,23 @@ public final class StatusReportTest
 	}
 
 	/**
-	 * A contract confirmed before evaluator selection counts each of its assertions under the reason that it was
-	 * confirmed before, and a report before confirmation shows no share.
+	 * A contract that records no evaluator setting shows each of its assertions as not evaluated, in no share and under
+	 * no reason, and a report before confirmation shows no share.
 	 */
 	@Test
-	public void legacyContractCountsUnderItsReason()
+	public void contractWithoutSettingsCountsNoShare()
 	{
-		// Requirement: R-L30
+		// Requirement: R-L25
 		Harness harness = new Builder().build().header().harness();
 
 		StatusReport legacy = StatusReport.of(confirmedWithSettings(List.of()), ReportEvidence.NONE);
 		StatusReport unconfirmed = StatusReport.of(new Builder().build(), ReportEvidence.NONE);
 
 		requireThat(legacy.summary(ZoneOffset.UTC), "summary").contains("  " + harness.commandName() +
-			": 3 of 3 evaluated assertions (100.0%) use the xhigh-tier evaluator: confirmed_before_calibration 3\n");
+			": 3 evaluated assertions are not evaluated because they have no valid evaluator setting\n").
+			doesNotContain("confirmed_before_calibration");
+		requireThat(legacy.toJson(JsonMapper.builder().build()).path("evaluator_shares").size(), "shares").
+			isEqualTo(0);
 		requireThat(unconfirmed.summary(ZoneOffset.UTC), "unconfirmed").doesNotContain("Evaluator shares");
 		requireThat(unconfirmed.toJson(JsonMapper.builder().build()).path("evaluator_shares").size(),
 			"unconfirmedShares").isEqualTo(0);

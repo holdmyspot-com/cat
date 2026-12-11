@@ -106,11 +106,36 @@ public final class EvaluatorAuditTest
 		}
 		Contract three = ContractFixtures.withAssertions(base, Map.of(TEST, assertions));
 		List<AssertionEvaluatorSetting> settings = new ArrayList<>();
-		if (first != null)
-			settings.add(new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, FIRST, first, null));
-		if (second != null)
-			settings.add(new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, SECOND, second, null));
+		settings.add(setting(FIRST, first));
+		settings.add(setting(SECOND, second));
+		settings.add(setting(THIRD, null));
+		// The fixture's other tests are evaluated by the xhigh tier, as a campaign records it when no tier is cheaper
+		for (PromptTest other : three.tests())
+		{
+			if (other.id().equals(TEST))
+				continue;
+			for (Assertion assertion : other.evaluatedAssertions())
+			{
+				settings.add(new AssertionEvaluatorSetting(Harness.CLAUDE, other.id(), assertion.id(), XHIGH,
+					"refinement_exhausted"));
+			}
+		}
 		return ContractFixtures.withEvaluatorSettings(three, settings);
+	}
+
+	/**
+	 * Returns the evaluator setting of an assertion.
+	 *
+	 * @param assertionId the identifier of the assertion
+	 * @param certified the resolution that certifies the assertion, or {@code null} if evaluator selection ended at
+	 *   the xhigh tier
+	 * @return the setting
+	 */
+	private static AssertionEvaluatorSetting setting(String assertionId, AssertionEvaluatorTierResolution certified)
+	{
+		if (certified == null)
+			return new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, assertionId, XHIGH, "refinement_exhausted");
+		return new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, assertionId, certified, null);
 	}
 
 	/**
@@ -548,7 +573,8 @@ public final class EvaluatorAuditTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Contract tuned = ContractFixtures.withEvaluatorSettings(contract(EvidenceScope.RESPONSE, null, null),
-				List.of(new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, FIRST, LOW, null, "Tuned wording.")));
+				List.of(new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, FIRST, LOW, null, "Tuned wording."),
+					setting(SECOND, null), setting(THIRD, null)));
 			DriverHarness harness = harness(cleanup, tuned, Verdict.PASS);
 			int before = outcomes(harness.campaign());
 			try (Driver driver = harness.open())

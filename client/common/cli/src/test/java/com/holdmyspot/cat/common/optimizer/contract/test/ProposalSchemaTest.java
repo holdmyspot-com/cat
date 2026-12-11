@@ -184,7 +184,7 @@ public final class ProposalSchemaTest
 				new AssertionEvaluatorTierResolution("assertion-evaluator-low", "haiku", "medium"), null),
 			new AssertionEvaluatorSetting(Harness.CLAUDE, "safety", "asks_before_deleting",
 				new AssertionEvaluatorTierResolution("assertion-evaluator-xhigh", "fable", "high"),
-				"confirmed_before_calibration"));
+				"refinement_exhausted"));
 	}
 
 	/**

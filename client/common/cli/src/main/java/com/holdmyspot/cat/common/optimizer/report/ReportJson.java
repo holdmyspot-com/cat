@@ -212,13 +212,13 @@ final class ReportJson
 			element.put("harness", entry.harness().commandName());
 			element.put("test", entry.test());
 			element.put("assertion", entry.assertion());
-			element.put("tier", entry.tier());
-			element.put("agent", entry.agent());
+			putText(element, "tier", entry.tier());
+			putText(element, "agent", entry.agent());
 			putText(element, "model", entry.model());
 			putText(element, "effort", entry.effort());
 			putText(element, "reason", entry.reason());
 			putText(element, "stale", entry.stale());
-			if (entry.xhigh())
+			if (!entry.evaluated() || entry.xhigh())
 			{
 				element.putNull("assertion_certification_size");
 				element.putNull("pilot_trials");

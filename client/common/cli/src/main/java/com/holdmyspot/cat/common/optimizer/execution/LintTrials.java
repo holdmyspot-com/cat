@@ -100,7 +100,7 @@ public final class LintTrials
 	 * Creates the runner.
 	 *
 	 * @param sessions   starts evaluators, and the trials of a harness without its own port
-	 * @param ownerEvaluator the owner's xhigh-tier evaluator, which decides every lint trial
+	 * @param ownerEvaluator the owner's xhigh-tier evaluator, the reference evaluator that decides every lint trial
 	 * @param harnesses starts the trials of each harness that has its own port
 	 * @param workspace  stages the sources
 	 * @param target     the normalized project-relative path of the target prompt file

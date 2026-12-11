@@ -18,9 +18,8 @@ import com.holdmyspot.cat.common.optimizer.campaign.Harness;
  * @param testId the identifier of the prompt test that holds the assertion
  * @param assertionId the identifier of the assertion within its test
  * @param resolution the evaluator agent and the model and effort that it resolved to
- * @param reason why this evaluator was chosen when it is not the result of evaluator selection, such as
- *   {@code confirmed_before_calibration} for the xhigh-tier evaluator of a contract that was confirmed before
- *   evaluator selection existed, or {@code null} if there is none
+ * @param reason why this evaluator was chosen when it is not the result of evaluator selection, which is the reason
+ *   that evaluator selection ended at the xhigh tier, or {@code null} if there is none
  * @param tunedText the assertion text that the certified tier was tuned to and reads, or {@code null} if the evaluator
  *   reads the text that the user wrote, which is the case for every setting that has a {@code reason}
  * @param evidence what evaluator selection did before it certified the tier: the rewrites, the validation attempts, N,
@@ -30,11 +29,6 @@ import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 public record AssertionEvaluatorSetting(Harness harness, String testId, String assertionId,
 	AssertionEvaluatorTierResolution resolution, String reason, String tunedText, SelectionEvidence evidence)
 {
-	/**
-	 * The reason of the xhigh-tier evaluator of an assertion whose contract was confirmed before evaluator selection
-	 * existed.
-	 */
-	public static final String CONFIRMED_BEFORE_CALIBRATION = "confirmed_before_calibration";
 	/**
 	 * The number of trials of assertion certification on which a cheaper evaluator matched its expected verdict.
 	 */
