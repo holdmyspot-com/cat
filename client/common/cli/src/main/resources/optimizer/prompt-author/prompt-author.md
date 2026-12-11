@@ -223,8 +223,8 @@ The hunk definition used by both manifest validation and reduction:
 {{hunk_definition}}
 
 Report an empty `needed_edits` array when every edit you needed lies inside the editable files. When your report is not
-valid, cites an id that names no changed hunk, gives two `hunks` entries the same id or leaves a changed hunk uncited,
-CAT sends you the problems once, each with the JSON path of the value that it concerns or a description of the
+valid, cites an id, in `hunks` or in a kind, that names no changed hunk, gives two `hunks` entries the same id or
+leaves a changed hunk uncited, CAT sends you the problems once, each with the JSON path of the value that it concerns or a description of the
 manifest, and you give the corrected report.
 CAT treats a report that is still not valid as a failed attempt.
 

@@ -234,7 +234,8 @@ public final class PromptAuthorPrompt implements PromptAuthorProtocol
 	 * The first lists the hunks that {@code changed} finds in the session's edits, each under an id that CAT assigns
 	 * and with its text, and asks for the report, which cites the hunks by id; no turn is sent when the edits cannot be
 	 * compared. The second lets the session correct its report once: when the report cannot be read, names a
-	 * requirement that the contract lacks, cites an id that names no changed hunk or leaves a changed hunk uncited,
+	 * requirement that the contract lacks, cites an id that names no changed hunk (in {@code hunks} or in a kind),
+	 * gives two {@code hunks} entries the same id or leaves a changed hunk uncited,
 	 * it lists each problem with the JSON path of the value that it concerns, and, for a problem with a hunk, the ids
 	 * of the changed hunks.
 	 */

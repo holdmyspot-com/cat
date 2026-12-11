@@ -1258,8 +1258,8 @@ validates and reduces the hunks, so a range that is off by one, or a hunk split 
 sends no such turn when the edits include a forbidden change or a file changed while CAT read it: the attempt then
 fails with the failure of its edits ("The prompt author attempt made forbidden changes: <changes>"), because the reply
 to the brief is no report. A prompt author whose report cannot be read, whose needed edit names something that is not a
-requirement of the confirmed contract, whose manifest cites an id that names no changed hunk or holds two `hunks`
-entries with the same id, or that leaves a changed hunk uncited gets one correction turn in its own session. The turn
+requirement of the confirmed contract, whose manifest cites an id that names no changed hunk, in a `hunks`
+entry or in a kind, or holds two `hunks` entries with the same id, or that leaves a changed hunk uncited gets one correction turn in its own session. The turn
 lists each problem with the JSON path of the value that it concerns, or the unknown, repeated or uncited hunk id, the
 `id` of each requirement of the contract, for a hunk-id problem the ids of the changed hunks, and the report schema,
 and asks for the complete corrected report with no further change to the files, because the ids are valid only for the

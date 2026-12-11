@@ -1192,6 +1192,51 @@ public final class PromptAuthorTest
 	}
 
 	/**
+	 * Verifies that a report whose {@code hunks} entries are right but whose kind names an id that no changed hunk
+	 * has gets one correction turn that names the kind and the id and lists the changed hunks' ids.
+	 */
+	@Test
+	public void kindNamingUnknownIdGetsCorrection()
+	{
+		// Requirement: R-D10
+		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of());
+		List<ChangedHunk> actual = List.of(new ChangedHunk(new Hunk(Path.of("CLAUDE.md"), 1, 5, 5, 5, 10), "+a\n"),
+			new ChangedHunk(new Hunk(Path.of("CLAUDE.md"), 2, 23, 23, 23, 33), "+b\n"));
+		FollowUp followUp = prompt.request(historyBrief(List.of()), COPY, result -> Optional.of(actual)).followUp().
+			orElseThrow();
+		String report = "{\"kinds\": [{\"name\": \"missing\", \"failures\": [\"f\"], " +
+			"\"classification\": \"guidance\", \"hunks\": [\"CLAUDE.md#1\", \"CLAUDE.md#9\"]}], \"hunks\": [" +
+			hunk("CLAUDE.md#1") + ", " + hunk("CLAUDE.md#2") + "], \"conflicts\": [], \"needed_edits\": []}";
+
+		String correction = followUp.next(completed(report)).orElseThrow();
+
+		requireThat(correction, "correction").contains("Kind 'missing' names an unknown hunk: CLAUDE.md#9").
+			contains("- CLAUDE.md#1").contains("- CLAUDE.md#2").doesNotContain("Uncited").
+			doesNotContain("Unknown hunk id cited");
+	}
+
+	/**
+	 * Verifies that a report that gives two {@code hunks} entries the same changed id gets one correction turn that
+	 * names the repeated id and lists the changed hunks' ids.
+	 */
+	@Test
+	public void repeatedIdGetsCorrection()
+	{
+		// Requirement: R-D10
+		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of());
+		List<ChangedHunk> actual = List.of(new ChangedHunk(new Hunk(Path.of("CLAUDE.md"), 1, 5, 5, 5, 10), "+a\n"),
+			new ChangedHunk(new Hunk(Path.of("CLAUDE.md"), 2, 23, 23, 23, 33), "+b\n"));
+		FollowUp followUp = prompt.request(historyBrief(List.of()), COPY, result -> Optional.of(actual)).followUp().
+			orElseThrow();
+
+		String correction = followUp.next(completed(hunkReport(hunk("CLAUDE.md#1"), hunk("CLAUDE.md#1"),
+			hunk("CLAUDE.md#2")))).orElseThrow();
+
+		requireThat(correction, "correction").contains("Duplicate hunk id: CLAUDE.md#1").
+			contains("- CLAUDE.md#1").contains("- CLAUDE.md#2").doesNotContain("Uncited");
+	}
+
+	/**
 	 * Verifies that a correction turn for a report problem also names the hunk problems, so that the one turn
 	 * corrects both, and that a report that cannot be read does not compare the session's edits.
 	 */

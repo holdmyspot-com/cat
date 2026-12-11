@@ -2566,6 +2566,116 @@ public final class DriverTest
 	}
 
 	/**
+	 * Verifies that a prompt author whose kind names an id that no changed hunk has, while every {@code hunks} entry
+	 * is right, is told in a correction turn and submits the candidate of the same session once it corrects the
+	 * report, with no failed attempt.
+	 *
+	 * @throws IOException if the fixture cannot be read or written
+	 */
+	@Test
+	public void unknownKindIdCorrectedInSameSession() throws IOException
+	{
+		// Requirement: R-D10
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("manifest")),
+				new Builder().confirmed().working(1).readyBaseline().round(new Round(Map.of("safety", 0))).
+					failure(new Failure(Builder.targeted("safety", "cache"), "failure", List.of(), null, List.of(), List.of(),
+						Builder.FILES)).
+					build());
+			List<String> corrections = new ArrayList<>();
+			harness.promptAuthors(request ->
+			{
+				SessionResult.Completed edited = (SessionResult.Completed) harness.edit(request, DriverHarness.PROMPT,
+					"needed\n");
+				if (request.turns().size() != 2)
+				{
+					// The brief's reply and the corrected report are the scripted edit's own
+					if (request.turns().size() == 3)
+						corrections.add(request.turns().getLast());
+					return edited;
+				}
+				String reply = edited.responses().getFirst().getFirst();
+				// The kind comes before the hunk entries in the reply, so the first id is the kind's
+				String wrong = reply.replaceFirst(Pattern.quote("\"" + DriverHarness.PROMPT + "#1\""),
+					Matcher.quoteReplacement("\"" + DriverHarness.PROMPT + "#9\""));
+				return new SessionResult.Completed(edited.transcript(), List.of(List.of(wrong)), edited.effects(),
+					edited.initialProject(), edited.model(), edited.reasoning(), edited.usage(), edited.windows(),
+					edited.promptSources(), edited.toolCalls());
+			});
+			try (Driver driver = harness.open())
+			{
+				harness.runUntil(driver, state -> state.development().promptAuthor() != null ||
+					harness.promptAuthor().briefs().size() == 2);
+				requireThat(harness.promptAuthor().briefs().size(), "prompt_authors").isEqualTo(1);
+				requireThat(corrections, "corrections").size().isEqualTo(1);
+				requireThat(corrections.getFirst(), "correction").
+					contains("Kind 'missing instruction' names an unknown hunk: " + DriverHarness.PROMPT + "#9").
+					contains(DriverHarness.PROMPT + "#1");
+				requireThat(harness.campaign().optimization().promptAuthors().getFirst().rejections(), "rejections").
+					isEmpty();
+				requireThat(harness.campaign().development().promptAuthor(), "promptAuthor").isNotNull();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a prompt author that gives two {@code hunks} entries the same changed id is told in a correction
+	 * turn and submits the candidate of the same session once it corrects the report, with no failed attempt.
+	 *
+	 * @throws IOException if the fixture cannot be read or written
+	 */
+	@Test
+	public void repeatedHunkIdCorrectedInSameSession() throws IOException
+	{
+		// Requirement: R-D10
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("manifest")),
+				new Builder().confirmed().working(1).readyBaseline().round(new Round(Map.of("safety", 0))).
+					failure(new Failure(Builder.targeted("safety", "cache"), "failure", List.of(), null, List.of(), List.of(),
+						Builder.FILES)).
+					build());
+			List<String> corrections = new ArrayList<>();
+			harness.promptAuthors(request ->
+			{
+				SessionResult.Completed edited = (SessionResult.Completed) harness.edit(request, DriverHarness.PROMPT,
+					"needed\n");
+				if (request.turns().size() != 2)
+				{
+					// The brief's reply and the corrected report are the scripted edit's own
+					if (request.turns().size() == 3)
+						corrections.add(request.turns().getLast());
+					return edited;
+				}
+				String reply = edited.responses().getFirst().getFirst();
+				// Appending the first entry again repeats its id
+				JsonMapper mapper = JsonMapper.builder().build();
+				ObjectNode root = (ObjectNode) mapper.readTree(reply);
+				ArrayNode entries = (ArrayNode) root.get("hunks");
+				entries.add(entries.get(0).deepCopy());
+				String wrong = mapper.writeValueAsString(root);
+				return new SessionResult.Completed(edited.transcript(), List.of(List.of(wrong)), edited.effects(),
+					edited.initialProject(), edited.model(), edited.reasoning(), edited.usage(), edited.windows(),
+					edited.promptSources(), edited.toolCalls());
+			});
+			try (Driver driver = harness.open())
+			{
+				harness.runUntil(driver, state -> state.development().promptAuthor() != null ||
+					harness.promptAuthor().briefs().size() == 2);
+				requireThat(harness.promptAuthor().briefs().size(), "prompt_authors").isEqualTo(1);
+				requireThat(corrections, "corrections").size().isEqualTo(1);
+				requireThat(corrections.getFirst(), "correction").
+					contains("Duplicate hunk id: " + DriverHarness.PROMPT + "#1").
+					contains(DriverHarness.PROMPT + "#1");
+				requireThat(harness.campaign().optimization().promptAuthors().getFirst().rejections(), "rejections").
+					isEmpty();
+				requireThat(harness.campaign().development().promptAuthor(), "promptAuthor").isNotNull();
+			}
+		}
+	}
+
+	/**
 	 * Verifies that a restart during reduction preserves the last passing snapshot and reuses working references.
 	 *
 	 * @throws IOException if the fixture cannot be used

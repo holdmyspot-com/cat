@@ -420,7 +420,8 @@ public final class PromptAuthorManifestTest
 	}
 
 	/**
-	 * Verifies that an id that names no changed hunk is rejected, naming the id.
+	 * Verifies that an id that names no changed hunk is rejected, naming the id both where an entry cites it and where
+	 * a kind names it.
 	 */
 	@Test
 	public void unknownIdIsRejectedByName()
@@ -433,7 +434,8 @@ public final class PromptAuthorManifestTest
 			List.of(new HunkCitation("AGENTS.md#7", List.of("f"), "Another read", "plain_list")));
 
 		requireThat(violations(manifest, Set.of("f"), changed), "violations").isEqualTo(List.of(
-			"Unknown hunk id cited: AGENTS.md#7", "Uncited changed hunk: AGENTS.md#1"));
+			"Unknown hunk id cited: AGENTS.md#7", "Uncited changed hunk: AGENTS.md#1",
+			"Kind 'mistyped path' names an unknown hunk: AGENTS.md#7"));
 	}
 
 	/**

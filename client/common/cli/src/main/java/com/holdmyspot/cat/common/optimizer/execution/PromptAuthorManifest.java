@@ -186,20 +186,16 @@ public record PromptAuthorManifest(List<PromptAuthorKind> kinds, List<HunkCitati
 	}
 
 	/**
-	 * Checks that the kinds partition the supplied failures and that each kind names only known hunks, at least one
-	 * when it is classified routing or guidance.
+	 * Checks that the kinds partition the supplied failures and that each kind names at least one hunk when it is
+	 * classified routing or guidance.
 	 *
 	 * @param received the exact failure identifiers supplied to this prompt author
-	 * @return rejection reasons, empty if every supplied failure is in exactly one kind and every kind names the hunks
-	 *   its classification requires
+	 * @return rejection reasons, empty if every supplied failure is in exactly one kind and every kind names a hunk
+	 *   when its classification requires one
 	 */
 	private List<String> kindViolations(Set<String> received)
 	{
 		List<String> violations = new ArrayList<>();
-		Set<String> hunkIds = new HashSet<>();
-		for (HunkCitation evidence : hunks)
-			hunkIds.add(evidence.id());
-
 		Set<String> grouped = new HashSet<>();
 		Set<String> repeated = new LinkedHashSet<>();
 		for (PromptAuthorKind kind : kinds)
@@ -215,11 +211,6 @@ public record PromptAuthorManifest(List<PromptAuthorKind> kinds, List<HunkCitati
 			{
 				violations.add("Kind '" + kind.name() + "' is classified " +
 					kind.classification().name().toLowerCase(Locale.ROOT) + " but names no hunk that addresses it");
-			}
-			for (String hunk : kind.hunks())
-			{
-				if (!hunkIds.contains(hunk))
-					violations.add("Kind '" + kind.name() + "' names an unknown hunk: " + hunk);
 			}
 		}
 		for (String failure : repeated)
@@ -280,11 +271,13 @@ public record PromptAuthorManifest(List<PromptAuthorKind> kinds, List<HunkCitati
 	}
 
 	/**
-	 * Checks that the report cites the id of every changed hunk once and no other id. CAT assigns the ids, so a hunk
-	 * that a range would have split or missed cannot occur; a wrong id is the only mistake left.
+	 * Checks that the report cites the id of every changed hunk once and no other id, and that each kind names only
+	 * the ids of changed hunks. CAT assigns the ids, so a hunk that a range would have split or missed cannot occur;
+	 * a wrong id is the only mistake left.
 	 *
 	 * @param changed the actual changed hunks
-	 * @return rejection reasons, empty if the report cites exactly the changed hunks
+	 * @return rejection reasons, empty if the report cites exactly the changed hunks and each kind names only
+	 *   changed hunks
 	 */
 	public List<String> coverageViolations(List<Hunk> changed)
 	{
@@ -310,6 +303,14 @@ public record PromptAuthorManifest(List<PromptAuthorKind> kinds, List<HunkCitati
 		{
 			if (!cited.contains(id))
 				violations.add("Uncited changed hunk: " + id);
+		}
+		for (PromptAuthorKind kind : kinds)
+		{
+			for (String id : kind.hunks())
+			{
+				if (!changedIds.contains(id))
+					violations.add("Kind '" + kind.name() + "' names an unknown hunk: " + id);
+			}
 		}
 		return List.copyOf(violations);
 	}
