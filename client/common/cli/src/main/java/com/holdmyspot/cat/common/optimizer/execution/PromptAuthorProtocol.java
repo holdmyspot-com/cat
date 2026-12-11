@@ -43,10 +43,11 @@ public interface PromptAuthorProtocol
 	 *
 	 * @param brief what the prompt author may see
 	 * @param copy the existing project directory containing the working candidate that the prompt author edits
+	 * @param changed finds the hunks that the session's edits make, for the session's one correction turn
 	 * @return a request whose role is {@link SessionRole#PROMPT_AUTHOR}
 	 * @throws NullPointerException if any of the arguments are null
 	 */
-	SessionRequest request(PromptAuthorBrief brief, Path copy);
+	SessionRequest request(PromptAuthorBrief brief, Path copy, ChangedHunks changed);
 
 	/**
 	 * Reads the edits that a prompt author reported its requirements need but that it did not make.

@@ -132,6 +132,7 @@ import com.holdmyspot.cat.common.runner.RetainedTrialUnresumableException;
 import com.holdmyspot.cat.common.runner.TrialPluginInput;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -2611,7 +2612,8 @@ public final class Driver implements AutoCloseable
 			String edits = CampaignEdits.of(context.workspace(), incumbent, overlay, context.promptSources());
 			Map<Integer, String> sections = renderFailureSections();
 			PromptAuthorBrief brief = PromptAuthorBrief.of(campaign, number, overlay.fork(), edits, sections);
-			SessionRequest request = context.promptAuthor().request(brief, copy);
+			ChangedHunks changed = completed -> changedHunks(overlay, copy, before, completed);
+			SessionRequest request = context.promptAuthor().request(brief, copy, changed);
 			SessionHandle handle = context.sessions().start(request);
 			trackUsage(handle, request, OptimizationStage.DEVELOPMENT, campaign.header().harness());
 			register(new InFlight.PromptAuthor(number, campaign.lineage().number(), cell, working, overlay, copy,
@@ -2620,6 +2622,37 @@ public final class Driver implements AutoCloseable
 		catch (IOException e)
 		{
 			promptAuthorFailed("The prompt author session could not start: " + describe(e));
+		}
+	}
+
+	/**
+	 * Finds the hunks that a running prompt author session's edits make so far, as {@link #submit} counts them once the
+	 * session ends.
+	 *
+	 * @param overlay the working candidate's overlay, which the session started from
+	 * @param copy the authoring copy that the session edits
+	 * @param before the authoring copy's inventory when the session started
+	 * @param completed the session's result after the turns so far
+	 * @return the hunks, or empty if the edits include a change that the prompt author may not make or a file changed
+	 *   while CAT read it
+	 * @throws UncheckedIOException if the session's effects cannot be read
+	 */
+	private Optional<List<Hunk>> changedHunks(Overlay overlay, Path copy, FileInventory before,
+		SessionResult.Completed completed)
+	{
+		try
+		{
+			FileInventory after = context.workspace().scanPromptAuthorEffects(copy, completed.effects());
+			AttemptReview review = InventoryDiff.between(before, after).review(overlay.fork(), context.editableFiles());
+			if (!review.isPermitted())
+				return Optional.empty();
+			Optional<List<FileDelta>> changes = PromptAuthorDelta.changes(overlay, copy, completed.effects(),
+				review.changes());
+			return changes.map(files -> files.stream().flatMap(change -> Hunks.between(change).stream()).toList());
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
 		}
 	}
 

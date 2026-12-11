@@ -218,8 +218,10 @@ The hunk definition used by both manifest validation and reduction:
 {{hunk_definition}}
 
 Report an empty `needed_edits` array when every edit you needed lies inside the editable files. When your final
-response is not a valid report, CAT sends you the problems once, each with the JSON path of the value that it concerns,
-and you give the corrected report. CAT treats a final response that is still not valid as a failed attempt.
+response is not a valid report, or an entry of `hunks` contains no changed hunk or splits one, CAT sends you the
+problems once, each with the JSON path of the value that it concerns or a description of the manifest, and for a range
+problem also the hunks that CAT found in your edit, and you give the corrected report. CAT treats a final response that
+is still not valid as a failed attempt.
 
 ## Rules
 

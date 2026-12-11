@@ -2467,9 +2467,59 @@ public final class DriverTest
 				requireThat(harness.promptAuthor().briefs().size(), "prompt_authors").isEqualTo(2);
 				requireThat(harness.campaign().optimization().promptAuthors().size(), "retained").isEqualTo(1);
 				requireThat(harness.campaign().optimization().promptAuthors().getFirst().rejections(), "rejections").
-					contains("Uncited changed hunk: " + DriverHarness.PROMPT + "#1");
+					contains("Uncited changed hunk: " + DriverHarness.PROMPT +
+						"#1 (working lines 0..1, prompt author lines 0..1)");
 				requireThat(Files.isRegularFile(harness.campaign().optimization().promptAuthors().getFirst().effects().
 					resolve(DriverHarness.PROMPT)), "effects").isTrue();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a prompt author whose manifest range starts one line after its hunk is told the actual hunk in
+	 * its correction turn and submits the candidate of the same session, with no failed attempt.
+	 *
+	 * @throws IOException if the fixture cannot be read or written
+	 */
+	@Test
+	public void offByOneRangeCorrectedInSameSession() throws IOException
+	{
+		// Requirement: R-D10
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("manifest")),
+				new Builder().confirmed().working(1).readyBaseline().round(new Round(Map.of("safety", 0))).
+					failure(new Failure(Builder.targeted("safety", "cache"), "failure", List.of(), null, List.of(), List.of(),
+						Builder.FILES)).
+					build());
+			List<String> corrections = new ArrayList<>();
+			harness.promptAuthors(request ->
+			{
+				SessionResult.Completed edited = (SessionResult.Completed) harness.edit(request, DriverHarness.PROMPT,
+					"needed\n");
+				if (request.turns().size() > 1)
+				{
+					corrections.add(request.turns().getLast());
+					return edited;
+				}
+				JsonMapper json = JsonMapper.builder().build();
+				ObjectNode report = (ObjectNode) json.readTree(edited.responses().getFirst().getFirst());
+				((ObjectNode) report.get("hunks").get(0)).put("after_start", 1);
+				return new SessionResult.Completed(edited.transcript(), List.of(List.of(json.writeValueAsString(report))),
+					edited.effects(), edited.initialProject(), edited.model(), edited.reasoning(), edited.usage(),
+					edited.windows(), edited.promptSources(), edited.toolCalls());
+			});
+			try (Driver driver = harness.open())
+			{
+				harness.runUntil(driver, state -> state.development().promptAuthor() != null ||
+					harness.promptAuthor().briefs().size() == 2);
+				requireThat(harness.promptAuthor().briefs().size(), "prompt_authors").isEqualTo(1);
+				requireThat(corrections, "corrections").size().isEqualTo(1);
+				requireThat(corrections.getFirst(), "correction").contains(DriverHarness.PROMPT + "#1").
+					contains("working lines 0..1, prompt author lines 0..1");
+				requireThat(harness.campaign().optimization().promptAuthors().getFirst().rejections(), "rejections").
+					isEmpty();
+				requireThat(harness.campaign().development().promptAuthor(), "promptAuthor").isNotNull();
 			}
 		}
 	}

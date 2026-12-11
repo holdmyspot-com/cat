@@ -9,7 +9,7 @@ contract's requirement identifiers are:
 
 {{requirements}}
 
-If an edit that you reported does not belong to one of these requirements, leave it out. Make no further change to the
+{{hunk_ranges}}If an edit that you reported does not belong to one of these requirements, leave it out. Make no further change to the
 files in your copy unless a problem requires one. Then give the complete corrected report, as your whole final message
 and nothing else, as one JSON object that satisfies this schema:
 

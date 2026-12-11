@@ -13,6 +13,7 @@ import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
+import com.holdmyspot.cat.common.optimizer.execution.ChangedHunks;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorConflict;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorManifest;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.PromptAuthorPrompt;
@@ -37,6 +38,7 @@ import java.io.IOException;
 import java.util.regex.Pattern;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -44,6 +46,12 @@ import java.util.Set;
  */
 public final class PromptAuthorManifestTest
 {
+	private static final Path COPY = Path.of("/copy").toAbsolutePath();
+	/**
+	 * Finds no hunks, for a request whose correction turn does not compare the session's edits.
+	 */
+	private static final ChangedHunks UNCOMPARED = result -> Optional.empty();
+
 	/**
 	 * Creates the test.
 	 */
@@ -204,7 +212,7 @@ public final class PromptAuthorManifestTest
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
 			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(),
 			Map.of(), "", List.of(), List.of(), List.of());
-		String turn = prompt.request(brief, Path.of("/copy").toAbsolutePath()).turns().getFirst();
+		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 		requireThat(turn, "instructions").contains("routing").contains("not_guidance").contains("smallest").
 			contains("contradiction").contains("analogous").contains("dissimilar").contains("manifest");
 	}
@@ -377,6 +385,48 @@ public final class PromptAuthorManifestTest
 	}
 
 	/**
+	 * Verifies that a range that starts one line after its hunk is rejected with the range that matched no hunk and
+	 * the actual hunk's four coordinates.
+	 */
+	@Test
+	public void offByOneRangeNamesTheActualHunk()
+	{
+		// Requirement: R-D10
+		Path path = Path.of("AGENTS.md");
+		PromptAuthorManifest manifest = new PromptAuthorManifest(List.of(
+				new PromptAuthorKind("mistyped path", List.of("f"), FailureKind.GUIDANCE, List.of("h1"), "")),
+			List.of(new HunkEvidence("h1", path, 5, 5, 6, 11, List.of("f"), "Another read", "plain_list")));
+
+		List<String> violations = violations(manifest, Set.of("f"), List.of(new Hunk(path, 1, 5, 5, 5, 10)));
+
+		requireThat(violations, "violations").isEqualTo(List.of(
+			"Manifest range contains no changed hunk: AGENTS.md (hunk h1, working lines 5..5, prompt author lines 6..11)",
+			"Uncited changed hunk: AGENTS.md#1 (working lines 5..5, prompt author lines 5..10)"));
+	}
+
+	/**
+	 * Verifies that two ranges that split one hunk are rejected with each range that matched no hunk and the
+	 * actual hunk's four coordinates.
+	 */
+	@Test
+	public void splitHunkNamesTheActualHunk()
+	{
+		// Requirement: R-D10
+		Path path = Path.of("AGENTS.md");
+		PromptAuthorManifest manifest = new PromptAuthorManifest(List.of(
+				new PromptAuthorKind("mistyped path", List.of("f"), FailureKind.GUIDANCE, List.of("h1", "h2"), "")),
+			List.of(new HunkEvidence("h1", path, 5, 5, 5, 6, List.of("f"), "Another read", "plain_list"),
+				new HunkEvidence("h2", path, 5, 5, 6, 7, List.of("f"), "Another read", "plain_list")));
+
+		List<String> violations = violations(manifest, Set.of("f"), List.of(new Hunk(path, 1, 5, 5, 5, 7)));
+
+		requireThat(violations, "violations").isEqualTo(List.of(
+			"Manifest range contains no changed hunk: AGENTS.md (hunk h1, working lines 5..5, prompt author lines 5..6)",
+			"Manifest range contains no changed hunk: AGENTS.md (hunk h2, working lines 5..5, prompt author lines 6..7)",
+			"Uncited changed hunk: AGENTS.md#1 (working lines 5..5, prompt author lines 5..7)"));
+	}
+
+	/**
 	 * Verifies that a valid manifest whose kinds are all classified not guidance offers no candidate, even when the
 	 * attempt changed a file.
 	 */
@@ -475,7 +525,7 @@ public final class PromptAuthorManifestTest
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
 			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(), List.of(),
 			List.of());
-		String turn = prompt.request(brief, Path.of("/copy").toAbsolutePath()).turns().getFirst();
+		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
 		requireThat(turn, "instructions").contains("the `id` of a").contains("\"plain_list\"").
 			contains("For each changed hunk").
@@ -497,7 +547,7 @@ public final class PromptAuthorManifestTest
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
 			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(), List.of(),
 			List.of());
-		String turn = prompt.request(brief, Path.of("/copy").toAbsolutePath()).turns().getFirst().
+		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst().
 			replaceAll("\\s+", " ");
 
 		requireThat(turn, "instructions").

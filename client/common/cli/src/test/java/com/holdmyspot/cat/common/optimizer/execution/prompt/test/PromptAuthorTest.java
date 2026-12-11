@@ -30,9 +30,11 @@ import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorBrief.BelowReference;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorBrief.EndedAttempt;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorBrief;
+import com.holdmyspot.cat.common.optimizer.execution.ChangedHunks;
 import com.holdmyspot.cat.common.optimizer.execution.NeededEdit;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.PromptAuthorPrompt;
 import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
+import com.holdmyspot.cat.common.optimizer.inventory.Hunk;
 import com.holdmyspot.cat.common.optimizer.inventory.Limit;
 import com.holdmyspot.cat.common.optimizer.inventory.Operation;
 import com.holdmyspot.cat.common.optimizer.port.FollowUp;
@@ -63,6 +65,10 @@ import tools.jackson.databind.node.ObjectNode;
 public final class PromptAuthorTest
 {
 	private static final Path COPY = Path.of("/results/prompt-author-3/project").toAbsolutePath();
+	/**
+	 * Finds no hunks, for a request whose correction turn does not compare the session's edits.
+	 */
+	private static final ChangedHunks UNCOMPARED = result -> Optional.empty();
 	private final JsonMapper json = JsonMapper.builder().build();
 	private final ProposalSchema schema = new ProposalSchema(json);
 
@@ -102,7 +108,7 @@ public final class PromptAuthorTest
 			ContractFixtures.contract(), failures, sections, Map.of(), List.of(ended), Map.of(), "", List.of(), List.of(),
 			List.of());
 
-		SessionRequest request = prompt.request(brief, COPY);
+		SessionRequest request = prompt.request(brief, COPY, UNCOMPARED);
 
 		requireThat(request.readOnly(), "readOnly").isEqualTo(List.of(results.resolve("development_1/artifacts"),
 			results.resolve("development_2/artifacts")));
@@ -167,7 +173,7 @@ public final class PromptAuthorTest
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
 			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(), List.of(),
 			List.of());
-		SessionRequest request = prompt.request(brief, COPY);
+		SessionRequest request = prompt.request(brief, COPY, UNCOMPARED);
 
 		requireThat(request.turns().getFirst(), "prompt").contains(
 			json.writerWithDefaultPrettyPrinter().writeValueAsString(schemaNode));
@@ -189,7 +195,7 @@ public final class PromptAuthorTest
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", approach, ContractFixtures.contract(), List.of(),
 			Map.of(), Map.of(), List.of(), Map.of(), "", List.of(), List.of(), List.of());
 
-		String turn = prompt.request(brief, COPY).turns().getFirst();
+		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
 		requireThat(turn, "turn").contains("### Your approach\n\n" +
 			"Other attempts for this cell may follow other approaches. Follow this one in every edit you make:\n\n" +
@@ -276,7 +282,7 @@ public final class PromptAuthorTest
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
 			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(),
 			Map.of(), "", List.of(), List.of(), List.of());
-		requireThat(prompt.request(brief, COPY).turns().getFirst(), "editingInstructions").
+		requireThat(prompt.request(brief, COPY, UNCOMPARED).turns().getFirst(), "editingInstructions").
 			contains("When the failing replies\n" +
 				"\tviolated or misapplied an instruction, correct it in the file that states it, `AGENTS.md` or " +
 				"`CLAUDE.md` included:");
@@ -297,7 +303,7 @@ public final class PromptAuthorTest
 			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(), List.of(),
 			List.of());
 
-		String turn = prompt.request(brief, COPY).turns().getFirst();
+		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
 		requireThat(turn, "turn").contains("ships with CAT").
 			contains("Otherwise, put new guidance in a project rule").
@@ -322,7 +328,7 @@ public final class PromptAuthorTest
 			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(), List.of(),
 			List.of());
 
-		String turn = prompt.request(brief, COPY).turns().getFirst();
+		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
 		requireThat(turn, "turn").contains("ships with CAT").
 			contains("Otherwise, put new guidance in a prompt file other than `AGENTS.md` or `CLAUDE.md`").
@@ -366,7 +372,7 @@ public final class PromptAuthorTest
 			List.of(), List.of())), Map.of(Path.of("rules/shared.md"), Path.of("/shared/rules.md").toAbsolutePath()), "",
 			List.of(), List.of(), List.of());
 
-		SessionRequest request = prompt.request(brief, COPY);
+		SessionRequest request = prompt.request(brief, COPY, UNCOMPARED);
 
 		requireThat(request.role(), "role").isEqualTo(SessionRole.PROMPT_AUTHOR);
 		requireThat(request.part(), "part").isEqualTo(Part.DEVELOPMENT);
@@ -409,7 +415,7 @@ public final class PromptAuthorTest
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION, contract,
 			List.of(failure()), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(), List.of(), List.of());
 
-		String turn = prompt.request(brief, COPY).turns().getFirst();
+		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
 		requireThat(turn, "turn").doesNotContain("renamed the exporter");
 		JsonNode shown = json.readTree(section(turn, "The confirmed contract", "\n\nThe edits that this campaign"));
@@ -432,7 +438,7 @@ public final class PromptAuthorTest
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
 			ContractFixtures.contract(), List.of(failure()), Map.of(), Map.of(),
 			List.of(), Map.of(), "", List.of(), List.of(), List.of());
-		String turn = prompt.request(brief, COPY).turns().getFirst();
+		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 		JsonNode failures = json.readTree(section(turn, "failed for the working candidate",
 			"\n\nThe development counts"));
 		requireThat(failures.get(0).get("responses"), "responses").
@@ -456,7 +462,7 @@ public final class PromptAuthorTest
 			ContractFixtures.contract(), List.of(failure), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(),
 			List.of(), List.of());
 
-		String turn = prompt.request(brief, COPY).turns().getFirst();
+		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
 		JsonNode shown = json.readTree(section(turn, "failed for the working candidate", "\n\nThe development counts"));
 		requireThat(shown.get(0).get("failed_assertions").toString(), "failed_assertions").
@@ -488,7 +494,7 @@ public final class PromptAuthorTest
 			Map.of(identified.developmentId(0), mistyped, identified.developmentId(1), deleted), Map.of(), List.of(),
 			Map.of(), "", List.of(), List.of(), List.of());
 
-		String turn = prompt.request(brief, COPY).turns().getFirst();
+		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
 		JsonNode shown = json.readTree(section(turn, "failed for the working candidate", "\n\nThe development counts"));
 		requireThat(shown.get(0).get("evidence_section").asString(), "first.evidence_section").
@@ -511,7 +517,7 @@ public final class PromptAuthorTest
 			ContractFixtures.contract(), List.of(failure()), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(),
 			List.of(), List.of());
 
-		String turn = prompt.request(brief, COPY).turns().getFirst();
+		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
 		requireThat(turn, "turn").contains("The `evidence_section` is `null`\nwhen CAT no longer retains the trial's " +
 			"harness events or file changes, so its tool calls, exit statuses, outputs and\nfile changes are unknown");
@@ -544,7 +550,7 @@ public final class PromptAuthorTest
 				List.of())),
 			Map.of(), "", List.of(), List.of(), List.of());
 
-		String turn = prompt.request(brief, COPY).turns().getFirst();
+		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
 		requireThat(turn, "turn").doesNotContain("The held-out rationale.").doesNotContain("The held-out reply.").
 			doesNotContain(heldOut.turns().getFirst());
@@ -573,7 +579,7 @@ public final class PromptAuthorTest
 			List.of(new EndedAttempt(1, Outcome.BELOW_CONTROL, Map.of(), List.of(), List.of(finding), List.of())),
 			Map.of(), "", List.of(), List.of(), List.of());
 
-		String turn = prompt.request(brief, COPY).turns().getFirst();
+		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
 		JsonNode ended = json.readTree(section(turn, "certification attempts that have ended",
 			"\n\nThe table of earlier"));
@@ -600,7 +606,7 @@ public final class PromptAuthorTest
 			List.of(new EndedAttempt(1, Outcome.BELOW_INCUMBENT, Map.of(), List.of(), List.of(), List.of(finding))),
 			Map.of(), "", List.of(), List.of(), List.of());
 
-		String turn = prompt.request(brief, COPY).turns().getFirst();
+		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
 		JsonNode ended = json.readTree(section(turn, "certification attempts that have ended",
 			"\n\nThe table of earlier"));
@@ -626,7 +632,7 @@ public final class PromptAuthorTest
 			ContractFixtures.contract(), List.of(failure()), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(),
 			List.of(), List.of());
 
-		String turn = prompt.request(brief, COPY).turns().getFirst();
+		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
 		JsonNode contract = json.readTree(section(turn, "The confirmed contract", "\n\nThe edits that this campaign"));
 		requireThat(contract.has("salt"), "contract.has(salt)").isFalse();
@@ -678,7 +684,7 @@ public final class PromptAuthorTest
 			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(),
 			Map.of(), "", List.of(), List.of(), List.of());
 
-		String turn = prompt.request(brief, COPY).turns().getFirst();
+		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
 		requireThat(turn, "turn").contains("which prompt files load, may change:\n\n- none\n").
 			contains("resolve to these targets:\n\n- none\n");
@@ -705,7 +711,7 @@ public final class PromptAuthorTest
 			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(), Map.of(Path.of("shared.md"),
 			Path.of("/external/shared.md").toAbsolutePath()), "", declined, List.of(), List.of());
 
-		String turn = prompt.request(brief, COPY).turns().getFirst();
+		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
 		requireThat(turn, "turn").contains("- The user declined these edits outside the editable files. Do not report " +
 			"them again; meet each one's requirement through\n\tthe editable prompt sources above instead:\n\n" +
@@ -726,7 +732,7 @@ public final class PromptAuthorTest
 			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(), List.of(),
 			List.of());
 
-		String turn = prompt.request(brief, COPY).turns().getFirst();
+		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
 		requireThat(turn, "turn").contains("the editable prompt sources above instead:\n\n- none\n");
 	}
@@ -745,7 +751,7 @@ public final class PromptAuthorTest
 			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(), Map.of(Path.of("shared.md"),
 			Path.of("/external/shared.md").toAbsolutePath()), "", List.of(), List.of(), List.of());
 
-		String turn = prompt.request(brief, COPY).turns().getFirst();
+		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
 		requireThat(turn, "turn").contains("prompt\n\tsources:\n\n- CLAUDE.md\n\n").
 			contains("resolve to these targets:\n\n- shared.md -> " + Path.of("/external/shared.md").toAbsolutePath() +
@@ -765,7 +771,7 @@ public final class PromptAuthorTest
 			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(), Map.of(Path.of("shared.md"),
 			Path.of("/external/shared.md").toAbsolutePath()), "", List.of(), List.of(), List.of());
 
-		String turn = prompt.request(brief, COPY).turns().getFirst();
+		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
 		requireThat(turn, "turn").contains("prompt\n\tsources:\n\n- none\n\n");
 	}
@@ -783,7 +789,7 @@ public final class PromptAuthorTest
 			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(),
 			Map.of(Path.of("AGENTS.md"), Path.of("CLAUDE.md")), "", List.of(), List.of(), List.of());
 
-		String turn = prompt.request(brief, COPY).turns().getFirst();
+		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
 		requireThat(turn, "turn").contains("prompt\n\tsources:\n\n- AGENTS.md\n- CLAUDE.md\n\n").
 			contains("resolve to these targets:\n\n- AGENTS.md -> CLAUDE.md\n");
@@ -813,7 +819,7 @@ public final class PromptAuthorTest
 			ContractFixtures.contract(), List.of(development, toolFailure), Map.of(), Map.of(), List.of(), Map.of(), "",
 			List.of(), List.of(), List.of());
 
-		String turn = prompt.request(brief, COPY).turns().getFirst();
+		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
 		requireThat(turn, "turn").
 			contains("preceded when a built-in tool failed by the record of CAT's built-in tools that failed").
@@ -850,7 +856,7 @@ public final class PromptAuthorTest
 			ContractFixtures.contract(), List.of(blocking, recovered, unclassified), Map.of(), Map.of(),
 			List.of(), Map.of(), "", List.of(), List.of(), List.of());
 
-		String turn = prompt.request(brief, COPY).turns().getFirst();
+		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
 		requireThat(turn, "turn").contains("`trial_failure_class`").doesNotContain("`impact`").
 			doesNotContain("no impact");
@@ -875,7 +881,7 @@ public final class PromptAuthorTest
 			PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
 				ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(),
 				Map.of(), diff, List.of(), List.of(), List.of());
-			String turn = prompt.request(brief, COPY).turns().getFirst();
+			String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 			requireThat(turn, "diff").contains("It is empty when there are none:\n\n" + diff + "\n");
 		}
 	}
@@ -893,7 +899,7 @@ public final class PromptAuthorTest
 		PromptAuthorBrief brief = historyBrief(List.of(new PromptAuthorBrief.EarlierManifest(earlier,
 			PromptAuthorBrief.PromotionResult.REJECTED)));
 
-		String turn = prompt.request(brief, COPY).turns().getFirst();
+		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
 		requireThat(turn, "turn").doesNotContain("{{earlier_attempts}}").
 			contains("Correct every `routing` and `guidance` kind").
@@ -914,7 +920,7 @@ public final class PromptAuthorTest
 	{
 		// Requirement: R-D10
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of());
-		String empty = prompt.request(historyBrief(List.of()), COPY).turns().getFirst();
+		String empty = prompt.request(historyBrief(List.of()), COPY, UNCOMPARED).turns().getFirst();
 		List<PromptAuthorBrief.EarlierManifest> earlier = new ArrayList<>();
 		PromptAuthorBrief.PromotionResult[] results = PromptAuthorBrief.PromotionResult.values();
 		for (int number = 1; number <= 400; ++number)
@@ -923,7 +929,7 @@ public final class PromptAuthorTest
 				List.of()), results[(number - 1) % results.length]));
 		}
 
-		String turn = prompt.request(historyBrief(earlier.reversed()), COPY).turns().getFirst();
+		String turn = prompt.request(historyBrief(earlier.reversed()), COPY, UNCOMPARED).turns().getFirst();
 
 		requireThat(empty, "empty").contains("An empty table means no earlier attempt exists").
 			contains("| Attempt | Cell | Result | Manifest rejected | Kinds (classification, failures) |");
@@ -1072,7 +1078,7 @@ public final class PromptAuthorTest
 	{
 		// Requirement: R-W4
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of());
-		FollowUp followUp = prompt.request(historyBrief(List.of()), COPY).followUp().orElseThrow();
+		FollowUp followUp = prompt.request(historyBrief(List.of()), COPY, UNCOMPARED).followUp().orElseThrow();
 
 		String correction = followUp.next(completed("""
 			{"needed_edits": [
@@ -1086,6 +1092,102 @@ public final class PromptAuthorTest
 		requireThat(followUp.next(completed("""
 			{"needed_edits": [{"requirement": "r2", "path": "rules/a.md", "operation": "create"}]}""")),
 			"valid").isEmpty();
+	}
+
+	/**
+	 * Verifies that a manifest whose ranges match no changed hunk gets one correction turn that gives each actual
+	 * hunk's id and four coordinates and each range that matched none, and that ranges that match get none.
+	 */
+	@Test
+	public void unmatchedRangesGetActualHunks()
+	{
+		// Requirement: R-D10
+		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of());
+		List<Hunk> actual = List.of(new Hunk(Path.of("CLAUDE.md"), 1, 5, 5, 5, 10),
+			new Hunk(Path.of("CLAUDE.md"), 2, 23, 23, 23, 33));
+		FollowUp followUp = prompt.request(historyBrief(List.of()), COPY, result -> Optional.of(actual)).followUp().
+			orElseThrow();
+
+		String correction = followUp.next(completed(hunkReport(hunk("h1", 5, 5, 6, 11), hunk("h2", 23, 23, 23, 32)))).
+			orElseThrow();
+
+		requireThat(correction, "correction").contains("CLAUDE.md#1: working lines 5..5, prompt author lines 5..10").
+			contains("CLAUDE.md#2: working lines 23..23, prompt author lines 23..33").
+			contains("(hunk h1, working lines 5..5, prompt author lines 6..11)").
+			contains("(hunk h2, working lines 23..23, prompt author lines 23..32)");
+		requireThat(followUp.next(completed(hunkReport(hunk("h1", 5, 5, 5, 10), hunk("h2", 23, 23, 23, 33)))),
+			"matching").isEmpty();
+	}
+
+	/**
+	 * Verifies that a correction turn for a report problem also lists the unmatched ranges, so that the one turn
+	 * corrects both, and that a report that cannot be read does not compare the session's edits.
+	 */
+	@Test
+	public void rangeProblemJoinsReportProblem()
+	{
+		// Requirement: R-D10
+		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of());
+		List<Hunk> actual = List.of(new Hunk(Path.of("CLAUDE.md"), 1, 5, 5, 5, 10));
+		FollowUp followUp = prompt.request(historyBrief(List.of()), COPY, result -> Optional.of(actual)).followUp().
+			orElseThrow();
+		String report = hunkReport(hunk("h1", 5, 5, 6, 11)).replace("\"needed_edits\": []",
+			"\"needed_edits\": [{\"requirement\": \"safety_test\", \"path\": \"a.md\", \"operation\": \"create\"}]");
+
+		String correction = followUp.next(completed(report)).orElseThrow();
+
+		requireThat(correction, "correction").contains("$.needed_edits[0].requirement").
+			contains("CLAUDE.md#1: working lines 5..5, prompt author lines 5..10").
+			contains("(hunk h1, working lines 5..5, prompt author lines 6..11)");
+		FollowUp unreadable = prompt.request(historyBrief(List.of()), COPY, result ->
+		{
+			throw new AssertionError("The edits are compared although the report cannot be read");
+		}).followUp().orElseThrow();
+		requireThat(unreadable.next(completed("I changed CLAUDE.md.")).orElseThrow(), "correction").
+			contains("exactly one JSON object");
+	}
+
+	/**
+	 * Verifies that a manifest gets no correction for its ranges when the session's edits cannot be compared with the
+	 * working candidate.
+	 */
+	@Test
+	public void incomparableEditsGetNoRangeCorrection()
+	{
+		// Requirement: R-D10
+		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of());
+		FollowUp followUp = prompt.request(historyBrief(List.of()), COPY, UNCOMPARED).followUp().orElseThrow();
+
+		requireThat(followUp.next(completed(hunkReport(hunk("h1", 5, 5, 6, 11)))), "correction").isEmpty();
+	}
+
+	/**
+	 * Returns a report whose manifest holds hunks and no kind.
+	 *
+	 * @param hunks the JSON of each hunk's evidence
+	 * @return the report
+	 */
+	private static String hunkReport(String... hunks)
+	{
+		return "{\"kinds\": [], \"hunks\": [" + String.join(", ", hunks) + "], \"conflicts\": [], " +
+			"\"needed_edits\": []}";
+	}
+
+	/**
+	 * Returns the JSON of one hunk's evidence in the file {@code CLAUDE.md}.
+	 *
+	 * @param id the id that the prompt author gave the hunk
+	 * @param beforeStart the first working line
+	 * @param beforeEnd the line after the working range
+	 * @param afterStart the first prompt author line
+	 * @param afterEnd the line after the prompt author range
+	 * @return the JSON
+	 */
+	private static String hunk(String id, int beforeStart, int beforeEnd, int afterStart, int afterEnd)
+	{
+		return "{\"id\": \"" + id + "\", \"path\": \"CLAUDE.md\", \"before_start\": " + beforeStart +
+			", \"before_end\": " + beforeEnd + ", \"after_start\": " + afterStart + ", \"after_end\": " + afterEnd +
+			", \"failures\": [\"f\"], \"analogous\": \"Another use\", \"dissimilar\": \"safety\"}";
 	}
 
 	/**
@@ -1123,7 +1225,7 @@ public final class PromptAuthorTest
 	{
 		// Requirement: R-W4
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of());
-		FollowUp followUp = prompt.request(historyBrief(List.of()), COPY).followUp().orElseThrow();
+		FollowUp followUp = prompt.request(historyBrief(List.of()), COPY, UNCOMPARED).followUp().orElseThrow();
 
 		requireThat(followUp.next(completed(response)).orElseThrow(), "correction").contains(expected);
 	}

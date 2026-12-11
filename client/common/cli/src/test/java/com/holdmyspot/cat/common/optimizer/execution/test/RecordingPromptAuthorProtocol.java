@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.common.optimizer.execution.test;
 
 import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
+import com.holdmyspot.cat.common.optimizer.execution.ChangedHunks;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorBrief;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorProtocol;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorReport;
@@ -38,13 +39,13 @@ public final class RecordingPromptAuthorProtocol implements PromptAuthorProtocol
 	}
 
 	@Override
-	public SessionRequest request(PromptAuthorBrief brief, Path copy)
+	public SessionRequest request(PromptAuthorBrief brief, Path copy, ChangedHunks changed)
 	{
 		synchronized (lock)
 		{
 			briefs.add(brief);
 		}
-		return prompt.request(brief, copy);
+		return prompt.request(brief, copy, changed);
 	}
 
 	@Override

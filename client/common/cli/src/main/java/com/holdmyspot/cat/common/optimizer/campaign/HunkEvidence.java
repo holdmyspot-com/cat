@@ -62,6 +62,17 @@ public record HunkEvidence(String id, Path path, int beforeStart, int beforeEnd,
 	}
 
 	/**
+	 * Describes this annotation's ranges in the words of a manifest rejection.
+	 *
+	 * @return the working lines and the prompt author lines, as {@link Hunk#describeRanges(int, int, int, int)} writes
+	 *   them
+	 */
+	public String ranges()
+	{
+		return Hunk.describeRanges(beforeStart, beforeEnd, afterStart, afterEnd);
+	}
+
+	/**
 	 * Indicates whether this annotation contains an actual hunk's replaced and replacement spans.
 	 *
 	 * @param hunk the actual hunk

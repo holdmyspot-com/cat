@@ -53,6 +53,33 @@ public record Hunk(Path path, int ordinal, int beforeStart, int beforeEnd, int a
 	}
 
 	/**
+	 * Describes a replaced range and a replacement range in the words of a manifest rejection.
+	 *
+	 * @param beforeStart the first line of the working file's range
+	 * @param beforeEnd the line after the working file's range
+	 * @param afterStart the first line of the prompt author file's range
+	 * @param afterEnd the line after the prompt author file's range
+	 * @return the working lines and the prompt author lines, such as
+	 *   {@code working lines 5..5, prompt author lines 5..10}
+	 */
+	public static String describeRanges(int beforeStart, int beforeEnd, int afterStart, int afterEnd)
+	{
+		return "working lines " + beforeStart + ".." + beforeEnd + ", prompt author lines " + afterStart + ".." +
+			afterEnd;
+	}
+
+	/**
+	 * Describes this hunk's ranges in the words of a manifest rejection.
+	 *
+	 * @return the working lines and the prompt author lines, as
+	 *   {@link #describeRanges(int, int, int, int)} writes them
+	 */
+	public String ranges()
+	{
+		return describeRanges(beforeStart, beforeEnd, afterStart, afterEnd);
+	}
+
+	/**
 	 * Returns the stable manifest and report identifier for this hunk.
 	 *
 	 * @return the path followed by {@code #} and the ordinal

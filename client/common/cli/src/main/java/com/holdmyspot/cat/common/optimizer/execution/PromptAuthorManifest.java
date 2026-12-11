@@ -249,16 +249,13 @@ public record PromptAuthorManifest(List<PromptAuthorKind> kinds, List<HunkEviden
 		{
 			if (evidence.dissimilar() == null)
 			{
-				violations.add("Hunk at " + PortablePaths.text(evidence.path()) + " (working lines " +
-					evidence.beforeStart() + ".." + evidence.beforeEnd() + ", prompt author lines " +
-					evidence.afterStart() + ".." + evidence.afterEnd() + ") has no dissimilar case. Name the id of one of " +
-					"the confirmed contract's tests: " + testIds);
+				violations.add("Hunk at " + PortablePaths.text(evidence.path()) + " (" + evidence.ranges() +
+					") has no dissimilar case. Name the id of one of the confirmed contract's tests: " + testIds);
 				continue;
 			}
 			if (contract.findTest(evidence.dissimilar()).isPresent())
 				continue;
-			violations.add("Hunk at " + PortablePaths.text(evidence.path()) + " (working lines " + evidence.beforeStart() +
-				".." + evidence.beforeEnd() + ", prompt author lines " + evidence.afterStart() + ".." + evidence.afterEnd() +
+			violations.add("Hunk at " + PortablePaths.text(evidence.path()) + " (" + evidence.ranges() +
 				") names the dissimilar case '" + evidence.dissimilar() + "', which is not a test of the confirmed " +
 				"contract. Name the id of one of its tests: " + testIds);
 		}
@@ -274,6 +271,29 @@ public record PromptAuthorManifest(List<PromptAuthorKind> kinds, List<HunkEviden
 	 */
 	private List<String> hunkViolations(Set<String> received, List<Hunk> changed)
 	{
+		List<String> violations = new ArrayList<>(coverageViolations(changed));
+		for (HunkEvidence evidence : hunks)
+		{
+			for (String failure : evidence.failures())
+			{
+				if (!received.contains(failure))
+					violations.add("Unknown failure " + failure + " cited at " + PortablePaths.text(evidence.path()));
+			}
+		}
+		return List.copyOf(violations);
+	}
+
+	/**
+	 * Checks that each range of the manifest contains a changed hunk and that every changed hunk lies inside exactly
+	 * one range, such as a range that starts one line after its hunk or two ranges that split one hunk would break.
+	 * Each rejection names the actual hunk's ranges or the range that matched none, so that the prompt author can
+	 * correct the range.
+	 *
+	 * @param changed the actual changed hunks
+	 * @return rejection reasons, empty if the ranges cover exactly the changed hunks
+	 */
+	public List<String> coverageViolations(List<Hunk> changed)
+	{
 		List<String> violations = new ArrayList<>();
 		Set<String> covered = new HashSet<>();
 		for (HunkEvidence evidence : hunks)
@@ -288,17 +308,15 @@ public record PromptAuthorManifest(List<PromptAuthorKind> kinds, List<HunkEviden
 					violations.add("Duplicate evidence for hunk: " + hunk.id());
 			}
 			if (!matched)
-				violations.add("Manifest range contains no changed hunk: " + PortablePaths.text(evidence.path()));
-			for (String failure : evidence.failures())
 			{
-				if (!received.contains(failure))
-					violations.add("Unknown failure " + failure + " cited at " + PortablePaths.text(evidence.path()));
+				violations.add("Manifest range contains no changed hunk: " + PortablePaths.text(evidence.path()) +
+					" (hunk " + evidence.id() + ", " + evidence.ranges() + ")");
 			}
 		}
 		for (Hunk hunk : changed)
 		{
 			if (!covered.contains(hunk.id()))
-				violations.add("Uncited changed hunk: " + hunk.id());
+				violations.add("Uncited changed hunk: " + hunk.id() + " (" + hunk.ranges() + ")");
 		}
 		return List.copyOf(violations);
 	}

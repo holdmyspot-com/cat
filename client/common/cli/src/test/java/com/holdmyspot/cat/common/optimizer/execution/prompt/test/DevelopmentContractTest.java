@@ -124,7 +124,7 @@ public final class DevelopmentContractTest
 			List.of(), Map.of(), Map.of(), List.of(new EndedAttempt(1, Outcome.BELOW_MINIMUM, Map.of(),
 			List.of(failure.summary()), List.of(), List.of())), Map.of(), "", List.of(), List.of(), List.of());
 		SessionRequest authorRequest = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of()).
-			request(brief, COPY);
+			request(brief, COPY, result -> Optional.empty());
 
 		JsonNode failureGroup = json.readTree(section(valuesRequest.turns().getFirst(),
 			"The failure group, as JSON", 2, "\n\n### How to write"));

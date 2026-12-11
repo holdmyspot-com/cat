@@ -131,7 +131,8 @@ public final class RoleBriefTest
 					ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(), List.of(),
 					List.of());
 
-				String delivered = deliver(jvm, root, artifact, promptAuthor.request(brief, root)).getFirst();
+				SessionRequest request = promptAuthor.request(brief, root, result -> Optional.empty());
+				String delivered = deliver(jvm, root, artifact, request).getFirst();
 
 				ProjectRuleLoader loader = new ProjectRuleLoader(YAMLMapper.builder().build());
 				int previous = -1;
