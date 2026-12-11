@@ -5,11 +5,11 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionVerdict;
-import com.holdmyspot.cat.common.optimizer.execution.MadeUpTrial;
-import com.holdmyspot.cat.common.optimizer.execution.MadeUpTrialsJob;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrial;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrialsJob;
 import com.holdmyspot.cat.common.optimizer.execution.TuningRecord;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.AssertionRewritePrompt;
-import com.holdmyspot.cat.common.optimizer.execution.prompt.MadeUpTrialsPrompt;
+import com.holdmyspot.cat.common.optimizer.execution.prompt.EvaluatorTrialsPrompt;
 import com.holdmyspot.cat.common.optimizer.proposal.PromptTemplate;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -41,7 +41,7 @@ public final class EvaluatorSelectionPromptTest
 	{
 		return new Object[][]
 			{
-				{"/optimizer/evaluator-selection/made-up-trials.md"},
+				{"/optimizer/evaluator-selection/evaluator-trials.md"},
 				{"/optimizer/evaluator-selection/assertion-rewrite.md"},
 				{"/optimizer/evaluator-selection/altered-texts.md"}
 			};
@@ -65,18 +65,18 @@ public final class EvaluatorSelectionPromptTest
 	}
 
 	/**
-	 * Verifies that a made-up trials prompt for a response assertion holds the assertion, its requirement, the
+	 * Verifies that an evaluator trials prompt for a response assertion holds the assertion, its requirement, the
 	 * scenario, the development test cases and the count rule of its job, and no activity format.
 	 */
 	@Test
-	public void madeUpTrialsPromptHoldsTheMaterial()
+	public void evaluatorTrialsPromptHoldsTheMaterial()
 	{
 		// Requirement: R-L26
-		MadeUpTrialsPrompt prompt = new MadeUpTrialsPrompt(fixture.json);
-		String tuning = prompt.render(MadeUpTrialsJob.TUNING, fixture.evaluated(), fixture.test,
+		EvaluatorTrialsPrompt prompt = new EvaluatorTrialsPrompt(fixture.json);
+		String tuning = prompt.render(EvaluatorTrialsJob.TUNING, fixture.evaluated(), fixture.test,
 			fixture.developmentCases());
 		requireThat(tuning, "tuning").doesNotContain("{{count_rule}}").doesNotContain("{{assertion}}").
-			doesNotContain("{{result_schema}}").contains("Write at least 40 made-up trials.").
+			doesNotContain("{{result_schema}}").contains("Write at least 40 evaluator trials.").
 			contains(SelectionFixture.ORIGINAL_TEXT).contains("\"evidence_scope\"").contains("\"response\"").
 			contains("\"evaluator_reason\"").contains("No tool can say what short means for this answer.").
 			contains("\"too_long\"").contains("Explain the topic briefly.").contains("Explain {{topic}}.").
@@ -84,12 +84,12 @@ public final class EvaluatorSelectionPromptTest
 			doesNotContain("The main agent is named `root`");
 		fixture.developmentCases().forEach(testCase -> requireThat(tuning, "tuning").
 			contains(testCase.expectedOutcome()));
-		String assertionCertification = prompt.render(MadeUpTrialsJob.ASSERTION_CERTIFICATION, fixture.evaluated(),
+		String assertionCertification = prompt.render(EvaluatorTrialsJob.ASSERTION_CERTIFICATION, fixture.evaluated(),
 			fixture.test,
 			fixture.developmentCases());
 		requireThat(assertionCertification, "assertionCertification").doesNotContain("{{count_rule}}").
-			contains("The assertion's text is final. Write exactly 59 made-up trials from it as it stands.").
-			doesNotContain("Write at least 40 made-up trials.");
+			contains("The assertion's text is final. Write exactly 59 evaluator trials from it as it stands.").
+			doesNotContain("Write at least 40 evaluator trials.");
 	}
 
 	/**
@@ -100,15 +100,15 @@ public final class EvaluatorSelectionPromptTest
 	public void replacementPromptNamesClassAndKind()
 	{
 		// Requirement: R-L27
-		MadeUpTrialsPrompt prompt = new MadeUpTrialsPrompt(fixture.json);
+		EvaluatorTrialsPrompt prompt = new EvaluatorTrialsPrompt(fixture.json);
 		String replacement = prompt.renderReplacement(fixture.evaluated(), fixture.test, fixture.developmentCases(),
-			"too_long", MadeUpTrial.Kind.CLEAR_FAIL);
+			"too_long", EvaluatorTrial.Kind.CLEAR_FAIL);
 		requireThat(replacement, "replacement").doesNotContain("{{count_rule}}").doesNotContain("{{class_spread}}").
-			doesNotContain("{{kind_spread}}").contains("Write exactly 1 made-up trial from it as it stands.").
+			doesNotContain("{{kind_spread}}").contains("Write exactly 1 evaluator trial from it as it stands.").
 			contains("class is `too_long` and its kind is `clear_fail`").contains(SelectionFixture.ORIGINAL_TEXT);
 		try
 		{
-			prompt.render(MadeUpTrialsJob.REPLACEMENT, fixture.evaluated(), fixture.test, fixture.developmentCases());
+			prompt.render(EvaluatorTrialsJob.REPLACEMENT, fixture.evaluated(), fixture.test, fixture.developmentCases());
 			throw new AssertionError("A replacement without a class and kind was rendered");
 		}
 		catch (IllegalArgumentException _)
@@ -125,7 +125,7 @@ public final class EvaluatorSelectionPromptTest
 	public void actionsPromptAddsTheActivityFormat()
 	{
 		// Requirement: R-L26
-		String prompt = new MadeUpTrialsPrompt(fixture.json).render(MadeUpTrialsJob.TUNING,
+		String prompt = new EvaluatorTrialsPrompt(fixture.json).render(EvaluatorTrialsJob.TUNING,
 			fixture.evaluated(SelectionFixture.ORIGINAL_TEXT, EvidenceScope.ACTIONS), fixture.test,
 			fixture.developmentCases());
 		requireThat(prompt, "prompt").doesNotContain("{{activity_format}}").contains("The main agent is named `root`").
@@ -141,10 +141,11 @@ public final class EvaluatorSelectionPromptTest
 	public void rewritePromptHoldsEveryTrial()
 	{
 		// Requirement: R-L26
-		MadeUpTrial agreeing = new MadeUpTrial("agreeing_trial", 1, "too_long", MadeUpTrial.Kind.CLEAR_PASS,
+		EvaluatorTrial agreeing = new EvaluatorTrial("agreeing_trial", 1, "too_long", EvaluatorTrial.Kind.CLEAR_PASS,
 			Verdict.PASS, "Meets the limit.", List.of(List.of("Two sentences.")), null, null);
-		MadeUpTrial disagreeing = new MadeUpTrial("disagreeing_trial", 2, "too_long", MadeUpTrial.Kind.NEAR_BOUNDARY,
-			Verdict.PASS, "Sits on the limit.", List.of(List.of("Four sentences.")), null, null);
+		EvaluatorTrial disagreeing = new EvaluatorTrial("disagreeing_trial", 2, "too_long",
+			EvaluatorTrial.Kind.NEAR_BOUNDARY, Verdict.PASS, "Sits on the limit.", List.of(List.of("Four sentences.")), null,
+			null);
 		List<TuningRecord> trials = List.of(
 			new TuningRecord(agreeing, Map.of("claude", List.of(verdict(null, "Fine one."), verdict(null, "Fine two.")))),
 			new TuningRecord(disagreeing, Map.of("claude", List.of(verdict(null, "Short enough."),

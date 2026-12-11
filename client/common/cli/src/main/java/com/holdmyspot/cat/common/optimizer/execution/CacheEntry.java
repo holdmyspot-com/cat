@@ -15,9 +15,9 @@ import java.util.List;
  * @param model                    the model of the pair
  * @param effort                   the reasoning effort of the pair
  * @param text                     the tuned assertion text
- * @param alteredTexts             the altered texts that the altered-assertion check wrote for {@code text}, empty
+ * @param alteredTexts             the altered texts that the wording sensitivity check wrote for {@code text}, empty
  *                                 until the check has run
- * @param check                    what the altered-assertion check decided for the entry's assertion tuning trials
+ * @param check                    what the wording sensitivity check decided for the entry's assertion tuning trials
  * @param firstRoundDisagreements  how many assertion tuning trials the pair disagreed with when its tuning first
  *                                 evaluated them, before any rewrite; it decides nothing
  * @param agreed                   {@code true} if the pair agreed with every assertion tuning trial that its tuning
@@ -26,7 +26,7 @@ import java.util.List;
  * @param lastUse                  when a campaign last used the entry
  */
 public record CacheEntry(String harness, String model, String effort, String text, List<String> alteredTexts,
-	AlteredAssertionCheckResult check, int firstRoundDisagreements, boolean agreed, List<String> trialIds,
+	WordingSensitivityCheckResult check, int firstRoundDisagreements, boolean agreed, List<String> trialIds,
 	Instant lastUse)
 {
 	/**
@@ -37,7 +37,7 @@ public record CacheEntry(String harness, String model, String effort, String tex
 	 * @param effort                  the reasoning effort of the pair
 	 * @param text                    the tuned assertion text
 	 * @param alteredTexts            the altered texts
-	 * @param check                   the altered-assertion check result
+	 * @param check                   the wording sensitivity check result
 	 * @param firstRoundDisagreements the number of disagreements in the first round
 	 * @param agreed                  whether the pair agreed with every assertion tuning trial that its tuning ended on
 	 * @param trialIds                the identifiers of the assertion tuning trials that the entry was last tuned on
@@ -89,7 +89,7 @@ public record CacheEntry(String harness, String model, String effort, String tex
 	}
 
 	/**
-	 * Returns this entry with altered texts and the result of the altered-assertion check on its assertion tuning
+	 * Returns this entry with altered texts and the result of the wording sensitivity check on its assertion tuning
 	 * trials.
 	 *
 	 * @param texts  the altered texts of the entry's text
@@ -97,7 +97,7 @@ public record CacheEntry(String harness, String model, String effort, String tex
 	 * @return the entry
 	 * @throws NullPointerException if an argument is null
 	 */
-	public CacheEntry withAlteredCheck(List<String> texts, AlteredAssertionCheckResult result)
+	public CacheEntry withWordingSensitivityCheck(List<String> texts, WordingSensitivityCheckResult result)
 	{
 		return new CacheEntry(harness, model, effort, text, texts, result, firstRoundDisagreements, agreed, trialIds,
 			lastUse);

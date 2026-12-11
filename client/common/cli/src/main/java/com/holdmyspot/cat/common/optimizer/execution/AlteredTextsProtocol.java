@@ -68,7 +68,7 @@ public final class AlteredTextsProtocol
 
 	/**
 	 * Builds the request that asks the contract author for the altered texts. The request holds the assertion's text with
-	 * its requirement and evidence scope, and no made-up trial and no test case.
+	 * its requirement and evidence scope, and no evaluator trial and no test case.
 	 *
 	 * @param directory the existing, empty directory that the session works in
 	 * @param profile   the profile that the contract author's sessions run in

@@ -8,9 +8,9 @@ import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.Scenario;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
-import com.holdmyspot.cat.common.optimizer.execution.MadeUpTrial;
-import com.holdmyspot.cat.common.optimizer.execution.MadeUpTrialsJob;
-import com.holdmyspot.cat.common.optimizer.execution.MadeUpTrialsProtocol;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrial;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrialsJob;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrialsProtocol;
 import com.holdmyspot.cat.common.optimizer.proposal.PromptTemplate;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
 
@@ -21,13 +21,13 @@ import java.util.Map;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Renders the contract author's job of writing made-up trials for one evaluated assertion.
+ * Renders the contract author's job of writing evaluator trials for one evaluated assertion.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
-public final class MadeUpTrialsPrompt
+public final class EvaluatorTrialsPrompt
 {
-	private static final String PROMPT_RESOURCE = "/optimizer/evaluator-selection/made-up-trials.md";
+	private static final String PROMPT_RESOURCE = "/optimizer/evaluator-selection/evaluator-trials.md";
 	private static final String RULES_RESOURCE = "/optimizer/proposal/prompt-tests.md";
 	private static final String ACTIVITY_HEADING = "### Activity format";
 	private static final String ACTIVITY_INTRODUCTION = """
@@ -38,10 +38,10 @@ public final class MadeUpTrialsPrompt
 		`trial_response` alone, never in an entry of `root`.
 
 		""";
-	private static final String CLASS_SPREAD = " Write at least 3 made-up trials of every boundary class of the " +
+	private static final String CLASS_SPREAD = " Write at least 3 evaluator trials of every boundary class of the " +
 		"development test cases and of every behavior of the requirement through which this assertion can fail, " +
 		"including a class that you find hard to build trials for.";
-	private static final String KIND_SPREAD = " Write at least 3 made-up trials of each kind.";
+	private static final String KIND_SPREAD = " Write at least 3 evaluator trials of each kind.";
 	private final JsonMapper json;
 	private final PromptTemplate template;
 	private final String activityFormat;
@@ -53,7 +53,7 @@ public final class MadeUpTrialsPrompt
 	 * @throws NullPointerException if {@code json} is null
 	 * @throws UncheckedIOException if a packaged resource cannot be read
 	 */
-	public MadeUpTrialsPrompt(JsonMapper json)
+	public EvaluatorTrialsPrompt(JsonMapper json)
 	{
 		requireThat(json, "json").isNotNull();
 		this.json = json;
@@ -64,25 +64,26 @@ public final class MadeUpTrialsPrompt
 	/**
 	 * Renders the job.
 	 *
-	 * @param job       the job, which fixes how many made-up trials to write
-	 * @param assertion the evaluated assertion, with the text that the made-up trials are written from
+	 * @param job       the job, which fixes how many evaluator trials to write
+	 * @param assertion the evaluated assertion, with the text that the evaluator trials are written from
 	 * @param test      the assertion's prompt test
 	 * @param cases     the development test cases, in the order of their numbers
 	 * @return the author's prompt
 	 * @throws NullPointerException     if any argument is null
-	 * @throws IllegalArgumentException if the test declares no assertion with the assertion's identifier, or the job
-	 *                                  is {@link MadeUpTrialsJob#REPLACEMENT}, which {@link #renderReplacement} renders
+	 * @throws IllegalArgumentException if the test declares no assertion with the assertion's identifier, or the job is
+	 *                                  {@link EvaluatorTrialsJob#REPLACEMENT}, which {@link #renderReplacement}
+	 *                                  renders
 	 */
-	public String render(MadeUpTrialsJob job, EvaluatedAssertion assertion, PromptTest test, List<TestCase> cases)
+	public String render(EvaluatorTrialsJob job, EvaluatedAssertion assertion, PromptTest test, List<TestCase> cases)
 	{
 		requireThat(job, "job").isNotNull();
-		if (job == MadeUpTrialsJob.REPLACEMENT)
+		if (job == EvaluatorTrialsJob.REPLACEMENT)
 			throw new IllegalArgumentException("A replacement names the class and kind that it replaces");
 		return render(job, job.countRule(), assertion, test, cases);
 	}
 
 	/**
-	 * Renders the job that writes the one trial that takes the place of a voided or repeated trial. The prompt names
+	 * Renders the job that writes the one trial that takes the place of a faulty or repeated trial. The prompt names
 	 * the class and kind of that trial and holds none of its content or verdicts.
 	 *
 	 * @param assertion  the evaluated assertion, with the text that the replacement is written from
@@ -95,37 +96,38 @@ public final class MadeUpTrialsPrompt
 	 * @throws IllegalArgumentException if the test declares no assertion with the assertion's identifier
 	 */
 	public String renderReplacement(EvaluatedAssertion assertion, PromptTest test, List<TestCase> cases,
-		String trialClass, MadeUpTrial.Kind kind)
+		String trialClass, EvaluatorTrial.Kind kind)
 	{
 		requireThat(trialClass, "trialClass").isNotBlank();
 		requireThat(kind, "kind").isNotNull();
-		String countRule = MadeUpTrialsJob.REPLACEMENT.countRule() + " Its class is `" + trialClass +
+		String countRule = EvaluatorTrialsJob.REPLACEMENT.countRule() + " Its class is `" + trialClass +
 			"` and its kind is `" + EnumNames.lowerCase(kind) + "`.";
-		return render(MadeUpTrialsJob.REPLACEMENT, countRule, assertion, test, cases);
+		return render(EvaluatorTrialsJob.REPLACEMENT, countRule, assertion, test, cases);
 	}
 
 	/**
-	 * Renders the job that writes a new set of made-up trials in place of a set that failed the altered-assertion check.
-	 * The prompt holds the altered texts that drew no differing verdict and no verdict of any evaluator.
+	 * Renders the job that writes a new set of evaluator trials in place of a set that failed the wording sensitivity
+	 * check. The prompt holds the altered texts that drew no differing verdict and no verdict of any evaluator.
 	 *
 	 * @param job       the job that wrote the failed set, which is the job of the new set
-	 * @param assertion the evaluated assertion, with the text that the made-up trials are written from
+	 * @param assertion the evaluated assertion, with the text that the evaluator trials are written from
 	 * @param test      the assertion's prompt test
 	 * @param cases     the development test cases, in the order of their numbers
 	 * @param unmoved   the altered texts that drew no verdict that differs from an expected verdict on the failed set
 	 * @return the author's prompt
 	 * @throws NullPointerException     if any argument is null
-	 * @throws IllegalArgumentException if {@code job} is {@link MadeUpTrialsJob#REPLACEMENT}, or {@code unmoved} is empty
+	 * @throws IllegalArgumentException if {@code job} is {@link EvaluatorTrialsJob#REPLACEMENT}, or {@code unmoved} is
+	 *                                  empty
 	 */
-	public String renderReplacementSet(MadeUpTrialsJob job, EvaluatedAssertion assertion, PromptTest test,
+	public String renderReplacementSet(EvaluatorTrialsJob job, EvaluatedAssertion assertion, PromptTest test,
 		List<TestCase> cases, List<String> unmoved)
 	{
 		requireThat(job, "job").isNotNull();
 		requireThat(unmoved, "unmoved").isNotEmpty();
-		if (job == MadeUpTrialsJob.REPLACEMENT)
+		if (job == EvaluatorTrialsJob.REPLACEMENT)
 			throw new IllegalArgumentException("A replacement trial does not replace a set");
 		StringBuilder countRule = new StringBuilder(job.countRule()).append("""
-			 An earlier set of made-up trials that you wrote for this assertion did not depend on its wording, so it is \
+			 An earlier set of evaluator trials that you wrote for this assertion did not depend on its wording, so it is \
 			discarded. An evaluator that read the assertion with each of the texts below in its place still gave every \
 			trial the verdict that you built the trial to get. Each text differs from the assertion's text in one \
 			condition.
@@ -136,7 +138,7 @@ public final class MadeUpTrialsPrompt
 
 
 			Write the set anew, and keep nothing of the discarded one. Build the set so that, under each of those texts, \
-			at least one made-up trial no longer gets the verdict that you built it to get, because an evaluator can \
+			at least one evaluator trial no longer gets the verdict that you built it to get, because an evaluator can \
 			decide that trial only by reading the condition that the text changed.""");
 		return render(job, countRule.toString(), assertion, test, cases);
 	}
@@ -145,7 +147,7 @@ public final class MadeUpTrialsPrompt
 	 * Renders a job.
 	 *
 	 * @param job       the job
-	 * @param countRule the sentences that tell the author how many made-up trials to write
+	 * @param countRule the sentences that tell the author how many evaluator trials to write
 	 * @param assertion the evaluated assertion
 	 * @param test      the assertion's prompt test
 	 * @param cases     the development test cases
@@ -153,7 +155,7 @@ public final class MadeUpTrialsPrompt
 	 * @throws NullPointerException     if any argument is null
 	 * @throws IllegalArgumentException if the test declares no assertion with the assertion's identifier
 	 */
-	private String render(MadeUpTrialsJob job, String countRule, EvaluatedAssertion assertion, PromptTest test,
+	private String render(EvaluatorTrialsJob job, String countRule, EvaluatedAssertion assertion, PromptTest test,
 		List<TestCase> cases)
 	{
 		requireThat(assertion, "assertion").isNotNull();
@@ -178,7 +180,7 @@ public final class MadeUpTrialsPrompt
 			"class_spread", classSpread,
 			"kind_spread", kindSpread,
 			"activity_format", activity,
-			"result_schema", MadeUpTrialsProtocol.resultSchema(job)));
+			"result_schema", EvaluatorTrialsProtocol.resultSchema(job)));
 	}
 
 	/**
@@ -213,7 +215,7 @@ public final class MadeUpTrialsPrompt
 	}
 
 	/**
-	 * Returns the activity format that CAT's prompt test rules describe, as the made-up trials of an actions
+	 * Returns the activity format that CAT's prompt test rules describe, as the evaluator trials of an actions
 	 * assertion write it.
 	 *
 	 * @return the section

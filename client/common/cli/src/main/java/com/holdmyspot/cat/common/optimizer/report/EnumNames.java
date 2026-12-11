@@ -10,7 +10,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * A name is read from its lower-case spelling or from the spelling that earlier versions wrote, which has {@code judge}
  * where the name has {@code evaluator}, {@code judged} where it has {@code evaluated}, {@code certified} where it has
  * {@code prompt_certified}, {@code not_certified} where it has {@code prompt_not_certified} and {@code certification}
- * where it has {@code prompt_certification}.
+ * where it has {@code prompt_certification} and {@code made_up_trials} where it has {@code evaluator_trials}.
  */
 public final class EnumNames
 {
@@ -41,7 +41,8 @@ public final class EnumNames
 	 */
 	private static String earlierSpelling(Enum<?> value)
 	{
-		return lowerCase(value).replace("evaluated", "judged").replace("evaluator", "judge").
+		return lowerCase(value).replace("evaluator_trials", "made_up_trials").replace("evaluated", "judged").
+			replace("evaluator", "judge").
 			replace("prompt_not_certified", "not_certified").replace("prompt_certified", "certified").
 			replace("prompt_certification", "certification");
 	}

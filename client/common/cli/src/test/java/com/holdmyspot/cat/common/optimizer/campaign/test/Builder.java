@@ -1001,7 +1001,7 @@ public final class Builder
 				for (Assertion assertion : test.evaluatedAssertions())
 				{
 					settings.add(new AssertionEvaluatorSetting(harness, test.id(), assertion.id(), xhigh,
-						"refinement_exhausted"));
+						"no_cheaper_tier_passed"));
 				}
 			}
 		}

@@ -117,7 +117,7 @@ public final class EvaluatorAuditTest
 			for (Assertion assertion : other.evaluatedAssertions())
 			{
 				settings.add(new AssertionEvaluatorSetting(Harness.CLAUDE, other.id(), assertion.id(), XHIGH,
-					"refinement_exhausted"));
+					"no_cheaper_tier_passed"));
 			}
 		}
 		return ContractFixtures.withEvaluatorSettings(three, settings);
@@ -134,7 +134,7 @@ public final class EvaluatorAuditTest
 	private static AssertionEvaluatorSetting setting(String assertionId, AssertionEvaluatorTierResolution certified)
 	{
 		if (certified == null)
-			return new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, assertionId, XHIGH, "refinement_exhausted");
+			return new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, assertionId, XHIGH, "no_cheaper_tier_passed");
 		return new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, assertionId, certified, null);
 	}
 

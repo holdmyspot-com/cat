@@ -14,7 +14,7 @@ import java.util.List;
  * @param entries     the cache entries, at most one for each pair of each harness, in the order that they were first
  *                    written
  */
-public record TunedAssertionCache(String assertionId, TuningIdentity identity, List<MadeUpTrial> trials,
+public record TunedAssertionCache(String assertionId, TuningIdentity identity, List<EvaluatorTrial> trials,
 	List<CacheEntry> entries)
 {
 	/**

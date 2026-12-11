@@ -130,7 +130,7 @@ public final class EvaluatorSettingDriverTest
 		if (second != null)
 			settings.add(new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, SECOND, second, null));
 		if (thirdAtXhigh)
-			settings.add(new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, THIRD, XHIGH, "refinement_exhausted"));
+			settings.add(new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, THIRD, XHIGH, "no_cheaper_tier_passed"));
 		return ContractFixtures.withEvaluatorSettings(two, settings);
 	}
 
@@ -336,7 +336,7 @@ public final class EvaluatorSettingDriverTest
 		List<AssertionEvaluatorSetting> settings = List.of(
 			new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, FIRST, LOW, null, "The assistant asks first."),
 			new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, SECOND, MEDIUM, null),
-			new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, THIRD, XHIGH, "refinement_exhausted"));
+			new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, THIRD, XHIGH, "no_cheaper_tier_passed"));
 		Contract contract = ContractFixtures.withEvaluatorSettings(base, settings);
 		List<String> statements = new ArrayList<>();
 
@@ -399,9 +399,9 @@ public final class EvaluatorSettingDriverTest
 	{
 		// Requirement: R-L30
 		List<AssertionEvaluatorSetting> settings = new ArrayList<>();
-		settings.add(new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, FIRST, XHIGH, "validation_failed"));
-		settings.add(new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, SECOND, XHIGH, "refinement_exhausted"));
-		settings.add(new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, THIRD, XHIGH, "validation_failed"));
+		settings.add(new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, FIRST, XHIGH, "assertion_certification_failed"));
+		settings.add(new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, SECOND, XHIGH, "no_cheaper_tier_passed"));
+		settings.add(new AssertionEvaluatorSetting(Harness.CLAUDE, TEST, THIRD, XHIGH, "assertion_certification_failed"));
 		Contract contract = ContractFixtures.withEvaluatorSettings(withoutSettings(scope), settings);
 
 		Map<List<String>, List<TrialProfile>> sessions = run(contract, tiers -> tiers.define(XHIGH));

@@ -180,7 +180,7 @@ public record EvaluatorReport(List<EvaluatorSettingEntry> settings, List<Evaluat
 		if (stale != null)
 			return new EvaluatorSettingEntry(harness, test, assertion, null, null, null, null, 0, 0, stale, false);
 		boolean noTierTried = AssertionEvaluatorTiers.XHIGH_AGENT.equals(recorded.resolution().agent()) &&
-			EvaluatorSelection.REFINEMENT_EXHAUSTED.equals(recorded.reason()) && current != null &&
+			EvaluatorSelection.NO_CHEAPER_TIER_PASSED.equals(recorded.reason()) && current != null &&
 			!current.keySet().containsAll(AssertionEvaluatorTiers.CHEAPER_AGENTS);
 		return new EvaluatorSettingEntry(harness, test, assertion, recorded.resolution().agent(),
 			recorded.resolution().model(), recorded.resolution().effort(), recorded.reason(), pilot, agreed, null,

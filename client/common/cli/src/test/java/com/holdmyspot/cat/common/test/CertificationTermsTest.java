@@ -15,8 +15,8 @@ import org.testng.annotations.Test;
 
 /**
  * Tests that the design, the plan and the prompt resources name the optimizer's claim about a candidate prompt
- * {@code prompt certification} and the made-up trials that validate an evaluator tier {@code assertion certification},
- * and never {@code certification} alone.
+ * {@code prompt certification} and the evaluator trials that validate an evaluator tier
+ * {@code assertion certification}, and never {@code certification} alone.
  * <p>
  * The scan covers {@code design.md} and {@code plan.md} in the repository root, the Markdown and JSON schema
  * resources that the build packages ({@code src/main/resources}), and the project rules. The plan's item that
@@ -42,10 +42,10 @@ public final class CertificationTermsTest
 	private static final Pattern EVALUATOR_SENSE = Pattern.compile(
 		"^[ _-]?(?:evaluators?|tiers?|agents?|settings?)(?![A-Za-z])", Pattern.CASE_INSENSITIVE);
 	/**
-	 * The names that keep the bare noun: the stored reason codes, which another change renames, and the words of the
+	 * The names that keep the bare noun: the report's reason code for a campaign without a record, and the words of the
 	 * user that the design quotes verbatim.
 	 */
-	private static final List<String> ALLOWED = List.of("no_campaign_or_certification_record", "stale_certification",
+	private static final List<String> ALLOWED = List.of("no_campaign_or_certification_record",
 		"development and certification like", "incorporate the certification round", "testing aspect of certification",
 		"Pin certification to", "*certification* alone", "`certification` alone", "keep *certified* in this sense");
 	/**
@@ -59,9 +59,12 @@ public final class CertificationTermsTest
 	private static final Pattern STATUS_QUALIFIER = Pattern.compile("prompt[ _-]?(?:not[ _-]?|un)?$",
 		Pattern.CASE_INSENSITIVE);
 	/**
-	 * The heading of the plan item that records the rename and therefore names the replaced words.
+	 * The heading of a plan item that records a rename and therefore names the replaced words: the item that renames
+	 * the certification terms and the item that renames the evaluator trial terms, whose reason code
+	 * {@code stale_certification} it replaces.
 	 */
-	private static final Pattern RENAME_ITEM = Pattern.compile("^###.*prompt certification.*assertion certification.*");
+	private static final Pattern RENAME_ITEM = Pattern.compile(
+		"^###.*(?:prompt certification.*assertion certification|made-up trial.*evaluator trial).*");
 
 	/**
 	 * Creates a test instance.

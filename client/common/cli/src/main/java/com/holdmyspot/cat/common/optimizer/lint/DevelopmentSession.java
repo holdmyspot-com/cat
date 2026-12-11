@@ -36,9 +36,9 @@ public enum DevelopmentSession
 	 */
 	CONTRACT_AUTHOR("contract author", SessionRole.CONTRACT_AUTHOR),
 	/**
-	 * A session that writes made-up trials for an evaluated assertion.
+	 * A session that writes evaluator trials for an evaluated assertion.
 	 */
-	MADE_UP_TRIALS_AUTHOR("made-up trials author", SessionRole.MADE_UP_TRIALS_AUTHOR),
+	EVALUATOR_TRIALS_AUTHOR("evaluator trials author", SessionRole.EVALUATOR_TRIALS_AUTHOR),
 	/**
 	 * A session that settles the disagreements on an assertion's assertion tuning trials.
 	 */

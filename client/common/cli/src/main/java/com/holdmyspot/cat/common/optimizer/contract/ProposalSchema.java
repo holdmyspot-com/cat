@@ -94,6 +94,11 @@ public final class ProposalSchema
 	 */
 	private static final String EARLIER_REASON = "judge_reason";
 	/**
+	 * The name that earlier versions of CAT stored for the identifier of a faulty evaluator-trial that evaluator
+	 * selection replaced.
+	 */
+	private static final String EARLIER_FAULTY_ID = "voided_id";
+	/**
 	 * The property of an assertion that holds what a failure of its tool means.
 	 */
 	private static final String ON_TOOL_FAILURE = "on_tool_failure";
@@ -351,7 +356,8 @@ public final class ProposalSchema
 	/**
 	 * Renames, in place, the properties that earlier versions of CAT stored under other names: the proposal's
 	 * {@code judge} and {@code certification_profiles}, each assertion's {@code judge_reason} and the value
-	 * {@code judge} of an assertion's {@code on_tool_failure}. A proposal that holds a property under both names with
+	 * {@code judge} of an assertion's {@code on_tool_failure}, and in each evaluator setting the reason and the
+	 * {@code voided_id} of each replaced trial. A proposal that holds a property under both names with
 	 * equal values keeps one.
 	 *
 	 * @param proposal the proposal, stored contract or draft to rename the properties of
@@ -365,6 +371,7 @@ public final class ProposalSchema
 		List<String> conflicts = new ArrayList<>();
 		renameProperty(proposal, "$", EARLIER_EVALUATOR, EVALUATOR, conflicts);
 		renameProperty(proposal, "$", EARLIER_PROFILES, PROFILES, conflicts);
+		renameEvaluatorSettings(proposal, conflicts);
 		JsonNode tests = proposal.get("tests");
 		if (tests == null || !tests.isArray())
 			return conflicts;
@@ -387,6 +394,40 @@ public final class ProposalSchema
 			}
 		}
 		return conflicts;
+	}
+
+	/**
+	 * Renames, in place, the names that earlier versions stored in each evaluator setting: the reason of an xhigh-tier
+	 * setting and the {@code voided_id} of each trial that evaluator selection replaced.
+	 *
+	 * @param proposal  the proposal, stored contract or draft
+	 * @param conflicts receives the problem for each trial that holds the identifier under both names with different
+	 *                  values
+	 */
+	private static void renameEvaluatorSettings(ObjectNode proposal, List<String> conflicts)
+	{
+		JsonNode settings = proposal.get(EVALUATOR_SETTINGS);
+		if (settings == null || !settings.isArray())
+			return;
+		for (int settingIndex = 0; settingIndex < settings.size(); ++settingIndex)
+		{
+			if (!(settings.get(settingIndex) instanceof ObjectNode setting))
+				continue;
+			if (setting.path("reason").isString())
+				setting.put("reason", EarlierEvaluatorReasons.current(setting.get("reason").asString()));
+			JsonNode replaced = setting.path("evidence").path("replaced_trials");
+			if (!replaced.isArray())
+				continue;
+			for (int trialIndex = 0; trialIndex < replaced.size(); ++trialIndex)
+			{
+				if (replaced.get(trialIndex) instanceof ObjectNode trial)
+				{
+					String path = "$." + EVALUATOR_SETTINGS + "[" + settingIndex + "].evidence.replaced_trials[" +
+						trialIndex + "]";
+					renameProperty(trial, path, EARLIER_FAULTY_ID, "faulty_id", conflicts);
+				}
+			}
+		}
 	}
 
 	/**
@@ -867,7 +908,7 @@ public final class ProposalSchema
 				evidenceNode.put("weaker_check", evidence.weakerCheck());
 				ArrayNode replaced = evidenceNode.putArray("replaced_trials");
 				for (SelectionEvidence.ReplacedTrial trial : evidence.replacedTrials())
-					replaced.addObject().put("voided_id", trial.voidedId()).put("replacement_id", trial.replacementId());
+					replaced.addObject().put("faulty_id", trial.faultyId()).put("replacement_id", trial.replacementId());
 			}
 		}
 	}
@@ -1327,7 +1368,7 @@ public final class ProposalSchema
 			List<SelectionEvidence.ReplacedTrial> replaced = new ArrayList<>();
 			for (JsonNode trial : node.path("replaced_trials"))
 			{
-				replaced.add(new SelectionEvidence.ReplacedTrial(text(trial, "voided_id"),
+				replaced.add(new SelectionEvidence.ReplacedTrial(text(trial, "faulty_id"),
 					text(trial, "replacement_id")));
 			}
 			return new SelectionEvidence(node.path("rewrites").asInt(), node.path("attempts").asInt(),

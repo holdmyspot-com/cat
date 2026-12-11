@@ -48,7 +48,7 @@ import com.holdmyspot.cat.common.optimizer.delivery.DeliveryResult.Conflicted;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveryResult.Delivered;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveryResult.UnownedChange;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveryResult;
-import com.holdmyspot.cat.common.optimizer.execution.AlteredAssertionCheckResult;
+import com.holdmyspot.cat.common.optimizer.execution.WordingSensitivityCheckResult;
 import com.holdmyspot.cat.common.optimizer.execution.CacheEntry;
 import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCache;
 import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCacheFiles;
@@ -2106,7 +2106,7 @@ public final class DeliveryTest
 		TuningIdentity identity = new TuningIdentity("summarize_notes", "requirement-digest", "response",
 			List.of("short_notes"), List.of("fixture-digest"), "assertion-digest");
 		CacheEntry entry = new CacheEntry("claude", "claude-low", "high", tunedText, List.of(),
-			AlteredAssertionCheckResult.NOT_RUN, 2, true, List.of(), Instant.parse("2026-12-08T09:00:00Z"));
+			WordingSensitivityCheckResult.NOT_RUN, 2, true, List.of(), Instant.parse("2026-12-08T09:00:00Z"));
 		return Map.of("summary_given", new TunedAssertionCache("summary_given", identity, List.of(), List.of(entry)));
 	}
 

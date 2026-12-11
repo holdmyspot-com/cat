@@ -42,7 +42,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * The prompt test, assertion, tiers and made-up trials that the evaluator selection tests share.
+ * The prompt test, assertion, tiers and evaluator trials that the evaluator selection tests share.
  */
 final class SelectionFixture
 {
@@ -203,7 +203,7 @@ final class SelectionFixture
 	}
 
 	/**
-	 * Returns the classes that a made-up trial may name: the boundary classes of the development test cases and the
+	 * Returns the classes that an evaluator trial may name: the boundary classes of the development test cases and the
 	 * behaviors of the requirement.
 	 *
 	 * @return the classes
@@ -218,7 +218,7 @@ final class SelectionFixture
 	}
 
 	/**
-	 * Returns the made-up trials that an author writes for a response assertion: every class that a trial may name with
+	 * Returns the evaluator trials that an author writes for a response assertion: every class that a trial may name with
 	 * the same number of trials, and each kind in each class.
 	 *
 	 * @param count the number of trials
@@ -315,7 +315,7 @@ final class SelectionFixture
 	}
 
 	/**
-	 * Returns one made-up trial for a response assertion.
+	 * Returns one evaluator trial for a response assertion.
 	 *
 	 * @param index      the trial's number, which its response carries as {@code [t<number>]}
 	 * @param trialClass the trial's class

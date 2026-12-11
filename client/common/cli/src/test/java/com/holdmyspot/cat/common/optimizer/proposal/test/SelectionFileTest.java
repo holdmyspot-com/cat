@@ -54,7 +54,7 @@ public final class SelectionFileTest
 			Contract contract = SelectionFixtures.contractWithSecondAssertion("The summary states its tone.");
 			List<RecordedSelection> stored = List.of(
 				SelectionFixtures.certified(contract, SelectionFixtures.ASSERTION_ID, 4),
-				SelectionFixtures.fellBack(contract, "states_the_tone", "refinement_exhausted", Harness.CLAUDE));
+				SelectionFixtures.fellBack(contract, "states_the_tone", "no_cheaper_tier_passed", Harness.CLAUDE));
 
 			file.write(stored);
 
@@ -64,8 +64,8 @@ public final class SelectionFileTest
 	}
 
 	/**
-	 * Verifies that an attempt that ended at the cap on void trials reads back with the cap as its reason, and that
-	 * an attempt that did not reads back with no reason.
+	 * Verifies that an attempt that ended at the cap on faulty evaluator-trials reads back with the cap as its reason,
+	 * and that an attempt that did not reads back with no reason.
 	 *
 	 * @throws IOException if the file cannot be written or read
 	 */
@@ -88,7 +88,7 @@ public final class SelectionFileTest
 				Yielding.fileReplacer()).read();
 			requireThat(read.getFirst().validation().attempts().getFirst().reason(), "uncappedReason").isNull();
 			RecordedValidation.Attempt attempt = read.get(1).validation().attempts().getFirst();
-			requireThat(attempt.reason(), "cappedReason").isEqualTo(EvaluatorSelection.VOID_TRIAL_CAP);
+			requireThat(attempt.reason(), "cappedReason").isEqualTo(EvaluatorSelection.TOO_MANY_FAULTY_TRIALS);
 			requireThat(attempt.mismatches().size(), "mismatches").isEqualTo(11);
 			requireThat(read.get(1), "readSelection").isEqualTo(capped);
 		}
@@ -96,7 +96,7 @@ public final class SelectionFileTest
 
 	/**
 	 * Verifies that the evaluator setting of a harness that fell back to the xhigh tier after an attempt that ended at
-	 * the cap on void trials records the cap as its reason.
+	 * the cap on faulty evaluator-trials records the cap as its reason.
 	 */
 	@Test
 	public void settingRecordsTheCapAsItsReason()
@@ -106,13 +106,13 @@ public final class SelectionFileTest
 
 		AssertionEvaluatorSetting setting = SelectionFixtures.capped(contract, "states_the_tone").setting();
 
-		requireThat(setting.reason(), "reason").isEqualTo(EvaluatorSelection.VOID_TRIAL_CAP);
+		requireThat(setting.reason(), "reason").isEqualTo(EvaluatorSelection.TOO_MANY_FAULTY_TRIALS);
 		requireThat(setting.tunedText(), "tunedText").isNull();
 	}
 
 	/**
 	 * Verifies that the evaluator setting that a selection yields holds the number of rewrites and attempts, N, whether
-	 * the weaker cross-check ran and each voided trial with its replacement, and that the setting of the xhigh-tier
+	 * the weaker cross-check ran and each faulty trial with its replacement, and that the setting of the xhigh-tier
 	 * evaluator holds none of it.
 	 */
 	@Test
@@ -126,7 +126,7 @@ public final class SelectionFileTest
 
 		requireThat(certified.evidence(), "evidence").isEqualTo(new SelectionEvidence(1, 2, 59, true,
 			List.of(new SelectionEvidence.ReplacedTrial("c1-t112", "c1-t10001"))));
-		requireThat(SelectionFixtures.fellBack(contract, "states_the_tone", "refinement_exhausted", Harness.CLAUDE).
+		requireThat(SelectionFixtures.fellBack(contract, "states_the_tone", "no_cheaper_tier_passed", Harness.CLAUDE).
 			setting().evidence(), "xhighEvidence").isNull();
 	}
 

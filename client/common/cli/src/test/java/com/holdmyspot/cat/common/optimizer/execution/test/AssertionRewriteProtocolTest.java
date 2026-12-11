@@ -7,7 +7,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionRewrite;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionRewriteProtocol;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionVerdict;
-import com.holdmyspot.cat.common.optimizer.execution.MadeUpTrial;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrial;
 import com.holdmyspot.cat.common.optimizer.execution.TuningRecord;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -87,7 +87,7 @@ public final class AssertionRewriteProtocolTest
 		requireThat(rewrite.measurableConditions().getFirst().degreeWord(), "degreeWord").isEqualTo("short");
 		requireThat(rewrite.settlements().stream().map(AssertionRewrite.Settlement::trialId).toList(), "settled").
 			isEqualTo(List.of("t0", "t1"));
-		requireThat(rewrite.settlements().getLast().kind(), "kind").isEqualTo(AssertionRewrite.Kind.VOID);
+		requireThat(rewrite.settlements().getLast().kind(), "kind").isEqualTo(AssertionRewrite.Kind.FAULTY);
 	}
 
 	/**
@@ -102,12 +102,12 @@ public final class AssertionRewriteProtocolTest
 		requireThat(expectThrows(IOException.class, () -> read(missing)).getMessage(), "missing").contains("t1");
 
 		ObjectNode twice = valid();
-		((ArrayNode) twice.get("settlements")).addObject().put("trial_id", "t0").put("settlement", "void").
+		((ArrayNode) twice.get("settlements")).addObject().put("trial_id", "t0").put("settlement", "faulty").
 			put("reason", "Again.");
 		requireThat(expectThrows(IOException.class, () -> read(twice)).getMessage(), "twice").contains("t0");
 
 		ObjectNode agreeing = valid();
-		((ArrayNode) agreeing.get("settlements")).addObject().put("trial_id", "t2").put("settlement", "void").
+		((ArrayNode) agreeing.get("settlements")).addObject().put("trial_id", "t2").put("settlement", "faulty").
 			put("reason", "Not a disagreement.");
 		requireThat(expectThrows(IOException.class, () -> read(agreeing)).getMessage(), "agreeing").contains("t2");
 	}
@@ -124,13 +124,13 @@ public final class AssertionRewriteProtocolTest
 		change(output -> output.put("assertion_text", SelectionFixture.ORIGINAL_TEXT), "differ");
 		change(output ->
 		{
-			((ObjectNode) output.get("settlements").get(0)).put("settlement", "void");
+			((ObjectNode) output.get("settlements").get(0)).put("settlement", "faulty");
 			((ArrayNode) output.get("measurable_conditions")).addObject().put("degree_word", "few").
 				put("condition", "at most 2");
 		}, "assertion_text");
 		change(output ->
 		{
-			((ObjectNode) output.get("settlements").get(0)).put("settlement", "void");
+			((ObjectNode) output.get("settlements").get(0)).put("settlement", "faulty");
 			output.putNull("assertion_text");
 		}, "measurable_conditions");
 	}
@@ -162,7 +162,7 @@ public final class AssertionRewriteProtocolTest
 	}
 
 	/**
-	 * Returns a valid output that rewrites the text for trial 0 and voids trial 1.
+	 * Returns a valid output that rewrites the text for trial 0 and marks trial 1 faulty.
 	 *
 	 * @return the output
 	 */
@@ -174,7 +174,7 @@ public final class AssertionRewriteProtocolTest
 			put("condition", "at most 3 sentences");
 		ArrayNode settlements = output.putArray("settlements");
 		settlements.addObject().put("trial_id", "t0").put("settlement", "rewrite").put("reason", "Loose text.");
-		settlements.addObject().put("trial_id", "t1").put("settlement", "void").put("reason", "Undecided.");
+		settlements.addObject().put("trial_id", "t1").put("settlement", "faulty").put("reason", "Undecided.");
 		return output;
 	}
 
@@ -202,7 +202,7 @@ public final class AssertionRewriteProtocolTest
 		for (int i = 0; i < 3; ++i)
 		{
 			ObjectNode node = fixture.trial(i, "too_long", "near_boundary", "pass", 1);
-			MadeUpTrial trial = new MadeUpTrial("t" + i, 1, "too_long", MadeUpTrial.Kind.NEAR_BOUNDARY, Verdict.PASS,
+			EvaluatorTrial trial = new EvaluatorTrial("t" + i, 1, "too_long", EvaluatorTrial.Kind.NEAR_BOUNDARY, Verdict.PASS,
 				node.get("intent").asString(), List.of(List.of("[t" + i + "] Reply")), null, null);
 			String behavior = null;
 			if (i < 2)

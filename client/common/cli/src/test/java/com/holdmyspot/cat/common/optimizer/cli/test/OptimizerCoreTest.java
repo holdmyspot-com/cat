@@ -1298,7 +1298,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			Map<SessionRole, String> agents = Map.of(SessionRole.CONTRACT_AUTHOR, "contract-author",
-				SessionRole.MADE_UP_TRIALS_AUTHOR, "contract-author", SessionRole.ASSERTION_REWRITER, "contract-author",
+				SessionRole.EVALUATOR_TRIALS_AUTHOR, "contract-author", SessionRole.ASSERTION_REWRITER, "contract-author",
 				SessionRole.ALTERED_TEXT_AUTHOR, "contract-author", SessionRole.PROMPT_AUTHOR, "prompt-author",
 				SessionRole.PROMPT_APPROACH_RANKER, "prompt-approach-ranker",
 				SessionRole.TRIAL_FAILURE_CLASSIFIER, "trial-failure-classifier-low");
@@ -2256,7 +2256,7 @@ public final class OptimizerCoreTest
 			case PROMPT_AUTHOR -> new SessionResult.Completed(transcript,
 				List.of(List.of("{\"needed_edits\": []}")), effects, initialProject, "model", null, null,
 				List.of(), "CLAUDE.md", List.of());
-			case MADE_UP_TRIALS_AUTHOR, ASSERTION_REWRITER, ALTERED_TEXT_AUTHOR ->
+			case EVALUATOR_TRIALS_AUTHOR, ASSERTION_REWRITER, ALTERED_TEXT_AUTHOR ->
 				new SessionResult.Failed("Evaluator selection is not scripted in this fixture", List.of());
 		};
 		AtomicReference<SessionScript> sessions = new AtomicReference<>();
@@ -3584,7 +3584,7 @@ public final class OptimizerCoreTest
 			TrialProfile high = new TrialProfile("linter-high-model", "linter-high-effort");
 			for (SessionRequest lint : lints)
 				requireThat(lint.profile(), "profile").isEqualTo(high);
-			requireThat(repository.sessions().requests(SessionRole.MADE_UP_TRIALS_AUTHOR), "problemTypeCaseAuthors").
+			requireThat(repository.sessions().requests(SessionRole.EVALUATOR_TRIALS_AUTHOR), "problemTypeCaseAuthors").
 				isEmpty();
 		}
 	}
@@ -3618,7 +3618,7 @@ public final class OptimizerCoreTest
 			TrialProfile high = new TrialProfile("linter-high-model", "linter-high-effort");
 			for (SessionRequest lint : lints)
 				requireThat(lint.profile(), "profile").isEqualTo(high);
-			requireThat(repository.sessions().requests(SessionRole.MADE_UP_TRIALS_AUTHOR), "problemTypeCaseAuthors").
+			requireThat(repository.sessions().requests(SessionRole.EVALUATOR_TRIALS_AUTHOR), "problemTypeCaseAuthors").
 				isEmpty();
 			requireThat(Files.notExists(stored), "storedIsAbsent").isTrue();
 		}
@@ -13537,7 +13537,7 @@ public final class OptimizerCoreTest
 			selections(repository, id).write(List.of(
 				selected(probe, "formatting", "uses_requested_tone", medium, null,
 					"The summary names the requested tone in its first sentence."),
-				selected(probe, "plain_list", "keeps_requested_tone", xhigh, "refinement_exhausted",
+				selected(probe, "plain_list", "keeps_requested_tone", xhigh, "no_cheaper_tier_passed",
 					"The list keeps the requested tone.")));
 			Path heldOut = repository.directory(id).resolve("held_out");
 			// The pilot that the selections' checks change is refreshed before the confirmation, as the refusal says
@@ -13553,10 +13553,10 @@ public final class OptimizerCoreTest
 			requireThat(confirmed.evaluatorSetting(Harness.CLAUDE, "formatting", "uses_requested_tone").orElseThrow().
 				resolution(), "formatting").isEqualTo(medium);
 			requireThat(confirmed.evaluatorSetting(Harness.CLAUDE, "plain_list", "keeps_requested_tone").orElseThrow().
-				reason(), "plainList").isEqualTo("refinement_exhausted");
+				reason(), "plainList").isEqualTo("no_cheaper_tier_passed");
 			// The harness defines only the medium agent, so it has no cheaper tiers to try for the unselected assertion
 			requireThat(confirmed.evaluatorSetting(Harness.CLAUDE, "safety", "asks_before_deleting").orElseThrow().
-				reason(), "unselected").isEqualTo("refinement_exhausted");
+				reason(), "unselected").isEqualTo("no_cheaper_tier_passed");
 			requireThat(repository.sessions().requests().size(), "requests").isEqualTo(requests);
 			requireThat(Files.readString(scenario), "scenario").isEqualTo(written).
 				doesNotContain("names the requested tone in its first sentence");
@@ -14088,7 +14088,7 @@ public final class OptimizerCoreTest
 
 			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
 
-			List<SessionRequest> authors = repository.sessions().requests(SessionRole.MADE_UP_TRIALS_AUTHOR);
+			List<SessionRequest> authors = repository.sessions().requests(SessionRole.EVALUATOR_TRIALS_AUTHOR);
 			requireThat(authors.size(), "authors").isEqualTo(evaluated(probe).size());
 			requireThat(String.join("\n", result.notices()), "notices").
 				contains("Evaluator selection for `formatting` / `uses_requested_tone` could not finish").
@@ -14125,7 +14125,7 @@ public final class OptimizerCoreTest
 
 			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
 
-			List<SessionRequest> authors = repository.sessions().requests(SessionRole.MADE_UP_TRIALS_AUTHOR);
+			List<SessionRequest> authors = repository.sessions().requests(SessionRole.EVALUATOR_TRIALS_AUTHOR);
 			requireThat(authors.size(), "authors").isEqualTo(evaluated(probe).size() - 1);
 			requireThat(String.join("\n", result.notices()), "notices").
 				contains("Evaluator selection for `formatting` / `uses_requested_tone` could not finish").
@@ -14161,11 +14161,11 @@ public final class OptimizerCoreTest
 				recorded.add(selection);
 			}
 			selections(repository, id).write(recorded);
-			int before = repository.sessions().requests(SessionRole.MADE_UP_TRIALS_AUTHOR).size();
+			int before = repository.sessions().requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).size();
 
 			repository.core().requestChanges(id, "Reword the list assertion.");
 
-			List<SessionRequest> authors = repository.sessions().requests(SessionRole.MADE_UP_TRIALS_AUTHOR);
+			List<SessionRequest> authors = repository.sessions().requests(SessionRole.EVALUATOR_TRIALS_AUTHOR);
 			requireThat(authors.size() - before, "started").isEqualTo(1);
 			requireThat(authors.getLast().turns().getFirst(), "turn").
 				contains("The list keeps the tone that the user requested.");

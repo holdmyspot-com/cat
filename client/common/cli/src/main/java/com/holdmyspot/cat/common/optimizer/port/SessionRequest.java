@@ -64,7 +64,7 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 	 * @throws NullPointerException if any argument is null
 	 * @throws IllegalArgumentException if {@code turns} is empty, if {@code timeLimit} is not positive, if an evaluator's
 	 *   {@code part} is not {@link Part#HELD_OUT}, or if the {@code part} of a trial failure classifier, a prompt
-	 *   approach ranker, a prompt author, the contract author, a made-up trials author, an assertion rewriter or an
+	 *   approach ranker, a prompt author, the contract author, an evaluator trials author, an assertion rewriter or an
 	 *   altered text author is not {@link Part#DEVELOPMENT}
 	 */
 	public SessionRequest(SessionRole role, Part part, Path source, List<String> turns, List<Path> readOnly,
@@ -87,7 +87,7 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 	 * @throws NullPointerException if any argument is null
 	 * @throws IllegalArgumentException if {@code turns} is empty, if {@code timeLimit} is not positive, if an evaluator's
 	 *   {@code part} is not {@link Part#HELD_OUT}, if the {@code part} of a trial failure classifier, a prompt approach
-	 *   ranker, a prompt author, the contract author, a made-up trials author, an assertion rewriter or an
+	 *   ranker, a prompt author, the contract author, an evaluator trials author, an assertion rewriter or an
 	 *   altered text author is not {@link Part#DEVELOPMENT}, or if a session other than a
 	 *   trial or the contract author receives files
 	 */
@@ -112,7 +112,7 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 	 * @throws NullPointerException if any argument is null
 	 * @throws IllegalArgumentException if {@code turns} is empty, if {@code timeLimit} is not positive, if an evaluator's
 	 *   {@code part} is not {@link Part#HELD_OUT}, if the {@code part} of a trial failure classifier, a prompt approach
-	 *   ranker, a prompt author, the contract author, a made-up trials author, an assertion rewriter or an
+	 *   ranker, a prompt author, the contract author, an evaluator trials author, an assertion rewriter or an
 	 *   altered text author is not {@link Part#DEVELOPMENT}, if a session other than a trial
 	 *   or the contract author receives files, or if a session other than a trial installs plugins
 	 */
@@ -138,7 +138,7 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 	 * @throws NullPointerException if any argument is null
 	 * @throws IllegalArgumentException if {@code turns} is empty, if {@code timeLimit} is not positive, if an evaluator's
 	 *   {@code part} is not {@link Part#HELD_OUT}, if the {@code part} of a trial failure classifier, a prompt approach
-	 *   ranker, a prompt author, the contract author, a made-up trials author, an assertion rewriter or an
+	 *   ranker, a prompt author, the contract author, an evaluator trials author, an assertion rewriter or an
 	 *   altered text author is not {@link Part#DEVELOPMENT}, if a session other than a trial
 	 *   or the contract author receives files, or if a session other than a trial installs plugins
 	 */
@@ -194,7 +194,7 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 	 * @throws NullPointerException if any argument is null
 	 * @throws IllegalArgumentException if {@code turns} is empty, if {@code timeLimit} is not positive, if an evaluator's
 	 *   {@code part} is not {@link Part#HELD_OUT}, if the {@code part} of a trial failure classifier, a prompt approach
-	 *   ranker, a prompt author, the contract author, a made-up trials author, an assertion rewriter or an
+	 *   ranker, a prompt author, the contract author, an evaluator trials author, an assertion rewriter or an
 	 *   altered text author is not {@link Part#DEVELOPMENT}, if a session other than a trial
 	 *   or the contract author receives files, if a session other than a trial installs plugins, if a session other than
 	 *   a trial runs on the control source, or if {@code profile} does not name both a model and an effort
@@ -207,7 +207,7 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 		{
 			case TRIAL -> part;
 			case EVALUATOR -> Part.HELD_OUT;
-			case TRIAL_FAILURE_CLASSIFIER, PROMPT_APPROACH_RANKER, PROMPT_AUTHOR, CONTRACT_AUTHOR, MADE_UP_TRIALS_AUTHOR,
+			case TRIAL_FAILURE_CLASSIFIER, PROMPT_APPROACH_RANKER, PROMPT_AUTHOR, CONTRACT_AUTHOR, EVALUATOR_TRIALS_AUTHOR,
 				ASSERTION_REWRITER, ALTERED_TEXT_AUTHOR -> Part.DEVELOPMENT;
 		};
 		if (part != rolePart)

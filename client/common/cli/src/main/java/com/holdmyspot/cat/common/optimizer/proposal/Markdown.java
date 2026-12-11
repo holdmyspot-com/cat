@@ -1041,7 +1041,7 @@ public final class Markdown
 			return;
 		heading("Evaluator selection");
 		text.append("Each evaluated assertion is decided by the cheapest assertion evaluator tier that agreed with every " +
-			"made-up trial, reading the text below, which differs from your text only where a rewrite is shown. Your " +
+			"evaluator trial, reading the text below, which differs from your text only where a rewrite is shown. Your " +
 			"text in `scenario.md` is not changed. Confirming records these choices once.\n\n");
 		for (RecordedSelection recorded : selection.valid())
 			recordedSelection(recorded);
@@ -1094,7 +1094,7 @@ public final class Markdown
 			{
 				case CHANGE_EXPECTED_VERDICT -> text.append("  - Expected verdict changed for trial `").
 					append(settlement.trialId()).append("`: ").append(settlement.reason()).append('\n');
-				case VOID -> text.append("  - Trial `").append(settlement.trialId()).append("` voided: ").
+				case FAULTY -> text.append("  - Trial `").append(settlement.trialId()).append("` faulty: ").
 					append(settlement.reason()).append('\n');
 				case REWRITE ->
 				{
@@ -1115,7 +1115,7 @@ public final class Markdown
 				reuse = "reused";
 			text.append("  - Cache entry for model `").append(use.tier().model()).append("`, effort `").
 				append(use.tier().effort()).append("`: ").append(reuse).append("; first-round disagreements: ").
-				append(use.firstRoundDisagreements()).append(" (decides nothing); altered-assertion check: ").
+				append(use.firstRoundDisagreements()).append(" (decides nothing); wording sensitivity check: ").
 				append(EnumNames.lowerCase(use.check())).append('\n');
 		}
 	}
@@ -1132,15 +1132,15 @@ public final class Markdown
 			return "no tier was certified";
 		return switch (reason)
 		{
-			case EvaluatorSelection.REFINEMENT_EXHAUSTED -> "no earlier tier agreed with every assertion tuning " +
+			case EvaluatorSelection.NO_CHEAPER_TIER_PASSED -> "no earlier tier agreed with every assertion tuning " +
 				"trial (" + reason + ")";
-			case EvaluatorSelection.VALIDATION_FAILED -> "no earlier tier passed validation on the " +
+			case EvaluatorSelection.ASSERTION_CERTIFICATION_FAILED -> "no earlier tier passed validation on the " +
 				"trials of assertion certification (" + reason + ")";
-			case EvaluatorSelection.ALTERED_CHECK_FAILED -> "the altered-assertion check failed on a set of made-up " +
+			case EvaluatorSelection.TRIALS_IGNORE_WORDING -> "the wording sensitivity check failed on a set of evaluator " +
 				"trials and on each of its " + EvaluatorSelection.MAXIMUM_REPLACEMENT_SETS + " replacement sets (" +
 				reason + ")";
-			case EvaluatorSelection.VOID_TRIAL_CAP -> "the last validation attempt ended at the cap of " +
-				EvaluatorSelection.MAXIMUM_VOID_TRIALS + " void trials (" + reason + ")";
+			case EvaluatorSelection.TOO_MANY_FAULTY_TRIALS -> "the last validation attempt ended at the cap of " +
+				EvaluatorSelection.MAXIMUM_FAULTY_TRIALS + " faulty evaluator-trials (" + reason + ")";
 			default -> reason;
 		};
 	}

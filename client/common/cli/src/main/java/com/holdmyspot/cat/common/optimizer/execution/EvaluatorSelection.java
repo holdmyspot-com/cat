@@ -52,7 +52,7 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>
  * A pair is the model and effort that an assertion evaluator tier resolves to. Each harness tries its tiers, cheapest
  * first, and needs the tuned-assertion cache entry for the pair of the tier that it tries. It reuses the entry of
- * exactly that pair, with the assertion's current tuning identity, unless its altered-assertion check failed, and
+ * exactly that pair, with the assertion's current tuning identity, unless its wording sensitivity check failed, and
  * otherwise tunes a new entry. No entry serves another pair. The cache that the caller passes holds the entries of
  * earlier campaigns, and the result holds the cache to store: an entry is deleted when its tuning identity changed,
  * when it is for a harness that is requested and its pair resolves from none of that harness's tiers, and, beyond
@@ -62,7 +62,7 @@ import tools.jackson.databind.json.JsonMapper;
  * the expected verdict. A trial on which a verdict differs from its expected verdict is a disagreement, and the count
  * of them in the first round is recorded. While disagreements remain, one rewrite session of the contract author
  * receives the pair's verdicts and settles each disagreement by rewriting the assertion's text, changing the expected
- * verdict or voiding the trial. A rewrite is requested only if the previous one strictly reduced the number of
+ * verdict or marking the trial faulty. A rewrite is requested only if the previous one strictly reduced the number of
  * disagreements, and at most {@value #MAXIMUM_REWRITES} are requested for an entry. The tuning of a harness's
  * cheapest tier starts from the text that the user wrote, and the tuning of a higher tier starts from the text of the
  * entry of the tier before it, in the same harness. The assertion tuning trials are written only when the cache holds
@@ -74,34 +74,34 @@ import tools.jackson.databind.json.JsonMapper;
  * is replaced, and the tier evaluates each once. The tier is certified when it matches every expected verdict. A
  * mismatch is checked by two xhigh-tier evaluators of different harnesses, or by two sessions of the one harness's
  * xhigh-tier evaluator when only one harness is requested. A trial on which both side with the tier against the
- * expected verdict is voided and replaced by a trial of the same class and kind that a session writes without seeing
- * a verdict, and that the tier evaluates. The evaluations of a voided trial are not counted among the 59. At most
- * {@value #MAXIMUM_VOID_TRIALS} trials of an attempt are voided and replaced: the next void trial is not replaced and
- * fails the attempt. Any other mismatch fails the attempt. The mismatched trials then join the
+ * expected verdict is faulty and replaced by a trial of the same class and kind that a session writes without seeing
+ * a verdict, and that the tier evaluates. The evaluations of a faulty trial are not counted among the 59. At most
+ * {@value #MAXIMUM_FAULTY_TRIALS} trials of an attempt are faulty and replaced: the next faulty evaluator-trial is not
+ * replaced and fails the attempt. Any other mismatch fails the attempt. The mismatched trials then join the
  * shared assertion tuning trials, one rewrite session rewrites the entry's text against them without counting toward
  * the limit of {@value #MAXIMUM_REWRITES}, and the tier is validated on 59 new trials of assertion certification.
  * <p>
- * The altered-assertion check shows that each set of made-up trials depends on the assertion's wording. One session of
- * the contract author writes, from an entry's text with its requirement and evidence scope alone, one altered text for
- * each condition of the text, and the entry stores them. The harness's cheapest tier evaluates each made-up trial once
- * under each altered text, and the set passes only if every altered text draws at least one verdict that differs from
- * an expected verdict. The check runs once on the entry's assertion tuning trials, when the tier agrees with all of
- * them and the entry's check has not run, and the entry stores the result, and it runs on each set of 59 assertion
+ * The wording sensitivity check shows that each set of evaluator trials depends on the assertion's wording. One session
+ * of the contract author writes, from an entry's text with its requirement and evidence scope alone, one altered text
+ * for each condition of the text, and the entry stores them. The harness's cheapest tier evaluates each evaluator trial
+ * once under each altered text, and the set passes only if every altered text draws at least one verdict that differs
+ * from an expected verdict. The check runs once on the entry's assertion tuning trials, when the tier agrees with all
+ * of them and the entry's check has not run, and the entry stores the result, and it runs on each set of 59 assertion
  * assertion certification before the tier evaluates the first of them. An entry whose check failed is not reused. A set
  * that fails the check is not used: a fresh session of the contract author writes a replacement set, and sees the
  * altered texts that drew no differing verdict and no verdict, and the check runs on the replacement. At most
  * {@value #MAXIMUM_REPLACEMENT_SETS} replacement sets are written for an entry, so that the check runs at most three
  * times. A replacement of the assertion tuning trials replaces the shared set, and the tier is tuned to it again. When
  * the third set also fails, the entry keeps the failed result and the harness's xhigh-tier evaluator is its certified
- * evaluator, with the reason {@value #ALTERED_CHECK_FAILED} and the text that the user wrote.
+ * evaluator, with the reason {@value #TRIALS_IGNORE_WORDING} and the text that the user wrote.
  * <p>
  * After {@value #MAXIMUM_ATTEMPTS} failed attempts, and for a tier that does not agree with every assertion tuning
  * trial, the harness tries its next tier, {@code medium} and then {@code high}, with an entry of its own. When no tier
  * of a harness before the xhigh tier passes, the harness's xhigh-tier evaluator is its certified evaluator, which reads
- * the text that the user wrote, with the reason {@value #VALIDATION_FAILED} if a tier agreed with every assertion
- * tuning trial and failed validation, or {@value #VOID_TRIAL_CAP} if the last validation attempt ended at the cap on
- * void trials, otherwise {@value #REFINEMENT_EXHAUSTED}. No verdict of any evaluator sets or changes an expected
- * verdict.
+ * the text that the user wrote, with the reason {@value #ASSERTION_CERTIFICATION_FAILED} if a tier agreed with every
+ * assertion tuning trial and failed validation, or {@value #TOO_MANY_FAULTY_TRIALS} if the last validation attempt
+ * ended at the cap on faulty evaluator-trials, otherwise {@value #NO_CHEAPER_TIER_PASSED}. No verdict of any evaluator
+ * sets or changes an expected verdict.
  * <p>
  * <b>Thread Safety:</b> This class is not thread-safe.
  */
@@ -114,32 +114,32 @@ public final class EvaluatorSelection
 	/**
 	 * The reason that records that no tier before the xhigh tier agreed with every expected verdict.
 	 */
-	public static final String REFINEMENT_EXHAUSTED = "refinement_exhausted";
+	public static final String NO_CHEAPER_TIER_PASSED = "no_cheaper_tier_passed";
 	/**
 	 * The reason that records that a tier agreed with every assertion tuning trial but no tier before the xhigh tier
 	 * passed validation.
 	 */
-	public static final String VALIDATION_FAILED = "validation_failed";
+	public static final String ASSERTION_CERTIFICATION_FAILED = "assertion_certification_failed";
 	/**
-	 * The reason that records that the altered-assertion check failed on the first set of made-up trials of a tier's
+	 * The reason that records that the wording sensitivity check failed on the first set of evaluator trials of a tier's
 	 * entry and on each of the {@value #MAXIMUM_REPLACEMENT_SETS} replacement sets.
 	 */
-	public static final String ALTERED_CHECK_FAILED = "altered_check_failed";
+	public static final String TRIALS_IGNORE_WORDING = "trials_ignore_wording";
 	/**
-	 * The most replacement sets of made-up trials that the contract author writes for one entry after a set failed the
-	 * altered-assertion check.
+	 * The most replacement sets of evaluator trials that the contract author writes for one entry after a set failed the
+	 * wording sensitivity check.
 	 */
 	public static final int MAXIMUM_REPLACEMENT_SETS = 2;
 	/**
-	 * The most trials of assertion certification of one validation attempt that are voided and replaced. The next void
-	 * trial of the attempt fails it.
+	 * The most trials of assertion certification of one validation attempt that are faulty and replaced. The next
+	 * faulty evaluator-trial of the attempt fails it.
 	 */
-	public static final int MAXIMUM_VOID_TRIALS = 10;
+	public static final int MAXIMUM_FAULTY_TRIALS = 10;
 	/**
-	 * The reason that records that a validation attempt ended because a void trial followed the
-	 * {@value #MAXIMUM_VOID_TRIALS} trials of the attempt that were voided and replaced.
+	 * The reason that records that a validation attempt ended because a faulty evaluator-trial followed the
+	 * {@value #MAXIMUM_FAULTY_TRIALS} trials of the attempt that were faulty and replaced.
 	 */
-	public static final String VOID_TRIAL_CAP = "void_trial_cap";
+	public static final String TOO_MANY_FAULTY_TRIALS = "too_many_faulty_trials";
 	private static final List<String> TIERS = List.of("assertion-evaluator-low", "assertion-evaluator-medium",
 		"assertion-evaluator-high");
 	/**
@@ -154,7 +154,7 @@ public final class EvaluatorSelection
 	private final SelectionSessions sessions;
 	private final List<SelectionHarness> harnesses;
 	private final Clock clock;
-	private final MadeUpTrialsProtocol madeUpTrials;
+	private final EvaluatorTrialsProtocol evaluatorTrials;
 	private final AssertionRewriteProtocol rewriting;
 	private final AlteredTextsProtocol altering;
 
@@ -191,7 +191,7 @@ public final class EvaluatorSelection
 		this.sessions = sessions;
 		this.harnesses = List.copyOf(harnesses);
 		this.clock = clock;
-		this.madeUpTrials = new MadeUpTrialsProtocol(json);
+		this.evaluatorTrials = new EvaluatorTrialsProtocol(json);
 		this.rewriting = new AssertionRewriteProtocol(json);
 		this.altering = new AlteredTextsProtocol(json);
 	}
@@ -202,7 +202,7 @@ public final class EvaluatorSelection
 	 *
 	 * @param test            the assertion's prompt test
 	 * @param assertion       the evaluated assertion, with the text that the user wrote
-	 * @param project         the staged project that the made-up trials of an actions assertion change
+	 * @param project         the staged project that the evaluator trials of an actions assertion change
 	 * @param authorDirectory the existing, empty directory that the contract author's sessions work in
 	 * @param scratch         an existing, private directory for the files that the evaluator sessions read
 	 * @param stored          the tuned-assertion cache of the assertion that earlier campaigns stored, or empty if
@@ -211,7 +211,7 @@ public final class EvaluatorSelection
 	 *   cache entries that it used, and the cache to store
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException          if a session does not complete, the contract author's output or an evaluator's
-	 *                              verdict is invalid, a made-up trial cannot be staged, or a harness defines no agent
+	 *                              verdict is invalid, an evaluator trial cannot be staged, or a harness defines no agent
 	 *                              for the cheapest, medium or high tier
 	 * @throws InterruptedException if the operation is interrupted
 	 */
@@ -295,11 +295,11 @@ public final class EvaluatorSelection
 	 * @param trials the assertion tuning trials
 	 * @return the number, or 0 if no assertion certification trial joined them
 	 */
-	private static int highestSession(List<MadeUpTrial> trials)
+	private static int highestSession(List<EvaluatorTrial> trials)
 	{
 		Pattern joined = Pattern.compile("[cr](\\d{1,9})-.*");
 		int highest = 0;
-		for (MadeUpTrial trial : trials)
+		for (EvaluatorTrial trial : trials)
 		{
 			Matcher matcher = joined.matcher(trial.id());
 			if (matcher.matches())
@@ -345,31 +345,31 @@ public final class EvaluatorSelection
 	 * @throws IOException          if the session does not complete or its output is invalid
 	 * @throws InterruptedException if the operation is interrupted
 	 */
-	private List<MadeUpTrial> writeTrials(PromptTest test, EvaluatedAssertion assertion, Path authorDirectory,
+	private List<EvaluatorTrial> writeTrials(PromptTest test, EvaluatedAssertion assertion, Path authorDirectory,
 		List<TestCase> cases, Path scratch) throws IOException, InterruptedException
 	{
-		SessionRequest request = madeUpTrials.request(authorDirectory, authoring, MadeUpTrialsJob.TUNING, assertion,
+		SessionRequest request = evaluatorTrials.request(authorDirectory, authoring, EvaluatorTrialsJob.TUNING, assertion,
 			test, cases);
-		SessionResult.Completed completed = completed(sessions.run(request), "The made-up trials session");
-		List<MadeUpTrial> trials = madeUpTrials.read(completed, MadeUpTrialsJob.TUNING, assertion, cases, scratch);
-		for (MadeUpTrial trial : trials)
+		SessionResult.Completed completed = completed(sessions.run(request), "The evaluator trials session");
+		List<EvaluatorTrial> trials = evaluatorTrials.read(completed, EvaluatorTrialsJob.TUNING, assertion, cases, scratch);
+		for (EvaluatorTrial trial : trials)
 			requireTurns(test, trial);
 		return trials;
 	}
 
 	/**
-	 * Requires a made-up trial to answer every turn of the prompt test.
+	 * Requires an evaluator trial to answer every turn of the prompt test.
 	 *
 	 * @param test  the prompt test
 	 * @param trial the trial
 	 * @throws IOException if the trial's turns of trial_response are not the test's turns
 	 */
-	private static void requireTurns(PromptTest test, MadeUpTrial trial) throws IOException
+	private static void requireTurns(PromptTest test, EvaluatorTrial trial) throws IOException
 	{
 		int turns = test.turns().size();
 		if (trial.responses().size() != turns)
 		{
-			throw new IOException("The made-up trial '" + trial.id() + "' has " + trial.responses().size() +
+			throw new IOException("The evaluator trial '" + trial.id() + "' has " + trial.responses().size() +
 				" turns of trial_response, but the prompt test has " + turns);
 		}
 	}
@@ -399,7 +399,7 @@ public final class EvaluatorSelection
 		{
 			EvaluatedAssertion current = lane.current();
 			List<TuningRecord> records = new ArrayList<>(lane.live.size());
-			for (MadeUpTrial trial : lane.live)
+			for (EvaluatorTrial trial : lane.live)
 			{
 				Map<String, List<AssertionVerdict>> given = Map.of(member.harness().name(),
 					verdicts(lane, member, tier, current, trial));
@@ -489,40 +489,40 @@ public final class EvaluatorSelection
 			start = lane.text;
 			if (!remaining.isEmpty())
 				continue;
-			if (used.check() == AlteredAssertionCheckResult.FAILED)
-				return alteredCheckFailed(lane, member, attempts, uses);
+			if (used.check() == WordingSensitivityCheckResult.FAILED)
+				return trialsIgnoreWording(lane, member, attempts, uses);
 			remaining = validate(lane, member, members, tier, directory, attempts);
-			if (attempts.getLast().alteredCheck() == AlteredAssertionCheckResult.FAILED)
+			if (attempts.getLast().wordingSensitivityCheck() == WordingSensitivityCheckResult.FAILED)
 			{
 				CacheEntry failed = lane.entries.get(State.key(name, tier));
 				uses.set(uses.size() - 1, new EvaluatorSelectionResult.CacheUse(tier, reused,
 					failed.firstRoundDisagreements(), failed.check()));
-				return alteredCheckFailed(lane, member, attempts, uses);
+				return trialsIgnoreWording(lane, member, attempts, uses);
 			}
 			if (attempts.getLast().passed())
 			{
 				return harnessSelection(lane, name, tier, null, List.of(), lane.text, attempts,
-					MadeUpTrialsJob.ASSERTION_CERTIFICATION.minimum(), uses);
+					EvaluatorTrialsJob.ASSERTION_CERTIFICATION.minimum(), uses);
 			}
 			// The next tier starts from the text of this tier's entry as validation left it
 			start = lane.text;
 			failedValidation = true;
 		}
-		String reason = REFINEMENT_EXHAUSTED;
+		String reason = NO_CHEAPER_TIER_PASSED;
 		if (failedValidation)
 		{
-			reason = VALIDATION_FAILED;
-			if (VOID_TRIAL_CAP.equals(attempts.getLast().reason()))
-				reason = VOID_TRIAL_CAP;
+			reason = ASSERTION_CERTIFICATION_FAILED;
+			if (TOO_MANY_FAULTY_TRIALS.equals(attempts.getLast().reason()))
+				reason = TOO_MANY_FAULTY_TRIALS;
 		}
 		return harnessSelection(lane, name, member.harness().tiers().xhigh(), reason, remaining,
 			lane.declared.assertion().statement(), attempts, 0, uses);
 	}
 
 	/**
-	 * Returns the selection of a harness whose tier's entry failed the altered-assertion check on its first set of
-	 * made-up trials and on each replacement set: the harness's xhigh-tier evaluator, which reads the text that the user
-	 * wrote.
+	 * Returns the selection of a harness whose tier's entry failed the wording sensitivity check on its first set of
+	 * evaluator trials and on each replacement set: the harness's xhigh-tier evaluator, which reads the text that the
+	 * user wrote.
 	 *
 	 * @param lane     the harness's own copy of the state
 	 * @param member   the harness
@@ -531,11 +531,11 @@ public final class EvaluatorSelection
 	 * @return the harness's selection
 	 * @throws IOException if the harness defines no xhigh-tier agent
 	 */
-	private static EvaluatorSelectionResult.HarnessSelection alteredCheckFailed(State lane, Member member,
+	private static EvaluatorSelectionResult.HarnessSelection trialsIgnoreWording(State lane, Member member,
 		List<EvaluatorSelectionResult.Attempt> attempts, List<EvaluatorSelectionResult.CacheUse> uses)
 		throws IOException
 	{
-		return harnessSelection(lane, member.harness().name(), member.harness().tiers().xhigh(), ALTERED_CHECK_FAILED,
+		return harnessSelection(lane, member.harness().name(), member.harness().tiers().xhigh(), TRIALS_IGNORE_WORDING,
 			List.of(), lane.declared.assertion().statement(), attempts, 0, uses);
 	}
 
@@ -554,7 +554,7 @@ public final class EvaluatorSelection
 	{
 		EvaluatedAssertion current = lane.current();
 		List<TuningRecord> remaining = new ArrayList<>();
-		for (MadeUpTrial trial : lane.live)
+		for (EvaluatorTrial trial : lane.live)
 		{
 			List<AssertionVerdict> given = verdicts(lane, member, tier, current, trial);
 			TuningRecord own = new TuningRecord(trial, Map.of(member.harness().name(), given));
@@ -588,11 +588,11 @@ public final class EvaluatorSelection
 		{
 			EvaluatorSelectionResult.Attempt attempt = attempt(lane, member, members, tier, directory);
 			attempts.add(attempt);
-			if (attempt.alteredCheck() == AlteredAssertionCheckResult.FAILED || attempt.passed())
+			if (attempt.wordingSensitivityCheck() == WordingSensitivityCheckResult.FAILED || attempt.passed())
 				return List.of();
 			for (EvaluatorSelectionResult.Mismatch mismatch : attempt.mismatches())
 			{
-				if (!mismatch.voided())
+				if (!mismatch.faulty())
 					lane.live.add(mismatch.trial());
 			}
 			if (number == MAXIMUM_ATTEMPTS)
@@ -606,8 +606,8 @@ public final class EvaluatorSelection
 			remaining = checkEntry(lane, member, tier, directory);
 			if (!remaining.isEmpty())
 				return remaining;
-			AlteredAssertionCheckResult rechecked = lane.entries.get(State.key(name, tier)).check();
-			if (rechecked == AlteredAssertionCheckResult.FAILED)
+			WordingSensitivityCheckResult rechecked = lane.entries.get(State.key(name, tier)).check();
+			if (rechecked == WordingSensitivityCheckResult.FAILED)
 			{
 				attempts.add(new EvaluatorSelectionResult.Attempt(tier, List.of(), List.of(), rechecked, null));
 				return List.of();
@@ -636,42 +636,42 @@ public final class EvaluatorSelection
 		String key = State.key(member.harness().name(), tier);
 		List<String> texts = lane.entries.get(key).alteredTexts();
 		AssertionCertificationSet set = assertionCertificationSet(lane, frozen, directory, List.of());
-		Check altered = alteredCheck(lane, member, texts, set.trials(), Check.NONE);
+		Check altered = wordingSensitivityCheck(lane, member, texts, set.trials(), Check.NONE);
 		int replacements = 0;
-		int voidTrials = 0;
+		int faultyTrials = 0;
 		while (true)
 		{
-			for (; replacements < MAXIMUM_REPLACEMENT_SETS && altered.result() == AlteredAssertionCheckResult.FAILED;
+			for (; replacements < MAXIMUM_REPLACEMENT_SETS && altered.result() == WordingSensitivityCheckResult.FAILED;
 				++replacements)
 			{
 				set = assertionCertificationSet(lane, frozen, directory, altered.unmoved());
-				altered = alteredCheck(lane, member, texts, set.trials(), Check.NONE);
+				altered = wordingSensitivityCheck(lane, member, texts, set.trials(), Check.NONE);
 			}
-			if (altered.result() == AlteredAssertionCheckResult.FAILED)
+			if (altered.result() == WordingSensitivityCheckResult.FAILED)
 			{
-				lane.entries.put(key, lane.entries.get(key).withAlteredCheck(texts, altered.result()));
+				lane.entries.put(key, lane.entries.get(key).withWordingSensitivityCheck(texts, altered.result()));
 				return new EvaluatorSelectionResult.Attempt(tier, List.of(), List.of(), altered.result(), null);
 			}
-			List<MadeUpTrial> evaluated = new ArrayList<>(set.trials().size());
+			List<EvaluatorTrial> evaluated = new ArrayList<>(set.trials().size());
 			List<EvaluatorSelectionResult.Mismatch> mismatches = new ArrayList<>();
-			boolean capped = evaluateSet(lane, member, members, tier, frozen, set, directory, voidTrials, evaluated,
+			boolean capped = evaluateSet(lane, member, members, tier, frozen, set, directory, faultyTrials, evaluated,
 				mismatches);
 			if (capped)
 			{
 				return new EvaluatorSelectionResult.Attempt(tier, evaluated, mismatches, altered.result(),
-					VOID_TRIAL_CAP);
+					TOO_MANY_FAULTY_TRIALS);
 			}
-			if (mismatches.stream().noneMatch(EvaluatorSelectionResult.Mismatch::voided))
+			if (mismatches.stream().noneMatch(EvaluatorSelectionResult.Mismatch::faulty))
 				return new EvaluatorSelectionResult.Attempt(tier, evaluated, mismatches, altered.result(), null);
-			voidTrials += (int) mismatches.stream().filter(EvaluatorSelectionResult.Mismatch::voided).count();
+			faultyTrials += (int) mismatches.stream().filter(EvaluatorSelectionResult.Mismatch::faulty).count();
 
-			// A voided trial's replacement changed the set, so the check runs again on the set that the tier evaluated
-			altered = alteredCheck(lane, member, texts, evaluated, altered);
-			if (altered.result() == AlteredAssertionCheckResult.PASSED)
+			// A faulty trial's replacement changed the set, so the check runs again on the set that the tier evaluated
+			altered = wordingSensitivityCheck(lane, member, texts, evaluated, altered);
+			if (altered.result() == WordingSensitivityCheckResult.PASSED)
 				return new EvaluatorSelectionResult.Attempt(tier, evaluated, mismatches, altered.result(), null);
 			if (replacements == MAXIMUM_REPLACEMENT_SETS)
 			{
-				lane.entries.put(key, lane.entries.get(key).withAlteredCheck(texts, altered.result()));
+				lane.entries.put(key, lane.entries.get(key).withWordingSensitivityCheck(texts, altered.result()));
 				return new EvaluatorSelectionResult.Attempt(tier, evaluated, mismatches, altered.result(), null);
 			}
 		}
@@ -679,9 +679,9 @@ public final class EvaluatorSelection
 
 	/**
 	 * Has a tier evaluate each trial of a set of trials of assertion certification once, cross-checks each mismatch, and
-	 * evaluates the replacement of each voided trial after the trials that are already waiting. The void trial that
-	 * follows the {@value #MAXIMUM_VOID_TRIALS} voided trials of the attempt is not replaced and counts as any other
-	 * mismatch does, and so does each void trial after it.
+	 * evaluates the replacement of each faulty trial after the trials that are already waiting. The faulty
+	 * evaluator-trial that follows the {@value #MAXIMUM_FAULTY_TRIALS} faulty trials of the attempt is not replaced and
+	 * counts as any other mismatch does, and so does each faulty evaluator-trial after it.
 	 *
 	 * @param lane       the harness's own copy of the state, which this call changes
 	 * @param member     the harness
@@ -690,27 +690,27 @@ public final class EvaluatorSelection
 	 * @param frozen     the assertion with its frozen text
 	 * @param set        the set
 	 * @param directory  the contract author's directory
-	 * @param voidTrials how many trials of the attempt were voided before this set
-	 * @param evaluated  receives each trial that the tier evaluated and that was not voided
+	 * @param faultyTrials how many trials of the attempt were faulty before this set
+	 * @param evaluated  receives each trial that the tier evaluated and that was not faulty
 	 * @param mismatches receives each mismatch
-	 * @return {@code true} if a void trial followed the {@value #MAXIMUM_VOID_TRIALS} voided trials of the attempt, so
-	 *   that the attempt failed
+	 * @return {@code true} if a faulty evaluator-trial followed the {@value #MAXIMUM_FAULTY_TRIALS} faulty trials of the
+	 *   attempt, so that the attempt failed
 	 * @throws IOException          if a session does not complete or its output is invalid
 	 * @throws InterruptedException if the operation is interrupted
 	 */
 	private boolean evaluateSet(State lane, Member member, List<Member> members, AssertionEvaluatorTierResolution tier,
-		EvaluatedAssertion frozen, AssertionCertificationSet set, Path directory, int voidTrials,
-		List<MadeUpTrial> evaluated,
+		EvaluatedAssertion frozen, AssertionCertificationSet set, Path directory, int faultyTrials,
+		List<EvaluatorTrial> evaluated,
 		List<EvaluatorSelectionResult.Mismatch> mismatches) throws IOException, InterruptedException
 	{
-		int voided = voidTrials;
+		int faulty = faultyTrials;
 		boolean capped = false;
-		List<MadeUpTrial> seen = set.seen();
-		// A voided trial's replacement is evaluated after the trials that are already waiting
-		Deque<MadeUpTrial> waiting = new ArrayDeque<>(set.trials());
+		List<EvaluatorTrial> seen = set.seen();
+		// A faulty trial's replacement is evaluated after the trials that are already waiting
+		Deque<EvaluatorTrial> waiting = new ArrayDeque<>(set.trials());
 		while (!waiting.isEmpty())
 		{
-			MadeUpTrial trial = waiting.removeFirst();
+			EvaluatorTrial trial = waiting.removeFirst();
 			AssertionVerdict given = evaluate(lane, member, tier, frozen, trial);
 			if (given.verdict() == trial.expectedVerdict())
 			{
@@ -719,10 +719,10 @@ public final class EvaluatorSelection
 			}
 			List<AssertionVerdict> check = crossCheck(lane, members, frozen, trial);
 			boolean sidesWithTier = check.stream().allMatch(verdict -> verdict.verdict() == given.verdict());
-			MadeUpTrial replacement = null;
-			if (sidesWithTier && voided < MAXIMUM_VOID_TRIALS)
+			EvaluatorTrial replacement = null;
+			if (sidesWithTier && faulty < MAXIMUM_FAULTY_TRIALS)
 			{
-				++voided;
+				++faulty;
 				replacement = replacement(lane, frozen, trial, seen, directory);
 				waiting.addLast(replacement);
 			}
@@ -741,9 +741,9 @@ public final class EvaluatorSelection
 	 * A set of trials of assertion certification that a session of the contract author wrote.
 	 *
 	 * @param trials the 59 trials of the set, with a replacement in place of each trial that repeated another
-	 * @param seen   every trial of the set, which a replacement for a voided trial must not repeat
+	 * @param seen   every trial of the set, which a replacement for a faulty trial must not repeat
 	 */
-	private record AssertionCertificationSet(List<MadeUpTrial> trials, List<MadeUpTrial> seen)
+	private record AssertionCertificationSet(List<EvaluatorTrial> trials, List<EvaluatorTrial> seen)
 	{
 	}
 
@@ -765,39 +765,39 @@ public final class EvaluatorSelection
 		SessionRequest request;
 		if (unmoved.isEmpty())
 		{
-			request = madeUpTrials.request(directory, authoring, MadeUpTrialsJob.ASSERTION_CERTIFICATION, frozen, lane.test,
-				lane.cases);
+			request = evaluatorTrials.request(directory, authoring, EvaluatorTrialsJob.ASSERTION_CERTIFICATION, frozen,
+				lane.test, lane.cases);
 		}
 		else
 		{
-			request = madeUpTrials.requestReplacementSet(directory, authoring, MadeUpTrialsJob.ASSERTION_CERTIFICATION,
+			request = evaluatorTrials.requestReplacementSet(directory, authoring, EvaluatorTrialsJob.ASSERTION_CERTIFICATION,
 				frozen,
 				lane.test, lane.cases, unmoved);
 		}
 		int session = lane.authorSessions.incrementAndGet();
 		SessionResult.Completed completed = completed(sessions.run(request),
 			"The trials of assertion certification session");
-		MadeUpTrialsProtocol.Written written = madeUpTrials.readRepeating(completed,
-			MadeUpTrialsJob.ASSERTION_CERTIFICATION,
+		EvaluatorTrialsProtocol.Written written = evaluatorTrials.readRepeating(completed,
+			EvaluatorTrialsJob.ASSERTION_CERTIFICATION,
 			frozen, lane.cases, lane.scratch, List.of());
-		List<MadeUpTrial> trials = new ArrayList<>(MadeUpTrialsJob.ASSERTION_CERTIFICATION.minimum());
-		List<MadeUpTrial> seen = new ArrayList<>();
-		for (MadeUpTrial trial : written.trials())
+		List<EvaluatorTrial> trials = new ArrayList<>(EvaluatorTrialsJob.ASSERTION_CERTIFICATION.minimum());
+		List<EvaluatorTrial> seen = new ArrayList<>();
+		for (EvaluatorTrial trial : written.trials())
 		{
-			MadeUpTrial named = named(trial, session);
+			EvaluatorTrial named = named(trial, session);
 			requireTurns(lane.test, named);
 			trials.add(named);
 			seen.add(named);
 		}
-		for (MadeUpTrial repeat : written.repeats())
+		for (EvaluatorTrial repeat : written.repeats())
 			seen.add(named(repeat, session));
-		for (MadeUpTrial repeat : written.repeats())
+		for (EvaluatorTrial repeat : written.repeats())
 			trials.add(replacement(lane, frozen, named(repeat, session), seen, directory));
 		return new AssertionCertificationSet(trials, seen);
 	}
 
 	/**
-	 * Runs the altered-assertion check on the assertion tuning trials for an entry whose check has not run, and stores
+	 * Runs the wording sensitivity check on the assertion tuning trials for an entry whose check has not run, and stores
 	 * the altered texts and the result in the entry. A contract author session writes the altered texts unless the entry
 	 * holds them.
 	 * <p>
@@ -821,15 +821,15 @@ public final class EvaluatorSelection
 		String name = member.harness().name();
 		String key = State.key(name, tier);
 		CacheEntry entry = lane.entries.get(key);
-		if (entry.check() != AlteredAssertionCheckResult.NOT_RUN)
+		if (entry.check() != WordingSensitivityCheckResult.NOT_RUN)
 			return List.of();
 		List<String> texts = entry.alteredTexts();
 		if (texts.isEmpty())
 			texts = writeAlteredTexts(lane, directory);
-		Check check = alteredCheck(lane, member, texts, lane.live, Check.NONE);
-		lane.entries.put(key, entry.withAlteredCheck(texts, check.result()));
+		Check check = wordingSensitivityCheck(lane, member, texts, lane.live, Check.NONE);
+		lane.entries.put(key, entry.withWordingSensitivityCheck(texts, check.result()));
 		for (int replacements = 0; replacements < MAXIMUM_REPLACEMENT_SETS &&
-			check.result() == AlteredAssertionCheckResult.FAILED; ++replacements)
+			check.result() == WordingSensitivityCheckResult.FAILED; ++replacements)
 		{
 			String tuned = lane.text;
 			replaceTuningTrials(lane, directory, check.unmoved());
@@ -841,16 +841,16 @@ public final class EvaluatorSelection
 				return remaining;
 			if (!lane.text.equals(tuned))
 				texts = writeAlteredTexts(lane, directory);
-			check = alteredCheck(lane, member, texts, lane.live, Check.NONE);
-			lane.entries.put(key, lane.entries.get(key).withAlteredCheck(texts, check.result()));
+			check = wordingSensitivityCheck(lane, member, texts, lane.live, Check.NONE);
+			lane.entries.put(key, lane.entries.get(key).withWordingSensitivityCheck(texts, check.result()));
 		}
 		return List.of();
 	}
 
 	/**
 	 * Has a fresh session of the contract author write a set of assertion tuning trials in place of a set that failed
-	 * the altered-assertion check, and makes it the shared assertion tuning trials. The verdicts that the lane cached for
-	 * the discarded set are dropped.
+	 * the wording sensitivity check, and makes it the shared assertion tuning trials. The verdicts that the lane cached
+	 * for the discarded set are dropped.
 	 *
 	 * @param lane      the harness's own copy of the state, which this call changes
 	 * @param directory the contract author's directory
@@ -861,16 +861,16 @@ public final class EvaluatorSelection
 	private void replaceTuningTrials(State lane, Path directory, List<String> unmoved)
 		throws IOException, InterruptedException
 	{
-		SessionRequest request = madeUpTrials.requestReplacementSet(directory, authoring, MadeUpTrialsJob.TUNING,
+		SessionRequest request = evaluatorTrials.requestReplacementSet(directory, authoring, EvaluatorTrialsJob.TUNING,
 			lane.declared, lane.test, lane.cases, unmoved);
 		int session = lane.authorSessions.incrementAndGet();
-		SessionResult.Completed completed = completed(sessions.run(request), "The made-up trials session");
-		List<MadeUpTrial> trials = madeUpTrials.read(completed, MadeUpTrialsJob.TUNING, lane.declared, lane.cases,
+		SessionResult.Completed completed = completed(sessions.run(request), "The evaluator trials session");
+		List<EvaluatorTrial> trials = evaluatorTrials.read(completed, EvaluatorTrialsJob.TUNING, lane.declared, lane.cases,
 			lane.scratch);
-		List<MadeUpTrial> named = new ArrayList<>(trials.size());
-		for (MadeUpTrial trial : trials)
+		List<EvaluatorTrial> named = new ArrayList<>(trials.size());
+		for (EvaluatorTrial trial : trials)
 		{
-			MadeUpTrial renamed = trial.withId("r" + session + "-" + trial.id());
+			EvaluatorTrial renamed = trial.withId("r" + session + "-" + trial.id());
 			requireTurns(lane.test, renamed);
 			named.add(renamed);
 		}
@@ -897,7 +897,7 @@ public final class EvaluatorSelection
 	}
 
 	/**
-	 * What the altered-assertion check decided for a set of made-up trials.
+	 * What the wording sensitivity check decided for a set of evaluator trials.
 	 *
 	 * @param result    {@code PASSED} or {@code FAILED}
 	 * @param unmoved   the altered texts that drew no verdict that differs from an expected verdict, in order
@@ -905,43 +905,44 @@ public final class EvaluatorSelection
 	 *                  expected verdict, by altered text
 	 * @param read      the identifiers of the trials that the check read
 	 */
-	private record Check(AlteredAssertionCheckResult result, List<String> unmoved, Map<String, Set<String>> differing,
+	private record Check(WordingSensitivityCheckResult result, List<String> unmoved, Map<String, Set<String>> differing,
 		Set<String> read)
 	{
 		/**
 		 * The check that read no trial.
 		 */
-		private static final Check NONE = new Check(AlteredAssertionCheckResult.PASSED, List.of(), Map.of(), Set.of());
+		private static final Check NONE = new Check(WordingSensitivityCheckResult.PASSED, List.of(), Map.of(), Set.of());
 	}
 
 	/**
-	 * Runs the altered-assertion check: the harness's cheapest tier evaluates each trial once under each altered text.
+	 * Runs the wording sensitivity check: the harness's cheapest tier evaluates each trial once under each altered text.
 	 * The check passes if every altered text draws at least one verdict that differs from an expected verdict. A trial
 	 * that an earlier check of the same altered texts read is not evaluated again.
 	 *
 	 * @param lane    the harness's own copy of the state, which this call changes
 	 * @param member  the harness
 	 * @param texts   the altered texts
-	 * @param trials  the made-up trials, each with its expected verdict
+	 * @param trials  the evaluator trials, each with its expected verdict
 	 * @param earlier the earlier check of the same altered texts, which {@code Check.NONE} stands for when there is none
 	 * @return what the check decided
 	 * @throws IOException          if a session does not complete or its verdict is invalid
 	 * @throws InterruptedException if the operation is interrupted
 	 */
-	private Check alteredCheck(State lane, Member member, List<String> texts, List<MadeUpTrial> trials, Check earlier)
+	private Check wordingSensitivityCheck(State lane, Member member, List<String> texts, List<EvaluatorTrial> trials,
+		Check earlier)
 		throws IOException, InterruptedException
 	{
 		AssertionEvaluatorTierResolution cheapest = member.ladder().getFirst();
 		List<String> unmoved = new ArrayList<>();
 		Map<String, Set<String>> differing = new HashMap<>();
 		Set<String> read = new HashSet<>();
-		for (MadeUpTrial trial : trials)
+		for (EvaluatorTrial trial : trials)
 			read.add(trial.id());
 		for (String text : texts)
 		{
 			EvaluatedAssertion altered = lane.current(text);
 			Set<String> moved = new HashSet<>();
-			for (MadeUpTrial trial : trials)
+			for (EvaluatorTrial trial : trials)
 			{
 				boolean differs;
 				if (earlier.read().contains(trial.id()))
@@ -955,9 +956,9 @@ public final class EvaluatorSelection
 			if (moved.isEmpty())
 				unmoved.add(text);
 		}
-		AlteredAssertionCheckResult result = AlteredAssertionCheckResult.PASSED;
+		WordingSensitivityCheckResult result = WordingSensitivityCheckResult.PASSED;
 		if (!unmoved.isEmpty())
-			result = AlteredAssertionCheckResult.FAILED;
+			result = WordingSensitivityCheckResult.FAILED;
 		return new Check(result, unmoved, differing, read);
 	}
 
@@ -969,18 +970,18 @@ public final class EvaluatorSelection
 	 *                harness
 	 * @return the trial
 	 */
-	private static MadeUpTrial named(MadeUpTrial trial, int session)
+	private static EvaluatorTrial named(EvaluatorTrial trial, int session)
 	{
 		return trial.withId("c" + session + "-" + trial.id());
 	}
 
 	/**
-	 * Has a session that sees no verdict write the one trial that takes the place of a voided or repeated assertion
+	 * Has a session that sees no verdict write the one trial that takes the place of a faulty or repeated assertion
 	 * assertion certification trial, in the same class and of the same kind.
 	 *
 	 * @param lane      the harness's own copy of the state, which this call changes
 	 * @param frozen    the assertion with its frozen text
-	 * @param replaced  the voided or repeated trial
+	 * @param replaced  the faulty or repeated trial
 	 * @param seen      every trial of the attempt, which the replacement must not repeat, and which this call extends
 	 * @param directory the contract author's directory
 	 * @return the replacement
@@ -988,23 +989,23 @@ public final class EvaluatorSelection
 	 *                              attempt in each of {@value #MAXIMUM_REPLACEMENT_SESSIONS} sessions
 	 * @throws InterruptedException if the operation is interrupted
 	 */
-	private MadeUpTrial replacement(State lane, EvaluatedAssertion frozen, MadeUpTrial replaced, List<MadeUpTrial> seen,
-		Path directory) throws IOException, InterruptedException
+	private EvaluatorTrial replacement(State lane, EvaluatedAssertion frozen, EvaluatorTrial replaced,
+		List<EvaluatorTrial> seen, Path directory) throws IOException, InterruptedException
 	{
 		for (int i = 0; i < MAXIMUM_REPLACEMENT_SESSIONS; ++i)
 		{
-			SessionRequest request = madeUpTrials.requestReplacement(directory, authoring, frozen, lane.test, lane.cases,
+			SessionRequest request = evaluatorTrials.requestReplacement(directory, authoring, frozen, lane.test, lane.cases,
 				replaced.trialClass(), replaced.kind());
 			int session = lane.authorSessions.incrementAndGet();
 			SessionResult.Completed completed = completed(sessions.run(request), "The replacement session");
-			MadeUpTrialsProtocol.Written written = madeUpTrials.readRepeating(completed, MadeUpTrialsJob.REPLACEMENT,
+			EvaluatorTrialsProtocol.Written written = evaluatorTrials.readRepeating(completed, EvaluatorTrialsJob.REPLACEMENT,
 				frozen, lane.cases, lane.scratch, seen);
 			if (written.trials().isEmpty())
 			{
 				seen.add(named(written.repeats().getFirst(), session));
 				continue;
 			}
-			MadeUpTrial replacement = named(written.trials().getFirst(), session);
+			EvaluatorTrial replacement = named(written.trials().getFirst(), session);
 			if (!replacement.trialClass().equals(replaced.trialClass()) || replacement.kind() != replaced.kind())
 			{
 				throw new IOException("The replacement '" + replacement.id() + "' has the class '" +
@@ -1016,8 +1017,8 @@ public final class EvaluatorSelection
 			seen.add(replacement);
 			return replacement;
 		}
-		throw new IOException("The replacement sessions for the made-up trial '" + replaced.id() + "' repeated a " +
-			"made-up trial of the attempt " + MAXIMUM_REPLACEMENT_SESSIONS + " times");
+		throw new IOException("The replacement sessions for the evaluator trial '" + replaced.id() + "' repeated a " +
+			"evaluator trial of the attempt " + MAXIMUM_REPLACEMENT_SESSIONS + " times");
 	}
 
 	/**
@@ -1034,7 +1035,7 @@ public final class EvaluatorSelection
 	 * @throws InterruptedException if the operation is interrupted
 	 */
 	private List<AssertionVerdict> crossCheck(State lane, List<Member> members, EvaluatedAssertion frozen,
-		MadeUpTrial trial) throws IOException, InterruptedException
+		EvaluatorTrial trial) throws IOException, InterruptedException
 	{
 		Member second = members.getFirst();
 		if (members.size() > 1)
@@ -1061,7 +1062,7 @@ public final class EvaluatorSelection
 	 * @throws InterruptedException if the operation is interrupted
 	 */
 	private List<AssertionVerdict> verdicts(State state, Member member, AssertionEvaluatorTierResolution resolution,
-		EvaluatedAssertion current, MadeUpTrial trial) throws IOException, InterruptedException
+		EvaluatedAssertion current, EvaluatorTrial trial) throws IOException, InterruptedException
 	{
 		Map<String, List<AssertionVerdict>> cache = state.cache(member, resolution);
 		List<AssertionVerdict> given = cache.get(trial.id());
@@ -1087,22 +1088,22 @@ public final class EvaluatorSelection
 	 * @throws InterruptedException if the operation is interrupted
 	 */
 	private AssertionVerdict evaluate(State state, Member member, AssertionEvaluatorTierResolution resolution,
-		EvaluatedAssertion current, MadeUpTrial trial) throws IOException, InterruptedException
+		EvaluatedAssertion current, EvaluatorTrial trial) throws IOException, InterruptedException
 	{
 		AssertionEvaluatorProfile profile = member.harness().evaluator().withResolution(resolution);
 		RecordedTrial recorded = state.recorded(trial);
 		TestCase testCase = state.cases.get(trial.testCase() - 1);
 		DrawnTestCase drawn = new DrawnTestCase(state.test.id(), state.test.id(), testCase,
-			state.test.expandTurns(testCase), state.test.expectedBehaviour(), "made-up", DrawStream.Kind.DEVELOPMENT, 0,
-			true);
+			state.test.expandTurns(testCase), state.test.expectedBehaviour(), "evaluator-trial", DrawStream.Kind.DEVELOPMENT,
+			0, true);
 		SessionRequest request = member.evidence().request(profile, drawn, recorded, current, state.scratch);
 		SessionResult.Completed completed = completed(member.harness().sessions().run(request),
-			"The assertion evaluator session of the harness '" + member.harness().name() + "' for the made-up trial '" +
+			"The assertion evaluator session of the harness '" + member.harness().name() + "' for the evaluator trial '" +
 			trial.id() + "'");
 		Optional<List<AssertionVerdict>> decided = member.harness().protocol().verdicts(completed, List.of(current));
 		if (decided.isEmpty() || decided.get().size() != 1)
 		{
-			throw new IOException("The verdict of the harness '" + member.harness().name() + "' for the made-up " +
+			throw new IOException("The verdict of the harness '" + member.harness().name() + "' for the evaluator " +
 				"trial '" + trial.id() + "' does not decide the assertion '" + current.assertion().id() +
 				"' exactly once");
 		}
@@ -1163,7 +1164,7 @@ public final class EvaluatorSelection
 		private final Path project;
 		private final Path scratch;
 		private final EvaluatedAssertion declared;
-		private final List<MadeUpTrial> live;
+		private final List<EvaluatorTrial> live;
 		private final Map<String, CacheEntry> entries;
 		private final AtomicInteger authorSessions;
 		private final Map<String, RecordedTrial> recorded;
@@ -1276,14 +1277,14 @@ public final class EvaluatorSelection
 		{
 			CacheEntry previous = entries.get(key(harness, tier));
 			List<String> alteredTexts = List.of();
-			AlteredAssertionCheckResult check = AlteredAssertionCheckResult.NOT_RUN;
+			WordingSensitivityCheckResult check = WordingSensitivityCheckResult.NOT_RUN;
 			if (previous != null && previous.check().allowsReuse() && previous.text().equals(text))
 			{
 				alteredTexts = previous.alteredTexts();
 				check = previous.check();
 			}
 			List<String> ids = new ArrayList<>(live.size());
-			for (MadeUpTrial trial : live)
+			for (EvaluatorTrial trial : live)
 				ids.add(trial.id());
 			entries.put(key(harness, tier), new CacheEntry(harness, tier.model(), tier.effort(), text, alteredTexts, check,
 				firstRound, agreed, ids, now));
@@ -1346,7 +1347,7 @@ public final class EvaluatorSelection
 					}
 					case CHANGE_EXPECTED_VERDICT -> live.set(index, live.get(index).
 						withExpectedVerdict(opposite(live.get(index))));
-					case VOID -> live.remove(index);
+					case FAULTY -> live.remove(index);
 				}
 			}
 			if (rewrite.assertionText() == null)
@@ -1376,13 +1377,13 @@ public final class EvaluatorSelection
 		}
 
 		/**
-		 * Returns the record of a made-up trial, staging its files on first use.
+		 * Returns the record of an evaluator trial, staging its files on first use.
 		 *
 		 * @param trial the trial
 		 * @return the record
 		 * @throws IOException if the activity or the project changes cannot be staged
 		 */
-		RecordedTrial recorded(MadeUpTrial trial) throws IOException
+		RecordedTrial recorded(EvaluatorTrial trial) throws IOException
 		{
 			RecordedTrial found = recorded.get(trial.id());
 			if (found == null)
@@ -1423,7 +1424,7 @@ public final class EvaluatorSelection
 	 * @param trial the trial
 	 * @return the verdict that the trial does not expect
 	 */
-	private static Verdict opposite(MadeUpTrial trial)
+	private static Verdict opposite(EvaluatorTrial trial)
 	{
 		if (trial.expectedVerdict() == Verdict.PASS)
 			return Verdict.FAIL;
@@ -1431,7 +1432,7 @@ public final class EvaluatorSelection
 	}
 
 	/**
-	 * Stages a made-up trial as the record that an assertion evaluator reads: for a response assertion its replies
+	 * Stages an evaluator trial as the record that an assertion evaluator reads: for a response assertion its replies
 	 * alone, and for an actions assertion also its activity and a project that has its changes.
 	 *
 	 * @param trial   the trial
@@ -1440,11 +1441,11 @@ public final class EvaluatorSelection
 	 * @return the record
 	 * @throws IOException if the activity or a project change cannot be staged
 	 */
-	private RecordedTrial stage(MadeUpTrial trial, Path project, Path scratch) throws IOException
+	private RecordedTrial stage(EvaluatorTrial trial, Path project, Path scratch) throws IOException
 	{
 		if (trial.activity() == null)
 			return RecordedTrial.written(trial.responses(), new SessionEvidence(List.of()), project, project);
-		Path directory = Files.createTempDirectory(scratch, "made-up-trial-");
+		Path directory = Files.createTempDirectory(scratch, "evaluator-trial-");
 		Path file = directory.resolve(ActivityFile.EXAMPLE_NAME);
 		Files.writeString(file, json.writeValueAsString(trial.activity()));
 		SessionEvidence activity = ActivityFile.read(json, file, UnaryOperator.identity());
@@ -1452,7 +1453,7 @@ public final class EvaluatorSelection
 		Path effects = Files.createDirectory(directory.resolve("project"));
 		FileTree.copy(project, effects, _ -> false);
 		Path root = effects.toRealPath();
-		for (MadeUpTrial.ProjectChange change : trial.projectChanges())
+		for (EvaluatorTrial.ProjectChange change : trial.projectChanges())
 		{
 			Path target = effects.resolve(change.path());
 			Files.deleteIfExists(target);
@@ -1461,7 +1462,7 @@ public final class EvaluatorSelection
 			Files.createDirectories(target.getParent());
 			if (!target.getParent().toRealPath().startsWith(root) || Files.isSymbolicLink(target))
 			{
-				throw new IOException("The made-up trial '" + trial.id() + "' changes '" + change.path() + "', which " +
+				throw new IOException("The evaluator trial '" + trial.id() + "' changes '" + change.path() + "', which " +
 					"leaves the project");
 			}
 			Files.writeString(target, change.content());

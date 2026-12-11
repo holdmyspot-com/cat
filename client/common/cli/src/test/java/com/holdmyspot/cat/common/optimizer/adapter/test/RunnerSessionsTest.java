@@ -582,7 +582,7 @@ public final class RunnerSessionsTest
 			}
 			requireThat(roles, "roles").contains(SessionRole.CONTRACT_AUTHOR);
 			// Requirement: R-L26
-			requireThat(roles, "roles").contains(SessionRole.MADE_UP_TRIALS_AUTHOR).
+			requireThat(roles, "roles").contains(SessionRole.EVALUATOR_TRIALS_AUTHOR).
 				contains(SessionRole.ASSERTION_REWRITER);
 			// Requirement: R-L35
 			requireThat(roles, "roles").contains(SessionRole.ALTERED_TEXT_AUTHOR);
@@ -590,8 +590,8 @@ public final class RunnerSessionsTest
 	}
 
 	/**
-	 * Verifies that the requests of the problem type case job, which reuses the made-up trials author's role, start their
-	 * sessions with every held-out read denial that the other development sessions receive.
+	 * Verifies that the requests of the problem type case job, which reuses the evaluator trials author's role, start
+	 * their sessions with every held-out read denial that the other development sessions receive.
 	 *
 	 * @throws IOException          if a fixture cannot be created or read
 	 * @throws InterruptedException if the wait is interrupted

@@ -6283,8 +6283,8 @@ public final class ProposalTest
 	/**
 	 * Verifies that the evaluator selection section shows, for each evaluated assertion and harness, the certified
 	 * tier with its model and effort, each rewrite beside the original, each measurable condition, each changed
-	 * expected verdict, each voided trial with its reason, each pilot trial on which the two cheapest verdicts
-	 * differed, and each used cache entry's pair, reuse, first-round count and altered-assertion check result.
+	 * expected verdict, each faulty trial with its reason, each pilot trial on which the two cheapest verdicts
+	 * differed, and each used cache entry's pair, reuse, first-round count and wording sensitivity check result.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected
 	 */
@@ -6308,10 +6308,10 @@ public final class ProposalTest
 			contains("Rewritten: " + SelectionFixtures.TUNED_TEXT).
 			contains("Measurable condition: \"requested\" becomes \"the first sentence names the tone\"").
 			contains("Expected verdict changed for trial `t3`: the summary never states a tone").
-			contains("Trial `t7` voided: the requirement does not decide a summary of two tones").
+			contains("Trial `t7` faulty: the requirement does not decide a summary of two tones").
 			contains("Pilot trial `p2`: the two cheapest verdicts differed (pass, fail)").
 			contains("Cache entry for model `model-medium`, effort `medium`: reused; first-round disagreements: 4 " +
-				"(decides nothing); altered-assertion check: passed");
+				"(decides nothing); wording sensitivity check: passed");
 		requireThat(text.indexOf("## Evaluator selection"), "sectionStart").
 			isLessThan(text.indexOf("## Evaluator\n"));
 	}
@@ -6328,50 +6328,51 @@ public final class ProposalTest
 		// Requirement: R-L28
 		Contract contract = ContractFixtures.contract();
 		RecordedSelection exhausted = SelectionFixtures.fellBack(contract, SelectionFixtures.ASSERTION_ID,
-			"refinement_exhausted", Harness.CODEX);
+			"no_cheaper_tier_passed", Harness.CODEX);
 		RecordedSelection failed = SelectionFixtures.fellBack(contract, SelectionFixtures.ASSERTION_ID,
-			"validation_failed", Harness.CLAUDE);
+			"assertion_certification_failed", Harness.CLAUDE);
 
 		String text = proposalSelecting(new SelectionPlan(List.of(exhausted, failed), List.of(), List.of())).render();
 
 		requireThat(text, "text").
 			contains("`formatting` / `uses_requested_tone` on codex: WARNING: the xhigh tier decides this " +
-				"assertion because no earlier tier agreed with every assertion tuning trial (refinement_exhausted)").
+				"assertion because no earlier tier agreed with every assertion tuning trial (no_cheaper_tier_passed)").
 			contains("`formatting` / `uses_requested_tone` on claude: WARNING: the xhigh tier decides this " +
 				"assertion because no earlier tier passed validation on the trials of assertion certification " +
-				"(validation_failed)");
+				"(assertion_certification_failed)");
 	}
 
 	/**
 	 * Verifies that the evaluator selection section says, for an assertion that the xhigh tier decides because the
-	 * altered-assertion check failed, that the check failed on the first set of made-up trials and on its replacements.
+	 * wording sensitivity check failed, that the check failed on the first set of evaluator trials and on its
+	 * replacements.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected
 	 */
 	@Test
-	public void sectionWarnsForFailedAlteredCheck() throws InvalidProposalException
+	public void sectionWarnsWhenTrialsIgnoreWording() throws InvalidProposalException
 	{
 		// Requirement: R-L28
 		Contract contract = ContractFixtures.contract();
 		RecordedSelection failed = SelectionFixtures.fellBack(contract, SelectionFixtures.ASSERTION_ID,
-			"altered_check_failed", Harness.CLAUDE);
+			"trials_ignore_wording", Harness.CLAUDE);
 
 		String text = proposalSelecting(new SelectionPlan(List.of(failed), List.of(), List.of())).render();
 
 		requireThat(text, "text").
 			contains("`formatting` / `uses_requested_tone` on claude: WARNING: the xhigh tier decides this " +
-				"assertion because the altered-assertion check failed on a set of made-up trials and on each of " +
-				"its 2 replacement sets (altered_check_failed)");
+				"assertion because the wording sensitivity check failed on a set of evaluator trials and on each of " +
+				"its 2 replacement sets (trials_ignore_wording)");
 	}
 
 	/**
 	 * Verifies that the evaluator selection section says, for an assertion that the xhigh tier decides because the last
-	 * validation attempt ended at the cap on void trials, that the attempt ended at the cap.
+	 * validation attempt ended at the cap on faulty evaluator-trials, that the attempt ended at the cap.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected
 	 */
 	@Test
-	public void sectionWarnsForVoidTrialCap() throws InvalidProposalException
+	public void sectionWarnsForTooManyFaultyTrials() throws InvalidProposalException
 	{
 		// Requirement: R-L28
 		Contract contract = ContractFixtures.contract();
@@ -6381,7 +6382,8 @@ public final class ProposalTest
 
 		requireThat(text, "text").
 			contains("`formatting` / `uses_requested_tone` on claude: WARNING: the xhigh tier decides this " +
-				"assertion because the last validation attempt ended at the cap of 10 void trials (void_trial_cap)");
+				"assertion because the last validation attempt ended at the cap of 10 faulty evaluator-trials " +
+				"(too_many_faulty_trials)");
 	}
 
 	/**
@@ -6396,14 +6398,14 @@ public final class ProposalTest
 		Contract contract = ContractFixtures.contract();
 		RecordedSelection certified = SelectionFixtures.certified(contract, SelectionFixtures.ASSERTION_ID, 0);
 		RecordedSelection exhausted = SelectionFixtures.fellBack(contract, SelectionFixtures.ASSERTION_ID,
-			"refinement_exhausted", Harness.CODEX);
+			"no_cheaper_tier_passed", Harness.CODEX);
 
 		Proposal proposal = proposalSelecting(new SelectionPlan(List.of(certified, exhausted), List.of(), List.of()));
 
 		requireThat(proposal.contract().evaluatorSetting(Harness.CLAUDE, SelectionFixtures.TEST_ID,
 			SelectionFixtures.ASSERTION_ID).orElseThrow().resolution(), "claude").isEqualTo(SelectionFixtures.MEDIUM);
 		requireThat(proposal.contract().evaluatorSetting(Harness.CODEX, SelectionFixtures.TEST_ID,
-			SelectionFixtures.ASSERTION_ID).orElseThrow().reason(), "codexReason").isEqualTo("refinement_exhausted");
+			SelectionFixtures.ASSERTION_ID).orElseThrow().reason(), "codexReason").isEqualTo("no_cheaper_tier_passed");
 	}
 
 	/**

@@ -7,7 +7,7 @@ import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionRewriteProtocol;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionVerdict;
-import com.holdmyspot.cat.common.optimizer.execution.MadeUpTrial;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrial;
 import com.holdmyspot.cat.common.optimizer.execution.TuningRecord;
 import com.holdmyspot.cat.common.optimizer.proposal.PromptTemplate;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
@@ -64,7 +64,7 @@ public final class AssertionRewritePrompt
 		ArrayNode array = json.createArrayNode();
 		for (TuningRecord record : trials)
 		{
-			MadeUpTrial trial = record.trial();
+			EvaluatorTrial trial = record.trial();
 			ObjectNode node = array.addObject().
 				put("id", trial.id()).
 				put("test_case", trial.testCase()).

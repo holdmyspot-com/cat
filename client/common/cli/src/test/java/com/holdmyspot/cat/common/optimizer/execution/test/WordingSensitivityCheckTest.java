@@ -4,11 +4,11 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
-import com.holdmyspot.cat.common.optimizer.execution.AlteredAssertionCheckResult;
+import com.holdmyspot.cat.common.optimizer.execution.WordingSensitivityCheckResult;
 import com.holdmyspot.cat.common.optimizer.execution.CacheEntry;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelection;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult;
-import com.holdmyspot.cat.common.optimizer.execution.MadeUpTrial;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrial;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionHarness;
 import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCache;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
@@ -28,10 +28,10 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Tests the altered-assertion check, which shows that each set of made-up trials depends on the assertion's wording,
- * with fake sessions.
+ * Tests the wording sensitivity check, which shows that each set of evaluator trials depends on the assertion's
+ * wording, with fake sessions.
  */
-public final class AlteredAssertionCheckTest
+public final class WordingSensitivityCheckTest
 {
 	private static final String CLAUDE = "claude";
 	private static final String CODEX = "codex";
@@ -44,7 +44,7 @@ public final class AlteredAssertionCheckTest
 	/**
 	 * Creates the test.
 	 */
-	public AlteredAssertionCheckTest()
+	public WordingSensitivityCheckTest()
 	{
 	}
 
@@ -70,7 +70,7 @@ public final class AlteredAssertionCheckTest
 	}
 
 	/**
-	 * Verifies that a set of made-up trials on which one altered text draws no verdict that differs from an expected
+	 * Verifies that a set of evaluator trials on which one altered text draws no verdict that differs from an expected
 	 * verdict fails the check, and that the entry stores the failed result.
 	 *
 	 * @throws IOException          if a session or a directory fails
@@ -91,9 +91,10 @@ public final class AlteredAssertionCheckTest
 		EvaluatorSelectionResult result = run(script, Optional.empty(), claude(script));
 
 		CacheEntry entry = entry(result.cache(), CLAUDE, CLAUDE_LOW);
-		requireThat(entry.check(), "check").isEqualTo(AlteredAssertionCheckResult.FAILED);
+		requireThat(entry.check(), "check").isEqualTo(WordingSensitivityCheckResult.FAILED);
 		requireThat(entry.alteredTexts().size(), "alteredTexts").isEqualTo(3);
-		requireThat(only(result).cacheUses().getFirst().check(), "usedCheck").isEqualTo(AlteredAssertionCheckResult.FAILED);
+		requireThat(only(result).cacheUses().getFirst().check(), "usedCheck").
+			isEqualTo(WordingSensitivityCheckResult.FAILED);
 	}
 
 	/**
@@ -118,12 +119,13 @@ public final class AlteredAssertionCheckTest
 		EvaluatorSelectionResult result = run(script, Optional.empty(), claude(script));
 
 		CacheEntry entry = entry(result.cache(), CLAUDE, CLAUDE_LOW);
-		requireThat(entry.check(), "check").isEqualTo(AlteredAssertionCheckResult.PASSED);
-		requireThat(only(result).cacheUses().getFirst().check(), "usedCheck").isEqualTo(AlteredAssertionCheckResult.PASSED);
+		requireThat(entry.check(), "check").isEqualTo(WordingSensitivityCheckResult.PASSED);
+		requireThat(only(result).cacheUses().getFirst().check(), "usedCheck").
+			isEqualTo(WordingSensitivityCheckResult.PASSED);
 	}
 
 	/**
-	 * Verifies that the check starts one cheapest-tier session for each made-up trial and altered text: at least 40 for
+	 * Verifies that the check starts one cheapest-tier session for each evaluator trial and altered text: at least 40 for
 	 * each altered text on the assertion tuning trials and 59 for each altered text on a set of assertion certification
 	 * trials, and that a campaign that reuses the entry starts none on the assertion tuning trials.
 	 *
@@ -175,14 +177,14 @@ public final class AlteredAssertionCheckTest
 			SelectionFixture.expectedOf(evaluation.trial()));
 		EvaluatorSelectionResult failed = run(first, Optional.empty(), claude(first));
 		requireThat(entry(failed.cache(), CLAUDE, CLAUDE_LOW).check(), "storedCheck").
-			isEqualTo(AlteredAssertionCheckResult.FAILED);
+			isEqualTo(WordingSensitivityCheckResult.FAILED);
 
 		SelectionScript second = script().conditions(2);
 		EvaluatorSelectionResult next = run(second, Optional.of(failed.cache()), claude(second));
 
 		requireThat(only(next).cacheUses().getFirst().reused(), "reused").isFalse();
 		requireThat(entry(next.cache(), CLAUDE, CLAUDE_LOW).check(), "newCheck").
-			isEqualTo(AlteredAssertionCheckResult.PASSED);
+			isEqualTo(WordingSensitivityCheckResult.PASSED);
 		requireThat(second.checks.stream().filter(request -> request.role() != SessionRole.EVALUATOR).count(),
 			"alteredTextSessions").isEqualTo(1L);
 	}
@@ -228,7 +230,7 @@ public final class AlteredAssertionCheckTest
 
 	/**
 	 * Verifies that the altered-text session receives the entry's text with its requirement and evidence scope, and no
-	 * made-up trial and no test case.
+	 * evaluator trial and no test case.
 	 *
 	 * @throws IOException          if a session or a directory fails
 	 * @throws InterruptedException if the operation is interrupted
@@ -275,11 +277,11 @@ public final class AlteredAssertionCheckTest
 		EvaluatorSelectionResult result = run(script, Optional.empty(), both(script));
 
 		requireThat(entry(result.cache(), CLAUDE, "claude-medium").check(), "mediumCheck").
-			isEqualTo(AlteredAssertionCheckResult.PASSED);
+			isEqualTo(WordingSensitivityCheckResult.PASSED);
 		requireThat(entry(result.cache(), CODEX, "codex-low").check(), "codexCheck").
-			isEqualTo(AlteredAssertionCheckResult.PASSED);
+			isEqualTo(WordingSensitivityCheckResult.PASSED);
 		requireThat(entry(result.cache(), CLAUDE, CLAUDE_LOW).check(), "lowCheck").
-			isEqualTo(AlteredAssertionCheckResult.NOT_RUN);
+			isEqualTo(WordingSensitivityCheckResult.NOT_RUN);
 		Map<String, Integer> byModel = new HashMap<>();
 		for (SessionRequest request : alteredEvaluations(script))
 			byModel.merge(request.profile().model(), 1, Integer::sum);
@@ -302,14 +304,14 @@ public final class AlteredAssertionCheckTest
 		// Requirement: R-L35
 		SelectionScript passing = script().conditions(2);
 		EvaluatorSelectionResult passed = run(passing, Optional.empty(), claude(passing));
-		requireThat(only(passed).validation().attempts().getFirst().alteredCheck(), "passingSet").
-			isEqualTo(AlteredAssertionCheckResult.PASSED);
+		requireThat(only(passed).validation().attempts().getFirst().wordingSensitivityCheck(), "passingSet").
+			isEqualTo(WordingSensitivityCheckResult.PASSED);
 
 		// The evaluator reads the second altered text as the original on the first set of assertion certification only
-		SelectionScript replaced = script().conditions(2).altering(AlteredAssertionCheckTest::firstSetIgnoresTheText);
+		SelectionScript replaced = script().conditions(2).altering(WordingSensitivityCheckTest::firstSetIgnoresTheText);
 		EvaluatorSelectionResult recovered = run(replaced, Optional.empty(), claude(replaced));
-		requireThat(only(recovered).validation().attempts().getFirst().alteredCheck(), "replacementSet").
-			isEqualTo(AlteredAssertionCheckResult.PASSED);
+		requireThat(only(recovered).validation().attempts().getFirst().wordingSensitivityCheck(), "replacementSet").
+			isEqualTo(WordingSensitivityCheckResult.PASSED);
 	}
 
 	/**
@@ -337,21 +339,21 @@ public final class AlteredAssertionCheckTest
 		requireThat(entry.text(), "text").isNotEqualTo(SelectionFixture.ORIGINAL_TEXT);
 		requireThat(entry.alteredTexts(), "alteredTexts").isEqualTo(List.of("Altered condition 1 of version 1.",
 			"Altered condition 2 of version 1."));
-		requireThat(entry.check(), "check").isEqualTo(AlteredAssertionCheckResult.PASSED);
+		requireThat(entry.check(), "check").isEqualTo(WordingSensitivityCheckResult.PASSED);
 		requireThat(script.checks.stream().filter(request -> request.role() != SessionRole.EVALUATOR).count(),
 			"alteredTextSessions").isEqualTo(2L);
 	}
 
 	/**
 	 * Verifies that the check runs again on a set of trials of assertion certification that voiding changed: the only
-	 * trial on which an altered text drew a differing verdict is voided and replaced, so the set no longer passes, a
+	 * trial on which an altered text drew a differing verdict is faulty and replaced, so the set no longer passes, a
 	 * replacement set is written and checked, and the tier evaluates the replacement set's trials.
 	 *
 	 * @throws IOException          if a session or a directory fails
 	 * @throws InterruptedException if the operation is interrupted
 	 */
 	@Test
-	public void setChangedByVoidingIsCheckedAgain() throws IOException, InterruptedException
+	public void setChangedByFaultyTrialIsCheckedAgain() throws IOException, InterruptedException
 	{
 		// Requirement: R-L35
 		// The cheapest tier and the xhigh tier both read assertion certification trial 105 against the author's expected
@@ -378,9 +380,9 @@ public final class AlteredAssertionCheckTest
 		EvaluatorSelectionResult.HarnessSelection selection = only(result);
 		requireThat(assertionCertificationSets(script).size(), "sets").isEqualTo(2);
 		EvaluatorSelectionResult.Attempt attempt = selection.validation().attempts().getFirst();
-		requireThat(attempt.alteredCheck(), "check").isEqualTo(AlteredAssertionCheckResult.PASSED);
+		requireThat(attempt.wordingSensitivityCheck(), "check").isEqualTo(WordingSensitivityCheckResult.PASSED);
 		requireThat(attempt.trials().size(), "trials").isEqualTo(ASSERTION_CERTIFICATION_SIZE);
-		for (MadeUpTrial trial : attempt.trials())
+		for (EvaluatorTrial trial : attempt.trials())
 			requireThat(trial.id(), "trialId").contains("t2");
 		requireThat(attempt.mismatches().isEmpty(), "noMismatch").isTrue();
 		requireThat(selection.evaluator().model(), "evaluator").isEqualTo(CLAUDE_LOW);
@@ -414,14 +416,14 @@ public final class AlteredAssertionCheckTest
 	public void failedTrialSetIsReplaced() throws IOException, InterruptedException
 	{
 		// Requirement: R-L35
-		SelectionScript script = script().conditions(2).altering(AlteredAssertionCheckTest::firstSetIgnoresTheText);
+		SelectionScript script = script().conditions(2).altering(WordingSensitivityCheckTest::firstSetIgnoresTheText);
 		EvaluatorSelectionResult result = run(script, Optional.empty(), claude(script));
 
 		EvaluatorSelectionResult.HarnessSelection selection = only(result);
 		EvaluatorSelectionResult.Attempt attempt = selection.validation().attempts().getFirst();
-		requireThat(attempt.alteredCheck(), "check").isEqualTo(AlteredAssertionCheckResult.PASSED);
+		requireThat(attempt.wordingSensitivityCheck(), "check").isEqualTo(WordingSensitivityCheckResult.PASSED);
 		requireThat(attempt.trials().size(), "trials").isEqualTo(ASSERTION_CERTIFICATION_SIZE);
-		for (MadeUpTrial trial : attempt.trials())
+		for (EvaluatorTrial trial : attempt.trials())
 			requireThat(trial.id(), "trialId").contains("t2");
 		requireThat(selection.evaluator().model(), "evaluator").isEqualTo(CLAUDE_LOW);
 		requireThat(selection.reason(), "reason").isNull();
@@ -432,7 +434,7 @@ public final class AlteredAssertionCheckTest
 			doesNotContain("Altered condition 1 of version 0.").doesNotContain("[t1");
 		requireThat(evaluatedBetween(script, 100, 200), "evaluatedFailedSet").isEqualTo(0L);
 		requireThat(entry(result.cache(), CLAUDE, CLAUDE_LOW).check(), "entryCheck").
-			isEqualTo(AlteredAssertionCheckResult.PASSED);
+			isEqualTo(WordingSensitivityCheckResult.PASSED);
 	}
 
 	/**
@@ -459,13 +461,13 @@ public final class AlteredAssertionCheckTest
 		EvaluatorSelectionResult.HarnessSelection selection = only(result);
 		requireThat(assertionCertificationSets(script).size(), "sets").isEqualTo(3);
 		requireThat(selection.evaluator().agent(), "agent").isEqualTo(AssertionEvaluatorTiers.XHIGH_AGENT);
-		requireThat(selection.reason(), "reason").isEqualTo(EvaluatorSelection.ALTERED_CHECK_FAILED);
+		requireThat(selection.reason(), "reason").isEqualTo(EvaluatorSelection.TRIALS_IGNORE_WORDING);
 		requireThat(selection.assertionText(), "assertionText").isEqualTo(SelectionFixture.ORIGINAL_TEXT);
-		requireThat(selection.validation().attempts().getLast().alteredCheck(), "attemptCheck").
-			isEqualTo(AlteredAssertionCheckResult.FAILED);
-		requireThat(selection.cacheUses().getLast().check(), "usedCheck").isEqualTo(AlteredAssertionCheckResult.FAILED);
+		requireThat(selection.validation().attempts().getLast().wordingSensitivityCheck(), "attemptCheck").
+			isEqualTo(WordingSensitivityCheckResult.FAILED);
+		requireThat(selection.cacheUses().getLast().check(), "usedCheck").isEqualTo(WordingSensitivityCheckResult.FAILED);
 		requireThat(entry(result.cache(), CLAUDE, CLAUDE_LOW).check(), "entryCheck").
-			isEqualTo(AlteredAssertionCheckResult.FAILED);
+			isEqualTo(WordingSensitivityCheckResult.FAILED);
 		requireThat(evaluatedBetween(script, 100, SelectionFixture.REPLACEMENT_BASE), "evaluatedFailedSets").
 			isEqualTo(0L);
 		requireThat(selection.cacheUses().size(), "triedTiers").isEqualTo(1);
@@ -501,10 +503,10 @@ public final class AlteredAssertionCheckTest
 		requireThat(sets.get(1).turns().getFirst(), "replacementTurn").contains("Altered condition 2 of version 0.").
 			doesNotContain("Altered condition 1 of version 0.");
 		requireThat(result.cache().trials().size(), "storedTrials").isEqualTo(TUNING_TRIALS);
-		for (MadeUpTrial trial : result.cache().trials())
+		for (EvaluatorTrial trial : result.cache().trials())
 			requireThat(trial.id(), "storedTrialId").contains("t10");
 		CacheEntry entry = entry(result.cache(), CLAUDE, CLAUDE_LOW);
-		requireThat(entry.check(), "entryCheck").isEqualTo(AlteredAssertionCheckResult.PASSED);
+		requireThat(entry.check(), "entryCheck").isEqualTo(WordingSensitivityCheckResult.PASSED);
 		requireThat(script.checks.stream().filter(request -> request.role() != SessionRole.EVALUATOR).count(),
 			"alteredTextSessions").isEqualTo(1L);
 	}
@@ -528,10 +530,10 @@ public final class AlteredAssertionCheckTest
 		requireThat(tuningSets(script).size(), "sets").isEqualTo(3);
 		requireThat(assertionCertificationSets(script).size(), "assertionCertificationSets").isEqualTo(0);
 		requireThat(selection.evaluator().agent(), "agent").isEqualTo(AssertionEvaluatorTiers.XHIGH_AGENT);
-		requireThat(selection.reason(), "reason").isEqualTo(EvaluatorSelection.ALTERED_CHECK_FAILED);
+		requireThat(selection.reason(), "reason").isEqualTo(EvaluatorSelection.TRIALS_IGNORE_WORDING);
 		requireThat(selection.assertionText(), "assertionText").isEqualTo(SelectionFixture.ORIGINAL_TEXT);
 		requireThat(entry(result.cache(), CLAUDE, CLAUDE_LOW).check(), "entryCheck").
-			isEqualTo(AlteredAssertionCheckResult.FAILED);
+			isEqualTo(WordingSensitivityCheckResult.FAILED);
 	}
 
 	/**
@@ -542,8 +544,8 @@ public final class AlteredAssertionCheckTest
 	 */
 	private static List<SessionRequest> assertionCertificationSets(SelectionScript script)
 	{
-		return script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).stream().
-			filter(request -> request.turns().getFirst().contains("Write exactly 59 made-up trials")).toList();
+		return script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).stream().
+			filter(request -> request.turns().getFirst().contains("Write exactly 59 evaluator trials")).toList();
 	}
 
 	/**
@@ -554,8 +556,8 @@ public final class AlteredAssertionCheckTest
 	 */
 	private static List<SessionRequest> tuningSets(SelectionScript script)
 	{
-		return script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).stream().
-			filter(request -> request.turns().getFirst().contains("Write at least 40 made-up trials")).toList();
+		return script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).stream().
+			filter(request -> request.turns().getFirst().contains("Write at least 40 evaluator trials")).toList();
 	}
 
 	/**
@@ -699,7 +701,7 @@ public final class AlteredAssertionCheckTest
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path root = cleanup.add(Files.createTempDirectory("altered-assertion-check"));
+			Path root = cleanup.add(Files.createTempDirectory("wording-sensitivity-check"));
 			Path project = Files.createDirectory(root.resolve("project"));
 			Path authorDirectory = Files.createDirectory(root.resolve("author"));
 			Path scratch = Files.createDirectory(root.resolve("scratch"));

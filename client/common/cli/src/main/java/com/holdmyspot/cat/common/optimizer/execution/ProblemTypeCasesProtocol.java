@@ -239,7 +239,7 @@ public final class ProblemTypeCasesProtocol
 	 */
 	private static SessionRequest request(Path directory, TrialProfile profile, String turn)
 	{
-		return new SessionRequest(SessionRole.MADE_UP_TRIALS_AUTHOR, Part.DEVELOPMENT, directory, List.of(turn),
+		return new SessionRequest(SessionRole.EVALUATOR_TRIALS_AUTHOR, Part.DEVELOPMENT, directory, List.of(turn),
 			List.of(), TIME_LIMIT, profile);
 	}
 

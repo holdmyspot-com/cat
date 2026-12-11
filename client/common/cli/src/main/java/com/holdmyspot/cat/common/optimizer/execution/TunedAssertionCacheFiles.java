@@ -101,7 +101,7 @@ public final class TunedAssertionCacheFiles
 		strings(identityNode.putArray("fixture_digests"), identity.fixtureDigests());
 		identityNode.put("assertion_digest", identity.assertionDigest());
 		ArrayNode trials = tuning.putArray(TRIALS);
-		for (MadeUpTrial trial : cache.trials())
+		for (EvaluatorTrial trial : cache.trials())
 			trials.add(trialNode(json, trial));
 		files.put(TUNING, bytes(json, tuning));
 		for (CacheEntry entry : cache.entries())
@@ -166,7 +166,7 @@ public final class TunedAssertionCacheFiles
 		JsonNode trialNodes = tuning.get(TRIALS);
 		if (trialNodes == null || !trialNodes.isArray())
 			throw problem(location, TRIALS + " must be an array");
-		List<MadeUpTrial> trials = new ArrayList<>();
+		List<EvaluatorTrial> trials = new ArrayList<>();
 		for (JsonNode trial : trialNodes)
 			trials.add(trial(trial, location));
 		List<CacheEntry> entries = new ArrayList<>();
@@ -232,7 +232,7 @@ public final class TunedAssertionCacheFiles
 	 * @param trial the trial
 	 * @return the node
 	 */
-	private static ObjectNode trialNode(JsonMapper json, MadeUpTrial trial)
+	private static ObjectNode trialNode(JsonMapper json, EvaluatorTrial trial)
 	{
 		ObjectNode node = json.createObjectNode();
 		node.put("id", trial.id());
@@ -249,7 +249,7 @@ public final class TunedAssertionCacheFiles
 		if (trial.projectChanges() != null)
 		{
 			ArrayNode changes = node.putArray("project_changes");
-			for (MadeUpTrial.ProjectChange change : trial.projectChanges())
+			for (EvaluatorTrial.ProjectChange change : trial.projectChanges())
 			{
 				ObjectNode changeNode = changes.addObject();
 				changeNode.put("path", change.path());
@@ -321,9 +321,9 @@ public final class TunedAssertionCacheFiles
 	{
 		JsonNode node = object(json, content, location, ENTRY_FIELDS);
 		requireVersion(node, location);
-		AlteredAssertionCheckResult check = null;
+		WordingSensitivityCheckResult check = null;
 		String checkName = text(node, "check", location);
-		for (AlteredAssertionCheckResult candidate : AlteredAssertionCheckResult.values())
+		for (WordingSensitivityCheckResult candidate : WordingSensitivityCheckResult.values())
 		{
 			if (EnumNames.lowerCase(candidate).equals(checkName))
 				check = candidate;
@@ -365,7 +365,7 @@ public final class TunedAssertionCacheFiles
 	 * @return the trial
 	 * @throws ScenarioFormatException if the node does not follow the format
 	 */
-	private static MadeUpTrial trial(JsonNode node, String location) throws ScenarioFormatException
+	private static EvaluatorTrial trial(JsonNode node, String location) throws ScenarioFormatException
 	{
 		if (!node.isObject())
 			throw problem(location, "each trial must be an object");
@@ -373,9 +373,9 @@ public final class TunedAssertionCacheFiles
 		JsonNode testCase = node.get("test_case");
 		if (testCase == null || !testCase.isInt())
 			throw problem(location, "test_case must be an integer");
-		MadeUpTrial.Kind kind = null;
+		EvaluatorTrial.Kind kind = null;
 		String kindName = text(node, "kind", location);
-		for (MadeUpTrial.Kind candidate : MadeUpTrial.Kind.values())
+		for (EvaluatorTrial.Kind candidate : EvaluatorTrial.Kind.values())
 		{
 			if (EnumNames.lowerCase(candidate).equals(kindName))
 				kind = candidate;
@@ -409,7 +409,7 @@ public final class TunedAssertionCacheFiles
 			responses.add(messages);
 		}
 		JsonNode activity = node.get("activity");
-		List<MadeUpTrial.ProjectChange> changes = null;
+		List<EvaluatorTrial.ProjectChange> changes = null;
 		JsonNode changeNodes = node.get("project_changes");
 		if (changeNodes != null)
 		{
@@ -424,12 +424,12 @@ public final class TunedAssertionCacheFiles
 				String content = null;
 				if (change.has("content"))
 					content = text(change, "content", location);
-				changes.add(new MadeUpTrial.ProjectChange(text(change, "path", location), content));
+				changes.add(new EvaluatorTrial.ProjectChange(text(change, "path", location), content));
 			}
 		}
 		try
 		{
-			return new MadeUpTrial(text(node, "id", location), testCase.intValue(), text(node, "trial_class", location),
+			return new EvaluatorTrial(text(node, "id", location), testCase.intValue(), text(node, "trial_class", location),
 				kind, verdict, text(node, "intent", location), responses, activity, changes);
 		}
 		catch (IllegalArgumentException e)

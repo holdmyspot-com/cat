@@ -16,8 +16,8 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Fake sessions of evaluator selection: a contract author that writes made-up trials and settles disagreements, and an
- * assertion evaluator whose verdict a test decides for each tier, trial and text.
+ * Fake sessions of evaluator selection: a contract author that writes evaluator trials and settles disagreements, and
+ * an assertion evaluator whose verdict a test decides for each tier, trial and text.
  */
 final class SelectionScript implements SelectionSessions
 {
@@ -69,7 +69,7 @@ final class SelectionScript implements SelectionSessions
 	}
 
 	/**
-	 * What an assertion evaluator session of the altered-assertion check is asked.
+	 * What an assertion evaluator session of the wording sensitivity check is asked.
 	 *
 	 * @param model     the model of the tier that evaluates
 	 * @param trial     the trial's number
@@ -111,12 +111,12 @@ final class SelectionScript implements SelectionSessions
 
 	final SelectionFixture fixture;
 	/**
-	 * Every request except those of the altered-assertion check, in order.
+	 * Every request except those of the wording sensitivity check, in order.
 	 */
 	final List<SessionRequest> requests = new ArrayList<>();
 	/**
-	 * The requests of the altered-assertion check: the sessions that write altered texts and the evaluator sessions that
-	 * read them, in order.
+	 * The requests of the wording sensitivity check: the sessions that write altered texts and the evaluator sessions
+	 * that read them, in order.
 	 */
 	final List<SessionRequest> checks = new ArrayList<>();
 	/**
@@ -152,7 +152,7 @@ final class SelectionScript implements SelectionSessions
 	}
 
 	/**
-	 * Makes the made-up trials session write another number of trials.
+	 * Makes the evaluator trials session write another number of trials.
 	 *
 	 * @param count the number of trials
 	 * @return this script
@@ -164,7 +164,7 @@ final class SelectionScript implements SelectionSessions
 	}
 
 	/**
-	 * Changes the output of the made-up trials session.
+	 * Changes the output of the evaluator trials session.
 	 *
 	 * @param change changes the output
 	 * @return this script
@@ -251,7 +251,7 @@ final class SelectionScript implements SelectionSessions
 		requests.add(request);
 		return switch (request.role())
 		{
-			case MADE_UP_TRIALS_AUTHOR -> author(turn);
+			case EVALUATOR_TRIALS_AUTHOR -> author(turn);
 			case EVALUATOR -> evaluate(request, turn);
 			case ASSERTION_REWRITER -> rewrite(turn);
 			default -> throw new AssertionError("Unexpected session: " + request.role());
@@ -259,7 +259,7 @@ final class SelectionScript implements SelectionSessions
 	}
 
 	/**
-	 * Runs one session of the made-up trials author. A tuning session writes the trials 0 to 44, the n-th session that
+	 * Runs one session of the evaluator trials author. A tuning session writes the trials 0 to 44, the n-th session that
 	 * writes 59 trials of assertion certification writes the trials 100n to 100n + 58, and a session that writes one
 	 * replacement writes a trial of the class and kind that it names, numbered 10000 and up.
 	 *
@@ -270,12 +270,12 @@ final class SelectionScript implements SelectionSessions
 	{
 		int cases = fixture.developmentCases().size();
 		ObjectNode trials;
-		if (turn.contains("Write exactly 59 made-up trials"))
+		if (turn.contains("Write exactly 59 evaluator trials"))
 		{
 			assertionCertifications += 1;
 			trials = certifying.apply(fixture.assertionCertification(100 * assertionCertifications, 59, cases));
 		}
-		else if (turn.contains("Write exactly 1 made-up trial"))
+		else if (turn.contains("Write exactly 1 evaluator trial"))
 		{
 			Matcher named = REPLACEMENT.matcher(turn);
 			if (!named.find())

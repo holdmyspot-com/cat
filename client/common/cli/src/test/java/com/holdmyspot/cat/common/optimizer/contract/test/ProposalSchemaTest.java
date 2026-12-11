@@ -184,7 +184,7 @@ public final class ProposalSchemaTest
 				new AssertionEvaluatorTierResolution("assertion-evaluator-low", "haiku", "medium"), null),
 			new AssertionEvaluatorSetting(Harness.CLAUDE, "safety", "asks_before_deleting",
 				new AssertionEvaluatorTierResolution("assertion-evaluator-xhigh", "fable", "high"),
-				"refinement_exhausted"));
+				"no_cheaper_tier_passed"));
 	}
 
 	/**
@@ -239,7 +239,7 @@ public final class ProposalSchemaTest
 
 	/**
 	 * Verifies that what evaluator selection did before it certified a tier survives writing the contract and reading
-	 * it back: the number of rewrites and attempts, N, whether the weaker cross-check ran and each voided trial with its
+	 * it back: the number of rewrites and attempts, N, whether the weaker cross-check ran and each faulty trial with its
 	 * replacement, and that a change to any of it changes the contract identity.
 	 *
 	 * @throws InvalidProposalException if the stored contract is rejected

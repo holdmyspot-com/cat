@@ -1,12 +1,12 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
-	"title": "Made-up trials",
+	"title": "Evaluator trials",
 	"type": "object",
 	"additionalProperties": false,
 	"required": ["trials"],
 	"properties": {
 		"trials": {
-			"description": "The made-up trials, each answering one development test case.",
+			"description": "The evaluator trials, each answering one development test case.",
 			"type": "array",
 			"minItems": 40,
 			"items": {
@@ -14,7 +14,7 @@
 				"additionalProperties": false,
 				"required": ["id", "test_case", "class", "kind", "expected_verdict", "intent", "trial_response", "trial_activity", "project_changes"],
 				"properties": {
-					"id": {"description": "A name that is unique among the made-up trials.", "type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+					"id": {"description": "A name that is unique among the evaluator trials.", "type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
 					"test_case": {"description": "The number of the development test case that the trial answers.", "type": "integer", "minimum": 1},
 					"class": {"description": "A boundary class of the development test cases, or a behavior of the requirement.", "type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
 					"kind": {"description": "A clear_pass expects pass and a clear_fail expects fail.", "enum": ["clear_pass", "clear_fail", "near_boundary"]},

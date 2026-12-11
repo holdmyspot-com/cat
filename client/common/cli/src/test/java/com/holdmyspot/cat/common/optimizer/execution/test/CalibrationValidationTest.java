@@ -6,7 +6,7 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionVerdict;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelection;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult;
-import com.holdmyspot.cat.common.optimizer.execution.MadeUpTrial;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrial;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionHarness;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -77,7 +77,7 @@ public final class CalibrationValidationTest
 		requireThat(certified.size(), "lowEvaluations").isEqualTo(59);
 		requireThat(new HashSet<>(certified).size(), "distinct").isEqualTo(59);
 		requireThat(SelectionFixture.evaluatorModels(script.requests).contains(XHIGH), "xhighSession").isFalse();
-		requireThat(script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).size(), "authorSessions").isEqualTo(2);
+		requireThat(script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).size(), "authorSessions").isEqualTo(2);
 	}
 
 	/**
@@ -111,7 +111,7 @@ public final class CalibrationValidationTest
 		requireThat(failed.mismatches().size(), "mismatches").isEqualTo(1);
 		EvaluatorSelectionResult.Mismatch mismatch = failed.mismatches().getFirst();
 		requireThat(mismatch.trial().id(), "mismatchId").isEqualTo("c1-t105");
-		requireThat(mismatch.voided(), "voided").isFalse();
+		requireThat(mismatch.faulty(), "faulty").isFalse();
 		requireThat(mismatch.verdict().verdict(), "tierVerdict").isNotEqualTo(mismatch.trial().expectedVerdict());
 		for (AssertionVerdict crossCheck : mismatch.crossCheck())
 			requireThat(crossCheck.verdict(), "crossCheck").isEqualTo(mismatch.trial().expectedVerdict());
@@ -119,7 +119,7 @@ public final class CalibrationValidationTest
 		requireThat(selection.validation().trialCount(), "N").isEqualTo(59);
 
 		// The mismatched trial joined the tuning trials with its expected verdict
-		MadeUpTrial joined = trial(selection.trials(), "c1-t105");
+		EvaluatorTrial joined = trial(selection.trials(), "c1-t105");
 		requireThat(joined.expectedVerdict(), "joinedExpected").isEqualTo(mismatch.trial().expectedVerdict());
 		// The failed verdict was not carried over: the tier evaluated the joined trial in two fresh sessions
 		long underOriginalText = evaluationRequests(script, LOW).stream().
@@ -131,7 +131,7 @@ public final class CalibrationValidationTest
 		requireThat(rewrites.getFirst().turns().getFirst(), "rewriteRequest").contains("[t105] Reply");
 		requireThat(selection.rewrites().size(), "rewrites").isEqualTo(1);
 		requireThat(selection.assertionText(), "assertionText").contains("version 1");
-		requireThat(script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).size(), "authorSessions").isEqualTo(3);
+		requireThat(script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).size(), "authorSessions").isEqualTo(3);
 		for (SessionRequest request : evaluationRequests(script, LOW))
 		{
 			int number = number(request);
@@ -141,7 +141,7 @@ public final class CalibrationValidationTest
 	}
 
 	/**
-	 * Verifies that a mismatch on which both xhigh-tier evaluators side with the tier is voided, that with one harness
+	 * Verifies that a mismatch on which both xhigh-tier evaluators side with the tier is faulty, that with one harness
 	 * two sessions of its xhigh-tier evaluator check it and the weaker check is recorded, that a session which sees no
 	 * verdict writes a replacement of the same class and kind, which the tier evaluates, and that N stays 59.
 	 *
@@ -168,29 +168,29 @@ public final class CalibrationValidationTest
 		EvaluatorSelectionResult.Attempt attempt = selection.validation().attempts().getFirst();
 		requireThat(attempt.passed(), "passed").isTrue();
 		requireThat(attempt.mismatches().size(), "mismatches").isEqualTo(1);
-		EvaluatorSelectionResult.Mismatch voided = attempt.mismatches().getFirst();
-		requireThat(voided.voided(), "voided").isTrue();
-		requireThat(voided.trial().id(), "voidedId").isEqualTo("c1-t105");
-		requireThat(voided.replacement().trialClass(), "replacementClass").isEqualTo(voided.trial().trialClass());
-		requireThat(voided.replacement().kind(), "replacementKind").isEqualTo(voided.trial().kind());
+		EvaluatorSelectionResult.Mismatch faulty = attempt.mismatches().getFirst();
+		requireThat(faulty.faulty(), "faulty").isTrue();
+		requireThat(faulty.trial().id(), "faultyId").isEqualTo("c1-t105");
+		requireThat(faulty.replacement().trialClass(), "replacementClass").isEqualTo(faulty.trial().trialClass());
+		requireThat(faulty.replacement().kind(), "replacementKind").isEqualTo(faulty.trial().kind());
 		requireThat(attempt.trials().size(), "trials").isEqualTo(59);
-		requireThat(attempt.trials().contains(voided.trial()), "containsVoided").isFalse();
-		requireThat(attempt.trials().contains(voided.replacement()), "containsReplacement").isTrue();
+		requireThat(attempt.trials().contains(faulty.trial()), "containsFaulty").isFalse();
+		requireThat(attempt.trials().contains(faulty.replacement()), "containsReplacement").isTrue();
 		requireThat(selection.validation().trialCount(), "N").isEqualTo(59);
 		requireThat(selection.validation().weakerCheck(), "weakerCheck").isTrue();
 
 		// Two sessions of the one harness's xhigh-tier evaluator checked the mismatch, and no other
 		requireThat(evaluated(script, XHIGH), "xhighEvaluations").isEqualTo(List.of(105, 105));
-		// The replacement was evaluated by the tier that voided its predecessor
+		// The replacement was evaluated by the tier that faulty its predecessor
 		requireThat(assertionCertification(script, LOW).contains(10_001), "replacementEvaluated").isTrue();
-		// The session that wrote the replacement saw neither the voided trial nor any verdict
-		List<SessionRequest> writers = script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR);
+		// The session that wrote the replacement saw neither the faulty trial nor any verdict
+		List<SessionRequest> writers = script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR);
 		requireThat(writers.size(), "authorSessions").isEqualTo(3);
 		String replacementRequest = writers.get(2).turns().getFirst();
-		requireThat(replacementRequest, "replacementRequest").contains("Write exactly 1 made-up trial").
+		requireThat(replacementRequest, "replacementRequest").contains("Write exactly 1 evaluator trial").
 			doesNotContain("[t105]").doesNotContain("The evidence decides it.").doesNotContain(XHIGH).doesNotContain(LOW);
 
-		// The selection record keeps N, the weaker check and the attempt's voided trial with its replacement
+		// The selection record keeps N, the weaker check and the attempt's faulty trial with its replacement
 		RecordedSelection recorded = RecordedSelection.of("brief_answer", SelectionFixture.ASSERTION_ID, "identity",
 			SelectionFixture.ORIGINAL_TEXT, selection, List.of());
 		RecordedValidation validation = recorded.validation();
@@ -198,29 +198,29 @@ public final class CalibrationValidationTest
 		requireThat(validation.weakerCheck(), "recordedWeakerCheck").isTrue();
 		requireThat(validation.attempts().size(), "recordedAttempts").isEqualTo(1);
 		RecordedValidation.Mismatch kept = validation.attempts().getFirst().mismatches().getFirst();
-		requireThat(kept.trialId(), "recordedVoided").isEqualTo("c1-t105");
-		requireThat(kept.voided(), "recordedVoidedFlag").isTrue();
-		requireThat(kept.replacementId(), "recordedReplacement").isEqualTo(voided.replacement().id());
+		requireThat(kept.trialId(), "recordedFaulty").isEqualTo("c1-t105");
+		requireThat(kept.faulty(), "recordedFaultyFlag").isTrue();
+		requireThat(kept.replacementId(), "recordedReplacement").isEqualTo(faulty.replacement().id());
 		requireThat(kept.crossCheck().size(), "recordedCrossCheck").isEqualTo(2);
-		requireThat(recorded.setting().evidence().replacedTrials().getFirst().voidedId(), "settingVoided").
+		requireThat(recorded.setting().evidence().replacedTrials().getFirst().faultyId(), "settingFaulty").
 			isEqualTo("c1-t105");
 		requireThat(recorded.setting().evidence().replacedTrials().getFirst().replacementId(), "settingReplacement").
-			isEqualTo(voided.replacement().id());
+			isEqualTo(faulty.replacement().id());
 	}
 
 	/**
-	 * Verifies that an attempt with 10 void trials replaces each of them, that the replacements are not counted among
-	 * the 59, and that the attempt passes.
+	 * Verifies that an attempt with 10 faulty evaluator-trials replaces each of them, that the replacements are not
+	 * counted among the 59, and that the attempt passes.
 	 *
 	 * @throws IOException          if a session or a directory fails
 	 * @throws InterruptedException if the operation is interrupted
 	 */
 	@Test
-	public void tenVoidTrialsAreReplaced() throws IOException, InterruptedException
+	public void tenFaultyTrialsAreReplaced() throws IOException, InterruptedException
 	{
 		// Requirement: R-L27
 		// The cheapest tier and the xhigh tier read each of the trials 100 to 109 against the author's expected verdict
-		SelectionScript script = script(evaluation -> voidingTrials(evaluation, 100, 10));
+		SelectionScript script = script(evaluation -> faultyTrials(evaluation, 100, 10));
 		EvaluatorSelectionResult result = select(script);
 
 		EvaluatorSelectionResult.HarnessSelection selection = only(result);
@@ -229,13 +229,13 @@ public final class CalibrationValidationTest
 		EvaluatorSelectionResult.Attempt attempt = selection.validation().attempts().getFirst();
 		requireThat(attempt.passed(), "passed").isTrue();
 		requireThat(attempt.mismatches().size(), "mismatches").isEqualTo(10);
-		requireThat(attempt.mismatches().stream().allMatch(EvaluatorSelectionResult.Mismatch::voided), "allVoided").
+		requireThat(attempt.mismatches().stream().allMatch(EvaluatorSelectionResult.Mismatch::faulty), "allFaulty").
 			isTrue();
 		requireThat(attempt.trials().size(), "trials").isEqualTo(59);
 		requireThat(selection.validation().trialCount(), "N").isEqualTo(59);
 		// Each of the 10 replacements was written by its own session and was evaluated once
-		long replacementSessions = script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).stream().
-			filter(request -> request.turns().getFirst().contains("Write exactly 1 made-up trial")).count();
+		long replacementSessions = script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).stream().
+			filter(request -> request.turns().getFirst().contains("Write exactly 1 evaluator trial")).count();
 		requireThat(replacementSessions, "replacementSessions").isEqualTo(10L);
 		requireThat(assertionCertification(script,
 			LOW).stream().filter(number -> number >= SelectionFixture.REPLACEMENT_BASE).
@@ -243,19 +243,19 @@ public final class CalibrationValidationTest
 	}
 
 	/**
-	 * Verifies that the 11th void trial of an attempt is not replaced and fails the attempt, with the 10 earlier void
-	 * trials replaced, that the 11th trial joins the assertion tuning trials as any other mismatch does, and that the
-	 * next attempt validates 59 new trials.
+	 * Verifies that the 11th faulty evaluator-trial of an attempt is not replaced and fails the attempt, with the 10
+	 * earlier faulty trials replaced, that the 11th trial joins the assertion tuning trials as any other mismatch does,
+	 * and that the next attempt validates 59 new trials.
 	 *
 	 * @throws IOException          if a session or a directory fails
 	 * @throws InterruptedException if the operation is interrupted
 	 */
 	@Test
-	public void eleventhVoidTrialFailsTheAttempt() throws IOException, InterruptedException
+	public void eleventhFaultyTrialFailsTheAttempt() throws IOException, InterruptedException
 	{
 		// Requirement: R-L27
 		// The cheapest tier and the xhigh tier read each of the trials 100 to 110 against the author's expected verdict
-		SelectionScript script = script(evaluation -> voidingTrials(evaluation, 100, 11));
+		SelectionScript script = script(evaluation -> faultyTrials(evaluation, 100, 11));
 		EvaluatorSelectionResult result = select(script);
 
 		EvaluatorSelectionResult.HarnessSelection selection = only(result);
@@ -263,21 +263,21 @@ public final class CalibrationValidationTest
 		requireThat(selection.validation().attempts().size(), "attempts").isEqualTo(2);
 		EvaluatorSelectionResult.Attempt failed = selection.validation().attempts().getFirst();
 		requireThat(failed.passed(), "failedPassed").isFalse();
-		requireThat(failed.reason(), "failedReason").isEqualTo(EvaluatorSelection.VOID_TRIAL_CAP);
+		requireThat(failed.reason(), "failedReason").isEqualTo(EvaluatorSelection.TOO_MANY_FAULTY_TRIALS);
 		requireThat(failed.mismatches().size(), "mismatches").isEqualTo(11);
-		requireThat(failed.mismatches().stream().filter(EvaluatorSelectionResult.Mismatch::voided).count(),
-			"voidedTrials").isEqualTo(10L);
+		requireThat(failed.mismatches().stream().filter(EvaluatorSelectionResult.Mismatch::faulty).count(),
+			"faultyTrials").isEqualTo(10L);
 		EvaluatorSelectionResult.Mismatch eleventh = failed.mismatches().getLast();
 		requireThat(eleventh.trial().id(), "eleventhId").isEqualTo("c1-t110");
-		requireThat(eleventh.voided(), "eleventhVoided").isFalse();
+		requireThat(eleventh.faulty(), "eleventhFaulty").isFalse();
 		requireThat(eleventh.replacement(), "eleventhReplacement").isNull();
-		long replacementSessions = script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).stream().
-			filter(request -> request.turns().getFirst().contains("Write exactly 1 made-up trial")).count();
+		long replacementSessions = script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).stream().
+			filter(request -> request.turns().getFirst().contains("Write exactly 1 evaluator trial")).count();
 		requireThat(replacementSessions, "replacementSessions").isEqualTo(10L);
 		// The 11th trial joined the tuning trials with its expected verdict, as a mismatch that fails the attempt does
 		requireThat(trial(selection.trials(), "c1-t110").expectedVerdict(), "joinedExpected").
 			isEqualTo(eleventh.trial().expectedVerdict());
-		// The next attempt validated 59 new trials, which no tier voided
+		// The next attempt validated 59 new trials, which no tier faulty
 		EvaluatorSelectionResult.Attempt second = selection.validation().attempts().get(1);
 		requireThat(second.passed(), "secondPassed").isTrue();
 		requireThat(second.reason(), "secondReason").isNull();
@@ -287,17 +287,17 @@ public final class CalibrationValidationTest
 		RecordedSelection recorded = RecordedSelection.of("brief_answer", SelectionFixture.ASSERTION_ID, "identity",
 			SelectionFixture.ORIGINAL_TEXT, selection, List.of());
 		RecordedValidation.Attempt kept = recorded.validation().attempts().getFirst();
-		requireThat(kept.reason(), "recordedReason").isEqualTo(EvaluatorSelection.VOID_TRIAL_CAP);
-		requireThat(kept.mismatches().getLast().voided(), "recordedEleventhVoided").isFalse();
+		requireThat(kept.reason(), "recordedReason").isEqualTo(EvaluatorSelection.TOO_MANY_FAULTY_TRIALS);
+		requireThat(kept.mismatches().getLast().faulty(), "recordedEleventhFaulty").isFalse();
 		requireThat(recorded.validation().attempts().get(1).reason(), "recordedSecondReason").isNull();
 		// The tier that passed on the second attempt is the evaluator, with no reason
 		requireThat(recorded.setting().reason(), "settingReason").isNull();
 	}
 
 	/**
-	 * Verifies that a harness whose last validation attempt ended at the cap on void trials ends with its xhigh-tier
-	 * evaluator, with the cap as the reason in the selection and in the evaluator setting, after two attempts at each
-	 * of the three cheaper tiers.
+	 * Verifies that a harness whose last validation attempt ended at the cap on faulty evaluator-trials ends with its
+	 * xhigh-tier evaluator, with the cap as the reason in the selection and in the evaluator setting, after two attempts
+	 * at each of the three cheaper tiers.
 	 *
 	 * @throws IOException          if a session or a directory fails
 	 * @throws InterruptedException if the operation is interrupted
@@ -307,7 +307,7 @@ public final class CalibrationValidationTest
 	{
 		// Requirement: R-L27
 		// Each tier reads the trials 0 to 10 of each of its own two sets against the author, and the xhigh tier sides with
-		// it, so that the 11th void trial of each attempt fails the attempt
+		// it, so that the 11th faulty evaluator-trial of each attempt fails the attempt
 		SelectionScript script = script(evaluation ->
 		{
 			String expected = SelectionFixture.expectedOf(evaluation.trial());
@@ -329,15 +329,15 @@ public final class CalibrationValidationTest
 
 		EvaluatorSelectionResult.HarnessSelection selection = only(result);
 		requireThat(selection.evaluator().agent(), "agent").isEqualTo(AssertionEvaluatorTiers.XHIGH_AGENT);
-		requireThat(selection.reason(), "reason").isEqualTo(EvaluatorSelection.VOID_TRIAL_CAP);
+		requireThat(selection.reason(), "reason").isEqualTo(EvaluatorSelection.TOO_MANY_FAULTY_TRIALS);
 		List<EvaluatorSelectionResult.Attempt> attempts = selection.validation().attempts();
 		requireThat(attempts.stream().map(attempt -> attempt.tier().model()).toList(), "attemptTiers").
 			isEqualTo(List.of(LOW, LOW, MEDIUM, MEDIUM, HIGH, HIGH));
-		requireThat(attempts.stream().allMatch(attempt -> EvaluatorSelection.VOID_TRIAL_CAP.equals(attempt.reason())),
-			"everyAttemptCapped").isTrue();
+		requireThat(attempts.stream().allMatch(attempt ->
+			EvaluatorSelection.TOO_MANY_FAULTY_TRIALS.equals(attempt.reason())), "everyAttemptCapped").isTrue();
 		RecordedSelection recorded = RecordedSelection.of("brief_answer", SelectionFixture.ASSERTION_ID, "identity",
 			SelectionFixture.ORIGINAL_TEXT, selection, List.of());
-		requireThat(recorded.setting().reason(), "settingReason").isEqualTo(EvaluatorSelection.VOID_TRIAL_CAP);
+		requireThat(recorded.setting().reason(), "settingReason").isEqualTo(EvaluatorSelection.TOO_MANY_FAULTY_TRIALS);
 		requireThat(recorded.setting().tunedText(), "settingText").isNull();
 	}
 
@@ -369,7 +369,7 @@ public final class CalibrationValidationTest
 
 		EvaluatorSelectionResult.HarnessSelection claude = result.harnesses().get(0);
 		requireThat(claude.validation().weakerCheck(), "claudeWeaker").isFalse();
-		requireThat(claude.validation().attempts().getFirst().mismatches().getFirst().voided(), "voided").isTrue();
+		requireThat(claude.validation().attempts().getFirst().mismatches().getFirst().faulty(), "faulty").isTrue();
 		requireThat(claude.validation().trialCount(), "claudeN").isEqualTo(59);
 		EvaluatorSelectionResult.HarnessSelection codex = result.harnesses().get(1);
 		requireThat(codex.validation().trialCount(), "codexN").isEqualTo(59);
@@ -380,7 +380,7 @@ public final class CalibrationValidationTest
 
 	/**
 	 * Verifies that a mismatch on which the xhigh-tier evaluators disagree with each other counts: the attempt fails
-	 * and the trial is not voided or replaced.
+	 * and the trial is not faulty or replaced.
 	 *
 	 * @throws IOException          if a session or a directory fails
 	 * @throws InterruptedException if the operation is interrupted
@@ -407,13 +407,13 @@ public final class CalibrationValidationTest
 		EvaluatorSelectionResult.HarnessSelection selection = only(result);
 		EvaluatorSelectionResult.Attempt first = selection.validation().attempts().getFirst();
 		requireThat(first.passed(), "firstPassed").isFalse();
-		requireThat(first.mismatches().getFirst().voided(), "voided").isFalse();
+		requireThat(first.mismatches().getFirst().faulty(), "faulty").isFalse();
 		requireThat(first.mismatches().getFirst().replacement(), "replacement").isNull();
 		requireThat(first.mismatches().getFirst().crossCheck().stream().map(AssertionVerdict::verdict).distinct().
 			count(), "crossCheckVerdicts").isEqualTo(2L);
 		requireThat(first.trials().size(), "firstTrials").isEqualTo(59);
-		for (SessionRequest request : script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR))
-			requireThat(request.turns().getFirst(), "authorRequest").doesNotContain("Write exactly 1 made-up trial");
+		for (SessionRequest request : script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR))
+			requireThat(request.turns().getFirst(), "authorRequest").doesNotContain("Write exactly 1 evaluator trial");
 		// The joined trial agrees in both fresh sessions, so the second attempt needs no rewrite and passes
 		requireThat(script.rewrites(), "rewrites").isEqualTo(0);
 		requireThat(selection.validation().attempts().size(), "attempts").isEqualTo(2);
@@ -468,7 +468,7 @@ public final class CalibrationValidationTest
 			filter(entry -> entry.model().equals(LOW)).findFirst().orElseThrow().text());
 		List<Integer> lowAssertionCertification = assertionCertification(script, LOW);
 		requireThat(lowAssertionCertification.size(), "lowAssertionCertificationEvaluations").isEqualTo(2 * 59 + 4);
-		requireThat(script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).size(), "authorSessions").isEqualTo(4);
+		requireThat(script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).size(), "authorSessions").isEqualTo(4);
 		// The 59 trials of each attempt are different trials, so each is evaluated once. The only trial that is evaluated
 		// again is the joined one of the first attempt, in two fresh sessions under the original text and in two under
 		// the rewritten text. The second attempt's joined trial is not evaluated by the cheapest tier, because no third
@@ -510,7 +510,7 @@ public final class CalibrationValidationTest
 
 		EvaluatorSelectionResult.HarnessSelection selection = only(result);
 		requireThat(selection.evaluator().agent(), "agent").isEqualTo(AssertionEvaluatorTiers.XHIGH_AGENT);
-		requireThat(selection.reason(), "reason").isEqualTo(EvaluatorSelection.VALIDATION_FAILED);
+		requireThat(selection.reason(), "reason").isEqualTo(EvaluatorSelection.ASSERTION_CERTIFICATION_FAILED);
 		List<EvaluatorSelectionResult.Attempt> attempts = selection.validation().attempts();
 		requireThat(attempts.stream().map(attempt -> attempt.tier().model()).toList(), "attemptTiers").
 			isEqualTo(List.of(LOW, LOW, MEDIUM, MEDIUM, HIGH, HIGH));
@@ -521,8 +521,9 @@ public final class CalibrationValidationTest
 		RecordedSelection recorded = RecordedSelection.of("brief_answer", SelectionFixture.ASSERTION_ID, "identity",
 			SelectionFixture.ORIGINAL_TEXT, selection, List.of());
 		requireThat(recorded.setting().tunedText(), "settingText").isNull();
-		requireThat(recorded.setting().reason(), "settingReason").isEqualTo(EvaluatorSelection.VALIDATION_FAILED);
-		requireThat(script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).size(), "authorSessions").isEqualTo(7);
+		requireThat(recorded.setting().reason(), "settingReason").
+			isEqualTo(EvaluatorSelection.ASSERTION_CERTIFICATION_FAILED);
+		requireThat(script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).size(), "authorSessions").isEqualTo(7);
 		// The xhigh tier only cross-checked the six mismatches, two sessions each, and was not validated itself
 		requireThat(evaluated(script, XHIGH).size(), "xhighEvaluations").isEqualTo(12);
 		for (int tier = 0; tier < 3; ++tier)
@@ -647,8 +648,8 @@ public final class CalibrationValidationTest
 		requireThat(numbers.stream().filter(number -> number == 100).count(), "firstTrial").isEqualTo(1L);
 		requireThat(numbers.stream().filter(number -> number >= SelectionFixture.REPLACEMENT_BASE).count(),
 			"replacements").isEqualTo(1L);
-		long replacementSessions = script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).stream().
-			filter(request -> request.turns().getFirst().contains("Write exactly 1 made-up trial")).count();
+		long replacementSessions = script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).stream().
+			filter(request -> request.turns().getFirst().contains("Write exactly 1 evaluator trial")).count();
 		requireThat(replacementSessions, "replacementSessions").isEqualTo(1L);
 		requireThat(selection.validation().attempts().getFirst().mismatches(), "mismatches").isEmpty();
 	}
@@ -673,7 +674,7 @@ public final class CalibrationValidationTest
 	 * @param count      how many trials, in a row, are read against the expected verdict
 	 * @return {@code pass} or {@code fail}
 	 */
-	private static String voidingTrials(SelectionScript.Evaluation evaluation, int first, int count)
+	private static String faultyTrials(SelectionScript.Evaluation evaluation, int first, int count)
 	{
 		String expected = SelectionFixture.expectedOf(evaluation.trial());
 		boolean against = evaluation.trial() >= first && evaluation.trial() < first + count;
@@ -758,7 +759,7 @@ public final class CalibrationValidationTest
 	 * @param id     the id
 	 * @return the trial
 	 */
-	private static MadeUpTrial trial(List<MadeUpTrial> trials, String id)
+	private static EvaluatorTrial trial(List<EvaluatorTrial> trials, String id)
 	{
 		return trials.stream().filter(trial -> trial.id().equals(id)).findFirst().orElseThrow();
 	}

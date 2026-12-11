@@ -14,30 +14,30 @@ import java.util.List;
  * @param trialCount     N: how many trials of assertion certification the certified tier's verdicts matched
  * @param weakerCheck    {@code true} if two sessions of one harness's xhigh-tier evaluator, and not the xhigh-tier
  *                       evaluators of two harnesses, cross-checked the mismatches
- * @param replacedTrials the trials of assertion certification that were voided, each with the trial that took its place
+ * @param replacedTrials the trials of assertion certification that were faulty, each with the trial that took its place
  */
 public record SelectionEvidence(int rewrites, int attempts, int trialCount, boolean weakerCheck,
 	List<ReplacedTrial> replacedTrials)
 {
 	/**
-	 * a trial of assertion certification that was voided and the trial that took its place.
+	 * a trial of assertion certification that was faulty and the trial that took its place.
 	 *
-	 * @param voidedId      the identifier of the voided trial
+	 * @param faultyId      the identifier of the faulty trial
 	 * @param replacementId the identifier of its replacement
 	 */
-	public record ReplacedTrial(String voidedId, String replacementId)
+	public record ReplacedTrial(String faultyId, String replacementId)
 	{
 		/**
 		 * Creates a pair.
 		 *
-		 * @param voidedId      the identifier of the voided trial
+		 * @param faultyId      the identifier of the faulty trial
 		 * @param replacementId the identifier of its replacement
 		 * @throws NullPointerException     if an argument is null
 		 * @throws IllegalArgumentException if an argument is blank
 		 */
 		public ReplacedTrial
 		{
-			requireThat(voidedId, "voidedId").isNotBlank();
+			requireThat(faultyId, "faultyId").isNotBlank();
 			requireThat(replacementId, "replacementId").isNotBlank();
 		}
 	}
@@ -49,7 +49,7 @@ public record SelectionEvidence(int rewrites, int attempts, int trialCount, bool
 	 * @param attempts       how many validation attempts were made
 	 * @param trialCount     N
 	 * @param weakerCheck    whether the weaker cross-check ran
-	 * @param replacedTrials the voided trials with their replacements
+	 * @param replacedTrials the faulty trials with their replacements
 	 * @throws NullPointerException     if {@code replacedTrials} is null
 	 * @throws IllegalArgumentException if {@code rewrites}, {@code attempts} or {@code trialCount} is negative
 	 */

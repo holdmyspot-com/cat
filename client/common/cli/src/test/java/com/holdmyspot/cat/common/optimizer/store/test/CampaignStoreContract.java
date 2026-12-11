@@ -4,7 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.optimizer.evidence.CommandSummary;
-import com.holdmyspot.cat.common.optimizer.execution.AlteredAssertionCheckResult;
+import com.holdmyspot.cat.common.optimizer.execution.WordingSensitivityCheckResult;
 import com.holdmyspot.cat.common.optimizer.execution.CacheEntry;
 import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCache;
 import com.holdmyspot.cat.common.optimizer.execution.TuningIdentity;
@@ -362,7 +362,7 @@ public abstract class CampaignStoreContract
 		TuningIdentity identity = new TuningIdentity("summarize_notes", "requirement-digest", "response",
 			List.of("short_notes"), List.of("fixture-digest"), "assertion-digest");
 		CacheEntry entry = new CacheEntry("claude", "claude-low", "high", text, List.of(),
-			AlteredAssertionCheckResult.NOT_RUN, 2, true, List.of(), Instant.parse("2026-12-08T09:00:00Z"));
+			WordingSensitivityCheckResult.NOT_RUN, 2, true, List.of(), Instant.parse("2026-12-08T09:00:00Z"));
 		return new TunedAssertionCache(assertion, identity, List.of(), List.of(entry));
 	}
 

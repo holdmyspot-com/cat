@@ -6,14 +6,16 @@ import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
-import com.holdmyspot.cat.common.optimizer.execution.AlteredAssertionCheckResult;
+import com.holdmyspot.cat.common.optimizer.contract.EarlierEvaluatorReasons;
+import com.holdmyspot.cat.common.optimizer.contract.StoredNames;
+import com.holdmyspot.cat.common.optimizer.execution.WordingSensitivityCheckResult;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionRewrite;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionRewrite.MeasurableCondition;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionRewrite.Settlement;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult.CacheUse;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult.Change;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult.Rewrite;
-import com.holdmyspot.cat.common.optimizer.execution.MadeUpTrial;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrial;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -45,6 +47,21 @@ public final class SelectionFile
 	private static final String AGENT = "agent";
 	private static final String MODEL = "model";
 	private static final String EFFORT = "effort";
+	private static final String WORDING_SENSITIVITY_CHECK = "wording_sensitivity_check";
+	private static final String FAULTY = "faulty";
+	private static final String REASON = "reason";
+	/**
+	 * The name that earlier versions stored for {@value #WORDING_SENSITIVITY_CHECK}.
+	 */
+	private static final String EARLIER_WORDING_SENSITIVITY_CHECK = "altered_check";
+	/**
+	 * The name that earlier versions stored for {@value #FAULTY}.
+	 */
+	private static final String EARLIER_FAULTY = "voided";
+	/**
+	 * The name that earlier versions stored for the kind of settlement that marks a trial faulty.
+	 */
+	private static final String EARLIER_FAULTY_KIND = "VOID";
 	private final Path file;
 	private final JsonMapper json;
 	private final FileReplacer replacer;
@@ -104,7 +121,7 @@ public final class SelectionFile
 		node.put("original_text", selection.originalText());
 		write(selection.resolution(), node);
 		if (selection.reason() != null)
-			node.put("reason", selection.reason());
+			node.put(REASON, selection.reason());
 		node.put("tuned_text", selection.tunedText());
 		ArrayNode rewrites = node.putArray("rewrites");
 		for (Rewrite rewrite : selection.rewrites())
@@ -124,7 +141,7 @@ public final class SelectionFile
 		for (Change change : selection.changes())
 		{
 			changes.addObject().put("tier", change.tier()).put(TRIAL_ID, change.settlement().trialId()).
-				put("kind", change.settlement().kind().name()).put("reason", change.settlement().reason());
+				put("kind", change.settlement().kind().name()).put(REASON, change.settlement().reason());
 		}
 		ArrayNode uses = node.putArray("cache_uses");
 		for (CacheUse use : selection.cacheUses())
@@ -159,10 +176,10 @@ public final class SelectionFile
 		{
 			ObjectNode attemptNode = attempts.addObject();
 			write(attempt.tier(), attemptNode);
-			attemptNode.put("altered_check", attempt.alteredCheck().name());
+			attemptNode.put(WORDING_SENSITIVITY_CHECK, attempt.wordingSensitivityCheck().name());
 			attemptNode.put("trial_count", attempt.trialCount());
 			if (attempt.reason() != null)
-				attemptNode.put("reason", attempt.reason());
+				attemptNode.put(REASON, attempt.reason());
 			ArrayNode mismatches = attemptNode.putArray("mismatches");
 			for (RecordedValidation.Mismatch mismatch : attempt.mismatches())
 			{
@@ -175,7 +192,7 @@ public final class SelectionFile
 				ArrayNode crossCheck = mismatchNode.putArray("cross_check");
 				for (Verdict verdict : mismatch.crossCheck())
 					crossCheck.add(verdict.name());
-				mismatchNode.put("voided", mismatch.voided());
+				mismatchNode.put(FAULTY, mismatch.faulty());
 				if (mismatch.replacementId() != null)
 					mismatchNode.put("replacement_id", mismatch.replacementId());
 			}
@@ -250,14 +267,14 @@ public final class SelectionFile
 		for (JsonNode change : node.path("changes"))
 		{
 			changes.add(new Change(text(change, "tier"), new Settlement(text(change, TRIAL_ID),
-				AssertionRewrite.Kind.valueOf(text(change, "kind")), text(change, "reason"))));
+				kind(text(change, "kind")), text(change, REASON))));
 		}
 		List<CacheUse> uses = new ArrayList<>();
 		for (JsonNode use : node.path("cache_uses"))
 		{
 			uses.add(new CacheUse(resolution(use), use.path("reused").asBoolean(),
 				use.path("first_round_disagreements").asInt(),
-				AlteredAssertionCheckResult.valueOf(text(use, "check"))));
+				WordingSensitivityCheckResult.valueOf(text(use, "check"))));
 		}
 		List<PilotDisagreement> pilots = new ArrayList<>();
 		for (JsonNode pilot : node.path("pilot_disagreements"))
@@ -266,8 +283,8 @@ public final class SelectionFile
 				Verdict.valueOf(text(pilot, "second"))));
 		}
 		String reason = null;
-		if (node.hasNonNull("reason"))
-			reason = text(node, "reason");
+		if (node.hasNonNull(REASON))
+			reason = EarlierEvaluatorReasons.current(text(node, REASON));
 		return new RecordedSelection(harness, text(node, TEST_ID), text(node, ASSERTION_ID), text(node, "identity"),
 			text(node, "original_text"), resolution(node), reason, text(node, "tuned_text"), rewrites, changes, uses,
 			pilots, validation(node.path("validation")));
@@ -296,20 +313,39 @@ public final class SelectionFile
 				String replacementId = null;
 				if (mismatch.hasNonNull("replacement_id"))
 					replacementId = text(mismatch, "replacement_id");
+				JsonNode faulty = StoredNames.get(mismatch, EARLIER_FAULTY, FAULTY);
 				mismatches.add(new RecordedValidation.Mismatch(text(mismatch, TRIAL_ID), text(mismatch, "class"),
-					MadeUpTrial.Kind.valueOf(text(mismatch, "kind")), Verdict.valueOf(text(mismatch, "expected")),
-					Verdict.valueOf(text(mismatch, "verdict")), crossCheck, mismatch.path("voided").asBoolean(),
-					replacementId));
+					EvaluatorTrial.Kind.valueOf(text(mismatch, "kind")), Verdict.valueOf(text(mismatch, "expected")),
+					Verdict.valueOf(text(mismatch, "verdict")), crossCheck,
+					faulty != null && faulty.asBoolean(), replacementId));
 			}
 			String reason = null;
-			if (attempt.hasNonNull("reason"))
-				reason = text(attempt, "reason");
+			if (attempt.hasNonNull(REASON))
+				reason = EarlierEvaluatorReasons.current(text(attempt, REASON));
+			JsonNode check = StoredNames.get(attempt, EARLIER_WORDING_SENSITIVITY_CHECK, WORDING_SENSITIVITY_CHECK);
+			if (check == null || !check.isString())
+				throw new IllegalArgumentException("The property '" + WORDING_SENSITIVITY_CHECK + "' must be text");
 			attempts.add(new RecordedValidation.Attempt(resolution(attempt),
-				AlteredAssertionCheckResult.valueOf(text(attempt, "altered_check")), attempt.path("trial_count").asInt(),
+				WordingSensitivityCheckResult.valueOf(check.asString()), attempt.path("trial_count").asInt(),
 				mismatches, reason));
 		}
 		return new RecordedValidation(node.path("trial_count").asInt(), node.path("weaker_check").asBoolean(),
 			attempts);
+	}
+
+	/**
+	 * Reads the kind of a settlement, which earlier versions stored as {@value #EARLIER_FAULTY_KIND} where CAT now
+	 * stores {@code FAULTY}.
+	 *
+	 * @param name the stored name
+	 * @return the kind
+	 * @throws IllegalArgumentException if {@code name} is not the name of a kind
+	 */
+	private static AssertionRewrite.Kind kind(String name)
+	{
+		if (name.equals(EARLIER_FAULTY_KIND))
+			return AssertionRewrite.Kind.FAULTY;
+		return AssertionRewrite.Kind.valueOf(name);
 	}
 
 	/**

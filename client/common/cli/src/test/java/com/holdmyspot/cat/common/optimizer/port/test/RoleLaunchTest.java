@@ -71,7 +71,7 @@ public final class RoleLaunchTest
 		expected.put(SessionRole.PROMPT_AUTHOR, new RoleAgentResolution("prompt-author", "model-d", "high"));
 		RoleAgentResolution contractAuthor = new RoleAgentResolution("contract-author", "model-e", "high");
 		expected.put(SessionRole.CONTRACT_AUTHOR, contractAuthor);
-		expected.put(SessionRole.MADE_UP_TRIALS_AUTHOR, contractAuthor);
+		expected.put(SessionRole.EVALUATOR_TRIALS_AUTHOR, contractAuthor);
 		expected.put(SessionRole.ASSERTION_REWRITER, contractAuthor);
 		expected.put(SessionRole.ALTERED_TEXT_AUTHOR, contractAuthor);
 		for (RoleAgentResolution agent : new LinkedHashSet<>(expected.values()))
@@ -124,7 +124,7 @@ public final class RoleLaunchTest
 		// Requirement: R-E27
 		SessionPort port = new ExtraPermissionSessions(new FakeSessionPort(), ExtraPermissions.NONE,
 			new FakeRoleAgents());
-		for (SessionRole job : List.of(SessionRole.CONTRACT_AUTHOR, SessionRole.MADE_UP_TRIALS_AUTHOR,
+		for (SessionRole job : List.of(SessionRole.CONTRACT_AUTHOR, SessionRole.EVALUATOR_TRIALS_AUTHOR,
 			SessionRole.ASSERTION_REWRITER, SessionRole.ALTERED_TEXT_AUTHOR))
 		{
 			requireThat(port.roleAgent(request(job)).orElseThrow().agent(), job + ".agent").

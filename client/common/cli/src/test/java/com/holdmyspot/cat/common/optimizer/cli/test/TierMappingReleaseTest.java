@@ -759,7 +759,7 @@ public final class TierMappingReleaseTest
 				requireThat(Files.exists(output), "outputExists").isFalse();
 				requireThat(sessions.sessions(), "sessions").size().isEqualTo(1);
 				SessionRequest request = sessions.sessions().getFirst().request();
-				requireThat(request.role(), "role").isEqualTo(SessionRole.MADE_UP_TRIALS_AUTHOR);
+				requireThat(request.role(), "role").isEqualTo(SessionRole.EVALUATOR_TRIALS_AUTHOR);
 				requireThat(request.profile(), "profile").isEqualTo(author);
 				requireThat(run.report().path("message").asString(), "message").contains("contract author session");
 				requireThat(run.report().path("sessions").asInt(), "sessionCount").isEqualTo(1);

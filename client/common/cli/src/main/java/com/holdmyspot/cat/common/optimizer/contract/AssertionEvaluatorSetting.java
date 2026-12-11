@@ -23,7 +23,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Harness;
  * @param tunedText the assertion text that the certified tier was tuned to and reads, or {@code null} if the evaluator
  *   reads the text that the user wrote, which is the case for every setting that has a {@code reason}
  * @param evidence what evaluator selection did before it certified the tier: the rewrites, the validation attempts, N,
- *   the voided and replaced trials and whether the weaker cross-check ran, or {@code null} when the setting has no
+ *   the faulty and replaced trials and whether the weaker cross-check ran, or {@code null} when the setting has no
  *   tuned text
  */
 public record AssertionEvaluatorSetting(Harness harness, String testId, String assertionId,

@@ -14,7 +14,7 @@ import java.util.Map;
  * @param verdicts the two verdicts of each harness, each from its own fresh session, by the harness's name and in the
  *                 order of the harnesses
  */
-public record TuningRecord(MadeUpTrial trial, Map<String, List<AssertionVerdict>> verdicts)
+public record TuningRecord(EvaluatorTrial trial, Map<String, List<AssertionVerdict>> verdicts)
 {
 	/**
 	 * Creates a record.

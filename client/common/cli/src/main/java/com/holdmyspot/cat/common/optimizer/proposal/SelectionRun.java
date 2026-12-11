@@ -85,7 +85,7 @@ public final class SelectionRun
 	}
 
 	/**
-	 * Stages the project that the made-up trials of an actions assertion change.
+	 * Stages the project that the evaluator trials of an actions assertion change.
 	 */
 	@FunctionalInterface
 	public interface Staging
@@ -155,7 +155,7 @@ public final class SelectionRun
 	 * @param author    runs the contract author's sessions
 	 * @param harnesses what runs each requested harness's assertion evaluator sessions, in the order that the harnesses
 	 *                  are tried
-	 * @param project   stages the project that the made-up trials of an actions assertion change, once, when the first
+	 * @param project   stages the project that the evaluator trials of an actions assertion change, once, when the first
 	 *                  assertion needs it
 	 * @param tiers     resolves an agent of a harness to the model and effort that its definition names now
 	 * @return what the run recorded
@@ -240,7 +240,7 @@ public final class SelectionRun
 		AssertionEvaluatorTiers tiers) throws IOException, InterruptedException
 	{
 		return new RecordedSelection(harness, test.id(), assertion.id(), identity, assertion.statement(),
-			tiers.xhigh(), EvaluatorSelection.REFINEMENT_EXHAUSTED, assertion.statement(), List.of(), List.of(),
+			tiers.xhigh(), EvaluatorSelection.NO_CHEAPER_TIER_PASSED, assertion.statement(), List.of(), List.of(),
 			List.of(), List.of());
 	}
 

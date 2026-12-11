@@ -32,13 +32,13 @@ public enum SessionRole
 	 */
 	CONTRACT_AUTHOR,
 	/**
-	 * Writes made-up trials for one evaluated assertion, from material in its brief alone, and the problem type cases
+	 * Writes evaluator trials for one evaluated assertion, from material in its brief alone, and the problem type cases
 	 * that measure a problem type's tier.
 	 */
-	MADE_UP_TRIALS_AUTHOR,
+	EVALUATOR_TRIALS_AUTHOR,
 	/**
 	 * Settles the disagreements on an evaluated assertion's assertion tuning trials by rewriting its text, changing a
-	 * trial's expected verdict or voiding a trial.
+	 * trial's expected verdict or marking a trial faulty.
 	 */
 	ASSERTION_REWRITER,
 	/**

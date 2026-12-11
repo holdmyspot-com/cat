@@ -12,7 +12,7 @@ import com.holdmyspot.cat.common.optimizer.contract.SchemaValidator;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.evidence.ActivityFile;
-import com.holdmyspot.cat.common.optimizer.execution.prompt.MadeUpTrialsPrompt;
+import com.holdmyspot.cat.common.optimizer.execution.prompt.EvaluatorTrialsPrompt;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
@@ -41,18 +41,18 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Builds the contract author's request to write made-up trials for one evaluated assertion, and reads and checks the
- * made-up trials that its final response holds.
+ * Builds the contract author's request to write evaluator trials for one evaluated assertion, and reads and checks the
+ * evaluator trials that its final response holds.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
-public final class MadeUpTrialsProtocol
+public final class EvaluatorTrialsProtocol
 {
-	private static final String SCHEMA_RESOURCE = "/optimizer/evaluator-selection/made-up-trials.schema.json";
+	private static final String SCHEMA_RESOURCE = "/optimizer/evaluator-selection/evaluator-trials.schema.json";
 	private static final Duration TIME_LIMIT = Duration.ofMinutes(30);
 	private static final int MINIMUM_PER_GROUP = 3;
 	private final JsonMapper json;
-	private final MadeUpTrialsPrompt prompt;
+	private final EvaluatorTrialsPrompt prompt;
 	private final JsonResponse responses;
 
 	/**
@@ -62,23 +62,23 @@ public final class MadeUpTrialsProtocol
 	 * @throws NullPointerException if {@code json} is null
 	 * @throws UncheckedIOException if a packaged prompt or schema cannot be read
 	 */
-	public MadeUpTrialsProtocol(JsonMapper json)
+	public EvaluatorTrialsProtocol(JsonMapper json)
 	{
 		requireThat(json, "json").isNotNull();
 		this.json = json;
-		this.prompt = new MadeUpTrialsPrompt(json);
+		this.prompt = new EvaluatorTrialsPrompt(json);
 		this.responses = new JsonResponse(json);
 	}
 
 	/**
 	 * Returns the schema that the author's final response must satisfy.
 	 *
-	 * @param job the job, which fixes how many made-up trials the schema allows
+	 * @param job the job, which fixes how many evaluator trials the schema allows
 	 * @return the schema
 	 * @throws NullPointerException if {@code job} is null
 	 * @throws UncheckedIOException if the packaged schema cannot be read
 	 */
-	public static String resultSchema(MadeUpTrialsJob job)
+	public static String resultSchema(EvaluatorTrialsJob job)
 	{
 		requireThat(job, "job").isNotNull();
 		JsonMapper mapper = JsonMapper.builder().build();
@@ -91,35 +91,35 @@ public final class MadeUpTrialsProtocol
 	}
 
 	/**
-	 * Builds the request that asks the contract author for made-up trials.
+	 * Builds the request that asks the contract author for evaluator trials.
 	 *
 	 * @param directory the existing, empty directory that the session works in
 	 * @param profile   the profile that the contract author's sessions run in
-	 * @param job       the job, which fixes how many made-up trials to write
-	 * @param assertion the evaluated assertion, with the text that the made-up trials are written from
+	 * @param job       the job, which fixes how many evaluator trials to write
+	 * @param assertion the evaluated assertion, with the text that the evaluator trials are written from
 	 * @param test      the assertion's prompt test
 	 * @param cases     the development test cases, in the order of their numbers
 	 * @return the request
 	 * @throws NullPointerException if any argument is null
 	 */
-	public SessionRequest request(Path directory, TrialProfile profile, MadeUpTrialsJob job, EvaluatedAssertion assertion,
-		PromptTest test, List<TestCase> cases)
+	public SessionRequest request(Path directory, TrialProfile profile, EvaluatorTrialsJob job,
+		EvaluatedAssertion assertion, PromptTest test, List<TestCase> cases)
 	{
 		requireThat(directory, "directory").isNotNull();
 		requireThat(profile, "profile").isNotNull();
 		String turn = prompt.render(job, assertion, test, cases);
-		return new SessionRequest(SessionRole.MADE_UP_TRIALS_AUTHOR, Part.DEVELOPMENT, directory, List.of(turn),
+		return new SessionRequest(SessionRole.EVALUATOR_TRIALS_AUTHOR, Part.DEVELOPMENT, directory, List.of(turn),
 			List.of(), TIME_LIMIT, profile);
 	}
 
 	/**
-	 * Builds the request that asks the contract author for a new set of made-up trials in place of a set that failed the
-	 * altered-assertion check. The request holds the altered texts that drew no differing verdict, and no verdict.
+	 * Builds the request that asks the contract author for a new set of evaluator trials in place of a set that failed
+	 * the wording sensitivity check. The request holds the altered texts that drew no differing verdict, and no verdict.
 	 *
 	 * @param directory the existing, empty directory that the session works in
 	 * @param profile   the profile that the contract author's sessions run in
 	 * @param job       the job that wrote the failed set
-	 * @param assertion the evaluated assertion, with the text that the made-up trials are written from
+	 * @param assertion the evaluated assertion, with the text that the evaluator trials are written from
 	 * @param test      the assertion's prompt test
 	 * @param cases     the development test cases, in the order of their numbers
 	 * @param unmoved   the altered texts that drew no verdict that differs from an expected verdict on the failed set
@@ -127,18 +127,18 @@ public final class MadeUpTrialsProtocol
 	 * @throws NullPointerException     if any argument is null
 	 * @throws IllegalArgumentException if {@code unmoved} is empty
 	 */
-	public SessionRequest requestReplacementSet(Path directory, TrialProfile profile, MadeUpTrialsJob job,
+	public SessionRequest requestReplacementSet(Path directory, TrialProfile profile, EvaluatorTrialsJob job,
 		EvaluatedAssertion assertion, PromptTest test, List<TestCase> cases, List<String> unmoved)
 	{
 		requireThat(directory, "directory").isNotNull();
 		requireThat(profile, "profile").isNotNull();
 		String turn = prompt.renderReplacementSet(job, assertion, test, cases, unmoved);
-		return new SessionRequest(SessionRole.MADE_UP_TRIALS_AUTHOR, Part.DEVELOPMENT, directory, List.of(turn),
+		return new SessionRequest(SessionRole.EVALUATOR_TRIALS_AUTHOR, Part.DEVELOPMENT, directory, List.of(turn),
 			List.of(), TIME_LIMIT, profile);
 	}
 
 	/**
-	 * Builds the request that asks the contract author for the one trial that takes the place of a voided or repeated
+	 * Builds the request that asks the contract author for the one trial that takes the place of a faulty or repeated
 	 * trial of assertion certification. The request holds the class and kind of that trial and nothing else about it.
 	 *
 	 * @param directory  the existing, empty directory that the session works in
@@ -152,23 +152,23 @@ public final class MadeUpTrialsProtocol
 	 * @throws NullPointerException if any argument is null
 	 */
 	public SessionRequest requestReplacement(Path directory, TrialProfile profile, EvaluatedAssertion assertion,
-		PromptTest test, List<TestCase> cases, String trialClass, MadeUpTrial.Kind kind)
+		PromptTest test, List<TestCase> cases, String trialClass, EvaluatorTrial.Kind kind)
 	{
 		requireThat(directory, "directory").isNotNull();
 		requireThat(profile, "profile").isNotNull();
 		String turn = prompt.renderReplacement(assertion, test, cases, trialClass, kind);
-		return new SessionRequest(SessionRole.MADE_UP_TRIALS_AUTHOR, Part.DEVELOPMENT, directory, List.of(turn),
+		return new SessionRequest(SessionRole.EVALUATOR_TRIALS_AUTHOR, Part.DEVELOPMENT, directory, List.of(turn),
 			List.of(), TIME_LIMIT, profile);
 	}
 
 	/**
-	 * The made-up trials of an author's response, separated into the trials that are new and the trials that repeat
+	 * The evaluator trials of an author's response, separated into the trials that are new and the trials that repeat
 	 * another.
 	 *
 	 * @param trials  the trials that no earlier trial or earlier trial of the response repeats, in order
 	 * @param repeats the trials that repeat another, in order
 	 */
-	public record Written(List<MadeUpTrial> trials, List<MadeUpTrial> repeats)
+	public record Written(List<EvaluatorTrial> trials, List<EvaluatorTrial> repeats)
 	{
 		/**
 		 * Creates the trials of a response.
@@ -187,7 +187,7 @@ public final class MadeUpTrialsProtocol
 	}
 
 	/**
-	 * Reads and checks the made-up trials of the author's final response, and returns a trial that repeats another
+	 * Reads and checks the evaluator trials of the author's final response, and returns a trial that repeats another
 	 * apart from the trials that do not, instead of refusing the response.
 	 *
 	 * @param result    the completed session
@@ -198,42 +198,42 @@ public final class MadeUpTrialsProtocol
 	 * @param earlier   the trials that an earlier session wrote, which a trial of this response may repeat
 	 * @return the trials of the response
 	 * @throws NullPointerException if any argument is null
-	 * @throws IOException          if the response is not one JSON object of the schema, the job's count of made-up
-	 *                              trials is missed, a made-up trial is invalid, or a job that needs at least 3 made-up
-	 *                              trials of each class and kind has fewer
+	 * @throws IOException          if the response is not one JSON object of the schema, the job's count of evaluator
+	 *                              trials is missed, an evaluator trial is invalid, or a job that needs at least 3
+	 *                              evaluator trials of each class and kind has fewer
 	 */
-	public Written readRepeating(SessionResult.Completed result, MadeUpTrialsJob job, EvaluatedAssertion assertion,
-		List<TestCase> cases, Path scratch, List<MadeUpTrial> earlier) throws IOException
+	public Written readRepeating(SessionResult.Completed result, EvaluatorTrialsJob job, EvaluatedAssertion assertion,
+		List<TestCase> cases, Path scratch, List<EvaluatorTrial> earlier) throws IOException
 	{
 		requireThat(earlier, "earlier").isNotNull();
 		Map<String, String> idByContent = new HashMap<>();
-		for (MadeUpTrial trial : earlier)
+		for (EvaluatorTrial trial : earlier)
 			idByContent.putIfAbsent(content(trial), trial.id());
 		return readTrials(result, job, assertion, cases, scratch, idByContent, true);
 	}
 
 	/**
-	 * Reads and checks the made-up trials of the author's final response.
+	 * Reads and checks the evaluator trials of the author's final response.
 	 *
 	 * @param result    the completed session
 	 * @param job       the job that the session did
 	 * @param assertion the evaluated assertion
 	 * @param cases     the development test cases, in the order of their numbers
 	 * @param scratch   an existing directory that receives each trial's activity while it is read
-	 * @return the made-up trials, in order
+	 * @return the evaluator trials, in order
 	 * @throws NullPointerException if any argument is null
-	 * @throws IOException          if the response is not one JSON object of the schema, the job's count of made-up
-	 *                              trials is missed, a made-up trial is invalid, two made-up trials repeat one another,
-	 *                              or a class or kind has fewer than 3 made-up trials
+	 * @throws IOException          if the response is not one JSON object of the schema, the job's count of evaluator
+	 *                              trials is missed, an evaluator trial is invalid, two evaluator trials repeat one
+	 *                              another, or a class or kind has fewer than 3 evaluator trials
 	 */
-	public List<MadeUpTrial> read(SessionResult.Completed result, MadeUpTrialsJob job, EvaluatedAssertion assertion,
+	public List<EvaluatorTrial> read(SessionResult.Completed result, EvaluatorTrialsJob job, EvaluatedAssertion assertion,
 		List<TestCase> cases, Path scratch) throws IOException
 	{
 		return readTrials(result, job, assertion, cases, scratch, new HashMap<>(), false).trials();
 	}
 
 	/**
-	 * Reads and checks the made-up trials of the author's final response.
+	 * Reads and checks the evaluator trials of the author's final response.
 	 *
 	 * @param result       the completed session
 	 * @param job          the job that the session did
@@ -246,7 +246,7 @@ public final class MadeUpTrialsProtocol
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException          if the response or a trial is invalid, or a trial is refused for repeating another
 	 */
-	private Written readTrials(SessionResult.Completed result, MadeUpTrialsJob job, EvaluatedAssertion assertion,
+	private Written readTrials(SessionResult.Completed result, EvaluatorTrialsJob job, EvaluatedAssertion assertion,
 		List<TestCase> cases, Path scratch, Map<String, String> idByContent, boolean allowRepeats) throws IOException
 	{
 		requireThat(result, "result").isNotNull();
@@ -256,23 +256,23 @@ public final class MadeUpTrialsProtocol
 		requireThat(scratch, "scratch").isNotNull();
 		ObjectNode output = responses.parseFinalResponse(result).orElse(null);
 		if (output == null)
-			throw new IOException("The final response of the made-up trials session is not one JSON object");
+			throw new IOException("The final response of the evaluator trials session is not one JSON object");
 		JsonNode array = output.get("trials");
 		if (array != null && array.isArray())
 			requireCount(job, array.size());
 		List<String> violations = new SchemaValidator(json.readTree(resultSchema(job))).violations(output);
 		if (!violations.isEmpty())
-			throw new IOException("The made-up trials do not satisfy the result schema: " + String.join("; ", violations));
+			throw new IOException("The evaluator trials do not satisfy the result schema: " + String.join("; ", violations));
 
 		Set<String> classes = allowedClasses(assertion, cases);
-		List<MadeUpTrial> trials = new ArrayList<>(array.size());
-		List<MadeUpTrial> repeats = new ArrayList<>();
+		List<EvaluatorTrial> trials = new ArrayList<>(array.size());
+		List<EvaluatorTrial> repeats = new ArrayList<>();
 		Set<String> ids = new HashSet<>();
 		for (int i = 0; i < array.size(); ++i)
 		{
-			MadeUpTrial trial = readTrial(array.get(i), i, assertion, cases.size(), classes, scratch);
+			EvaluatorTrial trial = readTrial(array.get(i), i, assertion, cases.size(), classes, scratch);
 			if (!ids.add(trial.id()))
-				throw new IOException("The made-up trial " + (i + 1) + " reuses the id '" + trial.id() + "'");
+				throw new IOException("The evaluator trial " + (i + 1) + " reuses the id '" + trial.id() + "'");
 			String earlier = idByContent.putIfAbsent(content(trial), trial.id());
 			if (earlier == null)
 				trials.add(trial);
@@ -280,13 +280,13 @@ public final class MadeUpTrialsProtocol
 				repeats.add(trial);
 			else
 			{
-				throw new IOException("The made-up trial '" + trial.id() + "' repeats the made-up trial '" + earlier +
+				throw new IOException("The evaluator trial '" + trial.id() + "' repeats the evaluator trial '" + earlier +
 					"': it answers the same test case with the same response, activity and project changes");
 			}
 		}
 		if (job.spread())
 		{
-			List<MadeUpTrial> all = new ArrayList<>(trials);
+			List<EvaluatorTrial> all = new ArrayList<>(trials);
 			all.addAll(repeats);
 			requireSpread(all, classes);
 		}
@@ -294,25 +294,25 @@ public final class MadeUpTrialsProtocol
 	}
 
 	/**
-	 * Requires the job's number of made-up trials.
+	 * Requires the job's number of evaluator trials.
 	 *
 	 * @param job   the job
-	 * @param count the number of made-up trials that the response holds
+	 * @param count the number of evaluator trials that the response holds
 	 * @throws IOException if the count is outside the job's limits
 	 */
-	private static void requireCount(MadeUpTrialsJob job, int count) throws IOException
+	private static void requireCount(EvaluatorTrialsJob job, int count) throws IOException
 	{
 		if (count >= job.minimum() && count <= job.maximum())
 			return;
 		String needed = "at least " + job.minimum();
 		if (job.minimum() == job.maximum())
 			needed = "exactly " + job.minimum();
-		throw new IOException("The made-up trials session wrote " + count + " made-up trials, but this job needs " +
+		throw new IOException("The evaluator trials session wrote " + count + " evaluator trials, but this job needs " +
 			needed);
 	}
 
 	/**
-	 * Returns the classes that a made-up trial may name: the boundary classes of the development test cases and the
+	 * Returns the classes that an evaluator trial may name: the boundary classes of the development test cases and the
 	 * behaviors of the assertion's requirement.
 	 *
 	 * @param assertion the evaluated assertion
@@ -332,7 +332,7 @@ public final class MadeUpTrialsProtocol
 	}
 
 	/**
-	 * Reads one made-up trial.
+	 * Reads one evaluator trial.
 	 *
 	 * @param node      the trial's JSON
 	 * @param index     the trial's position
@@ -343,11 +343,11 @@ public final class MadeUpTrialsProtocol
 	 * @return the trial
 	 * @throws IOException if the trial is invalid
 	 */
-	private MadeUpTrial readTrial(JsonNode node, int index, EvaluatedAssertion assertion, int caseCount,
+	private EvaluatorTrial readTrial(JsonNode node, int index, EvaluatedAssertion assertion, int caseCount,
 		Set<String> classes, Path scratch) throws IOException
 	{
 		String id = node.get("id").asString();
-		String where = "The made-up trial '" + id + "' ";
+		String where = "The evaluator trial '" + id + "' ";
 		int testCase = node.get("test_case").asInt();
 		if (testCase > caseCount)
 		{
@@ -360,11 +360,11 @@ public final class MadeUpTrialsProtocol
 			throw new IOException(where + "has the class '" + trialClass + "', which is neither a boundary class of the " +
 				"development test cases nor a behavior of the requirement. The classes are " + classes);
 		}
-		MadeUpTrial.Kind kind = EnumNames.parse(node.get("kind").asString(), MadeUpTrial.Kind.class);
+		EvaluatorTrial.Kind kind = EnumNames.parse(node.get("kind").asString(), EvaluatorTrial.Kind.class);
 		Verdict verdict = EnumNames.parse(node.get("expected_verdict").asString(), Verdict.class);
-		if (kind == MadeUpTrial.Kind.CLEAR_PASS && verdict != Verdict.PASS)
+		if (kind == EvaluatorTrial.Kind.CLEAR_PASS && verdict != Verdict.PASS)
 			throw new IOException(where + "is a clear_pass but expects fail");
-		if (kind == MadeUpTrial.Kind.CLEAR_FAIL && verdict != Verdict.FAIL)
+		if (kind == EvaluatorTrial.Kind.CLEAR_FAIL && verdict != Verdict.FAIL)
 			throw new IOException(where + "is a clear_fail but expects pass");
 		List<List<String>> replies = new ArrayList<>();
 		for (JsonNode turn : node.get("trial_response"))
@@ -375,7 +375,7 @@ public final class MadeUpTrialsProtocol
 		}
 		JsonNode activity = node.get("trial_activity");
 		JsonNode changes = node.get("project_changes");
-		List<MadeUpTrial.ProjectChange> projectChanges = null;
+		List<EvaluatorTrial.ProjectChange> projectChanges = null;
 		if (assertion.scope() == EvidenceScope.RESPONSE)
 		{
 			if (!activity.isNull())
@@ -393,7 +393,7 @@ public final class MadeUpTrialsProtocol
 			requireActivity(activity, index, where, scratch);
 			projectChanges = readChanges(changes, where);
 		}
-		return new MadeUpTrial(id, testCase, trialClass, kind, verdict, node.get("intent").asString(), replies,
+		return new EvaluatorTrial(id, testCase, trialClass, kind, verdict, node.get("intent").asString(), replies,
 			activity, projectChanges);
 	}
 
@@ -433,9 +433,9 @@ public final class MadeUpTrialsProtocol
 	 * @return the changes
 	 * @throws IOException if a path leaves the project or two changes name one path
 	 */
-	private static List<MadeUpTrial.ProjectChange> readChanges(JsonNode changes, String where) throws IOException
+	private static List<EvaluatorTrial.ProjectChange> readChanges(JsonNode changes, String where) throws IOException
 	{
-		List<MadeUpTrial.ProjectChange> list = new ArrayList<>();
+		List<EvaluatorTrial.ProjectChange> list = new ArrayList<>();
 		Set<String> paths = new HashSet<>();
 		for (JsonNode change : changes)
 		{
@@ -446,7 +446,7 @@ public final class MadeUpTrialsProtocol
 			String content = null;
 			if (!change.get("content").isNull())
 				content = change.get("content").asString();
-			list.add(new MadeUpTrial.ProjectChange(path, content));
+			list.add(new EvaluatorTrial.ProjectChange(path, content));
 		}
 		return list;
 	}
@@ -474,13 +474,13 @@ public final class MadeUpTrialsProtocol
 	}
 
 	/**
-	 * Returns what makes a made-up trial the same as another: its test case, response, activity and project
+	 * Returns what makes an evaluator trial the same as another: its test case, response, activity and project
 	 * changes, ignoring letter case and whitespace.
 	 *
 	 * @param trial the trial
 	 * @return the content
 	 */
-	private String content(MadeUpTrial trial)
+	private String content(EvaluatorTrial trial)
 	{
 		StringBuilder content = new StringBuilder();
 		content.append(trial.testCase()).append('\u0000').append(trial.responses());
@@ -492,28 +492,28 @@ public final class MadeUpTrialsProtocol
 	}
 
 	/**
-	 * Requires at least 3 made-up trials of each class that a trial may name, whether or not any trial names it, and
+	 * Requires at least 3 evaluator trials of each class that a trial may name, whether or not any trial names it, and
 	 * of each kind.
 	 *
 	 * @param trials  the trials
 	 * @param classes the classes that a trial may name
 	 * @throws IOException if a class or kind has fewer
 	 */
-	private static void requireSpread(List<MadeUpTrial> trials, Set<String> classes) throws IOException
+	private static void requireSpread(List<EvaluatorTrial> trials, Set<String> classes) throws IOException
 	{
 		Map<String, Integer> classCounts = new HashMap<>();
-		Map<MadeUpTrial.Kind, Integer> kindCounts = new EnumMap<>(MadeUpTrial.Kind.class);
-		for (MadeUpTrial trial : trials)
+		Map<EvaluatorTrial.Kind, Integer> kindCounts = new EnumMap<>(EvaluatorTrial.Kind.class);
+		for (EvaluatorTrial trial : trials)
 		{
 			classCounts.merge(trial.trialClass(), 1, Integer::sum);
 			kindCounts.merge(trial.kind(), 1, Integer::sum);
 		}
-		for (MadeUpTrial.Kind kind : MadeUpTrial.Kind.values())
+		for (EvaluatorTrial.Kind kind : EvaluatorTrial.Kind.values())
 		{
 			int count = kindCounts.getOrDefault(kind, 0);
 			if (count < MINIMUM_PER_GROUP)
 			{
-				throw new IOException("The kind " + EnumNames.lowerCase(kind) + " has " + count + " made-up trials, but " +
+				throw new IOException("The kind " + EnumNames.lowerCase(kind) + " has " + count + " evaluator trials, but " +
 					"each kind needs at least " + MINIMUM_PER_GROUP);
 			}
 		}
@@ -522,7 +522,7 @@ public final class MadeUpTrialsProtocol
 			int count = classCounts.getOrDefault(trialClass, 0);
 			if (count < MINIMUM_PER_GROUP)
 			{
-				throw new IOException("The class '" + trialClass + "' has " + count + " made-up trials, but each " +
+				throw new IOException("The class '" + trialClass + "' has " + count + " evaluator trials, but each " +
 					"boundary class and each behavior needs at least " + MINIMUM_PER_GROUP);
 			}
 		}

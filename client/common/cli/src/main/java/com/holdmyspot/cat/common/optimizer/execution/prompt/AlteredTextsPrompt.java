@@ -36,7 +36,7 @@ public final class AlteredTextsPrompt
 	}
 
 	/**
-	 * Renders the job. The prompt holds the assertion's text with its requirement and evidence scope, and no made-up
+	 * Renders the job. The prompt holds the assertion's text with its requirement and evidence scope, and no evaluator
 	 * trial and no test case.
 	 *
 	 * @param assertion the evaluated assertion, with the text that the altered texts are written from

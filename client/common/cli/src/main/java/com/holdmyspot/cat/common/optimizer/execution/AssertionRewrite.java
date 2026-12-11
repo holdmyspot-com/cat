@@ -28,9 +28,9 @@ public record AssertionRewrite(String assertionText, List<MeasurableCondition> m
 		 */
 		CHANGE_EXPECTED_VERDICT,
 		/**
-		 * The requirement does not decide the trial, so it is dropped.
+		 * The requirement does not decide the trial, so the trial is faulty and is dropped.
 		 */
-		VOID
+		FAULTY
 	}
 
 	/**

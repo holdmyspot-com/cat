@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Tests that evaluator selection shows an assertion evaluator the project that an actions assertion's made-up trial
+ * Tests that evaluator selection shows an assertion evaluator the project that an actions assertion's evaluator trial
  * changed.
  */
 public final class ActionsSelectionTest
@@ -35,7 +35,7 @@ public final class ActionsSelectionTest
 	}
 
 	/**
-	 * Verifies that the assertion evaluator reads a project in which a made-up trial's changed file has its new
+	 * Verifies that the assertion evaluator reads a project in which an evaluator trial's changed file has its new
 	 * content, its deleted file is absent and the rest of the staged project is unchanged, and that the staged project
 	 * itself is not changed.
 	 *

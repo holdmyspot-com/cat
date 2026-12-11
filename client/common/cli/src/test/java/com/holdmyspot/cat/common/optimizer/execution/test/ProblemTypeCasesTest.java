@@ -181,7 +181,7 @@ public final class ProblemTypeCasesTest
 		// Requirement: R-E28
 		SessionRequest request = protocol.writeRequest(Path.of("author"), AUTHOR, problemType);
 
-		requireThat(request.role(), "role").isEqualTo(SessionRole.MADE_UP_TRIALS_AUTHOR);
+		requireThat(request.role(), "role").isEqualTo(SessionRole.EVALUATOR_TRIALS_AUTHOR);
 		requireThat(request.profile(), "profile").isEqualTo(AUTHOR);
 		String turn = request.turns().getFirst();
 		requireThat(turn, "turn").contains(problemType.label()).contains(problemType.otherAnswer()).doesNotContain("{{");
@@ -190,14 +190,14 @@ public final class ProblemTypeCasesTest
 	}
 
 	/**
-	 * The problem type case job reuses the made-up trials author's role for both of its requests, so that a problem type
-	 * case session runs under that role's held-out read denial, reads no held-out test case and resolves the contract
-	 * author's agent.
+	 * The problem type case job reuses the evaluator trials author's role for both of its requests, so that a problem
+	 * type case session runs under that role's held-out read denial, reads no held-out test case and resolves the
+	 * contract author's agent.
 	 *
 	 * @param problemType the problem type
 	 */
 	@Test(dataProvider = "problemTypes")
-	public void problemTypeCaseJobsUseMadeUpTrialsRole(TierProblemType problemType)
+	public void problemTypeCaseJobsUseTrialsAuthorRole(TierProblemType problemType)
 	{
 		// Requirement: R-E28
 		ProblemTypeCases cases = TierRig.cases(problemType, 6, "");
@@ -208,7 +208,7 @@ public final class ProblemTypeCasesTest
 
 		for (SessionRequest request : List.of(write, replace))
 		{
-			requireThat(request.role(), "role").isEqualTo(SessionRole.MADE_UP_TRIALS_AUTHOR);
+			requireThat(request.role(), "role").isEqualTo(SessionRole.EVALUATOR_TRIALS_AUTHOR);
 			requireThat(request.part(), "part").isEqualTo(Part.DEVELOPMENT);
 		}
 	}

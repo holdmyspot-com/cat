@@ -29,6 +29,10 @@ final class SessionUsageRecordJson
 	 * The name that earlier versions stored for the assertion evaluator's session role.
 	 */
 	private static final String EARLIER_EVALUATOR_ROLE = "judge";
+	/**
+	 * The name that earlier versions stored for the role of the session that writes evaluator trials.
+	 */
+	private static final String EARLIER_EVALUATOR_TRIALS_ROLE = "made up trials author";
 
 	/**
 	 * Prevents instantiation.
@@ -96,7 +100,8 @@ final class SessionUsageRecordJson
 	}
 
 	/**
-	 * Returns the current name of a session role, which earlier versions stored as {@code judge}.
+	 * Returns the current name of a session role, which earlier versions stored as {@code judge} for the assertion
+	 * evaluator and as {@code made up trials author} for the author of evaluator trials.
 	 *
 	 * @param role the stored role, or {@code null} if the session had none
 	 * @return the role's current name, or {@code null} if the session had none
@@ -105,6 +110,8 @@ final class SessionUsageRecordJson
 	{
 		if (EARLIER_EVALUATOR_ROLE.equalsIgnoreCase(role))
 			return SessionRole.EVALUATOR.label();
+		if (EARLIER_EVALUATOR_TRIALS_ROLE.equalsIgnoreCase(role))
+			return SessionRole.EVALUATOR_TRIALS_AUTHOR.label();
 		return role;
 	}
 

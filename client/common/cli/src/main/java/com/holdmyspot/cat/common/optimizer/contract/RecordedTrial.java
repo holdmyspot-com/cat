@@ -54,7 +54,7 @@ public class RecordedTrial implements TrialRecord
 	}
 
 	/**
-	 * Creates a record of a trial that was written rather than run, such as a made-up trial.
+	 * Creates a record of a trial that was written rather than run, such as an evaluator trial.
 	 *
 	 * @param responses      the ordered messages of each turn
 	 * @param activity       the normalized activity

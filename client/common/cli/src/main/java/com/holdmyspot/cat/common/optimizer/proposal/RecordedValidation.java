@@ -4,18 +4,18 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
-import com.holdmyspot.cat.common.optimizer.execution.AlteredAssertionCheckResult;
+import com.holdmyspot.cat.common.optimizer.execution.WordingSensitivityCheckResult;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionVerdict;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelection;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult;
-import com.holdmyspot.cat.common.optimizer.execution.MadeUpTrial;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrial;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
  * What validation on trials of assertion certification decided for one harness, kept with the harness's recorded
- * selection: N, whether the weaker cross-check ran, and each attempt with its mismatches, the voided trials and their
+ * selection: N, whether the weaker cross-check ran, and each attempt with its mismatches, the faulty trials and their
  * replacements.
  * <p>
  * <b>Thread Safety:</b> This class is immutable and thread-safe.
@@ -36,21 +36,21 @@ public record RecordedValidation(int trialCount, boolean weakerCheck, List<Attem
 	 * One validation attempt.
 	 *
 	 * @param tier         the tier that the attempt evaluated
-	 * @param alteredCheck what the altered-assertion check decided for the attempt's trials
-	 * @param trialCount   how many trials the tier evaluated and that were not voided
+	 * @param wordingSensitivityCheck what the wording sensitivity check decided for the attempt's trials
+	 * @param trialCount   how many trials the tier evaluated and that were not faulty
 	 * @param mismatches   each trial on which the tier's verdict differed from the expected verdict, in order
-	 * @param reason       {@value EvaluatorSelection#VOID_TRIAL_CAP} when the attempt ended at the cap on void trials,
-	 *                     otherwise {@code null}
+	 * @param reason       {@value EvaluatorSelection#TOO_MANY_FAULTY_TRIALS} when the attempt ended at the cap on faulty
+	 *                     evaluator-trials, otherwise {@code null}
 	 */
-	public record Attempt(AssertionEvaluatorTierResolution tier, AlteredAssertionCheckResult alteredCheck,
+	public record Attempt(AssertionEvaluatorTierResolution tier, WordingSensitivityCheckResult wordingSensitivityCheck,
 		int trialCount, List<Mismatch> mismatches, String reason)
 	{
 		/**
 		 * Creates an attempt.
 		 *
 		 * @param tier         the tier
-		 * @param alteredCheck the result of the altered-assertion check
-		 * @param trialCount   how many trials the tier evaluated and that were not voided
+		 * @param wordingSensitivityCheck the result of the wording sensitivity check
+		 * @param trialCount   how many trials the tier evaluated and that were not faulty
 		 * @param mismatches   the mismatches
 		 * @param reason       the reason that the attempt ended at a cap, or {@code null}
 		 * @throws NullPointerException     if an argument other than {@code reason} is null
@@ -59,7 +59,7 @@ public record RecordedValidation(int trialCount, boolean weakerCheck, List<Attem
 		public Attempt
 		{
 			requireThat(tier, "tier").isNotNull();
-			requireThat(alteredCheck, "alteredCheck").isNotNull();
+			requireThat(wordingSensitivityCheck, "wordingSensitivityCheck").isNotNull();
 			requireThat(trialCount, "trialCount").isNotNegative();
 			requireThat(mismatches, "mismatches").isNotNull();
 			if (reason != null)
@@ -77,11 +77,11 @@ public record RecordedValidation(int trialCount, boolean weakerCheck, List<Attem
 	 * @param expected      the verdict that the author built the trial to get
 	 * @param verdict       the tier's verdict
 	 * @param crossCheck    the verdicts of the two evaluators that cross-checked the mismatch
-	 * @param voided        {@code true} if both evaluators sided with the tier
-	 * @param replacementId the identifier of the trial that took the place of a voided trial, otherwise {@code null}
+	 * @param faulty        {@code true} if both evaluators sided with the tier
+	 * @param replacementId the identifier of the trial that took the place of a faulty trial, otherwise {@code null}
 	 */
-	public record Mismatch(String trialId, String trialClass, MadeUpTrial.Kind kind, Verdict expected, Verdict verdict,
-		List<Verdict> crossCheck, boolean voided, String replacementId)
+	public record Mismatch(String trialId, String trialClass, EvaluatorTrial.Kind kind, Verdict expected, Verdict verdict,
+		List<Verdict> crossCheck, boolean faulty, String replacementId)
 	{
 		/**
 		 * Creates a mismatch.
@@ -92,11 +92,11 @@ public record RecordedValidation(int trialCount, boolean weakerCheck, List<Attem
 		 * @param expected      the expected verdict
 		 * @param verdict       the tier's verdict
 		 * @param crossCheck    the two cross-check verdicts
-		 * @param voided        whether the trial was voided
+		 * @param faulty        whether the trial was faulty
 		 * @param replacementId the replacement's identifier, or {@code null}
 		 * @throws NullPointerException     if an argument other than {@code replacementId} is null
 		 * @throws IllegalArgumentException if a text is blank, {@code crossCheck} does not hold two verdicts, or a
-		 *                                  replacement is given exactly when the trial is not voided
+		 *                                  replacement is given exactly when the trial is not faulty
 		 */
 		public Mismatch
 		{
@@ -108,8 +108,8 @@ public record RecordedValidation(int trialCount, boolean weakerCheck, List<Attem
 			requireThat(crossCheck, "crossCheck").size().isEqualTo(2);
 			if (replacementId != null)
 				requireThat(replacementId, "replacementId").isNotBlank();
-			if (voided != (replacementId != null))
-				throw new IllegalArgumentException("A voided trial has a replacement and no other trial does");
+			if (faulty != (replacementId != null))
+				throw new IllegalArgumentException("A faulty trial has a replacement and no other trial does");
 			crossCheck = List.copyOf(crossCheck);
 		}
 	}
@@ -151,10 +151,10 @@ public record RecordedValidation(int trialCount, boolean weakerCheck, List<Attem
 					replacementId = mismatch.replacement().id();
 				mismatches.add(new Mismatch(mismatch.trial().id(), mismatch.trial().trialClass(),
 					mismatch.trial().kind(), mismatch.trial().expectedVerdict(), mismatch.verdict().verdict(),
-					mismatch.crossCheck().stream().map(AssertionVerdict::verdict).toList(), mismatch.voided(),
+					mismatch.crossCheck().stream().map(AssertionVerdict::verdict).toList(), mismatch.faulty(),
 					replacementId));
 			}
-			attempts.add(new Attempt(attempt.tier(), attempt.alteredCheck(), attempt.trials().size(), mismatches,
+			attempts.add(new Attempt(attempt.tier(), attempt.wordingSensitivityCheck(), attempt.trials().size(), mismatches,
 				attempt.reason()));
 		}
 		return new RecordedValidation(validation.trialCount(), validation.weakerCheck(), attempts);

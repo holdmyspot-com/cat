@@ -110,14 +110,14 @@ public final class SelectionRunTest
 			requireThat(first.notices().getFirst(), "notice").contains(fixture.test.id()).
 				contains(SelectionFixture.ASSERTION_ID).contains("The provider is unavailable.").
 				contains("`start`").doesNotContain("xhigh");
-			requireThat(script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).size(), "authoredBefore").isEqualTo(1);
+			requireThat(script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).size(), "authoredBefore").isEqualTo(1);
 			stopped.set(false);
 
 			SelectionRun.Result second = rig.run(flaky);
 
 			requireThat(second.notices(), "secondNotices").isEmpty();
 			requireThat(second.selections().size(), "secondSelections").isEqualTo(1);
-			requireThat(script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).size(), "authoredAfter").isEqualTo(1);
+			requireThat(script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).size(), "authoredAfter").isEqualTo(1);
 		}
 	}
 
@@ -139,7 +139,7 @@ public final class SelectionRunTest
 				rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
 			Rig earlier = new Rig(Files.createDirectory(root.resolve("earlier")), script, CAMPAIGN);
 			earlier.run(script);
-			int authored = script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).size();
+			int authored = script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).size();
 			requireThat(authored, "authored").isEqualTo(1);
 			TunedAssertionCache cache = earlier.store.readTunedAssertionCaches(CAMPAIGN, fixture.test.id()).
 				get(SelectionFixture.ASSERTION_ID);
@@ -161,7 +161,7 @@ public final class SelectionRunTest
 
 			requireThat(result.notices(), "notices").isEmpty();
 			requireThat(result.selections().size(), "selections").isEqualTo(1);
-			requireThat(script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).size(), "authoredAfter").
+			requireThat(script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).size(), "authoredAfter").
 				isEqualTo(authored);
 		}
 	}
@@ -183,7 +183,7 @@ public final class SelectionRunTest
 				rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
 			Rig rig = new Rig(Files.createDirectory(root.resolve("campaign")), script, CAMPAIGN);
 			rig.run(script, DeliveredCalibration.none());
-			int authored = script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).size();
+			int authored = script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).size();
 			Files.delete(rig.directory.resolve(SelectionFile.NAME));
 			Path project = Files.createDirectory(root.resolve("delivered"));
 			Path folder = Files.createDirectories(project.resolve("prompts").resolve(
@@ -196,7 +196,7 @@ public final class SelectionRunTest
 
 			requireThat(result.notices(), "notices").isEmpty();
 			requireThat(result.selections().size(), "selections").isEqualTo(1);
-			requireThat(script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).size(), "authoredAfter").
+			requireThat(script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).size(), "authoredAfter").
 				isEqualTo(authored);
 		}
 	}
@@ -263,8 +263,8 @@ public final class SelectionRunTest
 			requireThat(first.selections().size(), "selections").isEqualTo(1);
 			RecordedSelection selection = first.selections().getFirst();
 			requireThat(selection.isXhigh(), "isXhigh").isTrue();
-			requireThat(selection.reason(), "reason").isEqualTo("refinement_exhausted");
-			requireThat(selection.setting().reason(), "settingReason").isEqualTo("refinement_exhausted");
+			requireThat(selection.reason(), "reason").isEqualTo("no_cheaper_tier_passed");
+			requireThat(selection.setting().reason(), "settingReason").isEqualTo("no_cheaper_tier_passed");
 			requireThat(selection.setting().resolution(), "resolution").
 				isEqualTo(fixture.tiers.resolve(AssertionEvaluatorTiers.XHIGH_AGENT).orElseThrow());
 			requireThat(selection.tunedText(), "tunedText").isEqualTo(selection.originalText());

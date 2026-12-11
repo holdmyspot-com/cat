@@ -12,7 +12,7 @@ import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestValue;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
-import com.holdmyspot.cat.common.optimizer.execution.AlteredAssertionCheckResult;
+import com.holdmyspot.cat.common.optimizer.execution.WordingSensitivityCheckResult;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionRewrite;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionRewrite.MeasurableCondition;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionRewrite.Settlement;
@@ -20,7 +20,7 @@ import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult.Ca
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult.Change;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult.Rewrite;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelection;
-import com.holdmyspot.cat.common.optimizer.execution.MadeUpTrial;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrial;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.proposal.PilotDisagreement;
 import com.holdmyspot.cat.common.optimizer.proposal.RecordedSelection;
@@ -206,7 +206,7 @@ public final class SelectionFixtures
 
 	/**
 	 * Returns a selection that certified the medium tier, with a rewrite, a measurable condition, a changed expected
-	 * verdict, a voided trial, a reused cache entry and a pilot disagreement.
+	 * verdict, a faulty trial, a reused cache entry and a pilot disagreement.
 	 *
 	 * @param contract    the contract that holds the assertion
 	 * @param assertionId the assertion's identifier
@@ -221,14 +221,14 @@ public final class SelectionFixtures
 				List.of(new MeasurableCondition("requested", "the first sentence names the tone")))),
 			List.of(new Change("low", new Settlement("t3", AssertionRewrite.Kind.CHANGE_EXPECTED_VERDICT,
 					"the summary never states a tone")),
-				new Change("low", new Settlement("t7", AssertionRewrite.Kind.VOID,
+				new Change("low", new Settlement("t7", AssertionRewrite.Kind.FAULTY,
 					"the requirement does not decide a summary of two tones"))),
-			List.of(new CacheUse(MEDIUM, true, firstRound, AlteredAssertionCheckResult.PASSED)),
+			List.of(new CacheUse(MEDIUM, true, firstRound, WordingSensitivityCheckResult.PASSED)),
 			List.of(new PilotDisagreement("p2", Verdict.PASS, Verdict.FAIL)), validation());
 	}
 
 	/**
-	 * Returns a validation of two attempts: the first has a mismatch that was upheld and a mismatch that was voided,
+	 * Returns a validation of two attempts: the first has a mismatch that was upheld and a mismatch that was faulty,
 	 * with its replacement, and the second passed. The weaker cross-check ran.
 	 *
 	 * @return the validation
@@ -236,17 +236,17 @@ public final class SelectionFixtures
 	public static RecordedValidation validation()
 	{
 		return new RecordedValidation(59, true, List.of(
-			new RecordedValidation.Attempt(MEDIUM, AlteredAssertionCheckResult.PASSED, 58, List.of(
-				new RecordedValidation.Mismatch("c1-t105", "short_input", MadeUpTrial.Kind.CLEAR_PASS, Verdict.PASS,
+			new RecordedValidation.Attempt(MEDIUM, WordingSensitivityCheckResult.PASSED, 58, List.of(
+				new RecordedValidation.Mismatch("c1-t105", "short_input", EvaluatorTrial.Kind.CLEAR_PASS, Verdict.PASS,
 					Verdict.FAIL, List.of(Verdict.PASS, Verdict.PASS), false, null),
-				new RecordedValidation.Mismatch("c1-t112", "long_input", MadeUpTrial.Kind.NEAR_BOUNDARY, Verdict.FAIL,
+				new RecordedValidation.Mismatch("c1-t112", "long_input", EvaluatorTrial.Kind.NEAR_BOUNDARY, Verdict.FAIL,
 					Verdict.PASS, List.of(Verdict.PASS, Verdict.PASS), true, "c1-t10001")), null),
-			new RecordedValidation.Attempt(MEDIUM, AlteredAssertionCheckResult.PASSED, 59, List.of(), null)));
+			new RecordedValidation.Attempt(MEDIUM, WordingSensitivityCheckResult.PASSED, 59, List.of(), null)));
 	}
 
 	/**
-	 * Returns a validation whose only attempt ended at the cap on void trials: 10 trials were voided and replaced, and
-	 * the 11th void trial was not replaced.
+	 * Returns a validation whose only attempt ended at the cap on faulty evaluator-trials: 10 trials were faulty and
+	 * replaced, and the 11th faulty evaluator-trial was not replaced.
 	 *
 	 * @return the validation
 	 */
@@ -256,15 +256,15 @@ public final class SelectionFixtures
 		for (int i = 0; i < 11; ++i)
 		{
 			String replacementId = null;
-			boolean voided = i < 10;
-			if (voided)
+			boolean faulty = i < 10;
+			if (faulty)
 				replacementId = "c1-t" + (10_000 + i);
-			mismatches.add(new RecordedValidation.Mismatch("c1-t" + (100 + i), "short_input", MadeUpTrial.Kind.CLEAR_PASS,
-				Verdict.PASS, Verdict.FAIL, List.of(Verdict.FAIL, Verdict.FAIL), voided, replacementId));
+			mismatches.add(new RecordedValidation.Mismatch("c1-t" + (100 + i), "short_input", EvaluatorTrial.Kind.CLEAR_PASS,
+				Verdict.PASS, Verdict.FAIL, List.of(Verdict.FAIL, Verdict.FAIL), faulty, replacementId));
 		}
 		return new RecordedValidation(0, false, List.of(
-			new RecordedValidation.Attempt(MEDIUM, AlteredAssertionCheckResult.PASSED, 49, mismatches,
-				EvaluatorSelection.VOID_TRIAL_CAP)));
+			new RecordedValidation.Attempt(MEDIUM, WordingSensitivityCheckResult.PASSED, 49, mismatches,
+				EvaluatorSelection.TOO_MANY_FAULTY_TRIALS)));
 	}
 
 	/**
@@ -283,7 +283,8 @@ public final class SelectionFixtures
 	}
 
 	/**
-	 * Returns a selection that fell back to the xhigh tier because a validation attempt ended at the cap on void trials.
+	 * Returns a selection that fell back to the xhigh tier because a validation attempt ended at the cap on faulty
+	 * evaluator-trials.
 	 *
 	 * @param contract    the contract that holds the assertion
 	 * @param assertionId the assertion's identifier
@@ -292,7 +293,7 @@ public final class SelectionFixtures
 	public static RecordedSelection capped(Contract contract, String assertionId)
 	{
 		return new RecordedSelection(Harness.CLAUDE, TEST_ID, assertionId, identity(contract, assertionId),
-			ORIGINAL_TEXT, XHIGH, EvaluatorSelection.VOID_TRIAL_CAP, ORIGINAL_TEXT, List.of(), List.of(), List.of(),
+			ORIGINAL_TEXT, XHIGH, EvaluatorSelection.TOO_MANY_FAULTY_TRIALS, ORIGINAL_TEXT, List.of(), List.of(), List.of(),
 			List.of(), cappedValidation());
 	}
 }

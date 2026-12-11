@@ -13,11 +13,11 @@ import com.holdmyspot.cat.common.optimizer.contract.ScenarioFormatException;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestValue;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
-import com.holdmyspot.cat.common.optimizer.execution.AlteredAssertionCheckResult;
+import com.holdmyspot.cat.common.optimizer.execution.WordingSensitivityCheckResult;
 import com.holdmyspot.cat.common.optimizer.execution.CacheEntry;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelection;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult;
-import com.holdmyspot.cat.common.optimizer.execution.MadeUpTrial;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrial;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionHarness;
 import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCache;
 import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCacheFiles;
@@ -123,7 +123,7 @@ public final class TunedAssertionCacheTest
 
 		requireThat(second.requests(SessionRole.ASSERTION_REWRITER), "rewriteSessions").isEmpty();
 		requireThat(tuningSessions(second), "tuningSessions").isEqualTo(0);
-		requireThat(second.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).size(), "authorSessions").isEqualTo(1);
+		requireThat(second.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).size(), "authorSessions").isEqualTo(1);
 		requireThat(second.requests(SessionRole.EVALUATOR).size(), "evaluatorSessions").isEqualTo(59);
 		EvaluatorSelectionResult.HarnessSelection selection = only(reused);
 		requireThat(selection.cacheUses().getFirst().reused(), "reused").isTrue();
@@ -160,9 +160,9 @@ public final class TunedAssertionCacheTest
 		TunedAssertionCache base = baseline();
 		Instant before = fixture().clock.instant().minus(Duration.ofDays(1));
 		CacheEntry first = new CacheEntry(CLAUDE, LOW, "high", "Tuned for the first pair, version 10.", List.of(),
-			AlteredAssertionCheckResult.PASSED, 2, false, ids(base), before);
+			WordingSensitivityCheckResult.PASSED, 2, false, ids(base), before);
 		CacheEntry second = new CacheEntry(CLAUDE, LOW, "medium", "Tuned for the second pair, version 20.", List.of(),
-			AlteredAssertionCheckResult.PASSED, 2, false, ids(base), before);
+			WordingSensitivityCheckResult.PASSED, 2, false, ids(base), before);
 		TunedAssertionCache stored = new TunedAssertionCache(base.assertionId(), base.identity(), base.trials(),
 			List.of(first, second));
 		// The model that two tiers share disagrees on trial 3, and the model of the third tier agrees
@@ -319,9 +319,9 @@ public final class TunedAssertionCacheTest
 		TunedAssertionCache base = baseline();
 		Instant before = fixture().clock.instant().minus(Duration.ofDays(1));
 		CacheEntry gone = new CacheEntry(CLAUDE, "claude-retired", "high", "Tuned for a retired model.", List.of(),
-			AlteredAssertionCheckResult.NOT_RUN, 0, true, ids(base), before);
+			WordingSensitivityCheckResult.NOT_RUN, 0, true, ids(base), before);
 		CacheEntry foreign = new CacheEntry(CODEX, "codex-low", "high", "Tuned for another harness.", List.of(),
-			AlteredAssertionCheckResult.NOT_RUN, 0, true, ids(base), before);
+			WordingSensitivityCheckResult.NOT_RUN, 0, true, ids(base), before);
 		List<CacheEntry> entries = new ArrayList<>(base.entries());
 		entries.add(gone);
 		entries.add(foreign);
@@ -354,7 +354,7 @@ public final class TunedAssertionCacheTest
 		for (int i = 0; i < TunedAssertionCache.MAXIMUM_ENTRIES; ++i)
 		{
 			entries.add(new CacheEntry(CODEX, "codex-model-" + i, "high", "Tuned for codex model " + i + ".", List.of(),
-				AlteredAssertionCheckResult.NOT_RUN, 0, true, ids(base),
+				WordingSensitivityCheckResult.NOT_RUN, 0, true, ids(base),
 				fixture().clock.instant().minus(Duration.ofHours(1 + i))));
 		}
 		TunedAssertionCache stored = new TunedAssertionCache(base.assertionId(), base.identity(), base.trials(),
@@ -439,7 +439,7 @@ public final class TunedAssertionCacheTest
 		// Requirement: R-L34
 		TunedAssertionCache base = baseline();
 		CacheEntry medium = new CacheEntry(CLAUDE, MEDIUM, "high", "Tuned for medium, version 4.", List.of(),
-			AlteredAssertionCheckResult.NOT_RUN, 0, true, ids(base), fixture().clock.instant().minus(Duration.ofDays(1)));
+			WordingSensitivityCheckResult.NOT_RUN, 0, true, ids(base), fixture().clock.instant().minus(Duration.ofDays(1)));
 		TunedAssertionCache stored = new TunedAssertionCache(base.assertionId(), base.identity(), base.trials(),
 			List.of(medium));
 		List<SelectionScript.Rewriting> rewritings = new ArrayList<>();
@@ -462,7 +462,7 @@ public final class TunedAssertionCacheTest
 	}
 
 	/**
-	 * Verifies that an entry whose altered-assertion check failed is not reused: the pair is tuned again from the
+	 * Verifies that an entry whose wording sensitivity check failed is not reused: the pair is tuned again from the
 	 * user's text, and the new entry replaces the old one.
 	 *
 	 * @throws IOException          if a session or a directory fails
@@ -474,7 +474,7 @@ public final class TunedAssertionCacheTest
 		// Requirement: R-L34
 		TunedAssertionCache base = baseline();
 		CacheEntry failed = new CacheEntry(CLAUDE, LOW, "high", "Tuned before the check failed, version 5.",
-			List.of("An altered text."), AlteredAssertionCheckResult.FAILED, 0, true, ids(base),
+			List.of("An altered text."), WordingSensitivityCheckResult.FAILED, 0, true, ids(base),
 			fixture().clock.instant().minus(Duration.ofDays(1)));
 		TunedAssertionCache stored = new TunedAssertionCache(base.assertionId(), base.identity(), base.trials(),
 			List.of(failed));
@@ -498,13 +498,13 @@ public final class TunedAssertionCacheTest
 		CacheEntry replaced = entry(result.cache(), CLAUDE, LOW);
 		requireThat(replaced.text(), "text").contains("version 1");
 		// The old entry's altered texts are dropped, and the new entry's text gets its own check and altered texts
-		requireThat(replaced.check(), "check").isEqualTo(AlteredAssertionCheckResult.PASSED);
+		requireThat(replaced.check(), "check").isEqualTo(WordingSensitivityCheckResult.PASSED);
 		requireThat(replaced.alteredTexts(), "alteredTexts").isEqualTo(List.of("Altered condition 1 of version 1.",
 			"Altered condition 2 of version 1."));
 	}
 
 	/**
-	 * Verifies that an entry whose altered-assertion check never ran is not reused: the pair is tuned again from the
+	 * Verifies that an entry whose wording sensitivity check never ran is not reused: the pair is tuned again from the
 	 * user's text and checked, and the new entry replaces the old one.
 	 *
 	 * @throws IOException          if a session or a directory fails
@@ -516,7 +516,7 @@ public final class TunedAssertionCacheTest
 		// Requirement: R-L34
 		TunedAssertionCache base = baseline();
 		CacheEntry unchecked = new CacheEntry(CLAUDE, LOW, "high", "Tuned before any check ran, version 5.", List.of(),
-			AlteredAssertionCheckResult.NOT_RUN, 0, true, ids(base), fixture().clock.instant().minus(Duration.ofDays(1)));
+			WordingSensitivityCheckResult.NOT_RUN, 0, true, ids(base), fixture().clock.instant().minus(Duration.ofDays(1)));
 		TunedAssertionCache stored = new TunedAssertionCache(base.assertionId(), base.identity(), base.trials(),
 			List.of(unchecked));
 		SelectionScript script = script(evaluation -> SelectionFixture.expectedOf(evaluation.trial()), new ArrayList<>());
@@ -527,7 +527,7 @@ public final class TunedAssertionCacheTest
 			requireThat(request.turns().getFirst(), "evaluatorRequest").doesNotContain("version 5");
 		CacheEntry replaced = entry(result.cache(), CLAUDE, LOW);
 		requireThat(replaced.text(), "text").isEqualTo(ORIGINAL);
-		requireThat(replaced.check(), "check").isEqualTo(AlteredAssertionCheckResult.PASSED);
+		requireThat(replaced.check(), "check").isEqualTo(WordingSensitivityCheckResult.PASSED);
 		requireThat(result.cache().entries().size(), "entries").isEqualTo(1);
 	}
 
@@ -591,7 +591,7 @@ public final class TunedAssertionCacheTest
 
 		EvaluatorSelectionResult.HarnessSelection selection = only(result);
 		requireThat(selection.evaluator().agent(), "agent").isEqualTo(AssertionEvaluatorTiers.XHIGH_AGENT);
-		requireThat(selection.reason(), "reason").isEqualTo(EvaluatorSelection.REFINEMENT_EXHAUSTED);
+		requireThat(selection.reason(), "reason").isEqualTo(EvaluatorSelection.NO_CHEAPER_TIER_PASSED);
 		requireThat(selection.assertionText(), "assertionText").isEqualTo(ORIGINAL);
 		requireThat(result.cache().entries().size(), "entries").isEqualTo(3);
 		for (CacheEntry entry : result.cache().entries())
@@ -613,7 +613,7 @@ public final class TunedAssertionCacheTest
 		}, new ArrayList<>());
 		EvaluatorSelectionResult failed = run(failing, fixture().evaluated(), Optional.empty(), claude(failing));
 		requireThat(only(failed).evaluator().agent(), "failedAgent").isEqualTo(AssertionEvaluatorTiers.XHIGH_AGENT);
-		requireThat(only(failed).reason(), "failedReason").isEqualTo(EvaluatorSelection.VALIDATION_FAILED);
+		requireThat(only(failed).reason(), "failedReason").isEqualTo(EvaluatorSelection.ASSERTION_CERTIFICATION_FAILED);
 		requireThat(only(failed).assertionText(), "failedText").isEqualTo(ORIGINAL);
 	}
 
@@ -640,14 +640,14 @@ public final class TunedAssertionCacheTest
 		EvaluatorSelectionResult tuned = run(first, fixture().evaluated(), Optional.empty(), both(first));
 
 		requireThat(tuned.trials().size(), "sharedTrials").isEqualTo(SelectionFixture.TRIALS + 1);
-		requireThat(tuned.trials().stream().map(MadeUpTrial::id).toList().contains("c1-t105"), "joined").isTrue();
+		requireThat(tuned.trials().stream().map(EvaluatorTrial::id).toList().contains("c1-t105"), "joined").isTrue();
 		requireThat(tuned.cache().trials(), "cachedTrials").isEqualTo(tuned.trials());
 		CacheEntry codex = entry(tuned.cache(), CODEX, "codex-low");
 		requireThat(codex.trialIds().size(), "codexIds").isEqualTo(SelectionFixture.TRIALS + 1);
 		requireThat(codex.trialIds().contains("c1-t105"), "codexJoined").isTrue();
 		CacheEntry claude = entry(tuned.cache(), CLAUDE, LOW);
 		requireThat(claude.trialIds().size(), "claudeIds").isEqualTo(SelectionFixture.TRIALS + 1);
-		requireThat(claude.check(), "claudeCheck").isEqualTo(AlteredAssertionCheckResult.PASSED);
+		requireThat(claude.check(), "claudeCheck").isEqualTo(WordingSensitivityCheckResult.PASSED);
 
 		// The claude entry stays valid with the identifiers of the trials that it was tuned on before the trial joined
 		List<String> earlier = claude.trialIds().stream().filter(id -> !id.equals("c1-t105")).toList();
@@ -757,7 +757,7 @@ public final class TunedAssertionCacheTest
 	 */
 	private static List<String> ids(TunedAssertionCache cache)
 	{
-		return cache.trials().stream().map(MadeUpTrial::id).toList();
+		return cache.trials().stream().map(EvaluatorTrial::id).toList();
 	}
 
 	/**
@@ -796,7 +796,7 @@ public final class TunedAssertionCacheTest
 	 */
 	private static int tuningSessions(SelectionScript script)
 	{
-		return (int) script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).stream().
+		return (int) script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).stream().
 			filter(request -> !request.turns().getFirst().contains("Write exactly")).count();
 	}
 

@@ -10,7 +10,7 @@ import tools.jackson.databind.JsonNode;
 /**
  * A trial record that the contract author wrote for one evaluated assertion, built to get an expected verdict.
  *
- * @param id              the name that is unique among the made-up trials of the assertion
+ * @param id              the name that is unique among the evaluator trials of the assertion
  * @param testCase        the one-based number of the development test case that the trial answers
  * @param trialClass      the boundary class or the requirement behavior that the trial tests
  * @param kind            how the trial lies against the assertion's text
@@ -22,11 +22,11 @@ import tools.jackson.databind.JsonNode;
  * @param projectChanges  the files that the trial created, changed or deleted, or {@code null} for an assertion that
  *                        reads the response alone
  */
-public record MadeUpTrial(String id, int testCase, String trialClass, Kind kind, Verdict expectedVerdict,
+public record EvaluatorTrial(String id, int testCase, String trialClass, Kind kind, Verdict expectedVerdict,
 	String intent, List<List<String>> responses, JsonNode activity, List<ProjectChange> projectChanges)
 {
 	/**
-	 * How a made-up trial lies against the assertion's text.
+	 * How an evaluator trial lies against the assertion's text.
 	 */
 	public enum Kind
 	{
@@ -45,7 +45,7 @@ public record MadeUpTrial(String id, int testCase, String trialClass, Kind kind,
 	}
 
 	/**
-	 * A file that a made-up trial created, changed or deleted.
+	 * A file that an evaluator trial created, changed or deleted.
 	 *
 	 * @param path    the file's path in the staged project, with {@code /} separators
 	 * @param content the file's content after the trial, or {@code null} for a deleted file
@@ -67,9 +67,9 @@ public record MadeUpTrial(String id, int testCase, String trialClass, Kind kind,
 	}
 
 	/**
-	 * Creates a made-up trial.
+	 * Creates an evaluator trial.
 	 *
-	 * @param id              the name that is unique among the made-up trials of the assertion
+	 * @param id              the name that is unique among the evaluator trials of the assertion
 	 * @param testCase        the one-based number of the development test case that the trial answers
 	 * @param trialClass      the boundary class or the requirement behavior that the trial tests
 	 * @param kind            how the trial lies against the assertion's text
@@ -83,7 +83,7 @@ public record MadeUpTrial(String id, int testCase, String trialClass, Kind kind,
 	 *                                  or {@code activity} and {@code projectChanges} are not both null or both
 	 *                                  non-null
 	 */
-	public MadeUpTrial
+	public EvaluatorTrial
 	{
 		requireThat(id, "id").isNotBlank();
 		requireThat(testCase, "testCase").isPositive();
@@ -95,7 +95,7 @@ public record MadeUpTrial(String id, int testCase, String trialClass, Kind kind,
 		responses = responses.stream().map(List::copyOf).toList();
 		if ((activity == null) != (projectChanges == null))
 		{
-			throw new IllegalArgumentException("A made-up trial has an activity and project changes together or " +
+			throw new IllegalArgumentException("An evaluator trial has an activity and project changes together or " +
 				"neither. activity: " + activity + ", projectChanges: " + projectChanges);
 		}
 		if (projectChanges != null)
@@ -109,9 +109,9 @@ public record MadeUpTrial(String id, int testCase, String trialClass, Kind kind,
 	 * @return the trial
 	 * @throws NullPointerException if {@code verdict} is null
 	 */
-	public MadeUpTrial withExpectedVerdict(Verdict verdict)
+	public EvaluatorTrial withExpectedVerdict(Verdict verdict)
 	{
-		return new MadeUpTrial(id, testCase, trialClass, kind, verdict, intent, responses, activity, projectChanges);
+		return new EvaluatorTrial(id, testCase, trialClass, kind, verdict, intent, responses, activity, projectChanges);
 	}
 
 	/**
@@ -122,9 +122,9 @@ public record MadeUpTrial(String id, int testCase, String trialClass, Kind kind,
 	 * @throws NullPointerException     if {@code id} is null
 	 * @throws IllegalArgumentException if {@code id} is blank
 	 */
-	public MadeUpTrial withId(String id)
+	public EvaluatorTrial withId(String id)
 	{
-		return new MadeUpTrial(id, testCase, trialClass, kind, expectedVerdict, intent, responses, activity,
+		return new EvaluatorTrial(id, testCase, trialClass, kind, expectedVerdict, intent, responses, activity,
 			projectChanges);
 	}
 }

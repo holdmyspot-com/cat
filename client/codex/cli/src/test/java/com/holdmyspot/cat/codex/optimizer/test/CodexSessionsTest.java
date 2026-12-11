@@ -708,7 +708,7 @@ public final class CodexSessionsTest
 		return new Object[][] {{SessionRole.TRIAL, Part.DEVELOPMENT}, {SessionRole.TRIAL, Part.HELD_OUT},
 			{SessionRole.EVALUATOR, Part.HELD_OUT}, {SessionRole.TRIAL_FAILURE_CLASSIFIER, Part.DEVELOPMENT},
 			{SessionRole.PROMPT_AUTHOR, Part.DEVELOPMENT}, {SessionRole.CONTRACT_AUTHOR, Part.DEVELOPMENT},
-			{SessionRole.MADE_UP_TRIALS_AUTHOR, Part.DEVELOPMENT}, {SessionRole.ASSERTION_REWRITER, Part.DEVELOPMENT},
+			{SessionRole.EVALUATOR_TRIALS_AUTHOR, Part.DEVELOPMENT}, {SessionRole.ASSERTION_REWRITER, Part.DEVELOPMENT},
 			{SessionRole.ALTERED_TEXT_AUTHOR, Part.DEVELOPMENT}};
 	}
 

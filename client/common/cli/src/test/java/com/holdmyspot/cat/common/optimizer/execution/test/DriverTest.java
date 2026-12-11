@@ -113,7 +113,7 @@ import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.optimizer.evidence.CommandSummary;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorBrief;
 import com.holdmyspot.cat.common.optimizer.execution.CampaignLock;
-import com.holdmyspot.cat.common.optimizer.execution.AlteredAssertionCheckResult;
+import com.holdmyspot.cat.common.optimizer.execution.WordingSensitivityCheckResult;
 import com.holdmyspot.cat.common.optimizer.execution.CacheEntry;
 import com.holdmyspot.cat.common.optimizer.execution.Driver;
 import com.holdmyspot.cat.common.optimizer.execution.DriverContext;
@@ -3479,7 +3479,7 @@ public final class DriverTest
 			TuningIdentity identity = new TuningIdentity("summarize_notes", "requirement-digest", "response",
 				List.of("short_notes"), List.of("fixture-digest"), "assertion-digest");
 			CacheEntry entry = new CacheEntry("claude", "claude-low", "high", "Tuned wording.", List.of(),
-				AlteredAssertionCheckResult.NOT_RUN, 2, true, List.of(), Instant.parse("2026-12-08T09:00:00Z"));
+				WordingSensitivityCheckResult.NOT_RUN, 2, true, List.of(), Instant.parse("2026-12-08T09:00:00Z"));
 			harness.store().writeTunedAssertionCache(DriverHarness.CAMPAIGN, tests.getFirst().id(),
 				new TunedAssertionCache("summary_given", identity, List.of(), List.of(entry)));
 			DriverContext context = deliveryContext(harness);

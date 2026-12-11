@@ -155,7 +155,7 @@ public final class RecordedSelectionSessionsTest
 	 */
 	private static SessionRequest request(String turn)
 	{
-		return new SessionRequest(SessionRole.MADE_UP_TRIALS_AUTHOR, Part.DEVELOPMENT, Path.of("author"),
+		return new SessionRequest(SessionRole.EVALUATOR_TRIALS_AUTHOR, Part.DEVELOPMENT, Path.of("author"),
 			List.of(turn), List.of(), Duration.ofMinutes(5), PROFILE);
 	}
 

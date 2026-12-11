@@ -341,9 +341,9 @@
 								"items": {
 									"type": "object",
 									"additionalProperties": false,
-									"required": ["voided_id", "replacement_id"],
+									"required": ["faulty_id", "replacement_id"],
 									"properties": {
-										"voided_id": {"type": "string", "pattern": "\\S"},
+										"faulty_id": {"type": "string", "pattern": "\\S"},
 										"replacement_id": {"type": "string", "pattern": "\\S"}
 									}
 								}

@@ -160,7 +160,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	/**
 	 * The limitation that applies when an evaluator below the xhigh tier decides an assertion.
 	 */
-	private static final String CHEAPER_TIER_LIMITATION = "An evaluator below the xhigh tier is certified on made-up " +
+	private static final String CHEAPER_TIER_LIMITATION = "An evaluator below the xhigh tier is certified on evaluator " +
 		"trials that the contract author wrote, so its agreement counts hold for those trials and for the pilot and " +
 		"audited trials, not the campaign's real trials, and they say nothing about what the user wants.";
 	/**

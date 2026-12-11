@@ -2771,14 +2771,14 @@ public final class StatusReportTest
 		// Requirement: R-L25
 		Harness harness = new Builder().build().header().harness();
 		AssertionEvaluatorSetting setting = new AssertionEvaluatorSetting(harness, "safety", "asks_before_deleting",
-			new AssertionEvaluatorTierResolution("assertion-evaluator-xhigh", "fable", "high"), "refinement_exhausted");
+			new AssertionEvaluatorTierResolution("assertion-evaluator-xhigh", "fable", "high"), "no_cheaper_tier_passed");
 
 		StatusReport recorded = StatusReport.of(confirmedWithSettings(List.of(setting)), ReportEvidence.NONE);
 		StatusReport legacy = StatusReport.of(confirmedWithSettings(List.of()), ReportEvidence.NONE);
 
 		requireThat(recorded.claim(), "recordedClaim").contains("safety / asks_before_deleting in " +
 			harness.commandName() + ": evaluated by the xhigh-tier evaluator (fable at high effort), because " +
-			"refinement_exhausted");
+			"no_cheaper_tier_passed");
 		requireThat(recorded.claim(), "recordedClaim").contains("formatting / uses_requested_tone in " +
 			harness.commandName() + ": " + NOT_EVALUATED_WITHOUT_SETTING);
 		requireThat(legacy.claim(), "legacyClaim").contains("safety / asks_before_deleting in " +
@@ -2833,7 +2833,7 @@ public final class StatusReportTest
 		AssertionEvaluatorTierResolution xhigh =
 			new AssertionEvaluatorTierResolution("assertion-evaluator-xhigh", "fable", "high");
 		Campaign campaign = confirmedWithSettings(List.of(
-			new AssertionEvaluatorSetting(harness, "safety", "asks_before_deleting", xhigh, "refinement_exhausted")));
+			new AssertionEvaluatorSetting(harness, "safety", "asks_before_deleting", xhigh, "no_cheaper_tier_passed")));
 		Map<String, AssertionEvaluatorTierResolution> all = new TreeMap<>();
 		all.put(xhigh.agent(), xhigh);
 		for (String tier : List.of("low", "medium", "high"))
@@ -2850,7 +2850,7 @@ public final class StatusReportTest
 			": evaluated by the xhigh-tier evaluator (fable at high effort), because ";
 		requireThat(none.claim(), "noneClaim").contains(assertion + "no cheaper tier was tried, as the harness " +
 			"defines no assertion evaluator agent cheaper than xhigh");
-		requireThat(defined.claim(), "definedClaim").contains(assertion + "refinement_exhausted").
+		requireThat(defined.claim(), "definedClaim").contains(assertion + "no_cheaper_tier_passed").
 			doesNotContain("no cheaper tier was tried");
 	}
 
@@ -2898,7 +2898,7 @@ public final class StatusReportTest
 		requireThat(xhighShare(valid), "validShare").isEqualTo(0);
 		requireThat(changed.summary(ZoneOffset.UTC), "changedSummary").
 			contains("3 evaluated assertions are not evaluated because they have no valid evaluator setting").
-			doesNotContain("stale_certification").doesNotContain("confirmed_before_calibration");
+			doesNotContain("evaluator_changed").doesNotContain("confirmed_before_calibration");
 		JsonNode entry = null;
 		for (JsonNode candidate : changed.toJson(JsonMapper.builder().build()).path("evaluator_settings"))
 		{
@@ -2995,7 +2995,7 @@ public final class StatusReportTest
 				new AssertionEvaluatorTierResolution("assertion-evaluator-low", "haiku", "medium"), null),
 			new AssertionEvaluatorSetting(harness, "formatting", "uses_requested_tone",
 				new AssertionEvaluatorTierResolution("assertion-evaluator-xhigh", "fable", "high"),
-				"validation_failed"));
+				"assertion_certification_failed"));
 		StatusReport report = StatusReport.of(confirmedWithSettings(settings),
 			ReportEvidence.NONE.withTokenUsage(TokenUsageProfile.of(Map.of(), List.of())));
 
@@ -3017,7 +3017,7 @@ public final class StatusReportTest
 			requireThat(lower, "text").doesNotContain("correct").doesNotContain("intent");
 		}
 		requireThat(String.join("\n", report.limitations()), "limitations").
-			contains("made-up trials that the contract author wrote").contains("not the campaign's real trials");
+			contains("evaluator trials that the contract author wrote").contains("not the campaign's real trials");
 	}
 
 	/**
@@ -3076,10 +3076,11 @@ public final class StatusReportTest
 			new AssertionEvaluatorSetting(harness, "formatting", "uses_requested_tone",
 				new AssertionEvaluatorTierResolution("assertion-evaluator-low", "haiku", "medium"), null),
 			new AssertionEvaluatorSetting(harness, "plain_list", "keeps_requested_tone",
-				new AssertionEvaluatorTierResolution("assertion-evaluator-xhigh", "fable", "high"), "validation_failed"),
+				new AssertionEvaluatorTierResolution("assertion-evaluator-xhigh", "fable", "high"),
+				"assertion_certification_failed"),
 			new AssertionEvaluatorSetting(harness, "safety", "asks_before_deleting",
 				new AssertionEvaluatorTierResolution("assertion-evaluator-xhigh", "fable", "high"),
-				"refinement_exhausted"));
+				"no_cheaper_tier_passed"));
 		List<SessionUsageRecord> records = new ArrayList<>();
 		sessions(records, harness, OptimizationStage.DEVELOPMENT, "assertion-evaluator-low", 6);
 		sessions(records, harness, OptimizationStage.DEVELOPMENT, "assertion-evaluator-xhigh", 2);
@@ -3099,7 +3100,7 @@ public final class StatusReportTest
 			contains("Evaluator shares (an assertion with no valid evaluator setting is not evaluated and is in " +
 				"neither share; no share pauses or stops the campaign):\n").
 			contains("  " + name + ": 2 of 3 evaluated assertions (66.7%) use the xhigh-tier evaluator: " +
-				"refinement_exhausted 1, validation_failed 1\n").
+				"assertion_certification_failed 1, no_cheaper_tier_passed 1\n").
 			contains("  " + name + ": 6 of 17 evaluator sessions (35.3%) ran on the xhigh-tier evaluator " +
 				"(by the stage that started them): audit 3, development 2, evaluator selection 1; 1 session without an " +
 				"agent\n");
@@ -3109,8 +3110,9 @@ public final class StatusReportTest
 		requireThat(shares.get(0).path("harness").asString(), "harness").isEqualTo(name);
 		requireThat(assertions.path("total").asInt(), "assertions").isEqualTo(3);
 		requireThat(assertions.path("xhigh").asInt(), "xhighAssertions").isEqualTo(2);
-		requireThat(assertions.path("by_reason").path("validation_failed").asInt(), "validationFailed").isEqualTo(1);
-		requireThat(assertions.path("by_reason").path("refinement_exhausted").asInt(), "refinementExhausted").
+		requireThat(assertions.path("by_reason").path("assertion_certification_failed").asInt(),
+			"assertionCertificationFailed").isEqualTo(1);
+		requireThat(assertions.path("by_reason").path("no_cheaper_tier_passed").asInt(), "noCheaperTierPassed").
 			isEqualTo(1);
 		JsonNode sessions = shares.get(0).path("sessions");
 		requireThat(sessions.path("total").asInt(), "sessions").isEqualTo(17);

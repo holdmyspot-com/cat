@@ -1,9 +1,9 @@
 package com.holdmyspot.cat.common.optimizer.execution;
 
 /**
- * What the altered-assertion check decided for a tuned-assertion cache entry's set of assertion tuning trials.
+ * What the wording sensitivity check decided for a tuned-assertion cache entry's set of assertion tuning trials.
  */
-public enum AlteredAssertionCheckResult
+public enum WordingSensitivityCheckResult
 {
 	/**
 	 * The check has not run on the entry, because tuning ended before the tier agreed with every assertion tuning trial

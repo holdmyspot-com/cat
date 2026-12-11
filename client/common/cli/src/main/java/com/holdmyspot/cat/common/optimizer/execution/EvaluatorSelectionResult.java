@@ -14,7 +14,7 @@ import java.util.List;
  * @param harnesses the selection of each requested harness, in the order that the harnesses were given
  * @param cache     the assertion's tuned-assertion cache after the selection: the trials, and the entries that remain
  */
-public record EvaluatorSelectionResult(List<MadeUpTrial> trials, List<HarnessSelection> harnesses,
+public record EvaluatorSelectionResult(List<EvaluatorTrial> trials, List<HarnessSelection> harnesses,
 	TunedAssertionCache cache)
 {
 	/**
@@ -23,13 +23,13 @@ public record EvaluatorSelectionResult(List<MadeUpTrial> trials, List<HarnessSel
 	 * @param harness       the harness's name
 	 * @param evaluator     the assertion evaluator tier whose verdicts agree with every expected verdict, or the
 	 *                      xhigh-tier evaluator when no earlier tier does
-	 * @param reason        {@value EvaluatorSelection#REFINEMENT_EXHAUSTED} when {@code evaluator} is the xhigh-tier
+	 * @param reason        {@value EvaluatorSelection#NO_CHEAPER_TIER_PASSED} when {@code evaluator} is the xhigh-tier
 	 *                      evaluator because no earlier tier agreed with every assertion tuning trial,
-	 *                      {@value EvaluatorSelection#VALIDATION_FAILED} when it is because no earlier tier passed
-	 *                      validation, {@value EvaluatorSelection#ALTERED_CHECK_FAILED} when it is because the
-	 *                      altered-assertion check failed on a tier's first set of made-up trials and on each
-	 *                      replacement set, {@value EvaluatorSelection#VOID_TRIAL_CAP} when it is because the last
-	 *                      validation attempt ended at the cap on void trials, otherwise {@code null}
+	 *                      {@value EvaluatorSelection#ASSERTION_CERTIFICATION_FAILED} when it is because no earlier tier
+	 *                      passed validation, {@value EvaluatorSelection#TRIALS_IGNORE_WORDING} when it is because the
+	 *                      wording sensitivity check failed on a tier's first set of evaluator trials and on each
+	 *                      replacement set, {@value EvaluatorSelection#TOO_MANY_FAULTY_TRIALS} when it is because the
+	 *                      last validation attempt ended at the cap on faulty evaluator-trials, otherwise {@code null}
 	 * @param disagreements the trials on which the harness's last evaluated tier still disagreed, with that tier's
 	 *                      verdicts alone, empty when the tier agreed
 	 * @param assertionText the text that {@code evaluator} reads: the text of the cache entry for a certified tier's
@@ -42,7 +42,7 @@ public record EvaluatorSelectionResult(List<MadeUpTrial> trials, List<HarnessSel
 	 * @param cacheUses     the cache entry of each tier that the harness tried, in order
 	 */
 	public record HarnessSelection(String harness, AssertionEvaluatorTierResolution evaluator, String reason,
-		List<TuningRecord> disagreements, String assertionText, List<MadeUpTrial> trials, List<Rewrite> rewrites,
+		List<TuningRecord> disagreements, String assertionText, List<EvaluatorTrial> trials, List<Rewrite> rewrites,
 		List<Change> changes, Validation validation, List<CacheUse> cacheUses)
 	{
 		/**
@@ -90,10 +90,10 @@ public record EvaluatorSelectionResult(List<MadeUpTrial> trials, List<HarnessSel
 	 *                                {@code false} if the harness tuned it
 	 * @param firstRoundDisagreements how many assertion tuning trials the pair disagreed with in the first round of the
 	 *                                entry's tuning, which decides nothing
-	 * @param check                   the altered-assertion check result of the entry
+	 * @param check                   the wording sensitivity check result of the entry
 	 */
 	public record CacheUse(AssertionEvaluatorTierResolution tier, boolean reused, int firstRoundDisagreements,
-		AlteredAssertionCheckResult check)
+		WordingSensitivityCheckResult check)
 	{
 		/**
 		 * Creates a use.
@@ -101,7 +101,7 @@ public record EvaluatorSelectionResult(List<MadeUpTrial> trials, List<HarnessSel
 		 * @param tier                    the tier
 		 * @param reused                  whether the entry was reused
 		 * @param firstRoundDisagreements the number of disagreements in the first round
-		 * @param check                   the altered-assertion check result
+		 * @param check                   the wording sensitivity check result
 		 * @throws NullPointerException     if {@code tier} or {@code check} are null
 		 * @throws IllegalArgumentException if {@code firstRoundDisagreements} is negative
 		 */
@@ -145,28 +145,28 @@ public record EvaluatorSelectionResult(List<MadeUpTrial> trials, List<HarnessSel
 	 * One validation attempt of a tier.
 	 *
 	 * @param tier       the tier that the attempt evaluated
-	 * @param trials     the trials of assertion certification that the tier evaluated and that were not voided: the 59 of
+	 * @param trials     the trials of assertion certification that the tier evaluated and that were not faulty: the 59 of
 	 *                   a passing attempt
 	 * @param mismatches each trial on which the tier's verdict differed from the expected verdict, in order
-	 * @param alteredCheck what the altered-assertion check decided for the attempt's 59 trials of assertion
+	 * @param wordingSensitivityCheck what the wording sensitivity check decided for the attempt's 59 trials of assertion
 	 *   certification:
 	 *                   {@code FAILED} when the first set and each replacement set failed before the tier evaluated
 	 *                   them, so that it evaluated none of them, or when the last set failed again after the
-	 *                   replacement of a voided trial changed it
-	 * @param reason     {@value EvaluatorSelection#VOID_TRIAL_CAP} when a void trial followed the
-	 *                   {@value EvaluatorSelection#MAXIMUM_VOID_TRIALS} trials of the attempt that were voided and
+	 *                   replacement of a faulty trial changed it
+	 * @param reason     {@value EvaluatorSelection#TOO_MANY_FAULTY_TRIALS} when a faulty evaluator-trial followed the
+	 *                   {@value EvaluatorSelection#MAXIMUM_FAULTY_TRIALS} trials of the attempt that were faulty and
 	 *                   replaced, which failed the attempt, otherwise {@code null}
 	 */
-	public record Attempt(AssertionEvaluatorTierResolution tier, List<MadeUpTrial> trials, List<Mismatch> mismatches,
-		AlteredAssertionCheckResult alteredCheck, String reason)
+	public record Attempt(AssertionEvaluatorTierResolution tier, List<EvaluatorTrial> trials, List<Mismatch> mismatches,
+		WordingSensitivityCheckResult wordingSensitivityCheck, String reason)
 	{
 		/**
 		 * Creates an attempt.
 		 *
 		 * @param tier         the tier
-		 * @param trials       the trials that were not voided
+		 * @param trials       the trials that were not faulty
 		 * @param mismatches   the mismatches
-		 * @param alteredCheck the result of the altered-assertion check on the attempt's trials
+		 * @param wordingSensitivityCheck the result of the wording sensitivity check on the attempt's trials
 		 * @param reason       the reason that the attempt failed when it is a cap, otherwise {@code null}
 		 * @throws NullPointerException     if an argument other than {@code reason} is null
 		 * @throws IllegalArgumentException if {@code reason} is blank
@@ -176,7 +176,7 @@ public record EvaluatorSelectionResult(List<MadeUpTrial> trials, List<HarnessSel
 			requireThat(tier, "tier").isNotNull();
 			requireThat(trials, "trials").isNotNull();
 			requireThat(mismatches, "mismatches").isNotNull();
-			requireThat(alteredCheck, "alteredCheck").isNotNull();
+			requireThat(wordingSensitivityCheck, "wordingSensitivityCheck").isNotNull();
 			if (reason != null)
 				requireThat(reason, "reason").isNotBlank();
 			trials = List.copyOf(trials);
@@ -186,11 +186,12 @@ public record EvaluatorSelectionResult(List<MadeUpTrial> trials, List<HarnessSel
 		/**
 		 * Indicates whether the attempt passed.
 		 *
-		 * @return {@code true} if the altered-assertion check did not fail and every mismatch was voided
+		 * @return {@code true} if the wording sensitivity check did not fail and every mismatch was faulty
 		 */
 		public boolean passed()
 		{
-			return alteredCheck != AlteredAssertionCheckResult.FAILED && mismatches.stream().allMatch(Mismatch::voided);
+			return wordingSensitivityCheck != WordingSensitivityCheckResult.FAILED &&
+				mismatches.stream().allMatch(Mismatch::faulty);
 		}
 	}
 
@@ -200,12 +201,12 @@ public record EvaluatorSelectionResult(List<MadeUpTrial> trials, List<HarnessSel
 	 * @param trial      the trial, with the expected verdict that the author built it for
 	 * @param verdict    the tier's verdict
 	 * @param crossCheck the verdicts of the two xhigh-tier evaluators that decided whether the expected verdict was wrong
-	 * @param voided     {@code true} if both xhigh-tier evaluators sided with the tier, so that the trial was voided
-	 * @param replacement the trial that a session which saw no verdict wrote in place of a voided trial, otherwise
+	 * @param faulty     {@code true} if both xhigh-tier evaluators sided with the tier, so that the trial was faulty
+	 * @param replacement the trial that a session which saw no verdict wrote in place of a faulty trial, otherwise
 	 *                   {@code null}
 	 */
-	public record Mismatch(MadeUpTrial trial, AssertionVerdict verdict, List<AssertionVerdict> crossCheck,
-		boolean voided, MadeUpTrial replacement)
+	public record Mismatch(EvaluatorTrial trial, AssertionVerdict verdict, List<AssertionVerdict> crossCheck,
+		boolean faulty, EvaluatorTrial replacement)
 	{
 		/**
 		 * Creates a mismatch.
@@ -213,20 +214,20 @@ public record EvaluatorSelectionResult(List<MadeUpTrial> trials, List<HarnessSel
 		 * @param trial       the trial
 		 * @param verdict     the tier's verdict
 		 * @param crossCheck  the two cross-check verdicts
-		 * @param voided      whether the trial was voided
-		 * @param replacement the replacement of a voided trial, otherwise {@code null}
+		 * @param faulty      whether the trial was faulty
+		 * @param replacement the replacement of a faulty trial, otherwise {@code null}
 		 * @throws NullPointerException     if an argument other than {@code replacement} is null
 		 * @throws IllegalArgumentException if {@code crossCheck} does not hold two verdicts, or a replacement is given
-		 *                                  exactly when the trial is not voided
+		 *                                  exactly when the trial is not faulty
 		 */
 		public Mismatch
 		{
 			requireThat(trial, "trial").isNotNull();
 			requireThat(verdict, "verdict").isNotNull();
 			requireThat(crossCheck, "crossCheck").size().isEqualTo(2);
-			if (voided != (replacement != null))
-				throw new IllegalArgumentException("A voided trial has a replacement and no other trial does. voided: " +
-					voided + ", replacement: " + replacement);
+			if (faulty != (replacement != null))
+				throw new IllegalArgumentException("A faulty trial has a replacement and no other trial does. faulty: " +
+					faulty + ", replacement: " + replacement);
 			crossCheck = List.copyOf(crossCheck);
 		}
 	}

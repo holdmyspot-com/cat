@@ -9,9 +9,9 @@ import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionRewrite;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelection;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult;
-import com.holdmyspot.cat.common.optimizer.execution.MadeUpTrial;
-import com.holdmyspot.cat.common.optimizer.execution.MadeUpTrialsJob;
-import com.holdmyspot.cat.common.optimizer.execution.MadeUpTrialsProtocol;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrial;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrialsJob;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrialsProtocol;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionHarness;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionSessions;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
@@ -51,7 +51,7 @@ public final class EvaluatorCalibrationTest
 	}
 
 	/**
-	 * Verifies that a made-up trial's expected verdict is the one that its author wrote it with, and that a cheapest
+	 * Verifies that an evaluator trial's expected verdict is the one that its author wrote it with, and that a cheapest
 	 * tier that always passes never changes one.
 	 *
 	 * @throws IOException if a session or a directory fails
@@ -69,7 +69,7 @@ public final class EvaluatorCalibrationTest
 		for (int i = 0; i < SelectionFixture.TRIALS; ++i)
 			authored.put(i, SelectionFixture.expected(i));
 		requireThat(result.trials(), "trials").size().isEqualTo(SelectionFixture.TRIALS);
-		for (MadeUpTrial trial : result.trials())
+		for (EvaluatorTrial trial : result.trials())
 		{
 			int number = Integer.parseInt(trial.id().substring(1));
 			requireThat(trial.expectedVerdict().name().toLowerCase(java.util.Locale.ROOT), "expected(" + trial.id() + ")").
@@ -99,7 +99,7 @@ public final class EvaluatorCalibrationTest
 			HIGH)));
 		requireThat(models.getFirst(), "firstTier").isEqualTo(LOW);
 		requireThat(only(result).evaluator().agent(), "evaluator").isEqualTo(AssertionEvaluatorTiers.XHIGH_AGENT);
-		for (MadeUpTrial trial : result.trials())
+		for (EvaluatorTrial trial : result.trials())
 		{
 			int number = Integer.parseInt(trial.id().substring(1));
 			requireThat(trial.expectedVerdict().name().toLowerCase(java.util.Locale.ROOT), "expected(" + trial.id() + ")").
@@ -109,7 +109,7 @@ public final class EvaluatorCalibrationTest
 
 	/**
 	 * Verifies that the rewrite session settles a disagreement by rewriting the text, changing the expected verdict
-	 * or voiding the trial, that each settlement is recorded with its reason, and that the session receives every
+	 * or marking the trial faulty, that each settlement is recorded with its reason, and that the session receives every
 	 * assertion tuning trial.
 	 *
 	 * @throws IOException if a session or a directory fails
@@ -139,7 +139,7 @@ public final class EvaluatorCalibrationTest
 			settlements.addObject().put("trial_id", "t0").put("settlement", "rewrite").put("reason", "Text was loose.");
 			settlements.addObject().put("trial_id", "t1").put("settlement", "change_expected_verdict").
 				put("reason", "The trial was built wrong.");
-			settlements.addObject().put("trial_id", "t2").put("settlement", "void").
+			settlements.addObject().put("trial_id", "t2").put("settlement", "faulty").
 				put("reason", "The requirement does not decide it.");
 			return fixture.json.writeValueAsString(message);
 		});
@@ -159,7 +159,7 @@ public final class EvaluatorCalibrationTest
 		requireThat(only(result).changes().stream().map(change -> change.settlement().reason()).toList(), "reasons").
 			isEqualTo(List.of("Text was loose.", "The trial was built wrong.", "The requirement does not decide it."));
 		requireThat(result.trials().size(), "remaining").isEqualTo(SelectionFixture.TRIALS - 1);
-		MadeUpTrial changed = trial(result, "t1");
+		EvaluatorTrial changed = trial(result, "t1");
 		Verdict flipped = Verdict.FAIL;
 		if (opposite(SelectionFixture.expected(1)).equals("pass"))
 			flipped = Verdict.PASS;
@@ -197,7 +197,7 @@ public final class EvaluatorCalibrationTest
 			ObjectNode message = fixture.json.createObjectNode();
 			message.putNull("assertion_text");
 			message.putArray("measurable_conditions");
-			message.putArray("settlements").addObject().put("trial_id", "t3").put("settlement", "void").
+			message.putArray("settlements").addObject().put("trial_id", "t3").put("settlement", "faulty").
 				put("reason", "The two evaluator sessions read it differently.");
 			return fixture.json.writeValueAsString(message);
 		});
@@ -231,9 +231,9 @@ public final class EvaluatorCalibrationTest
 		// Each tier makes one rewrite, which leaves three disagreements, so it makes no second. The next tier starts from
 		// the text that the cheaper tier ended on
 		requireThat(script.rewrites(), "rewrites").isEqualTo(3);
-		requireThat(script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).size(), "authorSessions").isEqualTo(1);
+		requireThat(script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).size(), "authorSessions").isEqualTo(1);
 		requireThat(only(result).evaluator().agent(), "evaluator").isEqualTo(AssertionEvaluatorTiers.XHIGH_AGENT);
-		requireThat(only(result).reason(), "reason").isEqualTo(EvaluatorSelection.REFINEMENT_EXHAUSTED);
+		requireThat(only(result).reason(), "reason").isEqualTo(EvaluatorSelection.NO_CHEAPER_TIER_PASSED);
 		requireThat(only(result).disagreements().stream().map(record -> record.trial().id()).toList(), "disagreements").
 			isEqualTo(List.of("t0", "t1", "t2"));
 		List<String> models = SelectionFixture.evaluatorModels(script.requests);
@@ -295,7 +295,7 @@ public final class EvaluatorCalibrationTest
 		List<TestCase> heldOut = fixture.heldOutCases();
 		requireThat(heldOut, "heldOut").isNotEmpty();
 		requireThat(fixture.developmentCases(), "development").isNotEmpty();
-		SessionRequest writer = script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).getFirst();
+		SessionRequest writer = script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).getFirst();
 		requireThat(writer.part().name(), "part").isEqualTo("DEVELOPMENT");
 		for (SessionRequest request : script.requests.stream().filter(r -> r.role() != SessionRole.EVALUATOR).toList())
 		{
@@ -323,16 +323,16 @@ public final class EvaluatorCalibrationTest
 		EvaluatorSelectionResult result = select(script);
 		requireThat(only(result).rewrites(), "rewrites").isNotEmpty();
 
-		MadeUpTrialsProtocol protocol = new MadeUpTrialsProtocol(fixture.json);
+		EvaluatorTrialsProtocol protocol = new EvaluatorTrialsProtocol(fixture.json);
 		SessionRequest request = protocol.request(Path.of("author"), SelectionFixture.AUTHORING,
-			MadeUpTrialsJob.ASSERTION_CERTIFICATION, fixture.evaluated(only(result).assertionText(),
+			EvaluatorTrialsJob.ASSERTION_CERTIFICATION, fixture.evaluated(only(result).assertionText(),
 				com.holdmyspot.cat.common.optimizer.contract.EvidenceScope.RESPONSE), fixture.test,
 			fixture.developmentCases());
 		String turn = request.turns().getFirst();
-		requireThat(request.role(), "role").isEqualTo(SessionRole.MADE_UP_TRIALS_AUTHOR);
-		requireThat(turn, "turn").contains(only(result).assertionText()).contains("exactly 59 made-up trials").
+		requireThat(request.role(), "role").isEqualTo(SessionRole.EVALUATOR_TRIALS_AUTHOR);
+		requireThat(turn, "turn").contains(only(result).assertionText()).contains("exactly 59 evaluator trials").
 			doesNotContain(SelectionFixture.ORIGINAL_TEXT);
-		for (MadeUpTrial trial : result.trials())
+		for (EvaluatorTrial trial : result.trials())
 			requireThat(turn, "turn").doesNotContain(trial.intent()).doesNotContain(trial.responses().getFirst().getFirst());
 		for (EvaluatorSelectionResult.Change change : only(result).changes())
 			requireThat(turn, "turn").doesNotContain(change.settlement().reason());
@@ -374,7 +374,7 @@ public final class EvaluatorCalibrationTest
 			fixture.harness("codex", SelectionFixture.tiersOf("codex"), recording(script, ran, "codex"), root)));
 
 		// One session writes the assertion tuning trials, and each harness has one that writes its assertion certification
-		requireThat(script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).size(), "authorSessions").isEqualTo(3);
+		requireThat(script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).size(), "authorSessions").isEqualTo(3);
 		requireThat(script.rewrites(), "rewrites").isEqualTo(2);
 		requireThat(rewritten, "rewrittenFrom").isEqualTo(List.of(List.of(0, 1), List.of(2, 3)));
 		requireThat(result.harnesses().stream().map(EvaluatorSelectionResult.HarnessSelection::harness).toList(),
@@ -386,7 +386,7 @@ public final class EvaluatorCalibrationTest
 			requireThat(harness.rewrites().size(), harness.harness() + "Rewrites").isEqualTo(1);
 			requireThat(harness.assertionText(), harness.harness() + "Text").
 				isEqualTo("The answer has at most 3 sentences, version 1.");
-			// The altered-assertion check's sessions read altered texts, which are not the evaluator's text
+			// The wording sensitivity check's sessions read altered texts, which are not the evaluator's text
 			List<String> turns = ran.get(harness.harness()).stream().map(request -> request.turns().getFirst()).
 				filter(turn -> !turn.contains("Altered condition") && !turn.contains("altered text for each condition")).
 				toList();
@@ -475,7 +475,7 @@ public final class EvaluatorCalibrationTest
 		requireThat(script.rewrites(), "rewrites").isEqualTo(4);
 		EvaluatorSelectionResult.HarnessSelection claude = result.harnesses().get(0);
 		requireThat(claude.evaluator().agent(), "claudeEvaluator").isEqualTo(AssertionEvaluatorTiers.XHIGH_AGENT);
-		requireThat(claude.reason(), "claudeReason").isEqualTo(EvaluatorSelection.REFINEMENT_EXHAUSTED);
+		requireThat(claude.reason(), "claudeReason").isEqualTo(EvaluatorSelection.NO_CHEAPER_TIER_PASSED);
 		requireThat(claude.disagreements().stream().map(record -> record.trial().id()).toList(), "claudeDisagreements").
 			isEqualTo(List.of("t0"));
 		EvaluatorSelectionResult.HarnessSelection codex = result.harnesses().get(1);
@@ -563,7 +563,7 @@ public final class EvaluatorCalibrationTest
 	 * @param id     the trial's id
 	 * @return the trial
 	 */
-	private static MadeUpTrial trial(EvaluatorSelectionResult result, String id)
+	private static EvaluatorTrial trial(EvaluatorSelectionResult result, String id)
 	{
 		return result.trials().stream().filter(trial -> trial.id().equals(id)).findFirst().orElseThrow();
 	}
