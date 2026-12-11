@@ -1246,7 +1246,9 @@ An evaluator or contract author output that does not match its schema is an infr
 author's one correction turn ([§6.1](#61-derivation-and-confirmation)). A prompt author whose final response cannot be
 read as a report, or whose needed edit names something that is not a requirement of the confirmed contract, gets one
 correction turn in its own session. The turn lists each problem with the JSON path of the value that it concerns, the
-`id` of each requirement of the contract and the report schema, and asks for the complete corrected report. An attempt
+`id` of each requirement of the contract and the report schema, and asks for the complete corrected report. When the
+manifest's hunk ranges do not cover the hunks that the session's edits changed, the same turn also lists each changed
+hunk's id and its working and prompt author line ranges and the ranges that matched no hunk. An attempt
 whose corrected response is still invalid contributes no candidate and counts toward the prompt author failure
 allowance, and the failure ("The prompt author's report is malformed: <problems>") names each problem. The prompt
 author's instructions and report schema say to name a requirement by its `id` in `requirements`, never a test or
