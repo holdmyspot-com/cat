@@ -22,6 +22,8 @@
 - Ensure a required delegate launch uses its documented direct operation and receipt before any wait, recovery, or
 	status conclusion, so an unrelated tool result cannot be mistaken for a launch attempt.
 - Wait for a live delegate by blocking until it returns, rather than observing it at intervals.
+- Brief a delegate whose work a method rule governs with that method, so that the delegate does not choose a method
+	that the rule would have prescribed, and add nothing to a delegation that no method rule governs.
 <!-- A parent sent one subagent four topics, two of them independent of the others, with one shared reading list; after
      45 minutes the subagent had read about 15 rule files and changed no file. -->
 - Split delegated work into as many independent subtasks as its dependencies allow, each run by its own subagent with
@@ -143,6 +145,11 @@ dependents. If direct launch is unavailable, continue with the permissible work 
 State the concrete operation, scope, and expected result in each brief. Omit incidental labels and preserve facts
 that affect the security decision, including what the subagent may access or change. Keep any still-blocked operation
 out of the breakdown and briefs. Never rephrase or delegate restricted work to get it past the safeguard.
+
+When a delegate's work falls under a rule that prescribes a method, such as backward design for evaluating a change or
+rules taken from an external source, or design quality for reviewing a design, lazy load that rule before you brief the
+delegate and state its requirements in the brief. Do not leave the delegate to choose the method. A delegation that no
+method rule governs, such as a mechanical rename, needs nothing added.
 
 Before briefing an implementation task, separate the choices it leaves open, such as an interface, a behavior, a
 placement or a wording, from the edits that follow once those choices are made. Settle the choices first, with the

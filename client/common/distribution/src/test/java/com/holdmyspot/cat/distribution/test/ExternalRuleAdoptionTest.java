@@ -28,6 +28,10 @@ public final class ExternalRuleAdoptionTest
 	 * The bundled rule on checking assumptions, relative to the class path.
 	 */
 	private static final String CHECK_ASSUMPTIONS = "rules/include/common/check-assumptions.md";
+	/**
+	 * The bundled rule on delegation, relative to the class path.
+	 */
+	private static final String DELEGATION = "rules/include/common/delegation.md";
 
 	/** Creates a test instance. */
 	public ExternalRuleAdoptionTest()
@@ -75,6 +79,25 @@ public final class ExternalRuleAdoptionTest
 		String routing = bundled(ROUTING);
 		requireThat(routing, ROUTING).contains("before recommending that a rule, guideline, or prompt text be adopted, " +
 			"added, or created, or reporting one as not covered");
+	}
+
+	/**
+	 * Verifies that the routing index loads backward design for an instruction to adopt external guidance and for the
+	 * briefing of an agent that evaluates it, and that the delegation rule has the parent state a governing method in the
+	 * brief and add nothing to a delegation that no method rule governs.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void adoptionInstructionAndBriefGetMethod() throws IOException
+	{
+		String routing = bundled(ROUTING);
+		requireThat(routing, ROUTING).contains("an instruction to adopt, copy, or port such guidance, and briefing " +
+			"another agent that evaluates such candidates, lazy load `../include/common/backward-design.md`");
+		String delegation = bundled(DELEGATION);
+		requireThat(delegation, DELEGATION).
+			contains("lazy load that rule before you brief the delegate and state its requirements in the brief").
+			contains("A delegation that no method rule governs, such as a mechanical rename, needs nothing added");
 	}
 
 	/**

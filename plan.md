@@ -11029,6 +11029,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 	fail where it is a test of behaviour that the text decides is not required (no campaign); uncached clean verify.
 - **Tier and dependencies:** `executor-medium`; edits `common/rule-routing.md`, which the adoption item also edits, so
 	whichever integrates second resolves the conflict.
+- **Status:** done 2026-12-11 on branch `v1.0` (clone); `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution -am verify` passes (distribution: 278 tests, 0 failures, 0 errors, 0 skipped). The route and `delegation.md` changed, two scenarios were added (`external_rules_adoption_delegated`, `rename_delegated_without_design_rules`), and `ExternalRuleAdoptionTest.adoptionInstructionAndBriefGetMethod` checks both texts. The scenarios were not run live.
 - **Exit:** gate 1 passes; a `requirements-*` review approves before integration.
 
 ### WI-312 — A shortened rule or step keeps a verb that names its action (rule fix, user ruling, 2026-12-11: "update the plugin rules to prevent the unclear wording mistake")
