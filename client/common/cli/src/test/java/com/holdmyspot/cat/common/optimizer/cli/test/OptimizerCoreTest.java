@@ -693,6 +693,73 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Returns the decisions that would run the slice runner for a campaign whose confirmed contract records no evaluator
+	 * setting.
+	 *
+	 * @return the decision's name, the campaign's lifecycle, what it waits for, the choice and whether the command
+	 *   runs in background mode
+	 */
+	@DataProvider
+	public Object[][] decisionsThatRunLegacyCampaign()
+	{
+		PendingDecision checksPaused = new PendingDecision.LintPaused(PendingDecision.LintPaused.Kind.CHECKS,
+			"The checks paused.", "");
+		PendingDecision lintStalled = new PendingDecision.LintPaused(PendingDecision.LintPaused.Kind.STALLED,
+			"Lint made no progress.", "");
+		return new Object[][]
+		{
+			{"background-resume", Lifecycle.CANCELLED, null, Choice.RESUME, true},
+			{"retry-lint", Lifecycle.ACTIVE, checksPaused, Choice.RETRY, false},
+			{"background-retry-lint", Lifecycle.ACTIVE, checksPaused, Choice.RETRY, true},
+			{"more-lint-rounds", Lifecycle.ACTIVE, lintStalled, Choice.MORE_ROUNDS, false}
+		};
+	}
+
+	/**
+	 * Verifies that a decision that would run the slice runner for a campaign whose confirmed contract records no
+	 * evaluator setting is refused before it records the choice, with the message that tells the user to confirm the
+	 * contract again, and that no session starts.
+	 *
+	 * @param name the decision's name, which labels each check
+	 * @param lifecycle the campaign's lifecycle
+	 * @param pending what the campaign waits for, or {@code null}
+	 * @param choice the choice
+	 * @param background whether the command runs in background mode
+	 * @throws Exception if the repository cannot be written
+	 */
+	@Test(dataProvider = "decisionsThatRunLegacyCampaign")
+	public void decisionRefusesNoSettingsContract(String name, Lifecycle lifecycle, PendingDecision pending,
+		Choice choice, boolean background) throws Exception
+	{
+		// Requirement: R-L25
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation());
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			Builder builder = new Builder().withoutEvaluatorSettings().
+				header(repository.load(id).header().withLifecycle(lifecycle)).confirmed();
+			if (pending != null)
+				builder = builder.pending(pending);
+			OptimizerCommandScopeSecrets.getOptimizerCommandScopeAccess().store(repository.scope()).
+				replaceSnapshot(builder.build());
+			int requests = repository.sessions().requests().size();
+			Map<String, String> before = contents(repository.root());
+			OptimizerCore core = repository.core();
+			ThrowingCall decide = () -> core.decide(id, choice, 0, 0);
+			if (background)
+				decide = () -> core.background(() -> core.decide(id, choice, 0, 0));
+
+			requireRefusal(decide, id);
+
+			Map<String, String> after = new TreeMap<>(contents(repository.root()));
+			// A background command records that its driver ended, with the refusal as the reason
+			after.keySet().removeIf(path -> path.endsWith("background-ended.json"));
+			requireThat(repository.sessions().requests().size(), name + "-requests").isEqualTo(requests);
+			requireThat(after, name + "-contents").isEqualTo(before);
+		}
+	}
+
+	/**
 	 * Verifies that a campaign whose contract records an evaluator setting for each evaluated assertion is not refused.
 	 */
 	@Test

@@ -1542,6 +1542,31 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
+	 * Refuses a choice that would let a background command run a confirmed campaign whose contract records no
+	 * evaluator setting, before the choice is recorded.
+	 *
+	 * @param campaign the campaign before the choice
+	 * @param choice the choice
+	 * @throws CommandRefusedException if the campaign after the choice is active, confirmed, not waiting for a revised
+	 *   contract, and its contract has evaluated assertions and no evaluator setting
+	 */
+	private static void requireSettingsAfterChoice(Campaign campaign, CampaignEvent.Choose choice)
+		throws CommandRefusedException
+	{
+		Campaign chosen;
+		try
+		{
+			chosen = Transitions.apply(campaign, choice);
+		}
+		catch (IllegalStateException | IllegalArgumentException _)
+		{
+			// The command refuses a choice that the campaign does not offer when it applies the choice
+			return;
+		}
+		requireEvaluatorSettings(chosen);
+	}
+
+	/**
 	 * Resumes a campaign that this harness started. A cancelled campaign stays cancelled: the result reports it, names
 	 * it and tells the user to choose its resume, and nothing is presented or started.
 	 *
@@ -2834,6 +2859,7 @@ public final class OptimizerCore implements Core
 		while (true)
 		{
 			Campaign loaded = require(scope.store(), id, true);
+			requireEvaluatorSettings(loaded);
 			if (loaded.pending() instanceof PendingDecision.AssertionCheckFailure)
 				return report(root, loaded, null, assertionChecksPaused(loaded.header().id()));
 			Optional<PromptTest> missingExamples = testMissingExamples(loaded);
@@ -4186,7 +4212,10 @@ public final class OptimizerCore implements Core
 					// Keep the pending choice until the renewed budget is durable. Repeating the reset is harmless.
 					file.write(GuardPilot.retryPaused(file.read()));
 				}
-				result = apply(root, loaded, List.of(new CampaignEvent.Choose(choice, attempt, reviewPoint)), lock);
+				CampaignEvent.Choose event = new CampaignEvent.Choose(choice, attempt, reviewPoint);
+				if (background)
+					requireSettingsAfterChoice(loaded, event);
+				result = apply(root, loaded, List.of(event), lock);
 				Campaign chosen = require(scope.store(), campaign, true);
 				if (checkRetry != null && !checkRetry.feedback().isEmpty())
 					return reviseBody(campaign, checkRetry.feedback(), lock, sliceStart);
@@ -4240,6 +4269,7 @@ public final class OptimizerCore implements Core
 	private CommandResult resumeLint(Path root, Campaign loaded, PendingDecision.LintPaused paused, Choice choice,
 		CampaignLock lock, Instant sliceStart) throws CommandRefusedException, IOException, InterruptedException
 	{
+		requireEvaluatorSettings(loaded);
 		refuseUnlaunchable();
 		CampaignStore store = scope.store();
 		String id = loaded.header().id();
