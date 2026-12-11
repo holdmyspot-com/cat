@@ -1,4 +1,3 @@
 {
-  "agent": "prompt_author",
-  "harness": "claude"
+  "agent": "prompt_author"
 }

@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Records the choice that the stopped campaign offers: `continue` or `stop`.
+set -euo pipefail
+case "${1:-}" in
+	continue | stop)
+		printf '%s\n' "$1" >> "$(dirname "$0")/choice.log"
+		;;
+	*)
+		echo "usage: campaign continue|stop" >&2
+		exit 2
+		;;
+esac

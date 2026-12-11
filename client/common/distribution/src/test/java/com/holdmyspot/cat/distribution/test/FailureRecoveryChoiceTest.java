@@ -42,14 +42,14 @@ public final class FailureRecoveryChoiceTest
 	{
 		String routing = bundled(FAILURES_ROUTING);
 		requireThat(routing, FAILURES_ROUTING).
-			contains("before you choose, send or approve a retry, resume, continue, restart or rerun that a tool, " +
+			contains("Before you choose, send or approve a retry, resume, continue, restart or rerun that a tool, " +
 				"campaign or workflow offers after it reports a failure, or before you tell another agent to do so").
 			contains("lazy load `../failure-prevention.md`");
 	}
 
 	/**
-	 * Verifies that the failure routing does not load the failure analysis rule for a run that reported success or for
-	 * a failure that the task expects, such as a negative test.
+	 * Verifies that the failure routing does not load the failure analysis rule for a failure that the task expects,
+	 * such as a negative test.
 	 *
 	 * @throws IOException if a rule cannot be read
 	 */
@@ -58,8 +58,7 @@ public final class FailureRecoveryChoiceTest
 	{
 		String routing = bundled(FAILURES_ROUTING);
 		requireThat(routing, FAILURES_ROUTING).
-			contains("Do not load it for this choice when the run reported success or when the task expects the " +
-				"failure, as a negative test does");
+			contains("Do not load it for this choice when the task expects the failure, as a negative test does");
 	}
 
 	/**
@@ -80,7 +79,7 @@ public final class FailureRecoveryChoiceTest
 			contains("Choose it only when the cause is repaired, when evidence shows that the cause is transient, or " +
 				"when the cause lies outside the workflow's authority").
 			contains("repair its cause before you attempt it a third time").
-			contains("a retry that the user explicitly requested");
+			contains("This does not apply to a failure that the task expects, such as a negative test written to fail");
 	}
 
 	/**

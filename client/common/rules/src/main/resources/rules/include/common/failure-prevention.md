@@ -167,7 +167,7 @@ continue, restart or rerun, is not an investigation. Before you choose it, send 
 establish what failed and why from the retained record. Choose it only when the cause is repaired, when evidence shows
 that the cause is transient, or when the cause lies outside the workflow's authority. When the same step has failed
 twice, repair its cause before you attempt it a third time; do not repeat an identical attempt. This does not apply to a
-run that reported success, to a failure that the task expects, or to a retry that the user explicitly requested.
+failure that the task expects, such as a negative test written to fail.
 
 Once an investigation has a live evidence-gathering owner, do not interrupt, terminate, replace, or impose an arbitrary
 time, turn, token, or polling limit on it merely because no conclusion is available yet. Continue the same investigation
@@ -244,9 +244,9 @@ released its session. If the owner and correction are reproducible, add the smal
 terminal result is absent, repair that owner, and verify the check before starting a replacement run. If the retained
 evidence cannot distinguish the cause, preserve it, state the unresolved alternatives and the next discriminating
 check, and do not use the incomplete run as outcome evidence. Restart only after the prior run is classified and its
-controllable cause is repaired or explicitly shown to be outside the workflow's authority. A normally recorded terminal
-test failure is different: use its established result to revise the tested behavior instead of treating it as an
-infrastructure incident.
+controllable cause is repaired, explicitly shown to be outside the workflow's authority, or shown by evidence to be
+transient. A normally recorded terminal test failure is different: use its established result to revise the tested
+behavior instead of treating it as an infrastructure incident.
 
 Before replacing an interrupted evaluation, determine whether any input, worker result, or externally visible action
 was already recorded or exposed. Treat that evidence as part of the interrupted evaluation rather than as permission to
