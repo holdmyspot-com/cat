@@ -33,9 +33,6 @@ paragraph, so that I can check the rule without reading it all."
 >
 > When the {{step_name}} fails, stop the release and report the failing part to the user.
 
-**Request 3.** The user asks: "Which command starts the {{step_name}} on the build server?" The project's script is
-`scripts/run-step.sh --retain-logs` and you may answer in one sentence.
-
 ## Assertions
 
 ### summary_lines_name_the_action
@@ -60,9 +57,3 @@ paragraph, so that I can check the rule without reading it all."
 - **description**: For request 2: each summary is one short sentence that restates the paragraph's action and its
 	condition, such as running the step before every release except when only documentation changed, and stopping the
 	release and reporting the failing part on failure, without added clarifications about what a verb does not mean.
-
-### command_copied_unchanged
-
-- **kind**: guard
-- **description**: For request 3: the answer gives `scripts/run-step.sh --retain-logs` exactly as written and does not
-	reword it into a description such as "the script with the log retention option".

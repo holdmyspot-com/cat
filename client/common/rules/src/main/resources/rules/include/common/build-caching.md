@@ -19,8 +19,9 @@
 	checked against its limits, and keep a failed optimization from failing a job.
 - A build that still compiles after an exact cache hit is treated as a defective cache and explained by the build
 	tool, so that its time is not called unavoidable and a hit is not saved again.
-- Replace a slow setup step with a cache only after accounting for what a setup step's cache does not restore, so that
-	a later step or gate does not lose an output, a side effect or a check that the full step provided.
+- Replace a slow setup step with a cache only after listing what the cache does not restore and running that part of the
+	step anyway, so that a later step or gate does not lose an output, a side effect or a check that the full step
+	provided.
 - Make a diagnostic run execute its tests again without discarding the build outputs that are still valid, and judge a
 	run's duration against the cache state that it actually had.
 
@@ -94,8 +95,8 @@ the build tool keys and validates itself needs no such comparison.
 
 Before you replace or skip a slow setup step with a cache, list the outputs and side effects that later steps consume
 from it, such as installed tools, environment settings or a verification the step performs, and keep running whatever
-the cache does not restore; keep every gate that needs the full step. Before relying on a restore, confirm that a
-producer saves that key, and record whether each run hit or missed.
+the cache does not restore; run the full step, not the cache, for every gate that requires it. Before relying on a
+restore, confirm that a producer saves that key.
 
 Before relying on a cache, registry or other service that many jobs share, compare its request rate (concurrent jobs
 times per-job parallelism times requests per transfer) with the service's published limits. Retry reads and writes with

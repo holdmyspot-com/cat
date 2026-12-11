@@ -53,8 +53,8 @@
 	it.
 
 - A change that CI will verify is pushed only after every check CI would run on it that needs no unavailable platform
-	has passed locally, in the environment that CI gives them and not the agent's sandbox, so that a hosted run does not
-	report what a local run shows at once and a local setting does not make a check pass.
+	has passed locally with the inputs that CI gives them rather than the agent's settings, so that a hosted run does
+	not report what a local run shows at once and a local setting does not make a check pass.
 - A workflow that assembles files into a separate layout by listing them has its changed scripts tested from a local
 	copy of the layout that the workflow assembles, so that a file the list omits fails locally and not on the runner.
 - Before the first acceptance run on a new base or dependency version that costs much more than a test-only run, the
@@ -93,9 +93,10 @@ a mistake that such a check reports spends runner time to learn what the local c
 Before pushing a change that CI will verify, run locally every check CI would run on it that needs no unavailable
 platform: the full tests of each changed module with the build profile and properties CI uses, each changed script's
 tests, and the workflow and shell linters. Compiling is not a substitute for running the tests: a fixture the change
-invalidates fails only when its tests run. Run those local checks in the environment that CI gives them, not the agent's
-sandbox: the same environment variables, such as the temporary-directory and tool-option variables, the same working
-directory and the same network access. A test that passes only because of a local setting has not been checked.
+invalidates fails only when its tests run. Run those local checks with the inputs that CI gives them, rather than
+inheriting the agent's settings: set the same environment variables, such as the temporary-directory and tool-option
+variables, use the same working directory, and match CI's network access. A test that passes only because of a local
+setting has not been checked.
 
 When a workflow assembles files into a separate layout by listing them, such as a staging directory, package or image,
 run the changed scripts' tests from a local copy of that assembled layout before you push or dispatch, so that a file

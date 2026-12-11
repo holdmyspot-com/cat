@@ -21,10 +21,10 @@ Use a workaround only when the upstream defect and its impact are known. Mark th
 workaround when the upstream fix is adopted.
 
 Give every local patch or workaround to another project's code a test that fails without it and passes with it.
-Whenever you update to a new version of that project, run each such test with its patch left out; remove the patch and
-its own tests when the test passes, deciding from that run rather than from the changelog or the code. Write the fix the
-way that project would, at its cause and reusing its helpers and style, so that its own later fix replaces yours
-instead of conflicting.
+Whenever you update to a new version of that project, run each such test with its patch left out; remove the patch when
+that run passes, deciding from that run rather than from the changelog or the code. Write the fix the way that
+project would, at its cause and reusing its helpers and style, so that its own later fix replaces yours instead of
+conflicting.
 
 Before you classify a failure as an upstream project's own, accept it in a baseline, or exclude it from a gate, check how
 that project's CI treats the test at the same commit or tag: whether it runs the test on that platform and whether the

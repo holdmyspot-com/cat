@@ -92,8 +92,10 @@ public final class ExternalRuleAdoptionTest
 	public void adoptionInstructionAndBriefGetMethod() throws IOException
 	{
 		String routing = bundled(ROUTING);
-		requireThat(routing, ROUTING).contains("an instruction to adopt, copy, or port such guidance, and briefing " +
-			"another agent that evaluates such candidates, lazy load `../include/common/backward-design.md`");
+		requireThat(routing, ROUTING).
+			contains("when you receive an instruction to adopt, copy, or port such guidance, before you evaluate the " +
+				"candidates; and before directing or briefing another agent to evaluate them, lazy load " +
+				"`../include/common/backward-design.md`");
 		String delegation = bundled(DELEGATION);
 		requireThat(delegation, DELEGATION).
 			contains("lazy load that rule before you brief the delegate and state its requirements in the brief").

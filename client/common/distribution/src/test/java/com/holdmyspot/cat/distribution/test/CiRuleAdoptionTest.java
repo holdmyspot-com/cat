@@ -477,8 +477,9 @@ public final class CiRuleAdoptionTest
 	public void localChecksRunInCiEnvironment() throws IOException
 	{
 		requireThat(bundled(EXPENSIVE_RUNS), EXPENSIVE_RUNS).
-			contains("Run those local checks in the environment that CI gives them, not the agent's sandbox").
-			contains("the same working directory and the same network access").
+			contains("Run those local checks with the inputs that CI gives them, rather than inheriting the agent's " +
+				"settings").
+			contains("use the same working directory, and match CI's network access").
 			contains("A test that passes only because of a local setting has not been checked").
 			contains("assembles files into a separate layout by listing them").
 			contains("run the changed scripts' tests from a local copy of that assembled layout before you push or " +
@@ -551,8 +552,8 @@ public final class CiRuleAdoptionTest
 			contains("A test that fails because a helper is missing is inconclusive, not a failure of the code").
 			contains("Before you replace or skip a slow setup step with a cache, list the outputs and side effects that " +
 				"later steps consume from it").
-			contains("keep every gate that needs the full step").
-			contains("confirm that a producer saves that key, and record whether each run hit or missed");
+			contains("run the full step, not the cache, for every gate that requires it").
+			contains("confirm that a producer saves that key");
 	}
 
 	/**
@@ -581,7 +582,8 @@ public final class CiRuleAdoptionTest
 			contains("Make the wait cover the whole state that the next step needs").
 			contains("not its first sign").
 			contains("observe that state directly from the system under test rather than through a side channel").
-			contains("Remove a side channel that the direct wait makes unnecessary");
+			contains("unless the side channel is the only way the test can observe that state").
+			doesNotContain("Remove a side channel that the direct wait makes unnecessary");
 	}
 
 	/**
@@ -616,7 +618,7 @@ public final class CiRuleAdoptionTest
 	public void adoptedParagraphsHaveDesignGoals() throws IOException
 	{
 		requireThat(designGoals(EXPENSIVE_RUNS), EXPENSIVE_RUNS).
-			contains("in the environment that CI gives them").
+			contains("with the inputs that CI gives them").
 			contains("from a local copy of the layout that the workflow assembles").
 			contains("Before the first acceptance run on a new base").
 			contains("counted in the jobs that each run needs");
@@ -626,7 +628,7 @@ public final class CiRuleAdoptionTest
 		requireThat(designGoals(BUILD_CACHING), BUILD_CACHING).
 			contains("A build that still compiles after an exact cache hit").
 			contains("the helpers that the selected tests start").
-			contains("what a setup step's cache does not restore");
+			contains("listing what the cache does not restore");
 		requireThat(designGoals(BUILD_ROUTING), BUILD_ROUTING).
 			contains("rerun only the failed jobs");
 		requireThat(designGoals(FLAKY_TESTS), FLAKY_TESTS).

@@ -148,10 +148,7 @@ statement: a verb that names what the reader does and the object it acts on, wit
 trim it to a fragment whose verb has another reading that changes the action, such as "Keep what a cache does not
 restore", which reads as retaining files in a cache and means running the parts of a step that a cache cannot replace.
 Ask what else the verb could mean; when another reading changes the action, use the verb that names the action, such as
-run, retain, skip or record. A heading or status line that compresses a finding follows the same rule: "Retry
-timeouts" can mean that the code runs a call again or that the report lists the retries. An exact path, command or
-identifier is not a shortened instruction: copy it unchanged instead of rewriting it into a
-description.
+run, retain, skip or record.
 
 Give an answer once, complete, after your last tool call. Do every check that the answer depends on, such as a tool call
 or a status read, before you write it. Do not write a draft answer and then a fuller version of it after more tool

@@ -116,10 +116,11 @@ load `../include/common/evidence-size.md`.
 
 Before recommending, designing, implementing, or reviewing a change to code, configuration, a prompt, a workflow, or a
 plan, including recommending or adopting a rule, guideline, or prompt text taken from an external source, even when the
-user only asks whether to adopt it, an instruction to adopt, copy, or port such guidance, and briefing another agent
-that evaluates such candidates, lazy load `../include/common/backward-design.md`, then
-`../include/common/design-quality.md`, then `../include/common/write-clearly/change-claims.md`. A local rename,
-formatting edit, or other mechanical change that preserves the existing design does not need them.
+user only asks whether to adopt it; when you receive an instruction to adopt, copy, or port such guidance, before you
+evaluate the candidates; and before directing or briefing another agent to evaluate them, lazy load
+`../include/common/backward-design.md`, then `../include/common/design-quality.md`, then
+`../include/common/write-clearly/change-claims.md`. A local rename, formatting edit, or other mechanical change that
+preserves the existing design does not need them.
 
 Before designing, implementing, reviewing, or auditing a workflow that assigns operations to a model, lazy load
 `../include/common/prompt-vs-cli.md` to decide which operations code can perform.
