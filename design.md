@@ -1248,9 +1248,12 @@ read as a report, or whose needed edit names something that is not a requirement
 correction turn in its own session. The turn lists each problem with the JSON path of the value that it concerns, the
 `id` of each requirement of the contract and the report schema, and asks for the complete corrected report. When the
 manifest's hunk ranges do not cover the hunks that the session's edits changed, the same turn also lists each changed
-hunk's id and its working and prompt author line ranges and the ranges that matched no hunk. An attempt
-whose corrected response is still invalid contributes no candidate and counts toward the prompt author failure
-allowance, and the failure ("The prompt author's report is malformed: <problems>") names each problem. The prompt
+hunk's id and its working and prompt author line ranges and the ranges that matched no hunk; the ranges are compared
+only when the report can be read and the edits include no forbidden change. An attempt whose corrected response still
+cannot be read or still names an unknown requirement contributes no candidate and counts toward the prompt author
+failure allowance, and the failure ("The prompt author's report is malformed: <problems>") names each problem. An
+attempt whose corrected ranges still do not cover the changed hunks is rejected, its diagnosis is retained, and it
+counts toward the same allowance ("The prompt author manifest is invalid: <violations>"). The prompt
 author's instructions and report schema say to name a requirement by its `id` in `requirements`, never a test or
 assertion id. The checks of the manifest against the copy are unchanged. A contract author, evaluator, trial failure classifier or prompt author
 session that reaches its time limit is stopped and is an infrastructure failure whose message names the session and
