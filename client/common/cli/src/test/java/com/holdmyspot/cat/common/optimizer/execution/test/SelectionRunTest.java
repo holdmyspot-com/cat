@@ -265,6 +265,8 @@ public final class SelectionRunTest
 			requireThat(selection.isXhigh(), "isXhigh").isTrue();
 			requireThat(selection.reason(), "reason").isEqualTo("no_cheaper_tier_passed");
 			requireThat(selection.setting().reason(), "settingReason").isEqualTo("no_cheaper_tier_passed");
+			requireThat(selection.noTierTried(), "noTierTried").isTrue();
+			requireThat(selection.setting().noTierTried(), "settingNoTierTried").isTrue();
 			requireThat(selection.setting().resolution(), "resolution").
 				isEqualTo(fixture.tiers.resolve(AssertionEvaluatorTiers.XHIGH_AGENT).orElseThrow());
 			requireThat(selection.tunedText(), "tunedText").isEqualTo(selection.originalText());

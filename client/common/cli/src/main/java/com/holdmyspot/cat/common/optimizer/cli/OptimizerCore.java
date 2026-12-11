@@ -7138,9 +7138,8 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Returns what the evaluator agents of a confirmed campaign resolve to now: the xhigh agent, the cheaper agents,
-	 * whose absence means that the harness has no cheaper tier to try, and each agent that a setting records, in each
-	 * harness that evaluates the target.
+	 * Returns what the evaluator agents of a confirmed campaign resolve to now: the xhigh agent and each agent that a
+	 * setting records, in each harness that evaluates the target.
 	 *
 	 * @param campaign the campaign
 	 * @return each resolvable harness's agents, without an agent that no longer exists, and without a harness that
@@ -7158,7 +7157,6 @@ public final class OptimizerCore implements Core
 		{
 			Set<String> agents = new TreeSet<>();
 			agents.add(AssertionEvaluatorTiers.XHIGH_AGENT);
-			agents.addAll(AssertionEvaluatorTiers.CHEAPER_AGENTS);
 			for (AssertionEvaluatorSetting setting : campaign.contract().evaluatorSettings())
 			{
 				if (setting.harness() == harness)

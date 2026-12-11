@@ -146,6 +146,10 @@ public final class ProposalSchema
 	 * The property that holds the certified assertion evaluator of each evaluated assertion.
 	 */
 	private static final String EVALUATOR_SETTINGS = "evaluator_settings";
+	/**
+	 * The property of an evaluator setting that records that evaluator selection tried no tier below the xhigh tier.
+	 */
+	private static final String NO_TIER_TRIED = "no_tier_tried";
 	private final JsonMapper json;
 	private final String schemaText;
 	private final SchemaValidator validator;
@@ -896,6 +900,9 @@ public final class ProposalSchema
 			node.put("effort", setting.resolution().effort());
 			if (setting.reason() != null)
 				node.put("reason", setting.reason());
+			// A setting that records nothing about it keeps the identity that it had before the property existed
+			if (setting.noTierTried())
+				node.put(NO_TIER_TRIED, true);
 			if (setting.tunedText() != null)
 				node.put("tuned_text", setting.tunedText());
 			if (setting.evidence() != null)
@@ -1351,7 +1358,8 @@ public final class ProposalSchema
 				new IllegalArgumentException("Unknown harness '" + harnessName + "'"));
 			return new AssertionEvaluatorSetting(harness, text(node, "test_id"), text(node, "assertion_id"),
 				new AssertionEvaluatorTierResolution(text(node, "agent"), text(node, "model"), text(node, "effort")),
-				optionalText(node, "reason"), optionalText(node, "tuned_text"), evidence(node.get("evidence")));
+				optionalText(node, "reason"), optionalText(node, "tuned_text"), evidence(node.get("evidence")),
+				node.path(NO_TIER_TRIED).asBoolean());
 		}
 
 		/**

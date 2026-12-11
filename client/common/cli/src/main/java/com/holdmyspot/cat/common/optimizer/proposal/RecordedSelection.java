@@ -39,11 +39,13 @@ import java.util.List;
  * @param pilotDisagreements  the pilot trials on which the two cheapest verdicts differed
  * @param validation          what validation on trials of assertion certification decided: N, whether the weaker check
  *                            ran, and each attempt with its mismatches, faulty trials and replacements
+ * @param noTierTried         {@code true} if no tier below the xhigh tier was tried, because the harness defined no
+ *                            assertion evaluator agent cheaper than the xhigh-tier agent when the selection ran
  */
 public record RecordedSelection(Harness harness, String testId, String assertionId, String identity,
 	String originalText, AssertionEvaluatorTierResolution resolution, String reason, String tunedText,
 	List<Rewrite> rewrites, List<Change> changes, List<CacheUse> cacheUses,
-	List<PilotDisagreement> pilotDisagreements, RecordedValidation validation)
+	List<PilotDisagreement> pilotDisagreements, RecordedValidation validation, boolean noTierTried)
 {
 	/**
 	 * The prefix that every assertion evaluator tier's agent name shares.
@@ -78,7 +80,7 @@ public record RecordedSelection(Harness harness, String testId, String assertion
 	}
 
 	/**
-	 * Creates a recorded selection.
+	 * Creates a recorded selection that tried a tier below the xhigh tier, or has no record of whether it did.
 	 *
 	 * @param harness            the harness
 	 * @param testId             the test's identifier
@@ -96,6 +98,36 @@ public record RecordedSelection(Harness harness, String testId, String assertion
 	 * @throws NullPointerException     if an argument other than {@code reason} is null
 	 * @throws IllegalArgumentException if a text is blank
 	 */
+	public RecordedSelection(Harness harness, String testId, String assertionId, String identity,
+		String originalText, AssertionEvaluatorTierResolution resolution, String reason, String tunedText,
+		List<Rewrite> rewrites, List<Change> changes, List<CacheUse> cacheUses,
+		List<PilotDisagreement> pilotDisagreements, RecordedValidation validation)
+	{
+		this(harness, testId, assertionId, identity, originalText, resolution, reason, tunedText, rewrites, changes,
+			cacheUses, pilotDisagreements, validation, false);
+	}
+
+	/**
+	 * Creates a recorded selection.
+	 *
+	 * @param harness            the harness
+	 * @param testId             the test's identifier
+	 * @param assertionId        the assertion's identifier
+	 * @param identity           the assertion's identity
+	 * @param originalText       the assertion's text as the user wrote it
+	 * @param resolution         the evaluator
+	 * @param reason             why the xhigh-tier evaluator was chosen, or {@code null}
+	 * @param tunedText          the text that the evaluator reads
+	 * @param rewrites           the rewrites
+	 * @param changes            the settlements
+	 * @param cacheUses          the cache entries that the harness used
+	 * @param pilotDisagreements the pilot trials on which the two cheapest verdicts differed
+	 * @param validation         what validation decided
+	 * @param noTierTried        {@code true} if no tier below the xhigh tier was tried
+	 * @throws NullPointerException     if an argument other than {@code reason} is null
+	 * @throws IllegalArgumentException if a text is blank, or {@code noTierTried} is {@code true} and {@code reason} is
+	 *                                  null
+	 */
 	public RecordedSelection
 	{
 		requireThat(harness, "harness").isNotNull();
@@ -112,6 +144,8 @@ public record RecordedSelection(Harness harness, String testId, String assertion
 		cacheUses = List.copyOf(cacheUses);
 		pilotDisagreements = List.copyOf(pilotDisagreements);
 		requireThat(validation, "validation").isNotNull();
+		if (noTierTried)
+			requireThat(reason, "reason").withContext(noTierTried, "noTierTried").isNotNull();
 	}
 
 	/**
@@ -146,7 +180,8 @@ public record RecordedSelection(Harness harness, String testId, String assertion
 	public AssertionEvaluatorSetting setting()
 	{
 		if (reason != null)
-			return new AssertionEvaluatorSetting(harness, testId, assertionId, resolution, reason);
+			return new AssertionEvaluatorSetting(harness, testId, assertionId, resolution, reason, null, null,
+				noTierTried);
 		List<SelectionEvidence.ReplacedTrial> replaced = new ArrayList<>();
 		for (RecordedValidation.Attempt attempt : validation.attempts())
 		{
@@ -183,7 +218,7 @@ public record RecordedSelection(Harness harness, String testId, String assertion
 	{
 		requireThat(disagreements, "disagreements").isNotNull();
 		return new RecordedSelection(harness, testId, assertionId, identity, originalText, resolution, reason,
-			tunedText, rewrites, changes, cacheUses, disagreements, validation);
+			tunedText, rewrites, changes, cacheUses, disagreements, validation, noTierTried);
 	}
 
 	/**

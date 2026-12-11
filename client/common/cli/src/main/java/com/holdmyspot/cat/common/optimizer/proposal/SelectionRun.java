@@ -225,7 +225,8 @@ public final class SelectionRun
 
 	/**
 	 * Records the xhigh evaluator for an assertion in a harness that defines no cheaper agent, with the text that the
-	 * user wrote.
+	 * user wrote, and that no tier was tried. The record keeps that fact when the harness later defines a cheaper
+	 * agent.
 	 *
 	 * @param harness   the harness
 	 * @param test      the assertion's prompt test
@@ -241,7 +242,7 @@ public final class SelectionRun
 	{
 		return new RecordedSelection(harness, test.id(), assertion.id(), identity, assertion.statement(),
 			tiers.xhigh(), EvaluatorSelection.NO_CHEAPER_TIER_PASSED, assertion.statement(), List.of(), List.of(),
-			List.of(), List.of());
+			List.of(), List.of(), RecordedValidation.NONE, true);
 	}
 
 	/**

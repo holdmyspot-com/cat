@@ -50,6 +50,7 @@ public final class SelectionFile
 	private static final String WORDING_SENSITIVITY_CHECK = "wording_sensitivity_check";
 	private static final String FAULTY = "faulty";
 	private static final String REASON = "reason";
+	private static final String NO_TIER_TRIED = "no_tier_tried";
 	/**
 	 * The name that earlier versions stored for {@value #WORDING_SENSITIVITY_CHECK}.
 	 */
@@ -122,6 +123,8 @@ public final class SelectionFile
 		write(selection.resolution(), node);
 		if (selection.reason() != null)
 			node.put(REASON, selection.reason());
+		if (selection.noTierTried())
+			node.put(NO_TIER_TRIED, true);
 		node.put("tuned_text", selection.tunedText());
 		ArrayNode rewrites = node.putArray("rewrites");
 		for (Rewrite rewrite : selection.rewrites())
@@ -287,7 +290,7 @@ public final class SelectionFile
 			reason = EarlierEvaluatorReasons.current(text(node, REASON));
 		return new RecordedSelection(harness, text(node, TEST_ID), text(node, ASSERTION_ID), text(node, "identity"),
 			text(node, "original_text"), resolution(node), reason, text(node, "tuned_text"), rewrites, changes, uses,
-			pilots, validation(node.path("validation")));
+			pilots, validation(node.path("validation")), node.path(NO_TIER_TRIED).asBoolean());
 	}
 
 	/**

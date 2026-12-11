@@ -283,6 +283,22 @@ public final class SelectionFixtures
 	}
 
 	/**
+	 * Returns a selection of a harness that defines no assertion evaluator agent cheaper than the xhigh tier, so that
+	 * the selection tried no tier.
+	 *
+	 * @param contract    the contract that holds the assertion
+	 * @param assertionId the assertion's identifier
+	 * @param harness     the harness
+	 * @return the selection
+	 */
+	public static RecordedSelection noTierTried(Contract contract, String assertionId, Harness harness)
+	{
+		return new RecordedSelection(harness, TEST_ID, assertionId, identity(contract, assertionId), ORIGINAL_TEXT,
+			XHIGH, EvaluatorSelection.NO_CHEAPER_TIER_PASSED, ORIGINAL_TEXT, List.of(), List.of(), List.of(), List.of(),
+			RecordedValidation.NONE, true);
+	}
+
+	/**
 	 * Returns a selection that fell back to the xhigh tier because a validation attempt ended at the cap on faulty
 	 * evaluator-trials.
 	 *

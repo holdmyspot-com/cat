@@ -12,7 +12,6 @@ import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorSetting;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
-import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelection;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -179,12 +178,9 @@ public record EvaluatorReport(List<EvaluatorSettingEntry> settings, List<Evaluat
 		String stale = staleness(harness, recorded.resolution(), current);
 		if (stale != null)
 			return new EvaluatorSettingEntry(harness, test, assertion, null, null, null, null, 0, 0, stale, false);
-		boolean noTierTried = AssertionEvaluatorTiers.XHIGH_AGENT.equals(recorded.resolution().agent()) &&
-			EvaluatorSelection.NO_CHEAPER_TIER_PASSED.equals(recorded.reason()) && current != null &&
-			!current.keySet().containsAll(AssertionEvaluatorTiers.CHEAPER_AGENTS);
 		return new EvaluatorSettingEntry(harness, test, assertion, recorded.resolution().agent(),
 			recorded.resolution().model(), recorded.resolution().effort(), recorded.reason(), pilot, agreed, null,
-			noTierTried);
+			recorded.noTierTried());
 	}
 
 	/**

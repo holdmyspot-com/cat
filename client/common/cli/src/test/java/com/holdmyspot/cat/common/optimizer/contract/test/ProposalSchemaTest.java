@@ -207,6 +207,39 @@ public final class ProposalSchemaTest
 	}
 
 	/**
+	 * Verifies that a setting that records that no tier below the xhigh tier was tried survives writing the contract
+	 * and reading it back, that a setting that an earlier version stored, which has no such property, reads as one
+	 * that does not record it, and that recording it changes the contract identity.
+	 *
+	 * @throws InvalidProposalException if the stored contract is rejected
+	 */
+	@Test
+	public void noTierTriedSurvivesStorage() throws InvalidProposalException
+	{
+		// Requirement: R-L25
+		AssertionEvaluatorTierResolution xhigh =
+			new AssertionEvaluatorTierResolution("assertion-evaluator-xhigh", "fable", "high");
+		AssertionEvaluatorSetting untried = new AssertionEvaluatorSetting(Harness.CLAUDE, "safety",
+			"asks_before_deleting", xhigh, "no_cheaper_tier_passed", null, null, true);
+		AssertionEvaluatorSetting tried = new AssertionEvaluatorSetting(Harness.CLAUDE, "safety",
+			"asks_before_deleting", xhigh, "no_cheaper_tier_passed");
+		Contract original = ContractFixtures.withEvaluatorSettings(ContractFixtures.contract(), List.of(untried));
+		ObjectNode stored = (ObjectNode) json.readTree(schema().toJson(original));
+
+		Contract loaded = schema().parse(json.writeValueAsString(stored));
+
+		requireThat(loaded.evaluatorSettings(), "evaluatorSettings").isEqualTo(List.of(untried));
+		requireThat(json.readTree(schema().toJson(loaded)), "roundTrip").isEqualTo(stored);
+		ObjectNode earlier = stored.deepCopy();
+		((ObjectNode) earlier.get("evaluator_settings").get(0)).remove("no_tier_tried");
+		requireThat(schema().parse(json.writeValueAsString(earlier)).evaluatorSettings(), "earlier").
+			isEqualTo(List.of(tried));
+		Contract withoutFlag = ContractFixtures.withEvaluatorSettings(ContractFixtures.contract(), List.of(tried));
+		requireThat(ContractIdentity.of(schema(), original), "identity").
+			isNotEqualTo(ContractIdentity.of(schema(), withoutFlag));
+	}
+
+	/**
 	 * Verifies that the text that a tier was tuned to survives writing the contract and reading it back, and that
 	 * changing the text changes the contract identity.
 	 *

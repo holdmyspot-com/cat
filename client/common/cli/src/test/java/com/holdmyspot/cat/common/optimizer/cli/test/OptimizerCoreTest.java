@@ -794,7 +794,8 @@ public final class OptimizerCoreTest
 	/**
 	 * Verifies that the status shows an assertion of a contract that records no evaluator setting as not evaluated, with
 	 * no agent, model or effort, shows an evaluator setting as stale when its agent resolves to another model or effort
-	 * or no longer exists, and says that no cheaper tier was tried when the harness defines no cheaper agent.
+	 * or no longer exists, and says that no cheaper tier was tried when the setting records that evaluator selection
+	 * tried none, whatever agents the harness defines now.
 	 */
 	@Test
 	public void statusShowsStalenessAndNoTierTried() throws Exception
@@ -813,6 +814,12 @@ public final class OptimizerCoreTest
 				List.of(new AssertionEvaluatorSetting(Harness.CLAUDE, test.id(), assertion, low, null)));
 			Project partialProject = project(scope, Harness.CLAUDE, partial);
 			Project xhighProject = project(scope, Harness.CLAUDE);
+			List<AssertionEvaluatorSetting> untriedSettings = Builder.withXhighSettings(base, Set.of(Harness.CLAUDE)).
+				evaluatorSettings().stream().map(setting -> new AssertionEvaluatorSetting(setting.harness(),
+					setting.testId(), setting.assertionId(), setting.resolution(), setting.reason(), null, null, true)).
+				toList();
+			Project untriedProject = project(scope, Harness.CLAUDE,
+				ContractFixtures.withEvaluatorSettings(base, untriedSettings));
 			try (TestOptimizerCommandScope<FakeSessionPort> command = partialProject.scope(Harness.CLAUDE))
 			{
 				command.evaluatorTiers().define(xhigh).define(low);
@@ -847,9 +854,9 @@ public final class OptimizerCoreTest
 				requireThat(gone.stale(), "goneStale").isEqualTo("assertion-evaluator-low no longer exists in claude");
 			}
 			// The project records the xhigh agent that a fresh fake defines, so the xhigh setting still holds
-			try (TestOptimizerCommandScope<FakeSessionPort> command = xhighProject.scope(Harness.CLAUDE))
+			try (TestOptimizerCommandScope<FakeSessionPort> command = untriedProject.scope(Harness.CLAUDE))
 			{
-				EvaluatorSettingEntry none = new OptimizerCore(command).status(xhighProject.campaign()).status().
+				EvaluatorSettingEntry none = new OptimizerCore(command).status(untriedProject.campaign()).status().
 					evaluators().settings().getFirst();
 
 				requireThat(none.statement(), "noTier").contains("no cheaper tier was tried");
@@ -858,10 +865,19 @@ public final class OptimizerCoreTest
 					new AssertionEvaluatorTierResolution("assertion-evaluator-medium", "medium-model", "medium")).
 					define(new AssertionEvaluatorTierResolution("assertion-evaluator-high", "high-model", "high"));
 
-				EvaluatorSettingEntry defined = new OptimizerCore(command).status(xhighProject.campaign()).status().
+				EvaluatorSettingEntry defined = new OptimizerCore(command).status(untriedProject.campaign()).status().
 					evaluators().settings().getFirst();
 
-				requireThat(defined.statement(), "definedTiers").doesNotContain("no cheaper tier was tried");
+				requireThat(defined.statement(), "definedTiers").contains("no cheaper tier was tried");
+			}
+			// A setting that records no such thing says what evaluator selection recorded, whatever the harness defines
+			try (TestOptimizerCommandScope<FakeSessionPort> command = xhighProject.scope(Harness.CLAUDE))
+			{
+				EvaluatorSettingEntry recorded = new OptimizerCore(command).status(xhighProject.campaign()).status().
+					evaluators().settings().getFirst();
+
+				requireThat(recorded.statement(), "recorded").contains("no_cheaper_tier_passed").
+					doesNotContain("no cheaper tier was tried");
 			}
 		}
 	}

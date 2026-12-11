@@ -1066,7 +1066,7 @@ public final class Markdown
 		if (recorded.isXhigh())
 		{
 			text.append("WARNING: the xhigh tier decides this assertion because ").
-				append(xhighReason(recorded.reason())).append('\n');
+				append(xhighReason(recorded)).append('\n');
 		}
 		else
 		{
@@ -1123,13 +1123,16 @@ public final class Markdown
 	/**
 	 * Returns the reason that the xhigh tier decides an assertion, in words.
 	 *
-	 * @param reason the recorded reason, or {@code null}
+	 * @param recorded the recorded selection that the xhigh tier decides
 	 * @return the reason
 	 */
-	private static String xhighReason(String reason)
+	private static String xhighReason(RecordedSelection recorded)
 	{
+		String reason = recorded.reason();
 		if (reason == null)
 			return "no tier was certified";
+		if (recorded.noTierTried())
+			return "the harness defines no cheaper evaluator tier, so none was tried";
 		return switch (reason)
 		{
 			case EvaluatorSelection.NO_CHEAPER_TIER_PASSED -> "no earlier tier agreed with every assertion tuning " +

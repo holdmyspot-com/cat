@@ -6344,6 +6344,28 @@ public final class ProposalTest
 
 	/**
 	 * Verifies that the evaluator selection section says, for an assertion that the xhigh tier decides because the
+	 * harness defines no cheaper evaluator tier, that none was tried, and does not say that an earlier tier disagreed.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void sectionSaysNoTierWasTried() throws InvalidProposalException
+	{
+		// Requirement: R-L28
+		Contract contract = ContractFixtures.contract();
+		RecordedSelection untried = SelectionFixtures.noTierTried(contract, SelectionFixtures.ASSERTION_ID,
+			Harness.CODEX);
+
+		String text = proposalSelecting(new SelectionPlan(List.of(untried), List.of(), List.of())).render();
+
+		requireThat(text, "text").
+			contains("`formatting` / `uses_requested_tone` on codex: WARNING: the xhigh tier decides this " +
+				"assertion because the harness defines no cheaper evaluator tier, so none was tried").
+			doesNotContain("no earlier tier agreed");
+	}
+
+	/**
+	 * Verifies that the evaluator selection section says, for an assertion that the xhigh tier decides because the
 	 * wording sensitivity check failed, that the check failed on the first set of evaluator trials and on its
 	 * replacements.
 	 *

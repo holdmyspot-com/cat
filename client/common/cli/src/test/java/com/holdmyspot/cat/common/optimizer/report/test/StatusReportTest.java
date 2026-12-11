@@ -2821,18 +2821,20 @@ public final class StatusReportTest
 	}
 
 	/**
-	 * A harness that defines no assertion evaluator agent cheaper than the xhigh-tier agent, whose assertions record the
-	 * xhigh-tier evaluator with the reason that refinement ran out, is reported as having tried no cheaper tier, and a
-	 * harness that defines every cheaper agent is not.
+	 * A setting that records that evaluator selection tried no tier below the xhigh tier is reported as having tried no
+	 * cheaper tier, even after the harness defines every cheaper agent, and a setting that does not record it is not,
+	 * even when the harness defines no cheaper agent now.
 	 */
 	@Test
-	public void harnessWithoutCheaperAgentsTriedNoTier()
+	public void recordedNoTierTriedOutlastsAgents()
 	{
 		// Requirement: R-L25
 		Harness harness = new Builder().build().header().harness();
 		AssertionEvaluatorTierResolution xhigh =
 			new AssertionEvaluatorTierResolution("assertion-evaluator-xhigh", "fable", "high");
-		Campaign campaign = confirmedWithSettings(List.of(
+		Campaign untried = confirmedWithSettings(List.of(new AssertionEvaluatorSetting(harness, "safety",
+			"asks_before_deleting", xhigh, "no_cheaper_tier_passed", null, null, true)));
+		Campaign tried = confirmedWithSettings(List.of(
 			new AssertionEvaluatorSetting(harness, "safety", "asks_before_deleting", xhigh, "no_cheaper_tier_passed")));
 		Map<String, AssertionEvaluatorTierResolution> all = new TreeMap<>();
 		all.put(xhigh.agent(), xhigh);
@@ -2841,17 +2843,20 @@ public final class StatusReportTest
 			all.put("assertion-evaluator-" + tier,
 				new AssertionEvaluatorTierResolution("assertion-evaluator-" + tier, tier + "-model", tier));
 		}
-
-		StatusReport none = StatusReport.of(campaign,
-			ReportEvidence.NONE.withCurrentEvaluators(Map.of(harness, Map.of(xhigh.agent(), xhigh))));
-		StatusReport defined = StatusReport.of(campaign, ReportEvidence.NONE.withCurrentEvaluators(Map.of(harness, all)));
+		ReportEvidence xhighOnly =
+			ReportEvidence.NONE.withCurrentEvaluators(Map.of(harness, Map.of(xhigh.agent(), xhigh)));
+		ReportEvidence everyTier = ReportEvidence.NONE.withCurrentEvaluators(Map.of(harness, all));
 
 		String assertion = "safety / asks_before_deleting in " + harness.commandName() +
 			": evaluated by the xhigh-tier evaluator (fable at high effort), because ";
-		requireThat(none.claim(), "noneClaim").contains(assertion + "no cheaper tier was tried, as the harness " +
-			"defines no assertion evaluator agent cheaper than xhigh");
-		requireThat(defined.claim(), "definedClaim").contains(assertion + "no_cheaper_tier_passed").
-			doesNotContain("no cheaper tier was tried");
+		String untriedStatement = assertion + "no cheaper tier was tried, as the harness defines no assertion " +
+			"evaluator agent cheaper than xhigh";
+		requireThat(StatusReport.of(untried, xhighOnly).claim(), "untriedXhighOnly").contains(untriedStatement);
+		requireThat(StatusReport.of(untried, everyTier).claim(), "untriedEveryTier").contains(untriedStatement);
+		requireThat(StatusReport.of(tried, xhighOnly).claim(), "triedXhighOnly").
+			contains(assertion + "no_cheaper_tier_passed").doesNotContain("no cheaper tier was tried");
+		requireThat(StatusReport.of(tried, everyTier).claim(), "triedEveryTier").
+			contains(assertion + "no_cheaper_tier_passed").doesNotContain("no cheaper tier was tried");
 	}
 
 	/**

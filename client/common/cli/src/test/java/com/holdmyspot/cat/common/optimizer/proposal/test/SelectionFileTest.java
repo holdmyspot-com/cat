@@ -54,7 +54,8 @@ public final class SelectionFileTest
 			Contract contract = SelectionFixtures.contractWithSecondAssertion("The summary states its tone.");
 			List<RecordedSelection> stored = List.of(
 				SelectionFixtures.certified(contract, SelectionFixtures.ASSERTION_ID, 4),
-				SelectionFixtures.fellBack(contract, "states_the_tone", "no_cheaper_tier_passed", Harness.CLAUDE));
+				SelectionFixtures.fellBack(contract, "states_the_tone", "no_cheaper_tier_passed", Harness.CLAUDE),
+				SelectionFixtures.noTierTried(contract, "states_the_tone", Harness.CODEX));
 
 			file.write(stored);
 

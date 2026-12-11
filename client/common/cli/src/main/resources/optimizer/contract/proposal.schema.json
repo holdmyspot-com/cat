@@ -326,6 +326,7 @@
 					"model": {"type": "string", "pattern": "\\S"},
 					"effort": {"type": "string", "pattern": "\\S"},
 					"reason": {"type": "string", "pattern": "\\S"},
+					"no_tier_tried": {"type": "boolean"},
 					"tuned_text": {"type": "string", "pattern": "\\S"},
 					"evidence": {
 						"type": "object",
