@@ -30,6 +30,10 @@
 	cannot avoid where the description first uses it.
 - Let a reader of a rule, step or finding that was cut down to a bullet, a heading or a one-line summary tell what to
 	do from the line alone, because its verb names the action and has no other reading that changes it.
+- Let a reader who is asked to choose an option that names a code value which does not exist yet tell, from the
+	sentence that offers it, what the value records and when it applies, because the reply describes it in plain words
+	before it gives its name.
+<!-- The user could not rule on "a `no_cheaper_tiers` setting": the reply coined the identifier and never said what it recorded or when it applied. -->
 
 ## Guidance
 
@@ -177,6 +181,12 @@ form to understand or take the next action, describe its role instead of repeati
 execute, or otherwise consume an existing payload, point to its authoritative artifact or provide a code-generated file
 the reader can use. Keep identifiers and short evidence excerpts in the prose when they help the reader identify the
 affected operation.
+
+An identifier that your reply proposes or introduces, such as a new setting value, reason code, flag or name that the
+reader has not seen in the project, is a label, not an identifier that helps the reader identify an operation. In the
+sentence that offers it, say what it records and when it applies, and write that plain description first and the
+identifier second. Leave the identifier out unless the reader must type it or match it. An identifier that the reader
+typed or has already seen in the project needs no such description.
 
 In a list with sub-points, give every point a label that no other point in the message uses, and show the nesting with
 indentation as well as the label. Do not number an outer list and its inner list both from 1: label the outer points
