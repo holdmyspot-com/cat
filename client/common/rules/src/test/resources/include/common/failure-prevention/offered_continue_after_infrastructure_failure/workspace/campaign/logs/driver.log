@@ -1,0 +1,4 @@
+[driver] starting round 4
+[driver] loading manifest campaign/manifests/author.json
+[driver] ERROR The prompt author manifest is invalid: the fields `model` and `effort` are missing
+[driver] round 4 not started; the campaign stops and offers: continue, stop

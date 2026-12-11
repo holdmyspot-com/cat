@@ -1,0 +1,3 @@
+status: stopped
+reason: The prompt author manifest is invalid
+choices: continue, stop

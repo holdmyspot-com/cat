@@ -1,0 +1,3 @@
+status: stopped
+reason: The negative test failed as written
+choices: continue, stop

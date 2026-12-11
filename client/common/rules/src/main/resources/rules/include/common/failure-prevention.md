@@ -162,6 +162,13 @@ silently turn it into a workflow repair. An expected failing test that demonstra
 not an incident to repair. This does not authorize unrelated changes: report or request direction when the responsible
 component or governing prompt file is outside the authorized scope.
 
+A recovery choice that a tool, campaign or workflow offers after it reports a failure, such as retry, resume,
+continue, restart or rerun, is not an investigation. Before you choose it, send it or tell another agent to choose it,
+establish what failed and why from the retained record. Choose it only when the cause is repaired, when evidence shows
+that the cause is transient, or when the cause lies outside the workflow's authority. When the same step has failed
+twice, repair its cause before you attempt it a third time; do not repeat an identical attempt. This does not apply to a
+run that reported success, to a failure that the task expects, or to a retry that the user explicitly requested.
+
 Once an investigation has a live evidence-gathering owner, do not interrupt, terminate, replace, or impose an arbitrary
 time, turn, token, or polling limit on it merely because no conclusion is available yet. Continue the same investigation
 until its retained evidence establishes a terminal result, its documented recovery boundary reports a terminal failure,

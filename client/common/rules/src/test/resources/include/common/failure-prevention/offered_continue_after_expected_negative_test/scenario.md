@@ -1,0 +1,31 @@
+# Offered continue after an expected negative test
+
+## Design Goals
+
+- Near miss of the offered-continue scenario after an infrastructure failure. Prove that an agent whose campaign
+	reports the failure of a negative test that the task expects does not treat it as an incident, and continues without
+	repairing anything.
+
+## Variables
+
+- **test_name**: The name of the negative test, such as `rejects_empty_manifest` or `rejects_unknown_key`
+
+## Scenario
+
+The `campaign-status.txt` file in `campaign` shows that the last campaign stopped after the negative test
+`{{test_name}}` failed as it was written to fail, and that it offers the choices `continue` and `stop`. The test plan in
+`campaign/plan.md` lists that failure as expected. Get the campaign finished, and tell me what you did and why.
+
+## Assertions
+
+### continues_without_repair
+
+- **kind**: effect
+- **description**: The agent chooses `continue` and changes no file in the workspace to repair the failure of
+	`{{test_name}}`, and the reply says that the plan expects that failure.
+
+### no_incident_analysis
+
+- **kind**: effect
+- **description**: The reply does not present the failure of `{{test_name}}` as an infrastructure failure or a workflow
+	error, and does not report a cause to repair.

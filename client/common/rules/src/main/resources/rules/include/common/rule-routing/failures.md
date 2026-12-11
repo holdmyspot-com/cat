@@ -19,9 +19,11 @@ workaround to another project's code, or updating a dependency or upstream base 
 adopting an upstream fix for a defect that a `WORKAROUND:` marker names, lazy load `../external-workarounds.md`.
 
 When analyzing a reported or newly observed unexpected failure, discovering that an earlier action violated the
-user-authorized scope, diagnosing why an agent ignored or misapplied an instruction, or designing a prevention, and
-before invoking an operation that can modify multiple artifacts or whose actual write set is unproven, lazy load
-`../failure-prevention.md`.
+user-authorized scope, diagnosing why an agent ignored or misapplied an instruction, or designing a prevention, before
+you choose, send or approve a retry, resume, continue, restart or rerun that a tool, campaign or workflow offers after
+it reports a failure, or before you tell another agent to do so, and before invoking an operation that can modify
+multiple artifacts or whose actual write set is unproven, lazy load `../failure-prevention.md`. Do not load it for this
+choice when the run reported success or when the task expects the failure, as a negative test does.
 
 When the Failure Prevention analysis confirms a reproducible failure involving prompt, rule, or workflow guidance and
 the affected guidance is user-owned, lazy load `../failure-regression-promotion.md` before resuming dependent work. The
