@@ -5,7 +5,8 @@
 - Reuse completed build or workflow outputs only when their determining context and covered scope remain valid.
 - Maintain useful caches during routine work without substituting cached results for required clean acceptance.
 - Build the test artifacts of one revision once when its tests run more than once, instead of rebuilding them for each
-	run.
+	run, and include the helpers that the selected tests start, so that a failure caused by a missing helper is not read
+	as a failure of the code.
 - Build an expensive dependency that many jobs of a workflow need once per platform instead of in every job, with no job
 	blocked or failed by a missing or failed producer or cache.
 - Key a cache the agent defines on the machine and inputs that determine its outputs, and keep it to the outputs worth
@@ -16,6 +17,10 @@
 	run unchanged.
 - Rely on a cache, registry or other service that many jobs share only after its request rate at full scale has been
 	checked against its limits, and keep a failed optimization from failing a job.
+- A build that still compiles after an exact cache hit is treated as a defective cache and explained by the build
+	tool, so that its time is not called unavoidable and a hit is not saved again.
+- Replace a slow setup step with a cache only after accounting for what a setup step's cache does not restore, so that
+	a later step or gate does not lose an output, a side effect or a check that the full step provided.
 - Make a diagnostic run execute its tests again without discarding the build outputs that are still valid, and judge a
 	run's duration against the cache state that it actually had.
 
@@ -49,10 +54,19 @@ start over, disable only the build tool's test-result reuse and keep its build c
 cached. This does not replace the clean acceptance run above. Read the build's own cache-hit summary before you
 attribute a slow run to a cache miss.
 
+When a build restored the compiled state for its exact inputs and still compiles, treat the cache as defective until
+shown otherwise: use the build tool's explanation output to find which units rebuilt and why before you call the build
+time unavoidable. Common causes are file timestamps reset by a fresh checkout when the tool compares timestamps, a key
+that covers more inputs than the outputs depend on, and changed environment variables or flags. After an exact hit, do
+not save, upload or rebuild what the hit restored.
+
 When the same revision's tests run more than once, such as reruns, runs of a filtered subset, repeated stress runs or
 runs on several machines, build the test artifacts once and run each repetition from them. A workflow on remote runners
 starts each run on a fresh machine, so keep the built artifacts as the workflow's retained artifact or cache for the
-repetitions to fetch. Rebuild only when a determining input above changes.
+repetitions to fetch. Rebuild only when a determining input above changes. When you run a filtered subset of tests from
+prebuilt artifacts, include every helper program or artifact the selected tests start or read at run time, not only the
+tests' own modules, and check the built set before reading failures. A test that fails because a helper is missing is
+inconclusive, not a failure of the code.
 
 When you define a cache's key yourself, such as a hosted workflow's cache of compiled dependencies, make the key cover
 every input that can change the cached output, such as the lockfile, the toolchain and any applied patches. Also:
@@ -77,6 +91,11 @@ When you create the cache or change its key, run the workflow once from the cach
 revision. Before comparing their results, lazy load `run-comparisons.md`. Rely on the cache for later runs only when
 both give the same results; when they differ, the key lacks an input, so add it or stop using the cache. A cache that
 the build tool keys and validates itself needs no such comparison.
+
+Before you replace or skip a slow setup step with a cache, list the outputs and side effects that later steps consume
+from it, such as installed tools, environment settings or a verification the step performs, and keep running whatever
+the cache does not restore; keep every gate that needs the full step. Before relying on a restore, confirm that a
+producer saves that key, and record whether each run hit or missed.
 
 Before relying on a cache, registry or other service that many jobs share, compare its request rate (concurrent jobs
 times per-job parallelism times requests per transfer) with the service's published limits. Retry reads and writes with

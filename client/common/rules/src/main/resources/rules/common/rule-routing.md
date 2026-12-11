@@ -151,17 +151,16 @@ When asked to apply a convention, policy, standard, migration, or systematic cor
 when the user reports a recurring or representative violation of an established requirement, lazy load
 `../include/common/requirement-coverage.md`.
 
-Before changing testable production behavior or selecting or reporting a command as evidence that a project's build
-passes, and when creating, designing, changing, reviewing, or debugging tests, a build script, pipeline, or multi-step
-build, or a CI or hosted workflow; when the project's build, tests or scripts fail on a machine other than the local
-one, whatever the task is called, including a release step; when running a build or test suite; before preparing,
-starting, dispatching or requesting, or handing to an agent, a build, test suite, workflow run, live check, end-to-end
-run or probe whose setup or execution takes many minutes or draws on shared capacity, before pushing integrated work
-that needs a slow or queued hosted run, or before starting a run that publishes; selecting, configuring, or reusing a
-build or workflow cache, building a dependency once for a workflow's jobs to share, relying on a registry or other
-service that many jobs call, or running such a workflow on a remote runner; or when introducing or repairing an
-expensive many-unit workflow, lazy load
-`../include/common/rule-routing/testing-and-builds.md`.
+Before changing testable production behavior or selecting or reporting a command or a CI run as evidence that a
+project's build or tests pass, and when creating, designing, changing, reviewing, or debugging tests, a build script,
+pipeline, or multi-step build, or a CI or hosted workflow; when the project's build, tests or scripts fail on a machine
+other than the local one, whatever the task is called, including a release step; when running a build or test suite;
+before preparing, starting, dispatching or requesting, or handing to an agent, a build, test suite, workflow run, live
+check, end-to-end run or probe whose setup or execution takes many minutes or draws on shared capacity, before pushing
+integrated work that needs a slow or queued hosted run, or before starting a run that publishes; selecting, configuring,
+or reusing a build or workflow cache, building a dependency once for a workflow's jobs to share, relying on a registry
+or other service that many jobs call, or running such a workflow on a remote runner; or when introducing or repairing an
+expensive many-unit workflow, lazy load `../include/common/rule-routing/testing-and-builds.md`.
 
 Before counting a conclusion drawn from two or more separate runs, such as a resumed run compared with the run it
 resumed, timings before and after a change, or the results of two prompt or configuration variants, including an
@@ -175,8 +174,9 @@ an apparently absent condition or apparent limitation, a restriction, refusal or
 attempted path, an incorrect or unavailable workflow dependency, a validator or
 other workflow gate rejecting generated output, or a required gate that is skipped or substituted arises or is
 reported; before classifying a failure as an external or upstream defect, accepting it in a baseline, or excluding it
-from a gate; when an external defect makes you consider a workaround or an upstream fix for a defect that a
-`WORKAROUND:` marker names is adopted; when adding, catching, translating, reporting,
+from a gate; when writing a local patch or workaround to another project's code, or updating a dependency or upstream
+base that such a patch targets; when an external defect makes you consider a workaround or an upstream fix for a defect
+that a `WORKAROUND:` marker names is adopted; when adding, catching, translating, reporting,
 analyzing, preventing, suppressing, or working around one, or disabling, excluding, or relaxing a check; or before
 invoking an operation that can modify multiple artifacts or whose actual write set is unproven, lazy load
 `../include/common/rule-routing/failures.md`.

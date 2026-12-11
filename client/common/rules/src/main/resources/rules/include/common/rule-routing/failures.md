@@ -14,8 +14,9 @@ When diagnosing the cause of a failure or unexpected result, or choosing which c
 `../distinguishing-causes.md`.
 
 Before classifying a failure or other behavior as an external or upstream defect, accepting it in a baseline, or
-excluding it from a gate, when considering a workaround for an external defect, and when adopting an upstream fix for
-a defect that a `WORKAROUND:` marker names, lazy load `../external-workarounds.md`.
+excluding it from a gate, when considering a workaround for an external defect, when writing a local patch or
+workaround to another project's code, or updating a dependency or upstream base that such a patch targets, and when
+adopting an upstream fix for a defect that a `WORKAROUND:` marker names, lazy load `../external-workarounds.md`.
 
 When analyzing a reported or newly observed unexpected failure, discovering that an earlier action violated the
 user-authorized scope, diagnosing why an agent ignored or misapplied an instruction, or designing a prevention, and

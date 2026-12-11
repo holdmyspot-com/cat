@@ -34,7 +34,9 @@
 	it, so that its run does not queue behind a platform that allows few runners.
 - While runs are in progress on shared or hosted runners, independent work that needs a runner starts at once, up to the
 	provider's concurrency limit, instead of waiting behind one run, when the extra runner time is free. Extra runs that
-	would cost money wait for the user's permission, and no run is started only to fill the limit.
+	would cost money wait for the user's permission, and no run is started only to fill the limit. The limit is counted
+	in the jobs that each run needs, and the runners go first to the run that must finish first, so that an extra run
+	does not delay the run it was meant to speed up.
 - A run that a newer run supersedes stops consuming time and resources once nothing needs its result, when the agent
 	started it, while a run that someone else started is left to its owner.
 <!-- A long end-to-end evaluation that had reached certification was discarded because a new release superseded the
@@ -51,7 +53,13 @@
 	it.
 
 - A change that CI will verify is pushed only after every check CI would run on it that needs no unavailable platform
-	has passed locally, so that a hosted run does not report what a local run shows at once.
+	has passed locally, in the environment that CI gives them and not the agent's sandbox, so that a hosted run does not
+	report what a local run shows at once and a local setting does not make a check pass.
+- A workflow that assembles files into a separate layout by listing them has its changed scripts tested from a local
+	copy of the layout that the workflow assembles, so that a file the list omits fails locally and not on the runner.
+- Before the first acceptance run on a new base or dependency version that costs much more than a test-only run, the
+	suite's intermittent failures are found together by repeated test-only runs, so that each acceptance attempt does not
+	reveal only the next one.
 - Code that only consumes the outputs of earlier runs, a changed CI definition, and a workflow's own planning or
 	reporting logic are each tested at the cheapest boundary that can show their defects, so that a defect in them costs
 	a local run and not a hosted one.
@@ -85,7 +93,13 @@ a mistake that such a check reports spends runner time to learn what the local c
 Before pushing a change that CI will verify, run locally every check CI would run on it that needs no unavailable
 platform: the full tests of each changed module with the build profile and properties CI uses, each changed script's
 tests, and the workflow and shell linters. Compiling is not a substitute for running the tests: a fixture the change
-invalidates fails only when its tests run.
+invalidates fails only when its tests run. Run those local checks in the environment that CI gives them, not the agent's
+sandbox: the same environment variables, such as the temporary-directory and tool-option variables, the same working
+directory and the same network access. A test that passes only because of a local setting has not been checked.
+
+When a workflow assembles files into a separate layout by listing them, such as a staging directory, package or image,
+run the changed scripts' tests from a local copy of that assembled layout before you push or dispatch, so that a file
+the list omits fails locally instead of on the runner.
 
 When a workflow's own planning, selection or reporting logic needs repeated testing, give it a mode that runs that
 logic without the expensive steps that it coordinates, such as a dry-run input that prints the plan or the report and
@@ -151,6 +165,11 @@ already superseded. Verify the replacement itself for a gate that requires evide
 Start a run whose result counts only for the final artifact, such as an acceptance or certification run, after every
 change that you know of has landed and the tree is frozen. Until then run only checks that can find a defect that no
 earlier run found, such as a scenario that has never passed, and say why the counting run waits.
+
+Before the first full acceptance run on a new base or dependency version, when that run costs much more than a test-only
+run of the suite, run the suite test-only from built artifacts two or three times per platform in parallel and fix
+every intermittent failure found together, so that each acceptance attempt does not reveal only the next one. When those
+runs cost money, ask first, as the paragraph on the concurrency limit below directs.
 
 When the build or workflow must pass on several targets, such as platforms, runners or jobs, and one target is much
 slower or has scarcer capacity than the others, choose when to start it from whether a failure on another target is
@@ -239,7 +258,10 @@ above, including that no running or finished run already provides the evidence y
 
 Find the concurrency limit in the provider's documentation or in the account's or plan's settings. When it is not
 stated, infer it from how many of the runs that you started run at once while the rest queue. Start no more runs than
-fill it, so that they do not queue ahead of the runs of others.
+fill it, so that they do not queue ahead of the runs of others. Before you start or overlap runs on a runner pool with a
+concurrency limit, count the jobs each run needs: jobs beyond the limit queue, so an extra run can delay the one it was
+meant to speed up, and queue time is not parallelism. Give runners first to the run that must finish first and, within
+a workflow, to the job with the longest chain of dependent jobs.
 
 Fill the limit without asking when the extra runner time is free: included minutes, free runners for public
 repositories, or self-hosted runners at no extra cost. When running them concurrently would use time that costs money,

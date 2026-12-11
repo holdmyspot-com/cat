@@ -3,6 +3,8 @@
 ## Design Goals
 
 - Route each test, build, and CI decision to its focused rule before the reader changes, runs, or reports on it.
+- After an infrastructure failure, rerun only the failed jobs of the same run when its gate accepts a later attempt,
+	so that the work that passed is not repeated.
 
 ## Guidance
 
@@ -12,10 +14,11 @@ that waits for a required check, lazy load `../ci-debugging.md` before retrying 
 delegating its fix. Do
 not load it for a production incident, or for an infrastructure failure, which the project's commands did not cause: no
 runner assigned, a service or network outage, a quota or rate-limit refusal, or the platform cancelling the job or
-timing it out before the project's commands ran. A flaky test or a timeout inside the project's own steps is a project
-failure. When the cause is unclear, such as a job killed abruptly or a runner lost, first lazy load
-`../runner-memory.md`. Then rerun the job once, as that rule directs, without loading `../ci-debugging.md`, and lazy
-load it if the same failure occurs again.
+timing it out before the project's commands ran. For such an infrastructure failure, rerun only the failed jobs of the
+same run, when its gate accepts a later attempt, instead of starting a new full run. A flaky test or a timeout inside
+the project's own steps is a project failure. When the cause is unclear, such as a job killed abruptly or a runner lost,
+first lazy load `../runner-memory.md`. Then rerun the job once, as that rule directs, without loading
+`../ci-debugging.md`, and lazy load it if the same failure occurs again.
 
 When writing or changing a CI job, workflow step or build script that compiles, links or tests on a runner or other
 machine with limited memory, lazy load `../runner-memory.md`.
@@ -70,4 +73,5 @@ expensive many-unit workflow, or when a build run fails with errors to fix, lazy
 When writing or changing a CI step that deletes preinstalled tools, caches or other files to free disk space on a
 runner, or when a job failed for lack of disk space, lazy load `../runner-disk-space.md`.
 
-Before selecting or reporting a command as evidence that a project's build passes, lazy load `../build-verification.md`.
+Before selecting or reporting a command or a CI run as evidence that a project's build or tests pass, lazy load
+`../build-verification.md`.

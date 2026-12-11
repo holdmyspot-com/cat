@@ -13,6 +13,8 @@
      after the first few dozen runs showed that it did not fail on demand: 151 tool calls in about 58 minutes. -->
 - A test that fails under load or on a slow machine is fixed in how it waits, and the fix is proven under the failing
 	gate's real conditions, so that a longer timeout or an artificial load does not stand in for the repair.
+- A test's wait covers the whole state that the next step needs and observes it directly from the system under test, so
+	that a first sign or a side channel that only implies the state does not decide the outcome.
 - Bound the runs spent trying to reproduce a failure that occurs on only some runs, and when the bound passes without a
 	reproduction, leave its next occurrence observable, its likely cause fixed, and its cause reported as unproven.
 
@@ -86,6 +88,11 @@ the fix under the failing gate's real conditions: the same machine type, test pa
 repeated at least as often as it took the test to fail before the fix. Sample memory and swap during those runs, because
 swapping stalls threads much as CPU starvation does. Artificial load, such as CPU spinners, exaggerates contention, so a
 failure that occurs only under it is no evidence against the fix.
+
+Make the wait cover the whole state that the next step needs, such as all expected output, the final event or the
+completed operation, not its first sign, and observe that state directly from the system under test rather than through
+a side channel, such as a signal file or a message that only implies it. Remove a side channel that the direct wait
+makes unnecessary.
 
 Do not keep a flaky test, whether you wrote it or found it in the existing suite. Make it reliable or remove it.
 Retrying it, rerunning it until it passes, and marking it ignored, disabled, or expected to fail are not fixes. When you

@@ -1295,6 +1295,49 @@ public final class BundledRuleAudienceTest
 	}
 
 	/**
+	 * Verifies that every agent of either harness reaches the build-verification rule when it offers a CI run as
+	 * evidence that the tests pass, and the external-workaround rule when it writes a patch to another project's code
+	 * or updates what such a patch targets: the routing that agents receive at startup carries each trigger, and the
+	 * area index that it names routes to the rule.
+	 *
+	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void ciEvidenceAndPatchRulesAreRouted() throws IOException, URISyntaxException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-bundled-rules-"));
+			Path project = cleanup.add(Files.createTempDirectory("cat-bundled-rules-project-"));
+			BundledRules.copy(plugin.resolve("rules"));
+			RuleArtifactRouter.route(plugin, scope.yaml());
+			Path include = plugin.resolve("rules/include/common");
+
+			requireThat(oneLine(Files.readString(include.resolve("rule-routing/testing-and-builds.md"))),
+				"testingIndex").
+				contains("as evidence that a project's build or tests pass, lazy load " +
+					"`${CAT_PLUGIN_ROOT}/rules/include/common/build-verification.md`");
+			requireThat(oneLine(Files.readString(include.resolve("rule-routing/failures.md"))), "failureIndex").
+				contains("or updating a dependency or upstream base that such a patch targets").
+				contains("`${CAT_PLUGIN_ROOT}/rules/include/common/external-workarounds.md`");
+			ProjectRuleLoader loader = new ProjectRuleLoader(scope.yaml());
+			for (String harness : List.of("claude", "codex"))
+			{
+				for (String rules : List.of(oneLine(loader.loadForMainAgent(plugin, project, harness)),
+					oneLine(loader.loadForSubagent(plugin, project, harness, "cat:reviewer"))))
+				{
+					requireThat(rules, harness + "Rules").
+						contains("selecting or reporting a command or a CI run as evidence that a project's build or " +
+							"tests pass").
+						contains("when writing a local patch or workaround to another project's code, or updating a " +
+							"dependency or upstream base that such a patch targets");
+				}
+			}
+		}
+	}
+
+	/**
 	 * Verifies an agent that is about to dispatch an expensive or shared-capacity verification run, or to act on a
 	 * failure that a run of changed code shows, can reach the packaged rules for those decisions: the testing and build
 	 * area index routes to the expensive-verification-runs rule, the failure area index routes to the failure-baseline

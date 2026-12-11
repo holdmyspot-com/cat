@@ -11004,6 +11004,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 	the part of the turn its clause governs; uncached clean verify.
 - **Tier and dependencies:** `executor-medium`; independent of other items.
 - **Exit:** the new tests pass and failed first; gate 1 passes; a `requirements-*` review approves before integration.
+- **Status:** done 2026-12-11 in a clone of branch `v1.0`, not yet reviewed or integrated. `client/mvnw -f client/pom.xml -pl common/rules,common/distribution -am verify` passes (distribution 287 tests, 0 failures; the nine new tests failed first). M1-M12 are placed as the item names; M13 is not adopted. Tests: `CiRuleAdoptionTest` (nine new tests) and `BundledRuleAudienceTest.ciEvidenceAndPatchRulesAreRouted`; prompt tests `ci_run_tests_evidence_route`, `ci_run_sentence_correction_route`, `upstream_patch_test_route`, `upstream_patch_sentence_correction_route` (written, not run).
 
 ### WI-311 — The backward-design route covers an imperative request to adopt external rules and the briefing of an agent that evaluates them (rule fix, user ruling, 2026-12-11: "apply the proposed changes")
 

@@ -88,6 +88,10 @@ public final class CiRuleAdoptionTest
 	 * The bundled rule on performance changes, relative to the class path.
 	 */
 	private static final String PERFORMANCE_CHANGES = "rules/include/common/performance-changes.md";
+	/**
+	 * The bundled rule on build verification, relative to the class path.
+	 */
+	private static final String BUILD_VERIFICATION = "rules/include/common/build-verification.md";
 
 	/** Creates a test instance. */
 	public CiRuleAdoptionTest()
@@ -464,6 +468,191 @@ public final class CiRuleAdoptionTest
 	}
 
 	/**
+	 * Verifies that a local check stands in for CI's only when it runs in CI's environment, and that a workflow that
+	 * assembles files by a list has its changed scripts tested from the assembled layout.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void localChecksRunInCiEnvironment() throws IOException
+	{
+		requireThat(bundled(EXPENSIVE_RUNS), EXPENSIVE_RUNS).
+			contains("Run those local checks in the environment that CI gives them, not the agent's sandbox").
+			contains("the same working directory and the same network access").
+			contains("A test that passes only because of a local setting has not been checked").
+			contains("assembles files into a separate layout by listing them").
+			contains("run the changed scripts' tests from a local copy of that assembled layout before you push or " +
+				"dispatch").
+			contains("so that a file the list omits fails locally instead of on the runner");
+	}
+
+	/**
+	 * Verifies that an acceptance run that costs much more than a test-only run is preceded by repeated test-only runs
+	 * that find the intermittent failures together, and that the concurrency guidance counts jobs, not runs, and serves
+	 * the critical path first.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void acceptanceRunFollowsTestOnlyRuns() throws IOException
+	{
+		requireThat(bundled(EXPENSIVE_RUNS), EXPENSIVE_RUNS).
+			contains("Before the first full acceptance run on a new base or dependency version, when that run costs " +
+				"much more than a test-only run of the suite").
+			contains("two or three times per platform in parallel and fix every intermittent failure found together").
+			contains("When those runs cost money, ask first").
+			contains("count the jobs each run needs: jobs beyond the limit queue, so an extra run can delay the one it " +
+				"was meant to speed up, and queue time is not parallelism").
+			contains("Give runners first to the run that must finish first and, within a workflow, to the job with the " +
+				"longest chain of dependent jobs");
+	}
+
+	/**
+	 * Verifies that a test run is judged by its test results and not by the job's status, that a reported build
+	 * duration states the cache state and checks each step against the work it had to do, and that the index and the
+	 * main routing load the rule for a CI run offered as evidence that the tests pass.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void testRunJudgedByResultsNotJobStatus() throws IOException
+	{
+		requireThat(bundled(BUILD_VERIFICATION), BUILD_VERIFICATION).
+			contains("Judge a test run by its test results, not by the job's status").
+			contains("a passing job can hide failed tests, such as through a step allowed to fail, an ignored exit " +
+				"status or a retry").
+			contains("When you record a pass, name the run and the test counts").
+			contains("also state the cache state it started from (cold, a partial restore or an exact hit) and how much " +
+				"it compiled, checked against the tool's own summary").
+			contains("a step with nothing to do that takes more than a few seconds is a defect to find");
+		requireThat(bundled(BUILD_ROUTING), BUILD_ROUTING).
+			contains("Before selecting or reporting a command or a CI run as evidence that a project's build or tests " +
+				"pass, lazy load `../build-verification.md`");
+		requireThat(bundled(MAIN_ROUTING), MAIN_ROUTING).
+			contains("selecting or reporting a command or a CI run as evidence that a project's build or tests pass");
+	}
+
+	/**
+	 * Verifies that a build that still compiles after an exact cache hit is treated as a defective cache, that the
+	 * helpers that selected tests start are part of a filtered run's built set, and that a slow setup step is
+	 * replaced by a cache only after the outputs and side effects that later steps consume are accounted for.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void cacheHitsAndSetupCachesAreChecked() throws IOException
+	{
+		requireThat(bundled(BUILD_CACHING), BUILD_CACHING).
+			contains("treat the cache as defective until shown otherwise").
+			contains("use the build tool's explanation output to find which units rebuilt and why before you call the " +
+				"build time unavoidable").
+			contains("After an exact hit, do not save, upload or rebuild what the hit restored").
+			contains("include every helper program or artifact the selected tests start or read at run time").
+			contains("A test that fails because a helper is missing is inconclusive, not a failure of the code").
+			contains("Before you replace or skip a slow setup step with a cache, list the outputs and side effects that " +
+				"later steps consume from it").
+			contains("keep every gate that needs the full step").
+			contains("confirm that a producer saves that key, and record whether each run hit or missed");
+	}
+
+	/**
+	 * Verifies that an infrastructure failure is retried by rerunning only the failed jobs of the same run when its
+	 * gate accepts a later attempt.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void infrastructureFailureRerunsFailedJobs() throws IOException
+	{
+		requireThat(bundled(BUILD_ROUTING), BUILD_ROUTING).
+			contains("For such an infrastructure failure, rerun only the failed jobs of the same run, when its gate " +
+				"accepts a later attempt, instead of starting a new full run");
+	}
+
+	/**
+	 * Verifies that a test's wait covers the whole state that the next step needs and observes it directly.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void waitCoversWholeStateObservedDirectly() throws IOException
+	{
+		requireThat(bundled(FLAKY_TESTS), FLAKY_TESTS).
+			contains("Make the wait cover the whole state that the next step needs").
+			contains("not its first sign").
+			contains("observe that state directly from the system under test rather than through a side channel").
+			contains("Remove a side channel that the direct wait makes unnecessary");
+	}
+
+	/**
+	 * Verifies that a local patch to another project's code has a test that decides whether it is still needed, and
+	 * that writing such a patch or updating what it targets reaches the external-workaround rule from the failure
+	 * index and the main routing.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void patchToAnotherProjectHasRemovalTest() throws IOException
+	{
+		requireThat(bundled(EXTERNAL_WORKAROUNDS), EXTERNAL_WORKAROUNDS).
+			contains("Give every local patch or workaround to another project's code a test that fails without it and " +
+				"passes with it").
+			contains("run each such test with its patch left out").
+			contains("deciding from that run rather than from the changelog or the code").
+			contains("so that its own later fix replaces yours instead of conflicting");
+		String trigger = "when writing a local patch or workaround to another project's code, or updating a " +
+			"dependency or upstream base that such a patch targets";
+		requireThat(bundled(FAILURE_ROUTING), FAILURE_ROUTING).contains(trigger).
+			contains("lazy load `../external-workarounds.md`");
+		requireThat(bundled(MAIN_ROUTING), MAIN_ROUTING).contains(trigger);
+	}
+
+	/**
+	 * Verifies that every adopted paragraph is covered by a Design Goals bullet in its file.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void adoptedParagraphsHaveDesignGoals() throws IOException
+	{
+		requireThat(designGoals(EXPENSIVE_RUNS), EXPENSIVE_RUNS).
+			contains("in the environment that CI gives them").
+			contains("from a local copy of the layout that the workflow assembles").
+			contains("Before the first acceptance run on a new base").
+			contains("counted in the jobs that each run needs");
+		requireThat(designGoals(BUILD_VERIFICATION), BUILD_VERIFICATION).
+			contains("by its test results and not by the job's status").
+			contains("the cache state that it started from");
+		requireThat(designGoals(BUILD_CACHING), BUILD_CACHING).
+			contains("A build that still compiles after an exact cache hit").
+			contains("the helpers that the selected tests start").
+			contains("what a setup step's cache does not restore");
+		requireThat(designGoals(BUILD_ROUTING), BUILD_ROUTING).
+			contains("rerun only the failed jobs");
+		requireThat(designGoals(FLAKY_TESTS), FLAKY_TESTS).
+			contains("covers the whole state");
+		requireThat(designGoals(EXTERNAL_WORKAROUNDS), EXTERNAL_WORKAROUNDS).
+			contains("a test that decides whether it is still needed");
+	}
+
+	/**
+	 * Verifies that the adopted paragraphs name no project of origin and no planning identifier, so that they stay
+	 * actionable in an unrelated project.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void adoptedParagraphsNameNoProjectOfOrigin() throws IOException
+	{
+		for (String name : List.of(EXPENSIVE_RUNS, BUILD_VERIFICATION, BUILD_CACHING, BUILD_ROUTING, FLAKY_TESTS,
+			EXTERNAL_WORKAROUNDS))
+		{
+			requireThat(bundled(name), name).doesNotContain("unleashed").doesNotContain("nextest").
+				doesNotContain("WI-").doesNotContain("patch queue");
+		}
+	}
+
+	/**
 	 * Reads a bundled rule and collapses its whitespace so that a line break does not split an expected phrase.
 	 *
 	 * @param name the rule's location on the class path
@@ -478,5 +667,22 @@ public final class CiRuleAdoptionTest
 		{
 			return new String(in.readAllBytes(), UTF_8).replaceAll("\\s+", " ");
 		}
+	}
+
+	/**
+	 * Returns the Design Goals section of a bundled rule.
+	 *
+	 * @param name the rule's location on the class path
+	 * @return the text between the Design Goals heading and the Guidance heading
+	 * @throws IOException if the rule cannot be read
+	 */
+	private static String designGoals(String name) throws IOException
+	{
+		String rule = bundled(name);
+		int start = rule.indexOf("## Design Goals");
+		int end = rule.indexOf("## Guidance");
+		requireThat(start, "start").isNotNegative();
+		requireThat(end, "end").isGreaterThan(start);
+		return rule.substring(start, end);
 	}
 }
