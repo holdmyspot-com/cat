@@ -131,6 +131,31 @@ public final class SelectionFixtures
 	}
 
 	/**
+	 * Returns a contract in which the {@code formatting} test's assertion that has the given identifier is decided by a
+	 * built-in tool, with the given meaning of a tool failure and no evaluator reason.
+	 *
+	 * @param contract      the contract
+	 * @param assertionId   the identifier of the assertion to change
+	 * @param tool          the tool that decides the assertion
+	 * @param onToolFailure what a failure of the tool means
+	 * @return the contract
+	 */
+	public static Contract withToolFailure(Contract contract, String assertionId, String tool,
+		OnToolFailure onToolFailure)
+	{
+		PromptTest test = contract.findTest(TEST_ID).orElseThrow();
+		List<MappedAssertion> assertions = new ArrayList<>();
+		for (MappedAssertion mapped : test.assertions())
+		{
+			Assertion assertion = mapped.assertion();
+			if (assertion.id().equals(assertionId))
+				assertion = new Assertion(assertion.id(), assertion.kind(), tool, onToolFailure, assertion.statement());
+			assertions.add(new MappedAssertion(assertion, mapped.requirementId()));
+		}
+		return ContractFixtures.withAssertions(contract, Map.of(TEST_ID, assertions));
+	}
+
+	/**
 	 * Returns a contract whose {@code formatting} test has test cases with another boundary class and other values, and
 	 * the same expected outcomes, so that each stays in its part of the split.
 	 *

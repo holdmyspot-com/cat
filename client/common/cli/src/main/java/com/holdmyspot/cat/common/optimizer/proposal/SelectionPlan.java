@@ -111,10 +111,10 @@ public record SelectionPlan(List<RecordedSelection> valid, List<RecordedSelectio
 
 	/**
 	 * Returns the identity of an evaluated assertion: what a recorded selection must still match for its certification
-	 * to hold. The identity covers the assertion's wording, its built-in tool with what a tool failure means, its
-	 * evaluator reason, the requirement that it checks and its evidence scope, and what the tuning identity covers of the
-	 * test's development test cases: their boundary classes and fixtures, with the workspace files when the evidence
-	 * scope reads them.
+	 * to hold. The identity covers the assertion's wording, its built-in tool, its evaluator reason, the requirement
+	 * that it checks and its evidence scope, and what the tuning identity covers of the test's development test cases:
+	 * their boundary classes and fixtures, with the workspace files when the evidence scope reads them. It does not
+	 * cover what a tool failure means.
 	 *
 	 * @param contract  the contract that holds the requirement
 	 * @param test      the assertion's test
@@ -140,10 +140,7 @@ public record SelectionPlan(List<RecordedSelection> valid, List<RecordedSelectio
 		EvaluatedAssertion evaluated = new EvaluatedAssertion(assertion, requirement);
 		text.append('\0').append(EnumNames.lowerCase(evaluated.scope())).append('\0').append(assertion.statement());
 		if (assertion.tool() != null)
-		{
-			text.append('\0').append(assertion.tool()).append('\0').
-				append(EnumNames.lowerCase(assertion.onToolFailure()));
-		}
+			text.append('\0').append(assertion.tool());
 		if (assertion.evaluatorReason() != null)
 			text.append('\0').append(assertion.evaluatorReason());
 		List<TestCase> cases = contract.split().testCases(test, Part.DEVELOPMENT);

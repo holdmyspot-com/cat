@@ -668,7 +668,7 @@ public final class OptimizerCoreTest
 					new AssertionEvaluatorTierResolution(low.agent(), "low-model-2", low.effort()));
 
 				EvaluatorCertification changed = new OptimizerCore(command).status(settledProject.campaign()).status().
-					evaluators().certifications().stream().filter(certification -> !certification.xhigh()).
+					evaluators().certifications().stream().filter(certification -> certification.stale() != null).
 					findFirst().orElseThrow();
 
 				requireThat(changed.stale(), "changedStale").isEqualTo(
@@ -677,7 +677,7 @@ public final class OptimizerCoreTest
 				command.evaluatorTiers().remove(low.agent());
 
 				EvaluatorCertification gone = new OptimizerCore(command).status(settledProject.campaign()).status().
-					evaluators().certifications().stream().filter(certification -> !certification.xhigh()).
+					evaluators().certifications().stream().filter(certification -> certification.stale() != null).
 					findFirst().orElseThrow();
 
 				requireThat(gone.stale(), "goneStale").isEqualTo("assertion-evaluator-low no longer exists in claude");

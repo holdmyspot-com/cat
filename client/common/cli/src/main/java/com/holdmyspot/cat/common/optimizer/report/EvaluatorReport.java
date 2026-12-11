@@ -44,6 +44,10 @@ public record EvaluatorReport(List<EvaluatorCertification> certifications, List<
 	 */
 	public static final EvaluatorReport NONE = new EvaluatorReport(List.of(), List.of());
 	private static final String UNRECORDED_REASON = "no reason recorded";
+	/**
+	 * The reason that the xhigh-tier evaluator decides an assertion whose certification is stale.
+	 */
+	private static final String STALE_REASON = "stale_certification";
 
 	/**
 	 * Creates a report.
@@ -81,9 +85,9 @@ public record EvaluatorReport(List<EvaluatorCertification> certifications, List<
 		List<EvaluatorShares> shares = new ArrayList<>();
 		for (Harness harness : harnesses)
 		{
-			TrialProfile fallback = contract.evaluator().profile();
-			if (usage != null && usage.bindings().containsKey(harness))
-				fallback = usage.bindings().get(harness);
+			TrialProfile binding = null;
+			if (usage != null)
+				binding = usage.bindings().get(harness);
 			int assertions = 0;
 			int xhighAssertions = 0;
 			Map<String, Integer> assertionReasons = new TreeMap<>();
@@ -92,7 +96,7 @@ public record EvaluatorReport(List<EvaluatorCertification> certifications, List<
 				for (Assertion assertion : test.evaluatedAssertions())
 				{
 					EvaluatorCertification certification = certification(contract, harness, test.id(),
-						assertion.id(), fallback, evidence);
+						assertion.id(), binding, evidence);
 					certifications.add(certification);
 					++assertions;
 					if (certification.xhigh())
@@ -136,17 +140,20 @@ public record EvaluatorReport(List<EvaluatorCertification> certifications, List<
 
 	/**
 	 * Returns the evaluator of one assertion in one harness.
+	 * <p>
+	 * An assertion whose certification is stale has no valid certification, so the xhigh-tier evaluator decides it now.
 	 *
 	 * @param contract the confirmed contract
 	 * @param harness the harness
 	 * @param test the identifier of the assertion's test
 	 * @param assertion the identifier of the assertion
-	 * @param fallback the model and effort of the xhigh-tier evaluator for an assertion that has no setting
+	 * @param binding the model and effort that the token usage binds the harness's xhigh-tier evaluator to, or
+	 *   {@code null} if it binds none
 	 * @param evidence what the campaign does not persist
 	 * @return the certification
 	 */
 	private static EvaluatorCertification certification(Contract contract, Harness harness, String test,
-		String assertion, TrialProfile fallback, ReportEvidence evidence)
+		String assertion, TrialProfile binding, ReportEvidence evidence)
 	{
 		Optional<AssertionEvaluatorSetting> setting = contract.evaluatorSetting(harness, test, assertion);
 		int pilot = 0;
@@ -172,23 +179,33 @@ public record EvaluatorReport(List<EvaluatorCertification> certifications, List<
 		}
 		int agreed = Math.max(0, audited - disagreements);
 		Map<String, AssertionEvaluatorTierResolution> current = evidence.currentEvaluators().get(harness);
+		String model = null;
+		String effort = null;
+		if (current != null && current.containsKey(AssertionEvaluatorTiers.XHIGH_AGENT))
+		{
+			AssertionEvaluatorTierResolution xhigh = current.get(AssertionEvaluatorTiers.XHIGH_AGENT);
+			model = xhigh.model();
+			effort = xhigh.effort();
+		}
+		else if (binding != null)
+		{
+			model = binding.model();
+			effort = binding.effort();
+		}
 		if (setting.isEmpty())
 		{
-			String model = fallback.model();
-			String effort = fallback.effort();
-			if (current != null && current.containsKey(AssertionEvaluatorTiers.XHIGH_AGENT))
-			{
-				AssertionEvaluatorTierResolution xhigh = current.get(AssertionEvaluatorTiers.XHIGH_AGENT);
-				model = xhigh.model();
-				effort = xhigh.effort();
-			}
 			return new EvaluatorCertification(harness, test, assertion, AssertionEvaluatorTiers.XHIGH_AGENT, model,
 				effort, AssertionEvaluatorSetting.CONFIRMED_BEFORE_CALIBRATION, pilot, agreed, null);
 		}
 		AssertionEvaluatorSetting recorded = setting.orElseThrow();
+		String stale = staleness(harness, recorded.resolution(), current);
+		if (stale != null)
+		{
+			return new EvaluatorCertification(harness, test, assertion, AssertionEvaluatorTiers.XHIGH_AGENT, model,
+				effort, STALE_REASON, pilot, agreed, stale);
+		}
 		return new EvaluatorCertification(harness, test, assertion, recorded.resolution().agent(),
-			recorded.resolution().model(), recorded.resolution().effort(), recorded.reason(), pilot, agreed,
-			staleness(harness, recorded.resolution(), current));
+			recorded.resolution().model(), recorded.resolution().effort(), recorded.reason(), pilot, agreed, null);
 	}
 
 	/**

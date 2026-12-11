@@ -214,8 +214,8 @@ final class ReportJson
 			element.put("assertion", certification.assertion());
 			element.put("tier", certification.tier());
 			element.put("agent", certification.agent());
-			element.put("model", certification.model());
-			element.put("effort", certification.effort());
+			putText(element, "model", certification.model());
+			putText(element, "effort", certification.effort());
 			putText(element, "reason", certification.reason());
 			putText(element, "stale", certification.stale());
 			if (certification.xhigh())

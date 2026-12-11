@@ -6,6 +6,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
+import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.execution.PilotCheck;
@@ -212,6 +213,33 @@ public final class SelectionPlanTest
 			isNotEqualTo(tooled);
 		requireThat(SelectionFixtures.identity(withTool, SECOND_ID), "second").
 			isEqualTo(SelectionFixtures.identity(original, SECOND_ID));
+	}
+
+	/**
+	 * Verifies that a change to what a tool failure means, with the tool and the evaluator reason unchanged, makes no
+	 * recorded selection stale: the assertion that its tool decides on a failure is no longer evaluated, so it has no
+	 * certification to keep, and the assertion that stays evaluated keeps its own.
+	 *
+	 * @throws IOException if a tier cannot be resolved
+	 */
+	@Test
+	public void toolFailureMeaningDoesNotStaleASelection() throws IOException
+	{
+		// Requirement: R-L25
+		Contract before = SelectionFixtures.withToolFailure(
+			SelectionFixtures.contractWithSecondAssertion("The summary states its tone."),
+			SelectionFixtures.ASSERTION_ID, "forbidden-text tone", OnToolFailure.EVALUATOR);
+		RecordedSelection first = SelectionFixtures.certified(before, SelectionFixtures.ASSERTION_ID, 0);
+		RecordedSelection second = SelectionFixtures.certified(before, SECOND_ID, 1);
+		Contract after = SelectionFixtures.withToolFailure(before, SelectionFixtures.ASSERTION_ID,
+			"forbidden-text tone", OnToolFailure.FAIL);
+
+		SelectionPlan plan = SelectionPlan.of(after, Set.of(Harness.CLAUDE), List.of(first, second), UNCHANGED);
+
+		requireThat(plan.valid(), "valid").isEqualTo(List.of(second));
+		requireThat(plan.stale(), "stale").isEmpty();
+		requireThat(plan.pending().stream().map(Pending::assertionId).toList(), "pending").
+			doesNotContain(SelectionFixtures.ASSERTION_ID);
 	}
 
 	/**
