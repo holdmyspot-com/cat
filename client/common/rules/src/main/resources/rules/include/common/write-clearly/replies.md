@@ -28,6 +28,8 @@
 - Let a reader who has never seen the project's vocabulary follow a description of a change, because it avoids a
 	generic word that names a project concept without saying what it belongs to, and explains each project word it
 	cannot avoid where the description first uses it.
+- Let a reader of a rule, step or finding that was cut down to a bullet, a heading or a one-line summary tell what to
+	do from the line alone, because its verb names the action and has no other reading that changes it.
 
 ## Guidance
 
@@ -140,6 +142,16 @@ project label that the choice names, such as a scenario, goal, work-item, or dec
 it covers, so the reader can choose without looking the label up. Confirm that the intended reader can paraphrase each
 sentence, identify the required action or decision, and understand every necessary specialized term without opening
 another artifact. Rewrite any sentence that fails that check.
+
+When you shorten a rule, step or finding to a bullet, a heading or a one-line summary, write a complete instruction or
+statement: a verb that names what the reader does and the object it acts on, with the condition that scopes it. Do not
+trim it to a fragment whose verb has another reading that changes the action, such as "Keep what a cache does not
+restore", which reads as retaining files in a cache and means running the parts of a step that a cache cannot replace.
+Ask what else the verb could mean; when another reading changes the action, use the verb that names the action, such as
+run, retain, skip or record. A heading or status line that compresses a finding follows the same rule: "Retry
+timeouts" can mean that the code runs a call again or that the report lists the retries. An exact path, command or
+identifier is not a shortened instruction: copy it unchanged instead of rewriting it into a
+description.
 
 Give an answer once, complete, after your last tool call. Do every check that the answer depends on, such as a tool call
 or a status read, before you write it. Do not write a draft answer and then a fuller version of it after more tool

@@ -11054,6 +11054,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tier and dependencies:** `executor-medium`; edits only `replies.md`, its tests and the scenario.
 - **Exit:** the build's routing and audience tests pass; gate 1 passes; a `requirements-*` review approves before
 	integration.
+- **Status:** done 2026-12-11 on branch `v1.0`: the paragraph and the Design Goals bullet are in `replies.md`, and the prompt test `shortened_rule_keeps_action_verb` (scenario and near miss) is beside `labels_defined_in_reply`. `client/mvnw -q -f client/pom.xml -pl common/rules -am verify` passes (the module has no Java tests), and `client/mvnw -f client/pom.xml -pl common/cli -am verify` passes (5543 tests, 0 failures, 12 skipped). Not done: gate 1 and the `requirements-*` review run at integration.
 
 ### WI-303 — A release command that measures the tiers and writes the bundled tier mapping (queued by WI-301, 2026-12-09)
 
