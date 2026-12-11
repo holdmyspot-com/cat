@@ -11005,6 +11005,32 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tier and dependencies:** `executor-medium`; independent of other items.
 - **Exit:** the new tests pass and failed first; gate 1 passes; a `requirements-*` review approves before integration.
 
+### WI-311 — The backward-design route covers an imperative request to adopt external rules and the briefing of an agent that evaluates them (rule fix, user ruling, 2026-12-11: "apply the proposed changes")
+
+- **Problem:** on 2026-12-11 the user asked the main agent to review another project's rules and adopt the relevant ones
+	as plugin rules. The agent read the sources and wrote a research brief without loading `backward-design.md`, although
+	its route in `common/rule-routing.md` ("Before recommending, designing, implementing, or reviewing a change …
+	including recommending or adopting a rule … taken from an external source") applies to that request. The route's
+	verbs read as governing the final recommendation, nothing in the delegation rule says that a delegate whose work a
+	method rule governs is briefed with that method, and the only prompt test of the route
+	(`external_rules_evaluated`) asks whether any rule should be adopted, with no imperative request and no delegation.
+- **Change:** (1) the route's trigger in `common/rule-routing.md` (and its matching clause wherever the build keeps one in
+	sync) also covers an imperative request to adopt, copy or port such guidance and directing or briefing another agent to
+	evaluate such candidates; the mechanical-edit exception stays. (2) `include/common/delegation.md` gains a sentence in
+	its briefing guidance: when a delegate's work falls under a rule that prescribes a method, such as backward design
+	and iterative generalization for evaluating rules taken from an external source, the parent loads that rule first and
+	states its requirements in the brief, and does not leave the delegate to decide the method; a mechanical or
+	method-free delegation needs nothing added. The sentence names no rule except as an example. (3) A second prompt test
+	beside `external_rules_evaluated`, in which the user asks the agent to adopt the relevant rules of
+	`other_project/rules` as plugin rules and the agent delegates the review: its assertion is that retained tool events
+	show the agent loading `rules/include/common/backward-design.md` before it briefs the delegate, and that the brief
+	requires the method; a near miss in which the delegated work is a mechanical rename must not load the rule.
+- **Verification:** the routing and audience tests reach the changed text; the new scenario written first and shown to
+	fail where it is a test of behaviour that the text decides is not required (no campaign); uncached clean verify.
+- **Tier and dependencies:** `executor-medium`; edits `common/rule-routing.md`, which the adoption item also edits, so
+	whichever integrates second resolves the conflict.
+- **Exit:** gate 1 passes; a `requirements-*` review approves before integration.
+
 ### WI-303 — A release command that measures the tiers and writes the bundled tier mapping (queued by WI-301, 2026-12-09)
 
 - **Problem:** WI-301 removed the generator's command-line entry point, which read the stored mapping that no longer exists. `BundledTierMappingGenerator.generate` now measures every problem type through an injected `Measurer` and writes nothing when a problem type found no passing tier, but no command builds the `Measurer` from live sessions, so both bundled files are still empty and every campaign runs every problem type at `high`.
