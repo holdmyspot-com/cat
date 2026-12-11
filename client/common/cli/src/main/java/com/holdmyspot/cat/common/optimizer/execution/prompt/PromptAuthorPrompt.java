@@ -12,7 +12,6 @@ import com.holdmyspot.cat.common.optimizer.campaign.FailedAssertion;
 import com.holdmyspot.cat.common.optimizer.campaign.Failure;
 import com.holdmyspot.cat.common.optimizer.campaign.FailureSummary;
 import com.holdmyspot.cat.common.optimizer.campaign.FailureKind;
-import com.holdmyspot.cat.common.optimizer.campaign.HunkEvidence;
 import com.holdmyspot.cat.common.optimizer.campaign.PairCounts;
 import com.holdmyspot.cat.common.optimizer.campaign.SoundTest;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
@@ -24,7 +23,9 @@ import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorBrief;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorBrief.BelowReference;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorBrief.EarlierManifest;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorBrief.EndedAttempt;
+import com.holdmyspot.cat.common.optimizer.execution.ChangedHunk;
 import com.holdmyspot.cat.common.optimizer.execution.ChangedHunks;
+import com.holdmyspot.cat.common.optimizer.execution.HunkCitation;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorProtocol;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorManifest;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorReport;
@@ -85,17 +86,29 @@ public final class PromptAuthorPrompt implements PromptAuthorProtocol
 	 */
 	private static final String PROMPT_FILE_RESOURCE = "/optimizer/prompt-author/new-guidance-prompt-file.md";
 	private static final String CORRECTION_RESOURCE = "/optimizer/prompt-author/prompt-author-correction.md";
-	private static final String HUNK_RANGES_RESOURCE = "/optimizer/prompt-author/prompt-author-hunk-ranges.md";
+	private static final String HUNK_IDS_RESOURCE = "/optimizer/prompt-author/prompt-author-hunk-ids.md";
+	private static final String LISTING_RESOURCE = "/optimizer/prompt-author/prompt-author-listing.md";
+	/**
+	 * The properties that a hunk entry of a report held before CAT computed them: the path and the four line numbers.
+	 */
+	private static final List<String> COMPUTED_PROPERTIES = List.of("path", "before_start", "before_end",
+		"after_start", "after_end");
 	private static final String NEEDED_EDITS = "needed_edits";
 	private static final String KINDS = "kinds";
 	private static final Set<String> REQUIRED_EDIT_PROPERTIES = Set.of("requirement", "path", "operation");
 	private static final String TARGET = "target";
+	/**
+	 * The turns that CAT sends after the prompt author's reply to the brief: one that lists the changed hunks and one
+	 * that corrects the report.
+	 */
+	private static final int FOLLOW_UP_TURNS = 2;
 	private final JsonMapper json;
 	private final ProposalSchema schema;
 	private final JsonResponse responses;
 	private final PromptTemplate prompt;
 	private final PromptTemplate correction;
-	private final PromptTemplate hunkRanges;
+	private final PromptTemplate hunkIds;
+	private final PromptTemplate listing;
 	private final String reportSchema;
 	private final Set<Path> promptSources;
 	private final String loaderConfiguration;
@@ -126,7 +139,8 @@ public final class PromptAuthorPrompt implements PromptAuthorProtocol
 		this.responses = new JsonResponse(json);
 		this.prompt = PromptTemplate.load(PROMPT_RESOURCE);
 		this.correction = PromptTemplate.load(CORRECTION_RESOURCE);
-		this.hunkRanges = PromptTemplate.load(HUNK_RANGES_RESOURCE);
+		this.hunkIds = PromptTemplate.load(HUNK_IDS_RESOURCE);
+		this.listing = PromptTemplate.load(LISTING_RESOURCE);
 		this.reportSchema = pretty(json.readTree(PromptTemplate.load(REPORT_SCHEMA_RESOURCE).text()));
 		this.promptSources = Set.copyOf(promptSources);
 		this.loaderConfiguration = list(loaderConfiguration);
@@ -216,12 +230,13 @@ public final class PromptAuthorPrompt implements PromptAuthorProtocol
 	 * <p>
 	 * The prompt lists the editable prompt sources, leaving out each one whose path is a link to a file outside the
 	 * project, the edits outside the editable files that the user declined, and a compact table of earlier prompt
-	 * author attempts under the confirmed contract with their kinds and results. The request lets the session correct
-	 * its report once: when the report cannot be read or names a requirement that the contract lacks, its follow-up turn
-	 * lists each problem with the JSON path of the value that it concerns. When the report can be read, its manifest
-	 * ranges are also compared with the hunks that {@code changed} finds in the session's edits: a range that contains
-	 * no hunk, a hunk that lies in no range and a hunk that lies in two ranges are listed too, with the ranges of each
-	 * actual hunk.
+	 * author attempts under the confirmed contract with their kinds and results. The request has two follow-up turns.
+	 * The first lists the hunks that {@code changed} finds in the session's edits, each under an id that CAT assigns
+	 * and with its text, and asks for the report, which cites the hunks by id; no turn is sent when the edits cannot be
+	 * compared. The second lets the session correct its report once: when the report cannot be read, names a
+	 * requirement that the contract lacks, cites an id that names no changed hunk or leaves a changed hunk uncited,
+	 * it lists each problem with the JSON path of the value that it concerns, and, for a problem with a hunk, the ids
+	 * of the changed hunks.
 	 */
 	@Override
 	public SessionRequest request(PromptAuthorBrief brief, Path copy, ChangedHunks changed)
@@ -264,9 +279,24 @@ public final class PromptAuthorPrompt implements PromptAuthorProtocol
 		Set<String> requirements = new HashSet<>();
 		for (Requirement requirement : brief.contract().requirements())
 			requirements.add(requirement.id());
-		FollowUp correct = result -> correction(result, requirements, changed);
+		FollowUp followUp = new FollowUp()
+		{
+			@Override
+			public int maxTurns()
+			{
+				return FOLLOW_UP_TURNS;
+			}
+
+			@Override
+			public Optional<String> next(SessionResult.Completed result)
+			{
+				if (result.responses().size() == 1)
+					return listing(result, requirements, changed);
+				return correction(result, requirements, changed);
+			}
+		};
 		return new SessionRequest(SessionRole.PROMPT_AUTHOR, Part.DEVELOPMENT, copy, List.of(turn), readOnly,
-			TIME_LIMIT, brief.contract().evaluator().profile(), TestWorkspace.NONE, List.of(), Optional.of(correct));
+			TIME_LIMIT, brief.contract().evaluator().profile(), TestWorkspace.NONE, List.of(), Optional.of(followUp));
 	}
 
 	/**
@@ -473,30 +503,49 @@ public final class PromptAuthorPrompt implements PromptAuthorProtocol
 	}
 
 	/**
-	 * Returns the turn that asks the session to correct its report.
+	 * Returns the turn that lists the hunks of the session's edits and asks for the report.
 	 *
-	 * @param result the session's result after its turn
+	 * @param result the session's result after its reply to the brief
 	 * @param requirements the identifiers of the contract's requirements
 	 * @param changed finds the hunks that the session's edits make
-	 * @return the turn that lists the report's problems, or empty if the report is valid and its manifest ranges cover
-	 *   exactly the hunks of the session's edits
+	 * @return the turn, or empty if the edits cannot be compared with the working candidate
+	 */
+	private Optional<String> listing(SessionResult.Completed result, Set<String> requirements,
+		ChangedHunks changed)
+	{
+		Optional<List<ChangedHunk>> actual = changed.of(result);
+		if (actual.isEmpty())
+			return Optional.empty();
+		return Optional.of(listing.fill(Map.of("changed_hunks", hunkListing(actual.get()),
+			"requirements", requirementList(requirements), "report_schema", reportSchema)));
+	}
+
+	/**
+	 * Returns the turn that asks the session to correct its report.
+	 *
+	 * @param result the session's result after its reply to the turn that listed the hunks
+	 * @param requirements the identifiers of the contract's requirements
+	 * @param changed finds the hunks that the session's edits make
+	 * @return the turn that lists the report's problems, or empty if the report is valid and cites exactly the ids of
+	 *   the hunks of the session's edits
 	 */
 	private Optional<String> correction(SessionResult.Completed result, Set<String> requirements,
 		ChangedHunks changed)
 	{
 		List<String> problems = new ArrayList<>(problems(result, requirements));
-		String ranges = "";
+		String ids = "";
 		Optional<PromptAuthorReport> report = report(result);
-		Optional<List<Hunk>> actual = Optional.empty();
+		Optional<List<ChangedHunk>> actual = Optional.empty();
 		if (report.isPresent())
 			actual = changed.of(result);
 		if (actual.isPresent())
 		{
-			List<String> uncovered = report.orElseThrow().manifest().coverageViolations(actual.get());
+			List<Hunk> hunks = actual.get().stream().map(ChangedHunk::hunk).toList();
+			List<String> uncovered = report.orElseThrow().manifest().coverageViolations(hunks);
 			if (!uncovered.isEmpty())
 			{
 				problems.addAll(uncovered);
-				ranges = hunkRanges.fill(Map.of("changed_hunks", hunkList(actual.get()))).stripTrailing() + "\n\n";
+				ids = hunkIds.fill(Map.of("changed_hunks", hunkIdList(hunks))).stripTrailing() + "\n\n";
 			}
 		}
 		if (problems.isEmpty())
@@ -505,21 +554,42 @@ public final class PromptAuthorPrompt implements PromptAuthorProtocol
 		for (String problem : problems)
 			list.add("- " + problem);
 		return Optional.of(correction.fill(Map.of("problems", list.toString(),
-			"requirements", requirementList(requirements), "hunk_ranges", ranges, "report_schema", reportSchema)));
+			"requirements", requirementList(requirements), "hunk_ids", ids, "report_schema", reportSchema)));
 	}
 
 	/**
-	 * Returns the changed hunks as a Markdown list.
+	 * Returns the changed hunks with their text, for the turn that asks for the report.
 	 *
 	 * @param hunks the hunks
-	 * @return one line per hunk with its identifier and ranges, or a line saying that the edits changed no hunk
+	 * @return one section per hunk, with its id and its removed and added lines, or a sentence saying that the edits
+	 *   changed no hunk
 	 */
-	private static String hunkList(List<Hunk> hunks)
+	private static String hunkListing(List<ChangedHunk> hunks)
+	{
+		if (hunks.isEmpty())
+			return "Your edits changed no file, so `hunks` must be an empty array and no kind may name a hunk.";
+		StringJoiner sections = new StringJoiner("\n\n");
+		for (ChangedHunk changed : hunks)
+		{
+			StringBuilder fence = new StringBuilder("```");
+			while (changed.text().contains(fence))
+				fence.append('`');
+			sections.add("`" + changed.hunk().id() + "`\n" + fence + "diff\n" + changed.text() + fence);
+		}
+		return sections.toString();
+	}
+
+	/**
+	 * Returns the ids of the changed hunks as a Markdown list.
+	 *
+	 * @param hunks the hunks
+	 * @return one line per hunk with its identifier, or a line saying that the edits changed no hunk
+	 */
+	private static String hunkIdList(List<Hunk> hunks)
 	{
 		if (hunks.isEmpty())
 			return "- none: your edits changed no file, so `hunks` must be an empty array";
-		return hunks.stream().map(hunk -> "- " + hunk.id() + ": " + hunk.ranges()).
-			collect(Collectors.joining("\n"));
+		return hunks.stream().map(hunk -> "- " + hunk.id()).collect(Collectors.joining("\n"));
 	}
 
 	/**
@@ -585,7 +655,7 @@ public final class PromptAuthorPrompt implements PromptAuthorProtocol
 			kinds.add(guarded("$.kinds[" + index + "]", () -> parseKind(kind)));
 			++index;
 		}
-		List<HunkEvidence> evidence = new ArrayList<>();
+		List<HunkCitation> evidence = new ArrayList<>();
 		index = 0;
 		for (JsonNode hunk : hunks)
 		{
@@ -662,29 +732,28 @@ public final class PromptAuthorPrompt implements PromptAuthorProtocol
 	}
 
 	/**
-	 * Reads one hunk's evidence.
+	 * Reads one hunk's citation.
 	 *
 	 * @param hunk the hunk's JSON
-	 * @return the evidence
+	 * @return the citation
 	 * @throws IllegalArgumentException if its shape or values are invalid
 	 */
-	private static HunkEvidence parseHunk(JsonNode hunk)
+	private static HunkCitation parseHunk(JsonNode hunk)
 	{
-		requireProperties(hunk, properties(hunk), Set.of("id", "path", "before_start", "before_end", "after_start",
-			"after_end", "failures", "analogous", "dissimilar"));
-		if (!hunk.get("path").isString())
-			throw new IllegalArgumentException("'path' is not a string");
-		for (String coordinate : List.of("before_start", "before_end", "after_start", "after_end"))
+		Set<String> properties = properties(hunk);
+		List<String> computed = COMPUTED_PROPERTIES.stream().filter(properties::contains).
+			map(name -> "the property '" + name + "'").toList();
+		if (!computed.isEmpty())
 		{
-			if (!isRangeInteger(hunk, coordinate))
-				throw new IllegalArgumentException("'" + coordinate + "' is not an integer");
+			throw new IllegalArgumentException("it has " + String.join(" and ", computed) +
+				", which the schema does not allow: CAT computes a hunk's path and line numbers, so write only " +
+				"the id that CAT assigned to the hunk");
 		}
+		requireProperties(hunk, properties, Set.of("id", "failures", "analogous", "dissimilar"));
 		String dissimilar = null;
 		if (!hunk.get("dissimilar").isNull())
 			dissimilar = text(hunk, "dissimilar");
-		return new HunkEvidence(text(hunk, "id"), Path.of(hunk.get("path").asString()),
-			hunk.get("before_start").asInt(), hunk.get("before_end").asInt(), hunk.get("after_start").asInt(),
-			hunk.get("after_end").asInt(), texts(hunk, "failures"), text(hunk, "analogous"), dissimilar);
+		return new HunkCitation(text(hunk, "id"), texts(hunk, "failures"), text(hunk, "analogous"), dissimilar);
 	}
 
 	/**

@@ -637,13 +637,18 @@ targeted (D58). The prompt author works as follows:
 	edit, and CAT accepts any test of the contract (D40; end-to-end finding, 2026-11-16: in E7, E3 and E1 the prompt
 	author withheld every edit because the single test of the contract could not be a "dissimilar" test, so each kind
 	had no hunk and CAT rejected the attempt three times).
-5. **Cite evidence.** The attempt carries a manifest:
+5. **Cite evidence.** The attempt carries a manifest. The prompt author does not locate its hunks: when its session
+	ends, CAT compares the edited files with the working files and sends the prompt author a turn that lists each changed
+	hunk under an id that CAT assigns (the file's resolved path, `#` and the hunk's number in the file, such as
+	`AGENTS.md#2`) with the hunk's removed and added lines. The manifest, which the prompt author gives in its reply to
+	that turn, cites the hunks by those ids and holds no path and no line number:
 	- every changed hunk lists the failing test cases that motivate it, together with its analogous case and the contract
 		test that is its dissimilar case;
-	- every kind lists its failing test cases, its classification and, when it is *routing* or *guidance*, the hunks that
-		address it, or when it is a *test defect*, the test design rule or expected outcome at fault.
+	- every kind lists its failing test cases, its classification and, when it is *routing* or *guidance*, the ids of the
+		hunks that address it, or when it is a *test defect*, the test design rule or expected outcome at fault.
 
-CAT rejects an attempt whose manifest omits a changed hunk, leaves a received failure out of every kind, leaves a
+CAT rejects an attempt whose manifest cites no id for a changed hunk or cites an id that names no changed hunk (a hunk
+id is valid only for one attempt's edits), leaves a received failure out of every kind, leaves a
 *routing* or *guidance* kind without a hunk or a *test defect* kind without the rule or outcome at fault, cites a test
 case that is not among the failures it received, or names a dissimilar case that is not a test of the contract. A
 rejected attempt contributes no candidate. Its evidence is retained, as for an inventory violation
@@ -1243,19 +1248,30 @@ decided, in every trial of every purpose (user ruling, 2026-11-16). Every
 trial runs as one invocation of the harness for its whole turn sequence.
 
 An evaluator or contract author output that does not match its schema is an infrastructure failure, after the contract
-author's one correction turn ([§6.1](#61-derivation-and-confirmation)). A prompt author whose final response cannot be
-read as a report, or whose needed edit names something that is not a requirement of the confirmed contract, gets one
-correction turn in its own session. The turn lists each problem with the JSON path of the value that it concerns, the
-`id` of each requirement of the contract and the report schema, and asks for the complete corrected report. When the
-manifest's hunk ranges do not cover the hunks that the session's edits changed, the same turn also lists each changed
-hunk's id and its working and prompt author line ranges and the ranges that matched no hunk; the ranges are compared
-only when the report can be read and the edits include no forbidden change. An attempt whose corrected response still
+author's one correction turn ([§6.1](#61-derivation-and-confirmation)). A prompt author session has two turns that CAT
+sends after the prompt author's reply to its brief, which is one sentence that says its edits are finished. The first
+turn lists the changed hunks that CAT found in the session's edits, each under the id that CAT assigned to it with its
+removed and added lines, the `id` of each requirement of the contract and the report schema, and asks for the report,
+which cites each hunk by id and holds no path and no line number (CAT computes them from the same comparison that
+validates and reduces the hunks, so a range that is off by one, or a hunk split into two ranges, cannot occur). CAT
+sends no such turn when the edits include a forbidden change or a file changed while CAT read it: the attempt then
+fails with the failure of its edits ("The prompt author attempt made forbidden changes: <changes>"), because the reply
+to the brief is no report. A prompt author whose report cannot be read, whose needed edit names something that is not a
+requirement of the confirmed contract, whose manifest cites an id that names no changed hunk or cites one id twice,
+or that leaves a changed hunk uncited gets one correction turn in its own session. The turn lists each problem with the
+JSON path of the value that it concerns, or the unknown, repeated or uncited hunk id, the `id` of each requirement of
+the contract, the ids of the changed hunks and the report schema, and asks for the complete corrected report with no
+further change to the files, because the ids are valid only for the edits that CAT listed. A hunk entry that still holds
+a path or a line number is a report that cannot be read: its problem names the property and says that CAT computes it,
+so a number that the prompt author wrote is never taken for CAT's own. An attempt whose corrected response still
 cannot be read or still names an unknown requirement contributes no candidate and counts toward the prompt author
 failure allowance, and the failure ("The prompt author's report is malformed: <problems>") names each problem. An
-attempt whose corrected ranges still do not cover the changed hunks is rejected, its diagnosis is retained, and it
-counts toward the same allowance ("The prompt author manifest is invalid: <violations>"). The prompt
-author's instructions and report schema say to name a requirement by its `id` in `requirements`, never a test or
-assertion id. The checks of the manifest against the copy are unchanged. A contract author, evaluator, trial failure classifier or prompt author
+attempt whose corrected report still cites an unknown or repeated id or leaves a hunk uncited is rejected, its
+diagnosis is retained, and it counts toward the same allowance ("The prompt author manifest is invalid:
+<violations>"). The retained diagnosis holds, for each cited hunk, CAT's own path and line ranges, whatever the report
+held; a diagnosis stored before CAT assigned ids holds the prompt author's own ids and ranges, and is read unchanged.
+The prompt author's instructions and report schema say to name a requirement by its `id` in `requirements`, never a
+test or assertion id. The checks of the manifest against the copy are unchanged. A contract author, evaluator, trial failure classifier or prompt author
 session that reaches its time limit is stopped and is an infrastructure failure whose message names the session and
 the limit; a trial's time limit is behaviour unless the provider produced no output ([§3.2](#32-logical-trials)).
 A trial failure classifier output that does not match its schema reruns the trial failure classifier, and a third failure makes the failure blocking

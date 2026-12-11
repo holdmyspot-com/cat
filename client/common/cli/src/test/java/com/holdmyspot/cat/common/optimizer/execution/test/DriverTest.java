@@ -1450,7 +1450,10 @@ public final class DriverTest
 			AtomicInteger authored = new AtomicInteger();
 			harness.promptAuthors(request ->
 			{
-				int attempt = authored.incrementAndGet();
+				// The follow-up turns of one session answer for the attempt that its first turn started
+				if (request.turns().size() == 1)
+					authored.incrementAndGet();
+				int attempt = authored.get();
 				return harness.edit(request, DriverHarness.PROMPT, switch (attempt)
 				{
 					case 1 -> "needed-one\nseparator\nextra-one\n";
@@ -2467,8 +2470,7 @@ public final class DriverTest
 				requireThat(harness.promptAuthor().briefs().size(), "prompt_authors").isEqualTo(2);
 				requireThat(harness.campaign().optimization().promptAuthors().size(), "retained").isEqualTo(1);
 				requireThat(harness.campaign().optimization().promptAuthors().getFirst().rejections(), "rejections").
-					contains("Uncited changed hunk: " + DriverHarness.PROMPT +
-						"#1 (working lines 0..1, prompt author lines 0..1)");
+					contains("Uncited changed hunk: " + DriverHarness.PROMPT + "#1");
 				requireThat(Files.isRegularFile(harness.campaign().optimization().promptAuthors().getFirst().effects().
 					resolve(DriverHarness.PROMPT)), "effects").isTrue();
 			}
@@ -2476,13 +2478,53 @@ public final class DriverTest
 	}
 
 	/**
-	 * Verifies that a prompt author whose manifest range starts one line after its hunk is told the actual hunk in
-	 * its correction turn and submits the candidate of the same session, with no failed attempt.
+	 * Verifies that a prompt author whose edit changes one region is sent the id and text of that hunk, cites the id,
+	 * and submits a candidate in the same session with no correction turn and no failed attempt.
 	 *
 	 * @throws IOException if the fixture cannot be read or written
 	 */
 	@Test
-	public void offByOneRangeCorrectedInSameSession() throws IOException
+	public void citedHunkIdSubmitsCandidate() throws IOException
+	{
+		// Requirement: R-D10
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("manifest")),
+				new Builder().confirmed().working(1).readyBaseline().round(new Round(Map.of("safety", 0))).
+					failure(new Failure(Builder.targeted("safety", "cache"), "failure", List.of(), null, List.of(), List.of(),
+						Builder.FILES)).
+					build());
+			List<String> turns = new ArrayList<>();
+			harness.promptAuthors(request ->
+			{
+				turns.clear();
+				turns.addAll(request.turns());
+				return harness.edit(request, DriverHarness.PROMPT, "needed\n");
+			});
+			try (Driver driver = harness.open())
+			{
+				harness.runUntil(driver, state -> state.development().promptAuthor() != null ||
+					harness.promptAuthor().briefs().size() == 2);
+				requireThat(harness.promptAuthor().briefs().size(), "prompt_authors").isEqualTo(1);
+				requireThat(turns, "turns").size().isEqualTo(2);
+				requireThat(turns.getLast(), "listingTurn").contains(DriverHarness.PROMPT + "#1").contains("+needed");
+				requireThat(harness.campaign().optimization().promptAuthors().getFirst().rejections(), "rejections").
+					isEmpty();
+				requireThat(harness.campaign().optimization().promptAuthors().getFirst().hunks().getFirst().id(),
+					"storedHunkId").isEqualTo(DriverHarness.PROMPT + "#1");
+				requireThat(harness.campaign().development().promptAuthor(), "promptAuthor").isNotNull();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a prompt author that cites an id which names no changed hunk is told in a correction turn and
+	 * submits the candidate of the same session once it cites the id, with no failed attempt.
+	 *
+	 * @throws IOException if the fixture cannot be read or written
+	 */
+	@Test
+	public void unknownHunkIdCorrectedInSameSession() throws IOException
 	{
 		// Requirement: R-D10
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -2497,17 +2539,16 @@ public final class DriverTest
 			{
 				SessionResult.Completed edited = (SessionResult.Completed) harness.edit(request, DriverHarness.PROMPT,
 					"needed\n");
-				if (request.turns().size() > 1)
+				if (request.turns().size() == 3)
 				{
 					corrections.add(request.turns().getLast());
 					return edited;
 				}
-				JsonMapper json = JsonMapper.builder().build();
-				ObjectNode report = (ObjectNode) json.readTree(edited.responses().getFirst().getFirst());
-				((ObjectNode) report.get("hunks").get(0)).put("after_start", 1);
-				return new SessionResult.Completed(edited.transcript(), List.of(List.of(json.writeValueAsString(report))),
-					edited.effects(), edited.initialProject(), edited.model(), edited.reasoning(), edited.usage(),
-					edited.windows(), edited.promptSources(), edited.toolCalls());
+				String wrong = edited.responses().getFirst().getFirst().replace(DriverHarness.PROMPT + "#1",
+					DriverHarness.PROMPT + "#9");
+				return new SessionResult.Completed(edited.transcript(), List.of(List.of(wrong)), edited.effects(),
+					edited.initialProject(), edited.model(), edited.reasoning(), edited.usage(), edited.windows(),
+					edited.promptSources(), edited.toolCalls());
 			});
 			try (Driver driver = harness.open())
 			{
@@ -2515,14 +2556,15 @@ public final class DriverTest
 					harness.promptAuthor().briefs().size() == 2);
 				requireThat(harness.promptAuthor().briefs().size(), "prompt_authors").isEqualTo(1);
 				requireThat(corrections, "corrections").size().isEqualTo(1);
-				requireThat(corrections.getFirst(), "correction").contains(DriverHarness.PROMPT + "#1").
-					contains("working lines 0..1, prompt author lines 0..1");
+				requireThat(corrections.getFirst(), "correction").contains(DriverHarness.PROMPT + "#9").
+					contains(DriverHarness.PROMPT + "#1");
 				requireThat(harness.campaign().optimization().promptAuthors().getFirst().rejections(), "rejections").
 					isEmpty();
 				requireThat(harness.campaign().development().promptAuthor(), "promptAuthor").isNotNull();
 			}
 		}
 	}
+
 	/**
 	 * Verifies that a restart during reduction preserves the last passing snapshot and reuses working references.
 	 *
@@ -2578,8 +2620,8 @@ public final class DriverTest
 				String failureId = harness.promptAuthor().briefs().getLast().developmentId(0);
 				String response = """
 					{"needed_edits":[],"kinds":[{"name":"missing instruction","failures":["%1$s"],
-					 "classification":"guidance","hunks":["h1"]}],
-					 "hunks":[{"id":"h1","path":"%2$s","before_start":0,"before_end":1,"after_start":0,"after_end":1,
+					 "classification":"guidance","hunks":["%2$s#1"]}],
+					 "hunks":[{"id":"%2$s#1",
 					 "failures":["unknown"],"analogous":"related case","dissimilar":"plain_list"}],"conflicts":[]}
 					""".formatted(failureId, DriverHarness.PROMPT);
 				return new SessionResult.Completed(edited.transcript(), List.of(List.of(response)), edited.effects(),
@@ -2593,7 +2635,7 @@ public final class DriverTest
 				harness.runUntil(driver, state -> harness.promptAuthor().briefs().size() == 2);
 				requireThat(harness.campaign().candidates(), "candidates").isEqualTo(1);
 				requireThat(harness.campaign().optimization().promptAuthors().getFirst().rejections(), "rejections").
-					isEqualTo(List.of("Unknown failure unknown cited at " + DriverHarness.PROMPT));
+					isEqualTo(List.of("Unknown failure unknown cited at hunk " + DriverHarness.PROMPT + "#1"));
 			}
 		}
 	}
@@ -2620,7 +2662,7 @@ public final class DriverTest
 				String response = """
 					{"needed_edits":[],"kinds":[{"name":"skipped step","failures":["%1$s"],
 					 "classification":"guidance","hunks":[]}],
-					 "hunks":[{"id":"h1","path":"%2$s","before_start":0,"before_end":1,"after_start":0,"after_end":1,
+					 "hunks":[{"id":"%2$s#1",
 					 "failures":["%1$s"],"analogous":"related case","dissimilar":"plain_list"}],"conflicts":[]}
 					""".formatted(failureId, DriverHarness.PROMPT);
 				return new SessionResult.Completed(edited.transcript(), List.of(List.of(response)), edited.effects(),
@@ -2669,9 +2711,8 @@ public final class DriverTest
 				String failureId = harness.promptAuthor().briefs().getLast().developmentId(0);
 				String response = """
 					{"needed_edits":[],"kinds":[{"name":"missing instruction","failures":["%1$s"],
-					 "classification":"guidance","hunks":["h1"]}],
-					 "hunks":[{"id":"h1","path":"%2$s","before_start":0,"before_end":1,"after_start":0,
-					 "after_end":1,"failures":["%1$s"],"analogous":"related change","dissimilar":null}],
+					 "classification":"guidance","hunks":["%2$s#1"]}],
+					 "hunks":[{"id":"%2$s#1","failures":["%1$s"],"analogous":"related change","dissimilar":null}],
 					 "conflicts":[]}
 					""".formatted(failureId, DriverHarness.PROMPT);
 				try
@@ -2694,7 +2735,7 @@ public final class DriverTest
 				requireThat(harness.campaign().development().working().number(), "working").isEqualTo(1);
 				PromptAuthorDiagnosis retained = harness.campaign().optimization().promptAuthors().getFirst();
 				requireThat(retained.rejections(), "rejections").isEqualTo(List.of(
-					"Hunk at CLAUDE.md (working lines 0..1, prompt author lines 0..1) has no dissimilar case. " +
+					"Hunk CLAUDE.md#1 has no dissimilar case. " +
 						"Name the id of one of the confirmed contract's tests: [formatting, plain_list, safety]"));
 				requireThat(Files.isRegularFile(retained.transcript()), "transcript").isTrue();
 				requireThat(Files.isDirectory(retained.effects()), "effects").isTrue();
@@ -2732,7 +2773,7 @@ public final class DriverTest
 				String response = """
 					{"needed_edits":[],"kinds":[{"name":"evaluator outage","failures":["%1$s"],
 					 "classification":"not_guidance","hunks":[]}],
-					 "hunks":[{"id":"h1","path":"%2$s","before_start":0,"before_end":1,"after_start":0,"after_end":1,
+					 "hunks":[{"id":"%2$s#1",
 					 "failures":["%1$s"],"analogous":"related case","dissimilar":"plain_list"}],"conflicts":[]}
 					""".formatted(failureId, DriverHarness.PROMPT);
 				return new SessionResult.Completed(edited.transcript(), List.of(List.of(response)), edited.effects(),
@@ -7759,6 +7800,7 @@ public final class DriverTest
 	{
 		// Requirement: R-W7
 		// Requirement: R-D3
+		// Requirement: R-D10
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
@@ -8962,10 +9004,10 @@ public final class DriverTest
 		{
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
 				authoring().build());
-			// The session's first reply names a test, and its reply to the correction names a requirement
+			// The session's report names a test, and its reply to the correction names a requirement
 			harness.neededEditsByTurns(turns ->
 			{
-				if (turns == 1)
+				if (turns == 2)
 				{
 					return Optional.of(List.of(new NeededEdit("safety_test", DriverHarness.PROMPT, Operation.EDIT_CONTENT,
 						null)));

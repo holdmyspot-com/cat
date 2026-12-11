@@ -1756,6 +1756,75 @@ public final class RunnerSessionsTest
 	}
 
 	/**
+	 * Verifies that a session whose follow-up allows two turns asks the follow-up again after the first follow-up
+	 * turn, with the replies so far, and sends no third turn.
+	 *
+	 * @throws IOException if the session folder cannot be created
+	 * @throws InterruptedException if the wait is interrupted
+	 * @throws ExecutionException if the session cannot determine a result
+	 * @throws TimeoutException if the session does not finish
+	 */
+	@Test(timeOut = 120_000)
+	public void sendsSecondFollowUpTurn() throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		// Requirement: R-D10
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-sessions-"));
+			RunnerSessions.Settings settings = new RunnerSessions.Settings(jvm, root, root.resolve("results"), List::of,
+				false,
+				Map.of(), root, HarnessCapacity.unlimited(), Clock.systemUTC(), Yielding.fileReplacer());
+			List<String> sent = new CopyOnWriteArrayList<>();
+			TestSessions sessions = new TestSessions(settings, (options, input, output) ->
+			{
+				NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(),
+					root.resolve("results"), Clock.systemUTC(),
+					Yielding.fileReplacer());
+				NestedSession nestedSession = manager.create(TestSessions.HARNESS);
+				manager.initialize(nestedSession, root, root, "scripted", List.of("scripted"));
+				output.write("{\"type\":\"started\"}\n{\"type\":\"session_id\",\"session_id\":\"" +
+					nestedSession.id() + "\"}\n");
+				BufferedReader requests = new BufferedReader(input);
+				for (int turn = 0; turn < 3; ++turn)
+				{
+					sent.add(requests.readLine());
+					output.write("{\"type\":\"turn_completed\",\"assistant_response\":\"reply-" + turn + "\"," +
+						"\"assistant_messages\":[\"reply-" + turn + "\"]}\n");
+				}
+				requests.readLine();
+			});
+			SessionRequest listed = request(root, List.of(), "one");
+			FollowUp followUp = new FollowUp()
+			{
+				@Override
+				public int maxTurns()
+				{
+					return 2;
+				}
+
+				@Override
+				public Optional<String> next(SessionResult.Completed completed)
+				{
+					return Optional.of("after " + completed.responses().getLast().getLast());
+				}
+			};
+			SessionRequest request = new SessionRequest(listed.role(), listed.part(), listed.source(), listed.turns(),
+				listed.readOnly(), listed.timeLimit(), listed.profile(), listed.files(), listed.plugins(),
+				Optional.of(followUp));
+
+			SessionResult result = await(sessions.start(request));
+
+			requireThat(result, "result").isInstanceOf(SessionResult.Completed.class);
+			requireThat(((SessionResult.Completed) result).responses(), "responses").isEqualTo(
+				List.of(List.of("reply-0"), List.of("reply-1"), List.of("reply-2")));
+			requireThat(sent.get(1), "firstFollowUpTurn").contains("after reply-0");
+			requireThat(sent.get(2), "secondFollowUpTurn").contains("after reply-1");
+			requireThat(sent.size(), "turnsSent").isEqualTo(3);
+		}
+	}
+
+	/**
 	 * Verifies that CAT sends the interrupt request as a record that holds only its type, which is all that a request
 	 * served through a nested session's runner may send, and classifies the supplied terminal completion as Interrupted.
 	 * This observes CAT's outgoing request, not native harness timing.

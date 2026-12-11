@@ -14,6 +14,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Requirement;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.execution.ChangedHunks;
+import com.holdmyspot.cat.common.optimizer.execution.HunkCitation;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorConflict;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorManifest;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.PromptAuthorPrompt;
@@ -246,7 +247,7 @@ public final class PromptAuthorManifestTest
 		Path path = Path.of("rules/safety.md");
 		Hunk hunk = new Hunk(path, 1, 2, 3, 2, 4);
 		PromptAuthorManifest manifest = new PromptAuthorManifest(List.of(new PromptAuthorKind("deletion", List.of("f"),
-			FailureKind.GUIDANCE, List.of("h1"), "")), List.of(new HunkEvidence("h1", path, 2, 3, 2, 4, List.of("f"),
+			FailureKind.GUIDANCE, List.of(id(path)), "")), List.of(new HunkCitation(id(path), List.of("f"),
 			"Another deletion request", dissimilar)));
 
 		List<String> violations = manifest.violations(Set.of("f"), List.of(hunk), ContractFixtures.contract(),
@@ -257,14 +258,13 @@ public final class PromptAuthorManifestTest
 		else if (dissimilar == null)
 		{
 			requireThat(violations.size(), "violations.size()").isEqualTo(1);
-			requireThat(violations.getFirst(), "violation").isEqualTo("Hunk at rules/safety.md " +
-				"(working lines 2..3, prompt author lines 2..4) has no dissimilar case. Name the id of one of the " +
-				"confirmed contract's tests: [formatting, plain_list, safety]");
+			requireThat(violations.getFirst(), "violation").isEqualTo("Hunk rules/safety.md#1 has no dissimilar " +
+				"case. Name the id of one of the confirmed contract's tests: [formatting, plain_list, safety]");
 		}
 		else
 		{
 			requireThat(violations.size(), "violations.size()").isEqualTo(1);
-			requireThat(violations.getFirst(), "violation").contains("rules/safety.md").contains("2..4").
+			requireThat(violations.getFirst(), "violation").contains("rules/safety.md#1").
 				contains("'" + dissimilar + "'").contains("which is not a test of the confirmed contract");
 		}
 	}
@@ -279,10 +279,10 @@ public final class PromptAuthorManifestTest
 		Path safetyPath = Path.of("rules/safety.md");
 		Path formattingPath = Path.of("rules/formatting.md");
 		PromptAuthorManifest manifest = new PromptAuthorManifest(List.of(new PromptAuthorKind("changed guidance",
-			List.of("f", "g"), FailureKind.GUIDANCE, List.of("h1", "h2"), "")), List.of(
-				new HunkEvidence("h1", safetyPath, 2, 3, 2, 4, List.of("f"), "A similar safety change",
+			List.of("f", "g"), FailureKind.GUIDANCE, List.of(id(safetyPath), id(formattingPath)), "")), List.of(
+				new HunkCitation(id(safetyPath), List.of("f"), "A similar safety change",
 					"plain_list"),
-				new HunkEvidence("h2", formattingPath, 5, 6, 5, 7, List.of("g"),
+				new HunkCitation(id(formattingPath), List.of("g"),
 					"A similar formatting change", null)));
 		List<Hunk> changed = List.of(new Hunk(safetyPath, 1, 2, 3, 2, 4),
 			new Hunk(formattingPath, 1, 5, 6, 5, 7));
@@ -290,9 +290,8 @@ public final class PromptAuthorManifestTest
 		List<String> violations = manifest.violations(Set.of("f", "g"), changed, ContractFixtures.contract(),
 			new FileInventory(Path.of("/project").toAbsolutePath(), Map.of()), Map.of(), List.of(), Map.of());
 
-		requireThat(violations, "violations").isEqualTo(List.of("Hunk at rules/formatting.md " +
-			"(working lines 5..6, prompt author lines 5..7) has no dissimilar case. Name the id of one of the " +
-			"confirmed contract's tests: [formatting, plain_list, safety]"));
+		requireThat(violations, "violations").isEqualTo(List.of("Hunk rules/formatting.md#1 has no dissimilar " +
+			"case. Name the id of one of the confirmed contract's tests: [formatting, plain_list, safety]"));
 	}
 
 	/**
@@ -305,8 +304,8 @@ public final class PromptAuthorManifestTest
 		// Requirement: R-D10
 		Path path = Path.of("rules/safety.md");
 		PromptAuthorManifest manifest = new PromptAuthorManifest(List.of(
-				new PromptAuthorKind("mistyped path", List.of("f"), FailureKind.GUIDANCE, List.of("h1"), "")),
-			List.of(new HunkEvidence("h1", path, 2, 3, 2, 4, List.of("f"), "Another read", "plain_list")));
+				new PromptAuthorKind("mistyped path", List.of("f"), FailureKind.GUIDANCE, List.of(id(path)), "")),
+			List.of(new HunkCitation(id(path), List.of("f"), "Another read", "plain_list")));
 
 		List<String> violations = violations(manifest, Set.of("f", "g"), List.of(new Hunk(path, 1, 2, 3, 2, 4)));
 
@@ -323,9 +322,9 @@ public final class PromptAuthorManifestTest
 		// Requirement: R-D10
 		Path path = Path.of("rules/safety.md");
 		PromptAuthorManifest manifest = new PromptAuthorManifest(List.of(
-				new PromptAuthorKind("mistyped path", List.of("f"), FailureKind.GUIDANCE, List.of("h1"), ""),
-				new PromptAuthorKind("skipped part", List.of("f"), FailureKind.ROUTING, List.of("h1"), "")),
-			List.of(new HunkEvidence("h1", path, 2, 3, 2, 4, List.of("f"), "Another read", "plain_list")));
+				new PromptAuthorKind("mistyped path", List.of("f"), FailureKind.GUIDANCE, List.of(id(path)), ""),
+				new PromptAuthorKind("skipped part", List.of("f"), FailureKind.ROUTING, List.of(id(path)), "")),
+			List.of(new HunkCitation(id(path), List.of("f"), "Another read", "plain_list")));
 
 		List<String> violations = violations(manifest, Set.of("f"), List.of(new Hunk(path, 1, 2, 3, 2, 4)));
 
@@ -357,8 +356,8 @@ public final class PromptAuthorManifestTest
 		// Requirement: R-D10
 		Path path = Path.of("rules/safety.md");
 		PromptAuthorManifest manifest = new PromptAuthorManifest(List.of(
-				new PromptAuthorKind("mistyped path", List.of("f"), FailureKind.ROUTING, List.of("h1", "h2"), "")),
-			List.of(new HunkEvidence("h1", path, 2, 3, 2, 4, List.of("f"), "Another read", "plain_list")));
+				new PromptAuthorKind("mistyped path", List.of("f"), FailureKind.ROUTING, List.of(id(path), "h2"), "")),
+			List.of(new HunkCitation(id(path), List.of("f"), "Another read", "plain_list")));
 
 		List<String> violations = violations(manifest, Set.of("f"), List.of(new Hunk(path, 1, 2, 3, 2, 4)));
 
@@ -376,54 +375,128 @@ public final class PromptAuthorManifestTest
 		Path path = Path.of("rules/safety.md");
 		Hunk changed = new Hunk(path, 1, 2, 3, 2, 4);
 		PromptAuthorManifest manifest = new PromptAuthorManifest(List.of(
-				new PromptAuthorKind("mistyped path", List.of("f", "g"), FailureKind.GUIDANCE, List.of("h1"), ""),
+				new PromptAuthorKind("mistyped path", List.of("f", "g"), FailureKind.GUIDANCE, List.of(id(path)), ""),
 				new PromptAuthorKind("evaluator outage", List.of("h"), FailureKind.NOT_GUIDANCE, List.of(), "")),
-			List.of(new HunkEvidence("h1", path, 2, 3, 2, 4, List.of("f", "g"), "Another read", "plain_list")));
+			List.of(new HunkCitation(id(path), List.of("f", "g"), "Another read", "plain_list")));
 
 		requireThat(violations(manifest, Set.of("f", "g", "h"), List.of(changed)), "violations").isEmpty();
 		requireThat(manifest.producesCandidate(List.of(changed)), "producesCandidate").isTrue();
 	}
 
 	/**
-	 * Verifies that a range that starts one line after its hunk is rejected with the range that matched no hunk and
-	 * the actual hunk's four coordinates.
+	 * Verifies that a manifest that cites the id of every changed hunk, in any order, passes.
 	 */
 	@Test
-	public void offByOneRangeNamesTheActualHunk()
+	public void citesEveryChangedHunkById()
 	{
 		// Requirement: R-D10
 		Path path = Path.of("AGENTS.md");
+		List<Hunk> changed = List.of(new Hunk(path, 1, 1, 2, 1, 2), new Hunk(path, 2, 5, 5, 5, 8));
 		PromptAuthorManifest manifest = new PromptAuthorManifest(List.of(
-				new PromptAuthorKind("mistyped path", List.of("f"), FailureKind.GUIDANCE, List.of("h1"), "")),
-			List.of(new HunkEvidence("h1", path, 5, 5, 6, 11, List.of("f"), "Another read", "plain_list")));
+				new PromptAuthorKind("mistyped path", List.of("f"), FailureKind.GUIDANCE,
+					List.of("AGENTS.md#2", "AGENTS.md#1"), "")),
+			List.of(new HunkCitation("AGENTS.md#2", List.of("f"), "Another read", "plain_list"),
+				new HunkCitation("AGENTS.md#1", List.of("f"), "Another read", "plain_list")));
 
-		List<String> violations = violations(manifest, Set.of("f"), List.of(new Hunk(path, 1, 5, 5, 5, 10)));
-
-		requireThat(violations, "violations").isEqualTo(List.of(
-			"Manifest range contains no changed hunk: AGENTS.md (hunk h1, working lines 5..5, prompt author lines 6..11)",
-			"Uncited changed hunk: AGENTS.md#1 (working lines 5..5, prompt author lines 5..10)"));
+		requireThat(manifest.coverageViolations(changed), "coverageViolations").isEmpty();
+		requireThat(violations(manifest, Set.of("f"), changed), "violations").isEmpty();
 	}
 
 	/**
-	 * Verifies that two ranges that split one hunk are rejected with each range that matched no hunk and the
-	 * actual hunk's four coordinates.
+	 * Verifies that a changed hunk whose id no entry cites is an uncited hunk named by its id.
 	 */
 	@Test
-	public void splitHunkNamesTheActualHunk()
+	public void missingIdIsAnUncitedHunk()
 	{
 		// Requirement: R-D10
 		Path path = Path.of("AGENTS.md");
+		List<Hunk> changed = List.of(new Hunk(path, 1, 1, 2, 1, 2), new Hunk(path, 2, 5, 5, 5, 8));
 		PromptAuthorManifest manifest = new PromptAuthorManifest(List.of(
-				new PromptAuthorKind("mistyped path", List.of("f"), FailureKind.GUIDANCE, List.of("h1", "h2"), "")),
-			List.of(new HunkEvidence("h1", path, 5, 5, 5, 6, List.of("f"), "Another read", "plain_list"),
-				new HunkEvidence("h2", path, 5, 5, 6, 7, List.of("f"), "Another read", "plain_list")));
+				new PromptAuthorKind("mistyped path", List.of("f"), FailureKind.GUIDANCE, List.of("AGENTS.md#1"), "")),
+			List.of(new HunkCitation("AGENTS.md#1", List.of("f"), "Another read", "plain_list")));
 
-		List<String> violations = violations(manifest, Set.of("f"), List.of(new Hunk(path, 1, 5, 5, 5, 7)));
+		requireThat(violations(manifest, Set.of("f"), changed), "violations").
+			isEqualTo(List.of("Uncited changed hunk: AGENTS.md#2"));
+	}
 
-		requireThat(violations, "violations").isEqualTo(List.of(
-			"Manifest range contains no changed hunk: AGENTS.md (hunk h1, working lines 5..5, prompt author lines 5..6)",
-			"Manifest range contains no changed hunk: AGENTS.md (hunk h2, working lines 5..5, prompt author lines 6..7)",
-			"Uncited changed hunk: AGENTS.md#1 (working lines 5..5, prompt author lines 5..7)"));
+	/**
+	 * Verifies that an id that names no changed hunk is rejected, naming the id.
+	 */
+	@Test
+	public void unknownIdIsRejectedByName()
+	{
+		// Requirement: R-D10
+		Path path = Path.of("AGENTS.md");
+		List<Hunk> changed = List.of(new Hunk(path, 1, 1, 2, 1, 2));
+		PromptAuthorManifest manifest = new PromptAuthorManifest(List.of(
+				new PromptAuthorKind("mistyped path", List.of("f"), FailureKind.GUIDANCE, List.of("AGENTS.md#7"), "")),
+			List.of(new HunkCitation("AGENTS.md#7", List.of("f"), "Another read", "plain_list")));
+
+		requireThat(violations(manifest, Set.of("f"), changed), "violations").isEqualTo(List.of(
+			"Unknown hunk id cited: AGENTS.md#7", "Uncited changed hunk: AGENTS.md#1"));
+	}
+
+	/**
+	 * Verifies that two entries that cite one id are rejected once, naming the id.
+	 */
+	@Test
+	public void duplicateIdIsRejectedOnce()
+	{
+		// Requirement: R-D10
+		Path path = Path.of("AGENTS.md");
+		List<Hunk> changed = List.of(new Hunk(path, 1, 1, 2, 1, 2));
+		PromptAuthorManifest manifest = new PromptAuthorManifest(List.of(
+				new PromptAuthorKind("mistyped path", List.of("f"), FailureKind.GUIDANCE, List.of("AGENTS.md#1"), "")),
+			List.of(new HunkCitation("AGENTS.md#1", List.of("f"), "Another read", "plain_list"),
+				new HunkCitation("AGENTS.md#1", List.of("f"), "Another read", "plain_list")));
+
+		requireThat(violations(manifest, Set.of("f"), changed), "violations").
+			isEqualTo(List.of("Duplicate hunk id: AGENTS.md#1"));
+	}
+
+	/**
+	 * Verifies that a report entry that still carries a path or ranges is refused, naming the property that the
+	 * schema no longer allows, so that a stale or wrong number is never taken for CAT's own.
+	 */
+	@Test
+	public void entryCarryingRangesIsRefused()
+	{
+		// Requirement: R-D10
+		JsonMapper json = JsonMapper.builder().build();
+		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, new ProposalSchema(json), Set.of(Path.of("CLAUDE.md")),
+			Set.of());
+		String response = """
+			{"needed_edits":[],"kinds":[{"name":"mistyped path","failures":["f"],"classification":"guidance",
+			 "hunks":["AGENTS.md#1"]}],
+			 "hunks":[{"id":"AGENTS.md#1","path":"AGENTS.md","before_start":1,"before_end":2,"after_start":1,
+			 "after_end":2,"failures":["f"],"analogous":"Another read","dissimilar":"plain_list"}],"conflicts":[]}
+			""";
+		SessionResult.Completed result = new SessionResult.Completed(Path.of("/transcript").toAbsolutePath(),
+			List.of(List.of(response)), Path.of("/effects").toAbsolutePath(), Path.of("/initial-project").toAbsolutePath(),
+			"model", null, null, List.of(), "none", List.of());
+
+		requireThat(prompt.report(result), "report").isEmpty();
+		requireThat(prompt.problems(result, Set.of("r1")).toString(), "problems").contains("$.hunks[0]").
+			contains("'path'").contains("'after_end'").contains("CAT computes").contains("only the id");
+	}
+
+	/**
+	 * Verifies that the evidence that a campaign stores for the cited hunks holds the path and ranges that CAT
+	 * computed, and none for an id that names no changed hunk.
+	 */
+	@Test
+	public void storedEvidenceHoldsComputedRanges()
+	{
+		// Requirement: R-D10
+		Path path = Path.of("AGENTS.md");
+		List<Hunk> changed = List.of(new Hunk(path, 1, 1, 2, 1, 2), new Hunk(path, 2, 5, 5, 5, 8));
+		PromptAuthorManifest manifest = new PromptAuthorManifest(List.of(
+				new PromptAuthorKind("mistyped path", List.of("f"), FailureKind.GUIDANCE, List.of("AGENTS.md#2"), "")),
+			List.of(new HunkCitation("AGENTS.md#2", List.of("f"), "Another read", "plain_list"),
+				new HunkCitation("AGENTS.md#9", List.of("f"), "Another read", "plain_list")));
+
+		requireThat(manifest.evidence(changed), "evidence").isEqualTo(List.of(new HunkEvidence("AGENTS.md#2", path, 5, 5,
+			5, 8, List.of("f"), "Another read", "plain_list")));
 	}
 
 	/**
@@ -438,7 +511,7 @@ public final class PromptAuthorManifestTest
 		Hunk changed = new Hunk(path, 1, 2, 3, 2, 4);
 		PromptAuthorManifest manifest = new PromptAuthorManifest(List.of(
 				new PromptAuthorKind("evaluator outage", List.of("f"), FailureKind.NOT_GUIDANCE, List.of(), "")),
-			List.of(new HunkEvidence("h1", path, 2, 3, 2, 4, List.of("f"), "Another read", "plain_list")));
+			List.of(new HunkCitation(id(path), List.of("f"), "Another read", "plain_list")));
 
 		requireThat(violations(manifest, Set.of("f"), List.of(changed)), "violations").isEmpty();
 		requireThat(manifest.producesCandidate(List.of(changed)), "producesCandidate").isFalse();
@@ -495,6 +568,17 @@ public final class PromptAuthorManifestTest
 			new FileInventory(Path.of("/project").toAbsolutePath(), Map.of()), Map.of(), List.of(), Map.of("f", "safety"));
 
 		requireThat(violations.toString(), "violations").contains("safety").contains("sound");
+	}
+
+	/**
+	 * Returns the identifier that CAT assigns to the first hunk of a file.
+	 *
+	 * @param path the file's resolved path
+	 * @return the identifier
+	 */
+	private static String id(Path path)
+	{
+		return new Hunk(path, 1, 0, 0, 0, 0).id();
 	}
 
 	/**
@@ -575,7 +659,7 @@ public final class PromptAuthorManifestTest
 		Path path = Path.of("rules/safety.md");
 		Hunk hunk = new Hunk(path, 1, 2, 3, 2, 4);
 		PromptAuthorManifest manifest = new PromptAuthorManifest(List.of(new PromptAuthorKind("deletion", List.of("f"),
-			FailureKind.ROUTING, List.of("h1"), "")), List.of(new HunkEvidence("h1", path, 2, 3, 2, 4, List.of("f"),
+			FailureKind.ROUTING, List.of(id(path)), "")), List.of(new HunkCitation(id(path), List.of("f"),
 			"Another deletion request", "safety")));
 
 		List<String> violations = manifest.violations(Set.of("f"), List.of(hunk), single,

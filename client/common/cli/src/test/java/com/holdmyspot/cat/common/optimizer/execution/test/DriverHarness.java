@@ -53,6 +53,7 @@ import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
 import com.holdmyspot.cat.common.optimizer.inventory.OverlayEntry.Write;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.port.PluginRemovals;
+import com.holdmyspot.cat.common.optimizer.port.FollowUp;
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
@@ -508,7 +509,8 @@ public final class DriverHarness
 
 	/**
 	 * Replaces the needed edits that the report of each prompt author written by {@link #edit} lists, by the number of
-	 * turns that the session has sent: one for its brief, and two once its follow-up asked for a correction.
+	 * turns that the session has sent: one for its brief, two once CAT listed the changed hunks and asked for the report,
+	 * and three once its follow-up asked for a correction.
 	 *
 	 * @param script returns, for the number of turns sent, the edits that the prompt author reports needing but not
 	 *   making, or empty if its report is malformed
@@ -1044,6 +1046,8 @@ public final class DriverHarness
 		PromptAuthorBrief brief = promptAuthor.briefs().getLast();
 		String report = PromptAuthorReplies.report(brief, file, original, content,
 			neededEdits.apply(request.turns().size()), conflicts.apply(brief));
+		if (request.turns().size() == 1)
+			report = PromptAuthorReplies.FINISHED;
 		return new SessionResult.Completed(directory.resolve("prompt-author-transcript"), List.of(List.of(report)),
 			effects, effects.resolveSibling("initial-project"), MODEL, "reasoning-1", null, List.of(), PROMPT_SOURCES,
 			List.of());
@@ -1179,8 +1183,8 @@ public final class DriverHarness
 
 	/**
 	 * Returns the scripted result of a session. When the request's follow-up chooses a turn after a completed session,
-	 * the script answers it too, receiving the request with that turn appended to its turns, and the session's
-	 * responses are those of both answers.
+	 * the script answers it too, receiving the request with that turn appended to its turns, and so on for up to the
+	 * follow-up's turn limit; the session's responses are those of all the answers.
 	 *
 	 * @param request the session's request
 	 * @return the result
@@ -1190,22 +1194,28 @@ public final class DriverHarness
 		SessionResult result = script(request);
 		if (request.followUp().isEmpty() || !(result instanceof SessionResult.Completed first))
 			return result;
-		Optional<String> turn = request.followUp().get().next(first);
-		if (turn.isEmpty())
-			return result;
-
+		FollowUp followUp = request.followUp().get();
 		List<String> turns = new ArrayList<>(request.turns());
-		turns.add(turn.get());
-		SessionRequest followed = new SessionRequest(request.role(), request.part(), request.source(), turns,
-			request.readOnly(), request.timeLimit(), request.profile(), request.files(), request.plugins(),
-			Optional.empty(), request.controlSource(), request.extraPermissions(), request.turnObserver());
-		SessionResult answer = script(followed);
-		if (!(answer instanceof SessionResult.Completed reply))
-			return answer;
 		List<List<String>> responses = new ArrayList<>(first.responses());
-		responses.addAll(reply.responses());
-		return new SessionResult.Completed(first.transcript(), responses, reply.effects(), first.initialProject(),
-			first.model(), first.reasoning(), first.usage(), first.windows(), first.promptSources(), first.toolCalls());
+		SessionResult.Completed current = first;
+		for (int sent = 0; sent < followUp.maxTurns(); ++sent)
+		{
+			Optional<String> turn = followUp.next(current);
+			if (turn.isEmpty())
+				break;
+			turns.add(turn.get());
+			SessionRequest followed = new SessionRequest(request.role(), request.part(), request.source(), turns,
+				request.readOnly(), request.timeLimit(), request.profile(), request.files(), request.plugins(),
+				Optional.empty(), request.controlSource(), request.extraPermissions(), request.turnObserver());
+			SessionResult answer = script(followed);
+			if (!(answer instanceof SessionResult.Completed reply))
+				return answer;
+			responses.addAll(reply.responses());
+			current = new SessionResult.Completed(first.transcript(), responses, reply.effects(),
+				first.initialProject(), first.model(), first.reasoning(), first.usage(), first.windows(),
+				first.promptSources(), first.toolCalls());
+		}
+		return current;
 	}
 
 	/**

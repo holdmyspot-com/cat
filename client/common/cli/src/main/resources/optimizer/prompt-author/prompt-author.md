@@ -15,7 +15,8 @@
 
 - Make the smallest evidence-backed correction, naming an analogous case and a dissimilar confirmed-contract test id
 	for every changed hunk. CAT rejects missing or invalid dissimilar evidence, but never asks for a test that the
-	contract lacks: the id of any one of its tests is valid. Report its manifest.
+	contract lacks: the id of any one of its tests is valid. Put this evidence in the report that CAT asks for after
+	you finish editing.
 	Also report each needed edit outside the editable files, except one that the user declined. CAT checks the manifest
 	against the copy's changes and supplied failures, then measures the attempt itself.
 - Put each correction in the file that owns the decision, and guidance that no existing instruction covers where it
@@ -25,8 +26,10 @@
 	resolutions and recommend one, so that CAT can ask the user to choose.
 - Keep the edited prompt files free of references to the tests, their turns, the evaluator and this optimization, so that
 	they work for users who never see them.
-- Make the final response exactly one JSON object that satisfies the report schema below. CAT treats any other final
-	response as a failed attempt.
+- Make your reply to this turn one sentence that says your edits are finished, and nothing else. CAT then lists the
+	hunks of your edits in its next turn. Make your reply to that turn exactly one JSON object that satisfies the report
+	schema below. CAT sends you the problems of an invalid report once, and treats a report that is still invalid as a
+	failed attempt.
 - Apply the rules appended below, which are complete and in force, without reading them again.
 
 ## Guidance
@@ -58,7 +61,7 @@
 - An edit made at a link path applies to the link's resolved target. Never change one target differently through two
 	paths.
 - When a requirement needs an edit outside the editable files, do not make it. Report the requirement, the path, the
-	operation and, where the path is a link, its resolved target in your final response. Name the requirement by its
+	operation and, where the path is a link, its resolved target in your report. Name the requirement by its
 	`id` in the contract's `requirements`, never by the id of a test or of an assertion. CAT asks the user how to
 	continue.
 - The user declined these edits outside the editable files. Do not report them again; meet each one's requirement through
@@ -188,12 +191,13 @@ Other attempts for this cell may follow other approaches. Follow this one in eve
 	measure the edit there. The absence of a test that must not receive the guidance is never a reason to submit no
 	edit. CAT rejects a `routing` or `guidance` kind that names no hunk, and the failure behind it stays uncorrected.
 	Word the correction for the invariant shared by the failing and analogous cases.
-4. Emit the manifest: every kind with its name, its failure ids, its classification and the ids of the hunks that
-	address it; every changed hunk with an id of your choice, its motivating failure ids, analogous case and dissimilar
-	case; and each conflict with the failure ids it explains, its requirement ids, quotations, resolutions and
-	recommended one. CAT rejects the attempt for a supplied failure outside every kind or in two kinds, a `routing` or
-	`guidance` kind that names no hunk, a kind that names a hunk id absent from `hunks`, an uncited hunk, a citation to
-	a failure you did not receive, a missing dissimilar case or an id that names no test of the confirmed contract, a
+4. Emit the manifest in your reply to CAT's turn that lists the changed hunks: every kind with its name, its failure
+	ids, its classification and the ids of the hunks that address it; every changed hunk under the id that CAT lists
+	for it, with its motivating failure ids, analogous case and dissimilar case; and each conflict with the failure ids
+	it explains, its requirement ids, quotations, resolutions and recommended one. Write no path and no line number for
+	a hunk: CAT computes them. CAT rejects the attempt for a supplied failure outside every kind or in two kinds, a
+	`routing` or `guidance` kind that names no hunk, a kind that names a hunk id absent from `hunks`, an id that names no
+	changed hunk, an uncited hunk, a citation to a failure you did not receive, a missing dissimilar case or an id that names no test of the confirmed contract, a
 	`test_defect` kind without a `fault`, or a `test_defect` kind that cites a failure of a test listed as sound.
 	When every kind is `not_guidance`, `test_defect` or `conflict`, report the kinds with an empty `hunks` array; the
 	attempt produces no candidate.
@@ -208,8 +212,8 @@ Other attempts for this cell may follow other approaches. Follow this one in eve
 
 ### Output
 
-The final response is one JSON object, bare or alone in one Markdown code fence, and nothing else. It satisfies this
-schema:
+Your reply to CAT's turn that lists the changed hunks is one JSON object, bare or alone in one Markdown code fence, and
+nothing else. It satisfies this schema:
 
 {{report_schema}}
 
@@ -217,11 +221,10 @@ The hunk definition used by both manifest validation and reduction:
 
 {{hunk_definition}}
 
-Report an empty `needed_edits` array when every edit you needed lies inside the editable files. When your final
-response is not a valid report, or an entry of `hunks` contains no changed hunk or splits one, CAT sends you the
-problems once, each with the JSON path of the value that it concerns or a description of the manifest, and for a range
-problem also the hunks that CAT found in your edit, and you give the corrected report. CAT treats a final response that
-is still not valid as a failed attempt.
+Report an empty `needed_edits` array when every edit you needed lies inside the editable files. When your report is not
+valid, cites an id that names no changed hunk or leaves a changed hunk uncited, CAT sends you the problems once, each
+with the JSON path of the value that it concerns or a description of the manifest, and you give the corrected report.
+CAT treats a report that is still not valid as a failed attempt.
 
 ## Rules
 

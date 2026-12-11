@@ -33,6 +33,10 @@ public final class PromptAuthorReplies
 	 * A final response that is not a report.
 	 */
 	public static final String MALFORMED = "I could not write the report.";
+	/**
+	 * The reply to the brief: the edits are made and CAT lists the changed hunks next.
+	 */
+	public static final String FINISHED = "I finished editing the files.";
 
 	/**
 	 * Prevents instantiation.
@@ -42,7 +46,8 @@ public final class PromptAuthorReplies
 	}
 
 	/**
-	 * Writes the report of a prompt author that edited one file. The report classifies every supplied failure that no
+	 * Writes the report of a prompt author that edited one file and cites each changed hunk by the identifier that CAT
+	 * assigns to it. The report classifies every supplied failure that no
 	 * conflict names as missing guidance addressed by every hunk of the edit, and every failure that a conflict names as
 	 * a conflict.
 	 *
@@ -83,11 +88,9 @@ public final class PromptAuthorReplies
 			PosixFilePermissions.fromString("rw-r--r--"));
 		for (Hunk hunk : Hunks.between(delta))
 		{
-			String id = "hunk-" + (hunkIds.size() + 1);
+			String id = hunk.id();
 			hunkIds.add(id);
-			ObjectNode node = hunks.addObject().put("id", id).put("path", PortablePaths.text(file)).
-				put("before_start", hunk.beforeStart()).put("before_end", hunk.beforeEnd()).
-				put("after_start", hunk.afterStart()).put("after_end", hunk.afterEnd());
+			ObjectNode node = hunks.addObject().put("id", id);
 			ArrayNode cited = node.putArray("failures");
 			failureIds.forEach(cited::add);
 			node.put("analogous", "Another use requiring the same instruction").put("dissimilar", dissimilar);

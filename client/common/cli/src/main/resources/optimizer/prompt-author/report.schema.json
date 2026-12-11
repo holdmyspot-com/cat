@@ -11,7 +11,7 @@
 	],
 	"$defs": {
 		"path": {
-			"description": "A non-empty project-relative or absolute path whose parsed path is normalized and does not start with a '..' segment. Dot and dot-dot segments are rejected. Repeated and trailing separators are treated as their parsed path. Hunk paths name the resolved target, including an absolute path for an external target.",
+			"description": "A non-empty project-relative or absolute path whose parsed path is normalized and does not start with a '..' segment. Dot and dot-dot segments are rejected. Repeated and trailing separators are treated as their parsed path.",
 			"type": "string",
 			"pattern": "^(?!\\.\\.(?:/|$))(?!.*(?:^|/)\\.{1,2}(?:/|$))[^\\u0000]+$"
 		}
@@ -59,7 +59,7 @@
 						"pattern": "\\S"
 					},
 					"hunks": {
-						"description": "The ids of the hunks that address the kind. At least one for a routing or guidance kind; empty for a not_guidance, test_defect or conflict kind.",
+						"description": "The ids that CAT assigned to the hunks that address the kind. At least one for a routing or guidance kind; empty for a not_guidance, test_defect or conflict kind.",
 						"type": "array",
 						"items": {
 							"type": "string",
@@ -70,30 +70,22 @@
 			}
 		},
 		"hunks": {
-			"description": "Each changed hunk, as defined in the hunk definition supplied with this schema, exactly once. Use an empty array when no file changes.",
+			"description": "One entry for each changed hunk that CAT listed in its turn after your edits, exactly once, under the id that CAT assigned to the hunk. CAT computes each hunk's path and line ranges, so an entry holds no path and no line number. Use an empty array when no file changes.",
 			"type": "array",
 			"items": {
 				"type": "object",
 				"additionalProperties": false,
 				"required": [
 					"id",
-					"path",
-					"before_start",
-					"before_end",
-					"after_start",
-					"after_end",
 					"failures",
 					"analogous",
 					"dissimilar"
 				],
 				"properties": {
 					"id": {
-						"description": "Your id for the hunk, unique in this report, which the kinds that it addresses name.",
+						"description": "The id that CAT assigned to the hunk, copied exactly from CAT's list, which the kinds that the hunk addresses name.",
 						"type": "string",
 						"pattern": "\\S"
-					},
-					"path": {
-						"$ref": "#/$defs/path"
 					},
 					"failures": {
 						"type": "array",
@@ -111,22 +103,6 @@
 						"description": "The id of a test in the confirmed contract whose turns must not receive the new guidance.",
 						"type": "string",
 						"pattern": "\\S"
-					},
-					"before_start": {
-						"type": "integer",
-						"minimum": 0
-					},
-					"before_end": {
-						"type": "integer",
-						"minimum": 0
-					},
-					"after_start": {
-						"type": "integer",
-						"minimum": 0
-					},
-					"after_end": {
-						"type": "integer",
-						"minimum": 0
 					}
 				}
 			}

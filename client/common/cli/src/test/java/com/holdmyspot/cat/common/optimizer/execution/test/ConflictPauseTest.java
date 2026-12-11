@@ -71,7 +71,7 @@ public final class ConflictPauseTest
 				for (FakeSession session : harness.running())
 				{
 					if (session.request().role() == SessionRole.PROMPT_AUTHOR)
-						session.end(harness.edit(session.request(), DriverHarness.PROMPT));
+						harness.end(session);
 				}
 				driver.step();
 				requireThat(harness.campaign().pending(), "pending").isNotNull();

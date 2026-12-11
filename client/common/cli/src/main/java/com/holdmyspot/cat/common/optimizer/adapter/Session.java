@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.optimizer.adapter;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
+import com.holdmyspot.cat.common.optimizer.port.FollowUp;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -309,15 +310,19 @@ final class Session implements SessionHandle
 					if (turn < requestedTurns() && request.turnObserver().isPresent())
 						observeTurn(request.turnObserver().get(), turn);
 				}
-				if (outcome == Outcome.TURN_COMPLETED && !isStopping() && isTurnClean() &&
-					request.followUp().isPresent())
+				if (request.followUp().isPresent())
 				{
-					Optional<String> followUp = request.followUp().get().next(completed());
-					if (followUp.isPresent())
+					FollowUp followUp = request.followUp().get();
+					for (int sent = 0; sent < followUp.maxTurns() && outcome == Outcome.TURN_COMPLETED &&
+						!isStopping() && isTurnClean(); ++sent)
 					{
-						// The follow-up turn answers the replies so far, so it gets a time limit of its own
+						Optional<String> next = followUp.next(completed());
+						if (next.isEmpty())
+							break;
+						// A follow-up turn answers the replies so far, so it gets a time limit of its own
 						limitDeadline = clock.instant().plus(request.timeLimit());
-						outcome = sendTurn(turn + 1, followUp.get());
+						turn += 1;
+						outcome = sendTurn(turn, next.get());
 					}
 				}
 			}

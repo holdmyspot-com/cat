@@ -33,9 +33,9 @@ import tools.jackson.databind.json.JsonMapper;
  * The prompt author's kinds of failure and the evidence for each changed hunk.
  *
  * @param kinds the kinds into which the prompt author grouped the supplied failures
- * @param hunks the evidence per changed hunk
+ * @param hunks the evidence per changed hunk, each under the identifier that CAT assigned to the hunk
  */
-public record PromptAuthorManifest(List<PromptAuthorKind> kinds, List<HunkEvidence> hunks)
+public record PromptAuthorManifest(List<PromptAuthorKind> kinds, List<HunkCitation> hunks)
 {
 	/**
 	 * Serializes drawn test cases into their citation identities. A shared mapper reuses its serializers, which a
@@ -47,7 +47,7 @@ public record PromptAuthorManifest(List<PromptAuthorKind> kinds, List<HunkEviden
 	 * Creates a manifest.
 	 *
 	 * @param kinds the kinds into which the prompt author grouped the supplied failures
-	 * @param hunks the evidence per changed hunk
+	 * @param hunks the evidence per changed hunk, each under the identifier that CAT assigned to the hunk
 	 * @throws NullPointerException if either argument or a collection element is null
 	 */
 	public PromptAuthorManifest
@@ -197,11 +197,8 @@ public record PromptAuthorManifest(List<PromptAuthorKind> kinds, List<HunkEviden
 	{
 		List<String> violations = new ArrayList<>();
 		Set<String> hunkIds = new HashSet<>();
-		for (HunkEvidence evidence : hunks)
-		{
-			if (!hunkIds.add(evidence.id()))
-				violations.add("Duplicate hunk id: " + evidence.id());
-		}
+		for (HunkCitation evidence : hunks)
+			hunkIds.add(evidence.id());
 
 		Set<String> grouped = new HashSet<>();
 		Set<String> repeated = new LinkedHashSet<>();
@@ -245,19 +242,18 @@ public record PromptAuthorManifest(List<PromptAuthorKind> kinds, List<HunkEviden
 	{
 		List<String> violations = new ArrayList<>();
 		List<String> testIds = contract.tests().stream().map(PromptTest::id).toList();
-		for (HunkEvidence evidence : hunks)
+		for (HunkCitation evidence : hunks)
 		{
 			if (evidence.dissimilar() == null)
 			{
-				violations.add("Hunk at " + PortablePaths.text(evidence.path()) + " (" + evidence.ranges() +
-					") has no dissimilar case. Name the id of one of the confirmed contract's tests: " + testIds);
+				violations.add("Hunk " + evidence.id() +
+					" has no dissimilar case. Name the id of one of the confirmed contract's tests: " + testIds);
 				continue;
 			}
 			if (contract.findTest(evidence.dissimilar()).isPresent())
 				continue;
-			violations.add("Hunk at " + PortablePaths.text(evidence.path()) + " (" + evidence.ranges() +
-				") names the dissimilar case '" + evidence.dissimilar() + "', which is not a test of the confirmed " +
-				"contract. Name the id of one of its tests: " + testIds);
+			violations.add("Hunk " + evidence.id() + " names the dissimilar case '" + evidence.dissimilar() +
+				"', which is not a test of the confirmed contract. Name the id of one of its tests: " + testIds);
 		}
 		return violations;
 	}
@@ -272,52 +268,74 @@ public record PromptAuthorManifest(List<PromptAuthorKind> kinds, List<HunkEviden
 	private List<String> hunkViolations(Set<String> received, List<Hunk> changed)
 	{
 		List<String> violations = new ArrayList<>(coverageViolations(changed));
-		for (HunkEvidence evidence : hunks)
+		for (HunkCitation evidence : hunks)
 		{
 			for (String failure : evidence.failures())
 			{
 				if (!received.contains(failure))
-					violations.add("Unknown failure " + failure + " cited at " + PortablePaths.text(evidence.path()));
+					violations.add("Unknown failure " + failure + " cited at hunk " + evidence.id());
 			}
 		}
 		return List.copyOf(violations);
 	}
 
 	/**
-	 * Checks that each range of the manifest contains a changed hunk and that every changed hunk lies inside exactly
-	 * one range, such as a range that starts one line after its hunk or two ranges that split one hunk would break.
-	 * Each rejection names the actual hunk's ranges or the range that matched none, so that the prompt author can
-	 * correct the range.
+	 * Checks that the report cites the id of every changed hunk once and no other id. CAT assigns the ids, so a hunk
+	 * that a range would have split or missed cannot occur; a wrong id is the only mistake left.
 	 *
 	 * @param changed the actual changed hunks
-	 * @return rejection reasons, empty if the ranges cover exactly the changed hunks
+	 * @return rejection reasons, empty if the report cites exactly the changed hunks
 	 */
 	public List<String> coverageViolations(List<Hunk> changed)
 	{
-		List<String> violations = new ArrayList<>();
-		Set<String> covered = new HashSet<>();
-		for (HunkEvidence evidence : hunks)
-		{
-			boolean matched = false;
-			for (Hunk hunk : changed)
-			{
-				if (!evidence.covers(hunk))
-					continue;
-				matched = true;
-				if (!covered.add(hunk.id()))
-					violations.add("Duplicate evidence for hunk: " + hunk.id());
-			}
-			if (!matched)
-			{
-				violations.add("Manifest range contains no changed hunk: " + PortablePaths.text(evidence.path()) +
-					" (hunk " + evidence.id() + ", " + evidence.ranges() + ")");
-			}
-		}
+		Set<String> changedIds = new LinkedHashSet<>();
 		for (Hunk hunk : changed)
+			changedIds.add(hunk.id());
+		Set<String> cited = new LinkedHashSet<>();
+		Set<String> repeated = new LinkedHashSet<>();
+		for (HunkCitation citation : hunks)
 		{
-			if (!covered.contains(hunk.id()))
-				violations.add("Uncited changed hunk: " + hunk.id() + " (" + hunk.ranges() + ")");
+			if (!cited.add(citation.id()))
+				repeated.add(citation.id());
+		}
+		List<String> violations = new ArrayList<>();
+		for (String id : repeated)
+			violations.add("Duplicate hunk id: " + id);
+		for (String id : cited)
+		{
+			if (!changedIds.contains(id))
+				violations.add("Unknown hunk id cited: " + id);
+		}
+		for (String id : changedIds)
+		{
+			if (!cited.contains(id))
+				violations.add("Uncited changed hunk: " + id);
 		}
 		return List.copyOf(violations);
+	}
+
+	/**
+	 * Returns the evidence that a campaign stores for the cited hunks: each citation with the path and the ranges
+	 * that CAT computed for its hunk, so that a later check never depends on numbers that the prompt author wrote.
+	 *
+	 * @param changed the actual changed hunks
+	 * @return the evidence of each citation that names a changed hunk, in citation order; a citation of an id that
+	 *   names no changed hunk has none
+	 */
+	public List<HunkEvidence> evidence(List<Hunk> changed)
+	{
+		Map<String, Hunk> byId = new HashMap<>();
+		for (Hunk hunk : changed)
+			byId.put(hunk.id(), hunk);
+		List<HunkEvidence> evidence = new ArrayList<>();
+		for (HunkCitation citation : hunks)
+		{
+			Hunk hunk = byId.get(citation.id());
+			if (hunk == null)
+				continue;
+			evidence.add(new HunkEvidence(citation.id(), hunk.path(), hunk.beforeStart(), hunk.beforeEnd(),
+				hunk.afterStart(), hunk.afterEnd(), citation.failures(), citation.analogous(), citation.dissimilar()));
+		}
+		return List.copyOf(evidence);
 	}
 }

@@ -95,6 +95,7 @@ import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
 import com.holdmyspot.cat.common.optimizer.inventory.FileDelta;
 import com.holdmyspot.cat.common.optimizer.inventory.Hunk;
 import com.holdmyspot.cat.common.optimizer.inventory.Hunks;
+import com.holdmyspot.cat.common.optimizer.inventory.UnifiedDiff;
 import com.holdmyspot.cat.common.optimizer.inventory.InventoryDiff;
 import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
@@ -2637,7 +2638,7 @@ public final class Driver implements AutoCloseable
 	 *   while CAT read it
 	 * @throws UncheckedIOException if the session's effects cannot be read
 	 */
-	private Optional<List<Hunk>> changedHunks(Overlay overlay, Path copy, FileInventory before,
+	private Optional<List<ChangedHunk>> changedHunks(Overlay overlay, Path copy, FileInventory before,
 		SessionResult.Completed completed)
 	{
 		try
@@ -2648,7 +2649,8 @@ public final class Driver implements AutoCloseable
 				return Optional.empty();
 			Optional<List<FileDelta>> changes = PromptAuthorDelta.changes(overlay, copy, completed.effects(),
 				review.changes());
-			return changes.map(files -> files.stream().flatMap(change -> Hunks.between(change).stream()).toList());
+			return changes.map(files -> files.stream().flatMap(change -> Hunks.between(change).stream().
+				map(hunk -> new ChangedHunk(hunk, UnifiedDiff.hunk(change, hunk)))).toList());
 		}
 		catch (IOException e)
 		{
@@ -2802,21 +2804,8 @@ public final class Driver implements AutoCloseable
 	 */
 	private void submit(InFlight.PromptAuthor promptAuthor, SessionResult.Completed completed) throws IOException
 	{
-		List<String> problems = context.promptAuthor().problems(completed, requirementIds());
-		Optional<PromptAuthorReport> report = context.promptAuthor().report(completed);
-		if (!problems.isEmpty() || report.isEmpty())
-		{
-			if (problems.isEmpty())
-				problems = List.of("The final response is not a well-formed report");
-			promptAuthorFailed("The prompt author's report is malformed: " + String.join("; ", problems));
-			return;
-		}
 		EditableFiles editableFiles = context.editableFiles();
 		FileInventory fork = promptAuthor.overlay().fork();
-		List<BlockedEdit> warnings = new ArrayList<>();
-		for (NeededEdit edit : report.get().neededEdits())
-			editableFiles.diagnose(edit.requirement(), edit.path(), edit.operation(), fork).ifPresent(warnings::add);
-
 		// The session edits the runner's copy of the authoring copy, so its edits are in the effects directory
 		FileInventory after = context.workspace().scanPromptAuthorEffects(promptAuthor.copy(), completed.effects());
 		AttemptReview review = InventoryDiff.between(promptAuthor.before(), after).review(fork, editableFiles);
@@ -2849,6 +2838,21 @@ public final class Driver implements AutoCloseable
 			promptAuthorFailed("A file in the prompt author's effects changed while CAT read it");
 			return;
 		}
+		// The report is read after the edits: a session whose edits CAT cannot compare gets no turn that asks for a
+		// report, so its failure is its edits and not the missing report
+		List<String> problems = context.promptAuthor().problems(completed, requirementIds());
+		Optional<PromptAuthorReport> report = context.promptAuthor().report(completed);
+		if (!problems.isEmpty() || report.isEmpty())
+		{
+			if (problems.isEmpty())
+				problems = List.of("The final response is not a well-formed report");
+			promptAuthorFailed("The prompt author's report is malformed: " + String.join("; ", problems));
+			return;
+		}
+		List<BlockedEdit> warnings = new ArrayList<>();
+		for (NeededEdit edit : report.get().neededEdits())
+			editableFiles.diagnose(edit.requirement(), edit.path(), edit.operation(), fork).ifPresent(warnings::add);
+
 		List<Hunk> hunks = changes.get().stream().flatMap(change -> Hunks.between(change).stream()).toList();
 		Set<String> received = promptAuthor.brief().failureIds();
 		Overlay incumbent = context.overlays().require(campaign.incumbent().snapshot());
@@ -2858,7 +2862,7 @@ public final class Driver implements AutoCloseable
 		PromptAuthorManifest manifest = report.get().manifest();
 		record(new CampaignEvent.RetainPromptAuthorDiagnosis(new PromptAuthorDiagnosis(promptAuthor.number(),
 			promptAuthor.lineage(), promptAuthor.cell(), promptAuthor.working().snapshot(), manifest.kinds(),
-			manifest.hunks(), violations, completed.transcript(), completed.effects())));
+			manifest.evidence(hunks), violations, completed.transcript(), completed.effects())));
 		if (!violations.isEmpty())
 		{
 			promptAuthorFailed("The prompt author manifest is invalid: " + violations);

@@ -30,6 +30,32 @@ public final class UnifiedDiff
 	}
 
 	/**
+	 * Renders the removed and added lines of one hunk, without headers.
+	 *
+	 * @param file the file change that holds the hunk
+	 * @param hunk a hunk of {@code file}
+	 * @return the hunk's lines, each marked {@code -} or {@code +}, or a notice for a binary file
+	 */
+	public static String hunk(FileDelta file, Hunk hunk)
+	{
+		List<String> before = Hunks.lines(file.before()).orElse(null);
+		List<String> after = Hunks.lines(file.after()).orElse(null);
+		if (file.before() != null && before == null || file.after() != null && after == null)
+			return "Binary content differs; the whole file is one hunk.\n";
+		if (before == null)
+			before = List.of();
+		if (after == null)
+			after = List.of();
+		Hunk lines = hunk;
+		if (file.before() == null || file.after() == null)
+			lines = new Hunk(file.path(), 1, 0, before.size(), 0, after.size());
+		StringBuilder text = new StringBuilder(64);
+		appendLines(text, '-', before.subList(lines.beforeStart(), lines.beforeEnd()));
+		appendLines(text, '+', after.subList(lines.afterStart(), lines.afterEnd()));
+		return text.toString();
+	}
+
+	/**
 	 * Appends one file's headers and changed line ranges, or a binary-difference notice.
 	 *
 	 * @param diff the output
@@ -69,9 +95,7 @@ public final class UnifiedDiff
 		for (Hunk hunk : hunks)
 		{
 			diff.append("@@ -").append(range(hunk.beforeStart(), hunk.beforeEnd())).append(" +").
-				append(range(hunk.afterStart(), hunk.afterEnd())).append(" @@\n");
-			appendLines(diff, '-', before.subList(hunk.beforeStart(), hunk.beforeEnd()));
-			appendLines(diff, '+', after.subList(hunk.afterStart(), hunk.afterEnd()));
+				append(range(hunk.afterStart(), hunk.afterEnd())).append(" @@\n").append(hunk(file, hunk));
 		}
 	}
 

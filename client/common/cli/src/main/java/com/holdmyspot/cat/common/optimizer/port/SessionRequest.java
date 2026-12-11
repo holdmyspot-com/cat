@@ -34,8 +34,9 @@ import java.util.Optional;
  *   harness's default model or effort.
  * @param files the files that the workspace receives on top of {@code source} before the first turn: a trial's
  *   workspace files, or the contract author's draft directory; {@link TestWorkspace#NONE} for every other session
- * @param followUp chooses at most one turn to send after the last of {@code turns}, from the replies so far; that
- *   turn gets a time limit of its own as long as {@code timeLimit}. Empty to end the session after {@code turns}.
+ * @param followUp chooses up to {@link FollowUp#maxTurns()} turns to send after the last of {@code turns}, each from
+ *   the replies so far; each of those turns gets a time limit of its own as long as {@code timeLimit}. Empty to end
+ *   the session after {@code turns}.
  * @param controlSource {@code true} if the session is a trial that runs on the control source, where the target prompt
  *   file is empty; the harness then loads no other instruction file in its place
  * @param extraPermissions the writes and hosts that the session's commands need beyond what its harness needs, which
@@ -133,7 +134,7 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 	 * @param profile the model and reasoning effort that the session starts under
 	 * @param files the files that the workspace receives on top of {@code source} before the first turn
 	 * @param plugins the plugin directories that a trial installs, and no other plugin
-	 * @param followUp chooses at most one turn to send after the last of {@code turns}
+	 * @param followUp chooses the turns to send after the last of {@code turns}
 	 * @throws NullPointerException if any argument is null
 	 * @throws IllegalArgumentException if {@code turns} is empty, if {@code timeLimit} is not positive, if an evaluator's
 	 *   {@code part} is not {@link Part#HELD_OUT}, if the {@code part} of a trial failure classifier, a prompt approach
@@ -160,7 +161,7 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 	 * @param profile the model and reasoning effort that the session starts under
 	 * @param files the files that the workspace receives on top of {@code source} before the first turn
 	 * @param plugins the plugin directories that a trial installs, and no other plugin
-	 * @param followUp chooses at most one turn to send after the last of {@code turns}
+	 * @param followUp chooses the turns to send after the last of {@code turns}
 	 * @param controlSource {@code true} if the session is a trial that runs on the control source
 	 * @throws NullPointerException if any argument is null
 	 * @throws IllegalArgumentException if the arguments are not a valid request, as the canonical constructor reports
@@ -184,7 +185,7 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 	 * @param timeLimit how long the session may run before its remaining turns are abandoned
 	 * @param profile the model and reasoning effort that the session starts under
 	 * @param files the files that the workspace receives on top of {@code source} before the first turn
-	 * @param followUp chooses at most one turn to send after the last of {@code turns}
+	 * @param followUp chooses the turns to send after the last of {@code turns}
 	 * @param controlSource {@code true} if the session is a trial that runs on the control source
 	 * @param extraPermissions the writes and hosts that the session's commands need beyond what its harness needs
 	 * @param turnObserver observes completed trial turns

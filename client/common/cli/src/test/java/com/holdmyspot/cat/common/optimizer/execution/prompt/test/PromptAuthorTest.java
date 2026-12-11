@@ -30,7 +30,9 @@ import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorBrief.BelowReference;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorBrief.EndedAttempt;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorBrief;
+import com.holdmyspot.cat.common.optimizer.execution.ChangedHunk;
 import com.holdmyspot.cat.common.optimizer.execution.ChangedHunks;
+import com.holdmyspot.cat.common.optimizer.execution.HunkCitation;
 import com.holdmyspot.cat.common.optimizer.execution.NeededEdit;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.PromptAuthorPrompt;
 import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
@@ -138,8 +140,7 @@ public final class PromptAuthorTest
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(), Set.of());
 		String response = """
 			{"needed_edits":[],"kinds":[],"conflicts":[],"hunks":[
-			{"id":"h1","path":"rules.md","before_start":0,"before_end":1,"after_start":0,"after_end":1,
-			"failures":["f"],"analogous":"Another request","dissimilar":%s}]}
+			{"id":"rules.md#1","failures":["f"],"analogous":"Another request","dissimilar":%s}]}
 			""".formatted(value);
 		SessionResult.Completed result = new SessionResult.Completed(COPY.resolve("transcript.jsonl"),
 			List.of(List.of(response)), COPY, COPY, "model", null, null, List.of(), "none", List.of());
@@ -984,7 +985,8 @@ public final class PromptAuthorTest
 	}
 
 	/**
-	 * Returns the result of a prompt author session whose final response is the given text.
+	 * Returns the result of a prompt author session whose final response, after the brief and CAT's turn that lists the
+	 * changed hunks, is the given text.
 	 *
 	 * @param response the final response
 	 * @return the result
@@ -994,8 +996,20 @@ public final class PromptAuthorTest
 		String report = response.replace("{\"needed_edits\":",
 			"{\"kinds\": [], \"hunks\": [], \"conflicts\": [], \"needed_edits\":");
 		return new SessionResult.Completed(Path.of("/results/prompt-author-3/artifacts/transcript.jsonl").toAbsolutePath(),
-			List.of(List.of("working", report)), COPY, COPY.resolveSibling("initial-project"), "prompt-author-model", null,
-			null, List.of(), "none", List.of());
+			List.of(List.of("working"), List.of(report)), COPY, COPY.resolveSibling("initial-project"),
+			"prompt-author-model", null, null, List.of(), "none", List.of());
+	}
+
+	/**
+	 * Returns the result of a prompt author session that ended its first turn, whose reply is no report.
+	 *
+	 * @return the result
+	 */
+	private static SessionResult.Completed finished()
+	{
+		return new SessionResult.Completed(Path.of("/results/prompt-author-3/artifacts/transcript.jsonl").toAbsolutePath(),
+			List.of(List.of("I finished editing the files.")), COPY, COPY.resolveSibling("initial-project"),
+			"prompt-author-model", null, null, List.of(), "none", List.of());
 	}
 
 	/**
@@ -1095,50 +1109,107 @@ public final class PromptAuthorTest
 	}
 
 	/**
-	 * Verifies that a manifest whose ranges match no changed hunk gets one correction turn that gives each actual
-	 * hunk's id and four coordinates and each range that matched none, and that ranges that match get none.
+	 * Verifies that the turn that follows the first reply lists each changed hunk by the id that CAT assigns, with its
+	 * path and its text, and asks for the report.
 	 */
 	@Test
-	public void unmatchedRangesGetActualHunks()
+	public void listingTurnHoldsEachHunkIdAndText()
 	{
 		// Requirement: R-D10
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of());
-		List<Hunk> actual = List.of(new Hunk(Path.of("CLAUDE.md"), 1, 5, 5, 5, 10),
-			new Hunk(Path.of("CLAUDE.md"), 2, 23, 23, 23, 33));
+		List<ChangedHunk> actual = List.of(
+			new ChangedHunk(new Hunk(Path.of("CLAUDE.md"), 1, 5, 6, 5, 7), "-Ask never.\n+Ask first.\n+Then wait.\n"),
+			new ChangedHunk(new Hunk(Path.of("rules/a.md"), 1, 0, 0, 0, 0), "+New rule.\n"));
 		FollowUp followUp = prompt.request(historyBrief(List.of()), COPY, result -> Optional.of(actual)).followUp().
 			orElseThrow();
 
-		String correction = followUp.next(completed(hunkReport(hunk("h1", 5, 5, 6, 11), hunk("h2", 23, 23, 23, 32)))).
-			orElseThrow();
+		String listing = followUp.next(finished()).orElseThrow();
 
-		requireThat(correction, "correction").contains("CLAUDE.md#1: working lines 5..5, prompt author lines 5..10").
-			contains("CLAUDE.md#2: working lines 23..23, prompt author lines 23..33").
-			contains("(hunk h1, working lines 5..5, prompt author lines 6..11)").
-			contains("(hunk h2, working lines 23..23, prompt author lines 23..32)");
-		requireThat(followUp.next(completed(hunkReport(hunk("h1", 5, 5, 5, 10), hunk("h2", 23, 23, 23, 33)))),
-			"matching").isEmpty();
+		requireThat(listing, "listing").contains("CLAUDE.md#1").contains("-Ask never.").contains("+Ask first.").
+			contains("rules/a.md#1").contains("+New rule.").contains("\"hunks\"").contains("r1").
+			doesNotContain("before_start").doesNotContain("working lines");
+		requireThat(followUp.maxTurns(), "maxTurns").isEqualTo(2);
 	}
 
 	/**
-	 * Verifies that a correction turn for a report problem also lists the unmatched ranges, so that the one turn
-	 * corrects both, and that a report that cannot be read does not compare the session's edits.
+	 * Verifies that the turn that follows the first reply of a session that changed no file says that no hunk
+	 * exists, and that the turn is not sent when CAT cannot compare the session's edits.
 	 */
 	@Test
-	public void rangeProblemJoinsReportProblem()
+	public void listingTurnForNoChangeAndUncomparedEdits()
 	{
 		// Requirement: R-D10
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of());
-		List<Hunk> actual = List.of(new Hunk(Path.of("CLAUDE.md"), 1, 5, 5, 5, 10));
+		FollowUp none = prompt.request(historyBrief(List.of()), COPY, result -> Optional.of(List.of())).followUp().
+			orElseThrow();
+		FollowUp uncompared = prompt.request(historyBrief(List.of()), COPY, UNCOMPARED).followUp().orElseThrow();
+
+		requireThat(none.next(finished()).orElseThrow(), "listing").contains("changed no file").
+			contains("empty array");
+		requireThat(uncompared.next(finished()), "uncompared").isEmpty();
+	}
+
+	/**
+	 * Verifies that a report that cites ids is read into a manifest of citations by id, and that it needs no
+	 * correction when the ids are the changed hunks'.
+	 */
+	@Test
+	public void reportCitingIdsIsAccepted()
+	{
+		// Requirement: R-D10
+		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of());
+		List<ChangedHunk> actual = List.of(new ChangedHunk(new Hunk(Path.of("CLAUDE.md"), 1, 5, 5, 5, 10), "+a\n"),
+			new ChangedHunk(new Hunk(Path.of("CLAUDE.md"), 2, 23, 23, 23, 33), "+b\n"));
 		FollowUp followUp = prompt.request(historyBrief(List.of()), COPY, result -> Optional.of(actual)).followUp().
 			orElseThrow();
-		String report = hunkReport(hunk("h1", 5, 5, 6, 11)).replace("\"needed_edits\": []",
+		SessionResult.Completed reported = completed(hunkReport(hunk("CLAUDE.md#1"), hunk("CLAUDE.md#2")));
+
+		requireThat(prompt.report(reported).orElseThrow().manifest().hunks().stream().map(HunkCitation::id).toList(),
+			"citedIds").isEqualTo(List.of("CLAUDE.md#1", "CLAUDE.md#2"));
+		requireThat(followUp.next(reported), "correction").isEmpty();
+	}
+
+	/**
+	 * Verifies that a report that cites an id that names no changed hunk, or leaves a changed hunk uncited, gets one
+	 * correction turn that names each problem and lists the changed hunks' ids.
+	 */
+	@Test
+	public void unknownAndUncitedIdsGetCorrection()
+	{
+		// Requirement: R-D10
+		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of());
+		List<ChangedHunk> actual = List.of(new ChangedHunk(new Hunk(Path.of("CLAUDE.md"), 1, 5, 5, 5, 10), "+a\n"),
+			new ChangedHunk(new Hunk(Path.of("CLAUDE.md"), 2, 23, 23, 23, 33), "+b\n"));
+		FollowUp followUp = prompt.request(historyBrief(List.of()), COPY, result -> Optional.of(actual)).followUp().
+			orElseThrow();
+
+		String correction = followUp.next(completed(hunkReport(hunk("CLAUDE.md#1"), hunk("CLAUDE.md#9")))).
+			orElseThrow();
+
+		requireThat(correction, "correction").contains("Unknown hunk id cited: CLAUDE.md#9").
+			contains("Uncited changed hunk: CLAUDE.md#2").contains("- CLAUDE.md#1").contains("- CLAUDE.md#2").
+			doesNotContain("working lines");
+	}
+
+	/**
+	 * Verifies that a correction turn for a report problem also names the hunk problems, so that the one turn
+	 * corrects both, and that a report that cannot be read does not compare the session's edits.
+	 */
+	@Test
+	public void hunkProblemJoinsReportProblem()
+	{
+		// Requirement: R-D10
+		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of());
+		List<ChangedHunk> actual = List.of(new ChangedHunk(new Hunk(Path.of("CLAUDE.md"), 1, 5, 5, 5, 10), "+a\n"));
+		FollowUp followUp = prompt.request(historyBrief(List.of()), COPY, result -> Optional.of(actual)).followUp().
+			orElseThrow();
+		String report = hunkReport(hunk("CLAUDE.md#4")).replace("\"needed_edits\": []",
 			"\"needed_edits\": [{\"requirement\": \"safety_test\", \"path\": \"a.md\", \"operation\": \"create\"}]");
 
 		String correction = followUp.next(completed(report)).orElseThrow();
 
 		requireThat(correction, "correction").contains("$.needed_edits[0].requirement").
-			contains("CLAUDE.md#1: working lines 5..5, prompt author lines 5..10").
-			contains("(hunk h1, working lines 5..5, prompt author lines 6..11)");
+			contains("Unknown hunk id cited: CLAUDE.md#4").contains("Uncited changed hunk: CLAUDE.md#1");
 		FollowUp unreadable = prompt.request(historyBrief(List.of()), COPY, result ->
 		{
 			throw new AssertionError("The edits are compared although the report cannot be read");
@@ -1148,17 +1219,34 @@ public final class PromptAuthorTest
 	}
 
 	/**
-	 * Verifies that a manifest gets no correction for its ranges when the session's edits cannot be compared with the
-	 * working candidate.
+	 * Verifies that a manifest gets no correction for its hunk ids when the session's edits cannot be compared with
+	 * the working candidate.
 	 */
 	@Test
-	public void incomparableEditsGetNoRangeCorrection()
+	public void incomparableEditsGetNoHunkCorrection()
 	{
 		// Requirement: R-D10
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of());
 		FollowUp followUp = prompt.request(historyBrief(List.of()), COPY, UNCOMPARED).followUp().orElseThrow();
 
-		requireThat(followUp.next(completed(hunkReport(hunk("h1", 5, 5, 6, 11)))), "correction").isEmpty();
+		requireThat(followUp.next(completed(hunkReport(hunk("CLAUDE.md#4")))), "correction").isEmpty();
+	}
+
+	/**
+	 * Verifies that the shipped report schema describes a hunk entry by the id that CAT assigns and leaves out the
+	 * path and the four range numbers that CAT computes.
+	 */
+	@Test
+	public void reportSchemaLeavesOutRanges()
+	{
+		// Requirement: R-D10
+		JsonNode entry = json.readTree(PromptTemplate.load("/optimizer/prompt-author/report.schema.json").text()).
+			at("/properties/hunks/items");
+		requireThat(entry.get("required").toString(), "required").
+			isEqualTo("[\"id\",\"failures\",\"analogous\",\"dissimilar\"]");
+		requireThat(entry.get("properties").propertyNames().stream().toList(), "properties").
+			isEqualTo(List.of("id", "failures", "analogous", "dissimilar"));
+		requireThat(entry.get("additionalProperties").asBoolean(), "additionalProperties").isFalse();
 	}
 
 	/**
@@ -1174,20 +1262,15 @@ public final class PromptAuthorTest
 	}
 
 	/**
-	 * Returns the JSON of one hunk's evidence in the file {@code CLAUDE.md}.
+	 * Returns the JSON of one hunk's evidence.
 	 *
-	 * @param id the id that the prompt author gave the hunk
-	 * @param beforeStart the first working line
-	 * @param beforeEnd the line after the working range
-	 * @param afterStart the first prompt author line
-	 * @param afterEnd the line after the prompt author range
+	 * @param id the id that CAT assigned to the hunk
 	 * @return the JSON
 	 */
-	private static String hunk(String id, int beforeStart, int beforeEnd, int afterStart, int afterEnd)
+	private static String hunk(String id)
 	{
-		return "{\"id\": \"" + id + "\", \"path\": \"CLAUDE.md\", \"before_start\": " + beforeStart +
-			", \"before_end\": " + beforeEnd + ", \"after_start\": " + afterStart + ", \"after_end\": " + afterEnd +
-			", \"failures\": [\"f\"], \"analogous\": \"Another use\", \"dissimilar\": \"safety\"}";
+		return "{\"id\": \"" + id + "\", \"failures\": [\"f\"], \"analogous\": \"Another use\", " +
+			"\"dissimilar\": \"safety\"}";
 	}
 
 	/**
