@@ -7824,6 +7824,40 @@ public final class DriverTest
 	}
 
 	/**
+	 * Verifies that a prompt author whose edits include a forbidden change is sent no turn after its reply to the brief:
+	 * CAT does not list hunks for edits that it rejects, so the attempt ends with the failure of its edits.
+	 * <p>
+	 * Each scripted prompt author records the number of turns that its request holds. A request that holds more than
+	 * the brief means that CAT sent a follow-up turn.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void forbiddenAttemptGetsNoListingTurn() throws IOException
+	{
+		// Requirement: R-D10
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
+				developing().development("safety", 50, 1).failure(Builder.testCase("safety", "logs")).
+					round(new Round(Map.of("safety", 0))).build());
+			List<Integer> turnCounts = new CopyOnWriteArrayList<>();
+			harness.promptAuthors(request ->
+			{
+				turnCounts.add(request.turns().size());
+				return harness.edit(request, Path.of("README.md"));
+			});
+			try (Driver driver = harness.open())
+			{
+				SliceResult result = harness.runSlice(driver);
+				requireThat(result.status().outcomeDetail(), "outcomeDetail").contains("forbidden");
+				requireThat(turnCounts, "turnCounts").
+					isEqualTo(Collections.nCopies(Driver.PROMPT_AUTHOR_FAILURE_LIMIT, 1));
+			}
+		}
+	}
+
+	/**
 	 * Verifies that the copy of a prompt author session that ended stays while the slice runs, so that no folder that
 	 * another running session's settings deny disappears under it, and that the driver deletes every copy of the slice
 	 * together when it closes.

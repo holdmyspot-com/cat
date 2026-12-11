@@ -647,10 +647,11 @@ targeted (D58). The prompt author works as follows:
 	- every kind lists its failing test cases, its classification and, when it is *routing* or *guidance*, the ids of the
 		hunks that address it, or when it is a *test defect*, the test design rule or expected outcome at fault.
 
-CAT rejects an attempt whose manifest cites no id for a changed hunk or cites an id that names no changed hunk (a hunk
-id is valid only for one attempt's edits), leaves a received failure out of every kind, leaves a
-*routing* or *guidance* kind without a hunk or a *test defect* kind without the rule or outcome at fault, cites a test
-case that is not among the failures it received, or names a dissimilar case that is not a test of the contract. A
+CAT rejects an attempt whose manifest cites no id for a changed hunk, cites an id that names no changed hunk (a hunk
+id is valid only for one attempt's edits), holds two `hunks` entries with the same id, leaves a received failure out of
+every kind, leaves a *routing* or *guidance* kind without a hunk or a *test defect* kind without the rule or outcome at
+fault, cites a test case that is not among the failures it received, or names a dissimilar case that is not a test of
+the contract. A
 rejected attempt contributes no candidate. Its evidence is retained, as for an inventory violation
 ([§4.6](#46-inventory-validation)). An attempt that classifies every kind as *test defect* or *not guidance* makes no
 edit and produces no candidate. Its classifications appear in the round's diagnosis and in the report at a review
@@ -1248,8 +1249,8 @@ decided, in every trial of every purpose (user ruling, 2026-11-16). Every
 trial runs as one invocation of the harness for its whole turn sequence.
 
 An evaluator or contract author output that does not match its schema is an infrastructure failure, after the contract
-author's one correction turn ([§6.1](#61-derivation-and-confirmation)). A prompt author session has two turns that CAT
-sends after the prompt author's reply to its brief, which is one sentence that says its edits are finished. The first
+author's one correction turn ([§6.1](#61-derivation-and-confirmation)). A prompt author session has up to two turns
+after the brief. The prompt author's reply to the brief is one sentence that says its edits are finished. The first
 turn lists the changed hunks that CAT found in the session's edits, each under the id that CAT assigned to it with its
 removed and added lines, the `id` of each requirement of the contract and the report schema, and asks for the report,
 which cites each hunk by id and holds no path and no line number (CAT computes them from the same comparison that
@@ -1257,13 +1258,14 @@ validates and reduces the hunks, so a range that is off by one, or a hunk split 
 sends no such turn when the edits include a forbidden change or a file changed while CAT read it: the attempt then
 fails with the failure of its edits ("The prompt author attempt made forbidden changes: <changes>"), because the reply
 to the brief is no report. A prompt author whose report cannot be read, whose needed edit names something that is not a
-requirement of the confirmed contract, whose manifest cites an id that names no changed hunk or cites one id twice,
-or that leaves a changed hunk uncited gets one correction turn in its own session. The turn lists each problem with the
-JSON path of the value that it concerns, or the unknown, repeated or uncited hunk id, the `id` of each requirement of
-the contract, the ids of the changed hunks and the report schema, and asks for the complete corrected report with no
-further change to the files, because the ids are valid only for the edits that CAT listed. A hunk entry that still holds
-a path or a line number is a report that cannot be read: its problem names the property and says that CAT computes it,
-so a number that the prompt author wrote is never taken for CAT's own. An attempt whose corrected response still
+requirement of the confirmed contract, whose manifest cites an id that names no changed hunk or holds two `hunks`
+entries with the same id, or that leaves a changed hunk uncited gets one correction turn in its own session. The turn
+lists each problem with the JSON path of the value that it concerns, or the unknown, repeated or uncited hunk id, the
+`id` of each requirement of the contract, for a hunk-id problem the ids of the changed hunks, and the report schema,
+and asks for the complete corrected report with no further change to the files, because the ids are valid only for the
+edits that CAT listed. A hunk entry that still holds a path or a line number is a report that cannot be read: its
+problem names the property and says that CAT computes it, so a number that the prompt author wrote is never taken for
+CAT's own, and the turn for it lists no hunk ids. An attempt whose corrected response still
 cannot be read or still names an unknown requirement contributes no candidate and counts toward the prompt author
 failure allowance, and the failure ("The prompt author's report is malformed: <problems>") names each problem. An
 attempt whose corrected report still cites an unknown or repeated id or leaves a hunk uncited is rejected, its

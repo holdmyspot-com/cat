@@ -197,8 +197,9 @@ Other attempts for this cell may follow other approaches. Follow this one in eve
 	it explains, its requirement ids, quotations, resolutions and recommended one. Write no path and no line number for
 	a hunk: CAT computes them. CAT rejects the attempt for a supplied failure outside every kind or in two kinds, a
 	`routing` or `guidance` kind that names no hunk, a kind that names a hunk id absent from `hunks`, an id that names no
-	changed hunk, an uncited hunk, a citation to a failure you did not receive, a missing dissimilar case or an id that names no test of the confirmed contract, a
-	`test_defect` kind without a `fault`, or a `test_defect` kind that cites a failure of a test listed as sound.
+	changed hunk, two `hunks` entries with the same id, an uncited hunk, a citation to a failure you did not receive,
+	a missing dissimilar case or an id that names no test of the confirmed contract, a `test_defect` kind without a
+	`fault`, or a `test_defect` kind that cites a failure of a test listed as sound.
 	When every kind is `not_guidance`, `test_defect` or `conflict`, report the kinds with an empty `hunks` array; the
 	attempt produces no candidate.
 
@@ -222,8 +223,9 @@ The hunk definition used by both manifest validation and reduction:
 {{hunk_definition}}
 
 Report an empty `needed_edits` array when every edit you needed lies inside the editable files. When your report is not
-valid, cites an id that names no changed hunk or leaves a changed hunk uncited, CAT sends you the problems once, each
-with the JSON path of the value that it concerns or a description of the manifest, and you give the corrected report.
+valid, cites an id that names no changed hunk, gives two `hunks` entries the same id or leaves a changed hunk uncited,
+CAT sends you the problems once, each with the JSON path of the value that it concerns or a description of the
+manifest, and you give the corrected report.
 CAT treats a report that is still not valid as a failed attempt.
 
 ## Rules

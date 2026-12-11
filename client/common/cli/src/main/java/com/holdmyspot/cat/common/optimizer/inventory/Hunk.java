@@ -26,7 +26,8 @@ public record Hunk(Path path, int ordinal, int beforeStart, int beforeEnd, int a
 		changes its line. When equal-length subsequences tie, consume a working line before a prompt author line.
 		CAT numbers the hunks from 1 in each file's order and assigns each hunk an id: the file's resolved path, then
 		`#`, then the hunk's number, such as `rules/safety.md#2`. A file create, delete, invalid UTF-8 or NUL-containing
-		change is one whole-file hunk. Cite each hunk exactly once, by its id, and cite only the supplied failure ids.
+		change is one whole-file hunk. Give each hunk exactly one entry of `hunks`, by its id, and cite only the
+		supplied failure ids.
 		""";
 
 	/**
