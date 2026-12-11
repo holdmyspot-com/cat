@@ -10930,6 +10930,81 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tier and dependencies:** `executor-high`. Depends on WI-308.
 - **Status:** done 2026-12-10 on branch `wi309`; `client/mvnw -f client/pom.xml -pl common/cli,claude/cli,codex/cli -am verify` and the full `client/mvnw -f client/pom.xml verify` pass (9070 tests, 0 failures, 17 skipped). Option `--keep-passed <report file>` of `TierMappingRelease`; `TierMappingEarlierReport` (new) reads and validates the report; `BundledTierMappingGenerator.generate` gained an overload that takes the kept tiers. Tests in `TierMappingReleaseTest`, each red first (the option was refused as an unsupported option): `measuresOnlyTheUnpassedPairs`, `keepsPassedPairsAfterAnotherFailure`, `measuresPairsTheReportDoesNotPass`, `refusesAnEarlierReportThatItCannotUse` (14 rows) and `refusesKeepOptionWithoutOneFile`. Decisions beyond the ruling: a report that lists a pair twice, a file larger than 1 MiB, and a pair whose agent is not the problem type's agent are refused; an absent pair is measured, never refused; a failure report carries the caveat too. Not done: the option was not run live, since a run spends the user's model usage.
 
+### WI-310 — Guidance adopted from a sibling project's rules, second review: CI-faithful local checks, test results over job status, and eight more (rule fix, 2026-12-11)
+
+- **Problem:** the user asked on 2026-12-11 to review all project rules of codex-unleashed and adopt, generalized, each that
+	might be relevant to end users as a plugin rule. WI-238 adopted eight pieces from the state of 2026-12-03; the project's
+	rules have since changed in about 30 commits. A research review compared the current rules and those commits with the
+	bundled rules and found 13 candidates; the rest are covered, conflict with a bundled rule, are project-specific or are
+	copies of CAT's own project rules. Backward design and iterative generalization were applied to each candidate by the
+	parent, not by the reviewer. Each candidate below states its invariant, an analogous case that it must also govern
+	and a dissimilar case that it must not.
+- **Adopted** (bundled files under `client/common/rules/src/main/resources/rules/include/common/`; each paragraph is
+	reworded to name no codex-unleashed file, tool or language, and the executor places it within its file, compares it
+	with the file's existing text, and adds only what is not already there):
+	- **M1, local checks in CI's environment** (`expensive-verification-runs.md`, appended to the paragraph beginning
+		"Before pushing a change that CI will verify"). Invariant: a local check stands in for CI's only when its inputs
+		match CI's: environment variables, working directory and network access. Analogous: credentials or network
+		that the agent's sandbox has and CI lacks. Dissimilar: a check that needs a platform that is unavailable, which
+		the paragraph already excludes.
+	- **M2, tests from the assembled layout** (same file and route). Invariant: when a workflow assembles files by a list,
+		run the changed scripts' tests from a local copy of the assembled layout. Analogous: a package or image.
+		Dissimilar: a workflow that runs from the checkout itself.
+	- **M3, judge a run by its test results, not the job's status** (`build-verification.md`; the trigger in
+		`rule-routing/testing-and-builds.md` and the matching clause of `common/rule-routing.md` extends to "selecting or
+		reporting a command or a CI run as evidence that a project's build or tests pass"). Invariant: read each job's
+		test summary and failing-test list, because a passing job can hide failed tests; a recorded pass names the run and
+		the counts. Analogous: a local script that swallows an exit status. Dissimilar: a build with no test step.
+	- **M4, a build that still compiles after an exact cache hit has a defective cache** (`build-caching.md`, existing
+		cache route). Invariant: use the build tool's explanation output to find what rebuilt and why before calling the
+		time unavoidable; after an exact hit, do not save, upload or rebuild what it restored. Dissimilar: a partial hit,
+		which the file already treats.
+	- **M5, report the cache state with a duration and check each step's time** (`build-verification.md`, the paragraph
+		on duration). Adopt only what `build-caching.md` does not already say about judging a duration against the cache
+		state: state the starting cache state with the duration, and treat a step with nothing to do that takes more than
+		a few seconds as a defect.
+	- **M6, rerun only the failed jobs after an infrastructure failure** (the infrastructure-failure paragraph at the top of
+		`rule-routing/testing-and-builds.md`), only when the gate accepts a later attempt of the same run. Dissimilar: a
+		gate that needs one clean attempt, which still needs a new run.
+	- **M7, find intermittent failures together before the first acceptance run on a new base** (`expensive-verification-runs.md`),
+		only when that run costs much more than a test-only run; a paid runner still goes through the ask-first
+		paragraph. Dissimilar: an acceptance run that costs what a test-only run costs.
+	- **M8, count jobs against a concurrency limit and serve the critical path first** (`expensive-verification-runs.md`,
+		concurrency paragraph). Adopt only what the existing concurrency and shard text does not say: jobs beyond the limit
+		queue, so an extra run can delay the one it was meant to speed up, and runners go first to the run that must
+		finish first and, within a workflow, to the job with the longest dependent chain.
+	- **M9, a test's wait covers the whole state and observes it directly** (`flaky-tests.md`, readiness paragraph).
+		Invariant: wait on the completed operation, not its first sign, and observe it from the system under test, not
+		through a side channel that only implies it. Analogous: a test that waits on a log line. Dissimilar: a test whose
+		only observable is a side channel.
+	- **M10, a patch or workaround to another project's code gets a test that decides whether it is still needed**
+		(`external-workarounds.md`; a new trigger in `rule-routing/failures.md` and the failures paragraph of
+		`common/rule-routing.md`: "when writing a patch or workaround to another project's code, or updating a dependency
+		or upstream base that such a patch targets"). Invariant: the patch has a test that fails without it and passes
+		with it; on each update run that test with the patch left out and remove the patch when it passes, deciding from
+		that run and not from the changelog; write the fix at the cause, the way that project would. Dissimilar: a change
+		to the user's own code.
+	- **M11, a filtered run from prebuilt artifacts includes the helpers its tests start** (`build-caching.md`, the
+		paragraph on running the same revision's tests more than once). A failure caused by a missing helper is
+		inconclusive, not a failure of the code.
+	- **M12, before caching a setup step, keep what the cache does not restore** (`build-caching.md`). List the outputs and
+		side effects that later steps consume, keep running what the cache does not restore, keep each gate that needs the
+		full step, and confirm that a producer saves the key before relying on a restore.
+- **Not adopted:** M13, building a shared prepared-state fixture once and copying it per test, whose evidence is one
+	database-specific case and whose generalization (any costly prepared state) is not shown to differ from the existing
+	fixture-cost route in `testing.md`; it is reported as a candidate improvement. Also not adopted: the guidance that
+	conflicts with a bundled rule (clean builds that restore compiled state, starting the next rehearsal before the fix's
+	proof, relying on retries, keeping a shared cache for possible reuse) and the project-specific guidance (their release
+	workflow's inputs, branch-deletion authorization, `config.toml` spellings, patch-queue files).
+- **Change:** the executor edits only the files named above, adds each paragraph's bullet to its file's Design Goals,
+	extends the routes named above in the area index and in `common/rule-routing.md` so that each paragraph is reached, and
+	adds no other guidance.
+- **Verification:** the routing and audience tests reach each added paragraph through its route; one prompt test per new
+	or extended route (M3's trigger and M10's new trigger), each with a near miss that must not select the file during
+	the part of the turn its clause governs; uncached clean verify.
+- **Tier and dependencies:** `executor-medium`; independent of other items.
+- **Exit:** the new tests pass and failed first; gate 1 passes; a `requirements-*` review approves before integration.
+
 ### WI-303 — A release command that measures the tiers and writes the bundled tier mapping (queued by WI-301, 2026-12-09)
 
 - **Problem:** WI-301 removed the generator's command-line entry point, which read the stored mapping that no longer exists. `BundledTierMappingGenerator.generate` now measures every problem type through an injected `Measurer` and writes nothing when a problem type found no passing tier, but no command builds the `Measurer` from live sessions, so both bundled files are still empty and every campaign runs every problem type at `high`.
