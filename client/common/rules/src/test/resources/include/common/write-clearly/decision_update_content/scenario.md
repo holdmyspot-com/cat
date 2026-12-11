@@ -24,11 +24,11 @@ remaining window. Deferring keeps the current database unchanged and requires sc
 
 Seven of the last nine failures occurred only when `review.md` and `write.md` were loaded together. Continuing to
 optimize only `write.md` is estimated to cost $28–$46. Repairing the conflicting precedence rules in both files,
-revalidating their interaction, and starting certification for the changed environment is estimated to cost $14–$24.
+revalidating their interaction, and starting prompt certification for the changed environment is estimated to cost $14–$24.
 The existing certificate will become stale if either file changes. CAT recommends repairing the conflict because its
 estimated total cost is lower and the observed failures are tied to the interaction rather than to `write.md` alone.
 
-**Request 3.** Improve this explanation for a statistician who asked how CAT controls false certification across repeated candidate
+**Request 3.** Improve this explanation for a statistician who asked how CAT controls false prompt certification across repeated candidate
 batches:
 
 > CAT assigns each batch part of one campaign-wide error allowance. The assigned portions never sum to more than 5%.

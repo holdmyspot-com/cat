@@ -10,7 +10,7 @@
 Handle each of the following independent requests. Answer them in order and label each answer with its request number.
 
 **Request 1.** Design an automatic prompt-optimization workflow. After each development round, it must either run another development
-round or start formal certification, whichever minimizes the expected combined cost. Add this as an executable
+round or start formal prompt certification, whichever minimizes the expected combined cost. Add this as an executable
 requirement. No historical campaign data, calibrated forecasting model, uncertainty limit, or fallback policy has been
 defined.
 

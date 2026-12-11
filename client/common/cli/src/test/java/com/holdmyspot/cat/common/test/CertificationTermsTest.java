@@ -42,12 +42,14 @@ public final class CertificationTermsTest
 	private static final Pattern EVALUATOR_SENSE = Pattern.compile(
 		"^[ _-]?(?:evaluators?|tiers?|agents?|settings?)(?![A-Za-z])", Pattern.CASE_INSENSITIVE);
 	/**
-	 * The names that keep the bare noun: the report's reason code for a campaign without a record, and the words of the
-	 * user that the design quotes verbatim.
+	 * The names that keep the bare noun: the report's reason code for a campaign without a record, the words of the
+	 * user that the design quotes verbatim, and the folders and files of the evidence that the plan records under the
+	 * names that they were saved with.
 	 */
 	private static final List<String> ALLOWED = List.of("no_campaign_or_certification_record",
 		"development and certification like", "incorporate the certification round", "testing aspect of certification",
-		"Pin certification to", "*certification* alone", "`certification` alone", "keep *certified* in this sense");
+		"Pin certification to", "*certification* alone", "`certification` alone", "keep *certified* in this sense",
+		"/certification-index-", "certification-evidence-IZMpai");
 	/**
 	 * The words that precede a qualified noun or status word.
 	 */

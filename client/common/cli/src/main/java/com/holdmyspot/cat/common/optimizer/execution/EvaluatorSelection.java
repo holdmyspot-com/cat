@@ -776,7 +776,7 @@ public final class EvaluatorSelection
 		}
 		int session = lane.authorSessions.incrementAndGet();
 		SessionResult.Completed completed = completed(sessions.run(request),
-			"The trials of assertion certification session");
+			"The evaluator trials session of assertion certification");
 		EvaluatorTrialsProtocol.Written written = evaluatorTrials.readRepeating(completed,
 			EvaluatorTrialsJob.ASSERTION_CERTIFICATION,
 			frozen, lane.cases, lane.scratch, List.of());

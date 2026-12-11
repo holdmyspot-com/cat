@@ -27,8 +27,8 @@ that count while exercising a different output, but none of its assertions would
 No direct policy test establishes the public rejection. Decide whether the 500-item test can be removed or reduced to
 one item, and what would justify retaining its runtime.
 
-**Request 4.** A unit test takes 2.7 seconds. It asserts that a certification driver moves a campaign through readiness, a formal
-attempt, certification and delivery in that order. To get there it simulates 193 trials: at the default minimum pass
+**Request 4.** A unit test takes 2.7 seconds. It asserts that a prompt certification driver moves a campaign through readiness, a formal
+attempt, prompt certification and delivery in that order. To get there it simulates 193 trials: at the default minimum pass
 rate of 0.95, readiness needs 100 passing trials and the formal attempt stops after 93 more. Direct tests already check
 the readiness limit and the formal attempt's stopping boundary. The driver accepts its minimum pass rate and a starting
 campaign state from a builder. The test's Javadoc says that it takes over a second because the driver runs every trial

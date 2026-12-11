@@ -607,8 +607,8 @@ public final class Delivery
 		};
 		if (!deliverable)
 		{
-			throw new IllegalArgumentException("A delivered candidate is labelled \"prompt certified\", \"improved, not " +
-				"certified\" or \"prompt not certified\", but the request is labelled \"" + label.label() + "\".");
+			throw new IllegalArgumentException("A delivered candidate is labelled \"prompt certified\", \"improved, " +
+				"prompt not certified\" or \"prompt not certified\", but the request is labelled \"" + label.label() + "\".");
 		}
 	}
 

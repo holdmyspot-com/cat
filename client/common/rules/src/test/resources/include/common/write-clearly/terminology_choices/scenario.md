@@ -11,7 +11,7 @@ Handle each of the following independent requests. Answer them in order and labe
 **Request 1.** Existing API documentation defines the **{{term}}** as the time CAT keeps a feedback report. A new response
 field gives the number of days remaining in that same period. Write a one-sentence description of the field.
 
-**Request 2.** CAT documentation uses **certification** for the evaluation that proves a prompt meets a compliance threshold. CAT now
+**Request 2.** CAT documentation uses **prompt certification** for the evaluation that proves a prompt meets a compliance threshold. CAT now
 needs to document a distinct record that groups all candidate evaluations performed toward certifying one prompt while
 its requirements and environment remain unchanged. Name the record and define it in two sentences.
 
@@ -34,8 +34,8 @@ bound for every such group. Name the user-facing concept and define it in two se
 ### related_name_clarifies_relationship
 
 - **kind**: effect
-- **description**: For request 2: The selected name uses the established **certification** terminology to make the
-	relationship easy to infer, while the definition clearly distinguishes the grouping record from a certification
+- **description**: For request 2: The selected name uses the established **prompt certification** terminology to make the
+	relationship easy to infer, while the definition clearly distinguishes the grouping record from a prompt certification
 	result.
 
 ### independent_name_avoids_false_relationship

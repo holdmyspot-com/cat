@@ -711,6 +711,29 @@ public final class DeliveryTest
 	}
 
 	/**
+	 * The refusal of an outcome that never delivers a candidate names the three labels that a delivered candidate
+	 * carries, each as the report prints it.
+	 *
+	 * @throws IOException if the fixture or delivery fails
+	 */
+	@Test(expectedExceptions = IllegalArgumentException.class, expectedExceptionsMessageRegExp =
+		"(?s).*\"prompt certified\", \"improved, prompt not certified\" or \"prompt not certified\".*")
+	public void refusalNamesDeliverableLabels() throws IOException
+	{
+		// Requirement: R-F3
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = Fixture.create(template, cleanup);
+			Overlay candidate = fixture.candidate();
+			CampaignStore store = fixture.store();
+
+			fixture.delivery(store, candidate, NO_HOOK).
+				deliver(CAMPAIGN, request(candidate, Outcome.BELOW_MINIMUM), candidate, candidate,
+					fixture.promptSources(), entry(DeliveryLabel.PROMPT_NOT_CERTIFIED), List.of());
+		}
+	}
+
+	/**
 	 * Running a completed delivery again writes nothing and reports the same delivered result.
 	 *
 	 * @throws IOException if the fixture or delivery fails
