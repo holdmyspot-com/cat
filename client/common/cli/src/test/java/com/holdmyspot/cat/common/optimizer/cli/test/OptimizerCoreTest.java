@@ -13725,14 +13725,14 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that the guard pilot has an assertion's certified tier evaluate each freshly evaluated trial twice with
-	 * the assertion's tuned text, stores the two verdicts with the trial and counts the trials on which both gave the
-	 * xhigh-tier evaluator's verdict.
+	 * Verifies that the guard pilot has an assertion's certified evaluator evaluate each freshly evaluated trial twice
+	 * with the assertion's tuned text, stores the two verdicts with the trial and counts the trials on which both gave
+	 * the xhigh-tier evaluator's verdict.
 	 *
 	 * @throws Exception if the campaign cannot start or revise
 	 */
 	@Test
-	public void pilotChecksCertifiedTierTwice() throws Exception
+	public void pilotChecksCertifiedEvaluatorTwice() throws Exception
 	{
 		// Requirement: R-L28
 		Function<Integer, String> author = number ->
@@ -13788,9 +13788,9 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that a pilot trial on which the two verdicts of an assertion's certified tier differ is recorded in the
-	 * assertion's selection under the trial's number and listed in the proposal, and that the status report counts only
-	 * the trials on which both verdicts were the xhigh-tier evaluator's.
+	 * Verifies that a pilot trial on which the two verdicts of an assertion's certified evaluator differ is recorded in
+	 * the assertion's selection under the trial's number and listed in the proposal, and that the status report counts
+	 * only the trials on which both verdicts were the xhigh-tier evaluator's.
 	 *
 	 * @throws Exception if the campaign cannot start or revise
 	 */
@@ -13859,9 +13859,9 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that the guard pilot audits each trial that its certified tier checked, queues with the trial's final
-	 * response each one on which a certified verdict differs from the xhigh-tier evaluator's, and counts the checked
-	 * trials as candidates of the assertion in the campaign's audit log.
+	 * Verifies that the guard pilot audits each trial that its certified evaluator checked, queues with the trial's
+	 * final response each one on which a certified verdict differs from the xhigh-tier evaluator's, and counts the
+	 * checked trials as candidates of the assertion in the campaign's audit log.
 	 *
 	 * @throws Exception if the campaign cannot start or revise
 	 */
@@ -13946,9 +13946,9 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that the pilot trials on which an assertion's certified tier gave the xhigh-tier evaluator's verdict
-	 * both times reach the prompt certification of that assertion in the status report of a confirmed campaign, and that
-	 * the trials on which the two verdicts differ do not.
+	 * Verifies that the pilot trials on which an assertion's certified evaluator gave the xhigh-tier evaluator's
+	 * verdict both times reach the prompt certification of that assertion in the status report of a confirmed campaign,
+	 * and that the trials on which the two verdicts differ do not.
 	 *
 	 * @throws Exception if the campaign cannot start, revise, be confirmed or report
 	 */

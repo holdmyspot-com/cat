@@ -20,8 +20,8 @@ import com.holdmyspot.cat.common.optimizer.campaign.Harness;
  * @param resolution the evaluator agent and the model and effort that it resolved to
  * @param reason why this evaluator was chosen when it is not the result of evaluator selection, which is the reason
  *   that evaluator selection ended at the xhigh tier, or {@code null} if there is none
- * @param tunedText the assertion text that the certified tier was tuned to and reads, or {@code null} if the evaluator
- *   reads the text that the user wrote, which is the case for every setting that has a {@code reason}
+ * @param tunedText the assertion text that the certified evaluator was tuned to and reads, or {@code null} if the
+ *   evaluator reads the text that the user wrote, which is the case for every setting that has a {@code reason}
  * @param evidence what evaluator selection did before it certified the tier: the rewrites, the validation attempts, N,
  *   the faulty and replaced trials and whether the weaker cross-check ran, or {@code null} when the setting has no
  *   tuned text
@@ -62,7 +62,7 @@ public record AssertionEvaluatorSetting(Harness harness, String testId, String a
 	 * @param resolution the evaluator agent and the model and effort that it resolved to
 	 * @param reason why this evaluator was chosen when it is not the result of evaluator selection, or {@code null}
 	 *   if there is none
-	 * @param tunedText the assertion text that the certified tier reads, or {@code null} if the evaluator reads the
+	 * @param tunedText the assertion text that the certified evaluator reads, or {@code null} if the evaluator reads the
 	 *   text that the user wrote
 	 * @throws NullPointerException if {@code harness}, {@code testId}, {@code assertionId} or {@code resolution} are
 	 *   null
@@ -84,7 +84,7 @@ public record AssertionEvaluatorSetting(Harness harness, String testId, String a
 	 * @param resolution the evaluator agent and the model and effort that it resolved to
 	 * @param reason why this evaluator was chosen when it is not the result of evaluator selection, or {@code null}
 	 *   if there is none
-	 * @param tunedText the assertion text that the certified tier reads, or {@code null} if the evaluator reads the
+	 * @param tunedText the assertion text that the certified evaluator reads, or {@code null} if the evaluator reads the
 	 *   text that the user wrote
 	 * @param evidence what evaluator selection did before it certified the tier, or {@code null}
 	 * @throws NullPointerException if {@code harness}, {@code testId}, {@code assertionId} or {@code resolution} are

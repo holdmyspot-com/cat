@@ -156,7 +156,7 @@ public final class TrialRun
 	}
 
 	/**
-	 * How many fresh sessions of its certified tier check each evaluated assertion of a trial.
+	 * How many fresh sessions of its certified evaluator check each evaluated assertion of a trial.
 	 */
 	private static final int CHECKS_PER_ASSERTION = 2;
 	private final Object checkpointLock = new Object();
@@ -1290,7 +1290,7 @@ public final class TrialRun
 	/**
 	 * Returns the verdict of one of a check's sessions.
 	 *
-	 * @param tier    the certified tier that the session ran under
+	 * @param tier    the tier of the certified evaluator that the session ran under
 	 * @param decided the session's decision
 	 * @return the verdict, with the tier's agent, model and effort
 	 */
@@ -1577,7 +1577,7 @@ public final class TrialRun
 	}
 
 	/**
-	 * One of the two sessions in which an assertion's certified tier evaluates a trial, as a consistency check.
+	 * One of the two sessions in which an assertion's certified evaluator evaluates a trial, as a consistency check.
 	 *
 	 * @param batch the batch that the trial belongs to
 	 * @param position the trial's position

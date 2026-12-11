@@ -562,7 +562,7 @@ public final class EvaluatorAuditTest
 
 	/**
 	 * Verifies that the xhigh-tier evaluator audits an assertion on the text that the user wrote, though the certified
-	 * tier decided it on a tuned text.
+	 * evaluator decided it on a tuned text.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */

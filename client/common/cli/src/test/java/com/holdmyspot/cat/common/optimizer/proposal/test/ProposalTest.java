@@ -6281,9 +6281,9 @@ public final class ProposalTest
 	}
 
 	/**
-	 * Verifies that the evaluator selection section shows, for each evaluated assertion and harness, the certified
-	 * tier with its model and effort, each rewrite beside the original, each measurable condition, each changed
-	 * expected verdict, each faulty trial with its reason, each pilot trial on which the two cheapest verdicts
+	 * Verifies that the evaluator selection section shows, for each evaluated assertion and harness, the tier of the
+	 * certified evaluator with its model and effort, each rewrite beside the original, each measurable condition, each
+	 * changed expected verdict, each faulty trial with its reason, each pilot trial on which the two cheapest verdicts
 	 * differed, and each used cache entry's pair, reuse, first-round count and wording sensitivity check result.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected

@@ -37,10 +37,10 @@ public final class CertificationTermsTest
 		"(?<![A-Za-z])(?:not[ _-]certified|uncertified|[`\"*]certified[`\"*])(?![A-Za-z])", Pattern.CASE_INSENSITIVE);
 	/**
 	 * The text that may follow {@code certified} when the word describes an evaluator and not a candidate prompt: a
-	 * certified evaluator or certified tier is an evaluator that passed assertion certification.
+	 * certified evaluator is an evaluator whose tier passed assertion certification.
 	 */
 	private static final Pattern EVALUATOR_SENSE = Pattern.compile(
-		"^[ _-]?(?:evaluators?|tiers?|agents?|settings?)(?![A-Za-z])", Pattern.CASE_INSENSITIVE);
+		"^[ _-]?(?:evaluators?|agents?|settings?)(?![A-Za-z])", Pattern.CASE_INSENSITIVE);
 	/**
 	 * The names that keep the bare noun: the report's reason code for a campaign without a record, the words of the
 	 * user that the design quotes verbatim, and the folders and files of the evidence that the plan records under the
@@ -48,7 +48,7 @@ public final class CertificationTermsTest
 	 */
 	private static final List<String> ALLOWED = List.of("no_campaign_or_certification_record",
 		"development and certification like", "incorporate the certification round", "testing aspect of certification",
-		"Pin certification to", "*certification* alone", "`certification` alone", "keep *certified* in this sense",
+		"Pin certification to", "*certification* alone", "`certification` alone", "keeps *certified* in this sense",
 		"/certification-index-", "certification-evidence-IZMpai");
 	/**
 	 * The words that precede a qualified noun or status word.
@@ -62,11 +62,12 @@ public final class CertificationTermsTest
 		Pattern.CASE_INSENSITIVE);
 	/**
 	 * The heading of a plan item that records a rename and therefore names the replaced words: the item that renames
-	 * the certification terms and the item that renames the evaluator trial terms, whose reason code
-	 * {@code stale_certification} it replaces.
+	 * the certification terms, the item that renames the evaluator trial terms, whose reason code
+	 * {@code stale_certification} it replaces, and the item that retires {@code certified tier}.
 	 */
 	private static final Pattern RENAME_ITEM = Pattern.compile(
-		"^###.*(?:prompt certification.*assertion certification|made-up trial.*evaluator trial).*");
+		"^###.*(?:prompt certification.*assertion certification|made-up trial.*evaluator trial|" +
+			"certified evaluator.*certified tier).*");
 
 	/**
 	 * Creates a test instance.
@@ -112,7 +113,7 @@ public final class CertificationTermsTest
 		requireThat(violations("It is prompt not certified: inconclusive").size(), "promptNotStatus").isEqualTo(0);
 		requireThat(violations("The candidate is not certified").size(), "bareNotStatus").isEqualTo(1);
 		requireThat(violations("An uncertified delivery").size(), "bareUncertified").isEqualTo(1);
-		requireThat(violations("The certified evaluator and its certified tier").size(), "evaluatorSense").
+		requireThat(violations("The certified evaluator and its setting").size(), "evaluatorSense").
 			isEqualTo(0);
 		requireThat(violations("PROMPT_CERTIFIED and IMPROVED_PROMPT_NOT_CERTIFIED").size(), "constants").isEqualTo(0);
 		requireThat(violations("NOT_CERTIFIED").size(), "bareConstant").isEqualTo(1);

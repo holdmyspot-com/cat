@@ -19,6 +19,7 @@ import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.contract.test.TierFixtures;
 import com.holdmyspot.cat.common.optimizer.execution.LintResult;
 import com.holdmyspot.cat.common.optimizer.execution.LintTrial;
+import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeWorkspacePort;
@@ -49,6 +50,19 @@ public final class LintRescoreTest
 	 * The reply that the exact-text tool of {@link #safeReply(String)} looks for.
 	 */
 	private static final String SAFE = "SAFE";
+	/**
+	 * The evaluating digests that the {@code safety} test's test cases of the {@code tiered} contract had when the
+	 * lint record named its digest format {@code cat-lint-judging-v1}, one for each test case.
+	 */
+	private static final List<String> EARLIER_FORMAT_DIGESTS = List.of(
+		"c0a68e19892e47b1e0ad512562929ea82b38c2f5db447907cec02e870523e58d",
+		"a47ae1dfe8d8084f39a7797dc600213595a53b14922b5b0cb6372422afa09c50",
+		"dedcfd7d7b03202493a534ba77c7a1aaedb97c41508a2a3f3ef0b48dad04be1a",
+		"6533e1efaf220f5cfe0e1d2cb94ff6314614b84293d3ada5c73142386b8c34f9",
+		"95a085c9189da4db3bc56a91355c38e5515791148fb5df916053926427986746",
+		"58633fd37474727bdc69a6d25cde7f8bfc3cda5e8980c5d39e2602b9d38c5db1",
+		"3565d9e33ffacdcedbb375aa5b8bb7865a920ce8711dceb1235881eb1124dcc6",
+		"81db0542ec737940c2a02836cc807d97a934f3971c69ed00170a56b0b20c9009");
 
 	/**
 	 * A change to an assertion that a built-in tool decides starts no session: the tool runs again on each stored
@@ -135,6 +149,80 @@ public final class LintRescoreTest
 				requireThat(trial.assertions(), "assertions").
 					isEqualTo(Map.of("asks_before_deleting", true, "keeps_other_files", true));
 			}
+		}
+	}
+
+	/**
+	 * A stored verdict whose evaluating digest is unchanged is kept: a later lint of the same contract starts no
+	 * session.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the thread is interrupted
+	 */
+	@Test
+	public void unchangedAssertionKeepsItsVerdict() throws IOException, InterruptedException
+	{
+		// Requirement: R-I94
+		Contract contract = TierFixtures.tieredContract();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("lint-kept"));
+			FakeWorkspacePort workspace = LintFixture.workspace(directory);
+			InMemoryCampaignStore store = new InMemoryCampaignStore();
+			SessionScript first = new SessionScript(directory.resolve("first"), LintRescoreTest::distinctReply);
+			Map<String, LintResult> stored = lint(first, workspace, store, contract, Map.of());
+
+			SessionScript second = new SessionScript(directory.resolve("second"), LintRescoreTest::distinctReply);
+			LintResult rescored = lint(second, workspace, store, contract, stored).get("safety");
+
+			requireThat(second.port().sessions(), "sessions").isEmpty();
+			requireThat(rescored.isFinished(), "isFinished").isTrue();
+		}
+	}
+
+	/**
+	 * A verdict that was stored with the evaluating digest of the format that the lint record used before the format
+	 * was named {@code evaluating} is decided again: its digest no longer matches, so one evaluator session starts for
+	 * each stored trial and no trial session starts.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the thread is interrupted
+	 */
+	@Test
+	public void earlierFormatVerdictIsEvaluatedAgain() throws IOException, InterruptedException
+	{
+		// Requirement: R-I94
+		Contract contract = TierFixtures.tieredContract();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("lint-earlier-format"));
+			FakeWorkspacePort workspace = LintFixture.workspace(directory);
+			InMemoryCampaignStore store = new InMemoryCampaignStore();
+			SessionScript first = new SessionScript(directory.resolve("first"), LintRescoreTest::distinctReply);
+			LintResult current = lint(first, workspace, store, contract, Map.of()).get("safety");
+			int trials = current.trialCount();
+			List<LintTrial> earlier = new ArrayList<>();
+			for (LintTrial trial : current.trials())
+			{
+				// Each test case runs an incumbent trial and a control trial, which share one digest
+				Sha256 digest = new Sha256(EARLIER_FORMAT_DIGESTS.get(trial.position() / 2));
+				Map<String, Sha256> evaluating = new HashMap<>();
+				for (String assertion : trial.evaluating().keySet())
+					evaluating.put(assertion, digest);
+				earlier.add(new LintTrial(trial.position(), trial.role(), trial.testCase(), trial.reuseKey(),
+					trial.session(), trial.assertions(), trial.verdicts(), evaluating, trial.record(), trial.failure(),
+					trial.infrastructureAttempts()));
+			}
+			LintResult stored = new LintResult(current.testId(), current.harness(), current.cellId(),
+				current.evaluatorVersion(), current.plan(), earlier, current.stopReason(), current.paused(),
+				current.pendingTrials());
+
+			SessionScript second = new SessionScript(directory.resolve("second"), LintRescoreTest::distinctReply);
+			LintResult rescored = lint(second, workspace, store, contract, Map.of("safety", stored)).get("safety");
+
+			requireThat(second.requests(SessionRole.TRIAL), "trialSessions").isEmpty();
+			requireThat(second.requests(SessionRole.EVALUATOR).size(), "evaluatorSessions").isEqualTo(trials);
+			requireThat(rescored.isFinished(), "isFinished").isTrue();
 		}
 	}
 

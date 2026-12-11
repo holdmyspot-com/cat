@@ -20,8 +20,8 @@ import org.testng.annotations.Test;
 
 /**
  * Tests that the audit of a guard pilot trial counts the trial as a candidate of its assertion, audits the trials that
- * the campaign's audit sampling covers and each trial on which the certified tier's two verdicts differ, and queues
- * the disagreements with the xhigh-tier evaluator's verdict and the trial's final response.
+ * the campaign's audit sampling covers and each trial on which the certified evaluator's two verdicts differ, and
+ * queues the disagreements with the xhigh-tier evaluator's verdict and the trial's final response.
  */
 public final class PilotAuditLogTest
 {
@@ -32,8 +32,8 @@ public final class PilotAuditLogTest
 	private static final int SAMPLE = Driver.AUDIT_SAMPLE;
 
 	/**
-	 * A trial on which both certified-tier verdicts agree with the xhigh-tier evaluator's is audited and queues no
-	 * disagreement.
+	 * A trial on which both verdicts of the certified evaluator agree with the xhigh-tier evaluator's is audited and
+	 * queues no disagreement.
 	 *
 	 * @throws IOException if the store cannot be written
 	 */
@@ -52,8 +52,8 @@ public final class PilotAuditLogTest
 	}
 
 	/**
-	 * A trial on which both certified-tier verdicts differ from the xhigh-tier evaluator's joins the queue with the
-	 * trial's final response, and the entry names the pilot trial.
+	 * A trial on which both verdicts of the certified evaluator differ from the xhigh-tier evaluator's joins the queue
+	 * with the trial's final response, and the entry names the pilot trial.
 	 *
 	 * @throws IOException if the store cannot be written
 	 */
@@ -79,8 +79,8 @@ public final class PilotAuditLogTest
 	}
 
 	/**
-	 * When the certified tier's two verdicts differ, the entry holds the verdict that the xhigh-tier evaluator did not
-	 * give, so that the queue names the verdict that the audit disputes.
+	 * When the certified evaluator's two verdicts differ, the entry holds the verdict that the xhigh-tier evaluator did
+	 * not give, so that the queue names the verdict that the audit disputes.
 	 *
 	 * @throws IOException if the store cannot be written
 	 */
@@ -100,7 +100,7 @@ public final class PilotAuditLogTest
 
 	/**
 	 * A trial after the audit sample's first {@value Driver#AUDIT_SAMPLE}, in a campaign that has no audit seed yet, is
-	 * counted as a candidate and audited only if the certified tier's two verdicts differ.
+	 * counted as a candidate and audited only if the certified evaluator's two verdicts differ.
 	 *
 	 * @throws IOException if the store cannot be written
 	 */
@@ -176,8 +176,8 @@ public final class PilotAuditLogTest
 	/**
 	 * Returns the audit of a Claude pilot trial of the {@value #ASSERTION} assertion.
 	 *
-	 * @param first  the verdict of the certified tier's first session
-	 * @param second the verdict of the certified tier's second session
+	 * @param first  the verdict of the certified evaluator's first session
+	 * @param second the verdict of the certified evaluator's second session
 	 * @param xhigh  the verdict of the pilot's xhigh-tier evaluator
 	 * @return the audit
 	 */
@@ -190,8 +190,8 @@ public final class PilotAuditLogTest
 	 * Returns the audit of a pilot trial of the {@value #ASSERTION} assertion.
 	 *
 	 * @param harness the harness whose trial it is, or {@code null} if the pilot names none
-	 * @param first   the verdict of the certified tier's first session
-	 * @param second  the verdict of the certified tier's second session
+	 * @param first   the verdict of the certified evaluator's first session
+	 * @param second  the verdict of the certified evaluator's second session
 	 * @param xhigh   the verdict of the pilot's xhigh-tier evaluator
 	 * @return the audit
 	 */

@@ -11,7 +11,7 @@ import java.util.List;
  *
  * @param rewrites       how many times the contract author rewrote the assertion's text for the harness
  * @param attempts       how many validation attempts the harness's tiers made
- * @param trialCount     N: how many trials of assertion certification the certified tier's verdicts matched
+ * @param trialCount     N: how many trials of assertion certification the certified evaluator's verdicts matched
  * @param weakerCheck    {@code true} if two sessions of one harness's xhigh-tier evaluator, and not the xhigh-tier
  *                       evaluators of two harnesses, cross-checked the mismatches
  * @param replacedTrials the trials of assertion certification that were faulty, each with the trial that took its place

@@ -35,7 +35,7 @@ import java.util.TreeMap;
 public final class LintKeys
 {
 	private static final String REUSE_FORMAT = "cat-lint-reuse-key-v1";
-	private static final String EVALUATING_FORMAT = "cat-lint-judging-v1";
+	private static final String EVALUATING_FORMAT = "cat-lint-evaluating-v1";
 
 	/**
 	 * Prevents instantiation.

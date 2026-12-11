@@ -10,7 +10,7 @@ import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolu
  * <p>
  * <b>Thread Safety:</b> This class is immutable and thread-safe.
  *
- * @param resolution the model and effort of the certified tier, which the check's sessions run under
+ * @param resolution the model and effort of the tier of the certified evaluator, which the check's sessions run under
  * @param text       the assertion's frozen text, which the tier reads
  */
 public record PilotCheck(AssertionEvaluatorTierResolution resolution, String text)
@@ -18,7 +18,7 @@ public record PilotCheck(AssertionEvaluatorTierResolution resolution, String tex
 	/**
 	 * Creates a check.
 	 *
-	 * @param resolution the model and effort of the certified tier
+	 * @param resolution the model and effort of the tier of the certified evaluator
 	 * @param text       the assertion's frozen text
 	 * @throws NullPointerException     if any argument is null
 	 * @throws IllegalArgumentException if {@code text} is blank

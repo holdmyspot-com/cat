@@ -20,8 +20,8 @@ import java.util.List;
  * <p>
  * <b>Thread Safety:</b> This class is immutable and thread-safe.
  *
- * @param trialCount  N: how many trials of assertion certification the certified tier's verdicts matched, 59 when a
- *   tier passed, otherwise 0
+ * @param trialCount  N: how many trials of assertion certification the certified evaluator's verdicts matched, 59
+ *   when a tier passed, otherwise 0
  * @param weakerCheck {@code true} if two sessions of one harness's xhigh-tier evaluator cross-checked the mismatches
  * @param attempts    each validation attempt, in order
  */

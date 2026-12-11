@@ -1268,8 +1268,8 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Returns an assertion with the text that its certified tier was tuned to, if the contract records one that is still
-	 * certified.
+	 * Returns an assertion with the text that its certified evaluator was tuned to, if the contract records one that is
+	 * still certified.
 	 *
 	 * @param contract the campaign's contract
 	 * @param testId the identifier of the assertion's test
@@ -1734,7 +1734,7 @@ public final class Driver implements AutoCloseable
 	 * that a tier decided on a tuned text.
 	 *
 	 * @param testId the identifier of the assertion's test
-	 * @param assertion the assertion, with the text that the certified tier read
+	 * @param assertion the assertion, with the text that the certified evaluator read
 	 * @return the assertion with the contract's text
 	 */
 	private EvaluatedAssertion userText(String testId, EvaluatedAssertion assertion)

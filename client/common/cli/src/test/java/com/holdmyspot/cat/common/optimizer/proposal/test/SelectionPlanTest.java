@@ -66,13 +66,14 @@ public final class SelectionPlanTest
 	}
 
 	/**
-	 * Verifies that the pilot checks the assertions that a certified tier below the xhigh tier decides, with the tier
-	 * and the tuned text, and checks no assertion that the xhigh tier decides or that has no valid selection.
+	 * Verifies that the pilot checks the assertions that a certified evaluator that runs below the xhigh tier decides,
+	 * with the tier and the tuned text, and checks no assertion that the xhigh tier decides or that has no valid
+	 * selection.
 	 *
 	 * @throws IOException if a tier cannot be resolved
 	 */
 	@Test
-	public void pilotChecksTheCertifiedTiers() throws IOException
+	public void pilotChecksTheCertifiedEvaluators() throws IOException
 	{
 		// Requirement: R-L28
 		Contract contract = SelectionFixtures.contractWithSecondAssertion("The summary states its tone.");

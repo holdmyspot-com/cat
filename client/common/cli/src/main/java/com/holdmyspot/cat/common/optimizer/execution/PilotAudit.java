@@ -27,8 +27,8 @@ public record PilotAudit(Harness harness, String testId, String trialName, Sessi
 	 * The verdicts on one checked assertion of the trial.
 	 *
 	 * @param assertionId the identifier of the assertion
-	 * @param first       the verdict of the certified tier's first session
-	 * @param second      the verdict of the certified tier's second session
+	 * @param first       the verdict of the certified evaluator's first session
+	 * @param second      the verdict of the certified evaluator's second session
 	 * @param xhigh       the verdict of the pilot's xhigh-tier evaluator, which decided the trial's pass
 	 */
 	public record Assertion(String assertionId, EvaluatorVerdict first, EvaluatorVerdict second,
@@ -38,8 +38,8 @@ public record PilotAudit(Harness harness, String testId, String trialName, Sessi
 		 * Creates the verdicts on an assertion.
 		 *
 		 * @param assertionId the identifier of the assertion
-		 * @param first       the verdict of the certified tier's first session
-		 * @param second      the verdict of the certified tier's second session
+		 * @param first       the verdict of the certified evaluator's first session
+		 * @param second      the verdict of the certified evaluator's second session
 		 * @param xhigh       the verdict of the pilot's xhigh-tier evaluator
 		 * @throws NullPointerException     if any argument is null
 		 * @throws IllegalArgumentException if {@code assertionId} is blank
@@ -53,7 +53,7 @@ public record PilotAudit(Harness harness, String testId, String trialName, Sessi
 		}
 
 		/**
-		 * Indicates whether the certified tier's two verdicts differ.
+		 * Indicates whether the certified evaluator's two verdicts differ.
 		 *
 		 * @return {@code true} if one session passed the trial and the other failed it
 		 */
@@ -63,7 +63,7 @@ public record PilotAudit(Harness harness, String testId, String trialName, Sessi
 		}
 
 		/**
-		 * Returns the certified tier's verdict that the audit compares with the xhigh-tier evaluator's: the first
+		 * Returns the certified evaluator's verdict that the audit compares with the xhigh-tier evaluator's: the first
 		 * session's verdict that differs from it, or the first session's verdict if neither does.
 		 *
 		 * @return the verdict

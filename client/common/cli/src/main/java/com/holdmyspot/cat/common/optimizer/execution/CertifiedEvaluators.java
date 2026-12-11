@@ -85,7 +85,7 @@ final class CertifiedEvaluators
 	}
 
 	/**
-	 * Returns the text that the certified tier of an assertion reads in place of the text that the user wrote.
+	 * Returns the text that the certified evaluator of an assertion reads in place of the text that the user wrote.
 	 * <p>
 	 * The text is used while the recorded evaluator holds, which is when {@link #of} returns the recorded agent.
 	 *

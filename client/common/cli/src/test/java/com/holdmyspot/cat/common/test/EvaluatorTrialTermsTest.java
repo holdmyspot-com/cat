@@ -21,13 +21,14 @@ import org.testng.annotations.Test;
  * Tests that the design, the plan, the prompt resources and the code name a trial record that the contract author
  * writes to test an evaluator an {@code evaluator trial}, one whose expected verdict is wrong a
  * {@code faulty evaluator-trial}, the check that each set of evaluator trials depends on the assertion's wording the
- * {@code wording sensitivity check}, and the reasons for an xhigh-tier setting by what happened.
+ * {@code wording sensitivity check}, the reasons for an xhigh-tier setting by what happened, and the tier of a
+ * certified evaluator {@code the tier of the certified evaluator}, never a {@code certified tier}.
  * <p>
  * The scan covers {@code design.md} and {@code plan.md} in the repository root, the Markdown and JSON schema
  * resources that the build packages ({@code src/main/resources}), the project rules, and, for the phrases that only
  * the evaluator sense uses, the Java sources. A line that says it records an earlier name is skipped, and so are the
  * plan items that record a rename, which name the words that they replaced: an item whose heading holds an old
- * phrase.
+ * phrase, and the item that renames the certification terms.
  */
 public final class EvaluatorTrialTermsTest
 {
@@ -37,7 +38,7 @@ public final class EvaluatorTrialTermsTest
 	private static final Pattern EVALUATOR_SENSE = Pattern.compile(
 		"made[- _]?up[- _]?trial|void(?:ed)?[ _-]?trials?(?![A-Za-z(])|altered[- _]?assertion[- _]?check|" +
 			"alteredcheck|altered_check|refinement_exhausted|validation_failed|void_trial_cap|stale_certification|" +
-			"VoidTrial|VOID_TRIAL|faulty evaluator trial",
+			"VoidTrial|VOID_TRIAL|faulty evaluator trial|certified[ _-]?tiers?",
 		Pattern.CASE_INSENSITIVE);
 	/**
 	 * The word {@code voided} alone, which a text of the evaluator sense replaces by {@code faulty}.
@@ -55,7 +56,8 @@ public final class EvaluatorTrialTermsTest
 	private static final List<String> OLD_NAME_WORDS = List.of("made-up", "made up", "made_up", "madeup", "void trial",
 		"void-trial", "void_trial", "voidtrial", "voided", "altered assertion", "altered-assertion", "altered_assertion",
 		"alteredassertion", "alteredcheck", "altered_check", "refinement_exhausted", "validation_failed",
-		"stale_certification", "faulty evaluator trial");
+		"stale_certification", "faulty evaluator trial", "certified tier", "certified-tier", "certified_tier",
+		"certifiedtier");
 	/**
 	 * The Java files that name an earlier name because they read or convert it.
 	 */
@@ -63,6 +65,12 @@ public final class EvaluatorTrialTermsTest
 		"ProposalSchema.java", "SelectionFile.java", "SessionUsageRecordJson.java", "EnumNames.java",
 		"EarlierEvaluatorSelectionNamesTest.java", "EarlierEvaluatorTrialRoleNamesTest.java",
 		"CertificationTermsTest.java", "EvaluatorTrialTermsTest.java");
+	/**
+	 * The heading of the plan item that renames the certification terms, whose text says which words {@code certified}
+	 * stays in, including the phrase that a later item replaced.
+	 */
+	private static final Pattern CERTIFICATION_RENAME_ITEM = Pattern.compile(
+		"^###.*prompt certification.*assertion certification.*", Pattern.CASE_INSENSITIVE);
 	/**
 	 * Marks a line that records an earlier name on purpose.
 	 */
@@ -159,6 +167,12 @@ public final class EvaluatorTrialTermsTest
 		requireThat(violations("Earlier versions stored `validation_failed`", true).size(), "earlier").isEqualTo(0);
 		requireThat(violations("the voided problem type cases stay in the record", true).size(), "problemTypeCase").
 			isEqualTo(0);
+		requireThat(violations("The certified tier of an assertion", true).size(), "certifiedTier").isEqualTo(1);
+		requireThat(violations("The certified-tier verdicts", true).size(), "certifiedHyphenTier").isEqualTo(1);
+		requireThat(violations("The tier of the certified evaluator", true).size(), "tierOfEvaluator").isEqualTo(0);
+		requireThat(violations("The certified evaluator's tier", true).size(), "evaluatorsTier").isEqualTo(0);
+		requireThat(violations("pilotChecksCertifiedTierTwice", false).size(), "certifiedTierIdentifier").isEqualTo(1);
+		requireThat(mayHoldOldName("The certified tier of an assertion"), "certifiedTierName").isTrue();
 		requireThat(violations("Each MadeUpTrial", false).size(), "identifier").isEqualTo(1);
 		requireThat(violations("A long run is not voided mid-round", false).size(), "javaVoided").isEqualTo(0);
 		requireThat(mayHoldOldName("Each MadeUpTrial"), "oldName").isTrue();
@@ -271,7 +285,7 @@ public final class EvaluatorTrialTermsTest
 		{
 			++number;
 			if (line.startsWith("### "))
-				inRenameItem = EVALUATOR_SENSE.matcher(line).find();
+				inRenameItem = EVALUATOR_SENSE.matcher(line).find() || CERTIFICATION_RENAME_ITEM.matcher(line).matches();
 			if (inRenameItem)
 				continue;
 			for (String message : violations(line, text))

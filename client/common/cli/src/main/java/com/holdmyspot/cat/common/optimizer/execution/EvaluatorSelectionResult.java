@@ -32,7 +32,7 @@ public record EvaluatorSelectionResult(List<EvaluatorTrial> trials, List<Harness
 	 *                      last validation attempt ended at the cap on faulty evaluator-trials, otherwise {@code null}
 	 * @param disagreements the trials on which the harness's last evaluated tier still disagreed, with that tier's
 	 *                      verdicts alone, empty when the tier agreed
-	 * @param assertionText the text that {@code evaluator} reads: the text of the cache entry for a certified tier's
+	 * @param assertionText the text that {@code evaluator} reads: the text of the cache entry for a certified evaluator's
 	 *                      pair, or the text that the user wrote when {@code evaluator} is the xhigh-tier evaluator
 	 * @param trials        the assertion tuning trials as the harness's last tier left them, each with its final
 	 *                      expected verdict, including each mismatched trial of assertion certification that joined them
@@ -117,8 +117,8 @@ public record EvaluatorSelectionResult(List<EvaluatorTrial> trials, List<Harness
 	 * What validation on trials of assertion certification decided for one harness.
 	 *
 	 * @param attempts   each validation attempt, in order, at each tier that reached validation
-	 * @param trialCount N: how many trials of assertion certification the certified tier's verdicts matched, 59 when a
-	 *                   tier passed, otherwise 0
+	 * @param trialCount N: how many trials of assertion certification the certified evaluator's verdicts matched, 59
+	 *                   when a tier passed, otherwise 0
 	 * @param weakerCheck {@code true} if a mismatch was cross-checked by two sessions of one harness's xhigh-tier
 	 *                   evaluator because only one harness was requested
 	 */

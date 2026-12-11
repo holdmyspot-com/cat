@@ -11,11 +11,11 @@ import java.io.IOException;
 
 /**
  * Records the audits of a campaign's guard pilot trials in the campaign's audit log. Each assertion that the certified
- * tier checked counts as a candidate trial of its assertion. A trial is audited if the campaign's audit sampling covers
- * it, as it covers the trials of the campaign's own evaluators, or if the certified tier's two verdicts on it differ. A
- * campaign with no audit seed audits the first {@value Driver#AUDIT_SAMPLE} candidates of an assertion. The xhigh-tier
- * evaluator's verdict on the pilot trial is the audit, so that the pilot starts no further session. An audit that the
- * certified verdict contradicts joins the queue with the trial's final response.
+ * evaluator checked counts as a candidate trial of its assertion. A trial is audited if the campaign's audit sampling
+ * covers it, as it covers the trials of the campaign's own evaluators, or if the certified evaluator's two verdicts on
+ * it differ. A campaign with no audit seed audits the first {@value Driver#AUDIT_SAMPLE} candidates of an assertion.
+ * The xhigh-tier evaluator's verdict on the pilot trial is the audit, so that the pilot starts no further session. An
+ * audit that the certified verdict contradicts joins the queue with the trial's final response.
  * <p>
  * <b>Thread Safety:</b> This class is not thread-safe. The pilot's run thread is its only user.
  */
