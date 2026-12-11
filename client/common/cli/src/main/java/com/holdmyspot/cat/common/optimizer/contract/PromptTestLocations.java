@@ -33,9 +33,14 @@ public final class PromptTestLocations
 	 */
 	private static final String MARKDOWN = ".md";
 	/**
-	 * The name of a target's certification history file in its scenario directory.
+	 * The name of a target's prompt certification history file in its scenario directory.
 	 */
-	private static final String CERTIFICATION_HISTORY = "certifications.json";
+	private static final String PROMPT_CERTIFICATION_HISTORY = "prompt-certifications.json";
+	/**
+	 * The name that earlier versions of CAT gave the history file. A delivery reads the history from it when the file
+	 * named {@value #PROMPT_CERTIFICATION_HISTORY} does not exist, and writes the history to the latter.
+	 */
+	private static final String EARLIER_HISTORY = "certifications.json";
 
 	/**
 	 * Prevents construction.
@@ -104,17 +109,32 @@ public final class PromptTestLocations
 	}
 
 	/**
-	 * Returns where a target keeps its certification history: the file {@value #CERTIFICATION_HISTORY} in the target's
-	 * scenario directory, beside its prompt test configuration.
+	 * Returns where a target keeps its prompt certification history: the file {@value #PROMPT_CERTIFICATION_HISTORY} in
+	 * the target's scenario directory, beside its prompt test configuration.
 	 *
 	 * @param target the guidance file, relative to the project
 	 * @return the history file, relative to the project
 	 * @throws NullPointerException     if {@code target} is null
 	 * @throws IllegalArgumentException if {@code target} is absolute
 	 */
-	public static Path certificationHistory(Path target)
+	public static Path promptCertificationHistory(Path target)
 	{
-		return scenarioDirectory(target).resolve(CERTIFICATION_HISTORY);
+		return scenarioDirectory(target).resolve(PROMPT_CERTIFICATION_HISTORY);
+	}
+
+	/**
+	 * Returns where earlier versions of CAT kept a target's prompt certification history: the file
+	 * {@value #EARLIER_HISTORY} in the target's scenario directory. A history that lies there is read when the file at
+	 * {@link #promptCertificationHistory(Path)} does not exist, and is never written.
+	 *
+	 * @param target the guidance file, relative to the project
+	 * @return the earlier history file, relative to the project
+	 * @throws NullPointerException     if {@code target} is null
+	 * @throws IllegalArgumentException if {@code target} is absolute
+	 */
+	public static Path earlierPromptCertificationHistory(Path target)
+	{
+		return scenarioDirectory(target).resolve(EARLIER_HISTORY);
 	}
 
 	/**
@@ -218,8 +238,8 @@ public final class PromptTestLocations
 	 * the directory of a {@value PromptTestFiles#SCENARIO} or the file of a scenario in an earlier format, each file or
 	 * directory inside a test root that a symbolic link in a cited prompt test's {@value PromptTestFiles#WORKSPACE}
 	 * reaches, each recorded file that a prompt test's workspace file was copied from outside its directory, the target's
-	 * prompt test configuration, which names the trial plugins, and the target's certification history, which holds
-	 * the results of earlier certifications.
+	 * prompt test configuration, which names the trial plugins, and the target's prompt certification history, which
+	 * holds the results of earlier prompt certifications.
 	 *
 	 * @param contract the contract
 	 * @param target   the campaign target, relative to the project
@@ -254,7 +274,8 @@ public final class PromptTestLocations
 		for (Location location : of(tests, target).values())
 			excluded.add(location.directory());
 		excluded.add(PromptConfiguration.location(target));
-		excluded.add(certificationHistory(target));
+		excluded.add(promptCertificationHistory(target));
+		excluded.add(earlierPromptCertificationHistory(target));
 		for (PromptTest test : tests)
 		{
 			for (WorkspaceFile workspaceFile : test.workspaceFiles())

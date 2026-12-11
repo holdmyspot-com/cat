@@ -11,33 +11,34 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The parameters of a certification's claim: each certified cell's pass probability exceeds
+ * The parameters of a prompt certification's claim: each prompt certified cell's pass probability exceeds
  * {@code minimumPassRate}, comparisons are implied when that rate is at least one minus {@code controlMargin}, and
- * the error probability is at most the certification level {@code α_i}.
+ * the error probability is at most the prompt certification level {@code α_i}.
  * <p>
- * A certification proves its claim and every weaker one. A claim implies another when its minimum pass rate is at
- * least the other's, its certification level is at most the other's, and either its comparison margin is at most the
- * other's or its pass rate implies the other's comparisons.
+ * A prompt certification proves its claim and every weaker one. A claim implies another when its minimum pass rate is
+ * at least the other's, its prompt certification level is at most the other's, and either its comparison margin is at
+ * most the other's or its pass rate implies the other's comparisons.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
- * @param minimumPassRate the pass probability that each certified cell exceeds
+ * @param minimumPassRate the pass probability that each prompt certified cell exceeds
  * @param controlMargin the maximum deficit from 1 at which comparisons are implied
- * @param level the certification level {@code α_i} of the attempt
+ * @param level the prompt certification level {@code α_i} of the attempt
  */
-public record CertificationParameters(BigDecimal minimumPassRate, BigDecimal controlMargin, SignificanceLevel level)
+public record PromptCertificationParameters(BigDecimal minimumPassRate, BigDecimal controlMargin,
+	SignificanceLevel level)
 {
 	/**
 	 * Creates the parameters.
 	 *
-	 * @param minimumPassRate the pass probability that each certified cell exceeds
+	 * @param minimumPassRate the pass probability that each prompt certified cell exceeds
 	 * @param controlMargin the maximum deficit from 1 at which comparisons are implied
-	 * @param level the certification level {@code α_i} of the attempt
+	 * @param level the prompt certification level {@code α_i} of the attempt
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code minimumPassRate} is not between 0 and 1, exclusive, or if
 	 *   {@code controlMargin} is not between 0, inclusive, and 1, exclusive
 	 */
-	public CertificationParameters
+	public PromptCertificationParameters
 	{
 		requireThat(minimumPassRate, "minimumPassRate").isGreaterThan(BigDecimal.ZERO).
 			isLessThan(BigDecimal.ONE);
@@ -49,17 +50,17 @@ public record CertificationParameters(BigDecimal minimumPassRate, BigDecimal con
 	/**
 	 * Returns the parameters that this version of CAT certifies an attempt under.
 	 *
-	 * @param certificationIndex the attempt's certification index, numbered from 1 across the campaign
+	 * @param promptCertificationIndex the attempt's prompt certification index, numbered from 1 across the campaign
 	 * @param minimumPassRate the campaign's minimum pass rate {@code p_min}
 	 * @return the parameters
 	 * @throws NullPointerException if {@code minimumPassRate} is null
-	 * @throws IllegalArgumentException if {@code certificationIndex} is not positive, or if {@code minimumPassRate}
+	 * @throws IllegalArgumentException if {@code promptCertificationIndex} is not positive, or if {@code minimumPassRate}
 	 *   is not between 0 and 1, exclusive
 	 */
-	public static CertificationParameters current(int certificationIndex, BigDecimal minimumPassRate)
+	public static PromptCertificationParameters current(int promptCertificationIndex, BigDecimal minimumPassRate)
 	{
-		return new CertificationParameters(minimumPassRate, PairedComparison.MARGIN,
-			ErrorBudget.certificationLevel(certificationIndex));
+		return new PromptCertificationParameters(minimumPassRate, PairedComparison.MARGIN,
+			ErrorBudget.promptCertificationLevel(promptCertificationIndex));
 	}
 
 	/**
@@ -90,19 +91,19 @@ public record CertificationParameters(BigDecimal minimumPassRate, BigDecimal con
 	 * @return the parameters, in declaration order; empty if this claim implies {@code other}
 	 * @throws NullPointerException if {@code other} is null
 	 */
-	public List<CertificationParameter> notImplying(CertificationParameters other)
+	public List<PromptCertificationParameter> notImplying(PromptCertificationParameters other)
 	{
 		requireThat(other, "other").isNotNull();
-		List<CertificationParameter> parameters = new ArrayList<>();
+		List<PromptCertificationParameter> parameters = new ArrayList<>();
 		if (minimumPassRate.compareTo(other.minimumPassRate) < 0)
-			parameters.add(CertificationParameter.MINIMUM_PASS_RATE);
+			parameters.add(PromptCertificationParameter.MINIMUM_PASS_RATE);
 		boolean needsLowerMargin = controlMargin.compareTo(other.controlMargin) > 0 &&
 			minimumPassRate.compareTo(BigDecimal.ONE.subtract(other.controlMargin)) < 0;
 		if (needsLowerMargin)
-			parameters.add(CertificationParameter.CONTROL_MARGIN);
+			parameters.add(PromptCertificationParameter.CONTROL_MARGIN);
 		// A larger threshold is a smaller level
 		if (level.threshold().compareTo(other.level.threshold()) < 0)
-			parameters.add(CertificationParameter.CERTIFICATION_LEVEL);
+			parameters.add(PromptCertificationParameter.PROMPT_CERTIFICATION_LEVEL);
 		return parameters;
 	}
 }

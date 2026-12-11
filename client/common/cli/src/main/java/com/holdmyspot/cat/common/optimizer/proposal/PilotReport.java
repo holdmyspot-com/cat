@@ -166,7 +166,7 @@ final class PilotReport
 					append(minimumPassRate.movePointRight(2).stripTrailingZeros().toPlainString()).
 					append("%. A guard should pass almost always without the target prompts, so the assertion may be " +
 						"misclassified, its test cases may be too hard, or the agent may really fail it without the " +
-						"prompts. A control comparison on it needs many pairs or ends the certification attempt.");
+						"prompts. A control comparison on it needs many pairs or ends the prompt certification attempt.");
 			}
 			text.append('\n');
 			failuresByClass(text, pilot, id);

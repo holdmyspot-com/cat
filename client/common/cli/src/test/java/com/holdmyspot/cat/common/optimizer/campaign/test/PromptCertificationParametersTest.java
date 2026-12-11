@@ -2,8 +2,8 @@ package com.holdmyspot.cat.common.optimizer.campaign.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationParameter;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationParameters;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationParameter;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationParameters;
 import com.holdmyspot.cat.common.optimizer.statistics.SignificanceLevel;
 
 import java.math.BigDecimal;
@@ -14,14 +14,14 @@ import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
- * Tests the comparison margin retained in a certification claim.
+ * Tests the comparison margin retained in a prompt certification claim.
  */
-public final class CertificationParametersTest
+public final class PromptCertificationParametersTest
 {
 	/**
 	 * Creates the test.
 	 */
-	public CertificationParametersTest()
+	public PromptCertificationParametersTest()
 	{
 	}
 
@@ -38,11 +38,11 @@ public final class CertificationParametersTest
 				{new BigDecimal("0.90"), new BigDecimal("0.04"), new BigDecimal("0.05"), List.of()},
 				{new BigDecimal("0.90"), new BigDecimal("0.05"), new BigDecimal("0.05"), List.of()},
 				{new BigDecimal("0.90"), new BigDecimal("0.06"), new BigDecimal("0.05"),
-					List.of(CertificationParameter.CONTROL_MARGIN)},
+					List.of(PromptCertificationParameter.CONTROL_MARGIN)},
 				{new BigDecimal("0.90"), new BigDecimal("0.050"), new BigDecimal("0.05"), List.of()},
 				{new BigDecimal("0.95"), new BigDecimal("0.06"), new BigDecimal("0.05"), List.of()},
 				{new BigDecimal("0.949"), new BigDecimal("0.06"), new BigDecimal("0.05"),
-					List.of(CertificationParameter.CONTROL_MARGIN)}
+					List.of(PromptCertificationParameter.CONTROL_MARGIN)}
 			};
 	}
 
@@ -50,18 +50,18 @@ public final class CertificationParametersTest
 	 * Verifies that implication compares the retained and requested margins without rounding their decimal values.
 	 *
 	 * @param minimum the minimum pass rate in both claims
-	 * @param recordedMargin the margin retained by the certification
+	 * @param recordedMargin the margin retained by the prompt certification
 	 * @param requestedMargin the margin required by the current claim
 	 * @param expected the parameters that the recorded claim does not imply
 	 */
 	@Test(dataProvider = "marginCases")
 	public void marginDecidesImplication(BigDecimal minimum, BigDecimal recordedMargin, BigDecimal requestedMargin,
-		List<CertificationParameter> expected)
+		List<PromptCertificationParameter> expected)
 	{
 		// Requirement: R-M2
 		SignificanceLevel level = new SignificanceLevel(BigInteger.TEN);
-		CertificationParameters recorded = new CertificationParameters(minimum, recordedMargin, level);
-		CertificationParameters requested = new CertificationParameters(minimum, requestedMargin, level);
+		PromptCertificationParameters recorded = new PromptCertificationParameters(minimum, recordedMargin, level);
+		PromptCertificationParameters requested = new PromptCertificationParameters(minimum, requestedMargin, level);
 
 		requireThat(recorded.notImplying(requested), "notImplying").isEqualTo(expected);
 	}
@@ -73,14 +73,16 @@ public final class CertificationParametersTest
 	public void notImplyingKeepsDeclarationOrder()
 	{
 		// Requirement: R-M2
-		CertificationParameters recorded = new CertificationParameters(new BigDecimal("0.89"), new BigDecimal("0.06"),
+		PromptCertificationParameters recorded = new PromptCertificationParameters(new BigDecimal("0.89"),
+			new BigDecimal("0.06"),
 			new SignificanceLevel(BigInteger.valueOf(5)));
-		CertificationParameters requested = new CertificationParameters(new BigDecimal("0.90"), new BigDecimal("0.05"),
+		PromptCertificationParameters requested = new PromptCertificationParameters(new BigDecimal("0.90"),
+			new BigDecimal("0.05"),
 			new SignificanceLevel(BigInteger.TEN));
 
 		requireThat(recorded.notImplying(requested), "notImplying").isEqualTo(List.of(
-			CertificationParameter.MINIMUM_PASS_RATE, CertificationParameter.CONTROL_MARGIN,
-			CertificationParameter.CERTIFICATION_LEVEL));
+			PromptCertificationParameter.MINIMUM_PASS_RATE, PromptCertificationParameter.CONTROL_MARGIN,
+			PromptCertificationParameter.PROMPT_CERTIFICATION_LEVEL));
 	}
 
 	/**
@@ -109,7 +111,7 @@ public final class CertificationParametersTest
 	public void refusesInvalidMargin(BigDecimal margin)
 	{
 		// Requirement: R-M2
-		new CertificationParameters(new BigDecimal("0.90"), margin, new SignificanceLevel(BigInteger.TEN));
+		new PromptCertificationParameters(new BigDecimal("0.90"), margin, new SignificanceLevel(BigInteger.TEN));
 	}
 
 	/**
@@ -136,7 +138,7 @@ public final class CertificationParametersTest
 	public void refusesNullMargin(BigDecimal margin)
 	{
 		// Requirement: R-M2
-		new CertificationParameters(new BigDecimal("0.90"), margin, new SignificanceLevel(BigInteger.TEN));
+		new PromptCertificationParameters(new BigDecimal("0.90"), margin, new SignificanceLevel(BigInteger.TEN));
 	}
 
 	/**
@@ -163,7 +165,7 @@ public final class CertificationParametersTest
 	public void acceptsMargin(BigDecimal margin)
 	{
 		// Requirement: R-M2
-		CertificationParameters parameters = new CertificationParameters(new BigDecimal("0.90"), margin,
+		PromptCertificationParameters parameters = new PromptCertificationParameters(new BigDecimal("0.90"), margin,
 			new SignificanceLevel(BigInteger.TEN));
 
 		requireThat(parameters.controlMargin(), "controlMargin").isEqualTo(margin);
@@ -197,7 +199,7 @@ public final class CertificationParametersTest
 	public void comparisonsUseTheRecordedMargin(BigDecimal minimum, BigDecimal margin, boolean expected)
 	{
 		// Requirement: R-M6
-		CertificationParameters parameters = new CertificationParameters(minimum, margin,
+		PromptCertificationParameters parameters = new PromptCertificationParameters(minimum, margin,
 			new SignificanceLevel(BigInteger.TEN));
 
 		requireThat(parameters.comparisonsImplied(), "comparisonsImplied").isEqualTo(expected);

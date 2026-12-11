@@ -8,9 +8,9 @@ import com.holdmyspot.cat.common.runner.HarnessSandbox;
 import com.holdmyspot.cat.common.optimizer.cli.OwnerSandbox;
 import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.optimizer.campaign.Applicability;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationParameters;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationRecord;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationRecord.CellResult;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationParameters;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationRecord;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationRecord.CellResult;
 import com.holdmyspot.cat.common.optimizer.campaign.Choice;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementCondition;
@@ -25,7 +25,7 @@ import com.holdmyspot.cat.common.optimizer.cli.Commands;
 import com.holdmyspot.cat.common.optimizer.cli.Core;
 import com.holdmyspot.cat.common.optimizer.cli.InvalidCommandException;
 import com.holdmyspot.cat.common.optimizer.cli.OptimizerCore;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.PromptConfiguration;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveryResult;
@@ -34,8 +34,8 @@ import com.holdmyspot.cat.common.optimizer.execution.SliceSettings;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryChange;
 import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
-import com.holdmyspot.cat.common.optimizer.report.CertificationStatus;
-import com.holdmyspot.cat.common.optimizer.report.CertifiedEnvironment;
+import com.holdmyspot.cat.common.optimizer.report.PromptCertificationStatus;
+import com.holdmyspot.cat.common.optimizer.report.PromptCertifiedEnvironment;
 import com.holdmyspot.cat.common.optimizer.report.ReportEvidence;
 import com.holdmyspot.cat.common.optimizer.report.StatusReport;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort;
@@ -261,7 +261,7 @@ public final class CommandsTest
 			}
 
 			@Override
-			public CommandResult approve(String campaign, CertificationScope scope) throws CommandRefusedException,
+			public CommandResult approve(String campaign, PromptCertificationScope scope) throws CommandRefusedException,
 				IOException
 			{
 				calls.add("approve " + campaign + " " + scope.id());
@@ -343,6 +343,24 @@ public final class CommandsTest
 				"decide c1 MORE_EVIDENCE 0 3",
 				"decide c1 STOP 0 0",
 				"stop c1"));
+		}
+	}
+
+	/**
+	 * Verifies that {@code decide} accepts the earlier identifier of the choice to accept without prompt certification.
+	 */
+	@Test
+	public void decideAcceptsEarlierChoiceName() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Project project = Project.create(cleanup);
+			StringBuilder output = new StringBuilder();
+			project.run(List.of("decide", "c1", "accept_without_certification"), output);
+			project.run(List.of("decide", "c1", "accept_without_prompt_certification"), output);
+			requireThat(project.calls, "calls").isEqualTo(List.of(
+				"decide c1 ACCEPT_WITHOUT_PROMPT_CERTIFICATION 0 0",
+				"decide c1 ACCEPT_WITHOUT_PROMPT_CERTIFICATION 0 0"));
 		}
 	}
 
@@ -578,7 +596,7 @@ public final class CommandsTest
 	}
 
 	/**
-	 * Verifies that {@code approve} with an unknown certification scope is refused with every choice named.
+	 * Verifies that {@code approve} with an unknown prompt certification scope is refused with every choice named.
 	 */
 	@Test
 	public void approveNamesEveryScopeChoice() throws IOException
@@ -817,8 +835,8 @@ public final class CommandsTest
 	}
 
 	/**
-	 * Verifies that the usage text lists exactly the certification scopes that {@code approve} accepts, so that each
-	 * spelling it shows reaches the core.
+	 * Verifies that the usage text lists exactly the prompt certification scopes that {@code approve} accepts, so that
+	 * each spelling it shows reaches the core.
 	 */
 	@Test
 	public void usageListsAcceptedScopes() throws IOException
@@ -833,7 +851,7 @@ public final class CommandsTest
 			for (String alternative : alternatives.split("\\|"))
 				shown.add(alternative.strip());
 			List<String> accepted = new ArrayList<>();
-			for (CertificationScope scope : CertificationScope.values())
+			for (PromptCertificationScope scope : PromptCertificationScope.values())
 				accepted.add(scope.id());
 			requireThat(shown, "shown").isEqualTo(accepted);
 			for (String scope : shown)
@@ -1016,7 +1034,7 @@ public final class CommandsTest
 	public void printsDelivery() throws IOException
 	{
 		// Requirement: R-I2
-		DeliveryResult.Delivered delivered = new DeliveryResult.Delivered(Outcome.CERTIFIED,
+		DeliveryResult.Delivered delivered = new DeliveryResult.Delivered(Outcome.PROMPT_CERTIFIED,
 			new Applicability(Applicability.Status.HISTORICAL, true, List.of(MeasurementCondition.MODEL), List.of(),
 				List.of(MeasurementCondition.PROMPT_SOURCES)),
 			List.of(Path.of("prompts/a.md")), List.of(Path.of("notes.md")),
@@ -1029,7 +1047,7 @@ public final class CommandsTest
 				null, new DeliveryReport(delivered, delivered.applicability()), null));
 			JsonNode delivery = JSON.readTree(text).get("delivery_result");
 			requireThat(delivery.get("result").asString(), "result").isEqualTo("delivered");
-			requireThat(delivery.get("label").asString(), "label").isEqualTo("certified");
+			requireThat(delivery.get("label").asString(), "label").isEqualTo("prompt certified");
 			requireThat(delivery.get("diff").asString(), "diff").isEqualTo("diff --git a/prompts/a.md b/prompts/a.md");
 			requireThat(delivery.get("base_only_changes").get(0).asString(), "baseOnly").isEqualTo("notes.md");
 			requireThat(delivery.get("base_only_prompt_source_changes").get(0).asString(), "sources").
@@ -1048,9 +1066,9 @@ public final class CommandsTest
 	}
 
 	/**
-	 * Verifies that a certified delivery shows the environment that the certification was measured in.
+	 * Verifies that a prompt certified delivery shows the environment that the prompt certification was measured in.
 	 * <p>
-	 * A physical project and fresh command scope provide the real command renderer. The certification record and
+	 * A physical project and fresh command scope provide the real command renderer. The prompt certification record and
 	 * delivery result are supplied directly, preserving the environment-to-output boundary without a campaign run.
 	 */
 	@Test
@@ -1059,9 +1077,9 @@ public final class CommandsTest
 		// Requirement: R-M7
 		Applicability applicability = new Applicability(Applicability.Status.CURRENT, false, List.of(), List.of(),
 			List.of(MeasurementCondition.MODEL));
-		DeliveryResult.Delivered delivered = new DeliveryResult.Delivered(Outcome.CERTIFIED, applicability,
+		DeliveryResult.Delivered delivered = new DeliveryResult.Delivered(Outcome.PROMPT_CERTIFIED, applicability,
 			List.of(Path.of("CLAUDE.md")), List.of(), List.of(), "diff --git a/CLAUDE.md b/CLAUDE.md");
-		CertifiedEnvironment environment = CertifiedEnvironment.of(certificationRecord(1),
+		PromptCertifiedEnvironment environment = PromptCertifiedEnvironment.of(promptCertificationRecord(1),
 			applicability.unchecked());
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -1075,26 +1093,27 @@ public final class CommandsTest
 	}
 
 	/**
-	 * Verifies that the status of a target that only a certification history describes is one object with the
+	 * Verifies that the status of a target that only a prompt certification history describes is one object with the
 	 * latest record of each harness, with its index, scope and applicability, the earlier records, and a summary that
 	 * names them, and no campaign, harness, proposal file or delivery.
 	 */
 	@Test
-	public void printsCertificationRecord() throws IOException
+	public void printsPromptCertificationRecord() throws IOException
 	{
 		// Requirement: R-M6
-		CertificationRecord first = certificationRecord(1);
-		CertificationRecord record = certificationRecord(2);
+		PromptCertificationRecord first = promptCertificationRecord(1);
+		PromptCertificationRecord record = promptCertificationRecord(2);
 		Applicability applicability = new Applicability(Applicability.Status.HISTORICAL, true,
 			List.of(MeasurementCondition.EVALUATOR), List.of(), List.of(MeasurementCondition.MODEL));
 		JsonNode json;
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			json = JSON.readTree(Project.create(cleanup).render(ZoneOffset.UTC, CommandResult.of(new CertificationStatus(
-				List.of(new CertificationStatus.Latest(record, applicability)), List.of(first)))));
+			json = JSON.readTree(Project.create(cleanup).render(ZoneOffset.UTC,
+				CommandResult.of(new PromptCertificationStatus(
+				List.of(new PromptCertificationStatus.Latest(record, applicability)), List.of(first)))));
 		}
 
-		requireThat(json.get("status").asString(), "status").isEqualTo("certified");
+		requireThat(json.get("status").asString(), "status").isEqualTo("prompt certified");
 		requireThat(json.get("campaign").isNull(), "campaignIsNull").isTrue();
 		requireThat(json.get("target").asString(), "target").isEqualTo("CLAUDE.md");
 		requireThat(json.get("latest").size(), "latestSize").isEqualTo(1);
@@ -1113,13 +1132,13 @@ public final class CommandsTest
 		requireThat(applicabilityNode.get("unchecked").get(0).asString(), "unchecked").isEqualTo("model");
 		requireThat(json.get("harness").isNull(), "harnessIsNull").isTrue();
 		requireThat(json.get("summary").asString(), "summary").isEqualTo("""
-			Certification history of CLAUDE.md
-			Latest certification in provider-1: scope latest_versions (every cell of each model family's latest \
+			Prompt certification history of CLAUDE.md
+			Latest prompt certification in provider-1: scope latest_versions (every cell of each model family's latest \
 			version)
-			Attempt 2: certified (historical; changed: prompt_content, evaluator)
+			Attempt 2: prompt certified (historical; changed: prompt_content, evaluator)
 			  Not checked: trial model.
 
-			Certified for the following environment:
+			Prompt certified for the following environment:
 
 			provider-1 harness_version-1
 			Plugins: trial_plugins-1 (version not recorded)
@@ -1134,19 +1153,19 @@ public final class CommandsTest
 			the prompt, in the same container image.
 
 			Earlier deliveries:
-			  Attempt 1 in provider-1: certified, scope latest_versions""");
+			  Attempt 1 in provider-1: prompt certified, scope latest_versions""");
 		requireThat(json.get("proposal_file").isNull(), "proposalFileIsNull").isTrue();
 		requireThat(json.get("delivery_result").isNull(), "deliveryResultIsNull").isTrue();
 		requireThat(json.get("message").isNull(), "messageIsNull").isTrue();
 	}
 
 	/**
-	 * A joint certification reports one attempt with all measured harnesses and the frozen snapshot.
+	 * A joint prompt certification reports one attempt with all measured harnesses and the frozen snapshot.
 	 *
 	 * @throws IOException if the project fixture cannot be created
 	 */
 	@Test
-	public void printsJointCertificationRecord() throws IOException
+	public void printsJointPromptCertificationRecord() throws IOException
 	{
 		// Requirement: R-L9
 		MeasurementIdentity identity = new MeasurementIdentity(Map.of(), Map.of(
@@ -1155,12 +1174,13 @@ public final class CommandsTest
 		List<CellResult> cells = List.of(new CellResult("test", "codex:test", 100, 0, Map.of(), Map.of()),
 			new CellResult("test", "claude:test", 100, 0, Map.of(), Map.of()));
 		Sha256 snapshot = new Sha256("1".repeat(64));
-		CertificationRecord record = new CertificationRecord(Path.of("CLAUDE.md"), 1,
-			CertificationScope.LATEST_VERSIONS, CertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE),
+		PromptCertificationRecord record = new PromptCertificationRecord(Path.of("CLAUDE.md"), 1,
+			PromptCertificationScope.LATEST_VERSIONS, PromptCertificationParameters.current(1,
+			Contract.DEFAULT_MINIMUM_PASS_RATE),
 			cells, Map.of(), identity, Optional.of(snapshot));
 		Applicability applicability = new Applicability(Applicability.Status.CURRENT, false, List.of(), List.of());
-		CertificationStatus status = new CertificationStatus(
-			List.of(new CertificationStatus.Latest(record, applicability)), List.of());
+		PromptCertificationStatus status = new PromptCertificationStatus(
+			List.of(new PromptCertificationStatus.Latest(record, applicability)), List.of());
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			JsonNode json = JSON.readTree(Project.create(cleanup).render(ZoneOffset.UTC, CommandResult.of(status)));
@@ -1169,21 +1189,22 @@ public final class CommandsTest
 			requireThat(latest.get("evaluation_harnesses").toString(), "evaluationHarnesses").
 				isEqualTo("[\"claude\",\"codex\"]");
 			requireThat(latest.get("snapshot").asString(), "snapshot").isEqualTo(snapshot.hex());
-			requireThat(json.get("summary").asString(), "summary").contains("Latest certification in claude and codex");
+			requireThat(json.get("summary").asString(),
+				"summary").contains("Latest prompt certification in claude and codex");
 		}
 	}
 
 	/**
-	 * Returns a certification of {@code CLAUDE.md} under the latest-versions scope, measured by the default
+	 * Returns a prompt certification of {@code CLAUDE.md} under the latest-versions scope, measured by the default
 	 * conditions.
 	 *
-	 * @param index the certification index
+	 * @param index the prompt certification index
 	 * @return the record
 	 */
-	private static CertificationRecord certificationRecord(int index)
+	private static PromptCertificationRecord promptCertificationRecord(int index)
 	{
-		return new CertificationRecord(Path.of("CLAUDE.md"), index, CertificationScope.LATEST_VERSIONS,
-			CertificationParameters.current(index, Contract.DEFAULT_MINIMUM_PASS_RATE), List.of(), Map.of(),
+		return new PromptCertificationRecord(Path.of("CLAUDE.md"), index, PromptCertificationScope.LATEST_VERSIONS,
+			PromptCertificationParameters.current(index, Contract.DEFAULT_MINIMUM_PASS_RATE), List.of(), Map.of(),
 			Builder.OBSERVED);
 	}
 

@@ -8,7 +8,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Admission;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
 import com.holdmyspot.cat.common.optimizer.campaign.CellTier;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationAttempt;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationAttempt;
 import com.holdmyspot.cat.common.optimizer.campaign.Choice;
 import com.holdmyspot.cat.common.optimizer.campaign.FailedAssertion;
 import com.holdmyspot.cat.common.optimizer.campaign.Failure;
@@ -43,7 +43,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Tests the reproduction of a failed certification attempt's formal failures before any prompt author works on them.
+ * Tests the reproduction of a failed prompt certification attempt's formal failures before any prompt author works on
+ * them.
  */
 public final class ReproductionTest
 {
@@ -118,7 +119,7 @@ public final class ReproductionTest
 	}
 
 	/**
-	 * Returns a campaign builder whose first certification attempt failed with two formal failures of
+	 * Returns a campaign builder whose first prompt certification attempt failed with two formal failures of
 	 * {@link #WRONG_TONE} in {@code formatting@big/medium}, before any reproduction ran.
 	 *
 	 * @return the builder
@@ -129,7 +130,7 @@ public final class ReproductionTest
 	}
 
 	/**
-	 * Returns a campaign builder whose first certification attempt failed with two formal failures of
+	 * Returns a campaign builder whose first prompt certification attempt failed with two formal failures of
 	 * {@link #WRONG_TONE}, before any reproduction ran.
 	 *
 	 * @param harness the harness that started the campaign
@@ -142,7 +143,7 @@ public final class ReproductionTest
 		Header header = new Header("campaign-1", Path.of("/project").toAbsolutePath(),
 			Path.of("/project/AGENTS.md").toAbsolutePath(), harness, Lifecycle.ACTIVE);
 		return new Builder().header(header).confirmed(TierFixtures.tieredContract(), 1).working(1).readyBaseline().
-			readyDevelopment().certificationAttempt(1).failure(failure).failure(failure).outcome(Outcome.BELOW_MINIMUM);
+			readyDevelopment().promptCertificationAttempt(1).failure(failure).failure(failure).outcome(Outcome.BELOW_MINIMUM);
 	}
 
 	/**
@@ -159,8 +160,8 @@ public final class ReproductionTest
 	}
 
 	/**
-	 * Returns a campaign builder whose first certification attempt failed with the given formal failures, before any
-	 * reproduction ran.
+	 * Returns a campaign builder whose first prompt certification attempt failed with the given formal failures, before
+	 * any reproduction ran.
 	 *
 	 * @param failures the formal failures
 	 * @return the builder
@@ -170,7 +171,7 @@ public final class ReproductionTest
 		Header header = new Header("campaign-1", Path.of("/project").toAbsolutePath(),
 			Path.of("/project/AGENTS.md").toAbsolutePath(), Harness.CLAUDE, Lifecycle.ACTIVE);
 		Builder.AttemptBuilder attempt = new Builder().header(header).confirmed(TierFixtures.tieredContract(), 1).
-			working(1).readyBaseline().readyDevelopment().certificationAttempt(1);
+			working(1).readyBaseline().readyDevelopment().promptCertificationAttempt(1);
 		for (Failure failure : failures)
 			attempt = attempt.failure(failure);
 		return attempt.outcome(Outcome.BELOW_MINIMUM);
@@ -362,7 +363,7 @@ public final class ReproductionTest
 		Campaign campaign = failed().build();
 
 		requireThat(campaign.attempt(1).groups().size(), "groups").isEqualTo(1);
-		requireThat(campaign.reproducing().map(CertificationAttempt::index).orElse(0), "reproducing").isEqualTo(1);
+		requireThat(campaign.reproducing().map(PromptCertificationAttempt::index).orElse(0), "reproducing").isEqualTo(1);
 		requireThat(planned(campaign, Purpose.DEVELOPMENT), "development").isEmpty();
 		requireThat(planned(campaign, Purpose.REPRODUCTION), "reproduction").isEmpty();
 		requireThat(CommitGate.isMet(campaign), "isMet").isFalse();

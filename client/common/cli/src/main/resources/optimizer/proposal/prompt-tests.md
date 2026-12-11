@@ -69,7 +69,7 @@ content and link target. CAT replaces only declared names, so other text in doub
 
 ### Variables and test cases
 
-A test that always presents the same content cannot be certified fairly: prompt editing tunes the prompts on that
+A test that always presents the same content cannot be prompt certified fairly: prompt editing tunes the prompts on that
 content, so certifying on it measures them on their own training data. Every test therefore has variables, such as a
 file's name or content, the value that a turn asks about, or the wording of a turn. CAT refuses a test without one.
 

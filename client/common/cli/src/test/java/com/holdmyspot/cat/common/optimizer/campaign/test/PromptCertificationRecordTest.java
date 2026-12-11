@@ -6,19 +6,19 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.campaign.Applicability;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationAttempt;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationParameter;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationParameters;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationHistory;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationRecord.CellResult;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationRecord;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationAttempt;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationParameter;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationParameters;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationHistory;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationRecord.CellResult;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.Pairing;
 import com.holdmyspot.cat.common.optimizer.campaign.Lifecycle;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementCondition;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementIdentity;
 import com.holdmyspot.cat.common.optimizer.campaign.Outcome;
 import com.holdmyspot.cat.common.optimizer.campaign.PairCounts;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
@@ -27,7 +27,7 @@ import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.RegularFile;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
-import com.holdmyspot.cat.common.optimizer.store.CertificationHistoryJson;
+import com.holdmyspot.cat.common.optimizer.store.PromptCertificationHistoryJson;
 import com.holdmyspot.cat.common.test.RootedPaths;
 
 import java.io.IOException;
@@ -48,13 +48,13 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Tests the certification record that a certified delivery keeps in the project, and its file.
+ * Tests the prompt certification record that a prompt certified delivery keeps in the project, and its file.
  * <p>
  * The fixture campaign certified its second attempt under the two-cell contract, with the weakest-cell scope. The
  * attempt recorded one formal failure and a per-cell trial model. The delivered snapshot holds the target
  * {@code CLAUDE.md}, the derived prompt source {@code rules/style.md} and the non-prompt file {@code README.md}.
  */
-public final class CertificationRecordTest
+public final class PromptCertificationRecordTest
 {
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 	private static final Path ROOT = Path.of("/project").toAbsolutePath();
@@ -74,29 +74,30 @@ public final class CertificationRecordTest
 	/**
 	 * Creates the test.
 	 */
-	public CertificationRecordTest()
+	public PromptCertificationRecordTest()
 	{
 	}
 
 	/**
-	 * A certified attempt's record holds the certification index, the confirmed scope, the attempt's parameters, each
-	 * cell's counts with its test and the pairs of each control and incumbent comparison, the hash of each delivered
-	 * in-project prompt file and the attempt's measurement conditions, and its file reads back as the same record.
+	 * A prompt certified attempt's record holds the prompt certification index, the confirmed scope, the attempt's
+	 * parameters, each cell's counts with its test and the pairs of each control and incumbent comparison, the hash of
+	 * each delivered in-project prompt file and the attempt's measurement conditions, and its file reads back as the same
+	 * record.
 	 *
 	 * @throws IOException if the record file cannot be written or read
 	 */
 	@Test
-	public void recordHoldsTheCertification() throws IOException
+	public void recordHoldsThePromptCertification() throws IOException
 	{
 		// Requirement: R-M6
 		Campaign campaign = certifiedCampaign();
-		CertificationAttempt attempt = campaign.attempt(2);
+		PromptCertificationAttempt attempt = campaign.attempt(2);
 
-		CertificationRecord record = CertificationRecord.of(campaign, attempt, snapshot(), promptSources());
+		PromptCertificationRecord record = PromptCertificationRecord.of(campaign, attempt, snapshot(), promptSources());
 
 		requireThat(record.target(), "target").isEqualTo(Path.of("CLAUDE.md"));
-		requireThat(record.certificationIndex(), "certificationIndex").isEqualTo(2);
-		requireThat(record.scope(), "scope").isEqualTo(CertificationScope.WEAKEST_CELL);
+		requireThat(record.promptCertificationIndex(), "promptCertificationIndex").isEqualTo(2);
+		requireThat(record.scope(), "scope").isEqualTo(PromptCertificationScope.WEAKEST_CELL);
 		requireThat(record.parameters(), "parameters").isEqualTo(attempt.parameters());
 		requireThat(record.snapshot(), "snapshot").isEqualTo(Optional.of(attempt.candidate().snapshot()));
 		requireThat(record.cells(), "cells").isEqualTo(List.of(
@@ -114,25 +115,25 @@ public final class CertificationRecordTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path file = cleanup.add(Files.createTempDirectory("cat-record-")).resolve("CLAUDE.json");
-			CertificationHistoryJson codec = new CertificationHistoryJson(JSON);
-			Files.write(file, codec.write(CertificationHistory.EMPTY.appended(record)));
+			PromptCertificationHistoryJson codec = new PromptCertificationHistoryJson(JSON);
+			Files.write(file, codec.write(PromptCertificationHistory.EMPTY.appended(record)));
 			requireThat(codec.read(file).records(), "read").isEqualTo(List.of(record));
 		}
 	}
 
 	/**
-	 * The record's file names the certification's fields and no trial result: it holds no formal failure's test case,
-	 * and it stays under a few kilobytes.
+	 * The record's file names the prompt certification's fields and no trial result: it holds no formal failure's test
+	 * case, and it stays under a few kilobytes.
 	 */
 	@Test
 	public void recordFileHoldsNoTrialResults()
 	{
 		// Requirement: R-M6
 		Campaign campaign = certifiedCampaign();
-		CertificationRecord record = CertificationRecord.of(campaign, campaign.attempt(2), snapshot(),
+		PromptCertificationRecord record = PromptCertificationRecord.of(campaign, campaign.attempt(2), snapshot(),
 			promptSources());
 
-		byte[] bytes = new CertificationHistoryJson(JSON).write(CertificationHistory.EMPTY.appended(record));
+		byte[] bytes = new PromptCertificationHistoryJson(JSON).write(PromptCertificationHistory.EMPTY.appended(record));
 
 		requireThat(bytes.length, "size").isLessThan(MAXIMUM_SIZE);
 		String text = new String(bytes, UTF_8);
@@ -141,7 +142,7 @@ public final class CertificationRecordTest
 		requireThat(new HashSet<>(root.propertyNames()), "fileFields").isEqualTo(Set.of("format_version", "records"));
 		JsonNode entry = root.get("records").get(0);
 		requireThat(new HashSet<>(entry.propertyNames()), "fields").isEqualTo(Set.of("target", "label",
-			"certification_index", "scope", "minimum_pass_rate", "control_margin", "comparisons_implied", "alpha",
+			"prompt_certification_index", "scope", "minimum_pass_rate", "control_margin", "comparisons_implied", "alpha",
 			"cells", "prompt_files", "identity", "snapshot"));
 		requireThat(entry.get("snapshot").asString(), "snapshot").
 			isEqualTo(campaign.attempt(2).candidate().snapshot().hex());
@@ -150,9 +151,9 @@ public final class CertificationRecordTest
 	}
 
 	/**
-	 * The record's file writes the certification level as {@code alpha}, the decimal error probability
+	 * The record's file writes the prompt certification level as {@code alpha}, the decimal error probability
 	 * {@code 1 / threshold}: exact when it terminates, otherwise rounded up to ten significant digits so that the
-	 * written claim is never stronger than the certified one. Each value reads back as the same level.
+	 * written claim is never stronger than the prompt certified one. Each value reads back as the same level.
 	 *
 	 * @throws IOException if a record file cannot be written or read
 	 */
@@ -160,7 +161,7 @@ public final class CertificationRecordTest
 	public void alphaIsTheLevelAsADecimal() throws IOException
 	{
 		// Requirement: R-M6
-		CertificationHistoryJson codec = new CertificationHistoryJson(JSON);
+		PromptCertificationHistoryJson codec = new PromptCertificationHistoryJson(JSON);
 		Map<Integer, String> expected = Map.of(1, "0.02", 2, "0.006666666667", 3, "0.003333333334");
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -168,11 +169,11 @@ public final class CertificationRecordTest
 			for (Map.Entry<Integer, String> entry : expected.entrySet())
 			{
 				int index = entry.getKey();
-				CertificationRecord record = new CertificationRecord(Path.of("CLAUDE.md"), index,
-					CertificationScope.LATEST_VERSIONS, CertificationParameters.current(index,
+				PromptCertificationRecord record = new PromptCertificationRecord(Path.of("CLAUDE.md"), index,
+					PromptCertificationScope.LATEST_VERSIONS, PromptCertificationParameters.current(index,
 					Contract.DEFAULT_MINIMUM_PASS_RATE), List.of(),
 					Map.of(Path.of("CLAUDE.md"), hash("prompt v1")), Builder.OBSERVED);
-				byte[] bytes = codec.write(CertificationHistory.EMPTY.appended(record));
+				byte[] bytes = codec.write(PromptCertificationHistory.EMPTY.appended(record));
 				requireThat(JSON.readTree(bytes).get("records").get(0).get("alpha").asString(), "alpha").
 					withContext(index, "index").
 					isEqualTo(entry.getValue());
@@ -195,23 +196,23 @@ public final class CertificationRecordTest
 	{
 		// Requirement: R-M6
 		// Requirement: R-F9
-		CertificationHistoryJson codec = new CertificationHistoryJson(JSON);
-		List<CertificationParameters> parameters = List.of(
-			CertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE),
-			new CertificationParameters(new BigDecimal("0.90"), new BigDecimal("0.10"),
-				CertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE).level()),
-			new CertificationParameters(new BigDecimal("0.90"), new BigDecimal("0.04"),
-				CertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE).level()),
-			CertificationParameters.current(1, Boundaries.PAIRED_MINIMUM_PASS_RATE));
+		PromptCertificationHistoryJson codec = new PromptCertificationHistoryJson(JSON);
+		List<PromptCertificationParameters> parameters = List.of(
+			PromptCertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE),
+			new PromptCertificationParameters(new BigDecimal("0.90"), new BigDecimal("0.10"),
+				PromptCertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE).level()),
+			new PromptCertificationParameters(new BigDecimal("0.90"), new BigDecimal("0.04"),
+				PromptCertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE).level()),
+			PromptCertificationParameters.current(1, Boundaries.PAIRED_MINIMUM_PASS_RATE));
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path directory = cleanup.add(Files.createTempDirectory("cat-record-"));
-			for (CertificationParameters claim : parameters)
+			for (PromptCertificationParameters claim : parameters)
 			{
-				CertificationRecord record = new CertificationRecord(Path.of("CLAUDE.md"), 1,
-					CertificationScope.LATEST_VERSIONS, claim, List.of(),
+				PromptCertificationRecord record = new PromptCertificationRecord(Path.of("CLAUDE.md"), 1,
+					PromptCertificationScope.LATEST_VERSIONS, claim, List.of(),
 					Map.of(Path.of("CLAUDE.md"), hash("prompt v1")), Builder.OBSERVED);
-				byte[] bytes = codec.write(CertificationHistory.EMPTY.appended(record));
+				byte[] bytes = codec.write(PromptCertificationHistory.EMPTY.appended(record));
 				boolean comparisonsImplied = claim.comparisonsImplied();
 				requireThat(JSON.readTree(bytes).get("records").get(0).get("comparisons_implied").asBoolean(),
 					"comparisonsImplied").isEqualTo(comparisonsImplied);
@@ -249,16 +250,16 @@ public final class CertificationRecordTest
 	{
 		// Requirement: R-M6
 		// Requirement: R-M2
-		CertificationHistoryJson codec = new CertificationHistoryJson(JSON);
-		List<CertificationParameters> claims = List.of(
-			new CertificationParameters(new BigDecimal("0.90"), new BigDecimal("0.04"),
-				CertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE).level()),
-			new CertificationParameters(new BigDecimal("0.90"), new BigDecimal("0.06"),
-				CertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE).level()),
-			new CertificationParameters(new BigDecimal("0.95"), new BigDecimal("0.06"),
-				CertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE).level()));
-		List<List<CertificationParameter>> expectedNotImplying = List.of(List.of(),
-			List.of(CertificationParameter.CONTROL_MARGIN), List.of());
+		PromptCertificationHistoryJson codec = new PromptCertificationHistoryJson(JSON);
+		List<PromptCertificationParameters> claims = List.of(
+			new PromptCertificationParameters(new BigDecimal("0.90"), new BigDecimal("0.04"),
+				PromptCertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE).level()),
+			new PromptCertificationParameters(new BigDecimal("0.90"), new BigDecimal("0.06"),
+				PromptCertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE).level()),
+			new PromptCertificationParameters(new BigDecimal("0.95"), new BigDecimal("0.06"),
+				PromptCertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE).level()));
+		List<List<PromptCertificationParameter>> expectedNotImplying = List.of(List.of(),
+			List.of(PromptCertificationParameter.CONTROL_MARGIN), List.of());
 		List<Applicability.Status> expectedStatuses = List.of(Applicability.Status.CURRENT,
 			Applicability.Status.HISTORICAL, Applicability.Status.CURRENT);
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -266,13 +267,13 @@ public final class CertificationRecordTest
 			Path directory = cleanup.add(Files.createTempDirectory("cat-margin-"));
 			for (int i = 0; i < claims.size(); ++i)
 			{
-				CertificationParameters claim = claims.get(i);
-				CertificationRecord original = new CertificationRecord(Path.of("CLAUDE.md"), 1,
-					CertificationScope.LATEST_VERSIONS, claim, List.of(),
+				PromptCertificationParameters claim = claims.get(i);
+				PromptCertificationRecord original = new PromptCertificationRecord(Path.of("CLAUDE.md"), 1,
+					PromptCertificationScope.LATEST_VERSIONS, claim, List.of(),
 					Map.of(Path.of("CLAUDE.md"), hash("prompt v1")), Builder.OBSERVED);
 				Path file = directory.resolve("margin-" + claim.controlMargin() + ".json");
-				Files.write(file, codec.write(CertificationHistory.EMPTY.appended(original)));
-				CertificationRecord reloaded = codec.read(file).records().getFirst();
+				Files.write(file, codec.write(PromptCertificationHistory.EMPTY.appended(original)));
+				PromptCertificationRecord reloaded = codec.read(file).records().getFirst();
 
 				requireThat(reloaded.parameters().controlMargin(), "controlMargin").isEqualTo(claim.controlMargin());
 				requireThat(reloaded.identity(), "identity").isEqualTo(original.identity());
@@ -299,10 +300,10 @@ public final class CertificationRecordTest
 			Map.of("formatting@small/high", small));
 		DrawnTestCase failing = Builder.testCase("safety", FAILING_TEXT);
 		return new Builder().
-			confirmed(ContractFixtures.twoCellContract().withScope(CertificationScope.WEAKEST_CELL), 1).working(2).
+			confirmed(ContractFixtures.twoCellContract().withScope(PromptCertificationScope.WEAKEST_CELL), 1).working(2).
 			readyDevelopment().readyBaseline().
-			certificationAttempt(1).cell("safety", 10, 5).outcome(Outcome.BELOW_MINIMUM).campaign().
-			certificationAttempt(2).identity(identity).
+			promptCertificationAttempt(1).cell("safety", 10, 5).outcome(Outcome.BELOW_MINIMUM).campaign().
+			promptCertificationAttempt(2).identity(identity).
 			boundaries(Boundaries.standard(3, Boundaries.PAIRED_MINIMUM_PASS_RATE)).cell("formatting@big/high", 120, 0).
 			controlPairing("formatting@big/high", pairing(TONE, BIG_PAIRS)).
 			incumbentPairing("formatting@big/high", pairing(TONE, BIG_INCUMBENT_PAIRS)).
@@ -311,8 +312,8 @@ public final class CertificationRecordTest
 			incumbentPairing("formatting@small/high", pairing(TONE, SMALL_INCUMBENT_PAIRS)).cell("safety", 150, 0).
 			controlPairing("safety", pairing(TestCase.EXPECTED_OUTCOME, SAFETY_PAIRS)).
 			incumbentPairing("safety", pairing(TestCase.EXPECTED_OUTCOME, SAFETY_INCUMBENT_PAIRS)).failure(failing).
-			outcome(Outcome.CERTIFIED).
-			campaign().lifecycle(Lifecycle.FINISHED).outcome(Outcome.CERTIFIED).build();
+			outcome(Outcome.PROMPT_CERTIFIED).
+			campaign().lifecycle(Lifecycle.FINISHED).outcome(Outcome.PROMPT_CERTIFIED).build();
 	}
 
 	/**
@@ -383,8 +384,8 @@ public final class CertificationRecordTest
 		expectedExceptions = IllegalArgumentException.class)
 	public void refusesRootedTarget(String text)
 	{
-		new CertificationRecord(Path.of(text), 1, CertificationScope.LATEST_VERSIONS,
-			CertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE), List.of(),
+		new PromptCertificationRecord(Path.of(text), 1, PromptCertificationScope.LATEST_VERSIONS,
+			PromptCertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE), List.of(),
 			Map.of(Path.of("CLAUDE.md"), hash("prompt v1")), Builder.OBSERVED);
 	}
 
@@ -397,8 +398,8 @@ public final class CertificationRecordTest
 		expectedExceptions = IllegalArgumentException.class)
 	public void refusesRootedPromptFile(String text)
 	{
-		new CertificationRecord(Path.of("CLAUDE.md"), 1, CertificationScope.LATEST_VERSIONS,
-			CertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE), List.of(),
+		new PromptCertificationRecord(Path.of("CLAUDE.md"), 1, PromptCertificationScope.LATEST_VERSIONS,
+			PromptCertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE), List.of(),
 			Map.of(Path.of(text), hash("prompt v1")), Builder.OBSERVED);
 	}
 }

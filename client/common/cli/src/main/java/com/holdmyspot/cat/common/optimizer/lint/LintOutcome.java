@@ -94,8 +94,8 @@ public sealed interface LintOutcome
 	}
 
 	/**
-	 * The cap of the first certification attempt does not calibrate at the contract's minimum pass rate. Validation
-	 * keeps the minimum pass rate within the range in which the cap calibrates, so this is CAT's defect.
+	 * The cap of the first prompt certification attempt does not calibrate at the contract's minimum pass rate.
+	 * Validation keeps the minimum pass rate within the range in which the cap calibrates, so this is CAT's defect.
 	 *
 	 * @param minimumPassRate the contract's minimum pass rate
 	 * @param reason          why the calibration failed
@@ -119,7 +119,7 @@ public sealed interface LintOutcome
 		@Override
 		public String message()
 		{
-			return "Lint paused: the trial cap of the first certification attempt does not calibrate at p_min " +
+			return "Lint paused: the trial cap of the first prompt certification attempt does not calibrate at p_min " +
 				minimumPassRate.toPlainString() + ". " + reason + " This is a defect of CAT, not of a prompt test. " +
 				"Choose `retry` to check again, or `stop`.";
 		}

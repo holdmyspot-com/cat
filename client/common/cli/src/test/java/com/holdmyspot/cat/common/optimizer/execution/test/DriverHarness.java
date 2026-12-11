@@ -8,8 +8,8 @@ import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.Candidate;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationHistory;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationRecord;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationHistory;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.DeliveryRequest;
 import com.holdmyspot.cat.common.optimizer.campaign.FailedAssertion;
 import com.holdmyspot.cat.common.optimizer.campaign.HistoryEntry;
@@ -66,7 +66,7 @@ import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort.FakeSession;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeWorkspacePort;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
-import com.holdmyspot.cat.common.optimizer.store.CertificationHistoryJson;
+import com.holdmyspot.cat.common.optimizer.store.PromptCertificationHistoryJson;
 import com.holdmyspot.cat.common.optimizer.store.FileCampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.FileCandidateOverlays;
 import com.holdmyspot.cat.common.optimizer.store.test.AliasedOverlays;
@@ -1482,26 +1482,26 @@ public final class DriverHarness
 	}
 
 	/**
-	 * Returns the certification records that deliveries wrote for the prompt, oldest first.
+	 * Returns the prompt certification records that deliveries wrote for the prompt, oldest first.
 	 *
 	 * @return the records
 	 * @throws IOException if the history cannot be read
 	 */
-	public List<CertificationRecord> deliveredRecords() throws IOException
+	public List<PromptCertificationRecord> deliveredRecords() throws IOException
 	{
 		return deliveredHistory().records();
 	}
 
 	/**
-	 * Returns the certification history that deliveries wrote for the prompt.
+	 * Returns the prompt certification history that deliveries wrote for the prompt.
 	 *
 	 * @return the history
 	 * @throws IOException if the history cannot be read
 	 */
-	public CertificationHistory deliveredHistory() throws IOException
+	public PromptCertificationHistory deliveredHistory() throws IOException
 	{
-		Path history = base.resolve(PromptTestLocations.certificationHistory(PROMPT));
-		return new CertificationHistoryJson(json).read(history);
+		Path history = base.resolve(PromptTestLocations.promptCertificationHistory(PROMPT));
+		return new PromptCertificationHistoryJson(json).read(history);
 	}
 
 	/**
@@ -1514,7 +1514,7 @@ public final class DriverHarness
 	 * @param selected the overlay of the candidate that the request names, or the incumbent's
 	 * @param working the working candidate's overlay
 	 * @param promptSources the participating prompt sources
-	 * @param entry the entry to append to the certification history
+	 * @param entry the entry to append to the prompt certification history
 	 * @param tests the prompt tests to write
 	 * @return the result
 	 * @throws IllegalStateException if the harness has no base worktree

@@ -46,8 +46,8 @@ The failure group, as JSON:
 	its `id` and `description`, and its `behaviors`, the distinct ways in which a trial can fail it.
 - `behavior`: the behavior through which the formal failures failed the assertion. It is `other` when none of the
 	listed behaviors describes them.
-- `formal_failures`: how many certification trials of the test failed the assertion through the behavior in that
-	cell. Certification test cases are held out from you, so the failures give only this count and `boundary_class`.
+- `formal_failures`: how many prompt certification trials of the test failed the assertion through the behavior in that
+	cell. Prompt certification test cases are held out from you, so the failures give only this count and `boundary_class`.
 - `tried_rounds`: the rounds of reproduction trials that ran on your earlier test cases for this group, in order. Each
 	gives the `cell` it ran in and, for each test case, its values, its expected outcome, its `trials` and its
 	`failures`: the trials that failed the assertion through the behavior. A round ends once 2 trials fail that way, so

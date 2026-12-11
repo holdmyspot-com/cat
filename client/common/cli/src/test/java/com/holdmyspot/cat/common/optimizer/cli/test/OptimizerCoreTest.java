@@ -24,9 +24,9 @@ import com.holdmyspot.cat.common.optimizer.campaign.AuditLog;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
 import com.holdmyspot.cat.common.optimizer.campaign.Candidate;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationHistory;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationParameters;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationRecord;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationHistory;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationParameters;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.DeliveryEntry;
 import com.holdmyspot.cat.common.optimizer.campaign.DeliveryLabel;
 import com.holdmyspot.cat.common.optimizer.campaign.Choice;
@@ -85,9 +85,9 @@ import com.holdmyspot.cat.common.optimizer.execution.test.FixedCalibrator;
 import com.holdmyspot.cat.common.optimizer.inventory.InventoryScanner;
 import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
-import com.holdmyspot.cat.common.optimizer.store.CertificationHistoryJson;
+import com.holdmyspot.cat.common.optimizer.store.PromptCertificationHistoryJson;
 import tools.jackson.databind.JsonNode;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgentResolution;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
@@ -97,7 +97,7 @@ import com.holdmyspot.cat.common.optimizer.inventory.Limit;
 import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
-import com.holdmyspot.cat.common.optimizer.report.EvaluatorCertification;
+import com.holdmyspot.cat.common.optimizer.report.EvaluatorSettingEntry;
 import com.holdmyspot.cat.common.optimizer.report.TierMergeReport;
 import com.holdmyspot.cat.common.optimizer.report.TokenUsageProfile;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -201,6 +201,10 @@ import java.util.stream.Stream;
 public final class OptimizerCoreTest
 {
 	private static final JsonMapper JSON = JsonMapper.builder().build();
+	/**
+	 * The name of the file that earlier versions kept a prompt certification history in.
+	 */
+	private static final String EARLIER_HISTORY_FILE = "certifications.json";
 	/**
 	 * The notice that the fork boundary of some tests returns about the base's {@code .gitignore}.
 	 */
@@ -436,7 +440,7 @@ public final class OptimizerCoreTest
 				String id = project.campaign();
 				List<ThrowingCall> calls = List.of(
 					() -> core.continueCampaign(id),
-					() -> core.approve(id, CertificationScope.LATEST_VERSIONS),
+					() -> core.approve(id, PromptCertificationScope.LATEST_VERSIONS),
 					() -> core.requestChanges(id, "more"),
 					() -> core.decide(id, Choice.STOP, 0, 0),
 					() -> core.stop(id),
@@ -531,7 +535,7 @@ public final class OptimizerCoreTest
 					OptimizationStage.DEVELOPMENT, "trial", null, "session-1", frozen.model(), frozen.effort(),
 					new TokenUsage(100, 40, 20, 0)));
 				store.appendSessionUsage(project.campaign(), new SessionUsageRecord(Harness.CLAUDE,
-					OptimizationStage.CERTIFICATION, "evaluator", null, "session-2", "other-model", "other-effort", null));
+					OptimizationStage.PROMPT_CERTIFICATION, "evaluator", null, "session-2", "other-model", "other-effort", null));
 			}
 			try (TestOptimizerCommandScope<FakeSessionPort> command = project.scope(Harness.CODEX))
 			{
@@ -566,10 +570,10 @@ public final class OptimizerCoreTest
 				TrialProfile frozen = campaign.contract().evaluator().profile();
 				requireThat(frozen, "frozen").isNotEqualTo(peerXhigh);
 				store.appendSessionUsage(project.campaign(), new SessionUsageRecord(Harness.CLAUDE,
-					OptimizationStage.CERTIFICATION, "evaluator", null, "session-1", frozen.model(), frozen.effort(),
+					OptimizationStage.PROMPT_CERTIFICATION, "evaluator", null, "session-1", frozen.model(), frozen.effort(),
 					null));
 				store.appendSessionUsage(project.campaign(), new SessionUsageRecord(Harness.CLAUDE,
-					OptimizationStage.CERTIFICATION, "evaluator", null, "session-2", peerXhigh.model(),
+					OptimizationStage.PROMPT_CERTIFICATION, "evaluator", null, "session-2", peerXhigh.model(),
 					peerXhigh.effort(), null));
 			}
 			try (TestOptimizerCommandScope<FakeSessionPort> command = project.scope(Harness.CODEX))
@@ -611,9 +615,9 @@ public final class OptimizerCoreTest
 			{
 				CampaignStore store = OptimizerCommandScopeSecrets.getOptimizerCommandScopeAccess().store(command);
 				store.appendSessionUsage(project.campaign(), new SessionUsageRecord(Harness.CLAUDE,
-					OptimizationStage.CERTIFICATION, "evaluator", null, "session-1", xhigh.model(), xhigh.effort(), null));
+					OptimizationStage.PROMPT_CERTIFICATION, "evaluator", null, "session-1", xhigh.model(), xhigh.effort(), null));
 				store.appendSessionUsage(project.campaign(), new SessionUsageRecord(Harness.CLAUDE,
-					OptimizationStage.CERTIFICATION, "evaluator", null, "session-2", "other-model", "other-effort", null));
+					OptimizationStage.PROMPT_CERTIFICATION, "evaluator", null, "session-2", "other-model", "other-effort", null));
 				command.evaluatorTiers().define(xhigh);
 
 				TokenUsageProfile profile = new OptimizerCore(command).status(project.campaign()).status().tokenUsage();
@@ -628,8 +632,8 @@ public final class OptimizerCoreTest
 
 	/**
 	 * Verifies that the status shows, for an assertion of a contract that records no evaluator setting, the model and
-	 * effort that the xhigh evaluator agent resolves to now, and shows a certification as stale when its agent resolves
-	 * to another model or effort or no longer exists.
+	 * effort that the xhigh evaluator agent resolves to now, and shows an evaluator setting as stale when its agent
+	 * resolves to another model or effort or no longer exists.
 	 */
 	@Test
 	public void statusShowsCurrentXhighAndStaleness() throws Exception
@@ -652,14 +656,14 @@ public final class OptimizerCoreTest
 			{
 				command.evaluatorTiers().define(xhigh);
 
-				List<EvaluatorCertification> certifications = new OptimizerCore(command).
-					status(legacyProject.campaign()).status().evaluators().certifications();
+				List<EvaluatorSettingEntry> settings = new OptimizerCore(command).
+					status(legacyProject.campaign()).status().evaluators().settings();
 
-				requireThat(certifications, "certifications").isNotEmpty();
-				for (EvaluatorCertification certification : certifications)
+				requireThat(settings, "settings").isNotEmpty();
+				for (EvaluatorSettingEntry entry : settings)
 				{
-					requireThat(certification.model(), "model").isEqualTo("xhigh-model");
-					requireThat(certification.effort(), "effort").isEqualTo("max");
+					requireThat(entry.model(), "model").isEqualTo("xhigh-model");
+					requireThat(entry.effort(), "effort").isEqualTo("max");
 				}
 			}
 			try (TestOptimizerCommandScope<FakeSessionPort> command = settledProject.scope(Harness.CLAUDE))
@@ -667,8 +671,8 @@ public final class OptimizerCoreTest
 				command.evaluatorTiers().define(xhigh).define(
 					new AssertionEvaluatorTierResolution(low.agent(), "low-model-2", low.effort()));
 
-				EvaluatorCertification changed = new OptimizerCore(command).status(settledProject.campaign()).status().
-					evaluators().certifications().stream().filter(certification -> certification.stale() != null).
+				EvaluatorSettingEntry changed = new OptimizerCore(command).status(settledProject.campaign()).status().
+					evaluators().settings().stream().filter(entry -> entry.stale() != null).
 					findFirst().orElseThrow();
 
 				requireThat(changed.stale(), "changedStale").isEqualTo(
@@ -676,8 +680,8 @@ public final class OptimizerCoreTest
 
 				command.evaluatorTiers().remove(low.agent());
 
-				EvaluatorCertification gone = new OptimizerCore(command).status(settledProject.campaign()).status().
-					evaluators().certifications().stream().filter(certification -> certification.stale() != null).
+				EvaluatorSettingEntry gone = new OptimizerCore(command).status(settledProject.campaign()).status().
+					evaluators().settings().stream().filter(entry -> entry.stale() != null).
 					findFirst().orElseThrow();
 
 				requireThat(gone.stale(), "goneStale").isEqualTo("assertion-evaluator-low no longer exists in claude");
@@ -779,7 +783,7 @@ public final class OptimizerCoreTest
 			{
 			}));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			Path copy = scope.add(Files.createTempDirectory("optimizer-copy")).toRealPath();
 			copyProject(repository.root(), copy);
 			Map<String, String> original = contents(repository.root());
@@ -813,14 +817,14 @@ public final class OptimizerCoreTest
 				DecisionBoundaries boundaries = Boundaries.decision(Boundaries.STANDARD_CAP, 100, 50, 5,
 					List.of(comparison, comparison, comparison));
 				Campaign evidence = new Builder().confirmed(c.contract(), c.lineage().number()).identity(observed).
-					certificationAttempt(1).candidate(candidate).boundaries(boundaries).
+					promptCertificationAttempt(1).candidate(candidate).boundaries(boundaries).
 					cell("formatting", 100, 0).cell("plain_list", 100, 0).cell("safety", 200, 2).
-					outcome(Outcome.CERTIFIED).build();
+					outcome(Outcome.PROMPT_CERTIFIED).build();
 				Campaign waiting = new Campaign(c.header(), c.ceiling(), c.lineages(), observed, c.incumbent(),
 					1, c.promptAuthorAttempts(), Development.start(candidate, c.development().series() + 1),
 					c.baseline(), evidence.attempts(),
 					c.trials(), c.sequences(), c.evidenceRevision(), c.windows(), c.throttle(),
-					List.of(new PendingDecision.RegressionTradeOff(1)), c.revisionRequested(), Outcome.CERTIFIED,
+					List.of(new PendingDecision.RegressionTradeOff(1)), c.revisionRequested(), Outcome.PROMPT_CERTIFIED,
 					c.delivery(), c.optimization(), c.answeredWarnings(), c.testRevisions(), c.plugins());
 				store.replaceSnapshot(waiting);
 
@@ -870,7 +874,7 @@ public final class OptimizerCoreTest
 					String id = project.campaign();
 					List<ThrowingCall> calls = List.of(
 						() -> core.continueCampaign(id),
-						() -> core.approve(id, CertificationScope.LATEST_VERSIONS),
+						() -> core.approve(id, PromptCertificationScope.LATEST_VERSIONS),
 						() -> core.requestChanges(id, "more"),
 						() -> core.decide(id, Choice.STOP, 0, 0),
 						() -> core.stop(id),
@@ -963,7 +967,7 @@ public final class OptimizerCoreTest
 			CommandRefusedException refusal = null;
 			try
 			{
-				core.approve(project.campaign(), CertificationScope.LATEST_VERSIONS);
+				core.approve(project.campaign(), PromptCertificationScope.LATEST_VERSIONS);
 			}
 			catch (CommandRefusedException e)
 			{
@@ -2536,7 +2540,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			repository.scope().refuseLaunches(LAUNCH_REFUSAL);
 			int requests = repository.sessions().requests().size();
 
@@ -2563,7 +2567,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			repository.scope().refuseLaunches(LAUNCH_REFUSAL);
 			int requests = repository.sessions().requests().size();
 
@@ -2599,7 +2603,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			pauseConflicts(repository, id);
 			output(repository, List.of("decide", id, "resolution_2"));
 			repository.scope().refuseLaunches(LAUNCH_REFUSAL);
@@ -2656,7 +2660,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			repository.authorEnd().set(_ -> end);
 			int sessions = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size();
 			int expected = 4;
@@ -2680,7 +2684,7 @@ public final class OptimizerCoreTest
 					isEqualTo(revised.get("pending").asString());
 				requireThat(choiceIds(shown), command + "Choices").isEqualTo(List.of("retry", "stop"));
 			}
-			requireThat(refusal(() -> repository.core().approve(id, CertificationScope.LATEST_VERSIONS)),
+			requireThat(refusal(() -> repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS)),
 				"confirmRefusal").contains("retry");
 			requireThat(output(repository, List.of("start", "CLAUDE.md")).get("message").asString(), "startMessage").
 				contains("retry");
@@ -2691,7 +2695,7 @@ public final class OptimizerCoreTest
 			requireThat(repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).getLast().turns().getFirst(),
 				"feedback").contains("Exempt detailed safety explanations.");
 			requireThat(repository.load(id).pending(), "pending").isNull();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			requireThat(repository.load(id).lineages().size(), "lineages").isEqualTo(2);
 		}
 	}
@@ -2710,7 +2714,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			int sessions = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size();
 			repository.authorEnd().set(number ->
 			{
@@ -2743,7 +2747,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			pauseConflicts(repository, id);
 			output(repository, List.of("decide", id, "resolution_2"));
 			repository.authorEnd().set(_ -> new SessionResult.Failed("The contract author crashed", List.of()));
@@ -2776,7 +2780,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			repository.authorEnd().set(_ -> new SessionResult.Failed("The contract author crashed", List.of()));
 			output(repository, List.of("request-changes", id, "First feedback."));
 			output(repository, List.of("request-changes", id, "Second feedback."));
@@ -2812,7 +2816,7 @@ public final class OptimizerCoreTest
 			Files.writeString(repository.root().resolve("agents/safety.agent"),
 				FakeProfileInventory.content(new TrialProfile("gpt-5.6-luna", "low")));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			repository.scope().profiles().rejectModel("gpt-5.6-luna");
 			int sessions = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size();
 			int checks = repository.scope().profiles().modelChecks();
@@ -2850,7 +2854,7 @@ public final class OptimizerCoreTest
 			{
 			}));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			repository.authorEnd().set(_ -> new SessionResult.Failed("The contract author crashed", List.of()));
 			output(repository, List.of("request-changes", id, KEPT_FEEDBACK));
 			requireThat(snapshot(repository, id), "keptSnapshot").contains(KEPT_FEEDBACK);
@@ -2884,7 +2888,7 @@ public final class OptimizerCoreTest
 			{
 			}));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			repository.authorEnd().set(_ -> new SessionResult.Failed("The contract author crashed", List.of()));
 			output(repository, List.of("request-changes", id, KEPT_FEEDBACK));
 			requireThat(snapshot(repository, id), "keptSnapshot").contains(KEPT_FEEDBACK);
@@ -2916,7 +2920,7 @@ public final class OptimizerCoreTest
 			{
 			}));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			repository.authorEnd().set(_ -> new SessionResult.Failed("The contract author crashed", List.of()));
 			output(repository, List.of("request-changes", id, KEPT_FEEDBACK));
 			requireThat(snapshot(repository, id), "keptSnapshot").contains(KEPT_FEEDBACK);
@@ -2962,7 +2966,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			repository.authorEnd().set(_ ->
 			{
 				throw new IllegalStateException("The process ended");
@@ -3003,7 +3007,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			CommandResult revised = repository.core().requestChanges(id, "Exempt detailed safety explanations.");
 			requireThat(proposalText(revised), "proposal").contains("## Requirements");
 
@@ -3036,7 +3040,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			Map<String, String> before = contents(repository.root());
 			int requests = repository.sessions().requests().size();
 			repository.scope().refuseWorktrees(WORKTREE_REFUSAL);
@@ -3076,7 +3080,7 @@ public final class OptimizerCoreTest
 			{
 			}));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			Map<String, String> before = contents(repository.root());
 			int requests = repository.sessions().requests().size();
 			repository.scope().refuseWorktrees(WORKTREE_REFUSAL);
@@ -3154,7 +3158,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			Path directory = repository.directory(id);
 			Path worktree = directory.resolve("worktree");
 			String prompt = Files.readString(worktree.resolve("CLAUDE.md"));
@@ -3260,7 +3264,7 @@ public final class OptimizerCoreTest
 
 			requireThat(proposalText(result), "proposal").
 				contains("- Xhigh-tier evaluator in claude: " + xhigh.label() + ", which decides an assertion that " +
-					"has no valid cheaper certification\n");
+					"has no valid cheaper evaluator setting\n");
 		}
 	}
 
@@ -3307,7 +3311,7 @@ public final class OptimizerCoreTest
 			requireThat(repository.directory(id).resolve("held_out/pilot.json"), "pilotFile").isRegularFile();
 			Campaign campaign = repository.load(id);
 			requireThat(campaign.isConfirmed(), "confirmed").isFalse();
-			requireThat(campaign.attempts(), "certificationAttempts").isEmpty();
+			requireThat(campaign.attempts(), "promptCertificationAttempts").isEmpty();
 			requireThat(campaign.trials(), "countedTrials").isEmpty();
 			requireThat(campaign.development().counts(), "developmentCounts").isEmpty();
 			requireThat(campaign.baseline(), "baseline").isNull();
@@ -3711,7 +3715,7 @@ public final class OptimizerCoreTest
 				});
 			});
 			String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			requestTestRevisions(repository, id, false, List.of("formatting"));
 
 			repository.core().continueCampaign(id);
@@ -3816,10 +3820,10 @@ public final class OptimizerCoreTest
 			requireThat(repository.directory(id).resolve("held_out/pilot.json"), "pilotFile").isRegularFile();
 			Campaign proposal = repository.load(id);
 			requireThat(proposal.isConfirmed(), "confirmedBeforeConfirmation").isFalse();
-			requireThat(proposal.attempts(), "certificationAttempts").isEmpty();
+			requireThat(proposal.attempts(), "promptCertificationAttempts").isEmpty();
 			requireThat(proposal.trials(), "countedTrials").isEmpty();
 
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 
 			Campaign confirmed = repository.load(id);
 			requireThat(confirmed.isConfirmed(), "confirmed").isTrue();
@@ -4051,7 +4055,7 @@ public final class OptimizerCoreTest
 			List<RemovedCondition> removed = revisions.getFirst().removed();
 			requireThat(removed.size(), "removed").withContext(removed, "removedConditions").isEqualTo(1);
 			requireThat(removed.getFirst().condition(), "condition").
-				startsWith("certification unavailable: ineligible trial effect (requirements ").
+				startsWith("prompt certification unavailable: ineligible trial effect (requirements ").
 				endsWith("): The test needs a database that the trial writes to.");
 			requireThat(removed.getFirst().fixtures(), "fixtures").isEqualTo(List.of(formattingFixture()));
 		}
@@ -4092,7 +4096,7 @@ public final class OptimizerCoreTest
 
 	/**
 	 * Verifies that a repair round that reports that no test can take a required path without a persistent write
-	 * pauses an unconfirmed campaign with {@code certification unavailable: ineligible trial effect}, whose only
+	 * pauses an unconfirmed campaign with {@code prompt certification unavailable: ineligible trial effect}, whose only
 	 * choice is {@code stop}, and that a later {@code start} reports the pause without starting a session.
 	 */
 	@Test
@@ -4118,7 +4122,7 @@ public final class OptimizerCoreTest
 			Campaign campaign = repository.load(id);
 			requireThat(campaign.isConfirmed(), "confirmed").isFalse();
 			requireThat(campaign.pending(), "pending").
-				isEqualTo(new PendingDecision.CertificationUnavailable(Outcome.INELIGIBLE_TRIAL_EFFECT));
+				isEqualTo(new PendingDecision.PromptCertificationUnavailable(Outcome.INELIGIBLE_TRIAL_EFFECT));
 			requireThat(lintTrialsStarted(repository), "trials").isFalse();
 			int sessions = repository.sessions().requests().size();
 
@@ -6141,7 +6145,7 @@ public final class OptimizerCoreTest
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			Path scenarios = Files.createDirectories(repository.root().resolve(".cat/tests/CLAUDE"));
 			Files.writeString(scenarios.resolve("reported.md"), "Turn: Summarize.\nExpected: Be brief.\n");
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 		}
 	}
 
@@ -6168,7 +6172,7 @@ public final class OptimizerCoreTest
 			ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(file, StandardCharsets.UTF_8));
 			stored.put("format_version", 3);
 			Files.writeString(file, JSON.writeValueAsString(stored), StandardCharsets.UTF_8);
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 		}
 	}
 
@@ -6361,7 +6365,7 @@ public final class OptimizerCoreTest
 			stored.remove("ranking");
 			stored.remove("ranking_source");
 			Files.writeString(file, JSON.writeValueAsString(stored), StandardCharsets.UTF_8);
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 		}
 	}
 
@@ -6389,7 +6393,7 @@ public final class OptimizerCoreTest
 			ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(file, StandardCharsets.UTF_8));
 			stored.put("format_version", 7);
 			Files.writeString(file, JSON.writeValueAsString(stored), StandardCharsets.UTF_8);
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 		}
 	}
 
@@ -6418,7 +6422,7 @@ public final class OptimizerCoreTest
 			ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(file, StandardCharsets.UTF_8));
 			stored.put("format_version", 8);
 			Files.writeString(file, JSON.writeValueAsString(stored), StandardCharsets.UTF_8);
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 		}
 	}
 
@@ -6446,7 +6450,7 @@ public final class OptimizerCoreTest
 			ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(file, StandardCharsets.UTF_8));
 			stored.put("format_version", 13);
 			Files.writeString(file, JSON.writeValueAsString(stored), StandardCharsets.UTF_8);
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 		}
 	}
 
@@ -6658,7 +6662,7 @@ public final class OptimizerCoreTest
 			IOException refusal = null;
 			try
 			{
-				repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+				repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			}
 			catch (IOException e)
 			{
@@ -6708,7 +6712,7 @@ public final class OptimizerCoreTest
 				doesNotContain("unused-model").doesNotContain("not-a-binding-file").doesNotContain("empty.agent");
 
 			String id = result.status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			Campaign campaign = repository.load(id);
 			requireThat(campaign.contract().findCell("safety").orElseThrow().profile(), "safety").isEqualTo(bound);
 			requireThat(campaign.contract().evaluator().profile(), "evaluator").isEqualTo(ContractFixtures.evaluator().
@@ -6918,7 +6922,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(cleanup, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			pauseConflicts(repository, id);
 			ObjectNode first = output(repository, List.of("decide", id, "resolution_2"));
 			requireThat(first.get("proposal_file").isNull(), "proposal").isTrue();
@@ -6934,7 +6938,7 @@ public final class OptimizerCoreTest
 			requireThat(request.turns().getFirst(), "feedback").contains("r1, r2").contains("r3, r4").
 				contains("CLAUDE.md: Be brief.").contains("rules.md: Always explain.").contains("Drop brevity.").
 				contains("Exempt greetings.");
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			requireThat(repository.load(id).lineages().size(), "lineages").isEqualTo(2);
 		}
 	}
@@ -6958,7 +6962,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(cleanup, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			pauseConflicts(repository, id);
 			CommandResult revised = repository.core().requestChanges(id, "Exempt detailed safety explanations.");
 			requireThat(proposalText(revised), "proposal").contains("## Requirements");
@@ -7159,7 +7163,7 @@ public final class OptimizerCoreTest
 			requireThat(JSON.readTree(Files.readString(stored)).get("salt").asLong(), "storedSalt").
 				isEqualTo(saltBefore);
 
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 
 			Contract contract = repository.load(id).contract();
 			requireThat(contract.salt(), "confirmedSalt").isEqualTo(saltBefore);
@@ -7205,7 +7209,7 @@ public final class OptimizerCoreTest
 
 	/**
 	 * Verifies that a described scope without described cells is refused and confirms nothing, and that
-	 * {@code approve} without a certification scope freezes the weakest cell only with the contract.
+	 * {@code approve} without a prompt certification scope freezes the weakest cell only with the contract.
 	 * <p>
 	 * One stored proposal is used for the refused described scope and the successful command with no scope argument.
 	 * Creating that proposal and persisting the resulting confirmation can exceed one second during a parallel
@@ -7219,13 +7223,13 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			String described = refusal(() -> repository.core().approve(id, CertificationScope.DESCRIBED));
+			String described = refusal(() -> repository.core().approve(id, PromptCertificationScope.DESCRIBED));
 			requireThat(described, "described").contains("revision feedback");
 			requireThat(repository.load(id).isConfirmed(), "confirmedWithoutDescribedCells").isFalse();
 
 			output(repository, List.of("approve", id));
 			requireThat(repository.load(id).contract().profiles().scope(), "scope").
-				isEqualTo(CertificationScope.WEAKEST_CELL);
+				isEqualTo(PromptCertificationScope.WEAKEST_CELL);
 		}
 	}
 
@@ -7265,7 +7269,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			Campaign campaign = repository.load(id);
 			requireThat(campaign.isConfirmed(), "confirmed").isTrue();
 			ForkView fork = repository.forks().open(repository.root(), repository.directory(id));
@@ -8278,7 +8282,7 @@ public final class OptimizerCoreTest
 			requireThat(proposalText(repository.core().start(target)), "proposal").
 				contains("`tool-used` can decide whether the action happened.");
 
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 
 			Campaign confirmed = repository.load(id);
 			requireThat(confirmed.isConfirmed(), "confirmed").isTrue();
@@ -8304,7 +8308,7 @@ public final class OptimizerCoreTest
 			Files.writeString(file, JSON.writeValueAsString(stored), StandardCharsets.UTF_8);
 
 			IOException failure = expectThrows(IOException.class,
-				() -> repository.core().approve(id, CertificationScope.LATEST_VERSIONS));
+				() -> repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS));
 
 			requireThat(failure.getMessage(), "message").contains("evaluated assertion reports");
 		}
@@ -8331,7 +8335,7 @@ public final class OptimizerCoreTest
 			Files.writeString(file, JSON.writeValueAsString(stored), StandardCharsets.UTF_8);
 
 			IOException failure = expectThrows(IOException.class,
-				() -> repository.core().approve(id, CertificationScope.LATEST_VERSIONS));
+				() -> repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS));
 
 			requireThat(failure.getMessage(), "message").contains("judged_assertion_reports").
 				contains("evaluated_assertion_reports");
@@ -8393,7 +8397,7 @@ public final class OptimizerCoreTest
 				isEqualTo(2);
 			requireThat(resumed.message(), "message").contains("no longer validates").contains("$.evaluator");
 			requireThat(proposalText(resumed), "proposal").isNotNull();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 		}
 	}
 
@@ -8436,7 +8440,7 @@ public final class OptimizerCoreTest
 				sources.add(new DerivedSource(path, "The harness loads the file by convention."));
 			repository.sessions().addDerivedSources(sources);
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			ForkView fork = repository.forks().open(repository.root(), repository.directory(id));
 			requireThat(fork.inventory().entries().keySet(), "held").contains(Path.of("extra.local.md")).
 				contains(outside).doesNotContain(Path.of(".env.example"));
@@ -8553,7 +8557,7 @@ public final class OptimizerCoreTest
 			requireThat(paused.trials(), "countedTrials").isEmpty();
 			requireThat(paused.attempts(), "attempts").isEmpty();
 			requireThat(repository.sessions().developmentTrials().size(), "trialSessions").isEqualTo(8);
-			requireThat(refusal(() -> repository.core().approve(id, CertificationScope.LATEST_VERSIONS)),
+			requireThat(refusal(() -> repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS)),
 				"confirmRefusal").contains("its guard pilot paused");
 
 			ObjectNode again = output(repository, List.of("start", "CLAUDE.md"));
@@ -8612,7 +8616,7 @@ public final class OptimizerCoreTest
 				contains("`start`");
 			requireThat(choiceIds(started), "choices").isEmpty();
 			requireThat(repository.load(id).pending(), "pendingDecision").isNull();
-			requireThat(refusal(() -> repository.core().approve(id, CertificationScope.LATEST_VERSIONS)),
+			requireThat(refusal(() -> repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS)),
 				"confirmRefusal").contains("did not finish").contains("The trial session was interrupted");
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isFalse();
 
@@ -8631,7 +8635,7 @@ public final class OptimizerCoreTest
 			requireThat(proposalText(resumed), "resumedProposal").
 				doesNotContain("before the trials were decided").doesNotContain("stopped before it finished");
 			requireThat(resumed.get("message").isNull(), "resumedMessage").isTrue();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isTrue();
 		}
 	}
@@ -8667,7 +8671,7 @@ public final class OptimizerCoreTest
 			requireThat(repository.load(id).pending(), "pendingDecision").isNull();
 			String stored = Files.readString(repository.directory(id).resolve("held_out/pilot.json"));
 			requireThat(stored, "storedPilot").doesNotContain("\"paused\":true");
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isTrue();
 		}
 	}
@@ -8702,7 +8706,7 @@ public final class OptimizerCoreTest
 			requireThat(tests, "tests").isGreaterThan(0);
 			Files.writeString(file, stored.toString());
 
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isTrue();
 		}
@@ -8815,7 +8819,7 @@ public final class OptimizerCoreTest
 			// The 5 trials decided before the end are kept: 3 pilots of 20 trials less those 5 remain
 			requireThat(repository.sessions().developmentTrials().size(), "trialSessions").
 				isEqualTo(decidedBeforeEnd + 1 + 3 * GuardPilot.TRIALS - decidedBeforeEnd);
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isTrue();
 		}
 	}
@@ -8856,7 +8860,7 @@ public final class OptimizerCoreTest
 				"unfinishedPilotByTarget").isEqualTo("running");
 			try
 			{
-				repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+				repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 				throw new AssertionError("The proposal of an unfinished pilot should not be confirmable");
 			}
 			catch (CommandRefusedException e)
@@ -8890,7 +8894,7 @@ public final class OptimizerCoreTest
 			// No trial that a slice decided ran again, and no trial that a slice cancelled stayed undecided
 			requireThat(repository.sessions().developmentTrials().size(), "trialSessions").
 				isEqualTo(3 * GuardPilot.TRIALS);
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isTrue();
 		}
 	}
@@ -8944,7 +8948,7 @@ public final class OptimizerCoreTest
 				contains("confirms before deleting");
 			requireThat(repository.sessions().developmentTrials().size(), "trialSessions").
 				isEqualTo(pilotTrials + GuardPilot.TRIALS);
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isTrue();
 		}
 	}
@@ -8990,7 +8994,7 @@ public final class OptimizerCoreTest
 			// The 5 trials decided before the pause are kept, and the 3 that failed ran again
 			requireThat(repository.sessions().developmentTrials().size(), "trialSessions").
 				isEqualTo(8 + 3 * GuardPilot.TRIALS - 5);
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isTrue();
 		}
 	}
@@ -9147,7 +9151,7 @@ public final class OptimizerCoreTest
 				requireThat(Files.exists(trial.source().resolve(".env.example")), "ignoredFile").isFalse();
 			}
 
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			repository.core().requestChanges(id, "cover the formal tone");
 
 			requireThat(repository.sessions().requests(SessionRole.TRIAL).size(), "trials").isEqualTo(trials.size());
@@ -9173,7 +9177,7 @@ public final class OptimizerCoreTest
 			requireThat(fork.inventory().entries().keySet(), "held").contains(Path.of("extra.local.md"));
 			FileInventory recorded = fork.inventory();
 
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 
 			ForkView confirmed = repository.forks().open(repository.root(), repository.directory(id));
 			requireThat(confirmed.inventory(), "recordedFilesAfterConfirmation").isEqualTo(recorded);
@@ -9203,7 +9207,7 @@ public final class OptimizerCoreTest
 
 			repository.core().requestChanges(id, "drop the local rules");
 
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			ForkView fork = repository.forks().open(repository.root(), repository.directory(id));
 			Overlay incumbent = new FileCandidateOverlays(repository.directory(id), fork.inventory(),
 				repository.scope().json(), Yielding.fileReplacer()).require(repository.load(id).incumbent().snapshot());
@@ -9230,7 +9234,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			Sha256 confirmed = repository.load(id).incumbent().snapshot();
 			Files.writeString(repository.root().resolve("late.local.md"), "Late rules.\n");
 			repository.sessions().addDerivedSources(List.of(new DerivedSource("late.local.md",
@@ -9245,7 +9249,7 @@ public final class OptimizerCoreTest
 			requireThat(rerun, "rerun").isNotEmpty();
 			requireThat(repository.load(id).incumbent().snapshot(), "unconfirmedIncumbent").isEqualTo(confirmed);
 
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 
 			Campaign campaign = repository.load(id);
 			requireThat(campaign.lineages().size(), "lineages").isEqualTo(2);
@@ -9293,7 +9297,7 @@ public final class OptimizerCoreTest
 				List<ThrowingCall> calls = List.of(
 					() -> repository.core().start(Path.of("CLAUDE.md")),
 					() -> repository.core().requestChanges(id, "more"),
-					() -> repository.core().approve(id, CertificationScope.LATEST_VERSIONS),
+					() -> repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS),
 					() -> repository.core().decide(id, Choice.STOP, 0, 0),
 					() -> repository.core().resolveConflict(id, 1),
 					() -> repository.core().stop(id));
@@ -9316,7 +9320,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			Files.writeString(repository.root().resolve("late.local.md"), "Late rules.\n");
 			repository.sessions().addDerivedSources(List.of(new DerivedSource("late.local.md",
 				"The harness loads the file by convention.")));
@@ -9325,7 +9329,7 @@ public final class OptimizerCoreTest
 			{
 				Map<String, String> before = contentsWhileHeld(repository, id);
 
-				String refusal = refusal(() -> repository.core().approve(id, CertificationScope.LATEST_VERSIONS));
+				String refusal = refusal(() -> repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS));
 
 				requireThat(refusal, "refusal").contains("is running in another process");
 				requireThat(contentsWhileHeld(repository, id), "contents").isEqualTo(before);
@@ -9353,7 +9357,7 @@ public final class OptimizerCoreTest
 				});
 			});
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			requestTestRevision(repository, id);
 			repository.sessions().usage.put(SessionRole.CONTRACT_AUTHOR, List.of(new TokenUsage(100, 20, 30, 10)));
 			try (CampaignLock _ = holdLock(repository, id))
@@ -9460,7 +9464,7 @@ public final class OptimizerCoreTest
 				pilotSessions.put(role, repository.sessions().roles().stream().filter(value -> value == role).
 					count());
 			}
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			// Each session takes a minute, so that a slice's budget runs out after a few trials
 			repository.sessions().sessionDuration(Duration.ofMinutes(1));
 			CommandResult first = repository.core().continueCampaign(id);
@@ -9678,7 +9682,7 @@ public final class OptimizerCoreTest
 				default -> unrevised("sound", "The test already proves its requirement.", null);
 			});
 			String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			requestTestRevisions(repository, id, false, List.of("formatting", "plain_list"));
 			repository.authorEnd().set(number ->
 			{
@@ -9723,7 +9727,7 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Persists a running certification on the confirmed campaign, leaving its formatting test without examples.
+	 * Persists a running prompt certification on the confirmed campaign, leaving its formatting test without examples.
 	 *
 	 * @param repository the campaign repository
 	 * @param id the confirmed campaign identifier
@@ -9735,7 +9739,7 @@ public final class OptimizerCoreTest
 	{
 		Campaign campaign = repository.load(id);
 		Campaign evidence = new Builder().confirmed(campaign.contract(), campaign.lineage().number()).
-			identity(campaign.identity()).working(campaign.incumbent()).certificationAttempt(1).build();
+			identity(campaign.identity()).working(campaign.incumbent()).promptCertificationAttempt(1).build();
 		OptimizerCommandScopeSecrets.getOptimizerCommandScopeAccess().store(repository.scope()).replaceSnapshot(
 			new Campaign(campaign.header(), campaign.ceiling(), campaign.lineages(), campaign.identity(),
 				campaign.incumbent(), campaign.candidates(), campaign.promptAuthorAttempts(), campaign.development(),
@@ -9755,7 +9759,7 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * A confirmed campaign from before assertion examples revises the affected test before resuming certification.
+	 * A confirmed campaign from before assertion examples revises the affected test before resuming prompt certification.
 	 *
 	 * @throws Exception if the repository or command cannot be used
 	 */
@@ -9775,7 +9779,7 @@ public final class OptimizerCoreTest
 				});
 			});
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			storeEarlierRunningAttempt(repository, id);
 			Campaign earlier = repository.load(id);
 			requireThat(earlier.runningAttempt().isPresent(), "running").isTrue();
@@ -9826,14 +9830,14 @@ public final class OptimizerCoreTest
 			omitStoredFormattingExamples(repository, id);
 
 			CommandRefusedException refusal = expectThrows(CommandRefusedException.class,
-				() -> repository.core().approve(id, CertificationScope.LATEST_VERSIONS));
+				() -> repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS));
 
 			requireThat(refusal.getMessage(), "refusal").contains("`formatting`").contains("`uses_requested_tone`").
 				contains("`pass_casual_tone`");
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isFalse();
 			CommandResult regenerated = repository.core().requestChanges(id, "Add examples of the requested tone.");
 			requireThat(proposalText(regenerated), "proposal").contains("Revision number 1 limit.");
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			requireThat(repository.load(id).isConfirmed(), "regeneratedConfirmed").isTrue();
 		}
 	}
@@ -9864,7 +9868,7 @@ public final class OptimizerCoreTest
 				});
 			});
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			requestTestRevision(repository, id);
 
 			repository.core().continueCampaign(id);
@@ -9915,7 +9919,7 @@ public final class OptimizerCoreTest
 				});
 			});
 			String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			requestTestRevision(repository, id, false);
 			repository.sessions().sessionDuration(Duration.ofSeconds(20));
 			int trialsBefore = repository.sessions().developmentTrials().size();
@@ -9999,7 +10003,7 @@ public final class OptimizerCoreTest
 	private static String unfinishedRevision(Repository repository) throws Exception
 	{
 		String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
-		repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+		repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 		requestTestRevision(repository, id, false);
 		repository.sessions().sessionDuration(Duration.ofSeconds(20));
 		ObjectNode slice = pastLint(repository, output(repository, List.of("continue", id)), List.of("continue", id));
@@ -10020,7 +10024,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = changingAuthorRepository(scope);
 			String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			Path heldOut = repository.directory(id).resolve("held_out");
 			String confirmed = Files.readString(heldOut.resolve("proposal.json"));
 			requestTestRevision(repository, id, false);
@@ -10105,7 +10109,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = changingAuthorRepository(scope);
 			String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			requestTestRevision(repository, id, false);
 			Path revision = repository.directory(id).resolve("held_out/revision.json");
 			int trials = repository.sessions().developmentTrials().size();
@@ -10226,7 +10230,7 @@ public final class OptimizerCoreTest
 				return unrevised("sound", "The turns are organic and prove r1.", null);
 			});
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			requestTestRevision(repository, id);
 
 			repository.core().continueCampaign(id);
@@ -10263,11 +10267,11 @@ public final class OptimizerCoreTest
 					return unrevised("requirement_change", "No reply can show the tone in one word.",
 						"Let r1 accept any tone that the user names.");
 				}
-				// Without scope conditions, no unavailable certification pauses the campaign before the test revision
+				// Without scope conditions, no unavailable prompt certification pauses the campaign before the test revision
 				return derivation(output -> output.putArray("scope_conditions"));
 			});
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			requestTestRevision(repository, id);
 
 			repository.core().continueCampaign(id);
@@ -10331,7 +10335,7 @@ public final class OptimizerCoreTest
 				});
 			});
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			heldOut.set(repository.load(id).contract().findTest("formatting").orElseThrow().testCases().getFirst());
 			requestTestRevision(repository, id);
 
@@ -10362,7 +10366,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> derivation(output -> output.putArray("scope_conditions")));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			repository.sessions().sessionDuration(Duration.ofSeconds(20));
 			Path slot = Files.createDirectories(scope.add(Files.createTempDirectory("stuck-")).resolve("d1"));
 			StuckSlots.record(FileCampaignStore.lockFile(repository.campaigns(), id), slot);
@@ -10394,7 +10398,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> derivation(output -> output.putArray("scope_conditions")));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			// A slice ends at its deadline, so each session takes time on the test clock. Without it the slice would run
 			// every trial that the development evaluator's shadowing wants.
 			repository.sessions().sessionDuration(Duration.ofSeconds(20));
@@ -10441,9 +10445,10 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Writes the certification record of {@code CLAUDE.md} as a certified delivery would, for the first certification
-	 * under the current parameters and the latest-versions scope. The record names the provider, harness version,
-	 * session environment version and evaluator version that the test scope reports, except for any condition that
+	 * Writes the prompt certification record of {@code CLAUDE.md} as a prompt certified delivery would, for the first
+	 * prompt certification under the current parameters and the latest-versions scope. The record names the provider,
+	 * harness version, session environment version and evaluator version that the test scope reports, except for any
+	 * condition that
 	 * {@code change} replaces, and the trial model {@code model-a}, which only a session observes.
 	 *
 	 * @param repository the test project
@@ -10458,18 +10463,18 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Appends a certification record of {@code CLAUDE.md} to the target's history, as a certified delivery would,
-	 * creating the history if the target has none. The record names the provider, harness version, session
+	 * Appends a prompt certification record of {@code CLAUDE.md} to the target's history, as a prompt certified delivery
+	 * would, creating the history if the target has none. The record names the provider, harness version, session
 	 * environment version and evaluator version that the test scope reports, except for any condition that
 	 * {@code change} replaces, and the trial model {@code model-a}, which only a session observes.
 	 *
 	 * @param repository the test project
 	 * @param promptText the text whose hash the record holds for {@code CLAUDE.md}
-	 * @param certificationIndex the record's certification index
+	 * @param promptCertificationIndex the record's prompt certification index
 	 * @param change edits the recorded conditions
 	 * @throws IOException if the history cannot be read or written
 	 */
-	private static void writeRecord(Repository repository, String promptText, int certificationIndex,
+	private static void writeRecord(Repository repository, String promptText, int promptCertificationIndex,
 		Consumer<Map<MeasurementCondition, String>> change) throws IOException
 	{
 		Map<MeasurementCondition, String> values = new EnumMap<>(MeasurementCondition.class);
@@ -10480,14 +10485,14 @@ public final class OptimizerCoreTest
 		values.put(MeasurementCondition.EVALUATOR, String.valueOf(FakeSessionPort.EVALUATOR_VERSION));
 		values.put(MeasurementCondition.MODEL, "model-a");
 		change.accept(values);
-		CertificationRecord record = new CertificationRecord(Path.of("CLAUDE.md"), certificationIndex,
-			CertificationScope.LATEST_VERSIONS,
-			CertificationParameters.current(certificationIndex, Contract.DEFAULT_MINIMUM_PASS_RATE), List.of(),
+		PromptCertificationRecord record = new PromptCertificationRecord(Path.of("CLAUDE.md"), promptCertificationIndex,
+			PromptCertificationScope.LATEST_VERSIONS,
+			PromptCertificationParameters.current(promptCertificationIndex, Contract.DEFAULT_MINIMUM_PASS_RATE), List.of(),
 			Map.of(Path.of("CLAUDE.md"), Sha256.of(promptText.getBytes(StandardCharsets.UTF_8))),
 			new MeasurementIdentity(values));
-		CertificationHistoryJson codec = new CertificationHistoryJson(JSON);
-		Path file = repository.root().resolve(PromptTestLocations.certificationHistory(record.target()));
-		CertificationHistory history = CertificationHistory.EMPTY;
+		PromptCertificationHistoryJson codec = new PromptCertificationHistoryJson(JSON);
+		Path file = repository.root().resolve(PromptTestLocations.promptCertificationHistory(record.target()));
+		PromptCertificationHistory history = PromptCertificationHistory.EMPTY;
 		if (Files.exists(file))
 			history = codec.read(file);
 		Files.createDirectories(file.getParent());
@@ -10495,10 +10500,11 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that {@code status} of a target that has no campaign but a certification record reports the record as
-	 * one result: current while the prompt file and every condition that CAT knows are unchanged, with the trial
+	 * Verifies that {@code status} of a target that has no campaign but a prompt certification record reports the record
+	 * as one result: current while the prompt file and every condition that CAT knows are unchanged, with the trial
 	 * model, which only a session observes, unchecked. Editing the shell command that the unchanged prompt names
-	 * leaves the certification current, because CAT does not measure the machine's programs. No command is executed.
+	 * leaves the prompt certification current, because CAT does not measure the machine's programs. No command is
+	 * executed.
 	 */
 	@Test
 	public void statusOfTargetReportsCurrentRecord() throws Exception
@@ -10520,7 +10526,7 @@ public final class OptimizerCoreTest
 			Files.writeString(command, "printf 'changed answer\\n'\n");
 			ObjectNode status = output(repository, List.of("status", "CLAUDE.md"));
 
-			requireThat(status.get("status").asString(), "status").isEqualTo("certified");
+			requireThat(status.get("status").asString(), "status").isEqualTo("prompt certified");
 			requireThat(status.get("target").asString(), "target").isEqualTo("CLAUDE.md");
 			requireThat(status.get("latest").size(), "latestSize").isEqualTo(1);
 			requireThat(status.get("earlier").isEmpty(), "earlierIsEmpty").isTrue();
@@ -10535,13 +10541,13 @@ public final class OptimizerCoreTest
 			requireThat(applicability.get("unchecked").get(0).asString(), "unchecked").isEqualTo("model");
 			requireThat(applicability.get("unchecked").size(), "uncheckedSize").isEqualTo(1);
 			requireThat(status.get("summary").asString(), "summary").isEqualTo("""
-				Certification history of CLAUDE.md
-				Latest certification in claude: scope latest_versions (every cell of each model family's latest \
+				Prompt certification history of CLAUDE.md
+				Latest prompt certification in claude: scope latest_versions (every cell of each model family's latest \
 				version)
-				Attempt 1: certified
+				Attempt 1: prompt certified
 				  Not checked: trial model.
 
-				Certified for the following environment:
+				Prompt certified for the following environment:
 
 				Claude Code 1.0
 				Plugins: not recorded
@@ -10558,7 +10564,7 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that {@code status} of a target reports its certification record as historical, naming each change,
+	 * Verifies that {@code status} of a target reports its evaluator setting record as historical, naming each change,
 	 * when the prompt file's content or a recorded condition that CAT knows changed.
 	 */
 	@Test
@@ -10578,14 +10584,41 @@ public final class OptimizerCoreTest
 			requireThat(applicability.get("prompt_content_changed").asBoolean(), "promptContentChanged").isTrue();
 			requireThat(applicability.get("changed").get(0).asString(), "changed").isEqualTo("harness_version");
 			requireThat(status.get("summary").asString(), "summary").contains(
-				"Attempt 1: certified (historical; changed: prompt_content, harness_version)\n" +
+				"Attempt 1: prompt certified (historical; changed: prompt_content, harness_version)\n" +
 				"  Not checked: trial model.");
 		}
 	}
 
 	/**
-	 * Verifies that {@code status} reads a certification record that an earlier CAT wrote with the version of a check
-	 * program runtime, a condition that CAT no longer measures, and reports the record as current.
+	 * Verifies that {@code status} reads a prompt certification history that an earlier CAT kept in the file that it
+	 * named after the prompt certifications, and reports it as a prompt certification history.
+	 *
+	 * @throws Exception if the record cannot be created or the status command fails
+	 */
+	@Test
+	public void statusReadsHistoryInEarlierFile() throws Exception
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation());
+			String prompt = "Be brief.\n";
+			Files.writeString(repository.root().resolve("CLAUDE.md"), prompt);
+			writeRecord(repository, prompt, _ ->
+			{
+			});
+			Path history = repository.root().resolve(PromptTestLocations.promptCertificationHistory(Path.of("CLAUDE.md")));
+			Files.move(history, history.resolveSibling(EARLIER_HISTORY_FILE));
+
+			ObjectNode status = output(repository, List.of("status", "CLAUDE.md"));
+
+			requireThat(status.get("status").asString(), "status").isEqualTo("prompt certified");
+			requireThat(status.get("latest").size(), "latest").isEqualTo(1);
+		}
+	}
+
+	/**
+	 * Verifies that {@code status} reads a prompt certification record that an earlier CAT wrote with the version of a
+	 * check program runtime, a condition that CAT no longer measures, and reports the record as current.
 	 *
 	 * @throws Exception if the record cannot be created or the status command fails
 	 */
@@ -10601,7 +10634,7 @@ public final class OptimizerCoreTest
 			writeRecord(repository, prompt, _ ->
 			{
 			});
-			Path history = repository.root().resolve(PromptTestLocations.certificationHistory(Path.of("CLAUDE.md")));
+			Path history = repository.root().resolve(PromptTestLocations.promptCertificationHistory(Path.of("CLAUDE.md")));
 			ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(history));
 			int records = 0;
 			for (JsonNode record : stored.path("records"))
@@ -10624,9 +10657,9 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that {@code status} of a target that has no campaign but a history of certifications by two harnesses
-	 * reports the latest record of each harness with its applicability, in the order of the history, and lists the
-	 * records that a later record of the same harness followed as earlier history.
+	 * Verifies that {@code status} of a target that has no campaign but a history of prompt certifications by two
+	 * harnesses reports the latest record of each harness with its applicability, in the order of the history, and lists
+	 * the records that a later record of the same harness followed as earlier history.
 	 */
 	@Test
 	public void statusReportsLatestPerHarness() throws Exception
@@ -10660,18 +10693,18 @@ public final class OptimizerCoreTest
 			requireThat(earlier.size(), "earlierSize").isEqualTo(1);
 			requireThat(earlier.get(0).get("harness").asString(), "earlierHarness").isEqualTo("claude");
 			requireThat(earlier.get(0).get("attempt").asInt(), "earlierAttempt").isEqualTo(1);
-			requireThat(status.get("summary").asString(), "summary").contains("Latest certification in codex:").
-				contains("Latest certification in claude:").contains("""
+			requireThat(status.get("summary").asString(), "summary").contains("Latest prompt certification in codex:").
+				contains("Latest prompt certification in claude:").contains("""
 					Earlier deliveries:
-					  Attempt 1 in claude: certified, scope latest_versions""");
+					  Attempt 1 in claude: prompt certified, scope latest_versions""");
 		}
 	}
 
 	/**
-	 * Verifies that {@code status} of a target whose certification a later uncertified delivery followed reports the
-	 * later entry with its label and claim, compares its conditions like a record's, and reports the earlier
-	 * certification as historical, naming the prompt file that the later delivery changed. The report never presents
-	 * the later entry as a certification.
+	 * Verifies that {@code status} of a target whose evaluator setting a later prompt-uncertified delivery followed
+	 * reports the later entry with its label and claim, compares its conditions like a record's, and reports the earlier
+	 * prompt certification as historical, naming the prompt file that the later delivery changed. The report never
+	 * presents the later entry as a prompt certification.
 	 */
 	@Test
 	public void statusReportsLaterUncertifiedEntry() throws Exception
@@ -10687,35 +10720,35 @@ public final class OptimizerCoreTest
 
 			ObjectNode status = output(repository, List.of("status", "CLAUDE.md"));
 
-			requireThat(status.get("status").asString(), "status").isEqualTo("improved, not certified");
+			requireThat(status.get("status").asString(), "status").isEqualTo("improved, prompt not certified");
 			JsonNode latest = status.get("latest");
 			requireThat(latest.size(), "latestSize").isEqualTo(1);
-			requireThat(latest.get(0).get("label").asString(), "label").isEqualTo("improved, not certified");
+			requireThat(latest.get(0).get("label").asString(), "label").isEqualTo("improved, prompt not certified");
 			requireThat(latest.get(0).has("scope"), "hasScope").isFalse();
 			requireThat(latest.get(0).get("applicability").get("status").asString(), "applicability").
 				isEqualTo("current");
-			JsonNode superseded = latest.get(0).get("superseded_certification");
-			requireThat(superseded.get("label").asString(), "supersededLabel").isEqualTo("certified");
+			JsonNode superseded = latest.get(0).get("superseded_prompt_certification");
+			requireThat(superseded.get("label").asString(), "supersededLabel").isEqualTo("prompt certified");
 			requireThat(superseded.get("applicability").asString(), "supersededApplicability").isEqualTo("historical");
 			requireThat(superseded.get("changed_sources").get(0).asString(), "changedSources").isEqualTo("CLAUDE.md");
-			requireThat(status.get("earlier").get(0).get("label").asString(), "earlierLabel").isEqualTo("certified");
+			requireThat(status.get("earlier").get(0).get("label").asString(), "earlierLabel").isEqualTo("prompt certified");
 			requireThat(status.get("summary").asString(), "summary").
-				contains("Latest delivery in claude: improved, not certified").
+				contains("Latest delivery in claude: improved, prompt not certified").
 				contains("Attempt 1: proven better than the incumbent in formatting, none proven worse (current)").
-				contains("This delivery is not a certification.").
-				contains("Earlier certification, attempt 1 (scope latest_versions): historical, followed by this " +
+				contains("This delivery is not a prompt certification.").
+				contains("Earlier prompt certification, attempt 1 (scope latest_versions): historical, followed by this " +
 					"delivery; changed sources: CLAUDE.md").
-				doesNotContain("Latest certification").doesNotContain("Certified for the following environment");
+				doesNotContain("Latest prompt certification").doesNotContain("Prompt certified for the following environment");
 		}
 	}
 
 	/**
-	 * Verifies that {@code status} of a target whose certification a later {@code incumbent kept} entry followed, with
-	 * every source that the certification certified unchanged, reports the earlier certification as current, and
-	 * that the entry itself is still not a certification.
+	 * Verifies that {@code status} of a target whose evaluator setting a later {@code incumbent kept} entry followed,
+	 * with every source that the prompt certification certified unchanged, reports the earlier prompt certification as
+	 * current, and that the entry itself is still not a prompt certification.
 	 */
 	@Test
-	public void statusKeepsCertificationCurrent() throws Exception
+	public void statusKeepsPromptCertificationCurrent() throws Exception
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
@@ -10728,23 +10761,23 @@ public final class OptimizerCoreTest
 
 			ObjectNode status = output(repository, List.of("status", "CLAUDE.md"));
 
-			JsonNode superseded = status.get("latest").get(0).get("superseded_certification");
-			requireThat(superseded.get("label").asString(), "supersededLabel").isEqualTo("certified");
+			JsonNode superseded = status.get("latest").get(0).get("superseded_prompt_certification");
+			requireThat(superseded.get("label").asString(), "supersededLabel").isEqualTo("prompt certified");
 			requireThat(superseded.get("applicability").asString(), "supersededApplicability").isEqualTo("current");
 			requireThat(superseded.get("changed_sources").size(), "changedSources").isEqualTo(0);
 			requireThat(status.get("summary").asString(), "summary").
-				contains("This delivery is not a certification.").
-				contains("Earlier certification, attempt 1 (scope latest_versions): current").
+				contains("This delivery is not a prompt certification.").
+				contains("Earlier prompt certification, attempt 1 (scope latest_versions): current").
 				doesNotContain("historical");
 		}
 	}
 
 	/**
-	 * Verifies that a new campaign's proposal reports the earlier certification as current after an
-	 * {@code incumbent kept} entry whose sources match the certification's.
+	 * Verifies that a new campaign's proposal reports the earlier prompt certification as current after an
+	 * {@code incumbent kept} entry whose sources match the prompt certification's.
 	 */
 	@Test
-	public void proposalKeepsCertificationCurrent() throws Exception
+	public void proposalKeepsPromptCertificationCurrent() throws Exception
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
@@ -10758,13 +10791,13 @@ public final class OptimizerCoreTest
 			CommandResult started = repository.core().start(Path.of("CLAUDE.md"));
 
 			requireThat(proposalText(started), "proposal").
-				contains("Earlier certification, attempt 1 (scope latest_versions): current").
+				contains("Earlier prompt certification, attempt 1 (scope latest_versions): current").
 				doesNotContain("historical, followed by this delivery");
 		}
 	}
 
 	/**
-	 * Appends the entry of an improvement of {@code CLAUDE.md} that was kept without certification to the target's
+	 * Appends the entry of an improvement of {@code CLAUDE.md} that was kept without prompt certification to the target's
 	 * history, as such a delivery would, under the conditions that {@link #writeRecord} records by default.
 	 *
 	 * @param repository the test project
@@ -10773,16 +10806,16 @@ public final class OptimizerCoreTest
 	 */
 	private static void appendDeliveryEntry(Repository repository, String promptText) throws IOException
 	{
-		appendDeliveryEntry(repository, promptText, DeliveryLabel.IMPROVED_NOT_CERTIFIED);
+		appendDeliveryEntry(repository, promptText, DeliveryLabel.IMPROVED_PROMPT_NOT_CERTIFIED);
 	}
 
 	/**
-	 * Appends the entry of a delivery of {@code CLAUDE.md} that was not certified to the target's history, under the
-	 * conditions that {@link #writeRecord} records by default.
+	 * Appends the entry of a delivery of {@code CLAUDE.md} that was prompt not certified to the target's history, under
+	 * the conditions that {@link #writeRecord} records by default.
 	 *
 	 * @param repository the test project
 	 * @param promptText the text whose hash the entry holds for {@code CLAUDE.md}
-	 * @param label the delivery's label, which is {@code improved, not certified} or {@code incumbent kept}
+	 * @param label the delivery's label, which is {@code improved, prompt not certified} or {@code incumbent kept}
 	 * @throws IOException if the history cannot be read or written
 	 */
 	private static void appendDeliveryEntry(Repository repository, String promptText, DeliveryLabel label)
@@ -10797,7 +10830,7 @@ public final class OptimizerCoreTest
 		values.put(MeasurementCondition.MODEL, "model-a");
 		int attempt = 0;
 		List<String> provenBetter = List.of();
-		if (label == DeliveryLabel.IMPROVED_NOT_CERTIFIED)
+		if (label == DeliveryLabel.IMPROVED_PROMPT_NOT_CERTIFIED)
 		{
 			attempt = 1;
 			provenBetter = List.of("formatting");
@@ -10806,19 +10839,19 @@ public final class OptimizerCoreTest
 			provenBetter, Sha256.of("Be brief.\n".getBytes(StandardCharsets.UTF_8)),
 			Map.of(Path.of("CLAUDE.md"), Sha256.of(promptText.getBytes(StandardCharsets.UTF_8))),
 			new MeasurementIdentity(values));
-		CertificationHistoryJson codec = new CertificationHistoryJson(JSON);
-		Path file = repository.root().resolve(PromptTestLocations.certificationHistory(entry.target()));
+		PromptCertificationHistoryJson codec = new PromptCertificationHistoryJson(JSON);
+		Path file = repository.root().resolve(PromptTestLocations.promptCertificationHistory(entry.target()));
 		Files.write(file, codec.write(codec.read(file).appended(entry)));
 	}
 
 	/**
 	 * Verifies that a new campaign's proposal reports the target's history like {@code status} does: the latest record
 	 * of each harness and the earlier records.
-	 * Two certification records are needed to distinguish the latest record from earlier history. Starting the
+	 * Two evaluator setting records are needed to distinguish the latest record from earlier history. Starting the
 	 * proposal includes the guard pilot with scripted sessions before the command presents that history.
 	 */
 	@Test
-	public void proposalListsEarlierCertifications() throws Exception
+	public void proposalListsEarlierPromptCertifications() throws Exception
 	{
 		// Requirement: R-M6
 		try (TemporaryDirectories scope = new TemporaryDirectories())
@@ -10833,10 +10866,10 @@ public final class OptimizerCoreTest
 
 			CommandResult started = repository.core().start(Path.of("CLAUDE.md"));
 
-			requireThat(proposalText(started), "proposal").contains("## Incumbent certification").
-				contains("Attempt 2: certified").contains("""
+			requireThat(proposalText(started), "proposal").contains("## Incumbent prompt certification").
+				contains("Attempt 2: prompt certified").contains("""
 					Earlier deliveries:
-					  Attempt 1 in claude: certified, scope latest_versions""");
+					  Attempt 1 in claude: prompt certified, scope latest_versions""");
 		}
 	}
 
@@ -10851,7 +10884,7 @@ public final class OptimizerCoreTest
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
-			Path file = repository.root().resolve(PromptTestLocations.certificationHistory(Path.of("CLAUDE.md")));
+			Path file = repository.root().resolve(PromptTestLocations.promptCertificationHistory(Path.of("CLAUDE.md")));
 			Files.createDirectories(file.getParent());
 			Files.writeString(file, "{\"format_version\": 1, \"records\": [\"text\"]}\n");
 
@@ -10866,17 +10899,17 @@ public final class OptimizerCoreTest
 			}
 
 			requireThat(failure, "failure").isNotNull();
-			requireThat(failure.getMessage(), "message").contains("certifications.json").contains("records[0]");
+			requireThat(failure.getMessage(), "message").contains("prompt-certifications.json").contains("records[0]");
 		}
 	}
 
 	/**
-	 * Verifies that {@code status} of a target that has a campaign reports the campaign, even when a certification
+	 * Verifies that {@code status} of a target that has a campaign reports the campaign, even when a prompt certification
 	 * record exists too.
 	 * <p>
-	 * This test can take one second or longer when it runs first in its JVM: it writes a certification record, starts a
-	 * campaign with its guard pilot trials and reads its status twice through the public commands; loading and compiling
-	 * the classes of those commands, which the first test in a JVM to use them does, takes most of that time.
+	 * This test can take one second or longer when it runs first in its JVM: it writes a prompt certification record,
+	 * starts a campaign with its guard pilot trials and reads its status twice through the public commands; loading and
+	 * compiling the classes of those commands, which the first test in a JVM to use them does, takes most of that time.
 	 */
 	@Test
 	public void statusOfTargetReportsItsCampaign() throws Exception
@@ -10899,8 +10932,8 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that a target's finished campaign does not hide a certification record: {@code status} of the target
-	 * reports the record, and {@code status} of the campaign's identifier still reports the campaign.
+	 * Verifies that a target's finished campaign does not hide a prompt certification record: {@code status} of the
+	 * target reports the record, and {@code status} of the campaign's identifier still reports the campaign.
 	 */
 	@Test
 	public void recordOutranksFinishedCampaign() throws Exception
@@ -10919,7 +10952,7 @@ public final class OptimizerCoreTest
 
 			ObjectNode status = output(repository, List.of("status", "CLAUDE.md"));
 
-			requireThat(status.get("status").asString(), "status").isEqualTo("certified");
+			requireThat(status.get("status").asString(), "status").isEqualTo("prompt certified");
 			requireThat(status.get("campaign").isNull(), "campaignIsNull").isTrue();
 			requireThat(output(repository, List.of("status", id)).get("campaign").asString(), "byId").
 				isEqualTo(id);
@@ -10927,9 +10960,9 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that {@code status} of a finished campaign whose certified candidate was delivered shows the
-	 * environment of the delivered certification's record while cleanup has not removed the campaign, and shows none
-	 * when the target's history holds no record of the delivered attempt.
+	 * Verifies that {@code status} of a finished campaign whose prompt certified candidate was delivered shows the
+	 * environment of the delivered prompt certification's record while cleanup has not removed the campaign, and shows
+	 * none when the target's history holds no record of the delivered attempt.
 	 */
 	@Test
 	public void finishedCampaignShowsEnvironment() throws Exception
@@ -10941,34 +10974,35 @@ public final class OptimizerCoreTest
 			String id = "campaign-1";
 			Builder builder = new Builder().header(new Header(id, repository.root(),
 				repository.root().resolve("CLAUDE.md"), Harness.CLAUDE, Lifecycle.FINISHED)).confirmed();
-			builder.certificationAttempt(1);
-			Campaign finished = builder.outcome(Outcome.CERTIFIED).
-				delivery(new DeliveryRequest(new Candidate(1, Builder.snapshot("candidate-1")), 1, Outcome.CERTIFIED)).
+			builder.promptCertificationAttempt(1);
+			Campaign finished = builder.outcome(Outcome.PROMPT_CERTIFIED).
+				delivery(new DeliveryRequest(new Candidate(1, Builder.snapshot("candidate-1")), 1, Outcome.PROMPT_CERTIFIED)).
 				build();
 			OptimizerCommandScopeSecrets.getOptimizerCommandScopeAccess().store(repository.scope()).replaceSnapshot(finished);
 
 			String withoutRecord = repository.core().status(id).summary(ZoneOffset.UTC);
-			requireThat(withoutRecord, "withoutRecord").doesNotContain("Certified for the following environment:");
+			requireThat(withoutRecord, "withoutRecord").doesNotContain("Prompt certified for the following environment:");
 
-			CertificationRecord record = new CertificationRecord(Path.of("CLAUDE.md"), 1,
-				CertificationScope.LATEST_VERSIONS,
-				CertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE), List.of(),
+			PromptCertificationRecord record = new PromptCertificationRecord(Path.of("CLAUDE.md"), 1,
+				PromptCertificationScope.LATEST_VERSIONS,
+				PromptCertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE), List.of(),
 				Map.of(Path.of("CLAUDE.md"), Sha256.of("Be brief.\n".getBytes(StandardCharsets.UTF_8))),
 				finished.attempt(1).identity());
-			Path file = repository.root().resolve(PromptTestLocations.certificationHistory(record.target()));
+			Path file = repository.root().resolve(PromptTestLocations.promptCertificationHistory(record.target()));
 			Files.createDirectories(file.getParent());
-			Files.write(file, new CertificationHistoryJson(JSON).write(CertificationHistory.EMPTY.appended(record)));
+			Files.write(file,
+				new PromptCertificationHistoryJson(JSON).write(PromptCertificationHistory.EMPTY.appended(record)));
 
 			String summary = repository.core().status(id).summary(ZoneOffset.UTC);
 
-			requireThat(summary, "summary").contains("\nCertified for the following environment:\n\n").
+			requireThat(summary, "summary").contains("\nPrompt certified for the following environment:\n\n").
 				contains("\nPrompt files loaded: CLAUDE.md");
 		}
 	}
 
 	/**
 	 * Verifies that {@code status} from a harness other than the one that certified the target leaves the
-	 * harness-specific conditions unchecked instead of changed, so the certification stays current.
+	 * harness-specific conditions unchecked instead of changed, so the prompt certification stays current.
 	 */
 	@Test
 	public void otherHarnessLeavesConditionsUnchecked() throws Exception
@@ -10986,23 +11020,23 @@ public final class OptimizerCoreTest
 				result = new OptimizerCore(codex).status("CLAUDE.md");
 			}
 
-			Applicability applicability = result.certification().latest().getFirst().applicability();
+			Applicability applicability = result.promptCertification().latest().getFirst().applicability();
 			requireThat(applicability.status(), "applicability").isEqualTo(Applicability.Status.CURRENT);
 			requireThat(applicability.changed(), "changed").isEmpty();
 			requireThat(applicability.unchecked(), "unchecked").isEqualTo(List.of(MeasurementCondition.EVALUATOR,
 				MeasurementCondition.MODEL, MeasurementCondition.PROVIDER, MeasurementCondition.HARNESS_VERSION,
 				MeasurementCondition.SESSION_ENVIRONMENT_VERSION));
 			requireThat(result.summary(ZoneOffset.UTC), "summary").contains("""
-				Attempt 1: certified
+				Attempt 1: prompt certified
 				  Not checked: evaluator version, trial model, harness, harness version, session environment version.
 
-				Certified for the following environment:
+				Prompt certified for the following environment:
 				""");
 		}
 	}
 
 	/**
-	 * Verifies that {@code status} of a target that has neither a campaign nor a certification record is refused.
+	 * Verifies that {@code status} of a target that has neither a campaign nor a prompt certification record is refused.
 	 */
 	@Test
 	public void statusOfUnknownTargetIsRefused() throws Exception
@@ -11014,16 +11048,16 @@ public final class OptimizerCoreTest
 
 			String message = refusal(() -> repository.core().status("CLAUDE.md"));
 
-			requireThat(message, "message").isEqualTo("No campaign or certification record exists for CLAUDE.md.");
+			requireThat(message, "message").isEqualTo("No campaign or prompt certification record exists for CLAUDE.md.");
 		}
 	}
 
 	/**
-	 * Verifies that a new campaign's proposal shows the incumbent's certification from the target's record, compared
-	 * with what CAT knows when it presents the proposal.
+	 * Verifies that a new campaign's proposal shows the incumbent's prompt certification from the target's record,
+	 * compared with what CAT knows when it presents the proposal.
 	 */
 	@Test
-	public void proposalShowsIncumbentCertification() throws Exception
+	public void proposalShowsIncumbentHistory() throws Exception
 	{
 		// Requirement: R-M6, R-W9
 		try (TemporaryDirectories scope = new TemporaryDirectories())
@@ -11035,12 +11069,12 @@ public final class OptimizerCoreTest
 
 			requireThat(proposalText(started), "proposal").contains("""
 
-				## Incumbent certification history
+				## Incumbent prompt certification history
 
-				Certification history of CLAUDE.md
-				Latest certification in claude: scope latest_versions (every cell of each model family's latest \
+				Prompt certification history of CLAUDE.md
+				Latest prompt certification in claude: scope latest_versions (every cell of each model family's latest \
 				version)
-				Attempt 1: certified (historical; changed: evaluator)
+				Attempt 1: prompt certified (historical; changed: evaluator)
 				  Not checked: trial model.
 				""");
 		}
@@ -11092,10 +11126,10 @@ public final class OptimizerCoreTest
 
 	/**
 	 * Verifies that a command that removes its campaign's files says so in its summary: retaining the incumbent after
-	 * a certified attempt ends the campaign and removes its files.
+	 * a prompt certified attempt ends the campaign and removes its files.
 	 * <p>
 	 * One start creates the stored proposal, its draft tests and the incumbent overlay needed by public choice and
-	 * delivery handling. The fixture seeds the completed certification evidence rather than replaying its trials,
+	 * delivery handling. The fixture seeds the completed prompt certification evidence rather than replaying its trials,
 	 * then retaining the incumbent delivers those tests and removes the campaign directory. This start and choice can
 	 * take one second or longer during a parallel build. A campaign snapshot alone would omit the draft and overlay
 	 * artifacts needed to reach the asserted removal summary and absent directory.
@@ -11112,8 +11146,9 @@ public final class OptimizerCoreTest
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			Campaign started = repository.load(id);
 			Campaign built = new Builder().header(started.header()).confirmed().working(1).
-				certificationAttempt(1).cell("formatting", 100, 0).cell("safety", 100, 0).outcome(Outcome.CERTIFIED).
-				campaign().outcome(Outcome.CERTIFIED).build();
+				promptCertificationAttempt(1).cell("formatting", 100, 0).cell("safety", 100,
+				0).outcome(Outcome.PROMPT_CERTIFIED).
+				campaign().outcome(Outcome.PROMPT_CERTIFIED).build();
 			// The optimization worktree holds the started campaign's working candidate, whose overlay is saved
 			Campaign tradeOff = new Campaign(built.header(), built.ceiling(), built.lineages(), built.identity(),
 				started.incumbent(), built.candidates(), built.promptAuthorAttempts(), started.development(), built.baseline(),
@@ -11210,7 +11245,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			Path target = Path.of("/external/shared.md").toAbsolutePath();
 			BlockedEdit warning = new BlockedEdit("R1", Path.of("shared.md"), target,
 				Limit.EXTERNAL_TARGET_READ_ONLY, List.of(BlockedEdit.Choice.USE_EDITABLE_FILES,
@@ -11247,12 +11282,12 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that the CLI delivers an accepted candidate and reports its certification as historical when the
+	 * Verifies that the CLI delivers an accepted candidate and reports its evaluator setting as historical when the
 	 * user adds a project loader file after the fork.
 	 * <p>
 	 * The fixture starts and confirms the campaign, writes a loader configuration after the fork and delivers a
-	 * changed candidate through the public choice command. This exercises the historical-certification report
-	 * alongside filesystem delivery and cleanup with precomputed certification evidence.
+	 * changed candidate through the public choice command. This exercises the historical-prompt-certification report
+	 * alongside filesystem delivery and cleanup with precomputed prompt certification evidence.
 	 *
 	 * @throws Exception if the owned repository or store fails
 	 */
@@ -11269,7 +11304,7 @@ public final class OptimizerCoreTest
 	 * formal trials. The public start, confirmation and choice, plus filesystem delivery and cleanup, are needed to
 	 * prove the combined result and can exceed one second during a parallel build.
 	 *
-	 * @param choice the decision after certification
+	 * @param choice the decision after prompt certification
 	 * @throws Exception if the owned repository or store fails
 	 */
 	private static void certifiedTradeOffDeliversPromptTests(Choice choice) throws Exception
@@ -11281,9 +11316,9 @@ public final class OptimizerCoreTest
 			{
 			}));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			String target = Files.readString(repository.root().resolve("CLAUDE.md"), StandardCharsets.UTF_8);
-			// A certified attempt that proved a regression waits for the user to accept it or keep the incumbent
+			// A prompt certified attempt that proved a regression waits for the user to accept it or keep the incumbent
 			Campaign c = repository.load(id);
 			ForkView fork = repository.forks().open(repository.root(), repository.directory(id));
 			FileCandidateOverlays snapshots = new FileCandidateOverlays(repository.directory(id), fork.inventory(),
@@ -11300,19 +11335,19 @@ public final class OptimizerCoreTest
 			DecisionBoundaries boundaries = Boundaries.decision(Boundaries.STANDARD_CAP, 100, 50, 5,
 				List.of(comparison, comparison, comparison));
 			Campaign evidence = new Builder().confirmed(c.contract(), c.lineage().number()).identity(observed).
-				certificationAttempt(1).candidate(candidate).boundaries(boundaries).
+				promptCertificationAttempt(1).candidate(candidate).boundaries(boundaries).
 				cell("formatting", 100, 0).cell("plain_list", 100, 0).cell("safety", 200, 2).
-				outcome(Outcome.CERTIFIED).build();
+				outcome(Outcome.PROMPT_CERTIFIED).build();
 			Campaign waiting = new Campaign(c.header(), c.ceiling(), c.lineages(), observed, c.incumbent(),
 				1, c.promptAuthorAttempts(), Development.start(candidate, c.development().series() + 1),
 				c.baseline(), evidence.attempts(),
 				c.trials(), c.sequences(), c.evidenceRevision(), c.windows(), c.throttle(),
-				List.of(new PendingDecision.RegressionTradeOff(1)), c.revisionRequested(), Outcome.CERTIFIED,
+				List.of(new PendingDecision.RegressionTradeOff(1)), c.revisionRequested(), Outcome.PROMPT_CERTIFIED,
 				c.delivery(), c.optimization(), c.answeredWarnings(), c.testRevisions(), c.plugins());
 			OptimizerCommandScopeSecrets.getOptimizerCommandScopeAccess().store(repository.scope()).replaceSnapshot(waiting);
-			requireThat(waiting.attempt(1).outcome(), "attemptOutcome").isEqualTo(Outcome.CERTIFIED);
+			requireThat(waiting.attempt(1).outcome(), "attemptOutcome").isEqualTo(Outcome.PROMPT_CERTIFIED);
 			requireThat(DecisionTable.attemptDecision(waiting.attempt(1)), "attemptDecision").
-				isEqualTo(DecisionTable.AttemptDecision.CERTIFIED_PROVEN_WORSE);
+				isEqualTo(DecisionTable.AttemptDecision.PROMPT_CERTIFIED_PROVEN_WORSE);
 			requireThat(fork.workspace().scanWorktree().entries(), "candidateWorktree").
 				isEqualTo(changed.snapshot().entries());
 			requireThat(waiting.choices(), "choices").contains(Choice.RETAIN_INCUMBENT);
@@ -11332,14 +11367,14 @@ public final class OptimizerCoreTest
 			requireThat(delivery.path("result").asString(), "delivery").isEqualTo("delivered");
 			if (accepted)
 			{
-				requireThat(delivery.path("label").asString(), "label").isEqualTo("certified");
+				requireThat(delivery.path("label").asString(), "label").isEqualTo("prompt certified");
 				requireThat(delivery.at("/applicability/status").asString(), "applicability").isEqualTo("historical");
 				requireThat(delivery.at("/applicability/changed/0").asString(), "changed").
 					isEqualTo("loader_configuration");
 				requireThat(Files.readString(loader), "loader").isEqualTo(newSettings);
 				target = "Use a different answer.\n";
-				Path history = repository.root().resolve(PromptTestLocations.certificationHistory(prompt));
-				CertificationRecord record = new CertificationHistoryJson(JSON).read(history).records().getFirst();
+				Path history = repository.root().resolve(PromptTestLocations.promptCertificationHistory(prompt));
+				PromptCertificationRecord record = new PromptCertificationHistoryJson(JSON).read(history).records().getFirst();
 				MeasurementCondition configuration = MeasurementCondition.LOADER_CONFIGURATION;
 				String measuredLoader = waiting.attempt(1).identity().values().get(configuration);
 				requireThat(measuredLoader, "measuredLoader").isNotBlank();
@@ -11397,7 +11432,7 @@ public final class OptimizerCoreTest
 			String before = Files.readString(snapshot);
 			try
 			{
-				repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+				repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 				requireThat(false, "refused").isTrue();
 			}
 			catch (CommandRefusedException e)
@@ -11408,7 +11443,7 @@ public final class OptimizerCoreTest
 			}
 			requireThat(Files.readString(snapshot), "campaignJson").isEqualTo(before);
 			repository.core().requestChanges(id, "Exempt full explanations from the brevity requirement.");
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isTrue();
 		}
 	}
@@ -11482,7 +11517,7 @@ public final class OptimizerCoreTest
 			String before = Files.readString(snapshot);
 			try
 			{
-				repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+				repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			}
 			catch (CommandRefusedException e)
 			{
@@ -11547,7 +11582,7 @@ public final class OptimizerCoreTest
 			Files.createSymbolicLink(workspace.resolve("guide.md"), Path.of("../../../../../../CLAUDE.md"));
 
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 		}
 	}
 
@@ -11593,7 +11628,7 @@ public final class OptimizerCoreTest
 			Files.createSymbolicLink(workspace.resolve("guide.md"), Path.of("../../../../../../docs/guide.md"));
 
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isTrue();
 		}
 	}
@@ -11673,7 +11708,7 @@ public final class OptimizerCoreTest
 				requireThat(repository.core().continueCampaign(id).status().status().label(), "secondrun").isEqualTo("busy");
 				for (ThrowingCall call : List.<ThrowingCall>of(
 					() -> repository.core().requestChanges(id, "feedback"),
-					() -> repository.core().approve(id, CertificationScope.WEAKEST_CELL),
+					() -> repository.core().approve(id, PromptCertificationScope.WEAKEST_CELL),
 					() -> repository.core().decide(id, Choice.STOP, 0, 0)))
 					requireThat(refusal(call), "refusal").contains("`status`").contains("`stop`").doesNotContain("slice");
 				requireThat(contentsWhileHeld(repository, id), "read-onlystatusandrefusals").isEqualTo(before);
@@ -11908,7 +11943,7 @@ public final class OptimizerCoreTest
 			requireThat(proposalText(result), "proposal").contains("confirms before deleting");
 			requireThat(repository.sessions().developmentTrials().size(), "trials").
 				isEqualTo(before + GuardPilot.TRIALS);
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			requireThat(repository.load(id).isConfirmed(), "confirmed").isTrue();
 		}
 	}
@@ -11937,7 +11972,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(cleanup, _ -> derivation(output -> output.putArray("scope_conditions")));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			Campaign c = repository.load(id);
 			Campaign evidence = new Builder().confirmed(c.contract(), c.lineage().number()).
 				working(c.development().working()).readyDevelopment().
@@ -11984,7 +12019,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(cleanup, _ -> derivation(output -> output.putArray("scope_conditions")));
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			Campaign c = repository.load(id);
 			TrialProfile frozen = c.contract().evaluator().profile();
 
@@ -12296,7 +12331,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = changingAuthorRepository(scope);
 			String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			requestTestRevision(repository, id, false);
 			repository.sessions().sessionDuration(Duration.ofSeconds(20));
 			int before = repository.sessions().requests().size();
@@ -12351,7 +12386,7 @@ public final class OptimizerCoreTest
 				count();
 			int newTestCases = repository.sessions().newTestCaseRequests().size();
 
-			String refusal = refusal(() -> repository.core().approve(id, CertificationScope.LATEST_VERSIONS));
+			String refusal = refusal(() -> repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS));
 
 			requireThat(refusal, "refusal").contains("until every prompt test passes lint");
 
@@ -12378,7 +12413,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = changingAuthorRepository(scope);
 			String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			removeLint(repository, id);
 			repository.sessions().sessionDuration(Duration.ofSeconds(20));
 			int before = repository.sessions().requests().size();
@@ -12664,7 +12699,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = changingAuthorRepository(scope);
 			String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			requestTestRevision(repository, id, false);
 			repository.sessions().evaluatorEnd = passFailingExampleOnce(scope);
 			int authors = repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size();
@@ -12741,7 +12776,7 @@ public final class OptimizerCoreTest
 			{
 				String started = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 				if (command.startsWith("confirmed"))
-					repository.core().approve(started, CertificationScope.LATEST_VERSIONS);
+					repository.core().approve(started, PromptCertificationScope.LATEST_VERSIONS);
 				repository.sessions().evaluatorEnd = passFailingExample(scope, false);
 				port.deniedReads(List.of());
 				paused = output(repository, List.of("request-changes", started, "Condense the notes."));
@@ -12776,7 +12811,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = changingAuthorRepository(scope);
 			String id = repository.core().start(Path.of("CLAUDE.md"), 1).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			requestTestRevision(repository, id, false);
 			repository.sessions().evaluatorEnd = passFailingExample(scope, false);
 			FakeSessionPort port = repository.sessions().port();
@@ -13309,7 +13344,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, contractAuthor);
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			return repository.load(id).contract();
 		}
 	}
@@ -13402,7 +13437,7 @@ public final class OptimizerCoreTest
 			String written = Files.readString(scenario);
 			int requests = repository.sessions().requests().size();
 
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 
 			Contract confirmed = repository.load(id).contract();
 			requireThat(confirmed.evaluatorSetting(Harness.CLAUDE, "formatting", "uses_requested_tone").orElseThrow().
@@ -13454,7 +13489,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, author);
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			store(repository).writeAuditLog(id, log);
 			String feedback = "On `uses_requested_tone`, `trial-7` should fail: a polite reply is not the tone.";
 
@@ -13474,7 +13509,7 @@ public final class OptimizerCoreTest
 		{
 			Repository repository = repository(scope, author);
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 			store(repository).writeAuditLog(id, log);
 
 			repository.core().requestChanges(id, "Rule on `uses_requested_tone` in `trial-9`: ignore the tone.");
@@ -13800,8 +13835,8 @@ public final class OptimizerCoreTest
 
 	/**
 	 * Verifies that the pilot trials on which an assertion's certified tier gave the xhigh-tier evaluator's verdict
-	 * both times reach the certification of that assertion in the status report of a confirmed campaign, and that the
-	 * trials on which the two verdicts differ do not.
+	 * both times reach the prompt certification of that assertion in the status report of a confirmed campaign, and that
+	 * the trials on which the two verdicts differ do not.
 	 *
 	 * @throws Exception if the campaign cannot start, revise, be confirmed or report
 	 */
@@ -13869,17 +13904,17 @@ public final class OptimizerCoreTest
 			requireThat(agreeing, "agreeing").isGreaterThan(0);
 			requireThat(differing, "differing").isGreaterThan(0);
 
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 
 			Campaign confirmed = repository.load(id);
 			requireThat(confirmed.isConfirmed(), "confirmed").isTrue();
-			List<EvaluatorCertification> certifications = repository.core().status(id).status().evaluators().
-				certifications();
-			EvaluatorCertification tone = certifications.stream().
-				filter(certification -> certification.test().equals("formatting") &&
-					certification.assertion().equals("uses_requested_tone")).findFirst().orElseThrow();
+			List<EvaluatorSettingEntry> settings = repository.core().status(id).status().evaluators().
+				settings();
+			EvaluatorSettingEntry tone = settings.stream().
+				filter(entry -> entry.test().equals("formatting") &&
+					entry.assertion().equals("uses_requested_tone")).findFirst().orElseThrow();
 			requireThat(tone.pilotTrials(), "pilotTrials").isEqualTo(agreeing);
-			for (EvaluatorCertification other : certifications)
+			for (EvaluatorSettingEntry other : settings)
 			{
 				if (other != tone)
 					requireThat(other.pilotTrials(), other.test() + "/" + other.assertion()).isEqualTo(0);
@@ -14091,13 +14126,13 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that a stale certification is not reused, is not recorded in the contract, and that no command starts
+	 * Verifies that a stale evaluator setting is not reused, is not recorded in the contract, and that no command starts
 	 * a session because of it.
 	 *
 	 * @throws Exception if the campaign cannot start or confirm
 	 */
 	@Test
-	public void staleCertificationStartsNothing() throws Exception
+	public void staleEvaluatorSettingStartsNothing() throws Exception
 	{
 		// Requirement: R-L32
 		Function<Integer, String> author = _ -> derivation(_ ->
@@ -14118,7 +14153,7 @@ public final class OptimizerCoreTest
 			int requests = repository.sessions().requests().size();
 
 			repository.core().status(id);
-			repository.core().approve(id, CertificationScope.LATEST_VERSIONS);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
 
 			requireThat(repository.sessions().requests().size(), "requests").isEqualTo(requests);
 			requireThat(repository.load(id).contract().evaluatorSetting(Harness.CLAUDE, "formatting",

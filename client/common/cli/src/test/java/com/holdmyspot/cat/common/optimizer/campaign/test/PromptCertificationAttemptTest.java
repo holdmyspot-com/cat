@@ -2,20 +2,20 @@ package com.holdmyspot.cat.common.optimizer.campaign.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationAttempt;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationAttempt;
 import com.holdmyspot.cat.common.optimizer.campaign.Outcome;
-import com.holdmyspot.cat.common.secrets.CertificationAttemptSecrets;
+import com.holdmyspot.cat.common.secrets.PromptCertificationAttemptSecrets;
 import org.testng.annotations.Test;
 
 /**
- * Tests a certification attempt's terminal outcome boundary.
+ * Tests a prompt certification attempt's terminal outcome boundary.
  */
-public final class CertificationAttemptTest
+public final class PromptCertificationAttemptTest
 {
 	/**
 	 * Creates the test.
 	 */
-	public CertificationAttemptTest()
+	public PromptCertificationAttemptTest()
 	{
 	}
 
@@ -26,8 +26,8 @@ public final class CertificationAttemptTest
 	public void endingRequiresOutcome()
 	{
 		// Requirement: R-F2
-		CertificationAttempt attempt = new Builder().confirmed().certificationAttempt(1).build().attempt(1);
-		CertificationAttemptSecrets.getCertificationAttemptAccess().end(attempt, null);
+		PromptCertificationAttempt attempt = new Builder().confirmed().promptCertificationAttempt(1).build().attempt(1);
+		PromptCertificationAttemptSecrets.getPromptCertificationAttemptAccess().end(attempt, null);
 	}
 
 	/**
@@ -37,8 +37,8 @@ public final class CertificationAttemptTest
 	public void endingRecordsOutcome()
 	{
 		// Requirement: R-F2
-		CertificationAttempt attempt = new Builder().confirmed().certificationAttempt(1).build().attempt(1);
-		CertificationAttempt ended = CertificationAttemptSecrets.getCertificationAttemptAccess().
+		PromptCertificationAttempt attempt = new Builder().confirmed().promptCertificationAttempt(1).build().attempt(1);
+		PromptCertificationAttempt ended = PromptCertificationAttemptSecrets.getPromptCertificationAttemptAccess().
 			end(attempt, Outcome.INCONCLUSIVE);
 		requireThat(ended.outcome(), "outcome").isEqualTo(Outcome.INCONCLUSIVE);
 		requireThat(ended.isRunning(), "running").isFalse();

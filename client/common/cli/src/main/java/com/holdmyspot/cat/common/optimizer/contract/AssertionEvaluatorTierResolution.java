@@ -7,9 +7,9 @@ import java.util.Optional;
 /**
  * An assertion evaluator agent with the model and effort that its definition named when it was resolved.
  * <p>
- * A certification records the resolution that it was made under. It holds only while the agent, resolved again,
- * names the same model and effort: an edit to the definition that leaves both unchanged, such as to its description or
- * body, changes nothing.
+ * An evaluator setting records the resolution that it was recorded under. It holds only while the agent, resolved
+ * again, names the same model and effort: an edit to the definition that leaves both unchanged, such as to its
+ * description or body, changes nothing.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
@@ -49,7 +49,7 @@ public record AssertionEvaluatorTierResolution(String agent, String model, Strin
 	}
 
 	/**
-	 * Indicates whether a certification that was made under this resolution still holds.
+	 * Indicates whether an evaluator setting that was recorded under this resolution still holds.
 	 *
 	 * @param current the resolution of the same agent now, or empty if the agent no longer exists
 	 * @return {@code true} if the agent exists and resolves to the same model and effort

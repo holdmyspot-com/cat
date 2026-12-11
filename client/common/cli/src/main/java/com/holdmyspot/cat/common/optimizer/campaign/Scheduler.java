@@ -47,7 +47,7 @@ public final class Scheduler
 	 * Plans admissions without changing the campaign: reruns of assigned trials, then diagnostic and promotion replays,
 	 * then the active candidate's formal, reproduction or development trials within its concurrency window. While an
 	 * ended attempt's formal failure groups are reproducing, their reproduction trials run instead of development
-	 * trials. Outside certification, the incumbent's baseline trials use any remaining capacity.
+	 * trials. Outside prompt certification, the incumbent's baseline trials use any remaining capacity.
 	 * <p>
 	 * Each new assignment carries its {@link Allocation}: the allocation rule that chose it, the campaign's
 	 * {@link Campaign#evidenceRevision() evidence revision}, and {@code now} as its assignment time.
@@ -120,12 +120,12 @@ public final class Scheduler
 		}
 		Allocations allocations = new Allocations(campaign.evidenceRevision(), now, runnableCell, deferred);
 		planTargeted(campaign, plan, allocations);
-		Optional<CertificationAttempt> running = campaign.runningAttempt();
+		Optional<PromptCertificationAttempt> running = campaign.runningAttempt();
 		if (running.isPresent())
 			planFormal(campaign, running.get(), plan, freeCapacity, allocations);
 		else
 		{
-			Optional<CertificationAttempt> reproducing = campaign.reproducing();
+			Optional<PromptCertificationAttempt> reproducing = campaign.reproducing();
 			if (reproducing.isPresent())
 				planReproduction(campaign, reproducing.get(), plan, freeCapacity, allocations);
 			else if (campaign.development().race() != null && !campaign.development().race().isComplete())
@@ -342,7 +342,7 @@ public final class Scheduler
 	 *
 	 * @param campaign the campaign
 	 * @param purpose the trial purpose to count
-	 * @param series the development series or baseline, certification or prompt-author-attempt number to count
+	 * @param series the development series or baseline, prompt certification or prompt-author-attempt number to count
 	 * @param allocations the allocation decisions of this plan
 	 * @return the number of trials per cell
 	 */
@@ -378,8 +378,8 @@ public final class Scheduler
 	 * with the fewest adopted outcomes, ties to fewer unadopted trials and then contract order. Among the offered
 	 * cells, an untried cell first, then the cell whose confidence lower bound at the attempt's significance level
 	 * is lowest, ties to fewer adopted outcomes and then contract order. A cell whose minimum-pass-rate part is
-	 * decided, one whose unadopted trials reach its remaining passes to certification, or one whose formal, control and
-	 * incumbent trials in flight fill its own concurrency window, offers nothing.
+	 * decided, one whose unadopted trials reach its remaining passes to prompt certification, or one whose formal,
+	 * control and incumbent trials in flight fill its own concurrency window, offers nothing.
 	 * <p>
 	 * The formal trials of the minimum-pass-rate part come first. Then each undecided open cell whose paired
 	 * comparisons started receives, in turn and in contract order, the control and incumbent trials of its waiting
@@ -393,7 +393,7 @@ public final class Scheduler
 	 * @param freeCapacity the number of sessions that may start now
 	 * @param allocations the allocation decisions of this plan
 	 */
-	private static void planFormal(Campaign campaign, CertificationAttempt attempt, List<Admission> plan,
+	private static void planFormal(Campaign campaign, PromptCertificationAttempt attempt, List<Admission> plan,
 		int freeCapacity, Allocations allocations)
 	{
 		Map<String, Integer> inFlight = countInFlight(campaign, Purpose.FORMAL, attempt.index(), allocations);
@@ -490,7 +490,7 @@ public final class Scheduler
 	 *   once
 	 * @param allocations the allocation decisions of this plan
 	 */
-	private static void planPaired(Campaign campaign, CertificationAttempt attempt, List<Cell> openCells,
+	private static void planPaired(Campaign campaign, PromptCertificationAttempt attempt, List<Cell> openCells,
 		List<Admission> plan, int slots, Map<String, Integer> inFlight,
 		Map<Reference, Map<String, Integer>> referencesInFlight, Map<String, Integer> unitLimits,
 		Allocations allocations)
@@ -544,7 +544,7 @@ public final class Scheduler
 	 * @return the pairs, at most the pairs that the cell's cap still allows and at least 1 if some comparison with
 	 *   that kind is undecided; 0 if every comparison with that kind passed or the cell has none
 	 */
-	private static int pairsNeeded(CertificationAttempt attempt, String cell, Reference reference)
+	private static int pairsNeeded(PromptCertificationAttempt attempt, String cell, Reference reference)
 	{
 		Pairing pairing = attempt.pairing(reference, cell);
 		DecisionBoundaries boundaries = attempt.procedure().boundaries();
@@ -566,7 +566,7 @@ public final class Scheduler
 	 * @param allocations the allocation decisions of this plan
 	 * @return the admission, or {@code null} if the cell needs no further trial now
 	 */
-	private static Admission nextPairedAdmission(Campaign campaign, CertificationAttempt attempt,
+	private static Admission nextPairedAdmission(Campaign campaign, PromptCertificationAttempt attempt,
 		Map<String, Integer> inFlight, String cell, Map<Reference, Integer> needed,
 		Map<Reference, Map<String, Integer>> referencesInFlight, Allocations allocations)
 	{
@@ -616,7 +616,7 @@ public final class Scheduler
 	 * @param other the identifier of the test's first cell so far
 	 * @return {@code true} if {@code cell} comes first
 	 */
-	private static boolean hasFewerFormalOutcomes(CertificationAttempt attempt, Map<String, Integer> inFlight,
+	private static boolean hasFewerFormalOutcomes(PromptCertificationAttempt attempt, Map<String, Integer> inFlight,
 		String cell, String other)
 	{
 		int byOutcomes = Integer.compare(attempt.count(cell).outcomes(), attempt.count(other).outcomes());
@@ -635,7 +635,7 @@ public final class Scheduler
 	 * @param other the identifier of the highest-priority cell so far
 	 * @return {@code true} if {@code cell} comes first
 	 */
-	private static boolean hasFormalPriority(CertificationAttempt attempt, Map<String, Integer> inFlight,
+	private static boolean hasFormalPriority(PromptCertificationAttempt attempt, Map<String, Integer> inFlight,
 		String cell, String other)
 	{
 		CellCounts counts = attempt.count(cell);
@@ -663,7 +663,7 @@ public final class Scheduler
 	 * @param freeCapacity the number of sessions that may start now
 	 * @param allocations the allocation decisions of this plan
 	 */
-	private static void planReproduction(Campaign campaign, CertificationAttempt attempt, List<Admission> plan,
+	private static void planReproduction(Campaign campaign, PromptCertificationAttempt attempt, List<Admission> plan,
 		int freeCapacity, Allocations allocations)
 	{
 		List<FailureGroup> groups = attempt.groups();
@@ -814,10 +814,10 @@ public final class Scheduler
 	}
 
 	/**
-	 * Plans the incumbent's baseline trials in the certification scope's cells on the remaining capacity, one cell at a
-	 * time in turn, until each cell's unadopted and adopted trials reach its target. A baseline trial's failure decides
-	 * nothing that wastes another trial, so baseline trials run up to the campaign's ceiling, halved after attempts
-	 * without an outcome.
+	 * Plans the incumbent's baseline trials in the prompt certification scope's cells on the remaining capacity, one cell
+	 * at a time in turn, until each cell's unadopted and adopted trials reach its target. A baseline trial's failure
+	 * decides nothing that wastes another trial, so baseline trials run up to the campaign's ceiling, halved after
+	 * attempts without an outcome.
 	 *
 	 * @param campaign the campaign
 	 * @param plan the admissions planned so far

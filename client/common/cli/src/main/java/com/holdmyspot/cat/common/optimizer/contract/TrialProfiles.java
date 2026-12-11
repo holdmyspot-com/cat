@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
 /**
  * The model and reasoning-effort combinations used to measure a contract's pass rates. It records the combinations
  * available from the harness, their capability ranking, the choices selected by prompt files, the user's restriction,
- * the resulting pairs of prompt test and trial profile, called cells, and the certification scope.
+ * the resulting pairs of prompt test and trial profile, called cells, and the prompt certification scope.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
@@ -29,15 +29,15 @@ import java.util.regex.Pattern;
  * @param ranking     the model families ranked by capability for the individual or first harness
  * @param bindings    the prompt files that bind a model or an effort for the individual or first harness
  * @param restriction the selected profile patterns for the individual or first harness, or empty
- * @param described   the certification scope patterns for the individual or first harness, or empty
- * @param scope       the certification scope, or null until the user chooses it at confirmation
+ * @param described   the prompt certification scope patterns for the individual or first harness, or empty
+ * @param scope       the prompt certification scope, or null until the user chooses it at confirmation
  * @param cells       every cell, in harness order and then test order
  * @param dropped     the tests that have no cell because no model of their several profiles is ranked while another
  *                    test has a ranked cell, in test order
  * @param byHarness the assigned harness profile sets, or empty for an individual profile set
  */
 public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking, List<ProfileBinding> bindings,
-	List<TrialProfile> restriction, List<TrialProfile> described, CertificationScope scope, List<Cell> cells,
+	List<TrialProfile> restriction, List<TrialProfile> described, PromptCertificationScope scope, List<Cell> cells,
 	List<String> dropped, Map<Harness, TrialProfiles> byHarness)
 {
 	/**
@@ -54,7 +54,7 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 	 * @return the combined profile sets; each cell names its harness and shared contracts qualify their addresses
 	 * @throws NullPointerException     if the map or one of its keys or values is null
 	 * @throws IllegalArgumentException if a profile set is itself combined, a cell is assigned to another harness,
-	 *   or the profile sets use different certification scopes
+	 *   or the profile sets use different prompt certification scopes
 	 */
 	public static TrialProfiles forHarnesses(Map<Harness, TrialProfiles> harnesses)
 	{
@@ -100,8 +100,8 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 	 * @param ranking     the capability ranking for the individual or first harness
 	 * @param bindings    the model and effort bindings for the individual or first harness
 	 * @param restriction the patterns that the user restricted the profile set to, or empty
-	 * @param described   the patterns of the profiles that the user described as the certification scope, or empty
-	 * @param scope       the certification scope, or null until the user chooses it
+	 * @param described   the patterns of the profiles that the user described as the prompt certification scope, or empty
+	 * @param scope       the prompt certification scope, or null until the user chooses it
 	 * @param cells       every cell, in harness order and then test order
 	 * @param dropped     the tests without a cell because no model of their profiles is ranked
 	 * @param byHarness the assigned harness profile sets, or empty for an individual profile set
@@ -109,8 +109,8 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 	 * @throws IllegalArgumentException if {@code cells} is empty, a dropped test is listed twice or has a cell, two cells
 	 *   share an identifier, two bindings name the same file, a restriction or described pattern binds nothing or
 	 *   matches no inventory profile, the described patterns leave a test of several cells without a cell,
-	 *   {@code scope} is {@link CertificationScope#DESCRIBED} and no pattern is described, or a scope is chosen while
-	 *   a test has several cells and none of their models is ranked by {@code ranking}
+	 *   {@code scope} is {@link PromptCertificationScope#DESCRIBED} and no pattern is described, or a scope is chosen
+	 *   while a test has several cells and none of their models is ranked by {@code ranking}
 	 */
 	public TrialProfiles
 	{
@@ -153,14 +153,14 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 	 * @param ranking     the model families ranked by capability
 	 * @param bindings    the model and effort bindings of prompt files
 	 * @param restriction the selection patterns, or empty
-	 * @param described   the certification scope patterns, or empty
-	 * @param scope       the certification scope, or null until confirmed
+	 * @param described   the prompt certification scope patterns, or empty
+	 * @param scope       the prompt certification scope, or null until confirmed
 	 * @param cells       the individual profile set's cells
 	 * @throws NullPointerException     if any required value is null
 	 * @throws IllegalArgumentException if the canonical constructor rejects a value
 	 */
 	public TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking, List<ProfileBinding> bindings,
-		List<TrialProfile> restriction, List<TrialProfile> described, CertificationScope scope, List<Cell> cells)
+		List<TrialProfile> restriction, List<TrialProfile> described, PromptCertificationScope scope, List<Cell> cells)
 	{
 		this(inventory, ranking, bindings, restriction, described, scope, cells, List.of(), Map.of());
 	}
@@ -172,15 +172,15 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 	 * @param ranking     the model families ranked by capability
 	 * @param bindings    the model and effort bindings of prompt files
 	 * @param restriction the selection patterns, or empty
-	 * @param described   the certification scope patterns, or empty
-	 * @param scope       the certification scope, or null until confirmed
+	 * @param described   the prompt certification scope patterns, or empty
+	 * @param scope       the prompt certification scope, or null until confirmed
 	 * @param cells       the individual profile set's cells
 	 * @param dropped     the tests without a cell because no model of their profiles is ranked
 	 * @throws NullPointerException     if any required value is null
 	 * @throws IllegalArgumentException if the canonical constructor rejects a value
 	 */
 	public TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking, List<ProfileBinding> bindings,
-		List<TrialProfile> restriction, List<TrialProfile> described, CertificationScope scope, List<Cell> cells,
+		List<TrialProfile> restriction, List<TrialProfile> described, PromptCertificationScope scope, List<Cell> cells,
 		List<String> dropped)
 	{
 		this(inventory, ranking, bindings, restriction, described, scope, cells, dropped, Map.of());
@@ -209,13 +209,13 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 	/**
 	 * Checks that the combined cells and scope agree with the harness profile sets.
 	 *
-	 * @param scope       the shared certification scope
+	 * @param scope       the shared prompt certification scope
 	 * @param cells       the combined cells in harness order
 	 * @param dropped     the combined dropped tests
 	 * @param byHarness the harness profile sets in harness order
 	 * @throws IllegalArgumentException if the profile sets do not account for each cell and agree on scope
 	 */
-	private static void verifyCombined(CertificationScope scope, List<Cell> cells, List<String> dropped,
+	private static void verifyCombined(PromptCertificationScope scope, List<Cell> cells, List<String> dropped,
 		Map<Harness, TrialProfiles> byHarness)
 	{
 		List<Cell> combined = new ArrayList<>();
@@ -226,7 +226,7 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 			TrialProfiles local = entry.getValue();
 			if (local.scope() != scope || !local.byHarness().isEmpty())
 				throw new IllegalArgumentException("The profile set for " + harness.commandName() +
-					" must use the shared certification scope");
+					" must use the shared prompt certification scope");
 			for (Cell cell : local.cells())
 			{
 				if (cell.harness().orElse(null) != harness || !addresses.add(cell.id()))
@@ -247,13 +247,13 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 	 * @param ranking     the model families ranked by capability
 	 * @param bindings    the model and effort bindings of prompt files
 	 * @param restriction the selection patterns, or empty
-	 * @param described   the certification scope patterns, or empty
-	 * @param scope       the certification scope, or null until confirmed
+	 * @param described   the prompt certification scope patterns, or empty
+	 * @param scope       the prompt certification scope, or null until confirmed
 	 * @param cells       the individual profile set's cells
 	 * @throws IllegalArgumentException if the profiles cannot support the contract
 	 */
 	private static void verifyLocal(ProfileCatalog inventory, CapabilityRanking ranking, List<ProfileBinding> bindings,
-		List<TrialProfile> restriction, List<TrialProfile> described, CertificationScope scope, List<Cell> cells)
+		List<TrialProfile> restriction, List<TrialProfile> described, PromptCertificationScope scope, List<Cell> cells)
 	{
 		Set<String> files = new HashSet<>();
 		for (ProfileBinding binding : bindings)
@@ -270,9 +270,9 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 				throw new IllegalArgumentException("The cell '" + cell.id() + "' is listed twice");
 		}
 		requireDescribable(inventory, described, cells);
-		if (scope == CertificationScope.DESCRIBED && described.isEmpty())
+		if (scope == PromptCertificationScope.DESCRIBED && described.isEmpty())
 		{
-			throw new IllegalArgumentException("The described certification scope needs the cells that the user " +
+			throw new IllegalArgumentException("The described prompt certification scope needs the cells that the user " +
 				"described in revision feedback, and none are described");
 		}
 		Map<String, List<String>> unrankedTests = withoutRankedCell(cells, ranking);
@@ -324,10 +324,11 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 		for (TrialProfile pattern : described)
 		{
 			if (!pattern.isBound())
-				throw new IllegalArgumentException("A described certification cell must name a model, an effort or both");
+				throw new IllegalArgumentException("A described prompt certification cell must name a model, an effort or " +
+					"both");
 			if (inventory.isOutside(pattern))
 			{
-				throw new IllegalArgumentException("The described certification cell " + pattern.label() + " matches " +
+				throw new IllegalArgumentException("The described prompt certification cell " + pattern.label() + " matches " +
 					"no profile in the inventory (" + inventory.source() + ")");
 			}
 		}
@@ -339,7 +340,7 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 			List<TrialProfile> profiles = entry.getValue();
 			if (profiles.size() > 1 && profiles.stream().noneMatch(profile -> isDescribed(profile, described)))
 			{
-				throw new IllegalArgumentException("The described certification cells " + labels(described) +
+				throw new IllegalArgumentException("The described prompt certification cells " + labels(described) +
 					" leave the test '" + entry.getKey() + "' with no cell to certify. Its cells are " +
 					labels(profiles));
 			}
@@ -359,7 +360,7 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 	}
 
 	/**
-	 * Indicates whether the user described a cell's profile as part of the certification scope.
+	 * Indicates whether the user described a cell's profile as part of the prompt certification scope.
 	 *
 	 * @param cell a cell
 	 * @return {@code true} if a described pattern matches the cell's profile
@@ -394,7 +395,7 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 	/**
 	 * Describes the trial profiles for the user: the inventory and its source, the capability ranking and its source
 	 * with a warning for any unranked models, the bindings, marking each value outside the inventory, the restriction,
-	 * the described certification cells and each test's cells.
+	 * the described prompt certification cells and each test's cells.
 	 *
 	 * @return the lines of the description
 	 */
@@ -432,7 +433,7 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 		if (!restriction.isEmpty())
 			lines.add("Profile restriction: " + labels(restriction));
 		if (!described.isEmpty())
-			lines.add("Described certification cells: " + labels(described));
+			lines.add("Described prompt certification cells: " + labels(described));
 		lines.add("Cells:");
 		Map<String, List<TrialProfile>> byTest = new LinkedHashMap<>();
 		for (Cell cell : cells)
@@ -526,10 +527,10 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 	 * @param ranking the model families ranked by advertised capability
 	 * @param bindings every prompt file that binds a model or an effort
 	 * @param restriction the patterns that the user restricted the profile set to, or empty
-	 * @param described the patterns of the profiles that the user described as the certification scope, or empty
+	 * @param described the patterns of the profiles that the user described as the prompt certification scope, or empty
 	 * @param requirements every requirement of the contract
 	 * @param tests every prompt test of the contract
-	 * @return the trial profiles, without a certification scope
+	 * @return the trial profiles, without a prompt certification scope
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IllegalArgumentException if a restriction pattern binds nothing or matches no inventory profile, the
 	 *   restriction leaves a test without a profile, a test's prompt files bind a profile that no inventory profile
@@ -728,11 +729,11 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 					map(model -> "`" + model + "`").toList();
 				lines.add("CAT keeps the unranked " + modelNoun(models.size()) + String.join(", ", models) + " as cells " +
 					"of " + testList(List.copyOf(kept.keySet())) + ", because each of those tests has only one profile " +
-					"and its weakest cell needs no ranking. Those cells stay in the certification scopes, the claim and " +
+					"and its weakest cell needs no ranking. Those cells stay in the prompt certification scopes, the claim and " +
 					"the minimum session count.");
 			}
 			lines.add("In a test with several profiles, CAT leaves unranked models out of the cells, the " +
-				"certification scopes, the claim and the minimum session count. To include them, rank their families " +
+				"prompt certification scopes, the claim and the minimum session count. To include them, rank their families " +
 				"in revision feedback.");
 		}
 		else
@@ -808,7 +809,7 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 
 	/**
 	 * Returns the tests that have several cells and no cell with a ranked model. Such a test has no weakest cell, so no
-	 * certification scope can be chosen while one exists.
+	 * prompt certification scope can be chosen while one exists.
 	 *
 	 * @return the identifiers of the tests, each once, in contract order
 	 */
@@ -823,16 +824,16 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 	}
 
 	/**
-	 * Returns these trial profiles with a certification scope.
+	 * Returns these trial profiles with a prompt certification scope.
 	 *
-	 * @param scope the certification scope
-	 * @return the trial profiles; the described patterns are kept only for {@link CertificationScope#DESCRIBED}
+	 * @param scope the prompt certification scope
+	 * @return the trial profiles; the described patterns are kept only for {@link PromptCertificationScope#DESCRIBED}
 	 * @throws NullPointerException if {@code scope} is null
-	 * @throws IllegalArgumentException if {@code scope} is {@link CertificationScope#DESCRIBED} and the user described
-	 *   no profile, or a test has several cells and none of their models is ranked by the
+	 * @throws IllegalArgumentException if {@code scope} is {@link PromptCertificationScope#DESCRIBED} and the user
+	 *   described no profile, or a test has several cells and none of their models is ranked by the
 	 *   capability ranking
 	 */
-	public TrialProfiles withScope(CertificationScope scope)
+	public TrialProfiles withScope(PromptCertificationScope scope)
 	{
 		requireThat(scope, "scope").isNotNull();
 		if (!byHarness.isEmpty())
@@ -842,7 +843,7 @@ public record TrialProfiles(ProfileCatalog inventory, CapabilityRanking ranking,
 			return forHarnesses(scoped);
 		}
 		List<TrialProfile> kept = described;
-		if (scope != CertificationScope.DESCRIBED)
+		if (scope != PromptCertificationScope.DESCRIBED)
 			kept = List.of();
 		return new TrialProfiles(inventory, ranking, bindings, restriction, kept, scope, cells, dropped);
 	}

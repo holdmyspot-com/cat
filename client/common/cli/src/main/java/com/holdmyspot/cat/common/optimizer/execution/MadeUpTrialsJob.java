@@ -10,11 +10,12 @@ public enum MadeUpTrialsJob
 	 */
 	TUNING("Write at least 40 made-up trials.", 40, Integer.MAX_VALUE, true),
 	/**
-	 * Writes the assertion certification trials from the assertion's final text.
+	 * Writes the trials of assertion certification from the assertion's final text.
 	 */
-	CERTIFICATION("The assertion's text is final. Write exactly 59 made-up trials from it as it stands.", 59, 59, true),
+	ASSERTION_CERTIFICATION("The assertion's text is final. Write exactly 59 made-up trials from it as it stands.", 59,
+		59, true),
 	/**
-	 * Writes the one trial that takes the place of a voided or repeated assertion certification trial, from the
+	 * Writes the one trial that takes the place of a voided or repeated trial of assertion certification, from the
 	 * assertion's final text.
 	 */
 	REPLACEMENT("The assertion's text is final. Write exactly 1 made-up trial from it as it stands.", 1, 1, false);

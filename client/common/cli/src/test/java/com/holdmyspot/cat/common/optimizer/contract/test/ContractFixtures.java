@@ -463,7 +463,7 @@ public final class ContractFixtures
 	 * expected outcome.
 	 *
 	 * @param test    the test
-	 * @param attempt the certification attempt whose formal failures led to the test cases
+	 * @param attempt the prompt certification attempt whose formal failures led to the test cases
 	 * @param prefix  distinguishes the test cases of different rounds
 	 * @return the test cases
 	 */

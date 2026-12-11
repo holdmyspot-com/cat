@@ -45,7 +45,7 @@ public final class PairedComparisonTest
 	{
 		// Requirement: R-S11
 		PairTally none = new PairTally(0, 0, 0);
-		SignificanceLevel level = ErrorBudget.certificationLevel(1);
+		SignificanceLevel level = ErrorBudget.promptCertificationLevel(1);
 		requireThat(PairedComparison.passes(none, level), "passes").isFalse();
 		requireThat(PairedComparison.isBelow(none, level), "isBelow").isFalse();
 		requireThat(PairedComparison.compareAbove(none, BigInteger.ONE), "compareAbove").isEqualTo(0);
@@ -63,7 +63,7 @@ public final class PairedComparisonTest
 		int[] fewest = {105, 131, 147};
 		for (int index = 1; index <= fewest.length; ++index)
 		{
-			SignificanceLevel level = ErrorBudget.certificationLevel(index);
+			SignificanceLevel level = ErrorBudget.promptCertificationLevel(index);
 			int pairs = fewest[index - 1];
 			requireThat(PairedComparison.passes(new PairTally(0, pairs, 0), level), "i" + index + "Passes").
 				isTrue();
@@ -85,7 +85,7 @@ public final class PairedComparisonTest
 		int[] fewest = {7, 9, 10};
 		for (int index = 1; index <= fewest.length; ++index)
 		{
-			SignificanceLevel level = ErrorBudget.certificationLevel(index);
+			SignificanceLevel level = ErrorBudget.promptCertificationLevel(index);
 			int pairs = fewest[index - 1];
 			requireThat(PairedComparison.passes(new PairTally(0, 0, pairs), level), "i" + index + "Passes").
 				isTrue();
@@ -105,7 +105,7 @@ public final class PairedComparisonTest
 		int[] fewest = {8, 10, 12};
 		for (int index = 1; index <= fewest.length; ++index)
 		{
-			SignificanceLevel level = ErrorBudget.certificationLevel(index);
+			SignificanceLevel level = ErrorBudget.promptCertificationLevel(index);
 			int pairs = fewest[index - 1];
 			requireThat(PairedComparison.isBelow(new PairTally(pairs, 0, 0), level),
 				"i" + index + "IsBelowControl").isTrue();
@@ -124,7 +124,7 @@ public final class PairedComparisonTest
 	public void mixedPathsDecideAtTheirBoundaries()
 	{
 		// Requirement: R-S11
-		SignificanceLevel level = ErrorBudget.certificationLevel(1);
+		SignificanceLevel level = ErrorBudget.promptCertificationLevel(1);
 		requireThat(PairedComparison.passes(new PairTally(1, 149, 0), level), "oneControlAheadPasses").isTrue();
 		requireThat(PairedComparison.passes(new PairTally(1, 148, 0), level), "oneControlAheadOneFewer").isFalse();
 		requireThat(PairedComparison.passes(new PairTally(2, 190, 0), level), "twoControlAheadPasses").isTrue();
@@ -147,7 +147,7 @@ public final class PairedComparisonTest
 	public void fewestFurtherPairsCountFromTheTally()
 	{
 		// Requirement: R-S11
-		SignificanceLevel level = ErrorBudget.certificationLevel(1);
+		SignificanceLevel level = ErrorBudget.promptCertificationLevel(1);
 		PairTally fifty = new PairTally(0, 50, 0);
 		requireThat(PairedComparison.fewestEvenPairsToPass(fifty, level, 1000), "evenPairs").isEqualTo(55);
 		requireThat(PairedComparison.fewestCandidateAheadPairsToPass(fifty, level, 1000), "aheadPairs").

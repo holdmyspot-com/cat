@@ -132,15 +132,15 @@ public final class MadeUpTrialsProtocolTest
 	 * @throws IOException if a directory fails
 	 */
 	@Test
-	public void certificationNeedsExactly59Trials() throws IOException
+	public void trialSetNeedsExactly59Trials() throws IOException
 	{
 		// Requirement: R-L26
-		requireThat(read(fixture.trials(59, cases.size()), MadeUpTrialsJob.CERTIFICATION).size(), "trials").
+		requireThat(read(fixture.trials(59, cases.size()), MadeUpTrialsJob.ASSERTION_CERTIFICATION).size(), "trials").
 			isEqualTo(59);
 		for (int count : new int[]{58, 60})
 		{
 			IOException e = expectThrows(IOException.class, () -> read(fixture.trials(count, cases.size()),
-				MadeUpTrialsJob.CERTIFICATION));
+				MadeUpTrialsJob.ASSERTION_CERTIFICATION));
 			requireThat(e.getMessage(), "message").contains("exactly 59");
 		}
 	}
@@ -213,8 +213,8 @@ public final class MadeUpTrialsProtocolTest
 	}
 
 	/**
-	 * Verifies that the schema of the certification job fixes the count at 59 and the tuning job's schema asks for at
-	 * least 40.
+	 * Verifies that the schema of the assertion certification job fixes the count at 59 and the tuning job's schema asks
+	 * for at least 40.
 	 */
 	@Test
 	public void schemaCarriesTheJobsCount()
@@ -222,10 +222,10 @@ public final class MadeUpTrialsProtocolTest
 		// Requirement: R-L26
 		requireThat(fixture.json.readTree(MadeUpTrialsProtocol.resultSchema(MadeUpTrialsJob.TUNING)).
 			get("properties").get("trials").get("minItems").asInt(), "tuningMinimum").isEqualTo(40);
-		tools.jackson.databind.JsonNode certification = fixture.json.readTree(MadeUpTrialsProtocol.
-			resultSchema(MadeUpTrialsJob.CERTIFICATION)).get("properties").get("trials");
-		requireThat(certification.get("minItems").asInt(), "minimum").isEqualTo(59);
-		requireThat(certification.get("maxItems").asInt(), "maximum").isEqualTo(59);
+		tools.jackson.databind.JsonNode assertionCertification = fixture.json.readTree(MadeUpTrialsProtocol.
+			resultSchema(MadeUpTrialsJob.ASSERTION_CERTIFICATION)).get("properties").get("trials");
+		requireThat(assertionCertification.get("minItems").asInt(), "minimum").isEqualTo(59);
+		requireThat(assertionCertification.get("maxItems").asInt(), "maximum").isEqualTo(59);
 	}
 
 	/**

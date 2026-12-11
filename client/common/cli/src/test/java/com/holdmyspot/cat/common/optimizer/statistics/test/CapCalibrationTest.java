@@ -37,7 +37,7 @@ import java.util.List;
  *     <td>0.903856, 0.486035, 0.173554</td></tr>
  *   <tr><td>attempt 1's cap with an unsplit 5% ({@code alpha_1 = 0.025})</td><td>255</td>
  *     <td>255</td></tr>
- *   <tr><td>attempt 1's cap with a certification budget of 0.025</td><td>311</td><td>311</td></tr>
+ *   <tr><td>attempt 1's cap with a prompt certification budget of 0.025</td><td>311</td><td>311</td></tr>
  *   <tr><td>caps of attempts 1 and 100 under {@code 0.4 / ((i + 9)(i + 10))}</td>
  *     <td>382, 619</td><td>382, 619</td></tr>
  *   <tr><td>cap under an equal split over 100 attempts</td><td>478</td><td>478</td></tr>
@@ -68,9 +68,9 @@ public final class CapCalibrationTest extends CapCalibratorContract
 	}
 
 	/**
-	 * Returns the certification caps and probabilities per attempt.
+	 * Returns the prompt certification caps and probabilities per attempt.
 	 *
-	 * @return the certification index, the cap and the probability of certifying within 600 outcomes at a 98% pass
+	 * @return the prompt certification index, the cap and the probability of certifying within 600 outcomes at a 98% pass
 	 *   rate, as computed by the independent script
 	 */
 	@DataProvider
@@ -93,41 +93,41 @@ public final class CapCalibrationTest extends CapCalibratorContract
 	 * Verifies each attempt's cap and probability of certifying within 600
 	 * outcomes at a 98% pass rate.
 	 *
-	 * @param certificationIndex          the certification index
+	 * @param promptCertificationIndex          the prompt certification index
 	 * @param cap                         the expected cap
 	 * @param probabilityWithin600At98    the expected probability
 	 * @throws CapCalibrationException if calibration fails
 	 */
 	@Test(dataProvider = "capTable")
-	public void capMatchesTableRow(int certificationIndex, int cap, double probabilityWithin600At98)
+	public void capMatchesTableRow(int promptCertificationIndex, int cap, double probabilityWithin600At98)
 		throws CapCalibrationException
 	{
 		// Requirement: R-S6
-		SignificanceLevel level = ErrorBudget.certificationLevel(certificationIndex);
+		SignificanceLevel level = ErrorBudget.promptCertificationLevel(promptCertificationIndex);
 		CapCalibration calibration = CapCalibration.calibrate(level, MINIMUM_PASS_RATE);
 		requireThat(calibration.level(), "level").isEqualTo(level);
 		requireThat(calibration.cap(), "cap").isEqualTo(cap);
-		requireThat(certificationProbability(level, 0.99, cap), "powerAtCap").
+		requireThat(promptCertificationProbability(level, 0.99, cap), "powerAtCap").
 			isGreaterThanOrEqualTo(CapCalibration.POWER);
-		requireThat(certificationProbability(level, 0.99, cap - 1), "powerBeforeCap").
+		requireThat(promptCertificationProbability(level, 0.99, cap - 1), "powerBeforeCap").
 			isLessThan(CapCalibration.POWER);
-		requireThat(certificationProbability(level, 0.98, 600), "probabilityWithin600At98").
+		requireThat(promptCertificationProbability(level, 0.98, 600), "probabilityWithin600At98").
 			isBetween(probabilityWithin600At98 - 1.0e-9, probabilityWithin600At98 + 1.0e-9);
 	}
 
 	/**
-	 * Verifies the certification probabilities within attempt 1's cap at 99%, 98% and 97% pass rates.
+	 * Verifies the prompt certification probabilities within attempt 1's cap at 99%, 98% and 97% pass rates.
 	 */
 	@Test
 	public void firstAttemptProbabilitiesMatchReference()
 	{
 		// Requirement: R-S6
-		SignificanceLevel level = ErrorBudget.certificationLevel(1);
-		requireThat(certificationProbability(level, 0.99, 262), "at99").
+		SignificanceLevel level = ErrorBudget.promptCertificationLevel(1);
+		requireThat(promptCertificationProbability(level, 0.99, 262), "at99").
 			isBetween(0.903_855_941_637 - 1.0e-9, 0.903_855_941_637 + 1.0e-9);
-		requireThat(certificationProbability(level, 0.98, 262), "at98").
+		requireThat(promptCertificationProbability(level, 0.98, 262), "at98").
 			isBetween(0.486_035_249_752 - 1.0e-9, 0.486_035_249_752 + 1.0e-9);
-		requireThat(certificationProbability(level, 0.97, 262), "at97").
+		requireThat(promptCertificationProbability(level, 0.97, 262), "at97").
 			isBetween(0.173_553_940_215 - 1.0e-9, 0.173_553_940_215 + 1.0e-9);
 	}
 
@@ -168,18 +168,18 @@ public final class CapCalibrationTest extends CapCalibratorContract
 	@Test(expectedExceptions = IllegalArgumentException.class)
 	public void rejectsCapAboveMaximum()
 	{
-		new CapCalibration(ErrorBudget.certificationLevel(1), MINIMUM_PASS_RATE, CapCalibration.MAXIMUM_CAP + 1);
+		new CapCalibration(ErrorBudget.promptCertificationLevel(1), MINIMUM_PASS_RATE, CapCalibration.MAXIMUM_CAP + 1);
 	}
 
 	/**
 	 * Returns the probability that a cell certifies within a number of adopted outcomes, given both early stops.
 	 *
-	 * @param level    the attempt's certification level {@code alpha_i}
+	 * @param level    the attempt's prompt certification level {@code alpha_i}
 	 * @param passRate the cell's true pass rate
 	 * @param outcomes the number of adopted outcomes
 	 * @return the probability
 	 */
-	private static double certificationProbability(SignificanceLevel level, double passRate, int outcomes)
+	private static double promptCertificationProbability(SignificanceLevel level, double passRate, int outcomes)
 	{
 		CapCalibration.Walk walk = new CapCalibration.Walk(DecisionBoundaries.compute(level, MINIMUM_PASS_RATE, outcomes,
 			List.of()),
@@ -224,7 +224,7 @@ public final class CapCalibrationTest extends CapCalibratorContract
 	public void capFollowsMinimumPassRate() throws CapCalibrationException
 	{
 		// Requirement: R-S6
-		SignificanceLevel level = ErrorBudget.certificationLevel(1);
+		SignificanceLevel level = ErrorBudget.promptCertificationLevel(1);
 		requireThat(CapCalibration.calibrate(level, new BigDecimal("0.90")).cap(), "ninety").isEqualTo(129);
 		requireThat(CapCalibration.calibrate(level, new BigDecimal("0.80")).cap(), "eighty").isEqualTo(62);
 	}
@@ -254,7 +254,7 @@ public final class CapCalibrationTest extends CapCalibratorContract
 	public void firstAttemptCalibratesAt(BigDecimal minimumPassRate) throws CapCalibrationException
 	{
 		// Requirement: R-I92
-		SignificanceLevel level = ErrorBudget.certificationLevel(1);
+		SignificanceLevel level = ErrorBudget.promptCertificationLevel(1);
 		CapCalibration calibration = CapCalibration.calibrate(level, minimumPassRate);
 		requireThat(calibration.minimumPassRate(), "minimumPassRate").isEqualTo(minimumPassRate);
 		requireThat(calibration.cap(), "cap").isBetween(1, true, CapCalibration.MAXIMUM_CAP, true);

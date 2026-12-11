@@ -7,11 +7,11 @@ import com.holdmyspot.cat.common.optimizer.campaign.Outcome;
 import java.util.List;
 
 /**
- * A condition that makes certification unavailable, as the contract author found it in the prompt system.
+ * A condition that makes prompt certification unavailable, as the contract author found it in the prompt system.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
- * @param outcome the matching {@code certification unavailable} outcome
+ * @param outcome the matching {@code prompt certification unavailable} outcome
  * @param requirementIds a non-empty list of the requirement identifiers affected by the condition
  * @param evidence non-blank text identifying the file and instructions that show the condition
  */
@@ -20,7 +20,7 @@ public record ScopeCondition(Outcome outcome, List<String> requirementIds, Strin
 	/**
 	 * Creates a condition.
 	 *
-	 * @param outcome the matching {@code certification unavailable} outcome
+	 * @param outcome the matching {@code prompt certification unavailable} outcome
 	 * @param requirementIds a non-empty list of the requirement identifiers affected by the condition
 	 * @param evidence non-blank text identifying the file and instructions that show the condition
 	 * @throws NullPointerException if any of the arguments are null, or {@code requirementIds} contains null

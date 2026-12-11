@@ -4,7 +4,8 @@ import java.io.Serial;
 
 /**
  * Thrown when no cap up to {@link CapCalibration#MAXIMUM_CAP} gives a cell, one prompt test under one trial profile, at
- * the planning pass rate the required power to certify. A certification attempt without a cap must not be admitted.
+ * the planning pass rate the required power to certify. A prompt certification attempt without a cap must not be
+ * admitted.
  */
 public final class CapCalibrationException extends Exception
 {

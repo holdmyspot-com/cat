@@ -2,16 +2,16 @@ package com.holdmyspot.cat.common.optimizer.report.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationParameters;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationRecord;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationRecord.CellResult;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationParameters;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationRecord;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationRecord.CellResult;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementCondition;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementIdentity;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
-import com.holdmyspot.cat.common.optimizer.report.CertifiedEnvironment;
+import com.holdmyspot.cat.common.optimizer.report.PromptCertifiedEnvironment;
 
 import java.nio.file.Path;
 import java.util.EnumMap;
@@ -22,19 +22,19 @@ import java.util.Optional;
 import org.testng.annotations.Test;
 
 /**
- * Tests {@link CertifiedEnvironment}.
+ * Tests {@link PromptCertifiedEnvironment}.
  */
-public final class CertifiedEnvironmentTest
+public final class PromptCertifiedEnvironmentTest
 {
 	/**
 	 * Creates the test.
 	 */
-	public CertifiedEnvironmentTest()
+	public PromptCertifiedEnvironmentTest()
 	{
 	}
 
 	/**
-	 * Certification discloses the user's accepted changes and the earlier measurements that remain included.
+	 * Prompt certification discloses the user's accepted changes and the earlier measurements that remain included.
 	 */
 	@Test
 	public void disclosesAcceptedChanges()
@@ -44,7 +44,7 @@ public final class CertifiedEnvironmentTest
 			"evaluator-original"));
 		MeasurementIdentity accepted = original.acceptChanges(new MeasurementIdentity(
 			Map.of(MeasurementCondition.EVALUATOR, "evaluator-accepted")));
-		CertifiedEnvironment environment = new CertifiedEnvironment(accepted, List.of(), List.of(), List.of());
+		PromptCertifiedEnvironment environment = new PromptCertifiedEnvironment(accepted, List.of(), List.of(), List.of());
 
 		String text = String.join("\n", environment.lines());
 
@@ -53,7 +53,7 @@ public final class CertifiedEnvironmentTest
 	}
 
 	/**
-	 * A shared certification names the loader and model evidence of both measured harnesses.
+	 * A shared prompt certification names the loader and model evidence of both measured harnesses.
 	 */
 	@Test
 	public void namesBothMeasuredHarnesses()
@@ -69,20 +69,21 @@ public final class CertifiedEnvironmentTest
 		List<CellResult> cells = List.of(new CellResult("example", "claude:example", 100, 0, Map.of(), Map.of()),
 			new CellResult("example", "codex:example", 100, 0, Map.of(), Map.of()));
 		Sha256 snapshot = new Sha256("1".repeat(64));
-		CertificationRecord record = new CertificationRecord(Path.of("rules/common.md"), 1,
-			CertificationScope.LATEST_VERSIONS, CertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE),
+		PromptCertificationRecord record = new PromptCertificationRecord(Path.of("rules/common.md"), 1,
+			PromptCertificationScope.LATEST_VERSIONS, PromptCertificationParameters.current(1,
+			Contract.DEFAULT_MINIMUM_PASS_RATE),
 			cells, Map.of(), identity, Optional.of(snapshot));
 
-		String lines = String.join("\n", CertifiedEnvironment.of(record, List.of()).lines());
+		String lines = String.join("\n", PromptCertifiedEnvironment.of(record, List.of()).lines());
 
-		requireThat(lines, "report").contains("Certified snapshot " + snapshot.hex()).
+		requireThat(lines, "report").contains("Prompt certified snapshot " + snapshot.hex()).
 			contains("Claude Code 2.1.286").contains("Codex 0.160.0+41").
 			contains(".claude/settings.json").contains(".codex/config.toml").
 			contains("claude-haiku-4-5, reasoning low").contains("gpt-6-luna, reasoning low");
 	}
 
 	/**
-	 * A certification measured by one peer reports the harness, loader and plugins recorded on its cell.
+	 * A prompt certification measured by one peer reports the harness, loader and plugins recorded on its cell.
 	 */
 	@Test
 	public void namesSolePeerHarness()
@@ -93,11 +94,12 @@ public final class CertifiedEnvironmentTest
 			MeasurementCondition.LOADER_FILES, ".claude/settings.json", MeasurementCondition.MODEL, "claude-haiku-4-5",
 			MeasurementCondition.TRIAL_PLUGINS, "peer-tools@market", MeasurementCondition.PLUGIN_VERSIONS,
 			"peer-tools@market 2.3.1", MeasurementCondition.SESSION_ENVIRONMENT_RELEASE, "1.0")));
-		CertificationRecord record = new CertificationRecord(Path.of("rules/common.md"), 1,
-			CertificationScope.LATEST_VERSIONS, CertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE),
+		PromptCertificationRecord record = new PromptCertificationRecord(Path.of("rules/common.md"), 1,
+			PromptCertificationScope.LATEST_VERSIONS, PromptCertificationParameters.current(1,
+			Contract.DEFAULT_MINIMUM_PASS_RATE),
 			List.of(new CellResult("example", "example", 100, 0, Map.of(), Map.of())), Map.of(), identity);
 
-		String lines = String.join("\n", CertifiedEnvironment.of(record, List.of()).lines());
+		String lines = String.join("\n", PromptCertifiedEnvironment.of(record, List.of()).lines());
 
 		requireThat(lines, "report").contains("Claude Code 2.1.286").contains("Plugins: peer-tools@market 2.3.1").
 			contains("Harness settings: the project's .claude/settings.json").contains("Model: claude-haiku-4-5").
@@ -105,8 +107,8 @@ public final class CertifiedEnvironmentTest
 	}
 
 	/**
-	 * A Codex certification with a project-built and an installed trial plugin, one cell and a settings file of the
-	 * project reads as the block that names each of them, followed by the limitation that trials ran with the
+	 * A Codex prompt certification with a project-built and an installed trial plugin, one cell and a settings file of
+	 * the project reads as the block that names each of them, followed by the limitation that trials ran with the
 	 * machine's programs and outside sources, which CAT neither records nor controls.
 	 */
 	@Test
@@ -128,11 +130,11 @@ public final class CertifiedEnvironmentTest
 		MeasurementIdentity identity = new MeasurementIdentity(values, Map.of("read-file/luna-low", Map.of(
 			MeasurementCondition.MODEL, "gpt-6-luna", MeasurementCondition.REASONING, "low")));
 
-		CertifiedEnvironment environment = new CertifiedEnvironment(identity, List.of("read-file/luna-low"),
+		PromptCertifiedEnvironment environment = new PromptCertifiedEnvironment(identity, List.of("read-file/luna-low"),
 			List.of(Path.of("AGENTS.md"), Path.of(".cat/rules/common/support.md")), List.of());
 
 		requireThat(String.join("\n", environment.lines()), "lines").isEqualTo("""
-			Certified for the following environment:
+			Prompt certified for the following environment:
 
 			Codex 0.160.0+41
 			Plugins: cat 1.0 (built from the project), formatter@acme-tools 2.3.1
@@ -148,8 +150,8 @@ public final class CertifiedEnvironmentTest
 	}
 
 	/**
-	 * A Claude Code certification without trial plugins or project settings files gives a model line for each cell,
-	 * reads {@code defaults} for the settings, and marks each line whose condition the reporting session could not
+	 * A Claude Code prompt certification without trial plugins or project settings files gives a model line for each
+	 * cell, reads {@code defaults} for the settings, and marks each line whose condition the reporting session could not
 	 * check.
 	 */
 	@Test
@@ -168,12 +170,12 @@ public final class CertifiedEnvironmentTest
 			"read-file/sonnet-high", Map.of(MeasurementCondition.MODEL, "claude-sonnet-5",
 				MeasurementCondition.REASONING, "high")));
 
-		CertifiedEnvironment environment = new CertifiedEnvironment(identity,
+		PromptCertifiedEnvironment environment = new PromptCertifiedEnvironment(identity,
 			List.of("read-file/haiku-low", "read-file/sonnet-high"), List.of(Path.of("CLAUDE.md")),
 			List.of(MeasurementCondition.HARNESS_VERSION, MeasurementCondition.MODEL));
 
 		requireThat(environment.lines(), "lines").isEqualTo(List.of(
-			"Certified for the following environment:",
+			"Prompt certified for the following environment:",
 			"",
 			"Claude Code 2.1.286 (not checked)",
 			"Plugins: none",

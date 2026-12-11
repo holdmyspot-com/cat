@@ -20,8 +20,8 @@
 			"uniqueItems": true,
 			"items": {"type": "string", "pattern": "^\\S+$"}
 		},
-		"certification_profiles": {
-			"description": "The trial profiles that the user's own description of the certification scope names, as patterns over the harness's profile inventory. An empty model or effort matches every value. Empty unless the user described a certification scope.",
+		"prompt_certification_profiles": {
+			"description": "The trial profiles that the user's own description of the prompt certification scope names, as patterns over the harness's profile inventory. An empty model or effort matches every value. Empty unless the user described a prompt certification scope.",
 			"type": "array",
 			"items": {
 				"type": "object",
@@ -86,7 +86,7 @@
 			}
 		},
 		"scope_conditions": {
-			"description": "Every condition that makes certification unavailable. Empty if none.",
+			"description": "Every condition that makes prompt certification unavailable. Empty if none.",
 			"type": "array",
 			"items": {
 				"type": "object",
@@ -103,6 +103,6 @@
 			}
 		}
 	},
-	"required": ["profile_restriction", "capability_ranking", "certification_profiles",
+	"required": ["profile_restriction", "capability_ranking", "prompt_certification_profiles",
 		"scope_conditions", "conflicts"]
 }

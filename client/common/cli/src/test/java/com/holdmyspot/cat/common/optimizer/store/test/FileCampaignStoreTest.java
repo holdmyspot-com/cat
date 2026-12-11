@@ -1099,7 +1099,7 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 		Failure failure = new Failure(heldOut, "", List.of(new FailedAssertion("uses_requested_tone", "wrong_tone")),
 			null, List.of(), List.of(), Builder.FILES);
 		Campaign failed = new Builder().header(header(ID)).confirmed(contract, 1).working(1).readyBaseline().
-			readyDevelopment().certificationAttempt(1).failure(failure).failure(failure).
+			readyDevelopment().promptCertificationAttempt(1).failure(failure).failure(failure).
 			outcome(Outcome.BELOW_MINIMUM).build();
 		Campaign campaign = Transitions.apply(failed, new CampaignEvent.ReproductionValues(1, 1,
 			ContractFixtures.addedTestCases(contract.findTest(heldOut.testId()).orElseThrow(), 1, "a")));
@@ -1544,7 +1544,7 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			addTrial(earlier, Builder.INCUMBENT, "safety", 10L).
 			addTrial(current, Builder.INCUMBENT, "safety", 100L);
 		Campaign campaign = new Builder().confirmed().identity(current).baselineIdentity(earlier).
-			readyBaseline().optimization(evidence).certificationAttempt(1).baselineIdentity(earlier).
+			readyBaseline().optimization(evidence).promptCertificationAttempt(1).baselineIdentity(earlier).
 			cell("safety", 100, 0).build();
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{

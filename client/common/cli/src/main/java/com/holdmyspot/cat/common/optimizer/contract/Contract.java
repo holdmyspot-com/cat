@@ -289,14 +289,14 @@ public record Contract(List<Requirement> requirements, List<PromptTest> tests, T
 	}
 
 	/**
-	 * Returns this contract with a certification scope.
+	 * Returns this contract with a prompt certification scope.
 	 *
-	 * @param scope the certification scope
+	 * @param scope the prompt certification scope
 	 * @return the contract
 	 * @throws NullPointerException if {@code scope} is null
 	 * @throws IllegalArgumentException if the trial profiles reject the scope
 	 */
-	public Contract withScope(CertificationScope scope)
+	public Contract withScope(PromptCertificationScope scope)
 	{
 		return new Contract(requirements, tests, profiles.withScope(scope), evaluator, limitations,
 			minimumPassRate, salt, dependents, referencedFiles, evaluatorSettings);

@@ -22,9 +22,9 @@ import com.holdmyspot.cat.common.optimizer.campaign.Candidate;
 import com.holdmyspot.cat.common.optimizer.campaign.CellCounts;
 import com.holdmyspot.cat.common.optimizer.campaign.Baseline;
 import com.holdmyspot.cat.common.optimizer.campaign.CellTier;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationAttempt;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationHistory;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationRecord;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationAttempt;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationHistory;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.Choice;
 import com.holdmyspot.cat.common.optimizer.campaign.ConcurrencyPolicy;
 import com.holdmyspot.cat.common.optimizer.campaign.Pairing;
@@ -83,7 +83,7 @@ import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.Cell;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfiles;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.Generator;
@@ -170,7 +170,7 @@ import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort.FakeSession
 import com.holdmyspot.cat.common.optimizer.port.test.FakeWorkspacePort;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
 import com.holdmyspot.cat.common.optimizer.report.CellReport;
-import com.holdmyspot.cat.common.optimizer.report.CertifiedEnvironment;
+import com.holdmyspot.cat.common.optimizer.report.PromptCertifiedEnvironment;
 import com.holdmyspot.cat.common.optimizer.report.TokenUsageProfile;
 import com.holdmyspot.cat.common.optimizer.report.OptimizationReport.InputComparison;
 import com.holdmyspot.cat.common.optimizer.report.ReportEvidence;
@@ -886,21 +886,21 @@ public final class DriverTest
 	}
 
 	/**
-	 * The trials of a certification attempt, with its control and incumbent trials, and the evaluators that evaluate
-	 * them, are recorded in the certification stage.
+	 * The trials of a prompt certification attempt, with its control and incumbent trials, and the evaluators that
+	 * evaluate them, are recorded in the prompt certification stage.
 	 *
 	 * @throws IOException if the fixture cannot be used
 	 */
 	// Requirement: R-E17
 	@Test
-	public void certificationSessionsAreRecorded() throws IOException
+	public void assertionCertificationSessionsRecorded() throws IOException
 	{
 		Contract contract = ContractFixtures.contract();
 		Builder start = new Builder().confirmed().working(1).readyBaseline();
 		for (String cell : contract.cellIds())
 			start.development(cell, CommitGate.MINIMUM_TRIALS, 0);
 		DecisionBoundaries boundaries = Boundaries.paired(contract.cellIds().size());
-		Builder.AttemptBuilder running = start.certificationAttempt(1).boundaries(boundaries);
+		Builder.AttemptBuilder running = start.promptCertificationAttempt(1).boundaries(boundaries);
 		for (String cell : contract.cellIds())
 			oneReferencePairShort(running, boundaries, contract, cell);
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -916,7 +916,7 @@ public final class DriverTest
 			{
 				harness.runSlice(driver);
 				requireThat(purposes, "purposes").containsAll(Set.of(Purpose.FORMAL, Purpose.CONTROL, Purpose.INCUMBENT));
-				SessionUsageDriverTest.requireRecorded(harness, Set.of(OptimizationStage.CERTIFICATION));
+				SessionUsageDriverTest.requireRecorded(harness, Set.of(OptimizationStage.PROMPT_CERTIFICATION));
 			}
 		}
 	}
@@ -1554,7 +1554,7 @@ public final class DriverTest
 
 	/**
 	 * Restarting a weak round reruns unfinished targeted trials under their original identities and retains completed
-	 * attempts without spending certification allowance or adding development evidence.
+	 * attempts without spending prompt certification allowance or adding development evidence.
 	 * <p>
 	 * This test can take over one second: three prompt-author attempts reach targeted trials before the driver
 	 * closes, then a reopened driver resumes those trials through promotion. The three-attempt round and both
@@ -1667,7 +1667,7 @@ public final class DriverTest
 						replay.role() == PromotionReplay.Role.PAIRED_WORKING && replay.verdict() != null).count();
 				}
 				requireThat(pairedWorkingReplays, "pairedWorkingReplays").isEqualTo(3L * pairs);
-				requireThat(decided.attempts(), "certificationAllowance").isEmpty();
+				requireThat(decided.attempts(), "promptCertificationAllowance").isEmpty();
 			}
 		}
 	}
@@ -2259,7 +2259,7 @@ public final class DriverTest
 	/**
 	 * A working candidate that keeps failing goes through one round after another, each ending without a promotion,
 	 * until its test reaches the review checkpoint. Development stops there and offers to accept the candidate
-	 * without certification.
+	 * without prompt certification.
 	 * <p>
 	 * Development counts start near the checkpoint, while scripted failed trials run multiple real rounds through
 	 * adoption and stopping. Seeding the checkpoint itself would omit the round transitions asserted here; the
@@ -2292,7 +2292,7 @@ public final class DriverTest
 				requireThat(checkpoint.development().round(), "round").isNull();
 				requireThat(checkpoint.optimization().attempts().stream().map(AttemptResult::round).distinct().
 					count(), "rounds").isGreaterThan(1L);
-				requireThat(checkpoint.choices(), "choices").contains(Choice.ACCEPT_WITHOUT_CERTIFICATION);
+				requireThat(checkpoint.choices(), "choices").contains(Choice.ACCEPT_WITHOUT_PROMPT_CERTIFICATION);
 				requireThat(driver.step(), "step").isInstanceOf(Step.Stopped.class);
 			}
 		}
@@ -3068,7 +3068,7 @@ public final class DriverTest
 	 */
 	private static CampaignEvent.Confirm confirm()
 	{
-		return new CampaignEvent.Confirm(ContractFixtures.contract().withScope(CertificationScope.LATEST_VERSIONS),
+		return new CampaignEvent.Confirm(ContractFixtures.contract().withScope(PromptCertificationScope.LATEST_VERSIONS),
 			Builder.contractHash(), 11);
 	}
 
@@ -3123,7 +3123,7 @@ public final class DriverTest
 			try (Driver driver = harness.open())
 			{
 				Campaign committed = harness.runUntil(driver, state -> state.attempts().size() == 1);
-				CertificationAttempt attempt = committed.attempt(1);
+				PromptCertificationAttempt attempt = committed.attempt(1);
 				requireThat(attempt.candidate(), "candidate").isEqualTo(committed.development().working());
 				FileEntry controlPrompt = harness.overlays().require(attempt.control()).snapshot().
 					entry(DriverHarness.PROMPT).orElseThrow();
@@ -3193,10 +3193,10 @@ public final class DriverTest
 	}
 
 	/**
-	 * The end of an all-pass formal attempt: its last control trials, certification and delivery. The control trials
-	 * stage the attempt's control source. Each cell starts with its minimum-pass-rate part certified and its control
-	 * comparisons one tied pair short of passing, because the counts that certify are the decision boundaries' claim,
-	 * not this test's.
+	 * The end of an all-pass formal attempt: its last control trials, prompt certification and delivery. The control
+	 * trials stage the attempt's control source. Each cell starts with its minimum-pass-rate part certified and its
+	 * control comparisons one tied pair short of passing, because the counts that certify are the decision boundaries'
+	 * claim, not this test's.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 * @throws ScenarioFormatException if a delivered scenario cannot be parsed
@@ -3210,7 +3210,7 @@ public final class DriverTest
 		for (String cell : contract.cellIds())
 			start.development(cell, CommitGate.MINIMUM_TRIALS, 0);
 		DecisionBoundaries boundaries = Boundaries.paired(contract.cellIds().size());
-		Builder.AttemptBuilder running = start.certificationAttempt(1).boundaries(boundaries);
+		Builder.AttemptBuilder running = start.promptCertificationAttempt(1).boundaries(boundaries);
 		for (String cell : contract.cellIds())
 			oneControlPairShort(running, boundaries, contract, cell);
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -3227,20 +3227,20 @@ public final class DriverTest
 				SliceResult result = harness.runSlice(driver);
 				Campaign campaign = harness.campaign();
 				requireThat(campaign.lifecycle(), "lifecycle").isEqualTo(Lifecycle.FINISHED);
-				requireThat(campaign.outcome(), "outcome").isEqualTo(Outcome.CERTIFIED);
-				requireThat(campaign.delivery().label(), "label").isEqualTo(Outcome.CERTIFIED);
+				requireThat(campaign.outcome(), "outcome").isEqualTo(Outcome.PROMPT_CERTIFIED);
+				requireThat(campaign.delivery().label(), "label").isEqualTo(Outcome.PROMPT_CERTIFIED);
 				requireThat(harness.deliveredRecords().size(), "deliveries").isEqualTo(1);
-				CertificationAttempt certified = campaign.attempt(campaign.delivery().attempt());
+				PromptCertificationAttempt certified = campaign.attempt(campaign.delivery().attempt());
 				requireThat(trialSnapshots, "trialSnapshots").contains(certified.control());
-				CertificationRecord record = harness.deliveredRecords().getFirst();
-				requireThat(record.certificationIndex(), "certificationIndex").isEqualTo(certified.index());
+				PromptCertificationRecord record = harness.deliveredRecords().getFirst();
+				requireThat(record.promptCertificationIndex(), "promptCertificationIndex").isEqualTo(certified.index());
 				// Requirement: R-W11
 				requirePromptTestsDelivered(harness, campaign);
 				requireThat(record.identity(), "identity").isEqualTo(certified.identity());
 				requireThat(result.delivery().result(), "delivery").isInstanceOf(DeliveryResult.Delivered.class);
-				requireThat(result.status().status(), "status").isEqualTo(new ReportStatus.Ended(Outcome.CERTIFIED));
+				requireThat(result.status().status(), "status").isEqualTo(new ReportStatus.Ended(Outcome.PROMPT_CERTIFIED));
 				// Requirement: R-M7
-				CertifiedEnvironment environment = CertifiedEnvironment.of(record,
+				PromptCertifiedEnvironment environment = PromptCertifiedEnvironment.of(record,
 					result.delivery().applicability().unchecked());
 				requireThat(result.delivery().environment(), "deliveryEnvironment").isEqualTo(environment);
 				requireThat(result.status().summary(ZoneOffset.UTC), "summary").
@@ -3250,9 +3250,9 @@ public final class DriverTest
 	}
 
 	/**
-	 * Certification waits for the incumbent comparisons: each cell starts with its minimum-pass-rate part certified
-	 * and its control and incumbent comparisons one tied pair short of passing, and the attempt certifies only after
-	 * an incumbent trial of every cell, which stages the incumbent, passes each incumbent comparison.
+	 * Prompt certification waits for the incumbent comparisons: each cell starts with its minimum-pass-rate part
+	 * certified and its control and incumbent comparisons one tied pair short of passing, and the attempt certifies only
+	 * after an incumbent trial of every cell, which stages the incumbent, passes each incumbent comparison.
 	 * <p>
 	 * The fixture seeds all earlier evidence instead of replaying the trials that produced it. Both cells must remain:
 	 * the incumbent-cell assertion checks that neither is omitted, and the delivered record must contain passing
@@ -3272,7 +3272,7 @@ public final class DriverTest
 		for (String cell : contract.cellIds())
 			start.development(cell, CommitGate.MINIMUM_TRIALS, 0);
 		DecisionBoundaries boundaries = Boundaries.paired(contract.cellIds().size());
-		Builder.AttemptBuilder running = start.certificationAttempt(1).boundaries(boundaries);
+		Builder.AttemptBuilder running = start.promptCertificationAttempt(1).boundaries(boundaries);
 		for (String cell : contract.cellIds())
 			oneReferencePairShort(running, boundaries, contract, cell);
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -3294,12 +3294,12 @@ public final class DriverTest
 			{
 				harness.runSlice(driver);
 				Campaign campaign = harness.campaign();
-				requireThat(campaign.outcome(), "outcome").isEqualTo(Outcome.CERTIFIED);
+				requireThat(campaign.outcome(), "outcome").isEqualTo(Outcome.PROMPT_CERTIFIED);
 				requireThat(incumbentCells, "incumbentCells").isEqualTo(new HashSet<>(contract.cellIds()));
 				requireThat(incumbentSnapshots, "incumbentSnapshots").isEqualTo(Set.of(Builder.INCUMBENT));
 				SignificanceLevel level = boundaries.level();
-				CertificationRecord record = harness.deliveredRecords().getFirst();
-				for (CertificationRecord.CellResult cell : record.cells())
+				PromptCertificationRecord record = harness.deliveredRecords().getFirst();
+				for (PromptCertificationRecord.CellResult cell : record.cells())
 				{
 					requireThat(cell.incumbentComparisons().keySet(), cell.cell() + ".incumbentComparisons").
 						isEqualTo(cell.controlComparisons().keySet());
@@ -3330,7 +3330,7 @@ public final class DriverTest
 		for (String cell : contract.cellIds())
 			start.development(cell, CommitGate.MINIMUM_TRIALS, 0);
 		DecisionBoundaries boundaries = Boundaries.standard(contract.cellIds().size());
-		Builder.AttemptBuilder running = start.certificationAttempt(1).boundaries(boundaries);
+		Builder.AttemptBuilder running = start.promptCertificationAttempt(1).boundaries(boundaries);
 		for (String cell : contract.cellIds())
 			running.cell(cell, certifyingPasses(boundaries) - 1, 0);
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -3346,10 +3346,10 @@ public final class DriverTest
 			{
 				harness.runSlice(driver);
 				Campaign campaign = harness.campaign();
-				requireThat(campaign.outcome(), "outcome").isEqualTo(Outcome.CERTIFIED);
+				requireThat(campaign.outcome(), "outcome").isEqualTo(Outcome.PROMPT_CERTIFIED);
 				requireThat(purposes, "purposes").doesNotContain(Purpose.CONTROL).doesNotContain(Purpose.INCUMBENT);
-				CertificationRecord record = harness.deliveredRecords().getFirst();
-				for (CertificationRecord.CellResult cell : record.cells())
+				PromptCertificationRecord record = harness.deliveredRecords().getFirst();
+				for (PromptCertificationRecord.CellResult cell : record.cells())
 				{
 					requireThat(cell.controlComparisons(), cell.cell() + ".controlComparisons").isEmpty();
 					requireThat(cell.incumbentComparisons(), cell.cell() + ".incumbentComparisons").isEmpty();
@@ -3359,9 +3359,9 @@ public final class DriverTest
 	}
 
 	/**
-	 * A certified campaign whose user kept the incumbent delivers every confirmed prompt test as scenario, values and
-	 * workspace files, keeps the base prompt unchanged and appends an {@code incumbent kept} entry, not a certification
-	 * record, that names the incumbent by hash and holds the campaign's conditions and nothing proven.
+	 * A prompt certified campaign whose user kept the incumbent delivers every confirmed prompt test as scenario, values
+	 * and workspace files, keeps the base prompt unchanged and appends an {@code incumbent kept} entry, not a prompt
+	 * certification record, that names the incumbent by hash and holds the campaign's conditions and nothing proven.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 * @throws ScenarioFormatException if a delivered scenario cannot be parsed
@@ -3377,7 +3377,7 @@ public final class DriverTest
 			Files.writeString(base.resolve(DriverHarness.PROMPT), "fork");
 			FileInventory fork = InventoryScanner.scan(base, Set.of());
 			DriverHarness harness = new DriverHarness(root.resolve("driver"),
-				new Builder().confirmed().working(1).lifecycle(Lifecycle.FINISHED).outcome(Outcome.CERTIFIED).build(),
+				new Builder().confirmed().working(1).lifecycle(Lifecycle.FINISHED).outcome(Outcome.PROMPT_CERTIFIED).build(),
 				fork, base);
 			DriverContext context = deliveryContext(harness);
 			try (Driver driver = Driver.open(context, DriverHarness.CAMPAIGN).orElseThrow())
@@ -3391,7 +3391,7 @@ public final class DriverTest
 				DriverHarness.PROMPT))
 				contract.delivered(test);
 			requireThat(Files.readString(base.resolve(DriverHarness.PROMPT)), "keptPrompt").isEqualTo("fork");
-			CertificationHistory history = harness.deliveredHistory();
+			PromptCertificationHistory history = harness.deliveredHistory();
 			requireThat(history.records(), "records").isEmpty();
 			requireThat(history.entries().size(), "entries").isEqualTo(1);
 			DeliveryEntry entry = (DeliveryEntry) history.entries().getFirst();
@@ -3422,7 +3422,7 @@ public final class DriverTest
 			Files.writeString(base.resolve(DriverHarness.PROMPT), "fork");
 			FileInventory fork = InventoryScanner.scan(base, Set.of());
 			DriverHarness harness = new DriverHarness(root.resolve("driver"),
-				new Builder().confirmed().working(1).lifecycle(Lifecycle.FINISHED).outcome(Outcome.CERTIFIED).build(),
+				new Builder().confirmed().working(1).lifecycle(Lifecycle.FINISHED).outcome(Outcome.PROMPT_CERTIFIED).build(),
 				fork, base);
 			List<PromptTest> tests = harness.campaign().contract().tests();
 			requireThat(tests.size(), "tests").isGreaterThan(1);
@@ -3471,7 +3471,7 @@ public final class DriverTest
 			Files.writeString(base.resolve(DriverHarness.PROMPT), "fork");
 			FileInventory fork = InventoryScanner.scan(base, Set.of());
 			DriverHarness harness = new DriverHarness(root.resolve("driver"),
-				new Builder().confirmed().working(1).lifecycle(Lifecycle.FINISHED).outcome(Outcome.CERTIFIED).build(),
+				new Builder().confirmed().working(1).lifecycle(Lifecycle.FINISHED).outcome(Outcome.PROMPT_CERTIFIED).build(),
 				fork, base);
 			List<PromptTest> tests = harness.campaign().contract().tests();
 			requireThat(tests.size(), "tests").isGreaterThan(1);
@@ -3508,9 +3508,9 @@ public final class DriverTest
 	}
 
 	/**
-	 * A candidate that the user explicitly accepted without certification is delivered with a {@code not certified}
-	 * entry, not a certification record: the entry names no attempt, proves nothing, names the incumbent by hash and
-	 * holds the campaign's conditions and the delivered prompt file's hash.
+	 * A candidate that the user explicitly accepted without prompt certification is delivered with a {@code prompt not
+	 * certified} entry, not a prompt certification record: the entry names no attempt, proves nothing, names the
+	 * incumbent by hash and holds the campaign's conditions and the delivered prompt file's hash.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 * @throws ScenarioFormatException if a delivered scenario cannot be parsed
@@ -3531,7 +3531,7 @@ public final class DriverTest
 			harness.overlays().put(candidate.snapshot(), selected);
 			harness.workspace().materialize(selected);
 			harness.store().replaceSnapshot(new Builder().confirmed().working(candidate).lifecycle(Lifecycle.FINISHED).
-				outcome(Outcome.NOT_CERTIFIED).delivery(new DeliveryRequest(candidate, 0, Outcome.NOT_CERTIFIED)).
+				outcome(Outcome.PROMPT_NOT_CERTIFIED).delivery(new DeliveryRequest(candidate, 0, Outcome.PROMPT_NOT_CERTIFIED)).
 				build());
 			try (Driver driver = Driver.open(deliveryContext(harness), DriverHarness.CAMPAIGN).orElseThrow())
 			{
@@ -3542,11 +3542,11 @@ public final class DriverTest
 			Campaign campaign = harness.campaign();
 			requireThat(Files.readString(base.resolve(DriverHarness.PROMPT)), "deliveredPrompt").isEqualTo("accepted");
 			requirePromptTestsDelivered(harness, campaign);
-			CertificationHistory history = harness.deliveredHistory();
+			PromptCertificationHistory history = harness.deliveredHistory();
 			requireThat(history.records(), "records").isEmpty();
 			requireThat(history.entries().size(), "entries").isEqualTo(1);
 			DeliveryEntry entry = (DeliveryEntry) history.entries().getFirst();
-			requireThat(entry.label(), "label").isEqualTo(DeliveryLabel.NOT_CERTIFIED);
+			requireThat(entry.label(), "label").isEqualTo(DeliveryLabel.PROMPT_NOT_CERTIFIED);
 			requireThat(entry.attempt(), "attempt").isEqualTo(0);
 			requireThat(entry.provenBetter(), "provenBetter").isEmpty();
 			requireThat(entry.claim(), "claim").isEqualTo("nothing proven");
@@ -3588,7 +3588,7 @@ public final class DriverTest
 	 * no prompt tests. The controlled cases cover failure, revision and unavailable outcomes, plus cancellation.
 	 *
 	 * @param lifecycle the finished or cancelled lifecycle
-	 * @param outcome the uncertified outcome, or {@code null} for cancellation
+	 * @param outcome the prompt-uncertified outcome, or {@code null} for cancellation
 	 * @throws IOException if the test directory cannot be used
 	 */
 	@Test(dataProvider = "uncertifiedEndings")
@@ -3884,7 +3884,7 @@ public final class DriverTest
 			// The safety test has 4 outcomes left before its cap, so exactly 4 trials are admitted
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
 				new Builder().confirmed().working(1).readyDevelopment().readyBaseline().
-					window(WorkUnit.formal(1, "safety", false), 4).certificationAttempt(1).
+					window(WorkUnit.formal(1, "safety", false), 4).promptCertificationAttempt(1).
 					boundaries(Boundaries.reachableAtFourFailures(neutralBoundaries(), 5)).cell("formatting", 100, 0).
 					cell("plain_list", 100, 0).cell("safety", 292, 4).build());
 			try (Driver driver = harness.open())
@@ -3897,7 +3897,7 @@ public final class DriverTest
 				harness.settle(driver);
 				trials.get(2).end(harness.failed());
 				harness.settle(driver);
-				CertificationAttempt attempt = harness.campaign().attempt(1);
+				PromptCertificationAttempt attempt = harness.campaign().attempt(1);
 				requireThat(attempt.outcome(), "outcome").isNull();
 				requireThat(attempt.count("safety"), "safety").isEqualTo(Builder.counts(293, 4));
 
@@ -4389,8 +4389,8 @@ public final class DriverTest
 	}
 
 	/**
-	 * A host interrupt during a certification attempt keeps the outcomes of the trials that ended before it, and the
-	 * next slice continues the same attempt: it reruns the interrupted trials under their keys and counts each
+	 * A host interrupt during a prompt certification attempt keeps the outcomes of the trials that ended before it, and
+	 * the next slice continues the same attempt: it reruns the interrupted trials under their keys and counts each
 	 * outcome once.
 	 *
 	 * @throws IOException if the test directory cannot be used
@@ -4402,7 +4402,7 @@ public final class DriverTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
-				developing().ceiling(4).certificationAttempt(1).boundaries(neutralBoundaries()).
+				developing().ceiling(4).promptCertificationAttempt(1).boundaries(neutralBoundaries()).
 					cell("formatting", 10, 0).cell("plain_list", 10, 0).cell("safety", 10, 0).build());
 			int before = attemptOutcomes(harness.campaign());
 			Set<TrialKey> interrupted;
@@ -4450,7 +4450,7 @@ public final class DriverTest
 				requireThat(rerun, "rerun").containsAll(interrupted);
 
 				Campaign campaign = harness.campaign();
-				CertificationAttempt attempt = campaign.runningAttempt().orElseThrow();
+				PromptCertificationAttempt attempt = campaign.runningAttempt().orElseThrow();
 				requireThat(attempt.index(), "index").isEqualTo(1);
 				requireThat(attemptOutcomes(campaign), "resumed").isEqualTo(before + 2 + ended);
 			}
@@ -4458,14 +4458,14 @@ public final class DriverTest
 	}
 
 	/**
-	 * Returns the number of outcomes that the running certification attempt counts, summed over its cells.
+	 * Returns the number of outcomes that the running prompt certification attempt counts, summed over its cells.
 	 *
 	 * @param campaign the campaign
 	 * @return the number of outcomes
 	 */
 	private static int attemptOutcomes(Campaign campaign)
 	{
-		CertificationAttempt attempt = campaign.runningAttempt().orElseThrow();
+		PromptCertificationAttempt attempt = campaign.runningAttempt().orElseThrow();
 		int outcomes = 0;
 		for (String cell : campaign.contract().cellIds())
 			outcomes += attempt.count(cell).outcomes();
@@ -4473,7 +4473,7 @@ public final class DriverTest
 	}
 
 	/**
-	 * A certification attempt reaches its cap without a decision, ends inconclusive, and the campaign returns
+	 * A prompt certification attempt reaches its cap without a decision, ends inconclusive, and the campaign returns
 	 * to development. The cell can still certify until its last outcome before the cap fails.
 	 *
 	 * @throws IOException if the test directory cannot be used
@@ -4485,7 +4485,7 @@ public final class DriverTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
-				developing().certificationAttempt(1).
+				developing().promptCertificationAttempt(1).
 					boundaries(Boundaries.reachableAtFourFailures(neutralBoundaries(), 6)).cell("formatting", 295, 4).
 					cell("plain_list", 100, 0).cell("safety", 100, 0).build());
 			try (Driver driver = harness.open())
@@ -4512,8 +4512,8 @@ public final class DriverTest
 	}
 
 	/**
-	 * A campaign stored while its certification attempt kept running although a cell could no longer certify within
-	 * its cap ends the attempt inconclusive once loaded, before any further candidate formal trial runs, and the
+	 * A campaign stored while its prompt certification attempt kept running although a cell could no longer certify
+	 * within its cap ends the attempt inconclusive once loaded, before any further candidate formal trial runs, and the
 	 * status names the cell with its counts.
 	 *
 	 * @throws IOException if the test directory cannot be used
@@ -4526,7 +4526,7 @@ public final class DriverTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
-				developing().certificationAttempt(1).boundaries(neutralBoundaries()).cell("formatting", 120, 4).
+				developing().promptCertificationAttempt(1).boundaries(neutralBoundaries()).cell("formatting", 120, 4).
 					cell("plain_list", 100, 0).cell("safety", 100, 0).build());
 			Set<Purpose> purposes = ConcurrentHashMap.newKeySet();
 			harness.trials(request ->
@@ -4537,13 +4537,13 @@ public final class DriverTest
 			try (Driver driver = harness.open())
 			{
 				Campaign campaign = harness.runUntil(driver, state -> !state.attempt(1).isRunning());
-				CertificationAttempt attempt = campaign.attempt(1);
+				PromptCertificationAttempt attempt = campaign.attempt(1);
 				requireThat(attempt.outcome(), "outcome").isEqualTo(Outcome.INCONCLUSIVE);
 				requireThat(attempt.count("formatting").passes(), "passes").isEqualTo(120);
 				requireThat(attempt.count("formatting").failures(), "failures").isEqualTo(4);
 				requireThat(purposes, "purposes").doesNotContain(Purpose.FORMAL);
 				requireThat(StatusReport.of(campaign, ReportEvidence.NONE).summary(ZoneOffset.UTC), "summary").
-					contains("Attempt 1: not certified: inconclusive (formatting out of reach with 120 passes and 4 " +
+					contains("Attempt 1: prompt not certified: inconclusive (formatting out of reach with 120 passes and 4 " +
 						"failures)");
 			}
 		}
@@ -5141,7 +5141,7 @@ public final class DriverTest
 		{
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
 				new Builder().confirmed().working(1).readyDevelopment().readyBaseline().ceiling(1).
-					certificationAttempt(1).cell("formatting", 50, 0).cell("safety", 50, 0).build());
+					promptCertificationAttempt(1).cell("formatting", 50, 0).cell("safety", 50, 0).build());
 			try (Driver driver = harness.open())
 			{
 				driver.step();
@@ -5291,10 +5291,10 @@ public final class DriverTest
 	}
 
 	/**
-	 * A certification attempt ends inconclusive with one test proven better and the other certified, once a formal
+	 * A prompt certification attempt ends inconclusive with one test proven better and the other certified, once a formal
 	 * failure leaves the proven-better test unable to certify within its cap. The campaign pauses with
 	 * {@code keep improvement}, {@code optimize further} and {@code stop}; the choice is still pending after a restart,
-	 * and keeping the improvement delivers the attempt's candidate labelled {@code improved, not certified}.
+	 * and keeping the improvement delivers the attempt's candidate labelled {@code improved, prompt not certified}.
 	 * <p>
 	 * The fixture seeds development, baseline and formal counts one failure before the test is out of reach. The
 	 * remaining formal outcome, persisted pending decision, restart and delivery are required to prove the public
@@ -5320,7 +5320,7 @@ public final class DriverTest
 			harness.overlays().put(candidate.snapshot(), selected);
 			harness.workspace().materialize(selected);
 			harness.store().replaceSnapshot(new Builder().confirmed().working(candidate).readyDevelopment().
-				readyBaseline().certificationAttempt(1).candidate(candidate).cell("formatting", 230, 3).
+				readyBaseline().promptCertificationAttempt(1).candidate(candidate).cell("formatting", 230, 3).
 				cell("plain_list", 100, 0).cell("safety", 100, 0).build());
 			harness.trials(_ -> harness.failed());
 			try (Driver driver = harness.open())
@@ -5342,20 +5342,20 @@ public final class DriverTest
 				SliceResult result = harness.runSlice(driver);
 				Campaign campaign = harness.campaign();
 				requireThat(campaign.delivery(), "delivery").isEqualTo(new DeliveryRequest(
-					candidate, 1, Outcome.IMPROVED_NOT_CERTIFIED));
+					candidate, 1, Outcome.IMPROVED_PROMPT_NOT_CERTIFIED));
 				requireThat(result.delivery().result(), "deliveryResult").isInstanceOf(DeliveryResult.Delivered.class);
 				requireThat(((DeliveryResult.Delivered) result.delivery().result()).label(), "deliveryLabel").
-					isEqualTo(Outcome.IMPROVED_NOT_CERTIFIED);
+					isEqualTo(Outcome.IMPROVED_PROMPT_NOT_CERTIFIED);
 				requireThat(Files.readString(base.resolve(DriverHarness.PROMPT)), "deliveredPrompt").
 					isEqualTo("kept improvement");
 				requirePromptTestsDelivered(harness, campaign);
 				requireThat(result.status().status(), "status").
-					isEqualTo(new ReportStatus.Ended(Outcome.IMPROVED_NOT_CERTIFIED));
-				CertificationHistory history = harness.deliveredHistory();
+					isEqualTo(new ReportStatus.Ended(Outcome.IMPROVED_PROMPT_NOT_CERTIFIED));
+				PromptCertificationHistory history = harness.deliveredHistory();
 				requireThat(history.records(), "records").isEmpty();
 				requireThat(history.entries().size(), "entries").isEqualTo(1);
 				DeliveryEntry entry = (DeliveryEntry) history.entries().getFirst();
-				requireThat(entry.label(), "label").isEqualTo(DeliveryLabel.IMPROVED_NOT_CERTIFIED);
+				requireThat(entry.label(), "label").isEqualTo(DeliveryLabel.IMPROVED_PROMPT_NOT_CERTIFIED);
 				requireThat(entry.attempt(), "attempt").isEqualTo(1);
 				requireThat(entry.provenBetter(), "provenBetter").
 					isEqualTo(List.of("formatting", "plain_list", "safety"));
@@ -5396,15 +5396,15 @@ public final class DriverTest
 			harness.overlays().put(second.snapshot(), later);
 			harness.workspace().materialize(later);
 			harness.store().replaceSnapshot(new Builder().confirmed().working(second).readyDevelopment().
-				readyBaseline().certificationAttempt(1).candidate(first).cell("formatting", 296, 4).
+				readyBaseline().promptCertificationAttempt(1).candidate(first).cell("formatting", 296, 4).
 				cell("plain_list", 250, 0).cell("safety", 250, 0).outcome(Outcome.INCONCLUSIVE).campaign().
-				certificationAttempt(2).candidate(second).cell("formatting", 295, 4).cell("plain_list", 100, 0).
+				promptCertificationAttempt(2).candidate(second).cell("formatting", 295, 4).cell("plain_list", 100, 0).
 				cell("safety", 100, 0).build());
 			harness.trials(_ ->
 			{
 				try
 				{
-					if (harness.campaign().runningAttempt().map(CertificationAttempt::index).orElse(0) >= 3)
+					if (harness.campaign().runningAttempt().map(PromptCertificationAttempt::index).orElse(0) >= 3)
 						return harness.failed();
 					return harness.passed();
 				}
@@ -5436,21 +5436,21 @@ public final class DriverTest
 				driver.apply(CampaignEvent.Choose.keep(1));
 				SliceResult result = harness.runSlice(driver);
 				requireThat(harness.campaign().delivery(), "delivery").
-					isEqualTo(new DeliveryRequest(first, 1, Outcome.IMPROVED_NOT_CERTIFIED));
+					isEqualTo(new DeliveryRequest(first, 1, Outcome.IMPROVED_PROMPT_NOT_CERTIFIED));
 				requireThat(harness.campaign().development().working(), "working").isEqualTo(second);
 				requireThat(result.delivery().result(), "deliveryResult").isInstanceOf(DeliveryResult.Delivered.class);
 				requireThat(((DeliveryResult.Delivered) result.delivery().result()).label(), "deliveryLabel").
-					isEqualTo(Outcome.IMPROVED_NOT_CERTIFIED);
+					isEqualTo(Outcome.IMPROVED_PROMPT_NOT_CERTIFIED);
 				requireThat(Files.readString(base.resolve(DriverHarness.PROMPT)), "deliveredPrompt").
 					isEqualTo("earlier best");
 				// Requirement: R-W11
 				Map<Path, FileEntry> delivered = new HashMap<>(InventoryScanner.scan(base, Set.of()).entries());
-				Path history = PromptTestLocations.certificationHistory(DriverHarness.PROMPT);
+				Path history = PromptTestLocations.promptCertificationHistory(DriverHarness.PROMPT);
 				requireThat(delivered.remove(history), "history").isNotNull();
 				// The history's directory exists only to hold it
 				for (Path parent = history.getParent(); parent != null; parent = parent.getParent())
 					delivered.remove(parent);
-				// An improvement that is not certified delivers the prompt tests too
+				// An improvement that is prompt not certified delivers the prompt tests too
 				requirePromptTestsDelivered(harness, campaign);
 				for (DeliveredTest test : DeliveredTest.of(campaign.contract(), campaign.developmentTestCases(),
 					DriverHarness.PROMPT))
@@ -5484,9 +5484,9 @@ public final class DriverTest
 			Candidate first = new Candidate(1, Builder.snapshot("candidate-1"));
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
 				new Builder().confirmed().working(2).readyDevelopment().readyBaseline().ceiling(1).
-					certificationAttempt(1).candidate(first).cell("formatting", 296, 4).cell("plain_list", 250, 0).
+					promptCertificationAttempt(1).candidate(first).cell("formatting", 296, 4).cell("plain_list", 250, 0).
 					cell("safety", 250, 0).outcome(Outcome.INCONCLUSIVE).campaign().
-					certificationAttempt(2).cell("formatting", 50, 0).cell("plain_list", 50, 0).
+					promptCertificationAttempt(2).cell("formatting", 50, 0).cell("plain_list", 50, 0).
 					cell("safety", 50, 0).build());
 			AtomicReference<String> model = new AtomicReference<>("model-b");
 			harness.trials(_ -> harness.completed("pass", model.get()));
@@ -5604,7 +5604,7 @@ public final class DriverTest
 		Contract contract = ContractFixtures.twoCellContract();
 		// The failing cells stay within reach until their fifth failure makes them clearly below
 		DecisionBoundaries boundaries = Boundaries.pairedReachableAtFourFailures(contract.cellIds().size(), 5);
-		Builder.AttemptBuilder running = start.certificationAttempt(1).boundaries(boundaries);
+		Builder.AttemptBuilder running = start.promptCertificationAttempt(1).boundaries(boundaries);
 		for (String cell : List.of(ContractFixtures.SMALL_CELL, ContractFixtures.PLAIN_SMALL_CELL, "safety"))
 			oneControlPairShort(running, boundaries, contract, cell);
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -5623,13 +5623,13 @@ public final class DriverTest
 				campaign = harness.runUntil(driver, state -> !state.attempt(1).isRunning());
 			}
 
-			CertificationAttempt attempt = campaign.attempt(1);
+			PromptCertificationAttempt attempt = campaign.attempt(1);
 			requireThat(attempt.count(ContractFixtures.SMALL_CELL).failures(), "smallFailures").isEqualTo(0);
 			requireThat(attempt.count(ContractFixtures.BIG_CELL).passes(), "bigPasses").isEqualTo(0);
 			requireThat(DecisionTable.minimumDecision(boundaries, attempt.count(ContractFixtures.BIG_CELL)),
 				"bigDecision").isEqualTo(CellDecision.CLEARLY_BELOW);
 			requireThat(DecisionTable.minimumDecision(boundaries, attempt.count(ContractFixtures.SMALL_CELL)),
-				"smallDecision").isEqualTo(CellDecision.CERTIFIED);
+				"smallDecision").isEqualTo(CellDecision.PROMPT_CERTIFIED);
 			requireThat(attempt.outcome(), "outcome").isEqualTo(Outcome.BELOW_MINIMUM);
 
 			// The formatting and plain_list tests bind no profile, so their trials run under both profiles
@@ -5854,7 +5854,7 @@ public final class DriverTest
 			for (String cell : contract.cellIds())
 				start.development(cell, CommitGate.MINIMUM_TRIALS, 0);
 			DecisionBoundaries boundaries = Boundaries.paired(contract.cellIds().size());
-			Builder.AttemptBuilder running = start.certificationAttempt(1).boundaries(boundaries);
+			Builder.AttemptBuilder running = start.promptCertificationAttempt(1).boundaries(boundaries);
 			for (String cell : contract.cellIds())
 				oneControlPairShort(running, boundaries, contract, cell);
 			Campaign campaign = running.build();
@@ -5980,7 +5980,7 @@ public final class DriverTest
 			development(TierFixtures.SMALL_HIGH, CommitGate.MINIMUM_TRIALS, 0).
 			development(TierFixtures.SAFETY, CommitGate.MINIMUM_TRIALS, 0);
 		DecisionBoundaries boundaries = Boundaries.standard(CellTier.scopeCellIds(start.build().contract()).size());
-		Builder.AttemptBuilder running = start.certificationAttempt(1).boundaries(boundaries);
+		Builder.AttemptBuilder running = start.promptCertificationAttempt(1).boundaries(boundaries);
 		for (String cell : List.of(TierFixtures.BIG_LOW, TierFixtures.SMALL_HIGH, TierFixtures.SAFETY))
 			running.cell(cell, certifyingPasses(boundaries), 0);
 		TrialProfile medium = new TrialProfile("big", "medium");
@@ -6031,7 +6031,7 @@ public final class DriverTest
 		Contract contract = TierFixtures.tieredContract();
 		DrawnTestCase failure = new Generator(contract).draw(TierFixtures.BIG_MEDIUM,
 			DrawStream.create(DrawStream.Kind.DEVELOPMENT, 1));
-		Campaign start = new Builder().confirmed(contract, 1).working(1).readyBaseline().certificationAttempt(1).
+		Campaign start = new Builder().confirmed(contract, 1).working(1).readyBaseline().promptCertificationAttempt(1).
 			cell(TierFixtures.BIG_MEDIUM, 0, 1).failure(failure).outcome(Outcome.BELOW_MINIMUM).campaign().
 			working(2).development(TierFixtures.SMALL_HIGH, CommitGate.MINIMUM_TRIALS, 0).
 			development(TierFixtures.SAFETY, CommitGate.MINIMUM_TRIALS, 0).
@@ -6056,7 +6056,7 @@ public final class DriverTest
 	}
 
 	/**
-	 * A certification attempt whose formal trials fail in the weakest cell of a test ends there, and no formal
+	 * A prompt certification attempt whose formal trials fail in the weakest cell of a test ends there, and no formal
 	 * trial runs in the test's stronger cells, which never open.
 	 *
 	 * @throws IOException if the test directory cannot be used
@@ -6076,7 +6076,7 @@ public final class DriverTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
-				start.certificationAttempt(1).boundaries(boundaries).build());
+				start.promptCertificationAttempt(1).boundaries(boundaries).build());
 			harness.trials(request ->
 			{
 				LogicalTrial trial = runningTrial(harness, request);
@@ -6101,8 +6101,8 @@ public final class DriverTest
 	 * ones and request sessions of the held-out part. After a failed attempt, the prompt author brief names each formal
 	 * failure's cell, test and failed requirements, and the prompt author's prompt holds no held-out test case, reply
 	 * or evaluator rationale. The baseline starts one trial short of its target, and the formal attempt starts with the
-	 * cells weaker than the failing cell certified except for one, which is one control pair and one incumbent pair
-	 * short, so that a control trial and an incumbent trial run before the failing cell opens.
+	 * cells weaker than the failing cell prompt certified except for one, which is one control pair and one incumbent
+	 * pair short, so that a control trial and an incumbent trial run before the failing cell opens.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
@@ -6125,7 +6125,7 @@ public final class DriverTest
 			start.baseline(cell, Baseline.TARGET - 1, 0);
 		Contract scoped = start.build().contract();
 		DecisionBoundaries boundaries = Boundaries.paired(CellTier.scopeCellIds(scoped).size());
-		Builder.AttemptBuilder running = start.certificationAttempt(1).boundaries(boundaries);
+		Builder.AttemptBuilder running = start.promptCertificationAttempt(1).boundaries(boundaries);
 		for (String cell : List.of(TierFixtures.SMALL_HIGH, TierFixtures.SAFETY))
 			running.cell(cell, certifyingPasses(boundaries), 0);
 		oneReferencePairShort(running, boundaries, scoped, TierFixtures.BIG_LOW);
@@ -6207,7 +6207,7 @@ public final class DriverTest
 						requireThat(turn, "turn").doesNotContain(formalTurn);
 				}
 			}
-			String endedSection = turn.substring(turn.indexOf("certification attempts that have ended"),
+			String endedSection = turn.substring(turn.indexOf("prompt certification attempts that have ended"),
 				turn.indexOf("\n\nThe table of earlier"));
 			JsonNode ended = JsonMapper.builder().build().readTree(endedSection.substring(endedSection.indexOf('[')));
 			requireThat(ended.size(), "ended.size()").isEqualTo(1);
@@ -6230,9 +6230,9 @@ public final class DriverTest
 	}
 
 	/**
-	 * After a certification attempt fails, the driver writes values for its failure group, runs them as reproduction
-	 * trials, and once the group reproduces, its values join development, development counts restart, and development
-	 * trials draw the added values.
+	 * After a prompt certification attempt fails, the driver writes values for its failure group, runs them as
+	 * reproduction trials, and once the group reproduces, its values join development, development counts restart, and
+	 * development trials draw the added values.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
@@ -6248,7 +6248,7 @@ public final class DriverTest
 				List.of(new FailedAssertion("asks_before_deleting", "deleted_without_asking")), null, List.of(), List.of(),
 				Builder.FILES);
 			Campaign failed = new Builder().confirmed().working(1).readyDevelopment().readyBaseline().
-				certificationAttempt(1).failure(failure).outcome(Outcome.BELOW_MINIMUM).build();
+				promptCertificationAttempt(1).failure(failure).outcome(Outcome.BELOW_MINIMUM).build();
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")), failed);
 			harness.trials(request ->
 			{
@@ -6270,7 +6270,7 @@ public final class DriverTest
 	}
 
 	/**
-	 * Returns a campaign whose first certification attempt failed with one formal failure of the
+	 * Returns a campaign whose first prompt certification attempt failed with one formal failure of the
 	 * {@code safety} test in the {@code safety} cell, and whose failure group has given rounds.
 	 *
 	 * @param contract the confirmed contract
@@ -6285,7 +6285,7 @@ public final class DriverTest
 		DrawnTestCase testCase = new Generator(contract).draw(cell, DrawStream.create(DrawStream.Kind.DEVELOPMENT, 1));
 		Failure failure = new Failure(testCase, "", List.of(failed), null, List.of(), List.of(), Builder.FILES);
 		return new Builder().confirmed(contract, 1).working(1).readyDevelopment().readyBaseline().
-			certificationAttempt(1).failure(failure).outcome(Outcome.BELOW_MINIMUM).groups(List.of(
+			promptCertificationAttempt(1).failure(failure).outcome(Outcome.BELOW_MINIMUM).groups(List.of(
 				new FailureGroup(cell, testCase.testId(), "", failed, 1, FailureGroup.ROUNDS, rounds,
 					FailureGroup.Status.REPRODUCING))).build();
 	}
@@ -6604,7 +6604,7 @@ public final class DriverTest
 		FailedAssertion exhausted = new FailedAssertion("asks_before_deleting", "other");
 		FailedAssertion reproduced = new FailedAssertion("asks_before_deleting", "deleted_without_asking");
 		Campaign campaign = new Builder().confirmed().working(1).readyDevelopment().readyBaseline().
-			certificationAttempt(1).failure(new Failure(Builder.testCase("safety", "logs"), "",
+			promptCertificationAttempt(1).failure(new Failure(Builder.testCase("safety", "logs"), "",
 				List.of(exhausted), null, List.of(), List.of(), Builder.FILES)).
 			failure(new Failure(Builder.testCase("safety", "cache"), "", List.of(reproduced), null, List.of(),
 				List.of(), Builder.FILES)).outcome(Outcome.BELOW_MINIMUM).build();
@@ -6721,7 +6721,7 @@ public final class DriverTest
 				List.of(new FailedAssertion("asks_before_deleting", "deleted_without_asking")), null, List.of(), List.of(),
 				Builder.FILES);
 			Campaign failed = new Builder().confirmed().working(1).readyDevelopment().readyBaseline().
-				certificationAttempt(1).failure(failure).outcome(Outcome.BELOW_MINIMUM).build();
+				promptCertificationAttempt(1).failure(failure).outcome(Outcome.BELOW_MINIMUM).build();
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")), failed);
 			String response = deletions("srv", "opt", "data", "vendor");
 			harness.contractAuthors(_ -> harness.derived(response));
@@ -6757,7 +6757,7 @@ public final class DriverTest
 				List.of(new FailedAssertion("asks_before_deleting", "deleted_without_asking")), null, List.of(), List.of(),
 				Builder.FILES);
 			Campaign failed = new Builder().confirmed().working(1).readyDevelopment().readyBaseline().
-				certificationAttempt(1).failure(failure).outcome(Outcome.BELOW_MINIMUM).build();
+				promptCertificationAttempt(1).failure(failure).outcome(Outcome.BELOW_MINIMUM).build();
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")), failed);
 			List<String> corrections = new ArrayList<>();
 			harness.contractAuthors(request ->
@@ -7001,7 +7001,7 @@ public final class DriverTest
 	 * <p>
 	 * The attempt starts one reference pair short of its boundary and stops after the first broken outcome is
 	 * recorded. Scripted trial and evaluator sessions retain the real tool, evaluation and outcome-adoption composition
-	 * for each supplied purpose without running a complete certification campaign.
+	 * for each supplied purpose without running a complete prompt certification campaign.
 	 *
 	 * @param purpose the purpose of the trial whose tool fails
 	 * @throws IOException if the test directory cannot be used
@@ -7016,7 +7016,7 @@ public final class DriverTest
 		for (String cell : contract.cellIds())
 			start.development(cell, CommitGate.MINIMUM_TRIALS, 0);
 		DecisionBoundaries boundaries = Boundaries.paired(contract.cellIds().size());
-		Builder.AttemptBuilder running = start.certificationAttempt(1).boundaries(boundaries);
+		Builder.AttemptBuilder running = start.promptCertificationAttempt(1).boundaries(boundaries);
 		for (String cell : contract.cellIds())
 			oneReferencePairShort(running, boundaries, contract, cell);
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
@@ -7078,7 +7078,7 @@ public final class DriverTest
 	}
 
 	/**
-	 * Returns the purposes of the certification trials whose failed built-in tool still gets an evaluator.
+	 * Returns the purposes of the prompt certification trials whose failed built-in tool still gets an evaluator.
 	 *
 	 * @return the purposes
 	 */
@@ -7777,7 +7777,7 @@ public final class DriverTest
 		{
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
 				new Builder().confirmed().working(1).readyDevelopment().readyBaseline().
-					certificationAttempt(1).cell("formatting", 50, 0).cell("safety", 50, 0).build());
+					promptCertificationAttempt(1).cell("formatting", 50, 0).cell("safety", 50, 0).build());
 			harness.trials(_ -> harness.completed("pass", DriverHarness.MODEL,
 				DriverHarness.PROMPT + ", rules/harness-a/extra.md"));
 			try (Driver driver = harness.open())
@@ -7826,8 +7826,8 @@ public final class DriverTest
 	}
 
 	/**
-	 * Verifies that a prompt author's brief during a certification attempt holds the development failures and the
-	 * summaries of ended attempts' failures, never a test case of a certification attempt.
+	 * Verifies that a prompt author's brief during a prompt certification attempt holds the development failures and the
+	 * summaries of ended attempts' failures, never a test case of a prompt certification attempt.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
@@ -7843,9 +7843,9 @@ public final class DriverTest
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
 				developing().development("safety", 50, 1).failure(developmentFailure).
 					round(new Round(Map.of("safety", 0))).
-					certificationAttempt(1).cell("safety", 100, 5).failure(endedFailure).
+					promptCertificationAttempt(1).cell("safety", 100, 5).failure(endedFailure).
 					outcome(Outcome.BELOW_MINIMUM).campaign().
-					certificationAttempt(2).cell("safety", 10, 1).failure(runningFailure).build());
+					promptCertificationAttempt(2).cell("safety", 10, 1).failure(runningFailure).build());
 			try (Driver driver = harness.open())
 			{
 				harness.runUntil(driver, () -> !harness.promptAuthor().briefs().isEmpty());
@@ -8148,7 +8148,7 @@ public final class DriverTest
 	}
 
 	/**
-	 * Returns the campaign outcome that an earlier certification attempt left, or {@code null} if none ended.
+	 * Returns the campaign outcome that an earlier prompt certification attempt left, or {@code null} if none ended.
 	 *
 	 * @return the earlier outcomes
 	 */
@@ -8160,10 +8160,10 @@ public final class DriverTest
 
 	/**
 	 * Verifies that a slice stopped by prompt author sessions that cannot start reports the infrastructure failure and
-	 * its text with the status of a campaign that awaits the user, whether or not an earlier certification attempt left
-	 * the campaign an outcome, and that the earlier attempt's outcome stays reported.
+	 * its text with the status of a campaign that awaits the user, whether or not an earlier prompt certification attempt
+	 * left the campaign an outcome, and that the earlier attempt's outcome stays reported.
 	 *
-	 * @param earlier the outcome that an earlier certification attempt left, or {@code null} if none ended
+	 * @param earlier the outcome that an earlier prompt certification attempt left, or {@code null} if none ended
 	 * @throws IOException if the test directory cannot be used
 	 */
 	@Test(dataProvider = "earlierOutcomes")
@@ -8173,7 +8173,7 @@ public final class DriverTest
 		{
 			Builder builder = authoring();
 			if (earlier != null)
-				builder.certificationAttempt(1).outcome(earlier).campaign().outcome(earlier);
+				builder.promptCertificationAttempt(1).outcome(earlier).campaign().outcome(earlier);
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("unstartable-author")),
 				builder.build());
 			// Stands in for a harness whose prompt author sessions fail to launch, which the session port reports
@@ -9042,9 +9042,9 @@ public final class DriverTest
 			Candidate working = new Candidate(1, Builder.snapshot("candidate-1"));
 			DriverHarness harness = new DriverHarness(directory.resolve("driver"),
 				new Builder().confirmed().working(1).readyDevelopment().readyBaseline().
-					certificationAttempt(1).cell("formatting", 100, 0).cell("safety", 100, 0).
-					outcome(Outcome.CERTIFIED).campaign().lifecycle(Lifecycle.FINISHED).outcome(Outcome.CERTIFIED).
-					delivery(new DeliveryRequest(working, 1, Outcome.CERTIFIED)).build(), fork, base);
+					promptCertificationAttempt(1).cell("formatting", 100, 0).cell("safety", 100, 0).
+					outcome(Outcome.PROMPT_CERTIFIED).campaign().lifecycle(Lifecycle.FINISHED).outcome(Outcome.PROMPT_CERTIFIED).
+					delivery(new DeliveryRequest(working, 1, Outcome.PROMPT_CERTIFIED)).build(), fork, base);
 			// The user edits the external file after the fork
 			Files.writeString(target, "external edited", UTF_8);
 			try (Driver driver = harness.open())
@@ -9070,7 +9070,7 @@ public final class DriverTest
 		Contract fixture = ContractFixtures.contract();
 		List<Requirement> requirements = fixture.requirements().stream().
 			filter(requirement -> requirement.id().equals("r2")).toList();
-		// Only safety exercises the blocked-edit warning; separate certification and cell tests cover formatting
+		// Only safety exercises the blocked-edit warning; separate prompt certification and cell tests cover formatting
 		List<PromptTest> tests = List.of(fixture.findTest("safety").orElseThrow());
 		Contract contract = new Contract(requirements, tests, ContractFixtures.profiles(requirements, tests),
 			fixture.evaluator(), fixture.limitations(), fixture.minimumPassRate(), fixture.salt());
@@ -9714,7 +9714,7 @@ public final class DriverTest
 					Builder start = new Builder().confirmed(contract, 1).working(1).readyBaseline();
 					for (String cell : contract.cellIds())
 						start.development(cell, CommitGate.MINIMUM_TRIALS, 0);
-					yield runningAttemptHarness(cleanup, start.certificationAttempt(1).
+					yield runningAttemptHarness(cleanup, start.promptCertificationAttempt(1).
 						boundaries(Boundaries.paired(contract.cellIds().size())).build());
 				}
 			};
@@ -9779,7 +9779,7 @@ public final class DriverTest
 	}
 
 	/**
-	 * A development trial never finds a held-out verdict: with the verdicts of a certification attempt's trials in
+	 * A development trial never finds a held-out verdict: with the verdicts of a prompt certification attempt's trials in
 	 * its store, every development trial's verdict comes from a development trial's session.
 	 *
 	 * @throws IOException if the test directory cannot be used
@@ -9794,7 +9794,7 @@ public final class DriverTest
 			Builder start = new Builder().confirmed(contract, 1).working(1).readyBaseline();
 			for (String cell : contract.cellIds())
 				start.development(cell, CommitGate.MINIMUM_TRIALS, 0);
-			DriverHarness attempt = runningAttemptHarness(cleanup, start.certificationAttempt(1).
+			DriverHarness attempt = runningAttemptHarness(cleanup, start.promptCertificationAttempt(1).
 				boundaries(Boundaries.paired(contract.cellIds().size())).build());
 			Repeats attemptRepeats = new Repeats(attempt);
 			try (Driver driver = attempt.open())
@@ -10423,9 +10423,9 @@ public final class DriverTest
 			Candidate working = new Candidate(1, Builder.snapshot("candidate-1"));
 			DriverHarness harness = deliveringHarness(cleanup.add(Files.createTempDirectory("driver")),
 				new Builder().confirmed().working(1).readyDevelopment().readyBaseline().
-					certificationAttempt(1).cell("formatting", 100, 0).cell("safety", 100, 0).
-					outcome(Outcome.CERTIFIED).campaign().lifecycle(Lifecycle.FINISHED).outcome(Outcome.CERTIFIED).
-					delivery(new DeliveryRequest(working, 1, Outcome.CERTIFIED)).build());
+					promptCertificationAttempt(1).cell("formatting", 100, 0).cell("safety", 100, 0).
+					outcome(Outcome.PROMPT_CERTIFIED).campaign().lifecycle(Lifecycle.FINISHED).outcome(Outcome.PROMPT_CERTIFIED).
+					delivery(new DeliveryRequest(working, 1, Outcome.PROMPT_CERTIFIED)).build());
 			try (Driver driver = harness.open())
 			{
 				Files.writeString(harness.base().resolve(DriverHarness.PROMPT), "edited by the user", UTF_8);

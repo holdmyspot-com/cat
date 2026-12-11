@@ -5,7 +5,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
 import com.holdmyspot.cat.common.optimizer.contract.CapabilityRanking;
 import com.holdmyspot.cat.common.optimizer.contract.Cell;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.ProfileBinding;
 import com.holdmyspot.cat.common.optimizer.contract.ProfileCatalog;
@@ -260,8 +260,8 @@ public final class ProfileSetTest
 	}
 
 	/**
-	 * Verifies that a described certification scope is refused when a described profile is outside the inventory or
-	 * when it leaves a test of several cells without a cell, and is recorded otherwise.
+	 * Verifies that a described prompt certification scope is refused when a described profile is outside the inventory
+	 * or when it leaves a test of several cells without a cell, and is recorded otherwise.
 	 */
 	@Test
 	public void describedScopeMustSelectInventoryCells()
@@ -281,8 +281,8 @@ public final class ProfileSetTest
 		TrialProfiles profiles = TrialProfiles.compute(INVENTORY, ranking, big, List.of(), described, requirements(),
 			List.of(test("partial", "skill")));
 		requireThat(profiles.described(), "described").isEqualTo(described);
-		requireThat(profiles.withScope(CertificationScope.DESCRIBED).scope(), "scope").
-			isEqualTo(CertificationScope.DESCRIBED);
+		requireThat(profiles.withScope(PromptCertificationScope.DESCRIBED).scope(), "scope").
+			isEqualTo(PromptCertificationScope.DESCRIBED);
 	}
 
 	/**
@@ -302,21 +302,21 @@ public final class ProfileSetTest
 		requireThat(unranked.cells().stream().map(cell -> cell.profile().model()).distinct().toList(), "models").
 			isEqualTo(List.of("big", "small"));
 		requireThat(unranked.testsWithoutRankedCell(), "tests").isEmpty();
-		requireThat(unranked.withScope(CertificationScope.LATEST_VERSIONS).scope(), "scope").
-			isEqualTo(CertificationScope.LATEST_VERSIONS);
+		requireThat(unranked.withScope(PromptCertificationScope.LATEST_VERSIONS).scope(), "scope").
+			isEqualTo(PromptCertificationScope.LATEST_VERSIONS);
 
 		CapabilityRanking other = new CapabilityRanking(List.of("other"), "the user's revision feedback");
 		TrialProfiles none = TrialProfiles.compute(INVENTORY, other, List.of(), List.of(), List.of(), requirements(),
 			List.of(test("open", "rule")));
 		requireThat(none.testsWithoutRankedCell(), "noneTests").isEqualTo(List.of("open"));
-		requireThat(rejection(() -> none.withScope(CertificationScope.LATEST_VERSIONS)), "noneRejection").
+		requireThat(rejection(() -> none.withScope(PromptCertificationScope.LATEST_VERSIONS)), "noneRejection").
 			contains("'open'").contains("big").contains("small");
 
 		TrialProfiles ranked = TrialProfiles.compute(INVENTORY, ContractFixtures.ranking(INVENTORY), List.of(),
 			List.of(), List.of(), requirements(), List.of(test("open", "rule")));
-		requireThat(rejection(() -> ranked.withScope(CertificationScope.DESCRIBED)), "undescribed").
+		requireThat(rejection(() -> ranked.withScope(PromptCertificationScope.DESCRIBED)), "undescribed").
 			contains("described");
-		requireThat(ranked.withScope(CertificationScope.WEAKEST_CELL).scope(), "weakest").
-			isEqualTo(CertificationScope.WEAKEST_CELL);
+		requireThat(ranked.withScope(PromptCertificationScope.WEAKEST_CELL).scope(), "weakest").
+			isEqualTo(PromptCertificationScope.WEAKEST_CELL);
 	}
 }

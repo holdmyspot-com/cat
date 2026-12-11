@@ -133,7 +133,7 @@ final class SelectionScript implements SelectionSessions
 	private int trialsWritten = SelectionFixture.TRIALS;
 	private UnaryOperator<ObjectNode> authoring = UnaryOperator.identity();
 	private UnaryOperator<ObjectNode> certifying = UnaryOperator.identity();
-	private int certifications;
+	private int assertionCertifications;
 	private int tunings;
 	private int replacements;
 
@@ -176,7 +176,7 @@ final class SelectionScript implements SelectionSessions
 	}
 
 	/**
-	 * Changes the output of each session that writes assertion certification trials.
+	 * Changes the output of each session that writes trials of assertion certification.
 	 *
 	 * @param change changes the output
 	 * @return this script
@@ -260,7 +260,7 @@ final class SelectionScript implements SelectionSessions
 
 	/**
 	 * Runs one session of the made-up trials author. A tuning session writes the trials 0 to 44, the n-th session that
-	 * writes 59 assertion certification trials writes the trials 100n to 100n + 58, and a session that writes one
+	 * writes 59 trials of assertion certification writes the trials 100n to 100n + 58, and a session that writes one
 	 * replacement writes a trial of the class and kind that it names, numbered 10000 and up.
 	 *
 	 * @param turn the session's turn
@@ -272,8 +272,8 @@ final class SelectionScript implements SelectionSessions
 		ObjectNode trials;
 		if (turn.contains("Write exactly 59 made-up trials"))
 		{
-			certifications += 1;
-			trials = certifying.apply(fixture.certification(100 * certifications, 59, cases));
+			assertionCertifications += 1;
+			trials = certifying.apply(fixture.assertionCertification(100 * assertionCertifications, 59, cases));
 		}
 		else if (turn.contains("Write exactly 1 made-up trial"))
 		{

@@ -6,7 +6,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CellTier;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.contract.Cell;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 
@@ -15,22 +15,22 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * The cells of a confirmed campaign: its certification scope and, per test and harness, the weakest cell and
+ * The cells of a confirmed campaign: its prompt certification scope and, per test and harness, the weakest cell and
  * development cells.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
- * @param scope the certification scope that the user chose
- * @param scopeCells the number of cells in the certification scope
+ * @param scope the prompt certification scope that the user chose
+ * @param scopeCells the number of cells in the prompt certification scope
  * @param tests each test's cells, in contract order
  */
-public record CellTierReport(CertificationScope scope, int scopeCells, List<TestCells> tests)
+public record CellTierReport(PromptCertificationScope scope, int scopeCells, List<TestCells> tests)
 {
 	/**
 	 * Creates a report.
 	 *
-	 * @param scope the certification scope that the user chose
-	 * @param scopeCells the number of cells in the certification scope
+	 * @param scope the prompt certification scope that the user chose
+	 * @param scopeCells the number of cells in the prompt certification scope
 	 * @param tests each test's cells, in contract order
 	 * @throws NullPointerException if {@code scope} or {@code tests} are null
 	 * @throws IllegalArgumentException if {@code scopeCells} is not positive

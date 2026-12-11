@@ -130,7 +130,7 @@ public final class AdoptionTest
 		Pairing pairing = new Pairing(List.of(
 			new UnpairedTrial(Builder.testCase("formatting", "formal"), all),
 			new UnpairedTrial(Builder.testCase("formatting", "casual"), all)), comparisons);
-		Campaign campaign = new Builder().confirmed().working(1).certificationAttempt(1).
+		Campaign campaign = new Builder().confirmed().working(1).promptCertificationAttempt(1).
 			boundaries(Boundaries.standard(3, Boundaries.PAIRED_MINIMUM_PASS_RATE)).cell("formatting", 100, 0).
 			controlPairing("formatting", pairing).cell("safety", 10, 0).build();
 		campaign = TransitionSteps.assignReference(campaign, Reference.CONTROL, "formatting");
@@ -144,7 +144,7 @@ public final class AdoptionTest
 
 		Pairing adopted = campaign.attempt(1).pairing(Reference.CONTROL, "formatting");
 		requireThat(DecisionTable.cellDecision(campaign.attempt(1), "formatting"), "decision").
-			isEqualTo(DecisionTable.CellDecision.CERTIFIED);
+			isEqualTo(DecisionTable.CellDecision.PROMPT_CERTIFIED);
 		requireThat(adopted.comparisons().get("uses_requested_tone"), "pairs").isEqualTo(new PairCounts(0, 7, 0, 0));
 		requireThat(adopted.unpaired().size(), "unpaired").isEqualTo(1);
 		requireThat(campaign.trials(), "trials").isEmpty();
@@ -164,7 +164,7 @@ public final class AdoptionTest
 		MappedAssertion tone = ContractFixtures.contract().findTest("formatting").orElseThrow().assertions().getFirst();
 		Contract contract = ContractFixtures.withAssertions(ContractFixtures.contract(),
 			Map.of("formatting", List.of(tone, intact)));
-		Campaign campaign = new Builder().confirmed(contract, 1).working(1).certificationAttempt(1).
+		Campaign campaign = new Builder().confirmed(contract, 1).working(1).promptCertificationAttempt(1).
 			boundaries(Boundaries.standard(3, Boundaries.PAIRED_MINIMUM_PASS_RATE)).cell("formatting", 0, 0).
 			cell("safety", 0, 0).build();
 		campaign = TransitionSteps.assign(campaign, Purpose.FORMAL, "formatting");

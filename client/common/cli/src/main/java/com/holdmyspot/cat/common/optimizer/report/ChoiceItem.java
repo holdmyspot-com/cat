@@ -11,7 +11,8 @@ import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorConflict;
  * <b>Thread Safety:</b> This class is thread-safe.
  *
  * @param choice the choice
- * @param attempt the certification index of the attempt that {@link Choice#KEEP_IMPROVEMENT} delivers, otherwise 0
+ * @param attempt the prompt certification index of the attempt that {@link Choice#KEEP_IMPROVEMENT} delivers, otherwise
+ *   0
  * @param historical {@code true} if the attempt was measured under an earlier measurement identity
  * @param reviewPointAbove for {@link Choice#MORE_EVIDENCE}, the outcomes that the next review point must exceed,
  *   otherwise 0
@@ -25,7 +26,7 @@ public record ChoiceItem(Choice choice, int attempt, boolean historical, int rev
 	 * Creates a choice item.
 	 *
 	 * @param choice the choice
-	 * @param attempt the certification index of the attempt that {@link Choice#KEEP_IMPROVEMENT} delivers,
+	 * @param attempt the prompt certification index of the attempt that {@link Choice#KEEP_IMPROVEMENT} delivers,
 	 *   otherwise 0
 	 * @param historical {@code true} if the attempt was measured under an earlier measurement identity
 	 * @param reviewPointAbove for {@link Choice#MORE_EVIDENCE}, the outcomes that the next review point must exceed,
@@ -136,10 +137,10 @@ public record ChoiceItem(Choice choice, int attempt, boolean historical, int rev
 					"results and reruns the paused trial, and pauses again if the conditions still differ.";
 			case NEW_IDENTITY ->
 				"Keep your current prompt edits and measure from scratch under the new conditions; ends any running " +
-					"certification attempt, and earlier results are not combined with new ones.";
+					"prompt certification attempt, and earlier results are not combined with new ones.";
 			case KEEP_IDENTITY ->
 				"Treat the new conditions as equivalent without CAT verifying equivalence; combines new trials with " +
-					"all earlier results, continues any running certification attempt, and notes this in reports.";
+					"all earlier results, continues any running prompt certification attempt, and notes this in reports.";
 			case NEW_CAMPAIGN ->
 				"Keep the changed loader configuration and close this campaign so you can start a new one; earlier " +
 					"results stay saved for reference only.";

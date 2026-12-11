@@ -5,9 +5,9 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationAttempt;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationHistory;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationRecord;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationAttempt;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationHistory;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.DecisionTable;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.Header;
@@ -52,9 +52,9 @@ import java.util.Set;
 import org.testng.annotations.Test;
 
 /**
- * Tests a shared certification and its delivery through the driver's harness ports.
+ * Tests a shared prompt certification and its delivery through the driver's harness ports.
  */
-public final class SharedCertificationTest
+public final class SharedPromptCertificationTest
 {
 	private static final String CODEX_CELL = "codex:safety";
 	private static final String CLAUDE_CELL = "claude:safety";
@@ -67,13 +67,13 @@ public final class SharedCertificationTest
 	/**
 	 * Creates the test.
 	 */
-	public SharedCertificationTest()
+	public SharedPromptCertificationTest()
 	{
 	}
 
 	/**
 	 * Reopening after one harness passes preserves that decision and queues only the unfinished trial. The driver
-	 * appends one certification after both harnesses pass the same frozen candidate.
+	 * appends one prompt certification after both harnesses pass the same frozen candidate.
 	 *
 	 * @throws IOException if the fixture cannot be used
 	 */
@@ -94,7 +94,7 @@ public final class SharedCertificationTest
 			List<Sha256> claude = new ArrayList<>();
 			DriverContext context = harness.context(harness.sessions(), Map.of(Harness.CODEX, harness(harness, codex),
 				Harness.CLAUDE, harness(harness, claude)), LOADER_CONDITIONS);
-			CertificationAttempt partialAttempt;
+			PromptCertificationAttempt partialAttempt;
 			TrialKey interrupted;
 			try (Driver driver = Driver.open(context, initial.header().id()).orElseThrow())
 			{
@@ -108,9 +108,9 @@ public final class SharedCertificationTest
 				List<DecisionTable.CellDecision> decisions = List.of(
 					DecisionTable.cellDecision(partialAttempt, CODEX_CELL),
 					DecisionTable.cellDecision(partialAttempt, CLAUDE_CELL));
-				requireThat(decisions, "cellDecisions").contains(DecisionTable.CellDecision.CERTIFIED).
+				requireThat(decisions, "cellDecisions").contains(DecisionTable.CellDecision.PROMPT_CERTIFIED).
 					contains(DecisionTable.CellDecision.UNDECIDED);
-				Path history = project.resolve(PromptTestLocations.certificationHistory(DriverHarness.PROMPT));
+				Path history = project.resolve(PromptTestLocations.promptCertificationHistory(DriverHarness.PROMPT));
 				requireThat(Files.exists(history), "historyExists").isFalse();
 				interrupted = partial.trials().stream().filter(trial -> trial.state() == TrialState.RUNNING).
 					findFirst().orElseThrow().key();
@@ -139,10 +139,10 @@ public final class SharedCertificationTest
 				requireThat(completedSnapshots, "completedSnapshots").isEqualTo(List.of(snapshot));
 				requireThat(harness.campaign().attempts().size(), "attempts").isEqualTo(1);
 				requireThat(finished.delivery().result(), "delivery").isInstanceOf(DeliveryResult.Delivered.class);
-				requireThat(harness.campaign().outcome(), "outcome").isEqualTo(Outcome.CERTIFIED);
-				CertificationHistory delivered = harness.deliveredHistory();
+				requireThat(harness.campaign().outcome(), "outcome").isEqualTo(Outcome.PROMPT_CERTIFIED);
+				PromptCertificationHistory delivered = harness.deliveredHistory();
 				requireThat(delivered.entries().size(), "historySize").isEqualTo(1);
-				CertificationRecord record = delivered.records().getFirst();
+				PromptCertificationRecord record = delivered.records().getFirst();
 				requireThat(record.snapshot(), "snapshot").isEqualTo(Optional.of(snapshot));
 				requireThat(record.harnessCells(), "measuredCells").
 					isEqualTo(Map.of("claude", List.of(CLAUDE_CELL), "codex", List.of(CODEX_CELL)));
@@ -155,8 +155,8 @@ public final class SharedCertificationTest
 	}
 
 	/**
-	 * Formal failures in one harness end the joint attempt uncertified although the other harness's cell has already
-	 * certified the same frozen candidate, and nothing is delivered or certified.
+	 * Formal failures in one harness end the joint attempt prompt-uncertified although the other harness's cell has
+	 * already certified the same frozen candidate, and nothing is delivered or prompt certified.
 	 *
 	 * @throws IOException if the fixture cannot be used
 	 */
@@ -191,9 +191,9 @@ public final class SharedCertificationTest
 				ended = harness.runUntil(driver, state -> !state.attempt(1).isRunning());
 			}
 
-			CertificationAttempt attempt = ended.attempt(1);
+			PromptCertificationAttempt attempt = ended.attempt(1);
 			requireThat(DecisionTable.cellDecision(attempt, CODEX_CELL), "codexDecision").
-				isEqualTo(DecisionTable.CellDecision.CERTIFIED);
+				isEqualTo(DecisionTable.CellDecision.PROMPT_CERTIFIED);
 			requireThat(Set.of(DecisionTable.CellDecision.CLEARLY_BELOW, DecisionTable.CellDecision.OUT_OF_REACH),
 				"uncertifiableDecisions").contains(DecisionTable.cellDecision(attempt, CLAUDE_CELL));
 			requireThat(Set.of(Outcome.BELOW_MINIMUM, Outcome.INCONCLUSIVE), "uncertifiedOutcomes").
@@ -203,9 +203,9 @@ public final class SharedCertificationTest
 			for (Sha256 measured : claude)
 				requireThat(measured, "claudeSnapshot").isEqualTo(snapshot);
 			requireThat(codex, "codexSnapshots").isEmpty();
-			requireThat(ended.outcome(), "campaignOutcome").isNotEqualTo(Outcome.CERTIFIED);
+			requireThat(ended.outcome(), "campaignOutcome").isNotEqualTo(Outcome.PROMPT_CERTIFIED);
 			requireThat(ended.attempts().size(), "attempts").isEqualTo(1);
-			Path history = project.resolve(PromptTestLocations.certificationHistory(DriverHarness.PROMPT));
+			Path history = project.resolve(PromptTestLocations.promptCertificationHistory(DriverHarness.PROMPT));
 			requireThat(Files.exists(history), "historyExists").isFalse();
 			requireThat(Files.readString(project.resolve(DriverHarness.PROMPT), UTF_8), "deliveredPrompt").
 				isEqualTo("fork");
@@ -262,7 +262,7 @@ public final class SharedCertificationTest
 			old.extraPermissions(), Set.of(Harness.CODEX, Harness.CLAUDE));
 		return new Builder().header(header).confirmed(contract, 1).working(1).readyBaseline().
 			ceiling(1).window(1).identity(new MeasurementIdentity(Map.of(), LOADER_CONDITIONS)).
-			certificationAttempt(1).boundaries(boundaries).
+			promptCertificationAttempt(1).boundaries(boundaries).
 			cell(CODEX_CELL, codexPasses, 0).cell(CLAUDE_CELL, claudePasses, 0).build();
 	}
 

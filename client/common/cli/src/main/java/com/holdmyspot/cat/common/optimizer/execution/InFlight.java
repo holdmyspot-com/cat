@@ -134,7 +134,7 @@ sealed interface InFlight
 	/**
 	 * A session that writes the test cases of a formal failure group's reproduction round.
 	 *
-	 * @param attempt the index of the certification attempt whose failure group the values address
+	 * @param attempt the index of the prompt certification attempt whose failure group the values address
 	 * @param group the group's 1-based position in the attempt's groups
 	 * @param handle the session
 	 */

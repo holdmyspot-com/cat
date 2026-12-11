@@ -28,8 +28,8 @@ import java.util.Set;
  * @param tokenUsage reported usage of every finished nested session, by role
  * @param approaches the editing approach and order origin of each reserved prompt author attempt
  * @param commands how the shell commands of completed trial sessions ran, by the sessions' purpose and then by the
- *   certification attempt that they belong to, which is 0 for a purpose outside certification attempts
- * @param earlyEnds completed trial counts by purpose and certification attempt
+ *   prompt certification attempt that they belong to, which is 0 for a purpose outside prompt certification attempts
+ * @param earlyEnds completed trial counts by purpose and prompt certification attempt
  */
 public record OptimizationEvidence(List<PromptAuthorDiagnosis> promptAuthors, List<String> removed,
 	Map<Sha256, PromptSize> promptSizes,
@@ -53,7 +53,7 @@ public record OptimizationEvidence(List<PromptAuthorDiagnosis> promptAuthors, Li
 	 * @param attempts retained original promotion results in launch order
 	 * @param tokenUsage reported usage of every finished nested session, by role
 	 * @param approaches durable approach assignments by reserved attempt number
-	 * @param commands how the shell commands of completed trial sessions ran, by purpose and certification attempt
+	 * @param commands how the shell commands of completed trial sessions ran, by purpose and prompt certification attempt
 	 * @throws NullPointerException if an argument or element is null
 	 */
 	public OptimizationEvidence
@@ -275,7 +275,7 @@ public record OptimizationEvidence(List<PromptAuthorDiagnosis> promptAuthors, Li
 	}
 
 	/**
-	 * Counts one completed trial by its purpose and certification attempt.
+	 * Counts one completed trial by its purpose and prompt certification attempt.
 	 *
 	 * @param key the trial
 	 * @param endedEarly whether its session ended early
@@ -294,10 +294,10 @@ public record OptimizationEvidence(List<PromptAuthorDiagnosis> promptAuthors, Li
 	}
 
 	/**
-	 * Returns the certification attempt under which a trial's command observations are counted.
+	 * Returns the prompt certification attempt under which a trial's command observations are counted.
 	 *
 	 * @param key the trial
-	 * @return the certification attempt's index for a trial of a certification attempt, otherwise 0
+	 * @return the prompt certification attempt's index for a trial of a prompt certification attempt, otherwise 0
 	 */
 	private static int commandAttempt(TrialKey key)
 	{

@@ -35,15 +35,15 @@ public final class OptimizationStageTest
 				{Purpose.PROMOTION, OptimizationStage.DEVELOPMENT},
 				{Purpose.REPRODUCTION, OptimizationStage.DEVELOPMENT},
 				{Purpose.BASELINE, OptimizationStage.BASELINE},
-				{Purpose.FORMAL, OptimizationStage.CERTIFICATION},
-				{Purpose.CONTROL, OptimizationStage.CERTIFICATION},
-				{Purpose.INCUMBENT, OptimizationStage.CERTIFICATION}
+				{Purpose.FORMAL, OptimizationStage.PROMPT_CERTIFICATION},
+				{Purpose.CONTROL, OptimizationStage.PROMPT_CERTIFICATION},
+				{Purpose.INCUMBENT, OptimizationStage.PROMPT_CERTIFICATION}
 			};
 	}
 
 	/**
-	 * Verifies that a trial belongs to the stage that was running when it started, with a certification attempt's
-	 * control and incumbent trials in the certification stage.
+	 * Verifies that a trial belongs to the stage that was running when it started, with a prompt certification attempt's
+	 * control and incumbent trials in the prompt certification stage.
 	 *
 	 * @param purpose why the trial runs
 	 * @param expected the stage that the trial belongs to

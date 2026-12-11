@@ -8,8 +8,8 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * <b>Thread Safety:</b> This class is thread-safe.
  *
  * @param candidate the candidate to deliver
- * @param attempt the certification attempt whose frozen snapshot is delivered, or 0 for an uncertified working
- *   candidate
+ * @param attempt the prompt certification attempt whose frozen snapshot is delivered, or 0 for a prompt-uncertified
+ *   working candidate
  * @param label the label that the delivered result carries
  */
 public record DeliveryRequest(Candidate candidate, int attempt, Outcome label)
@@ -18,8 +18,8 @@ public record DeliveryRequest(Candidate candidate, int attempt, Outcome label)
 	 * Creates a request.
 	 *
 	 * @param candidate the candidate to deliver
-	 * @param attempt the certification attempt whose frozen snapshot is delivered, or 0 for an uncertified working
-	 *   candidate
+	 * @param attempt the prompt certification attempt whose frozen snapshot is delivered, or 0 for a prompt-uncertified
+	 *   working candidate
 	 * @param label the label that the delivered result carries
 	 * @throws NullPointerException if {@code candidate} or {@code label} are null
 	 * @throws IllegalArgumentException if {@code attempt} is negative

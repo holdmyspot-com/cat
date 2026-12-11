@@ -25,7 +25,7 @@ import java.util.TreeSet;
  * the fixtures of its test cases and the text that the user wrote in {@code scenario.md} are equal. A fixture covers
  * the test's workspace files only for an assertion whose evidence scope reads them, which is {@code actions}, and an
  * assertion that declares no scope reads the actions. The identity leaves out the assertion's tool and its
- * {@code judge_reason}, which the certification's assertion identity covers.
+ * {@code judge_reason}, which the evaluator setting's assertion identity covers.
  *
  * @param requirement       the identifier of the requirement that the assertion checks
  * @param requirementDigest the digest of the requirement's description, source, trigger and behaviors

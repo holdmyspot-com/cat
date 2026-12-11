@@ -5,7 +5,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.PromptAuthorApproach;
 import com.holdmyspot.cat.common.optimizer.campaign.PromptAuthorDiagnosis;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CellCounts;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationAttempt;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationAttempt;
 import com.holdmyspot.cat.common.optimizer.campaign.DecisionTable;
 import com.holdmyspot.cat.common.optimizer.campaign.Development;
 import com.holdmyspot.cat.common.optimizer.campaign.Failure;
@@ -38,9 +38,9 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 /**
  * The contract and outcomes that a prompt author session may see: development failures and counts for the working
- * candidate, and certification outcomes from attempts that have ended. Certification test cases are held out, so an
- * ended attempt's failures appear only as their cell, test, boundary class and failed requirements. It excludes
- * outcomes from certification attempts in progress.
+ * candidate, and prompt certification outcomes from attempts that have ended. Prompt certification test cases are held
+ * out, so an ended attempt's failures appear only as their cell, test, boundary class and failed requirements. It
+ * excludes outcomes from prompt certification attempts in progress.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
@@ -55,7 +55,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  *                            evaluator session; a failure whose trial's transcript or effects are no longer retained
  *                            has no entry
  * @param developmentCounts   the working candidate's development outcomes per cell
- * @param endedAttempts       the certification attempts that have ended, in index order
+ * @param endedAttempts       the prompt certification attempts that have ended, in index order
  * @param links               the resolved target of each symbolic link recorded when the campaign copied the base
  *                            project, keyed by the link's path; a link whose links form a cycle is absent
  * @param campaignEdits       the unified diff of prompt files from confirmation to the working candidate
@@ -84,7 +84,7 @@ public record PromptAuthorBrief(String cell, PromptAuthorApproach approach, Cont
 	 *                            citation identifier; a failure whose trial's transcript or effects are no longer
 	 *                            retained has no entry
 	 * @param developmentCounts   the working candidate's development outcomes per cell
-	 * @param endedAttempts       the certification attempts that have ended, in index order
+	 * @param endedAttempts       the prompt certification attempts that have ended, in index order
 	 * @param links               the resolved target of each symbolic link recorded when the campaign copied the base
 	 *                            project, keyed by the link's path; a link whose links form a cycle is absent
 	 * @param campaignEdits       the unified diff since confirmation, empty if there are no prompt edits
@@ -235,7 +235,7 @@ public record PromptAuthorBrief(String cell, PromptAuthorApproach approach, Cont
 			sections.put(developmentId(index, development.failures().get(index)), entry.getValue());
 		}
 		List<EndedAttempt> ended = new ArrayList<>();
-		for (CertificationAttempt attempt : campaign.attempts())
+		for (PromptCertificationAttempt attempt : campaign.attempts())
 		{
 			if (!attempt.isRunning())
 				ended.add(EndedAttempt.of(campaign.contract(), attempt));
@@ -342,14 +342,14 @@ public record PromptAuthorBrief(String cell, PromptAuthorApproach approach, Cont
 	}
 
 	/**
-	 * The certification outcomes of an attempt that has ended.
+	 * The prompt certification outcomes of an attempt that has ended.
 	 * <p>
 	 * <b>Thread Safety:</b> This class is thread-safe.
 	 *
-	 * @param index        the attempt's certification index
+	 * @param index        the attempt's prompt certification index
 	 * @param outcome      the attempt's outcome
-	 * @param counts       the attempt's adopted certification outcomes per cell
-	 * @param failures     the summaries of the attempt's certification failures, in adoption order
+	 * @param counts       the attempt's adopted prompt certification outcomes per cell
+	 * @param failures     the summaries of the attempt's prompt certification failures, in adoption order
 	 * @param belowControl   the assertions that the candidate passed less often than the control, in contract order
 	 * @param belowIncumbent the assertions that the candidate passed less often than the incumbent, in contract order
 	 */
@@ -359,10 +359,10 @@ public record PromptAuthorBrief(String cell, PromptAuthorApproach approach, Cont
 		/**
 		 * Creates the outcomes of an ended attempt.
 		 *
-		 * @param index          the attempt's certification index
+		 * @param index          the attempt's prompt certification index
 		 * @param outcome        the attempt's outcome
-		 * @param counts         the attempt's adopted certification outcomes per cell
-		 * @param failures       the summaries of the attempt's certification failures, in adoption order
+		 * @param counts         the attempt's adopted prompt certification outcomes per cell
+		 * @param failures       the summaries of the attempt's prompt certification failures, in adoption order
 		 * @param belowControl   the assertions that the candidate passed less often than the control, in contract
 		 *                       order
 		 * @param belowIncumbent the assertions that the candidate passed less often than the incumbent, in contract
@@ -393,7 +393,7 @@ public record PromptAuthorBrief(String cell, PromptAuthorApproach approach, Cont
 		 * @throws NullPointerException     if any of the arguments are null
 		 * @throws IllegalArgumentException if the attempt is running, or the contract lacks one of its cells
 		 */
-		public static EndedAttempt of(Contract contract, CertificationAttempt attempt)
+		public static EndedAttempt of(Contract contract, PromptCertificationAttempt attempt)
 		{
 			requireThat(contract, "contract").isNotNull();
 			requireThat(attempt, "attempt").isNotNull();
@@ -413,7 +413,8 @@ public record PromptAuthorBrief(String cell, PromptAuthorApproach approach, Cont
 		 * @return the assertions, in contract order
 		 * @throws IllegalArgumentException if the contract lacks one of the attempt's cells
 		 */
-		private static List<BelowReference> below(Contract contract, CertificationAttempt attempt, Reference reference)
+		private static List<BelowReference> below(Contract contract, PromptCertificationAttempt attempt,
+			Reference reference)
 		{
 			if (attempt.outcome() != Outcome.BELOW_CONTROL && attempt.outcome() != Outcome.BELOW_INCUMBENT)
 				return List.of();
@@ -443,7 +444,7 @@ public record PromptAuthorBrief(String cell, PromptAuthorApproach approach, Cont
 	}
 
 	/**
-	 * An assertion that a certification attempt proved the candidate to pass less often than its reference trials:
+	 * An assertion that a prompt certification attempt proved the candidate to pass less often than its reference trials:
 	 * the control trials or the incumbent trials.
 	 * <p>
 	 * <b>Thread Safety:</b> This class is thread-safe.

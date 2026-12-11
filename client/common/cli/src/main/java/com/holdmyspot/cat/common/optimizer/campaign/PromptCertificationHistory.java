@@ -10,18 +10,18 @@ import java.util.Set;
 
 /**
  * The delivery entries of one target, oldest first. Every delivery appends its entry and never changes an earlier one:
- * a certified delivery its certification record, any other delivery a labelled {@link DeliveryEntry}.
+ * a prompt certified delivery its prompt certification record, any other delivery a labelled {@link DeliveryEntry}.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
  * @param entries the entries in the order that the deliveries appended them
  */
-public record CertificationHistory(List<HistoryEntry> entries)
+public record PromptCertificationHistory(List<HistoryEntry> entries)
 {
 	/**
 	 * The history of a target that has never been delivered.
 	 */
-	public static final CertificationHistory EMPTY = new CertificationHistory(List.of());
+	public static final PromptCertificationHistory EMPTY = new PromptCertificationHistory(List.of());
 
 	/**
 	 * Creates a history.
@@ -29,7 +29,7 @@ public record CertificationHistory(List<HistoryEntry> entries)
 	 * @param entries the entries in the order that the deliveries appended them
 	 * @throws NullPointerException if {@code entries} is null or contains null
 	 */
-	public CertificationHistory
+	public PromptCertificationHistory
 	{
 		entries = List.copyOf(entries);
 	}
@@ -41,25 +41,25 @@ public record CertificationHistory(List<HistoryEntry> entries)
 	 * @return a history of the earlier entries followed by {@code entry}
 	 * @throws NullPointerException if {@code entry} is null
 	 */
-	public CertificationHistory appended(HistoryEntry entry)
+	public PromptCertificationHistory appended(HistoryEntry entry)
 	{
 		requireThat(entry, "entry").isNotNull();
 		List<HistoryEntry> appended = new ArrayList<>(entries);
 		appended.add(entry);
-		return new CertificationHistory(appended);
+		return new PromptCertificationHistory(appended);
 	}
 
 	/**
-	 * Returns the certification records of the history.
+	 * Returns the prompt certification records of the history.
 	 *
 	 * @return the records, in the order of the history
 	 */
-	public List<CertificationRecord> records()
+	public List<PromptCertificationRecord> records()
 	{
-		List<CertificationRecord> records = new ArrayList<>();
+		List<PromptCertificationRecord> records = new ArrayList<>();
 		for (HistoryEntry entry : entries)
 		{
-			if (entry instanceof CertificationRecord record)
+			if (entry instanceof PromptCertificationRecord record)
 				records.add(record);
 		}
 		return records;
@@ -96,18 +96,18 @@ public record CertificationHistory(List<HistoryEntry> entries)
 	}
 
 	/**
-	 * Returns the latest certification record of a harness.
+	 * Returns the latest prompt certification record of a harness.
 	 *
 	 * @param harness the harness, or empty for the entries that name no harness
 	 * @return the record, or empty if the harness has none
 	 * @throws NullPointerException if {@code harness} is null
 	 */
-	public Optional<CertificationRecord> latestCertification(Optional<String> harness)
+	public Optional<PromptCertificationRecord> latestPromptCertification(Optional<String> harness)
 	{
 		requireThat(harness, "harness").isNotNull();
 		for (HistoryEntry entry : entries.reversed())
 		{
-			if (entry instanceof CertificationRecord record && harnesses(record).contains(harness))
+			if (entry instanceof PromptCertificationRecord record && harnesses(record).contains(harness))
 				return Optional.of(record);
 		}
 		return Optional.empty();
@@ -138,7 +138,7 @@ public record CertificationHistory(List<HistoryEntry> entries)
 	 */
 	private static List<Optional<String>> harnesses(HistoryEntry entry)
 	{
-		if (entry instanceof CertificationRecord record)
+		if (entry instanceof PromptCertificationRecord record)
 		{
 			Set<String> harnesses = record.harnessCells().keySet();
 			if (!harnesses.isEmpty())

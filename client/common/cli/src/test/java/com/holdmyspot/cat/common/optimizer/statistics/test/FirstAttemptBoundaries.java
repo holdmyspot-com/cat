@@ -7,8 +7,8 @@ import java.math.BigDecimal;
 import java.util.List;
 
 /**
- * Supplies the {@link DecisionBoundaries} of certification attempt 1, without comparisons, to tests in this module
- * and in modules that use its test JAR.
+ * Supplies the {@link DecisionBoundaries} of prompt certification attempt 1, without comparisons, to tests in this
+ * module and in modules that use its test JAR.
  * <p>
  * The table uses {@code alpha_1} and the first-attempt cap of 262, which {@code CapCalibrationTest}
  * verifies; tests receive it without running calibration. It is computed once per JVM, on first use.
@@ -23,12 +23,12 @@ public final class FirstAttemptBoundaries
 	private static final BigDecimal MINIMUM_PASS_RATE = new BigDecimal("0.95");
 
 	/**
-	 * The cap of certification attempt 1.
+	 * The cap of prompt certification attempt 1.
 	 */
 	public static final int CAP = 262;
 
 	/**
-	 * Returns the decision boundaries of certification attempt 1.
+	 * Returns the decision boundaries of prompt certification attempt 1.
 	 *
 	 * @return the immutable boundaries
 	 */
@@ -53,7 +53,7 @@ public final class FirstAttemptBoundaries
 		 * The boundaries.
 		 */
 		private static final DecisionBoundaries BOUNDARIES =
-			DecisionBoundaries.compute(ErrorBudget.certificationLevel(1), MINIMUM_PASS_RATE, CAP, List.of());
+			DecisionBoundaries.compute(ErrorBudget.promptCertificationLevel(1), MINIMUM_PASS_RATE, CAP, List.of());
 
 		/**
 		 * Prevents construction.

@@ -91,7 +91,7 @@ public final class PromptTestLocationsTest
 	 * The paths that staging excludes are every prompt test's directory and every scenario that a prompt test cites
 	 * inside the project: the directory of a {@code scenario.md}, or the scenario file of an earlier format. The files
 	 * and directories of a test root that the links of a cited test's {@code workspace/} reach are excluded too, but
-	 * not a project file that a link reaches, and so are the target's prompt test configuration and certification
+	 * not a project file that a link reaches, and so are the target's prompt test configuration and prompt certification
 	 * history.
 	 *
 	 * @throws IOException if a file cannot be written or read
@@ -127,7 +127,8 @@ public final class PromptTestLocationsTest
 					Path.of(".cat/tests/main/safety"), Path.of(".cat/tests/other/list_given"),
 					Path.of(".cat/tests/other/old_list.md"), Path.of(".cat/tests/main/common"),
 					Path.of(".cat/tests/shared/a.md"), PromptConfiguration.location(TARGET),
-					PromptTestLocations.certificationHistory(TARGET)));
+					PromptTestLocations.promptCertificationHistory(TARGET),
+					PromptTestLocations.earlierPromptCertificationHistory(TARGET)));
 			}
 		}
 	}
@@ -169,7 +170,7 @@ public final class PromptTestLocationsTest
 
 	/**
 	 * A prompt test that delivery creates holds its own workspace files, so staging excludes only its directory and the
-	 * target's prompt test configuration and certification history.
+	 * target's prompt test configuration and prompt certification history.
 	 *
 	 * @throws IOException if a file cannot be read
 	 */
@@ -190,6 +191,7 @@ public final class PromptTestLocationsTest
 				requireThat(PromptTestLocations.excluded(contract, target, project), "excluded").isEqualTo(Set.of(
 					tests.resolve("codex/read-file/formatting"), tests.resolve("codex/read-file/plain_list"),
 					tests.resolve("codex/read-file/safety"), tests.resolve("codex/read-file/prompt.json"),
+					tests.resolve("codex/read-file/prompt-certifications.json"),
 					tests.resolve("codex/read-file/certifications.json")));
 			}
 		}

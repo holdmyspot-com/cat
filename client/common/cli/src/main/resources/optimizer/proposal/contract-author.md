@@ -3,14 +3,14 @@
 ## Design Goals
 
 - Derive the requirements from the user's goal for the target when the user stated one, and otherwise from the target
-	prompt file alone, so that certification proves what the user wants the target to achieve and measures only the
+	prompt file alone, so that prompt certification proves what the user wants the target to achieve and measures only the
 	target. Another prompt file's obligation enters a prompt test only where a requirement depends on it.
 - From the prompt system in the current directory, return one complete compliance contract proposal whose lists hold
 	every requirement, prompt test, assertion, test case, workspace file and known limitation as separate items, so the
 	user can review each item before confirming it. A count or a summary never stands in for an item.
 - Check every requirement with assertions in prompt tests whose test cases vary the content that the agent works on,
 	each tagged with the boundary class that it exercises, and give every class expected outcomes in both parts of CAT's
-	split, so that certification measures the prompts on test cases that prompt editing never saw and both parts see
+	split, so that prompt certification measures the prompts on test cases that prompt editing never saw and both parts see
 	every boundary.
 - Name every part of the prompt system that exists only to deliver the target prompt file or to carry out, enforce or
 	repair what it instructs, with the target instruction that it serves, so that control trials remove it together with
@@ -21,14 +21,14 @@
 	that a loader already loads or that is the target, and leave the list empty when the target refers to no such file.
 - Write each prompt test to prove its requirements' outcomes with the least work that can still fail them, and without
 	telling the agent the expected outcome or that it is being tested.
-- Report every condition that makes certification unavailable, with the requirements it affects and its evidence, so
+- Report every condition that makes prompt certification unavailable, with the requirements it affects and its evidence, so
 	CAT can show it to the user before confirmation.
 - Report every set of requirements that no reply can satisfy together as a conflict, with its evidence, at least two
 	resolutions and a recommended one, leaving the choice to the user.
 - Report each edit that would meet a requirement or resolve a conflict and that changes a file the campaign may not
 	edit as a blocked edit, so that the user sees the fix that keeps every instruction and makes it outside CAT.
 - Give CAT what it needs to certify the contract: the evaluator's rubric and decision rule, a minimum pass rate (0.95
-	unless the prompt's purpose needs another), and a profile restriction, capability ranking and certification scope
+	unless the prompt's purpose needs another), and a profile restriction, capability ranking and prompt certification scope
 	only where the user's feedback sets them.
 - List each gap in what the contract requires or tests as a limitation, leaving out the results of any single trial, and
 	resolve each guard assertion that the guard pilot shows below the minimum pass rate, so that the user confirms a
@@ -331,11 +331,11 @@ ranks a family that it leaves out; the list replaces CAT's ranking, so include e
 list empty unless the feedback changes the ranking, and keep the previous proposal's list unless the feedback changes
 it.
 
-### Certification scope
+### Prompt certification scope
 
-`certification_profiles` lists the trial profiles that the user's own description of the certification scope names,
+`prompt_certification_profiles` lists the trial profiles that the user's own description of the prompt certification scope names,
 as patterns over the profile inventory above. Give a pattern's `model`, its `effort` or both; an empty string matches
-every value. Leave the list empty unless the user described the cells that certification covers, and keep the previous
+every value. Leave the list empty unless the user described the cells that prompt certification covers, and keep the previous
 proposal's list unless the feedback changes it. Each pattern must match a profile of the inventory, written exactly as
 listed.
 

@@ -5,7 +5,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.Choice;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -117,7 +117,7 @@ public sealed interface Command
 	}
 
 	/**
-	 * Reports a campaign, or the certification history of a target that has no campaign, without changing it.
+	 * Reports a campaign, or the prompt certification history of a target that has no campaign, without changing it.
 	 * <p>
 	 * <b>Thread Safety:</b> This class is thread-safe.
 	 *
@@ -138,20 +138,20 @@ public sealed interface Command
 	}
 
 	/**
-	 * Confirms the campaign's current proposal with the certification scope that the user chose.
+	 * Confirms the campaign's current proposal with the prompt certification scope that the user chose.
 	 * <p>
 	 * <b>Thread Safety:</b> This class is thread-safe.
 	 *
 	 * @param campaign the campaign's identifier
-	 * @param scope the certification scope
+	 * @param scope the prompt certification scope
 	 */
-	record Approve(String campaign, CertificationScope scope) implements Command
+	record Approve(String campaign, PromptCertificationScope scope) implements Command
 	{
 		/**
 		 * Creates the command.
 		 *
 		 * @param campaign the campaign's identifier
-		 * @param scope the certification scope
+		 * @param scope the prompt certification scope
 		 * @throws NullPointerException if any of the arguments are null
 		 */
 		public Approve
@@ -193,7 +193,7 @@ public sealed interface Command
 	 *
 	 * @param campaign the campaign's identifier
 	 * @param choice the choice
-	 * @param attempt the certification index that {@link Choice#KEEP_IMPROVEMENT} names, otherwise 0
+	 * @param attempt the prompt certification index that {@link Choice#KEEP_IMPROVEMENT} names, otherwise 0
 	 * @param reviewPoint the review point that {@link Choice#MORE_EVIDENCE} names, otherwise 0
 	 */
 	record Decide(String campaign, Choice choice, int attempt, int reviewPoint) implements Command
@@ -203,7 +203,7 @@ public sealed interface Command
 		 *
 		 * @param campaign the campaign's identifier
 		 * @param choice the choice
-		 * @param attempt the certification index that {@link Choice#KEEP_IMPROVEMENT} names, otherwise 0
+		 * @param attempt the prompt certification index that {@link Choice#KEEP_IMPROVEMENT} names, otherwise 0
 		 * @param reviewPoint the review point that {@link Choice#MORE_EVIDENCE} names, otherwise 0
 		 * @throws NullPointerException if {@code campaign} or {@code choice} are null
 		 */

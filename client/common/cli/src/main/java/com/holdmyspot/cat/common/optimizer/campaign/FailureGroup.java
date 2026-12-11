@@ -12,8 +12,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The formal failures of an ended certification attempt that share a cell, a test, the boundary class of the failed
- * test case, a failed assertion and the behavior through which it failed, and their reproduction in development.
+ * The formal failures of an ended prompt certification attempt that share a cell, a test, the boundary class of the
+ * failed test case, a failed assertion and the behavior through which it failed, and their reproduction in development.
  * <p>
  * Before any prompt author works on a group, CAT reproduces it: a contract author writes development test cases of the
  * group's class aimed at the behavior, and reproduction trials of the working candidate run them in the round's cell.

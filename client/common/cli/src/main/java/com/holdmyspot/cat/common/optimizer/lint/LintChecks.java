@@ -38,9 +38,9 @@ import java.util.Set;
 
 /**
  * Runs the checks of lint that run no trial, in one pass: held-out secrecy and the calibration of the first
- * certification attempt's cap, once for the pass, and then, for every prompt test of a contract, staging, assertion
- * preparation and sufficiency, and then the evaluated checks of the tests that passed them and have no matching lint
- * record. A test that fails a check gets no evaluated check, and the other tests are still checked.
+ * prompt certification attempt's cap, once for the pass, and then, for every prompt test of a contract, staging,
+ * assertion preparation and sufficiency, and then the evaluated checks of the tests that passed them and have no
+ * matching lint record. A test that fails a check gets no evaluated check, and the other tests are still checked.
  * <p>
  * No evidence that a check returns names a part of the split, because the contract author reads it.
  * <p>
@@ -58,7 +58,7 @@ public final class LintChecks
 	 * Creates the checks, which ask each built-in tool itself whether it accepts a test case's values.
 	 *
 	 * @param evaluator              renders the evaluator prompts
-	 * @param calibrator         calibrates the first certification attempt's cap
+	 * @param calibrator         calibrates the first prompt certification attempt's cap
 	 * @param secrecy            checks that development sessions cannot read held-out content
 	 * @param temporaryDirectory the existing directory in which a check stages a workspace, which this class empties
 	 *                           again
@@ -74,7 +74,7 @@ public final class LintChecks
 	 * Creates the checks.
 	 *
 	 * @param evaluator              renders the evaluator prompts
-	 * @param calibrator         calibrates the first certification attempt's cap
+	 * @param calibrator         calibrates the first prompt certification attempt's cap
 	 * @param secrecy            checks that development sessions cannot read held-out content
 	 * @param temporaryDirectory the existing directory in which a check stages a workspace, which this class empties
 	 *                           again
@@ -147,7 +147,7 @@ public final class LintChecks
 	}
 
 	/**
-	 * Calibrates the cap of the first certification attempt at the contract's minimum pass rate.
+	 * Calibrates the cap of the first prompt certification attempt at the contract's minimum pass rate.
 	 *
 	 * @param contract the contract
 	 * @return the pause of a cap that does not calibrate, or empty if it does
@@ -156,7 +156,7 @@ public final class LintChecks
 	{
 		try
 		{
-			calibrator.calibrate(ErrorBudget.certificationLevel(1), contract.minimumPassRate());
+			calibrator.calibrate(ErrorBudget.promptCertificationLevel(1), contract.minimumPassRate());
 			return Optional.empty();
 		}
 		catch (CapCalibrationException e)

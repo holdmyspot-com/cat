@@ -6,7 +6,8 @@ import java.math.BigDecimal;
 import java.util.List;
 
 /**
- * Checks whether the working candidate meets the commit gate, which freezes it and starts a certification attempt.
+ * Checks whether the working candidate meets the commit gate, which freezes it and starts a prompt certification
+ * attempt.
  * <p>
  * Each {@link CellTier development cell}, a prompt test under one runner profile, must meet the development
  * thresholds below. Passing the gate permits a commit; it does not certify the candidate.
@@ -51,7 +52,7 @@ public final class CommitGate
 	/**
 	 * Returns the most failures that a complete batch may have for its cell to meet the gate, for the minimum pass rate
 	 * {@code p_min}: {@code floor(20 (1 - p_min))}, which allows a {@value CellCounts#BATCH_SIZE}-trial batch two fifths
-	 * of the failure rate that certification tolerates.
+	 * of the failure rate that prompt certification tolerates.
 	 *
 	 * @param minimumPassRate the campaign's minimum pass rate {@code p_min}
 	 * @return the limit
@@ -66,7 +67,7 @@ public final class CommitGate
 	/**
 	 * Returns the observed pass rate that a cell's development outcomes must reach to meet the gate, for the minimum
 	 * pass rate {@code p_min}: {@code 1 - (1 - p_min) / 5}, which allows one fifth of the failure rate that
-	 * certification tolerates.
+	 * prompt certification tolerates.
 	 *
 	 * @param minimumPassRate the campaign's minimum pass rate {@code p_min}
 	 * @return the rate
@@ -129,7 +130,7 @@ public final class CommitGate
 
 	/**
 	 * Indicates whether the driver should commit the working candidate now: the campaign is active, waits for no
-	 * decision or revision, runs no attempt, knows of no condition that makes certification unavailable, and meets
+	 * decision or revision, runs no attempt, knows of no condition that makes prompt certification unavailable, and meets
 	 * the gate.
 	 *
 	 * @param campaign the campaign

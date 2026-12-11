@@ -14,20 +14,20 @@ import java.util.Optional;
  * A result is current only while CAT knows of no material change. A known change makes it historical without
  * deleting or rewriting it. Conditions are compared campaign-wide and for the same cell, the prompt test
  * under a runner profile. Missing data is not a known change: a condition that the result records but the current
- * state does not, such as the trial model outside a session, is unchecked. A certification is also historical when
- * its recorded parameters do not imply the parameters that the current version of CAT certifies under.
+ * state does not, such as the trial model outside a session, is unchecked. A prompt certification is also historical
+ * when its recorded parameters do not imply the parameters that the current version of CAT certifies under.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
  * @param status indicates whether the result is current
  * @param promptContentChanged {@code true} if the prompt-system snapshot differs
  * @param changed the conditions with different recorded values campaign-wide or for the same cell
- * @param parameters the certification parameters whose recorded value does not imply their current value
+ * @param parameters the prompt certification parameters whose recorded value does not imply their current value
  * @param unchecked the conditions that the result records but the current state does not, campaign-wide or for the
  *   same cell
  */
 public record Applicability(Status status, boolean promptContentChanged, List<MeasurementCondition> changed,
-	List<CertificationParameter> parameters, List<MeasurementCondition> unchecked)
+	List<PromptCertificationParameter> parameters, List<MeasurementCondition> unchecked)
 {
 	/**
 	 * Indicates whether a result describes the current state.
@@ -50,7 +50,7 @@ public record Applicability(Status status, boolean promptContentChanged, List<Me
 	 * @param status whether the result is current
 	 * @param promptContentChanged {@code true} if the prompt-system snapshot differs
 	 * @param changed the conditions with different recorded values campaign-wide or for the same cell
-	 * @param parameters the certification parameters whose recorded value does not imply their current value
+	 * @param parameters the prompt certification parameters whose recorded value does not imply their current value
 	 * @param unchecked the conditions that the result records but the current state does not, campaign-wide or for
 	 *   the same cell
 	 * @throws NullPointerException if any of the arguments are null, or {@code changed}, {@code parameters} or
@@ -73,18 +73,18 @@ public record Applicability(Status status, boolean promptContentChanged, List<Me
 	 * @param status indicates whether the result is current
 	 * @param promptContentChanged {@code true} if the prompt-system snapshot differs
 	 * @param changed the conditions with different recorded values campaign-wide or for the same cell
-	 * @param parameters the certification parameters whose recorded value does not imply their current value
+	 * @param parameters the prompt certification parameters whose recorded value does not imply their current value
 	 * @throws NullPointerException if any of the arguments are null, or {@code changed} or {@code parameters} contain
 	 *   null
 	 */
 	public Applicability(Status status, boolean promptContentChanged, List<MeasurementCondition> changed,
-		List<CertificationParameter> parameters)
+		List<PromptCertificationParameter> parameters)
 	{
 		this(status, promptContentChanged, changed, parameters, List.of());
 	}
 
 	/**
-	 * Creates an applicability result of a result that records no certification parameters.
+	 * Creates an applicability result of a result that records no prompt certification parameters.
 	 *
 	 * @param status indicates whether the result is current
 	 * @param promptContentChanged {@code true} if the prompt-system snapshot differs
@@ -124,9 +124,9 @@ public record Applicability(Status status, boolean promptContentChanged, List<Me
 	}
 
 	/**
-	 * Decides whether a certification attempt applies to the current state.
+	 * Decides whether a prompt certification attempt applies to the current state.
 	 *
-	 * @param attempt the certification attempt
+	 * @param attempt the prompt certification attempt
 	 * @param currentSnapshot the current snapshot
 	 * @param currentIdentity the current conditions
 	 * @param currentParameters the parameters that the current version of CAT certifies the attempt under
@@ -134,14 +134,14 @@ public record Applicability(Status status, boolean promptContentChanged, List<Me
 	 *   conditions lack
 	 * @throws NullPointerException if any argument is null
 	 */
-	public static Applicability of(CertificationAttempt attempt, Sha256 currentSnapshot,
-		MeasurementIdentity currentIdentity, CertificationParameters currentParameters)
+	public static Applicability of(PromptCertificationAttempt attempt, Sha256 currentSnapshot,
+		MeasurementIdentity currentIdentity, PromptCertificationParameters currentParameters)
 	{
 		requireThat(attempt, "attempt").isNotNull();
 		requireThat(currentParameters, "currentParameters").isNotNull();
 		Applicability measurement = of(attempt.candidate().snapshot(), attempt.identity(), currentSnapshot,
 			currentIdentity);
-		List<CertificationParameter> parameters = attempt.parameters().notImplying(currentParameters);
+		List<PromptCertificationParameter> parameters = attempt.parameters().notImplying(currentParameters);
 		Status status = measurement.status;
 		if (!parameters.isEmpty())
 			status = Status.HISTORICAL;
@@ -150,17 +150,17 @@ public record Applicability(Status status, boolean promptContentChanged, List<Me
 	}
 
 	/**
-	 * Indicates whether a certification is stale: the assertion evaluator agent that it was made under no longer exists,
-	 * or now resolves to a different model or effort. A stale certification leaves its assertion with no valid
-	 * certification. Only the certification goes stale: {@link #of} still decides a verdict recorded under the earlier
-	 * model and effort by the conditions that the verdict records, so it stays current.
+	 * Indicates whether an evaluator setting is stale: the assertion evaluator agent that it was made under no longer
+	 * exists, or now resolves to a different model or effort. A stale evaluator setting leaves its assertion with no
+	 * valid evaluator setting. Only the evaluator setting goes stale: {@link #of} still decides a verdict recorded under
+	 * the earlier model and effort by the conditions that the verdict records, so it stays current.
 	 *
-	 * @param recorded the resolution that the certification records
+	 * @param recorded the resolution that the evaluator setting records
 	 * @param current the resolution of the same agent now, or empty if the agent no longer exists
-	 * @return {@code true} if the certification is stale
+	 * @return {@code true} if the evaluator setting is stale
 	 * @throws NullPointerException if any argument is null
 	 */
-	public static boolean certificationStale(AssertionEvaluatorTierResolution recorded,
+	public static boolean evaluatorSettingStale(AssertionEvaluatorTierResolution recorded,
 		Optional<AssertionEvaluatorTierResolution> current)
 	{
 		requireThat(recorded, "recorded").isNotNull();

@@ -28,7 +28,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Tests how evaluator selection validates a tier on assertion certification trials, with fake sessions.
+ * Tests how evaluator selection validates a tier on trials of assertion certification, with fake sessions.
  */
 public final class CalibrationValidationTest
 {
@@ -47,7 +47,7 @@ public final class CalibrationValidationTest
 	}
 
 	/**
-	 * Verifies that 59 matches on assertion certification trials certify the cheapest tier with N 59, that the tier
+	 * Verifies that 59 matches on trials of assertion certification certify the cheapest tier with N 59, that the tier
 	 * evaluates each of the 59 once and no xhigh-tier session runs, and that the certified evaluator records the
 	 * agent's name, model and effort.
 	 *
@@ -73,7 +73,7 @@ public final class CalibrationValidationTest
 		requireThat(attempt.passed(), "passed").isTrue();
 		requireThat(attempt.trials().size(), "trials").isEqualTo(59);
 		requireThat(attempt.mismatches(), "mismatches").isEmpty();
-		List<Integer> certified = certification(script, LOW);
+		List<Integer> certified = assertionCertification(script, LOW);
 		requireThat(certified.size(), "lowEvaluations").isEqualTo(59);
 		requireThat(new HashSet<>(certified).size(), "distinct").isEqualTo(59);
 		requireThat(SelectionFixture.evaluatorModels(script.requests).contains(XHIGH), "xhighSession").isFalse();
@@ -182,7 +182,7 @@ public final class CalibrationValidationTest
 		// Two sessions of the one harness's xhigh-tier evaluator checked the mismatch, and no other
 		requireThat(evaluated(script, XHIGH), "xhighEvaluations").isEqualTo(List.of(105, 105));
 		// The replacement was evaluated by the tier that voided its predecessor
-		requireThat(certification(script, LOW).contains(10_001), "replacementEvaluated").isTrue();
+		requireThat(assertionCertification(script, LOW).contains(10_001), "replacementEvaluated").isTrue();
 		// The session that wrote the replacement saw neither the voided trial nor any verdict
 		List<SessionRequest> writers = script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR);
 		requireThat(writers.size(), "authorSessions").isEqualTo(3);
@@ -237,7 +237,8 @@ public final class CalibrationValidationTest
 		long replacementSessions = script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).stream().
 			filter(request -> request.turns().getFirst().contains("Write exactly 1 made-up trial")).count();
 		requireThat(replacementSessions, "replacementSessions").isEqualTo(10L);
-		requireThat(certification(script, LOW).stream().filter(number -> number >= SelectionFixture.REPLACEMENT_BASE).
+		requireThat(assertionCertification(script,
+			LOW).stream().filter(number -> number >= SelectionFixture.REPLACEMENT_BASE).
 			count(), "replacementEvaluations").isEqualTo(10L);
 	}
 
@@ -465,14 +466,15 @@ public final class CalibrationValidationTest
 		requireThat(result.cache().entries().stream().filter(entry -> entry.model().equals(MEDIUM)).findFirst().
 			orElseThrow().text(), "mediumEntryText").isEqualTo(result.cache().entries().stream().
 			filter(entry -> entry.model().equals(LOW)).findFirst().orElseThrow().text());
-		List<Integer> lowCertification = certification(script, LOW);
-		requireThat(lowCertification.size(), "lowCertificationEvaluations").isEqualTo(2 * 59 + 4);
+		List<Integer> lowAssertionCertification = assertionCertification(script, LOW);
+		requireThat(lowAssertionCertification.size(), "lowAssertionCertificationEvaluations").isEqualTo(2 * 59 + 4);
 		requireThat(script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).size(), "authorSessions").isEqualTo(4);
 		// The 59 trials of each attempt are different trials, so each is evaluated once. The only trial that is evaluated
 		// again is the joined one of the first attempt, in two fresh sessions under the original text and in two under
 		// the rewritten text. The second attempt's joined trial is not evaluated by the cheapest tier, because no third
 		// attempt follows
-		requireThat(lowCertification.stream().filter(number -> number >= 300).count(), "lowThirdSet").isEqualTo(0L);
+		requireThat(lowAssertionCertification.stream().filter(number -> number >= 300).count(),
+			"lowThirdSet").isEqualTo(0L);
 		requireThat(evaluated(script, MEDIUM).stream().filter(number -> number >= 300).count(), "mediumThirdSet").
 			isEqualTo(59L);
 	}
@@ -527,7 +529,7 @@ public final class CalibrationValidationTest
 		{
 			String model = List.of(LOW, MEDIUM, HIGH).get(tier);
 			int firstUnused = 100 * (2 * tier + 3);
-			List<Integer> numbers = certification(script, model);
+			List<Integer> numbers = assertionCertification(script, model);
 			requireThat(numbers.stream().filter(number -> number >= firstUnused).count(),
 				model + "AfterItsAttempts").isEqualTo(0L);
 		}
@@ -610,7 +612,7 @@ public final class CalibrationValidationTest
 	}
 
 	/**
-	 * Verifies that an assertion certification trial that repeats another of the 59 counts once and is replaced, and
+	 * Verifies that a trial of assertion certification that repeats another of the 59 counts once and is replaced, and
 	 * that N stays 59.
 	 *
 	 * @throws IOException          if a session or a directory fails
@@ -640,7 +642,7 @@ public final class CalibrationValidationTest
 		requireThat(attempt.trials().size(), "trials").isEqualTo(59);
 		requireThat(selection.validation().trialCount(), "N").isEqualTo(59);
 		// The repeat is never evaluated: the first trial once, and the replacement in its place
-		List<Integer> numbers = certification(script, LOW);
+		List<Integer> numbers = assertionCertification(script, LOW);
 		requireThat(numbers.size(), "evaluations").isEqualTo(59);
 		requireThat(numbers.stream().filter(number -> number == 100).count(), "firstTrial").isEqualTo(1L);
 		requireThat(numbers.stream().filter(number -> number >= SelectionFixture.REPLACEMENT_BASE).count(),
@@ -698,13 +700,13 @@ public final class CalibrationValidationTest
 	}
 
 	/**
-	 * Returns the number of each assertion certification trial or replacement that a model evaluated, in order.
+	 * Returns the number of each trial of assertion certification or replacement that a model evaluated, in order.
 	 *
 	 * @param script the script
 	 * @param model  the model
 	 * @return the numbers, with a trial once for each session
 	 */
-	private static List<Integer> certification(SelectionScript script, String model)
+	private static List<Integer> assertionCertification(SelectionScript script, String model)
 	{
 		return evaluated(script, model).stream().filter(number -> number >= 100).toList();
 	}

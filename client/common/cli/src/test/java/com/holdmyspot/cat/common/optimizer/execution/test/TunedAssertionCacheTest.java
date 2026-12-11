@@ -372,8 +372,8 @@ public final class TunedAssertionCacheTest
 
 	/**
 	 * Verifies that a higher tier starts from the nearest cheaper tier's text, that only its own disagreements drive its
-	 * rewrites, that the assertion tuning trials are written once for every harness, and that another harness's
-	 * certification is unaffected.
+	 * rewrites, that the assertion tuning trials are written once for every harness, and that &	 * evaluator setting is
+	 * unaffected.
 	 *
 	 * @throws IOException          if a session or a directory fails
 	 * @throws InterruptedException if the operation is interrupted
@@ -600,7 +600,7 @@ public final class TunedAssertionCacheTest
 			requireThat(entry.agreed(), "agreed").isFalse();
 		}
 
-		// Every tier agrees with the tuning trials and reads one certification trial of each attempt wrongly
+		// Every tier agrees with the tuning trials and reads one assertion certification trial of each attempt wrongly
 		SelectionScript failing = script(evaluation ->
 		{
 			String expected = SelectionFixture.expectedOf(evaluation.trial());
@@ -618,7 +618,7 @@ public final class TunedAssertionCacheTest
 	}
 
 	/**
-	 * Verifies that a mismatched assertion certification trial joins the shared assertion tuning trials after a failed
+	 * Verifies that a mismatched trial of assertion certification joins the shared assertion tuning trials after a failed
 	 * attempt, that entries record the identifiers of the trials that they were tuned on, and that an entry that was
 	 * tuned on fewer trials stays valid and keeps its identifiers when a later campaign reuses it.
 	 *

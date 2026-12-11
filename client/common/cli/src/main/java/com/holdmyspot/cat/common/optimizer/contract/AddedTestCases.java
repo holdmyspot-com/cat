@@ -7,8 +7,8 @@ import java.util.List;
 
 /**
  * Test cases of a contract's tests beyond the confirmed ones: those that joined the development part after they
- * reproduced the formal failures of certification attempts, or those that reproduction trials try. They are campaign
- * state outside the confirmed contract: they change neither the held-out part nor the contract's identity.
+ * reproduced the formal failures of prompt certification attempts, or those that reproduction trials try. They are
+ * campaign state outside the confirmed contract: they change neither the held-out part nor the contract's identity.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *

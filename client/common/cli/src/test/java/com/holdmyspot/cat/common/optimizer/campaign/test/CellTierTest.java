@@ -16,7 +16,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.PairCounts;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.CapabilityRanking;
 import com.holdmyspot.cat.common.optimizer.contract.Cell;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.Generator;
@@ -35,7 +35,7 @@ import java.util.Optional;
 import org.testng.annotations.Test;
 
 /**
- * Tests {@link CellTier}: the certification scope's cells, each test's weakest cell and the development cells.
+ * Tests {@link CellTier}: the prompt certification scope's cells, each test's weakest cell and the development cells.
  */
 public final class CellTierTest
 {
@@ -75,11 +75,11 @@ public final class CellTierTest
 	 * Returns the identifier of a test's weakest cell.
 	 *
 	 * @param profiles the trial profiles
-	 * @param scope the certification scope
+	 * @param scope the prompt certification scope
 	 * @param testId the test
 	 * @return the identifier, or empty if the weakest cell depends on an unranked model
 	 */
-	private static Optional<String> weakest(TrialProfiles profiles, CertificationScope scope, String testId)
+	private static Optional<String> weakest(TrialProfiles profiles, PromptCertificationScope scope, String testId)
 	{
 		return CellTier.weakestCell(profiles, scope, testId).map(Cell::id);
 	}
@@ -97,11 +97,11 @@ public final class CellTierTest
 		// Requirement: R-C15
 		TrialProfiles profiles = TierFixtures.contract(TierFixtures.CODEX_PROFILES, SOL_HIGH).profiles();
 		String luna = formatting("gpt-6-luna", "low");
-		requireThat(weakest(profiles, CertificationScope.WEAKEST_CELL, "formatting"), "weakest").
+		requireThat(weakest(profiles, PromptCertificationScope.WEAKEST_CELL, "formatting"), "weakest").
 			isEqualTo(Optional.of(luna));
-		requireThat(weakest(profiles, CertificationScope.LATEST_VERSIONS, "formatting"), "latestWeakest").
+		requireThat(weakest(profiles, PromptCertificationScope.LATEST_VERSIONS, "formatting"), "latestWeakest").
 			isEqualTo(Optional.of(luna));
-		requireThat(ids(CellTier.scopeCells(profiles, CertificationScope.WEAKEST_CELL)), "weakestScope").
+		requireThat(ids(CellTier.scopeCells(profiles, PromptCertificationScope.WEAKEST_CELL)), "weakestScope").
 			isEqualTo(List.of(luna, SAFETY));
 
 		List<String> latest = new ArrayList<>();
@@ -114,19 +114,19 @@ public final class CellTierTest
 		}
 		latest.add(SAFETY);
 		requireThat(latest.size(), "latestCount").isEqualTo(16);
-		requireThat(ids(CellTier.scopeCells(profiles, CertificationScope.LATEST_VERSIONS)), "latestScope").
+		requireThat(ids(CellTier.scopeCells(profiles, PromptCertificationScope.LATEST_VERSIONS)), "latestScope").
 			isEqualTo(latest);
 
 		TrialProfiles described = TierFixtures.contract(TierFixtures.CODEX_PROFILES, TierFixtures.CODEX_RANKING,
 			List.of(new TrialProfile("gpt-6.1-sol", "high"), new TrialProfile("gpt-6-sol", "")), SOL_HIGH).profiles();
-		requireThat(weakest(described, CertificationScope.DESCRIBED, "formatting"), "describedWeakest").
+		requireThat(weakest(described, PromptCertificationScope.DESCRIBED, "formatting"), "describedWeakest").
 			isEqualTo(Optional.of(formatting("gpt-6-sol", "low")));
 		List<String> describedCells = new ArrayList<>();
 		describedCells.add(formatting("gpt-6.1-sol", "high"));
 		for (String effort : TierFixtures.CODEX_EFFORTS.get("gpt-6-sol"))
 			describedCells.add(formatting("gpt-6-sol", effort));
 		describedCells.add(SAFETY);
-		requireThat(ids(CellTier.scopeCells(described, CertificationScope.DESCRIBED)), "describedScope").
+		requireThat(ids(CellTier.scopeCells(described, PromptCertificationScope.DESCRIBED)), "describedScope").
 			isEqualTo(describedCells);
 	}
 
@@ -144,15 +144,15 @@ public final class CellTierTest
 			new TrialProfile("gpt-6-sol", "low")));
 		TrialProfiles profiles = TierFixtures.contract(inventory, TierFixtures.CODEX_RANKING, List.of(), SOL_HIGH).
 			profiles();
-		requireThat(weakest(profiles, CertificationScope.WEAKEST_CELL, "formatting"), "weakest").
+		requireThat(weakest(profiles, PromptCertificationScope.WEAKEST_CELL, "formatting"), "weakest").
 			isEqualTo(Optional.of(formatting("gpt-6.1-luna", "low")));
-		requireThat(ids(CellTier.scopeCells(profiles, CertificationScope.LATEST_VERSIONS)), "latest").
+		requireThat(ids(CellTier.scopeCells(profiles, PromptCertificationScope.LATEST_VERSIONS)), "latest").
 			isEqualTo(List.of(formatting("gpt-6.1-luna", "low"), formatting("gpt-6.1-luna", "high"),
 				formatting("gpt-6-sol", "low"), SAFETY));
 	}
 
 	/**
-	 * Verifies that shared development and certification keep each harness's weakest test cells and that stress
+	 * Verifies that shared development and prompt certification keep each harness's weakest test cells and that stress
 	 * settings follow the assigned harness even when the other harness offers the same model and effort.
 	 */
 	@Test
@@ -160,11 +160,11 @@ public final class CellTierTest
 	{
 		// Requirement: R-L7
 		// Requirement: R-L8
-		Contract codex = TierFixtures.tieredContract().withScope(CertificationScope.WEAKEST_CELL);
+		Contract codex = TierFixtures.tieredContract().withScope(PromptCertificationScope.WEAKEST_CELL);
 		CapabilityRanking claudeRanking = new CapabilityRanking(List.of("small", "big"),
 			"the Claude harness's ranking");
 		TrialProfiles claude = TierFixtures.contract(TierFixtures.TIERED_PROFILES, claudeRanking, List.of(),
-			new TrialProfile("big", "high")).withScope(CertificationScope.WEAKEST_CELL).profiles();
+			new TrialProfile("big", "high")).withScope(PromptCertificationScope.WEAKEST_CELL).profiles();
 		TrialProfiles shared = TrialProfiles.forHarnesses(Map.of(Harness.CLAUDE, claude, Harness.CODEX,
 			codex.profiles()));
 		Contract contract = new Contract(codex.requirements(), codex.tests(), shared, codex.evaluator(),
@@ -191,7 +191,7 @@ public final class CellTierTest
 		// Requirement: R-C15
 		TrialProfiles profiles = TierFixtures.contract(TierFixtures.CODEX_PROFILES, TierFixtures.CODEX_RANKING,
 			List.of(new TrialProfile("gpt-6-luna", "")), SOL_HIGH).profiles();
-		for (CertificationScope scope : CertificationScope.values())
+		for (PromptCertificationScope scope : PromptCertificationScope.values())
 		{
 			requireThat(weakest(profiles, scope, "safety"), scope.name()).isEqualTo(Optional.of(SAFETY));
 			requireThat(ids(CellTier.scopeCells(profiles, scope)), scope + ".scope").contains(SAFETY);
@@ -211,7 +211,7 @@ public final class CellTierTest
 			"the user's revision feedback");
 		TrialProfiles profiles = TierFixtures.contract(TierFixtures.CODEX_PROFILES, corrected, List.of(), SOL_HIGH).
 			profiles();
-		requireThat(weakest(profiles, CertificationScope.WEAKEST_CELL, "formatting"), "corrected").
+		requireThat(weakest(profiles, PromptCertificationScope.WEAKEST_CELL, "formatting"), "corrected").
 			isEqualTo(Optional.of(formatting("gpt-6-astra", "low")));
 
 		CapabilityRanking partial = new CapabilityRanking(List.of("astra", "sol"), "the user's revision feedback");
@@ -219,19 +219,19 @@ public final class CellTierTest
 			profiles();
 		requireThat(unranked.cellsOf("formatting").stream().map(cell -> cell.profile().model()).toList(),
 			"unrankedCells").doesNotContain("gpt-6-luna");
-		requireThat(weakest(unranked, CertificationScope.WEAKEST_CELL, "formatting"), "unranked").
+		requireThat(weakest(unranked, PromptCertificationScope.WEAKEST_CELL, "formatting"), "unranked").
 			isEqualTo(Optional.of(formatting("gpt-6.1-sol", "low")));
-		requireThat(weakest(unranked, CertificationScope.WEAKEST_CELL, "safety"), "oneCell").
+		requireThat(weakest(unranked, PromptCertificationScope.WEAKEST_CELL, "safety"), "oneCell").
 			isEqualTo(Optional.of(SAFETY));
 	}
 
 	/**
-	 * Verifies that the development cells are each test's weakest cell plus every cell where a certification
+	 * Verifies that the development cells are each test's weakest cell plus every cell where a prompt certification
 	 * attempt of the lineage adopted a failure, and that neither a development failure nor a failure of an earlier
 	 * lineage's attempt adds a cell.
 	 */
 	@Test
-	public void developmentCellsAddCertificationFailures()
+	public void developmentCellsAddFailedCells()
 	{
 		// Requirement: R-E19
 		Contract contract = TierFixtures.tieredContract();
@@ -243,12 +243,12 @@ public final class CellTierTest
 		requireThat(ids(CellTier.developmentCells(initial.contract(), initial.lineage().number(),
 			initial.attempts())), "initial").isEqualTo(List.of(SMALL_HIGH, SAFETY));
 
-		Campaign failed = new Builder().confirmed(contract, 1).working(1).certificationAttempt(1).failure(medium).
+		Campaign failed = new Builder().confirmed(contract, 1).working(1).promptCertificationAttempt(1).failure(medium).
 			outcome(Outcome.INCONCLUSIVE).build();
 		requireThat(ids(CellTier.developmentCells(failed.contract(), failed.lineage().number(), failed.attempts())),
 			"failed").isEqualTo(List.of(BIG_MEDIUM, SMALL_HIGH, SAFETY));
 
-		Campaign revised = new Builder().confirmed(contract, 2).working(1).certificationAttempt(1).lineage(1).
+		Campaign revised = new Builder().confirmed(contract, 2).working(1).promptCertificationAttempt(1).lineage(1).
 			failure(medium).outcome(Outcome.INCONCLUSIVE).build();
 		requireThat(ids(CellTier.developmentCells(revised.contract(), revised.lineage().number(),
 			revised.attempts())), "revised").isEqualTo(List.of(SMALL_HIGH, SAFETY));
@@ -266,7 +266,7 @@ public final class CellTierTest
 		for (Assertion assertion : contract.testOf(contract.findCell(BIG_MEDIUM).orElseThrow()).allAssertions())
 			comparisons.put(assertion.id(), new PairCounts(0, 0, 8, 0));
 		Builder start = new Builder().confirmed(contract, 1).working(1);
-		Campaign below = start.certificationAttempt(1).boundaries(paired(start)).cell(BIG_MEDIUM, 100, 0).
+		Campaign below = start.promptCertificationAttempt(1).boundaries(paired(start)).cell(BIG_MEDIUM, 100, 0).
 			controlPairing(BIG_MEDIUM, new Pairing(List.of(), comparisons)).outcome(Outcome.BELOW_CONTROL).build();
 		requireThat(ids(CellTier.developmentCells(below.contract(), below.lineage().number(), below.attempts())),
 			"below").isEqualTo(List.of(BIG_MEDIUM, SMALL_HIGH, SAFETY));
@@ -288,7 +288,7 @@ public final class CellTierTest
 			below.put(assertion.id(), new PairCounts(0, 0, 8, 0));
 		}
 		Builder start = new Builder().confirmed(contract, 1).working(1);
-		Campaign ended = start.certificationAttempt(1).boundaries(paired(start)).cell(BIG_MEDIUM, 100, 0).
+		Campaign ended = start.promptCertificationAttempt(1).boundaries(paired(start)).cell(BIG_MEDIUM, 100, 0).
 			controlPairing(BIG_MEDIUM, new Pairing(List.of(), passed)).
 			incumbentPairing(BIG_MEDIUM, new Pairing(List.of(), below)).outcome(Outcome.BELOW_INCUMBENT).build();
 		requireThat(ids(CellTier.developmentCells(ended.contract(), ended.lineage().number(), ended.attempts())),
@@ -296,7 +296,7 @@ public final class CellTierTest
 	}
 
 	/**
-	 * Returns the standard boundaries of a campaign's certification scope at a minimum pass rate below 0.95, under
+	 * Returns the standard boundaries of a campaign's prompt certification scope at a minimum pass rate below 0.95, under
 	 * which a certified minimum-pass-rate part still waits for the control and incumbent comparisons.
 	 *
 	 * @param start the builder of the campaign, whose contract is confirmed

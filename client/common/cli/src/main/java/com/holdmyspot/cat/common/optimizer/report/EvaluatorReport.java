@@ -32,12 +32,12 @@ import java.util.TreeMap;
  * <p>
  * <b>Thread Safety:</b> This class is immutable and thread-safe.
  *
- * @param certifications the evaluator of each evaluated assertion, in the order of the harnesses, tests and
+ * @param settings the evaluator of each evaluated assertion, in the order of the harnesses, tests and
  *   assertions
  * @param shares the xhigh-tier evaluator's share of each harness's evaluation, for each harness that has evaluated
  *   assertions or evaluator sessions
  */
-public record EvaluatorReport(List<EvaluatorCertification> certifications, List<EvaluatorShares> shares)
+public record EvaluatorReport(List<EvaluatorSettingEntry> settings, List<EvaluatorShares> shares)
 {
 	/**
 	 * The report of a campaign that has no confirmed contract.
@@ -45,22 +45,22 @@ public record EvaluatorReport(List<EvaluatorCertification> certifications, List<
 	public static final EvaluatorReport NONE = new EvaluatorReport(List.of(), List.of());
 	private static final String UNRECORDED_REASON = "no reason recorded";
 	/**
-	 * The reason that the xhigh-tier evaluator decides an assertion whose certification is stale.
+	 * The reason that the xhigh-tier evaluator decides an assertion whose evaluator setting is stale.
 	 */
 	private static final String STALE_REASON = "stale_certification";
 
 	/**
 	 * Creates a report.
 	 *
-	 * @param certifications the evaluator of each evaluated assertion
+	 * @param settings the evaluator of each evaluated assertion
 	 * @param shares the xhigh-tier evaluator's share of each harness's evaluation
 	 * @throws NullPointerException if any argument is null
 	 */
 	public EvaluatorReport
 	{
-		requireThat(certifications, "certifications").isNotNull();
+		requireThat(settings, "settings").isNotNull();
 		requireThat(shares, "shares").isNotNull();
-		certifications = List.copyOf(certifications);
+		settings = List.copyOf(settings);
 		shares = List.copyOf(shares);
 	}
 
@@ -81,7 +81,7 @@ public record EvaluatorReport(List<EvaluatorCertification> certifications, List<
 		Contract contract = campaign.contract();
 		TokenUsageProfile usage = evidence.tokenUsage();
 		Set<Harness> harnesses = EnumSet.copyOf(campaign.header().evaluationHarnesses());
-		List<EvaluatorCertification> certifications = new ArrayList<>();
+		List<EvaluatorSettingEntry> settings = new ArrayList<>();
 		List<EvaluatorShares> shares = new ArrayList<>();
 		for (Harness harness : harnesses)
 		{
@@ -95,14 +95,14 @@ public record EvaluatorReport(List<EvaluatorCertification> certifications, List<
 			{
 				for (Assertion assertion : test.evaluatedAssertions())
 				{
-					EvaluatorCertification certification = certification(contract, harness, test.id(),
+					EvaluatorSettingEntry entry = entry(contract, harness, test.id(),
 						assertion.id(), binding, evidence);
-					certifications.add(certification);
+					settings.add(entry);
 					++assertions;
-					if (certification.xhigh())
+					if (entry.xhigh())
 					{
 						++xhighAssertions;
-						String reason = certification.reason();
+						String reason = entry.reason();
 						if (reason == null)
 							reason = UNRECORDED_REASON;
 						assertionReasons.merge(reason, 1, Integer::sum);
@@ -135,13 +135,14 @@ public record EvaluatorReport(List<EvaluatorCertification> certifications, List<
 					xhighSessions, sessionsWithoutAgent, sessionStages));
 			}
 		}
-		return new EvaluatorReport(certifications, shares);
+		return new EvaluatorReport(settings, shares);
 	}
 
 	/**
 	 * Returns the evaluator of one assertion in one harness.
 	 * <p>
-	 * An assertion whose certification is stale has no valid certification, so the xhigh-tier evaluator decides it now.
+	 * An assertion whose evaluator setting is stale has no valid evaluator setting, so the xhigh-tier evaluator decides
+	 * it now.
 	 *
 	 * @param contract the confirmed contract
 	 * @param harness the harness
@@ -150,9 +151,9 @@ public record EvaluatorReport(List<EvaluatorCertification> certifications, List<
 	 * @param binding the model and effort that the token usage binds the harness's xhigh-tier evaluator to, or
 	 *   {@code null} if it binds none
 	 * @param evidence what the campaign does not persist
-	 * @return the certification
+	 * @return the evaluator setting
 	 */
-	private static EvaluatorCertification certification(Contract contract, Harness harness, String test,
+	private static EvaluatorSettingEntry entry(Contract contract, Harness harness, String test,
 		String assertion, TrialProfile binding, ReportEvidence evidence)
 	{
 		Optional<AssertionEvaluatorSetting> setting = contract.evaluatorSetting(harness, test, assertion);
@@ -194,28 +195,28 @@ public record EvaluatorReport(List<EvaluatorCertification> certifications, List<
 		}
 		if (setting.isEmpty())
 		{
-			return new EvaluatorCertification(harness, test, assertion, AssertionEvaluatorTiers.XHIGH_AGENT, model,
+			return new EvaluatorSettingEntry(harness, test, assertion, AssertionEvaluatorTiers.XHIGH_AGENT, model,
 				effort, AssertionEvaluatorSetting.CONFIRMED_BEFORE_CALIBRATION, pilot, agreed, null);
 		}
 		AssertionEvaluatorSetting recorded = setting.orElseThrow();
 		String stale = staleness(harness, recorded.resolution(), current);
 		if (stale != null)
 		{
-			return new EvaluatorCertification(harness, test, assertion, AssertionEvaluatorTiers.XHIGH_AGENT, model,
+			return new EvaluatorSettingEntry(harness, test, assertion, AssertionEvaluatorTiers.XHIGH_AGENT, model,
 				effort, STALE_REASON, pilot, agreed, stale);
 		}
-		return new EvaluatorCertification(harness, test, assertion, recorded.resolution().agent(),
+		return new EvaluatorSettingEntry(harness, test, assertion, recorded.resolution().agent(),
 			recorded.resolution().model(), recorded.resolution().effort(), recorded.reason(), pilot, agreed, null);
 	}
 
 	/**
-	 * Returns why a certification is stale.
+	 * Returns why an evaluator setting is stale.
 	 *
 	 * @param harness the harness that runs the evaluator
-	 * @param recorded the resolution that the certification records
+	 * @param recorded the resolution that the evaluator setting records
 	 * @param current what each evaluator agent of the harness resolves to now, or {@code null} if the harness could not
 	 *   be resolved
-	 * @return the cause, or {@code null} if the certification still holds or the harness could not be resolved
+	 * @return the cause, or {@code null} if the evaluator setting still holds or the harness could not be resolved
 	 */
 	private static String staleness(Harness harness, AssertionEvaluatorTierResolution recorded,
 		Map<String, AssertionEvaluatorTierResolution> current)
@@ -223,7 +224,7 @@ public record EvaluatorReport(List<EvaluatorCertification> certifications, List<
 		if (current == null)
 			return null;
 		Optional<AssertionEvaluatorTierResolution> now = Optional.ofNullable(current.get(recorded.agent()));
-		if (!Applicability.certificationStale(recorded, now))
+		if (!Applicability.evaluatorSettingStale(recorded, now))
 			return null;
 		if (now.isEmpty())
 			return recorded.agent() + " no longer exists in " + harness.commandName();
@@ -232,17 +233,17 @@ public record EvaluatorReport(List<EvaluatorCertification> certifications, List<
 	}
 
 	/**
-	 * Returns the statements of the certifications that the claim lists.
+	 * Returns the statements of the evaluator settings that the claim lists.
 	 *
 	 * @return one statement for each evaluated assertion, each beginning with the assertion and its harness
 	 */
 	List<String> statements()
 	{
 		List<String> statements = new ArrayList<>();
-		for (EvaluatorCertification certification : certifications)
+		for (EvaluatorSettingEntry entry : settings)
 		{
-			statements.add(certification.test() + " / " + certification.assertion() + " in " +
-				certification.harness().commandName() + ": " + certification.statement());
+			statements.add(entry.test() + " / " + entry.assertion() + " in " +
+				entry.harness().commandName() + ": " + entry.statement());
 		}
 		return statements;
 	}
@@ -254,7 +255,7 @@ public record EvaluatorReport(List<EvaluatorCertification> certifications, List<
 	 */
 	boolean hasCheaperTier()
 	{
-		return certifications.stream().anyMatch(certification -> !certification.xhigh());
+		return settings.stream().anyMatch(entry -> !entry.xhigh());
 	}
 
 	/**
@@ -268,7 +269,7 @@ public record EvaluatorReport(List<EvaluatorCertification> certifications, List<
 		if (shares.isEmpty())
 			return lines;
 		lines.add("Evaluator shares (the xhigh-tier evaluator decides an assertion that has no valid cheaper " +
-			"certification; no share pauses or stops the campaign):");
+			"evaluator setting; no share pauses or stops the campaign):");
 		for (EvaluatorShares share : shares)
 		{
 			if (share.assertions() > 0)

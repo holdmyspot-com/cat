@@ -136,7 +136,7 @@ public final class PairedComparison
 	 * Indicates whether the comparison passes: {@code E_up} exceeds a level's threshold.
 	 *
 	 * @param tally the adopted pairs
-	 * @param level the attempt's certification level
+	 * @param level the attempt's prompt certification level
 	 * @return {@code true} if {@code E_up} is strictly greater than {@code level.threshold()}
 	 * @throws NullPointerException if any of the arguments are null
 	 */
@@ -150,7 +150,7 @@ public final class PairedComparison
 	 * Indicates whether the candidate is below the reference: {@code E_down} exceeds a level's threshold.
 	 *
 	 * @param tally the adopted pairs
-	 * @param level the attempt's certification level
+	 * @param level the attempt's prompt certification level
 	 * @return {@code true} if {@code E_down} is strictly greater than {@code level.threshold()}
 	 * @throws NullPointerException if any of the arguments are null
 	 */
@@ -220,7 +220,7 @@ public final class PairedComparison
 	 * remaining work of an undecided comparison when every further trial passes.
 	 *
 	 * @param tally   the adopted pairs
-	 * @param level   the attempt's certification level
+	 * @param level   the attempt's prompt certification level
 	 * @param maximum the largest number of further pairs to consider
 	 * @return the fewest further pairs in {@code [0, maximum]}, or {@code maximum + 1} if there is none
 	 * @throws NullPointerException     if {@code tally} or {@code level} are null
@@ -238,7 +238,7 @@ public final class PairedComparison
 	 * No further pairs can pass it sooner, so this bounds the reference trials worth running at once.
 	 *
 	 * @param tally   the adopted pairs
-	 * @param level   the attempt's certification level
+	 * @param level   the attempt's prompt certification level
 	 * @param maximum the largest number of further pairs to consider
 	 * @return the fewest further pairs in {@code [0, maximum]}, or {@code maximum + 1} if there is none
 	 * @throws NullPointerException     if {@code tally} or {@code level} are null
@@ -255,7 +255,7 @@ public final class PairedComparison
 	 * Returns the fewest further pairs after which the comparison passes, when each further pair raises
 	 * {@code E_up}.
 	 *
-	 * @param level   the attempt's certification level
+	 * @param level   the attempt's prompt certification level
 	 * @param maximum the largest number of further pairs to consider
 	 * @param extend  returns the tally after a number of further pairs
 	 * @return the fewest further pairs in {@code [0, maximum]}, or {@code maximum + 1} if there is none

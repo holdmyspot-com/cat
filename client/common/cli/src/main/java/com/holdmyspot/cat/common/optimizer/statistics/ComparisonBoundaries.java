@@ -7,7 +7,7 @@ import java.util.List;
 
 /**
  * The precomputed proven-better and proven-worse boundaries of one cell, one prompt test under one trial profile, in a
- * certification attempt, so that each decision is a lookup.
+ * prompt certification attempt, so that each decision is a lookup.
  * <p>
  * Element {@code F} of each list describes the states with {@code F} failures, up to the attempt's cap {@code n}.
  *

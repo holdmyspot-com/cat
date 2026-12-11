@@ -249,7 +249,7 @@ final class SelectionFixture
 
 	/**
 	 * Returns the expected verdict of any trial that the fake author writes: a tuning trial, an assertion
-	 * certification trial or a replacement.
+	 * assertion certification trial or a replacement.
 	 *
 	 * @param number the trial's number, as its response carries it
 	 * @return {@code pass} or {@code fail}
@@ -279,14 +279,14 @@ final class SelectionFixture
 	}
 
 	/**
-	 * Returns the assertion certification trials that an author writes for a response assertion, numbered from a base.
+	 * Returns the trials of assertion certification that an author writes for a response assertion, numbered from a base.
 	 *
 	 * @param base  the number of the first trial
 	 * @param count the number of trials
 	 * @param cases the number of development test cases
 	 * @return the trials, spread over the classes and kinds in the way that {@link #trials} spreads them
 	 */
-	ObjectNode certification(int base, int count, int cases)
+	ObjectNode assertionCertification(int base, int count, int cases)
 	{
 		ArrayNode trials = json.createArrayNode();
 		List<String> classes = classes();

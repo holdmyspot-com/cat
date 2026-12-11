@@ -9,18 +9,18 @@ import java.util.List;
 
 /**
  * A failing test case with the evaluator's rationale and the failure's diagnosis. A prompt author attempt receives a
- * development failure whole, and a certification failure only as its {@link #summary() summary}.
+ * development failure whole, and a prompt certification failure only as its {@link #summary() summary}.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
  * @param testCase the test case that failed: the targeted copy of a development failure's test case, or the held-out
- *   test case of a certification failure
+ *   test case of a prompt certification failure
  * @param rationale the evaluator's explanation of the failure, preceded by the record of each failed built-in tool, if
  *   any
  * @param failedAssertions the assertions that the failure failed, each with its behavior: those of its failed built-in
  *   tools, then those that its evaluator named
- * @param classification the trial failure class of a development failure, or {@code null} for a certification failure
- *   or a development failure that a build without trial failure classes recorded
+ * @param classification the trial failure class of a development failure, or {@code null} for a prompt certification
+ *   failure or a development failure that a build without trial failure classes recorded
  * @param reruns the targeted diagnostic reruns of the test case, in the order they were adopted; empty if none ran
  * @param responses each turn's assistant messages in order, ending with its final response
  * @param files where the failing trial session's harness events and file changes were retained
@@ -33,11 +33,11 @@ public record Failure(DrawnTestCase testCase, String rationale, List<FailedAsser
 	 * Creates a failure.
 	 *
 	 * @param testCase the test case that failed: the targeted copy of a development failure's test case, or the
-	 *   held-out test case of a certification failure
+	 *   held-out test case of a prompt certification failure
 	 * @param rationale the evaluator's explanation of the failure, preceded by the record of each failed tool
 	 * @param failedAssertions the assertions that the failure failed, each with its behavior: those of its failed
 	 *   built-in tools, then those that its evaluator named
-	 * @param classification the trial failure class of a development failure, or {@code null} for a certification
+	 * @param classification the trial failure class of a development failure, or {@code null} for a prompt certification
 	 *   failure or a development failure that a build without trial failure classes recorded
 	 * @param reruns the targeted diagnostic reruns of the test case, in the order they were adopted; empty if none ran
 	 * @param responses each turn's assistant messages in order, ending with its final response

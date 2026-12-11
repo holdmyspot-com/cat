@@ -43,18 +43,18 @@ public final class AssumptionCheckTest
 	}
 
 	/**
-	 * Verifies that a recorded invalid-assumptions outcome ends the attempt without certification.
+	 * Verifies that a recorded invalid-assumptions outcome ends the attempt without prompt certification.
 	 */
 	@Test
 	public void dependenceInvalidatesAttempt()
 	{
 		// Requirement: R-P2
-		Campaign campaign = new Builder().confirmed().working(1).certificationAttempt(1).
+		Campaign campaign = new Builder().confirmed().working(1).promptCertificationAttempt(1).
 			cell("safety", 30, 0).build();
 		campaign = Transitions.apply(campaign,
 			new CampaignEvent.ReportUnavailable(Outcome.INVALID_STATISTICAL_ASSUMPTIONS));
 		requireThat(campaign.attempt(1).outcome(), "outcome").isEqualTo(Outcome.INVALID_STATISTICAL_ASSUMPTIONS);
 		requireThat(campaign.outcome().label(), "label").
-			isEqualTo("certification unavailable: invalid statistical assumptions");
+			isEqualTo("prompt certification unavailable: invalid statistical assumptions");
 	}
 }

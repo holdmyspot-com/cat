@@ -35,10 +35,10 @@ public record EvaluatorSelectionResult(List<MadeUpTrial> trials, List<HarnessSel
 	 * @param assertionText the text that {@code evaluator} reads: the text of the cache entry for a certified tier's
 	 *                      pair, or the text that the user wrote when {@code evaluator} is the xhigh-tier evaluator
 	 * @param trials        the assertion tuning trials as the harness's last tier left them, each with its final
-	 *                      expected verdict, including each mismatched assertion certification trial that joined them
+	 *                      expected verdict, including each mismatched trial of assertion certification that joined them
 	 * @param rewrites      each rewrite of the text that the harness's tiers made, in order
 	 * @param changes       each settlement that the contract author made for the harness, in order
-	 * @param validation    the harness's validation on assertion certification trials
+	 * @param validation    the harness's validation on trials of assertion certification
 	 * @param cacheUses     the cache entry of each tier that the harness tried, in order
 	 */
 	public record HarnessSelection(String harness, AssertionEvaluatorTierResolution evaluator, String reason,
@@ -114,10 +114,10 @@ public record EvaluatorSelectionResult(List<MadeUpTrial> trials, List<HarnessSel
 	}
 
 	/**
-	 * What validation on assertion certification trials decided for one harness.
+	 * What validation on trials of assertion certification decided for one harness.
 	 *
 	 * @param attempts   each validation attempt, in order, at each tier that reached validation
-	 * @param trialCount N: how many assertion certification trials the certified tier's verdicts matched, 59 when a
+	 * @param trialCount N: how many trials of assertion certification the certified tier's verdicts matched, 59 when a
 	 *                   tier passed, otherwise 0
 	 * @param weakerCheck {@code true} if a mismatch was cross-checked by two sessions of one harness's xhigh-tier
 	 *                   evaluator because only one harness was requested
@@ -145,10 +145,11 @@ public record EvaluatorSelectionResult(List<MadeUpTrial> trials, List<HarnessSel
 	 * One validation attempt of a tier.
 	 *
 	 * @param tier       the tier that the attempt evaluated
-	 * @param trials     the assertion certification trials that the tier evaluated and that were not voided: the 59 of
+	 * @param trials     the trials of assertion certification that the tier evaluated and that were not voided: the 59 of
 	 *                   a passing attempt
 	 * @param mismatches each trial on which the tier's verdict differed from the expected verdict, in order
-	 * @param alteredCheck what the altered-assertion check decided for the attempt's 59 assertion certification trials:
+	 * @param alteredCheck what the altered-assertion check decided for the attempt's 59 trials of assertion
+	 *   certification:
 	 *                   {@code FAILED} when the first set and each replacement set failed before the tier evaluated
 	 *                   them, so that it evaluated none of them, or when the last set failed again after the
 	 *                   replacement of a voided trial changed it
@@ -194,7 +195,7 @@ public record EvaluatorSelectionResult(List<MadeUpTrial> trials, List<HarnessSel
 	}
 
 	/**
-	 * An assertion certification trial on which a tier's verdict differed from the expected verdict.
+	 * a trial of assertion certification on which a tier's verdict differed from the expected verdict.
 	 *
 	 * @param trial      the trial, with the expected verdict that the author built it for
 	 * @param verdict    the tier's verdict

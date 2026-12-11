@@ -108,7 +108,7 @@ public final class AssertionEvaluatorTierResolutionTest
 
 	/**
 	 * Verifies that a runner that fails, or prints a profile that is incomplete or another agent's, is an error and
-	 * not an absent agent, so that a failure never makes a certification stale.
+	 * not an absent agent, so that a failure never makes an evaluator setting stale.
 	 *
 	 * @param output what the runner printed
 	 */
@@ -123,7 +123,7 @@ public final class AssertionEvaluatorTierResolutionTest
 	}
 
 	/**
-	 * Returns the current resolution of {@code assertion-evaluator-low} per row, with whether a certification that
+	 * Returns the current resolution of {@code assertion-evaluator-low} per row, with whether an evaluator setting that
 	 * recorded {@link #RESOLVED} holds for it.
 	 *
 	 * @return the rows
@@ -141,11 +141,11 @@ public final class AssertionEvaluatorTierResolutionTest
 	}
 
 	/**
-	 * Verifies that a recorded resolution that equals the current one keeps the certification valid, and that a
+	 * Verifies that a recorded resolution that equals the current one keeps the evaluator setting valid, and that a
 	 * different model, a different effort or an agent whose definition is gone does not.
 	 *
 	 * @param current the agent's resolution now
-	 * @param holds {@code true} if the certification stays valid
+	 * @param holds {@code true} if the evaluator setting stays valid
 	 */
 	@Test(dataProvider = "currentResolutions")
 	public void recordedResolutionHoldsWhileEqual(Optional<AssertionEvaluatorTierResolution> current,

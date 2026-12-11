@@ -8,7 +8,7 @@ import java.math.RoundingMode;
 
 /**
  * The frozen comparison between a candidate and the incumbent in one cell {@code k}, one prompt test under one trial
- * profile, of a certification attempt.
+ * profile, of a prompt certification attempt.
  * <p>
  * The candidate is <i>proven better</i> when {@code E_up}, with the null rate {@code UI(k)} in place of the minimum
  * pass rate {@code p_min}, exceeds the attempt's per-cell improvement threshold {@code K / beta_i}. It is <i>proven
@@ -166,10 +166,10 @@ public record Comparison(BigDecimal incumbentUpper, BigDecimal incumbentLower, S
 	 * Returns the displayed difference interval {@code [LC - UI(k), UC - LI(k)]} between the candidate's and the
 	 * incumbent's pass probabilities.
 	 * <p>
-	 * If the candidate is certified at {@code alpha_i}, its lower bound {@code LC} at {@code alpha_i} is above the
+	 * If the candidate is prompt certified at {@code alpha_i}, its lower bound {@code LC} at {@code alpha_i} is above the
 	 * minimum pass rate {@code p_min}; if the incumbent is proven deficient, the rounded {@code UI(k)} is at most
-	 * {@code p_min}. The lower endpoint is then positive, so the improvement follows from certification and deficiency
-	 * without additional trials.
+	 * {@code p_min}. The lower endpoint is then positive, so the improvement follows from prompt certification and
+	 * deficiency without additional trials.
 	 *
 	 * @param candidateLower the candidate's lower bound {@code LC}
 	 * @param candidateUpper the candidate's upper bound {@code UC}

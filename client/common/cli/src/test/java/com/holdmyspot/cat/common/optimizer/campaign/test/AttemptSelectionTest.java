@@ -136,14 +136,14 @@ public final class AttemptSelectionTest
 		// Requirement: R-E19
 		Contract contract = ContractFixtures.twoCellContract();
 		Map<String, CellCounts> counts = Map.of(ContractFixtures.SMALL_CELL, Builder.counts(100, 1));
-		// A certification failure makes the big cell a development cell
-		DrawnTestCase certificationFailure = new Generator(contract).draw(ContractFixtures.BIG_CELL,
+		// A prompt certification failure makes the big cell a development cell
+		DrawnTestCase promptCertificationFailure = new Generator(contract).draw(ContractFixtures.BIG_CELL,
 			DrawStream.create(DrawStream.Kind.DEVELOPMENT, 1));
 		Round round = TrialAdoptionSecrets.getTrialAdoptionAccess().failingRound(counts, contract.cells(), null);
 		requireThat(round.weak(), "weak").isTrue();
 		Campaign campaign = new Builder().confirmed(contract, 1).working(1).
-			development(ContractFixtures.SMALL_CELL, 100, 1).round(round).certificationAttempt(1).
-			failure(certificationFailure).outcome(Outcome.INCONCLUSIVE).build();
+			development(ContractFixtures.SMALL_CELL, 100, 1).round(round).promptCertificationAttempt(1).
+			failure(promptCertificationFailure).outcome(Outcome.INCONCLUSIVE).build();
 		for (int attempt = 0; attempt < 2; ++attempt)
 			campaign = TransitionSteps.submit(campaign,
 				ContractFixtures.SMALL_CELL, campaign.development().working().snapshot(), List.of());

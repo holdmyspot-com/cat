@@ -894,14 +894,14 @@ public final class StagedSourceTest
 	}
 
 	/**
-	 * Verifies that a staged source leaves out the target's certification history, which records deliveries and no
+	 * Verifies that a staged source leaves out the target's prompt certification history, which records deliveries and no
 	 * input of a trial, and keeps the target.
 	 *
 	 * @throws IOException if the fixture cannot be created or staged
 	 */
 	// Requirement: R-M6
 	@Test
-	public void leavesOutCertificationHistory() throws IOException
+	public void leavesOutPromptCertificationHistory() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -909,7 +909,7 @@ public final class StagedSourceTest
 			WorkspacePort port = new Workspace(project.tree(), project.campaign(), project.campaign().resolve("worktree"),
 				PlainWorktreeLinks.INSTANCE);
 			Path target = Path.of("prompt.md");
-			Path history = PromptTestLocations.certificationHistory(target);
+			Path history = PromptTestLocations.promptCertificationHistory(target);
 			Overlay overlay = Overlay.of(project.tree().inventory()).
 				write(history, content("{\"format_version\": 1, \"records\": []}"), READ_WRITE);
 

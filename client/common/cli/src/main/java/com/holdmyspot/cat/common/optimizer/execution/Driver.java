@@ -21,10 +21,10 @@ import com.holdmyspot.cat.common.optimizer.campaign.Purpose;
 import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
 import com.holdmyspot.cat.common.optimizer.campaign.Transitions;
 import com.holdmyspot.cat.common.optimizer.campaign.Candidate;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationAttempt;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationRecord;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationAttempt;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.DeliveryEntry;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationParameters;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationParameters;
 import com.holdmyspot.cat.common.optimizer.campaign.Choice;
 import com.holdmyspot.cat.common.optimizer.campaign.DeliveryRequest;
 import com.holdmyspot.cat.common.optimizer.campaign.Development;
@@ -112,7 +112,7 @@ import com.holdmyspot.cat.common.optimizer.port.SourceSelection;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 import com.holdmyspot.cat.common.optimizer.port.TurnObserver.Progress;
 import com.holdmyspot.cat.common.optimizer.port.UnreachableReference;
-import com.holdmyspot.cat.common.optimizer.report.CertifiedEnvironment;
+import com.holdmyspot.cat.common.optimizer.report.PromptCertifiedEnvironment;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
 import com.holdmyspot.cat.common.optimizer.report.ReportEvidence;
 import com.holdmyspot.cat.common.optimizer.report.ReportStatus;
@@ -552,8 +552,9 @@ public final class Driver implements AutoCloseable
 	/**
 	 * Advances the campaign without blocking. A step consumes the sessions that ended, stops the slice on a host
 	 * interrupt or at the end of the grace period, starts pending classifiers and evaluators, and before the slice's
-	 * deadline starts the session that writes reproduction values after a failed certification attempt, commits, starts a
-	 * prompt author session and admits trials. Work whose logical trial the campaign discarded ends without an outcome.
+	 * deadline starts the session that writes reproduction values after a failed prompt certification attempt, commits,
+	 * starts a prompt author session and admits trials. Work whose logical trial the campaign discarded ends without an
+	 * outcome.
 	 *
 	 * @return what follows
 	 * @throws IllegalStateException if the driver is closed
@@ -1213,7 +1214,7 @@ public final class Driver implements AutoCloseable
 
 	/**
 	 * Queues the evaluator sessions of a completed trial. Each assertion is decided by the assertion evaluator that the
-	 * contract certified for it while the certification holds, and by the xhigh-tier evaluator otherwise.
+	 * contract certified for it while the evaluator setting holds, and by the xhigh-tier evaluator otherwise.
 	 * <p>
 	 * The trial's evaluated assertions are grouped by evidence scope and certified evaluator, and each group is evaluated
 	 * on its own, the {@code response} scope first.
@@ -2293,7 +2294,7 @@ public final class Driver implements AutoCloseable
 				context.json());
 			context.overlays().save(control);
 			event = new CampaignEvent.Commit(context.calibrator().calibrate(
-				ErrorBudget.certificationLevel(campaign.nextCertificationIndex()),
+				ErrorBudget.promptCertificationLevel(campaign.nextPromptCertificationIndex()),
 				campaign.contract().minimumPassRate()), context.random().nextLong(), control.identity());
 		}
 		catch (CapCalibrationException e)
@@ -2315,10 +2316,10 @@ public final class Driver implements AutoCloseable
 	{
 		if (!isAdmissible() || hasValuesSession() || freeCapacity() <= 0 || !ownerAllowsAdmission(now))
 			return false;
-		Optional<CertificationAttempt> reproducing = campaign.reproducing();
+		Optional<PromptCertificationAttempt> reproducing = campaign.reproducing();
 		if (reproducing.isEmpty())
 			return false;
-		CertificationAttempt attempt = reproducing.get();
+		PromptCertificationAttempt attempt = reproducing.get();
 		List<FailureGroup> groups = attempt.groups();
 		int number = 0;
 		for (int i = 0; i < groups.size() && number == 0; ++i)
@@ -2340,7 +2341,7 @@ public final class Driver implements AutoCloseable
 			infrastructureFailure = "The session that writes reproduction values could not start: " + describe(e);
 			return true;
 		}
-		trackUsage(handle, request, OptimizationStage.CERTIFICATION, campaign.header().harness());
+		trackUsage(handle, request, OptimizationStage.PROMPT_CERTIFICATION, campaign.header().harness());
 		register(new InFlight.Values(attempt.index(), number, handle));
 		return true;
 	}
@@ -2374,7 +2375,7 @@ public final class Driver implements AutoCloseable
 	private void valuesEnded(InFlight.Values values, SessionResult result, Throwable failure)
 		throws IOException
 	{
-		Optional<CertificationAttempt> reproducing = campaign.reproducing();
+		Optional<PromptCertificationAttempt> reproducing = campaign.reproducing();
 		if (reproducing.isEmpty() || reproducing.get().index() != values.attempt() ||
 			!reproducing.get().group(values.group()).awaitsValues())
 		{
@@ -3553,7 +3554,7 @@ public final class Driver implements AutoCloseable
 	/**
 	 * Indicates whether delivery was attempted. Delivers the candidate that a finished campaign selected, or the prompt
 	 * tests of an incumbent that the user kept, once per slice. Every delivery appends its labelled entry to the
-	 * target's certification history and writes the confirmed prompt tests, whatever its label.
+	 * target's prompt certification history and writes the confirmed prompt tests, whatever its label.
 	 *
 	 * @return {@code true} if a delivery was attempted
 	 * @throws IOException if the store, the overlays or a file cannot be read or written
@@ -3577,7 +3578,7 @@ public final class Driver implements AutoCloseable
 			if (PortablePaths.isRooted(path))
 				promptSources.add(path);
 		}
-		CertificationRecord record = null;
+		PromptCertificationRecord record = null;
 		HistoryEntry entry;
 		Path target = campaign.header().root().relativize(campaign.header().target());
 		List<DeliveredTest> tests = new ArrayList<>();
@@ -3591,9 +3592,9 @@ public final class Driver implements AutoCloseable
 			else
 				tests.add(withLint.withCalibration(caches));
 		}
-		if (!incumbentKept && request.label() == Outcome.CERTIFIED)
+		if (!incumbentKept && request.label() == Outcome.PROMPT_CERTIFIED)
 		{
-			record = CertificationRecord.of(campaign, campaign.attempt(request.attempt()), selected.snapshot(),
+			record = PromptCertificationRecord.of(campaign, campaign.attempt(request.attempt()), selected.snapshot(),
 				context.promptSources());
 			entry = record;
 		}
@@ -3611,17 +3612,17 @@ public final class Driver implements AutoCloseable
 			Applicability measurement;
 			if (request.attempt() > 0)
 			{
-				CertificationAttempt attempt = campaign.attempt(request.attempt());
+				PromptCertificationAttempt attempt = campaign.attempt(request.attempt());
 				measurement = Applicability.of(attempt, snapshot, current,
-					CertificationParameters.current(attempt.index(), campaign.contract().minimumPassRate()));
+					PromptCertificationParameters.current(attempt.index(), campaign.contract().minimumPassRate()));
 			}
 			else
 				measurement = Applicability.of(snapshot, campaign.identity(), snapshot, current);
 			applicability = SliceReports.combine(delivered.applicability(), measurement);
 		}
-		CertifiedEnvironment environment = null;
+		PromptCertifiedEnvironment environment = null;
 		if (record != null && result instanceof DeliveryResult.Delivered)
-			environment = CertifiedEnvironment.of(record, applicability.unchecked());
+			environment = PromptCertifiedEnvironment.of(record, applicability.unchecked());
 		delivery = new DeliveryReport(result, applicability, environment);
 		return true;
 	}
@@ -3888,7 +3889,7 @@ public final class Driver implements AutoCloseable
 		Overlay working = context.overlays().require(campaign.development().working().snapshot());
 		boolean symbolicLinks = !LinkReport.of(working.fork(), context.editableFiles()).entries().isEmpty();
 		Instant sharedHoldUntil = context.sessions().sharedHoldUntil(context.clock().instant()).orElse(null);
-		CertifiedEnvironment environment = null;
+		PromptCertifiedEnvironment environment = null;
 		if (delivery != null)
 			environment = delivery.environment();
 		StatusReport report = StatusReport.of(campaign,

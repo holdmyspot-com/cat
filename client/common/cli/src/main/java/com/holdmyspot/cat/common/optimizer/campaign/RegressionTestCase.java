@@ -14,7 +14,7 @@ import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
  * @param working the working candidate's latest outcome on the test case, or {@code null} if it has none
  * @param settled {@code true} if the working candidate's failing outcome on the test case was already addressed by an
  *   optimization round that ended without a promotable attempt, so the failure no longer keeps the working candidate
- *   from certification; {@code false} if the outcome is not a failure or no such round ended after it
+ *   from prompt certification; {@code false} if the outcome is not a failure or no such round ended after it
  */
 public record RegressionTestCase(DrawnTestCase testCase, Verdict working, boolean settled)
 {
@@ -25,7 +25,8 @@ public record RegressionTestCase(DrawnTestCase testCase, Verdict working, boolea
 	 * @param working the working candidate's latest outcome on the test case, or {@code null} if it has none
 	 * @param settled {@code true} if the working candidate's failing outcome on the test case was already addressed by
 	 *   an optimization round that ended without a promotable attempt, so the failure no longer keeps the working
-	 *   candidate from certification; {@code false} if the outcome is not a failure or no such round ended after it
+	 *   candidate from prompt certification; {@code false} if the outcome is not a failure or no such round ended after
+	 *   it
 	 * @throws NullPointerException if {@code testCase} is null
 	 * @throws IllegalArgumentException if {@code settled} is {@code true} and {@code working} is not
 	 *   {@link Verdict#FAIL}

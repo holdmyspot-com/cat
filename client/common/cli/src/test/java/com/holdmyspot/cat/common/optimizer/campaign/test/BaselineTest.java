@@ -13,7 +13,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.MeasurementIdentity;
 import com.holdmyspot.cat.common.optimizer.campaign.Purpose;
 import com.holdmyspot.cat.common.optimizer.campaign.Transitions;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.contract.test.TierFixtures;
@@ -88,7 +88,7 @@ public final class BaselineTest
 	{
 		// Requirement: R-D7
 		MeasurementIdentity identity = Builder.confirmedIdentity("model-a");
-		Contract contract = ContractFixtures.contract().withScope(CertificationScope.LATEST_VERSIONS);
+		Contract contract = ContractFixtures.contract().withScope(PromptCertificationScope.LATEST_VERSIONS);
 		requireThat(Baseline.isMet(new IncumbentBaseline(1, identity, Map.of("formatting", counts(50, 0),
 			"plain_list", counts(50, 0), "safety", counts(50, 0))), contract), "every").isTrue();
 		requireThat(Baseline.isMet(new IncumbentBaseline(1, identity, Map.of("formatting", counts(50, 0),
@@ -145,7 +145,7 @@ public final class BaselineTest
 		Campaign campaign = new Builder().confirmed().readyDevelopment().baseline("formatting", 50, 0).
 			baseline("safety", 47, 3).build();
 		Transitions.apply(campaign, new CampaignEvent.Commit(
-			new CapCalibration(ErrorBudget.certificationLevel(1), Contract.DEFAULT_MINIMUM_PASS_RATE, 262), 3,
+			new CapCalibration(ErrorBudget.promptCertificationLevel(1), Contract.DEFAULT_MINIMUM_PASS_RATE, 262), 3,
 			Builder.CONTROL));
 	}
 
@@ -203,9 +203,9 @@ public final class BaselineTest
 	}
 
 	/**
-	 * Verifies that the baseline covers the certification scope's cells, with {@code K} the number of those cells: under
-	 * the weakest-cell scope, cells outside the scope need no trials, and 11 failures of 50 prove the deficiency among
-	 * 2 scope cells but not among the 6 cells of the latest versions.
+	 * Verifies that the baseline covers the prompt certification scope's cells, with {@code K} the number of those cells:
+	 * under the weakest-cell scope, cells outside the scope need no trials, and 11 failures of 50 prove the deficiency
+	 * among 2 scope cells but not among the 6 cells of the latest versions.
 	 */
 	@Test
 	public void baselineCoversScopeCells()
@@ -213,12 +213,12 @@ public final class BaselineTest
 		// Requirement: R-D7
 		// Requirement: R-C11
 		MeasurementIdentity identity = Builder.confirmedIdentity("model-a");
-		Contract weakest = TierFixtures.tieredContract().withScope(CertificationScope.WEAKEST_CELL);
+		Contract weakest = TierFixtures.tieredContract().withScope(PromptCertificationScope.WEAKEST_CELL);
 		IncumbentBaseline deficient = new IncumbentBaseline(1, identity, Map.of(TierFixtures.SMALL_HIGH,
 			counts(39, 11), TierFixtures.SAFETY, counts(50, 0)));
 		requireThat(Baseline.isMet(deficient, weakest), "weakest").isTrue();
 
-		Contract latest = TierFixtures.tieredContract().withScope(CertificationScope.LATEST_VERSIONS);
+		Contract latest = TierFixtures.tieredContract().withScope(PromptCertificationScope.LATEST_VERSIONS);
 		Map<String, CellCounts> every = new HashMap<>();
 		for (String cell : latest.cellIds())
 			every.put(cell, counts(50, 0));

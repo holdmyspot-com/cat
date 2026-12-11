@@ -10,8 +10,8 @@ import com.holdmyspot.cat.common.optimizer.campaign.Candidate;
 import com.holdmyspot.cat.common.optimizer.campaign.ConcurrencyWindows;
 import com.holdmyspot.cat.common.optimizer.campaign.CellCounts;
 import com.holdmyspot.cat.common.optimizer.campaign.CellTier;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationAttempt;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationProcedure;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationAttempt;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationProcedure;
 import com.holdmyspot.cat.common.optimizer.campaign.Pairing;
 import com.holdmyspot.cat.common.optimizer.campaign.DeliveryRequest;
 import com.holdmyspot.cat.common.optimizer.campaign.Development;
@@ -45,7 +45,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.AddedTestCases;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.Generator;
@@ -77,8 +77,8 @@ import java.util.Set;
 /**
  * Builds campaign states without running predecessor transitions.
  * <p>
- * For example, {@code new Builder().confirmed().certificationAttempt(1).cell("safety", 250, 2).build()}
- * returns a campaign whose first certification attempt has 250 passes and 2 failures in {@code safety}.
+ * For example, {@code new Builder().confirmed().promptCertificationAttempt(1).cell("safety", 250, 2).build()}
+ * returns a campaign whose first prompt certification attempt has 250 passes and 2 failures in {@code safety}.
  * <p>
  * Cell counts that a test gives as {@code (passes, failures)} place the failures in the earliest batches. A cell
  * whose counts certify its minimum-pass-rate part, and whose control comparisons the test does not set, has every
@@ -283,15 +283,15 @@ public final class Builder
 	/**
 	 * Confirms a contract.
 	 *
-	 * @param confirmedContract the contract; a contract without a certification scope is confirmed under
-	 *   {@link CertificationScope#LATEST_VERSIONS}
+	 * @param confirmedContract the contract; a contract without a prompt certification scope is confirmed under
+	 *   {@link PromptCertificationScope#LATEST_VERSIONS}
 	 * @param number the lineage number
 	 * @return this builder
 	 */
 	public Builder confirmed(Contract confirmedContract, int number)
 	{
 		if (confirmedContract.profiles().scope() == null)
-			confirmedContract = confirmedContract.withScope(CertificationScope.LATEST_VERSIONS);
+			confirmedContract = confirmedContract.withScope(PromptCertificationScope.LATEST_VERSIONS);
 		this.contract = confirmedContract;
 		this.lineage = number;
 		identity = withContract(identity);
@@ -618,7 +618,7 @@ public final class Builder
 	}
 
 	/**
-	 * Records a condition that makes certification unavailable under the lineage.
+	 * Records a condition that makes prompt certification unavailable under the lineage.
 	 *
 	 * @param value the outcome
 	 * @return this builder
@@ -828,16 +828,16 @@ public final class Builder
 	}
 
 	/**
-	 * Returns the builder of a certification attempt, creating it and any earlier missing attempts.
+	 * Returns the builder of a prompt certification attempt, creating it and any earlier missing attempts.
 	 * <p>
 	 * A new attempt is running and tests the working candidate under the current lineage and identity, with the
 	 * {@link Boundaries#standard(int) standard} boundaries. Earlier attempts created implicitly ended
 	 * {@link Outcome#INCONCLUSIVE} with no outcomes.
 	 *
-	 * @param index the certification index
+	 * @param index the prompt certification index
 	 * @return the attempt's builder
 	 */
-	public AttemptBuilder certificationAttempt(int index)
+	public AttemptBuilder promptCertificationAttempt(int index)
 	{
 		while (attempts.size() < index)
 		{
@@ -892,7 +892,7 @@ public final class Builder
 		}
 		Development state = new Development(working, series, development, failures, diagnosis, round, promptAuthor,
 			reviewPoints, TestCaseOutcomes.fromFailures(failures), predecessor, List.of(), stalls);
-		List<CertificationAttempt> built = new ArrayList<>();
+		List<PromptCertificationAttempt> built = new ArrayList<>();
 		for (AttemptBuilder attempt : attempts)
 			built.add(attempt.toAttempt());
 		ConcurrencyWindows builtWindows = windows;
@@ -909,7 +909,7 @@ public final class Builder
 	 *
 	 * @param number the lineage's number
 	 * @param regressions the regression set
-	 * @param conditions the conditions that make certification unavailable
+	 * @param conditions the conditions that make prompt certification unavailable
 	 * @param addedTestCases the development test cases added to the lineage's tests
 	 * @return the lineage
 	 */
@@ -931,7 +931,7 @@ public final class Builder
 	}
 
 	/**
-	 * Builds one certification attempt.
+	 * Builds one prompt certification attempt.
 	 */
 	public final class AttemptBuilder
 	{
@@ -951,7 +951,7 @@ public final class Builder
 		/**
 		 * Creates a builder for a running attempt.
 		 *
-		 * @param index the certification index
+		 * @param index the prompt certification index
 		 */
 		private AttemptBuilder(int index)
 		{
@@ -959,7 +959,7 @@ public final class Builder
 		}
 
 		/**
-		 * Sets a cell's certification counts.
+		 * Sets a cell's prompt certification counts.
 		 *
 		 * @param cell the cell identifier
 		 * @param passes the passes
@@ -1131,7 +1131,7 @@ public final class Builder
 		 * passed, with no candidate formal trial waiting for a reference trial.
 		 *
 		 * @param cell the cell identifier
-		 * @param level the attempt's certification level
+		 * @param level the attempt's prompt certification level
 		 * @return the comparisons
 		 */
 		private Pairing passedComparisons(String cell, SignificanceLevel level)
@@ -1148,7 +1148,7 @@ public final class Builder
 		 *
 		 * @return the attempt
 		 */
-		private CertificationAttempt toAttempt()
+		private PromptCertificationAttempt toAttempt()
 		{
 			List<String> cells = CellTier.scopeCellIds(contract);
 			DecisionBoundaries frozen = boundaries;
@@ -1166,9 +1166,9 @@ public final class Builder
 			MeasurementIdentity frozenBaselineIdentity = incumbentIdentity;
 			if (frozenBaselineIdentity == null)
 				frozenBaselineIdentity = frozenIdentity;
-			CertificationProcedure procedure = new CertificationProcedure(
+			PromptCertificationProcedure procedure = new PromptCertificationProcedure(
 				ErrorBudget.improvementLevel(index, cells.size()), baselineIndex, frozenBaselineIdentity,
-				cells, frozen, CertificationProcedure.BETS, CertificationProcedure.ALLOCATION_POLICY);
+				cells, frozen, PromptCertificationProcedure.BETS, PromptCertificationProcedure.ALLOCATION_POLICY);
 			List<FailureGroup> groups = attemptGroups;
 			if (groups == null)
 			{
@@ -1180,7 +1180,7 @@ public final class Builder
 			Map<String, Pairing> frozenControlPairings = new LinkedHashMap<>(controlPairings);
 			Map<String, Pairing> frozenIncumbentPairings = new LinkedHashMap<>(incumbentPairings);
 			boolean comparesIncumbent = !frozenCandidate.snapshot().equals(INCUMBENT);
-			// When the minimum pass rate implies the comparisons, a certified cell has no pairs
+			// When the minimum pass rate implies the comparisons, a prompt certified cell has no pairs
 			boolean comparesReferences = !PairedComparison.isImpliedBy(frozen.minimumPassRate());
 			for (Map.Entry<String, CellCounts> entry : counts.entrySet())
 			{
@@ -1193,7 +1193,7 @@ public final class Builder
 				if (comparesIncumbent && !frozenIncumbentPairings.containsKey(cell))
 					frozenIncumbentPairings.put(cell, passedComparisons(cell, frozen.level()));
 			}
-			return new CertificationAttempt(index, number, frozenCandidate, frozenIdentity, procedure, CONTROL, counts,
+			return new PromptCertificationAttempt(index, number, frozenCandidate, frozenIdentity, procedure, CONTROL, counts,
 				frozenControlPairings, frozenIncumbentPairings, attemptFailures,
 				new DrawStream.State(DrawStream.Kind.FORMAL, index, 0, true), attemptOutcome, groups);
 		}

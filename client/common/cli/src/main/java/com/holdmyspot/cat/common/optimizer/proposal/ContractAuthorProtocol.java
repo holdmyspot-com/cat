@@ -772,7 +772,7 @@ public final class ContractAuthorProtocol
 	/**
 	 * Validates what a contract author session left and computes its trial profiles: the proposal file and the
 	 * draft directory in the session's project. A capability ranking in the proposal file, which the user's feedback
-	 * supplies, replaces the shipped one; the profiles of a described certification scope become the contract's
+	 * supplies, replaces the shipped one; the profiles of a described prompt certification scope become the contract's
 	 * described profiles. References to the session's project directory in the proposal file's text name the user's
 	 * project in both the proposal and its saved derivation. Each generated value of a new test case receives its
 	 * seed and version in the draft directory's values file.

@@ -6,8 +6,8 @@ import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.statistics.DecisionBoundaries;
 import com.holdmyspot.cat.common.optimizer.statistics.PairedComparison;
-import com.holdmyspot.cat.common.secrets.CertificationAttemptAccess;
-import com.holdmyspot.cat.common.secrets.CertificationAttemptSecrets;
+import com.holdmyspot.cat.common.secrets.PromptCertificationAttemptAccess;
+import com.holdmyspot.cat.common.secrets.PromptCertificationAttemptSecrets;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -19,14 +19,14 @@ import java.util.Map;
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
- * @param index the certification index {@code i}, assigned at commit and never changed
+ * @param index the prompt certification index {@code i}, assigned at commit and never changed
  * @param lineage the number of the confirmed-contract history that the attempt belongs to
  * @param candidate the frozen candidate
  * @param identity the measurement conditions that the attempt was measured under
  * @param procedure the frozen procedure
  * @param control the snapshot that the attempt's control trials run: the incumbent with every target prompt file
  *   emptied
- * @param counts the certification outcomes included in evidence per cell (prompt test and trial profile)
+ * @param counts the prompt certification outcomes included in evidence per cell (prompt test and trial profile)
  * @param controlPairings the pairing of candidate formal trials with control trials per cell; a cell without an entry
  *   has {@link Pairing#EMPTY no formal trials and no comparisons}
  * @param incumbentPairings the pairing of candidate formal trials with incumbent trials per cell; a cell without an
@@ -39,17 +39,17 @@ import java.util.Map;
  *   ended {@link Outcome#BELOW_MINIMUM below minimum} or {@link Outcome#INCONCLUSIVE inconclusive} with formal
  *   failures
  */
-public record CertificationAttempt(int index, int lineage, Candidate candidate, MeasurementIdentity identity,
-	CertificationProcedure procedure, Sha256 control, Map<String, CellCounts> counts,
+public record PromptCertificationAttempt(int index, int lineage, Candidate candidate, MeasurementIdentity identity,
+	PromptCertificationProcedure procedure, Sha256 control, Map<String, CellCounts> counts,
 	Map<String, Pairing> controlPairings, Map<String, Pairing> incumbentPairings, List<Failure> failures,
 	DrawStream.State formalStream, Outcome outcome, List<FailureGroup> groups)
 {
 	static
 	{
-		CertificationAttemptSecrets.setCertificationAttemptAccess(new CertificationAttemptAccess()
+		PromptCertificationAttemptSecrets.setPromptCertificationAttemptAccess(new PromptCertificationAttemptAccess()
 		{
 			@Override
-			public CertificationAttempt end(CertificationAttempt attempt, Outcome ending)
+			public PromptCertificationAttempt end(PromptCertificationAttempt attempt, Outcome ending)
 			{
 				return attempt.end(ending);
 			}
@@ -59,14 +59,14 @@ public record CertificationAttempt(int index, int lineage, Candidate candidate, 
 	/**
 	 * Creates an attempt.
 	 *
-	 * @param index the certification index {@code i}, assigned at commit and never changed
+	 * @param index the prompt certification index {@code i}, assigned at commit and never changed
 	 * @param lineage the number of the confirmed-contract history that the attempt belongs to
 	 * @param candidate the frozen candidate
 	 * @param identity the measurement conditions that the attempt was measured under
 	 * @param procedure the frozen procedure
 	 * @param control the snapshot that the attempt's control trials run: the incumbent with every target prompt file
 	 *   emptied
-	 * @param counts the certification outcomes included in evidence per cell (prompt test and trial profile)
+	 * @param counts the prompt certification outcomes included in evidence per cell (prompt test and trial profile)
 	 * @param controlPairings the pairing of candidate formal trials with control trials per cell
 	 * @param incumbentPairings the pairing of candidate formal trials with incumbent trials per cell
 	 * @param failures the formal failures, in adoption order
@@ -78,7 +78,7 @@ public record CertificationAttempt(int index, int lineage, Candidate candidate, 
 	 *   {@code lineage} are not positive, a cell's counts exceed the cap, a cell's paired and unpaired candidate
 	 *   formal trials exceed its counted outcomes, or a running attempt has groups
 	 */
-	public CertificationAttempt
+	public PromptCertificationAttempt
 	{
 		requireThat(index, "index").isPositive();
 		requireThat(lineage, "lineage").isPositive();
@@ -112,7 +112,7 @@ public record CertificationAttempt(int index, int lineage, Candidate candidate, 
 	}
 
 	/**
-	 * Returns a cell's outcomes included in certification evidence.
+	 * Returns a cell's outcomes included in prompt certification evidence.
 	 *
 	 * @param cell the cell's identifier
 	 * @return the counts, empty if the cell has no outcomes
@@ -127,7 +127,7 @@ public record CertificationAttempt(int index, int lineage, Candidate candidate, 
 	/**
 	 * Requires that no cell pairs more candidate formal trials than it counted.
 	 *
-	 * @param counts the certification outcomes included in evidence per cell
+	 * @param counts the prompt certification outcomes included in evidence per cell
 	 * @param pairings the pairing of candidate formal trials with one kind of reference trial per cell
 	 * @param name the name of {@code pairings}
 	 * @throws IllegalArgumentException if a cell's paired and unpaired candidate formal trials exceed its counted
@@ -181,10 +181,10 @@ public record CertificationAttempt(int index, int lineage, Candidate candidate, 
 	 *
 	 * @return the parameters
 	 */
-	public CertificationParameters parameters()
+	public PromptCertificationParameters parameters()
 	{
 		DecisionBoundaries boundaries = procedure.boundaries();
-		return new CertificationParameters(boundaries.minimumPassRate(), PairedComparison.MARGIN, boundaries.level());
+		return new PromptCertificationParameters(boundaries.minimumPassRate(), PairedComparison.MARGIN, boundaries.level());
 	}
 
 	/**
@@ -207,16 +207,16 @@ public record CertificationAttempt(int index, int lineage, Candidate candidate, 
 	 * @throws NullPointerException if {@code ending} is null
 	 * @throws IllegalStateException if the attempt has ended
 	 */
-	CertificationAttempt end(Outcome ending)
+	PromptCertificationAttempt end(Outcome ending)
 	{
 		requireThat(ending, "ending").isNotNull();
 
 		if (outcome != null)
-			throw new IllegalStateException("Certification attempt " + index + " already ended " + outcome.label());
+			throw new IllegalStateException("Prompt certification attempt " + index + " already ended " + outcome.label());
 		List<FailureGroup> ended = List.of();
 		if (ending == Outcome.BELOW_MINIMUM || ending == Outcome.INCONCLUSIVE)
 			ended = FailureGroup.of(failures);
-		return new CertificationAttempt(index, lineage, candidate, identity, procedure, control, counts,
+		return new PromptCertificationAttempt(index, lineage, candidate, identity, procedure, control, counts,
 			controlPairings, incumbentPairings, failures, formalStream, ending, ended);
 	}
 
@@ -251,11 +251,11 @@ public record CertificationAttempt(int index, int lineage, Candidate candidate, 
 	 * @param group the updated group
 	 * @return the updated attempt
 	 */
-	CertificationAttempt withGroup(int number, FailureGroup group)
+	PromptCertificationAttempt withGroup(int number, FailureGroup group)
 	{
 		List<FailureGroup> updated = new ArrayList<>(groups);
 		updated.set(number - 1, group);
-		return new CertificationAttempt(index, lineage, candidate, identity, procedure, control, counts,
+		return new PromptCertificationAttempt(index, lineage, candidate, identity, procedure, control, counts,
 			controlPairings, incumbentPairings, failures, formalStream, outcome, updated);
 	}
 
@@ -263,18 +263,18 @@ public record CertificationAttempt(int index, int lineage, Candidate candidate, 
 	 * Returns this running attempt with updated evidence.
 	 *
 	 * @param identity the measurement conditions that the attempt was measured under
-	 * @param counts the certification outcomes included in evidence per cell
+	 * @param counts the prompt certification outcomes included in evidence per cell
 	 * @param controlPairings the pairing of candidate formal trials with control trials per cell
 	 * @param incumbentPairings the pairing of candidate formal trials with incumbent trials per cell
 	 * @param failures the formal failures, in adoption order
 	 * @param formalStream the attempt's formal draw stream
 	 * @return the updated attempt
 	 */
-	CertificationAttempt withEvidence(MeasurementIdentity identity, Map<String, CellCounts> counts,
+	PromptCertificationAttempt withEvidence(MeasurementIdentity identity, Map<String, CellCounts> counts,
 		Map<String, Pairing> controlPairings, Map<String, Pairing> incumbentPairings, List<Failure> failures,
 		DrawStream.State formalStream)
 	{
-		return new CertificationAttempt(index, lineage, candidate, identity, procedure, control, counts,
+		return new PromptCertificationAttempt(index, lineage, candidate, identity, procedure, control, counts,
 			controlPairings, incumbentPairings, failures, formalStream, outcome, groups);
 	}
 
@@ -286,7 +286,7 @@ public record CertificationAttempt(int index, int lineage, Candidate candidate, 
 	 * @param pairing the cell's updated pairing
 	 * @return the updated attempt
 	 */
-	CertificationAttempt withPairing(Reference reference, String cell, Pairing pairing)
+	PromptCertificationAttempt withPairing(Reference reference, String cell, Pairing pairing)
 	{
 		Map<String, Pairing> updated = new LinkedHashMap<>(pairings(reference));
 		updated.put(cell, pairing);

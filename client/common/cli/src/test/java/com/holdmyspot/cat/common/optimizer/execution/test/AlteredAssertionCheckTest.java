@@ -37,7 +37,7 @@ public final class AlteredAssertionCheckTest
 	private static final String CODEX = "codex";
 	private static final String CLAUDE_LOW = "claude-low";
 	private static final int TUNING_TRIALS = SelectionFixture.TRIALS;
-	private static final int CERTIFICATION_TRIALS = 59;
+	private static final int ASSERTION_CERTIFICATION_SIZE = 59;
 	private static final Pattern TRIAL = Pattern.compile("\\[t(\\d+)] Reply");
 	private final SelectionFixture fixture = new SelectionFixture();
 
@@ -138,7 +138,7 @@ public final class AlteredAssertionCheckTest
 		EvaluatorSelectionResult tuned = run(first, Optional.empty(), claude(first));
 
 		List<SessionRequest> evaluations = alteredEvaluations(first);
-		requireThat(evaluations.size(), "firstCampaign").isEqualTo((TUNING_TRIALS + CERTIFICATION_TRIALS) * 3);
+		requireThat(evaluations.size(), "firstCampaign").isEqualTo((TUNING_TRIALS + ASSERTION_CERTIFICATION_SIZE) * 3);
 		requireThat(tuningChecks(evaluations).size(), "tuningChecks").isEqualTo(TUNING_TRIALS * 3);
 		for (int condition = 1; condition <= 3; ++condition)
 		{
@@ -157,7 +157,7 @@ public final class AlteredAssertionCheckTest
 			"alteredTextSessions").isEqualTo(0L);
 		List<SessionRequest> later = alteredEvaluations(second);
 		requireThat(tuningChecks(later), "tuningChecksOfReusedEntry").isEmpty();
-		requireThat(later.size(), "reusedCampaign").isEqualTo(CERTIFICATION_TRIALS * 3);
+		requireThat(later.size(), "reusedCampaign").isEqualTo(ASSERTION_CERTIFICATION_SIZE * 3);
 	}
 
 	/**
@@ -188,14 +188,14 @@ public final class AlteredAssertionCheckTest
 	}
 
 	/**
-	 * Verifies that the check runs on each new set of 59 assertion certification trials before the tier evaluates the
+	 * Verifies that the check runs on each new set of 59 trials of assertion certification before the tier evaluates the
 	 * first of them, with the altered texts that the entry already holds.
 	 *
 	 * @throws IOException          if a session or a directory fails
 	 * @throws InterruptedException if the operation is interrupted
 	 */
 	@Test
-	public void runsOnCertificationSetBeforeEvaluation() throws IOException, InterruptedException
+	public void runsOnTrialSetBeforeEvaluation() throws IOException, InterruptedException
 	{
 		// Requirement: R-L35
 		SelectionScript script = script().conditions(2);
@@ -220,8 +220,8 @@ public final class AlteredAssertionCheckTest
 			else if (firstPlain < 0)
 				firstPlain = i;
 		}
-		requireThat(checked, "checkedCertificationEvaluations").isEqualTo(CERTIFICATION_TRIALS * 2);
-		requireThat(firstPlain, "firstCertificationEvaluation").isGreaterThan(lastCheck);
+		requireThat(checked, "checkedAssertionCertificationEvaluations").isEqualTo(ASSERTION_CERTIFICATION_SIZE * 2);
+		requireThat(firstPlain, "firstAssertionCertificationEvaluation").isGreaterThan(lastCheck);
 		requireThat(script.checks.stream().filter(request -> request.role() != SessionRole.EVALUATOR).count(),
 			"alteredTextSessions").isEqualTo(1L);
 	}
@@ -283,14 +283,14 @@ public final class AlteredAssertionCheckTest
 		Map<String, Integer> byModel = new HashMap<>();
 		for (SessionRequest request : alteredEvaluations(script))
 			byModel.merge(request.profile().model(), 1, Integer::sum);
-		int perHarness = (TUNING_TRIALS + CERTIFICATION_TRIALS) * 2;
+		int perHarness = (TUNING_TRIALS + ASSERTION_CERTIFICATION_SIZE) * 2;
 		requireThat(byModel, "checkSessionsByModel").isEqualTo(Map.of(CLAUDE_LOW, perHarness, "codex-low", perHarness));
 		requireThat(script.checks.stream().filter(request -> request.role() != SessionRole.EVALUATOR).count(),
 			"alteredTextSessions").isEqualTo(2L);
 	}
 
 	/**
-	 * Verifies that a validation attempt records the result of the check on its set of assertion certification trials,
+	 * Verifies that a validation attempt records the result of the check on its set of trials of assertion certification,
 	 * which is independent of the entry's result on the assertion tuning trials.
 	 *
 	 * @throws IOException          if a session or a directory fails
@@ -305,7 +305,7 @@ public final class AlteredAssertionCheckTest
 		requireThat(only(passed).validation().attempts().getFirst().alteredCheck(), "passingSet").
 			isEqualTo(AlteredAssertionCheckResult.PASSED);
 
-		// The evaluator reads the second altered text as the original on the first set of certification trials only
+		// The evaluator reads the second altered text as the original on the first set of assertion certification only
 		SelectionScript replaced = script().conditions(2).altering(AlteredAssertionCheckTest::firstSetIgnoresTheText);
 		EvaluatorSelectionResult recovered = run(replaced, Optional.empty(), claude(replaced));
 		requireThat(only(recovered).validation().attempts().getFirst().alteredCheck(), "replacementSet").
@@ -323,7 +323,7 @@ public final class AlteredAssertionCheckTest
 	public void rewrittenTextIsCheckedAgain() throws IOException, InterruptedException
 	{
 		// Requirement: R-L35
-		// The cheapest tier reads certification trial 105 wrongly under the original text only
+		// The cheapest tier reads assertion certification trial 105 wrongly under the original text only
 		SelectionScript script = new SelectionScript(fixture, evaluation ->
 		{
 			String expected = SelectionFixture.expectedOf(evaluation.trial());
@@ -343,7 +343,7 @@ public final class AlteredAssertionCheckTest
 	}
 
 	/**
-	 * Verifies that the check runs again on a set of assertion certification trials that voiding changed: the only
+	 * Verifies that the check runs again on a set of trials of assertion certification that voiding changed: the only
 	 * trial on which an altered text drew a differing verdict is voided and replaced, so the set no longer passes, a
 	 * replacement set is written and checked, and the tier evaluates the replacement set's trials.
 	 *
@@ -354,7 +354,8 @@ public final class AlteredAssertionCheckTest
 	public void setChangedByVoidingIsCheckedAgain() throws IOException, InterruptedException
 	{
 		// Requirement: R-L35
-		// The cheapest tier and the xhigh tier both read certification trial 105 against the author's expected verdict
+		// The cheapest tier and the xhigh tier both read assertion certification trial 105 against the author's expected
+		// verdict
 		SelectionScript script = new SelectionScript(fixture, evaluation ->
 		{
 			String expected = SelectionFixture.expectedOf(evaluation.trial());
@@ -375,10 +376,10 @@ public final class AlteredAssertionCheckTest
 		EvaluatorSelectionResult result = run(script, Optional.empty(), claude(script));
 
 		EvaluatorSelectionResult.HarnessSelection selection = only(result);
-		requireThat(certificationSets(script).size(), "sets").isEqualTo(2);
+		requireThat(assertionCertificationSets(script).size(), "sets").isEqualTo(2);
 		EvaluatorSelectionResult.Attempt attempt = selection.validation().attempts().getFirst();
 		requireThat(attempt.alteredCheck(), "check").isEqualTo(AlteredAssertionCheckResult.PASSED);
-		requireThat(attempt.trials().size(), "trials").isEqualTo(CERTIFICATION_TRIALS);
+		requireThat(attempt.trials().size(), "trials").isEqualTo(ASSERTION_CERTIFICATION_SIZE);
 		for (MadeUpTrial trial : attempt.trials())
 			requireThat(trial.id(), "trialId").contains("t2");
 		requireThat(attempt.mismatches().isEmpty(), "noMismatch").isTrue();
@@ -388,7 +389,7 @@ public final class AlteredAssertionCheckTest
 
 	/**
 	 * Returns the verdict of an evaluator that ignores the second altered text on the first set of assertion
-	 * certification trials, and reads every other altered text as a different assertion.
+	 * assertion certification, and reads every other altered text as a different assertion.
 	 *
 	 * @param evaluation what the evaluator is asked
 	 * @return the verdict
@@ -402,7 +403,7 @@ public final class AlteredAssertionCheckTest
 	}
 
 	/**
-	 * Verifies that a set of assertion certification trials that fails the check is not used: a fresh session of the
+	 * Verifies that a set of trials of assertion certification that fails the check is not used: a fresh session of the
 	 * contract author writes a replacement set that sees the altered texts that drew no differing verdict and no
 	 * verdict, the check runs on the replacement, and only the replacement's trials are evaluated.
 	 *
@@ -410,7 +411,7 @@ public final class AlteredAssertionCheckTest
 	 * @throws InterruptedException if the operation is interrupted
 	 */
 	@Test
-	public void failedCertificationSetIsReplaced() throws IOException, InterruptedException
+	public void failedTrialSetIsReplaced() throws IOException, InterruptedException
 	{
 		// Requirement: R-L35
 		SelectionScript script = script().conditions(2).altering(AlteredAssertionCheckTest::firstSetIgnoresTheText);
@@ -419,12 +420,12 @@ public final class AlteredAssertionCheckTest
 		EvaluatorSelectionResult.HarnessSelection selection = only(result);
 		EvaluatorSelectionResult.Attempt attempt = selection.validation().attempts().getFirst();
 		requireThat(attempt.alteredCheck(), "check").isEqualTo(AlteredAssertionCheckResult.PASSED);
-		requireThat(attempt.trials().size(), "trials").isEqualTo(CERTIFICATION_TRIALS);
+		requireThat(attempt.trials().size(), "trials").isEqualTo(ASSERTION_CERTIFICATION_SIZE);
 		for (MadeUpTrial trial : attempt.trials())
 			requireThat(trial.id(), "trialId").contains("t2");
 		requireThat(selection.evaluator().model(), "evaluator").isEqualTo(CLAUDE_LOW);
 		requireThat(selection.reason(), "reason").isNull();
-		List<SessionRequest> sets = certificationSets(script);
+		List<SessionRequest> sets = assertionCertificationSets(script);
 		requireThat(sets.size(), "sets").isEqualTo(2);
 		String second = sets.get(1).turns().getFirst();
 		requireThat(second, "replacementTurn").contains("Altered condition 2 of version 0.").
@@ -435,7 +436,7 @@ public final class AlteredAssertionCheckTest
 	}
 
 	/**
-	 * Verifies that the first set and two replacement sets of assertion certification trials make three checks, and
+	 * Verifies that the first set and two replacement sets of trials of assertion certification make three checks, and
 	 * that when the third set also fails the entry's check is recorded as failed and the harness's xhigh-tier evaluator
 	 * is its evaluator, with the reason that the check failed and the text that the user wrote.
 	 *
@@ -443,7 +444,7 @@ public final class AlteredAssertionCheckTest
 	 * @throws InterruptedException if the operation is interrupted
 	 */
 	@Test
-	public void thirdFailedCertificationSetFallsBack() throws IOException, InterruptedException
+	public void thirdFailedTrialSetFallsBack() throws IOException, InterruptedException
 	{
 		// Requirement: R-L35
 		SelectionScript script = script().conditions(2).altering(evaluation ->
@@ -456,7 +457,7 @@ public final class AlteredAssertionCheckTest
 		EvaluatorSelectionResult result = run(script, Optional.empty(), claude(script));
 
 		EvaluatorSelectionResult.HarnessSelection selection = only(result);
-		requireThat(certificationSets(script).size(), "sets").isEqualTo(3);
+		requireThat(assertionCertificationSets(script).size(), "sets").isEqualTo(3);
 		requireThat(selection.evaluator().agent(), "agent").isEqualTo(AssertionEvaluatorTiers.XHIGH_AGENT);
 		requireThat(selection.reason(), "reason").isEqualTo(EvaluatorSelection.ALTERED_CHECK_FAILED);
 		requireThat(selection.assertionText(), "assertionText").isEqualTo(SelectionFixture.ORIGINAL_TEXT);
@@ -510,7 +511,7 @@ public final class AlteredAssertionCheckTest
 
 	/**
 	 * Verifies that when the third assertion tuning set also fails the check, the harness's xhigh-tier evaluator is
-	 * its evaluator with the reason that the check failed, and that no assertion certification trial is written.
+	 * its evaluator with the reason that the check failed, and that no trial of assertion certification is written.
 	 *
 	 * @throws IOException          if a session or a directory fails
 	 * @throws InterruptedException if the operation is interrupted
@@ -525,7 +526,7 @@ public final class AlteredAssertionCheckTest
 
 		EvaluatorSelectionResult.HarnessSelection selection = only(result);
 		requireThat(tuningSets(script).size(), "sets").isEqualTo(3);
-		requireThat(certificationSets(script).size(), "certificationSets").isEqualTo(0);
+		requireThat(assertionCertificationSets(script).size(), "assertionCertificationSets").isEqualTo(0);
 		requireThat(selection.evaluator().agent(), "agent").isEqualTo(AssertionEvaluatorTiers.XHIGH_AGENT);
 		requireThat(selection.reason(), "reason").isEqualTo(EvaluatorSelection.ALTERED_CHECK_FAILED);
 		requireThat(selection.assertionText(), "assertionText").isEqualTo(SelectionFixture.ORIGINAL_TEXT);
@@ -534,12 +535,12 @@ public final class AlteredAssertionCheckTest
 	}
 
 	/**
-	 * Returns the sessions that wrote a set of assertion certification trials, in order.
+	 * Returns the sessions that wrote a set of trials of assertion certification, in order.
 	 *
 	 * @param script the script
 	 * @return the requests
 	 */
-	private static List<SessionRequest> certificationSets(SelectionScript script)
+	private static List<SessionRequest> assertionCertificationSets(SelectionScript script)
 	{
 		return script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).stream().
 			filter(request -> request.turns().getFirst().contains("Write exactly 59 made-up trials")).toList();
@@ -650,7 +651,7 @@ public final class AlteredAssertionCheckTest
 
 	/**
 	 * Returns a script whose assertion evaluator reads every trial as its expected verdict, so that each tier agrees
-	 * with every assertion tuning trial and every assertion certification trial.
+	 * with every assertion tuning trial and every trial of assertion certification.
 	 *
 	 * @return the script
 	 */

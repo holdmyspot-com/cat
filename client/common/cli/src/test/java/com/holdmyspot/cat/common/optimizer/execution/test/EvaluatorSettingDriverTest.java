@@ -330,12 +330,12 @@ public final class EvaluatorSettingDriverTest
 	}
 
 	/**
-	 * Returns the changes that make a certification stale.
+	 * Returns the changes that make an evaluator setting stale.
 	 *
 	 * @return the change to the harness's agents
 	 */
 	@DataProvider
-	public Object[][] staleCertifications()
+	public Object[][] staleEvaluatorSettings()
 	{
 		return new Object[][]
 			{
@@ -347,14 +347,14 @@ public final class EvaluatorSettingDriverTest
 
 	/**
 	 * Verifies that an assertion whose certified agent no longer resolves to the recorded model and effort is
-	 * evaluated under the xhigh evaluator, while an assertion whose certification holds keeps its evaluator.
+	 * evaluated under the xhigh evaluator, while an assertion whose evaluator setting holds keeps its evaluator.
 	 *
 	 * @param change what happened to the first assertion's agent
 	 * @param now the agent's current resolution, or {@code null} if it no longer exists
 	 * @throws IOException if the test directory cannot be used
 	 */
-	@Test(dataProvider = "staleCertifications")
-	public void staleCertificationFallsBackToXhigh(String change, AssertionEvaluatorTierResolution now)
+	@Test(dataProvider = "staleEvaluatorSettings")
+	public void staleEvaluatorSettingFallsBackToXhigh(String change, AssertionEvaluatorTierResolution now)
 		throws IOException
 	{
 		// Requirement: R-L32

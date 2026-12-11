@@ -597,8 +597,8 @@ public final class ProposalCheck
 		List<ScopeCondition> scopeConditions = findings.scopeConditions(scopeNode);
 		List<TrialProfile> restriction = findings.profileRestriction(
 			proposalFile.remove(Findings.PROFILE_RESTRICTION));
-		List<TrialProfile> described = findings.certificationProfiles(
-			proposalFile.remove(Findings.CERTIFICATION_PROFILES));
+		List<TrialProfile> described = findings.promptCertificationProfiles(
+			proposalFile.remove(Findings.PROMPT_CERTIFICATION_PROFILES));
 		Optional<CapabilityRanking> ranking = findings.capabilityRanking(proposalFile.remove(Findings.CAPABILITY_RANKING));
 		if (proposalFile.remove(ProposalSchema.TRIAL_PROFILES) != null)
 		{

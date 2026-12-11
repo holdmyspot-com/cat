@@ -33,9 +33,9 @@ public enum OptimizationStage
 	 */
 	BASELINE,
 	/**
-	 * Certification attempts, with their control and incumbent trials.
+	 * Prompt certification attempts, with their control and incumbent trials.
 	 */
-	CERTIFICATION,
+	PROMPT_CERTIFICATION,
 	/**
 	 * The audit of a certified assertion.
 	 */
@@ -67,7 +67,7 @@ public enum OptimizationStage
 		{
 			case DEVELOPMENT, RACE, DIAGNOSTIC, PROMOTION, REPRODUCTION -> DEVELOPMENT;
 			case BASELINE -> BASELINE;
-			case FORMAL, CONTROL, INCUMBENT -> CERTIFICATION;
+			case FORMAL, CONTROL, INCUMBENT -> PROMPT_CERTIFICATION;
 		};
 	}
 }

@@ -205,32 +205,32 @@ final class ReportJson
 	 */
 	private static void evaluators(ObjectNode root, EvaluatorReport evaluators)
 	{
-		ArrayNode certifications = root.putArray("evaluator_certifications");
-		for (EvaluatorCertification certification : evaluators.certifications())
+		ArrayNode settings = root.putArray("evaluator_settings");
+		for (EvaluatorSettingEntry entry : evaluators.settings())
 		{
-			ObjectNode element = certifications.addObject();
-			element.put("harness", certification.harness().commandName());
-			element.put("test", certification.test());
-			element.put("assertion", certification.assertion());
-			element.put("tier", certification.tier());
-			element.put("agent", certification.agent());
-			putText(element, "model", certification.model());
-			putText(element, "effort", certification.effort());
-			putText(element, "reason", certification.reason());
-			putText(element, "stale", certification.stale());
-			if (certification.xhigh())
+			ObjectNode element = settings.addObject();
+			element.put("harness", entry.harness().commandName());
+			element.put("test", entry.test());
+			element.put("assertion", entry.assertion());
+			element.put("tier", entry.tier());
+			element.put("agent", entry.agent());
+			putText(element, "model", entry.model());
+			putText(element, "effort", entry.effort());
+			putText(element, "reason", entry.reason());
+			putText(element, "stale", entry.stale());
+			if (entry.xhigh())
 			{
-				element.putNull("certification_trials");
+				element.putNull("assertion_certification_size");
 				element.putNull("pilot_trials");
 				element.putNull("audited_agreements");
 			}
 			else
 			{
-				element.put("certification_trials", AssertionEvaluatorSetting.CERTIFICATION_TRIALS);
-				element.put("pilot_trials", certification.pilotTrials());
-				element.put("audited_agreements", certification.auditedAgreements());
+				element.put("assertion_certification_size", AssertionEvaluatorSetting.ASSERTION_CERTIFICATION_SIZE);
+				element.put("pilot_trials", entry.pilotTrials());
+				element.put("audited_agreements", entry.auditedAgreements());
 			}
-			element.put("statement", certification.statement());
+			element.put("statement", entry.statement());
 		}
 		ArrayNode shares = root.putArray("evaluator_shares");
 		for (EvaluatorShares share : evaluators.shares())
@@ -558,7 +558,7 @@ final class ReportJson
 	}
 
 	/**
-	 * Adds the certification scope and each test's weakest cell and development cells.
+	 * Adds the prompt certification scope and each test's weakest cell and development cells.
 	 *
 	 * @param root the root
 	 * @param tier the cells, or {@code null} before a contract is confirmed

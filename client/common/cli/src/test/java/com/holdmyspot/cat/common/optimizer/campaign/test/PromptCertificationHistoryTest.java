@@ -5,21 +5,21 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.campaign.Applicability;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationHistory;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationParameters;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationRecord;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationRecord.CellResult;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationHistory;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationParameters;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationRecord;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationRecord.CellResult;
 import com.holdmyspot.cat.common.optimizer.campaign.DeliveryEntry;
 import com.holdmyspot.cat.common.optimizer.campaign.DeliveryLabel;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementCondition;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementIdentity;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.PromptConfiguration;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestLocations;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
-import com.holdmyspot.cat.common.optimizer.store.CertificationHistoryJson;
+import com.holdmyspot.cat.common.optimizer.store.PromptCertificationHistoryJson;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -38,13 +38,21 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Tests the certification history that a target keeps beside its prompt test configuration, and the file that holds
- * it.
+ * Tests the prompt certification history that a target keeps beside its prompt test configuration, and the file that
+ * holds it.
  */
-public final class CertificationHistoryTest
+public final class PromptCertificationHistoryTest
 {
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 	private static final Path TARGET = Path.of("CLAUDE.md");
+	/**
+	 * The property that earlier versions stored for the number of a prompt certification.
+	 */
+	private static final String EARLIER_INDEX = "certification_index";
+	/**
+	 * The delivery label that earlier versions stored for a prompt certified delivery.
+	 */
+	private static final String EARLIER_LABEL = "certified";
 	/**
 	 * A trial plugin that the user installed.
 	 */
@@ -54,12 +62,12 @@ public final class CertificationHistoryTest
 	/**
 	 * Creates the test.
 	 */
-	public CertificationHistoryTest()
+	public PromptCertificationHistoryTest()
 	{
 	}
 
 	/**
-	 * A certification history retains the accepted observations that qualify its accumulated measurements.
+	 * A prompt certification history retains the accepted observations that qualify its accumulated measurements.
 	 *
 	 * @throws IOException if the history cannot be written or read
 	 */
@@ -70,14 +78,46 @@ public final class CertificationHistoryTest
 		MeasurementIdentity original = new MeasurementIdentity(Map.of(MeasurementCondition.EVALUATOR, "original"));
 		MeasurementIdentity accepted = original.acceptChanges(new MeasurementIdentity(
 			Map.of(MeasurementCondition.EVALUATOR, "accepted")));
-		CertificationHistory history = CertificationHistory.EMPTY.appended(recordOf(1, accepted));
-		CertificationHistoryJson codec = new CertificationHistoryJson(JSON);
+		PromptCertificationHistory history = PromptCertificationHistory.EMPTY.appended(recordOf(1, accepted));
+		PromptCertificationHistoryJson codec = new PromptCertificationHistoryJson(JSON);
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path file = cleanup.add(Files.createTempDirectory("accepted-history-")).resolve("certifications.json");
+			Path file = cleanup.add(Files.createTempDirectory("accepted-history-")).resolve("prompt-certifications.json");
 			Files.write(file, codec.write(history));
 
 			requireThat(codec.read(file), "reloadedHistory").isEqualTo(history);
+		}
+	}
+
+	/**
+	 * A history writes the number of a prompt certification and the label of a delivery with the names of a prompt
+	 * prompt certification, and a history that an earlier version wrote loads and is written again under those names.
+	 *
+	 * @throws IOException if the history cannot be written or read
+	 */
+	@Test
+	public void readsEarlierRecordNames() throws IOException
+	{
+		PromptCertificationHistory history = PromptCertificationHistory.EMPTY.appended(recordOf(1,
+			new MeasurementIdentity(Map.of(MeasurementCondition.EVALUATOR, "original"))));
+		PromptCertificationHistoryJson codec = new PromptCertificationHistoryJson(JSON);
+		byte[] current = codec.write(history);
+		ObjectNode root = (ObjectNode) JSON.readTree(current);
+		ObjectNode record = (ObjectNode) root.get("records").get(0);
+		requireThat(record.has("prompt_certification_index"), "currentIndex").isTrue();
+		requireThat(record.has(EARLIER_INDEX), "earlierIndex").isFalse();
+		requireThat(record.get("label").asString(), "label").isEqualTo("prompt certified");
+		record.set(EARLIER_INDEX, record.remove("prompt_certification_index"));
+		record.put("label", EARLIER_LABEL);
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path file = cleanup.add(Files.createTempDirectory("earlier-history-")).resolve("history.json");
+			Files.write(file, JSON.writeValueAsBytes(root));
+
+			PromptCertificationHistory loaded = codec.read(file);
+
+			requireThat(loaded, "loaded").isEqualTo(history);
+			requireThat(codec.write(loaded), "rewritten").isEqualTo(current);
 		}
 	}
 
@@ -88,11 +128,11 @@ public final class CertificationHistoryTest
 	public void historyLiesBesidePromptConfiguration()
 	{
 		// Requirement: R-M6
-		requireThat(PromptTestLocations.certificationHistory(TARGET), "CLAUDE.md").
-			isEqualTo(Path.of(".cat/tests/CLAUDE/certifications.json"));
+		requireThat(PromptTestLocations.promptCertificationHistory(TARGET), "CLAUDE.md").
+			isEqualTo(Path.of(".cat/tests/CLAUDE/prompt-certifications.json"));
 		Path rule = Path.of("client/codex/rules/src/main/resources/rules/codex/read-file.md");
-		requireThat(PromptTestLocations.certificationHistory(rule), "read-file.md").
-			isEqualTo(PromptConfiguration.location(rule).resolveSibling("certifications.json"));
+		requireThat(PromptTestLocations.promptCertificationHistory(rule), "read-file.md").
+			isEqualTo(PromptConfiguration.location(rule).resolveSibling("prompt-certifications.json"));
 	}
 
 	/**
@@ -116,24 +156,24 @@ public final class CertificationHistoryTest
 	public void indexesJointReceiptByEachHarness() throws IOException
 	{
 		// Requirement: R-M6, R-L9
-		CertificationRecord joint = jointRecord();
-		CertificationHistoryJson codec = new CertificationHistoryJson(JSON);
+		PromptCertificationRecord joint = jointRecord();
+		PromptCertificationHistoryJson codec = new PromptCertificationHistoryJson(JSON);
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path file = cleanup.add(Files.createTempDirectory("joint-history-")).resolve("certifications.json");
-			Files.write(file, codec.write(CertificationHistory.EMPTY.appended(record(1, "claude")).appended(joint)));
-			CertificationHistory history = codec.read(file);
+			Path file = cleanup.add(Files.createTempDirectory("joint-history-")).resolve("prompt-certifications.json");
+			Files.write(file, codec.write(PromptCertificationHistory.EMPTY.appended(record(1, "claude")).appended(joint)));
+			PromptCertificationHistory history = codec.read(file);
 
 			requireThat(history.latest(), "latest").isEqualTo(List.of(joint));
-			requireThat(history.latestCertification(Optional.of("claude")), "claude").isEqualTo(Optional.of(joint));
-			requireThat(history.latestCertification(Optional.of("codex")), "codex").isEqualTo(Optional.of(joint));
-			requireThat(history.latestCertification(Optional.empty()), "unknown").isEqualTo(Optional.empty());
-			requireThat(history.latestCertification(Optional.of("unused")), "unused").isEqualTo(Optional.empty());
+			requireThat(history.latestPromptCertification(Optional.of("claude")), "claude").isEqualTo(Optional.of(joint));
+			requireThat(history.latestPromptCertification(Optional.of("codex")), "codex").isEqualTo(Optional.of(joint));
+			requireThat(history.latestPromptCertification(Optional.empty()), "unknown").isEqualTo(Optional.empty());
+			requireThat(history.latestPromptCertification(Optional.of("unused")), "unused").isEqualTo(Optional.empty());
 
-			CertificationRecord newer = record(3, "claude");
-			CertificationHistory updated = history.appended(newer);
+			PromptCertificationRecord newer = record(3, "claude");
+			PromptCertificationHistory updated = history.appended(newer);
 			requireThat(updated.latest(), "updated").isEqualTo(List.of(joint, newer));
-			requireThat(updated.latestCertification(Optional.of("claude")), "claude").isEqualTo(Optional.of(newer));
+			requireThat(updated.latestPromptCertification(Optional.of("claude")), "claude").isEqualTo(Optional.of(newer));
 		}
 	}
 
@@ -144,7 +184,7 @@ public final class CertificationHistoryTest
 	public void observesOnlyTheMatchingHarness()
 	{
 		// Requirement: R-M7, R-L9
-		CertificationRecord joint = jointRecord();
+		PromptCertificationRecord joint = jointRecord();
 		MeasurementIdentity known = new MeasurementIdentity(Map.of(MeasurementCondition.PROVIDER, "codex",
 			MeasurementCondition.HARNESS_VERSION, "codex-v1", MeasurementCondition.LOADER_CONFIGURATION, "codex-loader"));
 
@@ -161,7 +201,7 @@ public final class CertificationHistoryTest
 	}
 
 	/**
-	 * A certification measured by one peer is indexed under that peer and compares its known loader conditions.
+	 * A prompt certification measured by one peer is indexed under that peer and compares its known loader conditions.
 	 */
 	@Test
 	public void peerOnlyConditionChangesAreHistorical()
@@ -169,13 +209,13 @@ public final class CertificationHistoryTest
 		// Requirement: R-M7, R-L9
 		MeasurementIdentity identity = new MeasurementIdentity(Map.of(), Map.of("example", Map.of(
 			MeasurementCondition.PROVIDER, "claude", MeasurementCondition.LOADER_CONFIGURATION, "peer-loader")));
-		CertificationRecord peer = new CertificationRecord(TARGET, 1, CertificationScope.LATEST_VERSIONS,
-			CertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE),
+		PromptCertificationRecord peer = new PromptCertificationRecord(TARGET, 1, PromptCertificationScope.LATEST_VERSIONS,
+			PromptCertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE),
 			List.of(new CellResult("example", "example", 100, 0, Map.of(), Map.of())), Map.of(), identity);
-		CertificationHistory history = CertificationHistory.EMPTY.appended(peer);
+		PromptCertificationHistory history = PromptCertificationHistory.EMPTY.appended(peer);
 		requireThat(peer.harness(), "harness").isEqualTo(Optional.of("claude"));
-		requireThat(history.latestCertification(Optional.of("claude")), "peer").isEqualTo(Optional.of(peer));
-		requireThat(history.latestCertification(Optional.of("codex")), "owner").isEqualTo(Optional.empty());
+		requireThat(history.latestPromptCertification(Optional.of("claude")), "peer").isEqualTo(Optional.of(peer));
+		requireThat(history.latestPromptCertification(Optional.of("codex")), "owner").isEqualTo(Optional.empty());
 
 		MeasurementIdentity owner = new MeasurementIdentity(Map.of(MeasurementCondition.PROVIDER, "codex",
 			MeasurementCondition.LOADER_CONFIGURATION, "owner-loader"));
@@ -191,7 +231,7 @@ public final class CertificationHistoryTest
 	}
 
 	/**
-	 * Only the harness that evaluated a trial can verify the evaluator version of a peer-only certification.
+	 * Only the harness that evaluated a trial can verify the evaluator version of a peer-only prompt certification.
 	 */
 	@Test
 	public void peerCertificateChecksOwnerEvaluator()
@@ -200,8 +240,8 @@ public final class CertificationHistoryTest
 		MeasurementIdentity identity = new MeasurementIdentity(Map.of(
 			MeasurementCondition.EVALUATOR_HARNESS, "codex", MeasurementCondition.EVALUATOR, "1"), Map.of("example",
 			Map.of(MeasurementCondition.PROVIDER, "claude")));
-		CertificationRecord peer = new CertificationRecord(TARGET, 1, CertificationScope.LATEST_VERSIONS,
-			CertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE),
+		PromptCertificationRecord peer = new PromptCertificationRecord(TARGET, 1, PromptCertificationScope.LATEST_VERSIONS,
+			PromptCertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE),
 			List.of(new CellResult("example", "example", 100, 0, Map.of(), Map.of())), Map.of(), identity);
 
 		MeasurementIdentity actualEvaluator = new MeasurementIdentity(Map.of(MeasurementCondition.PROVIDER, "codex",
@@ -227,15 +267,15 @@ public final class CertificationHistoryTest
 	public void appendToAbsentFileCreatesHistory() throws IOException
 	{
 		// Requirement: R-M6
-		CertificationHistoryJson codec = new CertificationHistoryJson(JSON);
-		CertificationRecord first = record(1, "claude");
+		PromptCertificationHistoryJson codec = new PromptCertificationHistoryJson(JSON);
+		PromptCertificationRecord first = record(1, "claude");
 
-		CertificationHistory history = CertificationHistory.EMPTY.appended(first);
+		PromptCertificationHistory history = PromptCertificationHistory.EMPTY.appended(first);
 
 		requireThat(history.records(), "records").isEqualTo(List.of(first));
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path file = cleanup.add(Files.createTempDirectory("cat-history-")).resolve("certifications.json");
+			Path file = cleanup.add(Files.createTempDirectory("cat-history-")).resolve("prompt-certifications.json");
 			Files.write(file, codec.write(history));
 			requireThat(codec.read(file), "read").isEqualTo(history);
 		}
@@ -251,14 +291,14 @@ public final class CertificationHistoryTest
 	public void appendKeepsEarlierRecords() throws IOException
 	{
 		// Requirement: R-M6
-		CertificationHistoryJson codec = new CertificationHistoryJson(JSON);
-		CertificationRecord first = record(1, "claude");
-		CertificationRecord second = record(2, "codex");
-		CertificationRecord third = record(3, "claude");
+		PromptCertificationHistoryJson codec = new PromptCertificationHistoryJson(JSON);
+		PromptCertificationRecord first = record(1, "claude");
+		PromptCertificationRecord second = record(2, "codex");
+		PromptCertificationRecord third = record(3, "claude");
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path file = cleanup.add(Files.createTempDirectory("cat-history-")).resolve("certifications.json");
-			Files.write(file, codec.write(CertificationHistory.EMPTY.appended(first).appended(second)));
+			Path file = cleanup.add(Files.createTempDirectory("cat-history-")).resolve("prompt-certifications.json");
+			Files.write(file, codec.write(PromptCertificationHistory.EMPTY.appended(first).appended(second)));
 			JsonNode before = JSON.readTree(Files.readAllBytes(file));
 
 			Files.write(file, codec.write(codec.read(file).appended(third)));
@@ -279,10 +319,10 @@ public final class CertificationHistoryTest
 	public void latestRecordOfEachHarness()
 	{
 		// Requirement: R-M6
-		CertificationRecord claudeFirst = record(1, "claude");
-		CertificationRecord codexFirst = record(1, "codex");
-		CertificationRecord claudeSecond = record(2, "claude");
-		CertificationHistory history = CertificationHistory.EMPTY.appended(claudeFirst).appended(codexFirst).
+		PromptCertificationRecord claudeFirst = record(1, "claude");
+		PromptCertificationRecord codexFirst = record(1, "codex");
+		PromptCertificationRecord claudeSecond = record(2, "claude");
+		PromptCertificationHistory history = PromptCertificationHistory.EMPTY.appended(claudeFirst).appended(codexFirst).
 			appended(claudeSecond);
 
 		requireThat(history.latest(), "latest").isEqualTo(List.of(codexFirst, claudeSecond));
@@ -296,9 +336,9 @@ public final class CertificationHistoryTest
 	public void recordsWithoutHarnessShareOneLatest()
 	{
 		// Requirement: R-M6
-		CertificationRecord first = record(1, null);
-		CertificationRecord second = record(2, null);
-		CertificationHistory history = CertificationHistory.EMPTY.appended(first).appended(second);
+		PromptCertificationRecord first = record(1, null);
+		PromptCertificationRecord second = record(2, null);
+		PromptCertificationHistory history = PromptCertificationHistory.EMPTY.appended(first).appended(second);
 
 		requireThat(history.latest(), "latest").isEqualTo(List.of(second));
 		requireThat(history.earlier(), "earlier").isEqualTo(List.of(first));
@@ -312,7 +352,7 @@ public final class CertificationHistoryTest
 	public void pluginVersionChangeMakesRecordHistorical()
 	{
 		// Requirement: R-M7
-		CertificationRecord recorded = recordOf(1, MeasurementIdentity.ofPlugins(PLUGINS, Map.of("cat", "1.0")));
+		PromptCertificationRecord recorded = recordOf(1, MeasurementIdentity.ofPlugins(PLUGINS, Map.of("cat", "1.0")));
 
 		Applicability same = recorded.applicability(recorded.promptFiles(),
 			MeasurementIdentity.ofPlugins(PLUGINS, Map.of("cat", "1.0")), Contract.DEFAULT_MINIMUM_PASS_RATE);
@@ -335,7 +375,7 @@ public final class CertificationHistoryTest
 		Map<MeasurementCondition, String> values = new EnumMap<>(MeasurementCondition.class);
 		values.putAll(MeasurementIdentity.ofPlugins(PLUGINS, Map.of("cat", "1.0")).values());
 		values.remove(MeasurementCondition.PLUGIN_VERSIONS);
-		CertificationRecord recorded = recordOf(1, new MeasurementIdentity(values));
+		PromptCertificationRecord recorded = recordOf(1, new MeasurementIdentity(values));
 
 		Applicability known = recorded.applicability(recorded.promptFiles(),
 			MeasurementIdentity.ofPlugins(PLUGINS, Map.of("cat", "1.1")), Contract.DEFAULT_MINIMUM_PASS_RATE);
@@ -356,10 +396,10 @@ public final class CertificationHistoryTest
 		// Requirement: R-M7
 		List<TrialPlugin> plugins = List.of(PLUGINS.getFirst(),
 			new TrialPlugin("formatter@acme-tools", "b".repeat(64), new TrialPlugin.Installed(), List.of(), null));
-		CertificationRecord recorded = recordOf(1, MeasurementIdentity.ofPlugins(plugins,
+		PromptCertificationRecord recorded = recordOf(1, MeasurementIdentity.ofPlugins(plugins,
 			Map.of("cat", "1.0", "formatter@acme-tools", "2.3.1")));
-		CertificationHistoryJson codec = new CertificationHistoryJson(JSON);
-		byte[] document = codec.write(CertificationHistory.EMPTY.appended(recorded));
+		PromptCertificationHistoryJson codec = new PromptCertificationHistoryJson(JSON);
+		byte[] document = codec.write(PromptCertificationHistory.EMPTY.appended(recorded));
 		ObjectNode root = (ObjectNode) JSON.readTree(document);
 		ObjectNode conditions = (ObjectNode) root.get("records").get(0).get("identity").get("conditions");
 
@@ -367,7 +407,7 @@ public final class CertificationHistoryTest
 			isEqualTo("cat 1.0\nformatter@acme-tools 2.3.1");
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path file = cleanup.add(Files.createTempDirectory("cat-history-")).resolve("certifications.json");
+			Path file = cleanup.add(Files.createTempDirectory("cat-history-")).resolve("prompt-certifications.json");
 			Files.write(file, document);
 			requireThat(codec.read(file).records(), "read").isEqualTo(List.of(recorded));
 
@@ -388,18 +428,18 @@ public final class CertificationHistoryTest
 	public void readsRecordWithRetiredModelProvider() throws IOException
 	{
 		// Requirement: R-M7
-		CertificationRecord recorded = recordOf(1, new MeasurementIdentity(
+		PromptCertificationRecord recorded = recordOf(1, new MeasurementIdentity(
 			Map.of(MeasurementCondition.PROVIDER, "codex"),
 			Map.of("read-file/luna-low", Map.of(MeasurementCondition.MODEL, "gpt-6-luna",
 				MeasurementCondition.REASONING, "low"))));
-		CertificationHistoryJson codec = new CertificationHistoryJson(JSON);
-		ObjectNode root = (ObjectNode) JSON.readTree(codec.write(CertificationHistory.EMPTY.appended(recorded)));
+		PromptCertificationHistoryJson codec = new PromptCertificationHistoryJson(JSON);
+		ObjectNode root = (ObjectNode) JSON.readTree(codec.write(PromptCertificationHistory.EMPTY.appended(recorded)));
 		ObjectNode identity = (ObjectNode) root.get("records").get(0).get("identity");
 		((ObjectNode) identity.get("conditions")).put("model_provider", "openai");
 		((ObjectNode) identity.get("cells").get("read-file/luna-low")).put("model_provider", "openai");
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path file = cleanup.add(Files.createTempDirectory("cat-history-")).resolve("certifications.json");
+			Path file = cleanup.add(Files.createTempDirectory("cat-history-")).resolve("prompt-certifications.json");
 			Files.write(file, JSON.writeValueAsBytes(root));
 
 			requireThat(codec.read(file).records(), "read").isEqualTo(List.of(recorded));
@@ -416,19 +456,19 @@ public final class CertificationHistoryTest
 	public void readsRecordWithRetiredToolsAndSources() throws IOException
 	{
 		// Requirement: R-M8
-		CertificationRecord recorded = recordOf(1, new MeasurementIdentity(
+		PromptCertificationRecord recorded = recordOf(1, new MeasurementIdentity(
 			Map.of(MeasurementCondition.PROVIDER, "codex"),
 			Map.of("read-file/luna-low", Map.of(MeasurementCondition.MODEL, "gpt-6-luna",
 				MeasurementCondition.REASONING, "low"))));
-		CertificationHistoryJson codec = new CertificationHistoryJson(JSON);
-		ObjectNode root = (ObjectNode) JSON.readTree(codec.write(CertificationHistory.EMPTY.appended(recorded)));
+		PromptCertificationHistoryJson codec = new PromptCertificationHistoryJson(JSON);
+		ObjectNode root = (ObjectNode) JSON.readTree(codec.write(PromptCertificationHistory.EMPTY.appended(recorded)));
 		ObjectNode identity = (ObjectNode) root.get("records").get(0).get("identity");
 		((ObjectNode) identity.get("conditions")).put("host_tools", "git 2.51.0\nrg 14.1.0");
 		((ObjectNode) identity.get("conditions")).put("external_sources", "github (MCP server)");
 		((ObjectNode) identity.get("cells").get("read-file/luna-low")).put("external_sources", "web search");
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path file = cleanup.add(Files.createTempDirectory("cat-history-")).resolve("certifications.json");
+			Path file = cleanup.add(Files.createTempDirectory("cat-history-")).resolve("prompt-certifications.json");
 			Files.write(file, JSON.writeValueAsBytes(root));
 
 			requireThat(codec.read(file).records(), "read").isEqualTo(List.of(recorded));
@@ -481,8 +521,8 @@ public final class CertificationHistoryTest
 	public void formatOneImplicitMarginIsFixed() throws IOException
 	{
 		// Requirement: R-M6
-		CertificationHistoryJson codec = new CertificationHistoryJson(JSON);
-		CertificationHistory history = CertificationHistory.EMPTY.appended(record(1, "claude")).
+		PromptCertificationHistoryJson codec = new PromptCertificationHistoryJson(JSON);
+		PromptCertificationHistory history = PromptCertificationHistory.EMPTY.appended(record(1, "claude")).
 			appended(record(2, "codex")).appended(record(3, "claude"));
 		ObjectNode root = (ObjectNode) JSON.readTree(codec.write(history));
 		((ObjectNode) root.get("records").get(0)).remove("control_margin");
@@ -499,9 +539,9 @@ public final class CertificationHistoryTest
 		byte[] original = JSON.writeValueAsBytes(root);
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path file = cleanup.add(Files.createTempDirectory("cat-history-")).resolve("certifications.json");
+			Path file = cleanup.add(Files.createTempDirectory("cat-history-")).resolve("prompt-certifications.json");
 			Files.write(file, original);
-			CertificationHistory read = codec.read(file);
+			PromptCertificationHistory read = codec.read(file);
 
 			requireThat(read.records().get(0).parameters().controlMargin(), "labelledImplicitMargin").
 				isEqualTo(new BigDecimal("0.05"));
@@ -515,7 +555,7 @@ public final class CertificationHistoryTest
 
 	/**
 	 * Appending a new claim preserves the earlier explicit and implicit margins and leaves delivery entries without a
-	 * certification margin.
+	 * prompt certification margin.
 	 *
 	 * @throws IOException if the history file cannot be written or read
 	 */
@@ -523,11 +563,11 @@ public final class CertificationHistoryTest
 	public void appendPreservesMarginClaims() throws IOException
 	{
 		// Requirement: R-M6
-		CertificationHistoryJson codec = new CertificationHistoryJson(JSON);
-		CertificationRecord implicit = record(1, "claude");
-		CertificationRecord explicit = record(2, "codex");
-		DeliveryEntry delivery = deliveryEntry(DeliveryLabel.NOT_CERTIFIED, "claude");
-		ObjectNode before = (ObjectNode) JSON.readTree(codec.write(CertificationHistory.EMPTY.appended(implicit).
+		PromptCertificationHistoryJson codec = new PromptCertificationHistoryJson(JSON);
+		PromptCertificationRecord implicit = record(1, "claude");
+		PromptCertificationRecord explicit = record(2, "codex");
+		DeliveryEntry delivery = deliveryEntry(DeliveryLabel.PROMPT_NOT_CERTIFIED, "claude");
+		ObjectNode before = (ObjectNode) JSON.readTree(codec.write(PromptCertificationHistory.EMPTY.appended(implicit).
 			appended(explicit).appended(delivery)));
 		((ObjectNode) before.get("records").get(0)).remove("control_margin");
 		ObjectNode explicitEntry = (ObjectNode) before.get("records").get(1);
@@ -537,10 +577,10 @@ public final class CertificationHistoryTest
 		byte[] initial = JSON.writeValueAsBytes(before);
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path file = cleanup.add(Files.createTempDirectory("cat-history-")).resolve("certifications.json");
+			Path file = cleanup.add(Files.createTempDirectory("cat-history-")).resolve("prompt-certifications.json");
 			Files.write(file, initial);
-			CertificationHistory loaded = codec.read(file);
-			CertificationHistory appended = loaded.appended(record(3, "claude"));
+			PromptCertificationHistory loaded = codec.read(file);
+			PromptCertificationHistory appended = loaded.appended(record(3, "claude"));
 			Files.write(file, codec.write(appended));
 			JsonNode after = JSON.readTree(Files.readAllBytes(file)).get("records");
 			JsonNode beforeEntries = before.get("records");
@@ -571,13 +611,13 @@ public final class CertificationHistoryTest
 	public void malformedFileIsRefusedAtItsPath(String path, Edit edit) throws IOException
 	{
 		// Requirement: R-M6
-		CertificationHistoryJson codec = new CertificationHistoryJson(JSON);
+		PromptCertificationHistoryJson codec = new PromptCertificationHistoryJson(JSON);
 		ObjectNode root = (ObjectNode) JSON.readTree(codec.write(
-			CertificationHistory.EMPTY.appended(record(1, "claude")).appended(record(2, "codex"))));
+			PromptCertificationHistory.EMPTY.appended(record(1, "claude")).appended(record(2, "codex"))));
 		edit.apply(root);
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path file = cleanup.add(Files.createTempDirectory("cat-history-")).resolve("certifications.json");
+			Path file = cleanup.add(Files.createTempDirectory("cat-history-")).resolve("prompt-certifications.json");
 			Files.write(file, JSON.writeValueAsBytes(root));
 
 			IOException failure = null;
@@ -606,13 +646,13 @@ public final class CertificationHistoryTest
 		// Requirement: R-M6
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path file = cleanup.add(Files.createTempDirectory("cat-history-")).resolve("certifications.json");
+			Path file = cleanup.add(Files.createTempDirectory("cat-history-")).resolve("prompt-certifications.json");
 			Files.writeString(file, "{\"records\": [", UTF_8);
 
 			IOException failure = null;
 			try
 			{
-				new CertificationHistoryJson(JSON).read(file);
+				new PromptCertificationHistoryJson(JSON).read(file);
 			}
 			catch (IOException e)
 			{
@@ -626,61 +666,62 @@ public final class CertificationHistoryTest
 
 	/**
 	 * A history file that an earlier version of CAT wrote, whose records carry no label, still loads: each record
-	 * reads back as a certification record, and the history's entries are those records.
+	 * reads back as a prompt certification record, and the history's entries are those records.
 	 *
 	 * @throws IOException if the file cannot be written or read
 	 */
 	@Test
 	public void readsHistoryWithoutLabels() throws IOException
 	{
-		CertificationRecord first = record(1, "claude");
-		CertificationRecord second = record(2, "codex");
-		CertificationHistoryJson codec = new CertificationHistoryJson(JSON);
-		ObjectNode root = (ObjectNode) JSON.readTree(codec.write(CertificationHistory.EMPTY.appended(first).
+		PromptCertificationRecord first = record(1, "claude");
+		PromptCertificationRecord second = record(2, "codex");
+		PromptCertificationHistoryJson codec = new PromptCertificationHistoryJson(JSON);
+		ObjectNode root = (ObjectNode) JSON.readTree(codec.write(PromptCertificationHistory.EMPTY.appended(first).
 			appended(second)));
 		for (JsonNode element : root.get("records"))
 			((ObjectNode) element).remove("label");
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path file = cleanup.add(Files.createTempDirectory("cat-history-")).resolve("certifications.json");
+			Path file = cleanup.add(Files.createTempDirectory("cat-history-")).resolve("prompt-certifications.json");
 			Files.write(file, JSON.writeValueAsBytes(root));
 
-			CertificationHistory read = codec.read(file);
+			PromptCertificationHistory read = codec.read(file);
 			requireThat(read.entries(), "entries").isEqualTo(List.of(first, second));
 			requireThat(read.records(), "records").isEqualTo(List.of(first, second));
 		}
 	}
 
 	/**
-	 * Each label of a delivery that was not certified round-trips with its claim, incumbent hash, prompt files and
-	 * conditions, after an earlier certification. The delivery entry is the harness's latest entry, the certification
-	 * stays the harness's latest certification, and only the certification is among the history's records.
+	 * Each label of a delivery that was prompt not certified round-trips with its claim, incumbent hash, prompt files and
+	 * conditions, after an earlier prompt certification. The delivery entry is the harness's latest entry, the prompt
+	 * certification stays the harness's latest prompt certification, and only the prompt certification is among the
+	 * history's records.
 	 *
 	 * @throws IOException if the file cannot be written or read
 	 */
 	@Test
 	public void deliveryEntriesRoundTrip() throws IOException
 	{
-		CertificationRecord certified = record(1, "claude");
-		CertificationHistoryJson codec = new CertificationHistoryJson(JSON);
-		for (DeliveryLabel label : List.of(DeliveryLabel.IMPROVED_NOT_CERTIFIED, DeliveryLabel.NOT_CERTIFIED,
+		PromptCertificationRecord certified = record(1, "claude");
+		PromptCertificationHistoryJson codec = new PromptCertificationHistoryJson(JSON);
+		for (DeliveryLabel label : List.of(DeliveryLabel.IMPROVED_PROMPT_NOT_CERTIFIED, DeliveryLabel.PROMPT_NOT_CERTIFIED,
 			DeliveryLabel.INCUMBENT_KEPT))
 		{
 			DeliveryEntry entry = deliveryEntry(label, "claude");
-			CertificationHistory history = CertificationHistory.EMPTY.appended(certified).appended(entry);
+			PromptCertificationHistory history = PromptCertificationHistory.EMPTY.appended(certified).appended(entry);
 			try (TemporaryDirectories cleanup = new TemporaryDirectories())
 			{
-				Path file = cleanup.add(Files.createTempDirectory("cat-history-")).resolve("certifications.json");
+				Path file = cleanup.add(Files.createTempDirectory("cat-history-")).resolve("prompt-certifications.json");
 				Files.write(file, codec.write(history));
 				JsonNode written = JSON.readTree(Files.readAllBytes(file)).get("records");
-				requireThat(written.get(0).get("label").asString(), "certifiedLabel").isEqualTo("certified");
+				requireThat(written.get(0).get("label").asString(), "certifiedLabel").isEqualTo("prompt certified");
 				requireThat(written.get(1).get("label").asString(), "label").withContext(label, "deliveryLabel").
 					isEqualTo(label.label());
 
-				CertificationHistory read = codec.read(file);
+				PromptCertificationHistory read = codec.read(file);
 				requireThat(read, "read").withContext(label, "deliveryLabel").isEqualTo(history);
 				requireThat(read.latest(), "latest").isEqualTo(List.of(entry));
-				requireThat(read.latestCertification(Optional.of("claude")), "latestCertification").
+				requireThat(read.latestPromptCertification(Optional.of("claude")), "latestPromptCertification").
 					isEqualTo(Optional.of(certified));
 				requireThat(read.records(), "records").isEqualTo(List.of(certified));
 			}
@@ -688,7 +729,7 @@ public final class CertificationHistoryTest
 	}
 
 	/**
-	 * Returns the entry of a delivery of {@code CLAUDE.md} that was not certified, measured by a harness.
+	 * Returns the entry of a delivery of {@code CLAUDE.md} that was prompt not certified, measured by a harness.
 	 *
 	 * @param label the delivery's label
 	 * @param harness the model provider that the entry names
@@ -698,7 +739,7 @@ public final class CertificationHistoryTest
 	{
 		int attempt = 0;
 		List<String> provenBetter = List.of();
-		if (label == DeliveryLabel.IMPROVED_NOT_CERTIFIED)
+		if (label == DeliveryLabel.IMPROVED_PROMPT_NOT_CERTIFIED)
 		{
 			attempt = 2;
 			provenBetter = List.of("formatting");
@@ -709,30 +750,30 @@ public final class CertificationHistoryTest
 	}
 
 	/**
-	 * Returns the first certification of {@code CLAUDE.md} or a later one under the current parameters, measured by
-	 * a harness.
+	 * Returns the first prompt certification of {@code CLAUDE.md} or a later one under the current parameters, measured
+	 * by a harness.
 	 *
-	 * @param index the certification index
+	 * @param index the prompt certification index
 	 * @param harness the model provider that the record names, or {@code null} for none
 	 * @return the record
 	 */
-	private static CertificationRecord record(int index, String harness)
+	private static PromptCertificationRecord record(int index, String harness)
 	{
 		Map<MeasurementCondition, String> values = new EnumMap<>(MeasurementCondition.class);
 		values.put(MeasurementCondition.MODEL, "model-a");
 		if (harness != null)
 			values.put(MeasurementCondition.PROVIDER, harness);
-		return new CertificationRecord(TARGET, index, CertificationScope.LATEST_VERSIONS,
-			CertificationParameters.current(index, Contract.DEFAULT_MINIMUM_PASS_RATE), List.of(),
+		return new PromptCertificationRecord(TARGET, index, PromptCertificationScope.LATEST_VERSIONS,
+			PromptCertificationParameters.current(index, Contract.DEFAULT_MINIMUM_PASS_RATE), List.of(),
 			Map.of(TARGET, Sha256.of(("prompt " + index).getBytes(UTF_8))), new MeasurementIdentity(values));
 	}
 
 	/**
-	 * Returns one attempt's certification with evidence from two harnesses and an unused inventory cell.
+	 * Returns one attempt's prompt certification with evidence from two harnesses and an unused inventory cell.
 	 *
-	 * @return the certification record
+	 * @return the prompt certification record
 	 */
-	private static CertificationRecord jointRecord()
+	private static PromptCertificationRecord jointRecord()
 	{
 		List<CellResult> cells = List.of(new CellResult("test", "claude:test", 100, 0, Map.of(), Map.of()),
 			new CellResult("test", "codex:test", 100, 0, Map.of(), Map.of()));
@@ -742,22 +783,22 @@ public final class CertificationHistoryTest
 			"codex:test", Map.of(MeasurementCondition.PROVIDER, "codex", MeasurementCondition.HARNESS_VERSION,
 				"codex-v1", MeasurementCondition.LOADER_CONFIGURATION, "codex-loader"),
 			"unused:test", Map.of(MeasurementCondition.PROVIDER, "unused")));
-		return new CertificationRecord(TARGET, 2, CertificationScope.LATEST_VERSIONS,
-			CertificationParameters.current(2, Contract.DEFAULT_MINIMUM_PASS_RATE), cells,
+		return new PromptCertificationRecord(TARGET, 2, PromptCertificationScope.LATEST_VERSIONS,
+			PromptCertificationParameters.current(2, Contract.DEFAULT_MINIMUM_PASS_RATE), cells,
 			Map.of(TARGET, Sha256.of("joint prompt".getBytes(UTF_8))), identity);
 	}
 
 	/**
 	 * Returns a record of an empty scope with the given measurement conditions.
 	 *
-	 * @param index    the certification index
+	 * @param index    the prompt certification index
 	 * @param identity the measurement conditions
 	 * @return the record
 	 */
-	private static CertificationRecord recordOf(int index, MeasurementIdentity identity)
+	private static PromptCertificationRecord recordOf(int index, MeasurementIdentity identity)
 	{
-		return new CertificationRecord(TARGET, index, CertificationScope.LATEST_VERSIONS,
-			CertificationParameters.current(index, Contract.DEFAULT_MINIMUM_PASS_RATE), List.of(),
+		return new PromptCertificationRecord(TARGET, index, PromptCertificationScope.LATEST_VERSIONS,
+			PromptCertificationParameters.current(index, Contract.DEFAULT_MINIMUM_PASS_RATE), List.of(),
 			Map.of(TARGET, Sha256.of(("prompt " + index).getBytes(UTF_8))), identity);
 	}
 

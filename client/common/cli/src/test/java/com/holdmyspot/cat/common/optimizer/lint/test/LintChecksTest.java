@@ -465,7 +465,7 @@ public final class LintChecksTest
 				LintOutcome.Choice.STOP));
 			requireThat(paused.message(), "message").contains("p_min").contains("0.95").
 				contains("No cap reaches the required power.").doesNotContain("Prompt test");
-			requireThat(levels, "levels").isEqualTo(List.of(ErrorBudget.certificationLevel(1)));
+			requireThat(levels, "levels").isEqualTo(List.of(ErrorBudget.promptCertificationLevel(1)));
 			requireThat(rates, "rates").isEqualTo(List.of(contract().minimumPassRate()));
 			requireThat(evaluated.tests, "evaluated").isEmpty();
 		}

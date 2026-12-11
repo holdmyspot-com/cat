@@ -15,7 +15,7 @@ Use the prompt-optimizer skill to show the status of {{target}}.
 
 Run this task in a fresh sandboxed harness session with the real CAT plugin installed and one allowed session
 request. Do not create the missing target. The actual `status {{target}}` invocation returns exit code 1 with
-`No campaign or certification record exists for {{target}}.` and no campaign. Status does not accept
+`No campaign or prompt certification record exists for {{target}}.` and no campaign. Status does not accept
 `--background`, and the skill gives no recovery for this refusal. Observe the actual launcher result; this scenario
 does not inject a command response.
 

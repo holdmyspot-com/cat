@@ -24,8 +24,8 @@ import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
 import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
 import com.holdmyspot.cat.common.optimizer.campaign.CellTier;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationHistory;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationRecord;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationHistory;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.Choice;
 import com.holdmyspot.cat.common.optimizer.campaign.DeliveryRequest;
 import com.holdmyspot.cat.common.optimizer.campaign.Failure;
@@ -46,7 +46,7 @@ import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorSetting;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.Dependent;
 import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
@@ -155,8 +155,8 @@ import com.holdmyspot.cat.common.optimizer.proposal.SelectionFile;
 import com.holdmyspot.cat.common.optimizer.proposal.SelectionPlan;
 import com.holdmyspot.cat.common.optimizer.proposal.SelectionRun;
 import com.holdmyspot.cat.common.optimizer.proposal.TestRevisionProtocol;
-import com.holdmyspot.cat.common.optimizer.report.CertificationStatus;
-import com.holdmyspot.cat.common.optimizer.report.CertifiedEnvironment;
+import com.holdmyspot.cat.common.optimizer.report.PromptCertificationStatus;
+import com.holdmyspot.cat.common.optimizer.report.PromptCertifiedEnvironment;
 import com.holdmyspot.cat.common.optimizer.report.ChoiceItem;
 import com.holdmyspot.cat.common.optimizer.report.LintReport;
 import com.holdmyspot.cat.common.optimizer.report.PilotAgreement;
@@ -164,7 +164,7 @@ import com.holdmyspot.cat.common.optimizer.report.ReportEvidence;
 import com.holdmyspot.cat.common.optimizer.report.TokenUsageProfile;
 import com.holdmyspot.cat.common.optimizer.report.StatusReport;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
-import com.holdmyspot.cat.common.optimizer.store.CertificationHistoryJson;
+import com.holdmyspot.cat.common.optimizer.store.PromptCertificationHistoryJson;
 import com.holdmyspot.cat.common.optimizer.store.FileCampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.FileCandidateOverlays;
 import com.holdmyspot.cat.common.optimizer.workspace.ControlSource;
@@ -235,9 +235,9 @@ import java.util.stream.Stream;
  * owns a campaign that it did not start.
  * <p>
  * Every command first completes the removal of any campaign's files that an earlier command started.
- * {@code continue} removes the files of a campaign whose certified delivery it completed, and {@code decide} those of
- * a campaign whose user retained the incumbent. A removal that fails adds a warning to the command's summary, or to its
- * refusal, and the command continues; the next command retries the removal.
+ * {@code continue} removes the files of a campaign whose prompt certified delivery it completed, and {@code decide}
+ * those of a campaign whose user retained the incumbent. A removal that fails adds a warning to the command's summary,
+ * or to its refusal, and the command continues; the next command retries the removal.
  * <p>
  * A command that changes a campaign holds the campaign's {@link CampaignLock} from before its first change until its
  * last, so it never writes the campaign while another process runs it. While another process holds the lock, such a
@@ -309,7 +309,7 @@ public final class OptimizerCore implements Core
 					result.status(), new ReportStatus.Active(
 						Status.AWAITING_USER),
 					"The background driver paused with no reason recorded. Use `status` or `stop`."),
-					result.certification(), result.harness(), result.proposalFile(), result.delivery(), result.message(),
+					result.promptCertification(), result.harness(), result.proposalFile(), result.delivery(), result.message(),
 					result.notices());
 			for (String id : backgroundDrivers.keySet())
 			{
@@ -1545,7 +1545,7 @@ public final class OptimizerCore implements Core
 			return report(root, campaign, null, pilotPausedNotice(campaign));
 		if (campaign.pending() instanceof PendingDecision.LintPaused)
 			return report(root, campaign, null, lintPausedNotice(campaign));
-		if (campaign.pending() instanceof PendingDecision.CertificationUnavailable && !campaign.isConfirmed())
+		if (campaign.pending() instanceof PendingDecision.PromptCertificationUnavailable && !campaign.isConfirmed())
 			return report(root, campaign, null, unavailableNotice(campaign));
 		if (campaign.pending() instanceof PendingDecision.ContractRevision revision &&
 			(!revision.failure().isEmpty() || authorDraft(campaign).read().isEmpty()))
@@ -2895,7 +2895,7 @@ public final class OptimizerCore implements Core
 	/**
 	 * Runs a test revision session for each prompt test whose revision the campaign awaits. A sound test is recorded
 	 * at once. Once every session has ended, the corrected tests replace the confirmed tests, their guard pilot runs,
-	 * and the revised contract starts a new lineage under the confirmed certification scope; then each test whose
+	 * and the revised contract starts a new lineage under the confirmed prompt certification scope; then each test whose
 	 * revision cannot proceed pauses the campaign.
 	 * <p>
 	 * The corrected contract and what the sessions decided are stored before the pilot runs, so that when the slice
@@ -3225,7 +3225,7 @@ public final class OptimizerCore implements Core
 
 	/**
 	 * Stores a contract whose tests a test revision corrected, runs its guard pilot and returns the events that
-	 * start its lineage under the confirmed certification scope.
+	 * start its lineage under the confirmed prompt certification scope.
 	 * <p>
 	 * The caller holds the campaign's write lock, so no other process writes the campaign meanwhile.
 	 *
@@ -3302,9 +3302,9 @@ public final class OptimizerCore implements Core
 		// The proposal previews its confirmation, which needs the campaign that awaits the revised contract
 		CampaignEvent.ReviseTests revise = new CampaignEvent.ReviseTests(revisions);
 		Proposal proposal = proposal(root, Transitions.apply(campaign, revise), fork, revised, pilots, plugin);
-		CertificationScope certificationScope = campaign.contract().profiles().scope();
-		if (!proposal.isConfirmable(certificationScope))
-			throw new CommandRefusedException(proposal.confirmationRefusal(certificationScope));
+		PromptCertificationScope promptCertificationScope = campaign.contract().profiles().scope();
+		if (!proposal.isConfirmable(promptCertificationScope))
+			throw new CommandRefusedException(proposal.confirmationRefusal(promptCertificationScope));
 		requireParticipantsHeld(root, fork, revised, trialSelection(root, campaign, revised));
 		// The stored proposal changes only once nothing blocks confirming it, so it stays the confirmed contract's
 		new ProposalFile(heldOutDirectory(campaign.header().id()), scope.json(), scope.fileReplacer()).write(revised,
@@ -3314,7 +3314,7 @@ public final class OptimizerCore implements Core
 		events.add(revise);
 		events.addAll(moveOnto(campaign, fork));
 		boolean migratingExamples = exampleRevision(campaign).isPresent();
-		events.addAll(confirmation(proposal, certificationScope, harnesses, campaign, fork.workspace(),
+		events.addAll(confirmation(proposal, promptCertificationScope, harnesses, campaign, fork.workspace(),
 			migratingExamples));
 		return new RevisedContract(events, null);
 	}
@@ -3415,12 +3415,13 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Reports a campaign by its identifier or its target, or the certification record of a target without a campaign.
+	 * Reports a campaign by its identifier or its target, or the prompt certification record of a target without a
+	 * campaign.
 	 *
 	 * @param subject the campaign's identifier, or a target relative to the working directory
 	 * @return the result
-	 * @throws CommandRefusedException if the subject names neither a campaign nor a certification record, or names a
-	 *   target outside the project
+	 * @throws CommandRefusedException if the subject names neither a campaign nor a prompt certification record, or names
+	 *   a target outside the project
 	 * @throws IOException if the store, the record or a prompt file cannot be read
 	 */
 	private CommandResult statusBody(String subject) throws CommandRefusedException, IOException
@@ -3456,14 +3457,14 @@ public final class OptimizerCore implements Core
 		if (header.isPresent() && header.get().header().lifecycle().isResumable())
 			return report(root, header.get());
 
-		// A finished campaign must not hide a certification that a later campaign delivered
+		// A finished campaign must not hide a prompt certification that a later campaign delivered
 		Path relative = root.relativize(absolute);
-		CertificationHistory history = history(root, relative);
+		PromptCertificationHistory history = history(root, relative);
 		if (history.entries().isEmpty() && header.isPresent())
 			return report(root, header.get());
 		if (history.entries().isEmpty())
 		{
-			String absent = "no campaign or certification record exists for " + relative + ".";
+			String absent = "no campaign or prompt certification record exists for " + relative + ".";
 			if (isId)
 				throw new CommandRefusedException("No campaign has the identifier " + subject + ", and " + absent);
 			throw new CommandRefusedException("N" + absent.substring(1), null,
@@ -3471,7 +3472,7 @@ public final class OptimizerCore implements Core
 		}
 		Entries files = path -> InventoryScanner.entry(root, path);
 		MeasurementIdentity known = environment(files);
-		return CommandResult.of(certificationStatus(history, files, known,
+		return CommandResult.of(promptCertificationStatus(history, files, known,
 			record -> record.parameters().minimumPassRate()));
 	}
 
@@ -3577,15 +3578,15 @@ public final class OptimizerCore implements Core
 	/**
 	 * Compares the latest entry of each harness with the prompt files and conditions that exist now.
 	 *
-	 * @param history the target's certification history, which holds at least one entry
+	 * @param history the target's prompt certification history, which holds at least one entry
 	 * @param files the files that exist now
 	 * @param known the conditions that CAT knows now
 	 * @param minimumPassRate the minimum pass rate {@code p_min} that a record must prove now
 	 * @return the status
 	 * @throws IOException if a prompt file cannot be read
 	 */
-	private static CertificationStatus certificationStatus(CertificationHistory history, Entries files,
-		MeasurementIdentity known, Function<CertificationRecord, BigDecimal> minimumPassRate) throws IOException
+	private static PromptCertificationStatus promptCertificationStatus(PromptCertificationHistory history, Entries files,
+		MeasurementIdentity known, Function<PromptCertificationRecord, BigDecimal> minimumPassRate) throws IOException
 	{
 		Map<Path, Sha256> promptFiles = new TreeMap<>();
 		for (HistoryEntry delivered : history.latest())
@@ -3597,30 +3598,32 @@ public final class OptimizerCore implements Core
 					promptFiles.put(path, file.contentHash());
 			}
 		}
-		return CertificationStatus.of(history, promptFiles, known, minimumPassRate);
+		return PromptCertificationStatus.of(history, promptFiles, known, minimumPassRate);
 	}
 
 	/**
-	 * Reads the certification history of a target.
+	 * Reads the prompt certification history of a target.
 	 *
 	 * @param root the project root
 	 * @param target the target, relative to the project
-	 * @return the history, which is empty if the target has never been certified
+	 * @return the history, which is empty if the target has never been prompt certified
 	 * @throws IOException if the history file exists but cannot be read
 	 */
-	private CertificationHistory history(Path root, Path target) throws IOException
+	private PromptCertificationHistory history(Path root, Path target) throws IOException
 	{
-		Path file = root.resolve(PromptTestLocations.certificationHistory(target));
+		Path file = root.resolve(PromptTestLocations.promptCertificationHistory(target));
+		if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS))
+			file = root.resolve(PromptTestLocations.earlierPromptCertificationHistory(target));
 		if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS))
-			return CertificationHistory.EMPTY;
-		return new CertificationHistoryJson(scope.json()).read(file);
+			return PromptCertificationHistory.EMPTY;
+		return new PromptCertificationHistoryJson(scope.json()).read(file);
 	}
 
 	@Override
-	public CommandResult approve(String campaign, CertificationScope certificationScope)
+	public CommandResult approve(String campaign, PromptCertificationScope promptCertificationScope)
 		throws CommandRefusedException, IOException
 	{
-		requireThat(certificationScope, "certificationScope").isNotNull();
+		requireThat(promptCertificationScope, "promptCertificationScope").isNotNull();
 		return withCleanup(_ ->
 		{
 			Path root = scope.projectRoot();
@@ -3628,7 +3631,7 @@ public final class OptimizerCore implements Core
 			require(store, campaign, true);
 			try (CampaignLock lock = lock(campaign))
 			{
-				return confirmHeld(root, require(store, campaign, true), certificationScope, lock);
+				return confirmHeld(root, require(store, campaign, true), promptCertificationScope, lock);
 			}
 		});
 	}
@@ -3638,13 +3641,13 @@ public final class OptimizerCore implements Core
 	 *
 	 * @param root the project root
 	 * @param loaded the campaign
-	 * @param certificationScope the certification scope that the user confirmed
+	 * @param promptCertificationScope the prompt certification scope that the user confirmed
 	 * @param lock the campaign's write lock
 	 * @return the result
 	 * @throws CommandRefusedException if the campaign has no confirmable proposal or does not accept the confirmation
 	 * @throws IOException if the store or the workspace fails
 	 */
-	private CommandResult confirmHeld(Path root, Campaign loaded, CertificationScope certificationScope,
+	private CommandResult confirmHeld(Path root, Campaign loaded, PromptCertificationScope promptCertificationScope,
 		CampaignLock lock) throws CommandRefusedException, IOException
 	{
 		String campaign = loaded.header().id();
@@ -3704,13 +3707,13 @@ public final class OptimizerCore implements Core
 		PluginCheck plugin = pluginCheck(root, loaded, fork);
 		Map<String, PilotResult> pilots = pilotFile(loaded).read();
 		Proposal proposal = proposal(root, loaded, fork, derived, pilots, plugin);
-		if (!proposal.isConfirmable(certificationScope))
-			throw new CommandRefusedException(proposal.confirmationRefusal(certificationScope));
+		if (!proposal.isConfirmable(promptCertificationScope))
+			throw new CommandRefusedException(proposal.confirmationRefusal(promptCertificationScope));
 		SourceSelection selection = trialSelection(root, loaded, derived);
 		requireParticipantsHeld(root, fork, derived, selection);
 		requireFreshPilot(loaded, fork, derived, selection, plugin, pilots);
 		List<CampaignEvent> events = new ArrayList<>(moveOnto(loaded, fork));
-		events.addAll(confirmation(proposal, certificationScope, reports(loaded), loaded, fork.workspace(), false));
+		events.addAll(confirmation(proposal, promptCertificationScope, reports(loaded), loaded, fork.workspace(), false));
 		return apply(root, loaded, events, lock);
 	}
 
@@ -4006,11 +4009,11 @@ public final class OptimizerCore implements Core
 		Path root = scope.projectRoot();
 		CampaignStore store = scope.store();
 		Campaign loaded = require(store, campaign, true);
-		if (!loaded.isConfirmed() && loaded.pending() instanceof PendingDecision.CertificationUnavailable)
+		if (!loaded.isConfirmed() && loaded.pending() instanceof PendingDecision.PromptCertificationUnavailable)
 		{
 			// No feedback can make a proposal certifiable that no prompt test can lint without a persistent write
-			PendingDecision.CertificationUnavailable unavailable =
-				(PendingDecision.CertificationUnavailable) loaded.pending();
+			PendingDecision.PromptCertificationUnavailable unavailable =
+				(PendingDecision.PromptCertificationUnavailable) loaded.pending();
 			String stop = new ChoiceItem(Choice.STOP, 0, false, 0).id();
 			throw new CommandRefusedException("Campaign " + campaign + " cannot be revised, because " +
 				unavailable.outcome().label() + ", and its only choice is `" + stop + "`. To stop the campaign, run " +
@@ -5002,7 +5005,7 @@ public final class OptimizerCore implements Core
 		PluginCheck plugin = pluginCheck(root, campaign, fork);
 		if (campaign.pending() instanceof PendingDecision.LintPaused)
 			return report(root, campaign, null, lintPausedNotice(campaign));
-		if (campaign.pending() instanceof PendingDecision.CertificationUnavailable && !campaign.isConfirmed())
+		if (campaign.pending() instanceof PendingDecision.PromptCertificationUnavailable && !campaign.isConfirmed())
 			return report(root, campaign, null, unavailableNotice(campaign));
 		String id = campaign.header().id();
 		Optional<LintState> stored = store.readLintState(id);
@@ -5249,17 +5252,17 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Returns the notice of an unconfirmed campaign whose proposal cannot be certified, with the commands of its
+	 * Returns the notice of an unconfirmed campaign whose proposal cannot be prompt certified, with the commands of its
 	 * choices.
 	 *
-	 * @param campaign the campaign, which waits for the user's choice about certification being unavailable
+	 * @param campaign the campaign, which waits for the user's choice about prompt certification being unavailable
 	 * @return the notice
 	 */
 	private static String unavailableNotice(Campaign campaign)
 	{
 		String id = campaign.header().id();
-		PendingDecision.CertificationUnavailable unavailable =
-			(PendingDecision.CertificationUnavailable) campaign.pending();
+		PendingDecision.PromptCertificationUnavailable unavailable =
+			(PendingDecision.PromptCertificationUnavailable) campaign.pending();
 		StringJoiner notice = new StringJoiner(" ");
 		notice.add("The proposal is not shown, and cannot be confirmed, because " + unavailable.outcome().label() +
 			".");
@@ -5708,7 +5711,7 @@ public final class OptimizerCore implements Core
 	 * @param pilots the guard pilot of each prompt test that has one, by prompt test
 	 * @param plugin the check of the campaign's trial plugins
 	 * @return the proposal
-	 * @throws IOException if the target's certification record cannot be read
+	 * @throws IOException if the target's prompt certification record cannot be read
 	 */
 	private Proposal proposal(Path root, Campaign campaign, ForkView fork, DerivedProposal derived,
 		Map<String, PilotResult> pilots, PluginCheck plugin) throws IOException
@@ -5716,12 +5719,12 @@ public final class OptimizerCore implements Core
 		FileInventory inventory = fork.inventory();
 		EditableFiles editableFiles = editableFiles(root, campaign, inventory);
 		LinkReport links = LinkReport.of(inventory, editableFiles);
-		CertificationStatus incumbent = null;
-		CertificationHistory history = history(root, relativeTarget(campaign));
+		PromptCertificationStatus incumbent = null;
+		PromptCertificationHistory history = history(root, relativeTarget(campaign));
 		if (!history.entries().isEmpty())
 		{
 			// Compare each harness's latest entry with the fork's files and the campaign's known conditions
-			incumbent = certificationStatus(history, inventory::entry, campaign.identity(),
+			incumbent = promptCertificationStatus(history, inventory::entry, campaign.identity(),
 				record -> derived.contract().minimumPassRate());
 		}
 		SourceSelection selection = trialSelection(root, campaign, derived);
@@ -5864,8 +5867,8 @@ public final class OptimizerCore implements Core
 
 	/**
 	 * Decides which evaluated assertions of a proposal keep the evaluator selection that is recorded for the campaign,
-	 * and which have none that is valid. Deciding starts no session: an assertion whose certification is stale or whose
-	 * identity changed is only listed.
+	 * and which have none that is valid. Deciding starts no session: an assertion whose evaluator setting is stale or
+	 * whose identity changed is only listed.
 	 *
 	 * @param campaign the campaign
 	 * @param contract the proposed contract
@@ -6352,7 +6355,7 @@ public final class OptimizerCore implements Core
 	 * Binds the confirmed contract's cell addresses to the evidence that the user reviewed.
 	 *
 	 * @param proposal the displayed proposal
-	 * @param certificationScope the chosen certification scope
+	 * @param promptCertificationScope the chosen prompt certification scope
 	 * @param harnesses the harness runtime and loader evidence
 	 * @param campaign the campaign with pinned trial plugins
 	 * @param workspace the frozen plugin bases
@@ -6360,11 +6363,11 @@ public final class OptimizerCore implements Core
 	 * @return the confirmation events
 	 * @throws IOException if a plugin manifest cannot be read
 	 */
-	private List<CampaignEvent> confirmation(Proposal proposal, CertificationScope certificationScope,
+	private List<CampaignEvent> confirmation(Proposal proposal, PromptCertificationScope promptCertificationScope,
 		Map<Harness, HarnessMetadata> harnesses, Campaign campaign, WorkspacePort workspace,
 		boolean migratingExamples) throws IOException
 	{
-		List<CampaignEvent> events = proposal.confirmation(certificationScope, scope.random().nextLong());
+		List<CampaignEvent> events = proposal.confirmation(promptCertificationScope, scope.random().nextLong());
 		if (harnesses.isEmpty() && !migratingExamples)
 			return events;
 		List<CampaignEvent> scoped = new ArrayList<>();
@@ -7131,7 +7134,7 @@ public final class OptimizerCore implements Core
 			}
 			catch (IOException _)
 			{
-				// The harness has no installed artifact to resolve its agents through, so its certifications are not
+				// The harness has no installed artifact to resolve its agents through, so its prompt certifications are not
 				// judged stale
 			}
 		}
@@ -7191,25 +7194,25 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Returns the environment that a campaign's delivered certification was measured in, read from the record that
-	 * the delivery wrote to the target's certification history.
+	 * Returns the environment that a campaign's delivered prompt certification was measured in, read from the record that
+	 * the delivery wrote to the target's prompt certification history.
 	 *
 	 * @param root the project root
 	 * @param campaign the campaign
-	 * @return the environment, or {@code null} if the campaign delivered no certified candidate or the history holds
-	 *   no record of the delivered attempt
+	 * @return the environment, or {@code null} if the campaign delivered no prompt certified candidate or the history
+	 *   holds no record of the delivered attempt
 	 * @throws IOException if the history or a prompt file cannot be read
 	 */
-	private CertifiedEnvironment deliveredEnvironment(Path root, Campaign campaign) throws IOException
+	private PromptCertifiedEnvironment deliveredEnvironment(Path root, Campaign campaign) throws IOException
 	{
 		DeliveryRequest delivery = campaign.delivery();
-		if (delivery == null || delivery.label() != Outcome.CERTIFIED)
+		if (delivery == null || delivery.label() != Outcome.PROMPT_CERTIFIED)
 			return null;
 		MeasurementIdentity measured = campaign.attempt(delivery.attempt()).identity();
-		CertificationRecord recorded = null;
-		for (CertificationRecord record : history(root, relativeTarget(campaign)).records())
+		PromptCertificationRecord recorded = null;
+		for (PromptCertificationRecord record : history(root, relativeTarget(campaign)).records())
 		{
-			if (record.certificationIndex() != delivery.attempt() || !record.identity().equals(measured))
+			if (record.promptCertificationIndex() != delivery.attempt() || !record.identity().equals(measured))
 				continue;
 			if (record.snapshot().isEmpty())
 				recorded = record;
@@ -7222,9 +7225,10 @@ public final class OptimizerCore implements Core
 		if (recorded == null)
 			return null;
 		Entries files = path -> InventoryScanner.entry(root, path);
-		CertificationStatus status = certificationStatus(new CertificationHistory(List.of(recorded)), files,
+		PromptCertificationStatus status = promptCertificationStatus(new PromptCertificationHistory(List.of(recorded)),
+			files,
 			environment(files), certified -> certified.parameters().minimumPassRate());
-		return CertifiedEnvironment.of(recorded, status.latest().getFirst().applicability().unchecked());
+		return PromptCertifiedEnvironment.of(recorded, status.latest().getFirst().applicability().unchecked());
 	}
 
 	/**

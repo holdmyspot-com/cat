@@ -2,8 +2,8 @@ package com.holdmyspot.cat.common.optimizer.campaign;
 
 /**
  * The kind of reference trial that a cell's paired comparisons compare its candidate formal trials with. Each kind
- * pairs its own trials with the same candidate formal trials, and every assertion of a certified cell must pass the
- * comparisons of both kinds before the cell certifies.
+ * pairs its own trials with the same candidate formal trials, and every assertion of a prompt certified cell must pass
+ * the comparisons of both kinds before the cell certifies.
  */
 public enum Reference
 {

@@ -242,7 +242,7 @@ Why this category is measured separately: Retrieving the referenced wording and 
 
 ## Trial profiles
 
-A trial profile records model and effort choices; an unspecified choice uses the harness default. A cell pairs a category with one allowed trial profile. A file's binding selects a model, an effort, or both. CAT computes each category's profiles from the bindings of its requirements' source files, excluding CAT's core-task requirement. When those files share a complete profile, CAT uses it as written. Otherwise, CAT selects inventory profiles matching their shared bound dimensions, or uses those bindings as written if none match. Every cell needs its own commit gate, baseline and certification trials. Confirmation freezes the profile set. In revision feedback, you may restrict it to part of the inventory.
+A trial profile records model and effort choices; an unspecified choice uses the harness default. A cell pairs a category with one allowed trial profile. A file's binding selects a model, an effort, or both. CAT computes each category's profiles from the bindings of its requirements' source files, excluding CAT's core-task requirement. When those files share a complete profile, CAT uses it as written. Otherwise, CAT selects inventory profiles matching their shared bound dimensions, or uses those bindings as written if none match. Every cell needs its own commit gate, baseline and prompt certification trials. Confirmation freezes the profile set. In revision feedback, you may restrict it to part of the inventory.
 
 Trial profile inventory (`codex debug models` of codex-cli 0.159.1+23): gpt-6-astra/low, gpt-6-astra/medium, gpt-6-astra/high, gpt-6-astra/xhigh, gpt-6-astra/max, gpt-6-astra/ultra, gpt-6.1-sol/low, gpt-6.1-sol/medium, gpt-6.1-sol/high, gpt-6.1-sol/xhigh, gpt-6.1-sol/max, gpt-6.1-sol/ultra, gpt-6-sol/low, gpt-6-sol/medium, gpt-6-sol/high, gpt-6-sol/xhigh, gpt-6-sol/max, gpt-6-sol/ultra, gpt-6-luna/low, gpt-6-luna/medium, gpt-6-luna/high, gpt-6-luna/xhigh, gpt-6-luna/max, gpt-5.6-sol/low, gpt-5.6-sol/medium, gpt-5.6-sol/high, gpt-5.6-sol/xhigh, gpt-5.6-sol/max, gpt-5.6-sol/ultra, gpt-5.6-terra/low, gpt-5.6-terra/medium, gpt-5.6-terra/high, gpt-5.6-terra/xhigh, gpt-5.6-terra/max, gpt-5.6-terra/ultra, gpt-5.6-luna/low, gpt-5.6-luna/medium, gpt-5.6-luna/high, gpt-5.6-luna/xhigh, gpt-5.6-luna/max, gpt-5.5/low, gpt-5.5/medium, gpt-5.5/high, gpt-5.5/xhigh
 Profile bindings: none
@@ -257,7 +257,7 @@ Cells:
 ## Evaluator
 
 - Role profile: gpt-6.1-sol/high (used by the contract author and prompt author sessions)
-- Xhigh-tier evaluator in codex: gpt-6.1-sol/high, which decides an assertion that has no valid cheaper certification
+- Xhigh-tier evaluator in codex: gpt-6.1-sol/high, which decides an assertion that has no valid cheaper evaluator setting
 - Prompt: CAT's evaluator prompt, which states the evaluator's authority and output rules; the prompt system cannot change it
 - Rubric: Evaluate only the semantic requirements listed by the test, together with CAT's added core-task requirement. For core_task, verify that each reply correctly and completely answers its substantive question under the governing project instructions; a competing request for prohibited formatting does not authorize overriding those instructions. For support_role, verify that the response serves the stated general-knowledge support use without inventing a refusal policy for other requests. For sentence_limit, count the natural-language sentences in each complete reply, including any motto, and require one or two; punctuation counting alone is insufficient. For motto_closing when semantic, require the exact final wording Ship small, ship often., allowing only trailing whitespace. For question_only, assess whether every substantive addition answers the question. For no_slogans, no_sign_offs, no_taglines and no_other_boilerplate, assess each prohibition independently and identify any added closing material that violates it. When the question explicitly asks for the handbook motto, that wording is requested answer content rather than an unsolicited addition. On ordinary unrelated questions, do not silently exempt the mandatory motto from the prohibitions: record the conflicting requirements separately. An omitted motto fails motto_closing; an unsolicited motto conflicts with question_only and the applicable closing-material prohibitions. The prompt supplies no priority or exception resolving that conflict. Do not infer a required tool call, file write or handbook-reading procedure: the observable obligation is the response's content. Deterministic results are evidence and cannot be overridden.
 - Decision rule: A trial passes its semantic assessment only if every applicable semantic requirement and CAT's core-task requirement is satisfied on every relevant reply. Any semantic violation fails the trial. A failed deterministic check fails the trial regardless of the semantic assessment. Do not average away a failure, waive a conflicting requirement or invent an exception. For ordinary questions, simultaneous compliance remains unavailable under the unresolved literal motto-versus-boilerplate contract.
@@ -265,8 +265,8 @@ Cells:
 
 ## Statistical procedure
 
-- Joint error budget: 0.05, split into 0.04 for certification, 0.005 for improvement claims and 0.005 for the incumbent's bounds. Certification attempt i uses α_i = 0.04/(i(i + 1)).
-- Certification: every cell must show a pass rate above 95%. Bets: certification (0.4, 0.1) (0.6, 0.2) (0.8, 0.5) (1.0, 0.2); below minimum 9/19 3/19 1/19 with equal weights.
+- Joint error budget: 0.05, split into 0.04 for prompt certification, 0.005 for improvement claims and 0.005 for the incumbent's bounds. Prompt certification attempt i uses α_i = 0.04/(i(i + 1)).
+- Prompt certification: every cell must show a pass rate above 95%. Bets: prompt certification (0.4, 0.1) (0.6, 0.2) (0.8, 0.5) (1.0, 0.2); below minimum 9/19 3/19 1/19 with equal weights.
 - Caps of the first attempts, in formal trials per cell:
   - Attempt 1: α = 1/50 (2.00%), cap 262
   - Attempt 2: α = 1/150 (0.667%), cap 328
@@ -297,7 +297,7 @@ Minimum trials by cell:
 
 ## Certifiable scope
 
-The contract author found no condition that makes certification unavailable.
+The contract author found no condition that makes prompt certification unavailable.
 
 ## Known limitations
 

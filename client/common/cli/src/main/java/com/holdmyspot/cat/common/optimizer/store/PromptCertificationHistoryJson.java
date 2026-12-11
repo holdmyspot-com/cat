@@ -4,6 +4,7 @@ import static com.holdmyspot.cat.common.optimizer.store.JsonFields.VERSION;
 import static com.holdmyspot.cat.common.optimizer.store.JsonFields.bool;
 import static com.holdmyspot.cat.common.optimizer.store.JsonFields.elements;
 import static com.holdmyspot.cat.common.optimizer.store.JsonFields.field;
+import static com.holdmyspot.cat.common.optimizer.store.JsonFields.intValue;
 import static com.holdmyspot.cat.common.optimizer.store.JsonFields.integer;
 import static com.holdmyspot.cat.common.optimizer.store.JsonFields.requireObject;
 import static com.holdmyspot.cat.common.optimizer.store.JsonFields.requireVersion;
@@ -12,15 +13,16 @@ import static com.holdmyspot.cat.common.optimizer.store.JsonFields.text;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.PortablePaths;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationHistory;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationParameters;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationRecord;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationRecord.CellResult;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationHistory;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationParameters;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationRecord;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationRecord.CellResult;
 import com.holdmyspot.cat.common.optimizer.campaign.DeliveryEntry;
 import com.holdmyspot.cat.common.optimizer.campaign.DeliveryLabel;
 import com.holdmyspot.cat.common.optimizer.campaign.HistoryEntry;
 import com.holdmyspot.cat.common.optimizer.campaign.PairCounts;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.StoredNames;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.statistics.SignificanceLevel;
 
@@ -44,23 +46,23 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Converts a {@link CertificationHistory} to and from the JSON file that every delivery appends to in the
+ * Converts a {@link PromptCertificationHistory} to and from the JSON file that every delivery appends to in the
  * project.
  * <p>
  * The file holds the format version and the {@code records}, one entry per delivery, oldest first. Each entry holds
- * its {@code label}: {@code certified} for a certification record, or the label of a {@link DeliveryEntry}. An entry
- * without a label is a certification record that an earlier version of CAT wrote.
+ * its {@code label}: {@code prompt certified} for a prompt certification record, or the label of a {@link
+ * DeliveryEntry}. An entry without a label is a prompt certification record that an earlier version of CAT wrote.
  * <p>
- * A delivery entry holds the target, the label, the delivered attempt's certification index or 0, the cells proven
- * better than the incumbent, the incumbent's snapshot hash, each prompt file's content hash and the measurement
+ * A delivery entry holds the target, the label, the delivered attempt's prompt certification index or 0, the cells
+ * proven better than the incumbent, the incumbent's snapshot hash, each prompt file's content hash and the measurement
  * conditions. Reading ignores the fields that it does not know.
  * <p>
- * A certification record holds the target, the certification index, the scope's identifier, the minimum pass rate,
- * comparison margin and significance level {@code alpha} as decimal strings, whether the control and incumbent
- * comparisons follow from the recorded claim, each cell's counts with the pairs of each assertion's control and
- * incumbent comparisons, each prompt file's content hash and the measurement conditions. A cell whose comparisons
- * follow from the recorded claim has no pairs. A format-one certification entry that omits its margin has the fixed
- * margin {@code 0.05}.
+ * A prompt certification record holds the target, the prompt certification index, the scope's identifier, the minimum
+ * pass rate, comparison margin and significance level {@code alpha} as decimal strings, whether the control and
+ * incumbent comparisons follow from the recorded claim, each cell's counts with the pairs of each assertion's control
+ * and incumbent comparisons, each prompt file's content hash and the measurement conditions. A cell whose comparisons
+ * follow from the recorded claim has no pairs. A format-one prompt certification entry that omits its margin has the
+ * fixed margin {@code 0.05}.
  * <p>
  * {@code alpha} is {@code 1 / threshold} of the level. A reciprocal that has no finite decimal form is rounded up to
  * {@value #ALPHA_DIGITS} significant digits, so the written value never understates the level's error probability.
@@ -69,7 +71,7 @@ import tools.jackson.databind.node.ObjectNode;
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
-public final class CertificationHistoryJson
+public final class PromptCertificationHistoryJson
 {
 	/**
 	 * The format version that this version of CAT writes and reads.
@@ -83,7 +85,15 @@ public final class CertificationHistoryJson
 	private static final String RECORDS = "records";
 	private static final String LABEL = "label";
 	/**
-	 * The persisted field that records the certification's comparison margin.
+	 * The persisted field that records a prompt certification's position in the history.
+	 */
+	private static final String INDEX = "prompt_certification_index";
+	/**
+	 * The name that earlier versions of CAT stored for {@value #INDEX}.
+	 */
+	private static final String EARLIER_INDEX = "certification_index";
+	/**
+	 * The persisted field that records the prompt certification's comparison margin.
 	 */
 	private static final String CONTROL_MARGIN = "control_margin";
 	/**
@@ -103,7 +113,7 @@ public final class CertificationHistoryJson
 	 * @param json the JSON mapper
 	 * @throws NullPointerException if {@code json} is null
 	 */
-	public CertificationHistoryJson(JsonMapper json)
+	public PromptCertificationHistoryJson(JsonMapper json)
 	{
 		requireThat(json, "json").isNotNull();
 		this.json = json;
@@ -116,7 +126,7 @@ public final class CertificationHistoryJson
 	 * @return the file's bytes
 	 * @throws NullPointerException if {@code history} is null
 	 */
-	public byte[] write(CertificationHistory history)
+	public byte[] write(PromptCertificationHistory history)
 	{
 		requireThat(history, "history").isNotNull();
 		ObjectNode root = json.createObjectNode();
@@ -126,7 +136,7 @@ public final class CertificationHistoryJson
 		{
 			switch (entry)
 			{
-				case CertificationRecord record -> writeRecord(records.addObject(), record);
+				case PromptCertificationRecord record -> writeRecord(records.addObject(), record);
 				case DeliveryEntry delivery -> writeDeliveryEntry(records.addObject(), delivery);
 			}
 		}
@@ -142,10 +152,10 @@ public final class CertificationHistoryJson
 	 * @throws IOException if the file cannot be read, is not valid JSON, or does not describe a valid history; the
 	 *   message names the file and the JSON path of the first problem
 	 */
-	public CertificationHistory read(Path file) throws IOException
+	public PromptCertificationHistory read(Path file) throws IOException
 	{
 		requireThat(file, "file").isNotNull();
-		return JsonFiles.read(json, file, CertificationHistoryJson::readHistory, MALFORMED);
+		return JsonFiles.read(json, file, PromptCertificationHistoryJson::readHistory, MALFORMED);
 	}
 
 	/**
@@ -154,14 +164,14 @@ public final class CertificationHistoryJson
 	 * @param root the object that receives the record's fields
 	 * @param record the record
 	 */
-	private void writeRecord(ObjectNode root, CertificationRecord record)
+	private void writeRecord(ObjectNode root, PromptCertificationRecord record)
 	{
 		root.put("target", PortablePaths.text(record.target()));
 		root.put(LABEL, record.label().label());
-		root.put("certification_index", record.certificationIndex());
+		root.put(INDEX, record.promptCertificationIndex());
 		record.snapshot().ifPresent(snapshot -> root.put("snapshot", snapshot.hex()));
 		root.put("scope", record.scope().id());
-		CertificationParameters parameters = record.parameters();
+		PromptCertificationParameters parameters = record.parameters();
 		root.put("minimum_pass_rate", parameters.minimumPassRate().toPlainString());
 		root.put(CONTROL_MARGIN, parameters.controlMargin().toPlainString());
 		root.put("comparisons_implied", parameters.comparisonsImplied());
@@ -286,7 +296,7 @@ public final class CertificationHistoryJson
 	 * @throws IllegalArgumentException if the document does not describe a valid history; the message starts with the
 	 *   JSON path of the first problem
 	 */
-	private static CertificationHistory readHistory(JsonNode root)
+	private static PromptCertificationHistory readHistory(JsonNode root)
 	{
 		requireVersion(root, FORMAT_VERSION);
 		List<HistoryEntry> records = new ArrayList<>();
@@ -304,7 +314,7 @@ public final class CertificationHistoryJson
 				throw new IllegalArgumentException(path + "." + e.getMessage(), e);
 			}
 		}
-		return new CertificationHistory(records);
+		return new PromptCertificationHistory(records);
 	}
 
 	/**
@@ -316,13 +326,13 @@ public final class CertificationHistoryJson
 	 */
 	private static HistoryEntry readEntry(JsonNode root)
 	{
-		// Earlier versions of CAT wrote certification records alone, without a label
+		// Earlier versions of CAT wrote prompt certification records alone, without a label
 		if (!root.has(LABEL))
 			return readRecord(root);
 		String text = text(root, LABEL);
 		DeliveryLabel label = DeliveryLabel.fromLabel(text).orElseThrow(() ->
 			new IllegalArgumentException(LABEL + ": " + text + " is not a delivery label"));
-		if (label == DeliveryLabel.CERTIFIED)
+		if (label == DeliveryLabel.PROMPT_CERTIFIED)
 			return readRecord(root);
 		List<String> provenBetter = new ArrayList<>();
 		List<JsonNode> cells = elements(root, "proven_better");
@@ -339,12 +349,13 @@ public final class CertificationHistoryJson
 	 * @return the record
 	 * @throws IllegalArgumentException if the document does not describe a valid record
 	 */
-	private static CertificationRecord readRecord(JsonNode root)
+	private static PromptCertificationRecord readRecord(JsonNode root)
 	{
 		String scopeId = text(root, "scope");
-		CertificationScope scope = CertificationScope.fromId(scopeId).orElseThrow(() ->
-			new IllegalArgumentException("scope: " + scopeId + " is not a certification scope"));
-		CertificationParameters parameters = new CertificationParameters(CampaignJson.decimal(root, "minimum_pass_rate"),
+		PromptCertificationScope scope = PromptCertificationScope.fromId(scopeId).orElseThrow(() ->
+			new IllegalArgumentException("scope: " + scopeId + " is not a prompt certification scope"));
+		PromptCertificationParameters parameters = new PromptCertificationParameters(CampaignJson.decimal(root,
+			"minimum_pass_rate"),
 			controlMargin(root), level(CampaignJson.decimal(root, "alpha")));
 		boolean comparisonsImplied = bool(root, "comparisons_implied");
 		if (comparisonsImplied != parameters.comparisonsImplied())
@@ -365,14 +376,15 @@ public final class CertificationHistoryJson
 		Optional<Sha256> snapshot = Optional.empty();
 		if (root.has("snapshot"))
 			snapshot = Optional.of(new Sha256(text(root, "snapshot")));
-		return new CertificationRecord(Path.of(text(root, "target")), integer(root, "certification_index"), scope,
-			parameters, cells, readPromptFiles(root), CampaignJson.readIdentity(field(root, "identity")), snapshot);
+		int index = intValue(StoredNames.get(root, EARLIER_INDEX, INDEX), INDEX);
+		return new PromptCertificationRecord(Path.of(text(root, "target")), index, scope, parameters, cells,
+			readPromptFiles(root), CampaignJson.readIdentity(field(root, "identity")), snapshot);
 	}
 
 	/**
 	 * Returns the recorded comparison margin.
 	 *
-	 * @param root the certification record's node
+	 * @param root the prompt certification record's node
 	 * @return the margin, or the fixed format-one margin when the field is absent
 	 * @throws IllegalArgumentException if a present field is malformed or outside [0, 1)
 	 */

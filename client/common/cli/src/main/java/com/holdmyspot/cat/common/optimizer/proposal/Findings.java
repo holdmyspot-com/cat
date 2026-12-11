@@ -23,7 +23,7 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * Validates {@link ContractAuthorProtocol}'s additional findings alongside the proposed contract:
- * {@code profile_restriction}, {@code capability_ranking}, {@code certification_profiles},
+ * {@code profile_restriction}, {@code capability_ranking}, {@code prompt_certification_profiles},
  * {@code scope_conditions}, {@code conflicts} and {@code blocked_edits}, as
  * {@code contract-author-findings.schema.json} describes them.
  * <p>
@@ -45,9 +45,9 @@ final class Findings
 	 */
 	static final String CAPABILITY_RANKING = "capability_ranking";
 	/**
-	 * The property that lists the profiles of the certification scope that the user described.
+	 * The property that lists the profiles of the prompt certification scope that the user described.
 	 */
-	static final String CERTIFICATION_PROFILES = "certification_profiles";
+	static final String PROMPT_CERTIFICATION_PROFILES = "prompt_certification_profiles";
 	/**
 	 * The source of a capability ranking that the user's feedback supplies.
 	 */
@@ -101,14 +101,14 @@ final class Findings
 	}
 
 	/**
-	 * Reads the profiles of the certification scope that the user described.
+	 * Reads the profiles of the prompt certification scope that the user described.
 	 *
-	 * @param node the {@code certification_profiles} value, or null if the output omits it
+	 * @param node the {@code prompt_certification_profiles} value, or null if the output omits it
 	 * @return the patterns that are valid
 	 */
-	List<TrialProfile> certificationProfiles(JsonNode node)
+	List<TrialProfile> promptCertificationProfiles(JsonNode node)
 	{
-		return patterns(node, CERTIFICATION_PROFILES);
+		return patterns(node, PROMPT_CERTIFICATION_PROFILES);
 	}
 
 	/**

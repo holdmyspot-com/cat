@@ -6,7 +6,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 
 /**
  * The two verdicts that an assertion's certified evaluator gave on one guard pilot trial, in two fresh sessions, as a
- * consistency check. They decide no pilot rate and no certification.
+ * consistency check. They decide no pilot rate and no prompt certification.
  * <p>
  * <b>Thread Safety:</b> This class is immutable and thread-safe.
  *

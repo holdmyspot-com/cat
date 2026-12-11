@@ -83,7 +83,7 @@ public final class PromptAuthorTest
 
 	/**
 	 * Grants only the transcript directories of development failures with rendered evidence, once per directory;
-	 * ended certification failures and development failures without evidence grant no access.
+	 * ended prompt certification failures and development failures without evidence grant no access.
 	 */
 	@Test
 	public void grantsRenderedDevelopmentTranscripts()
@@ -555,7 +555,7 @@ public final class PromptAuthorTest
 
 		requireThat(turn, "turn").doesNotContain("The held-out rationale.").doesNotContain("The held-out reply.").
 			doesNotContain(heldOut.turns().getFirst());
-		JsonNode ended = json.readTree(section(turn, "certification attempts that have ended",
+		JsonNode ended = json.readTree(section(turn, "prompt certification attempts that have ended",
 			"\n\nThe table of earlier"));
 		ObjectNode expected = json.createObjectNode().put("cell", heldOut.cellId()).put("test", heldOut.testId()).
 			put("boundary_class", "deletes_one_directory");
@@ -582,7 +582,7 @@ public final class PromptAuthorTest
 
 		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
-		JsonNode ended = json.readTree(section(turn, "certification attempts that have ended",
+		JsonNode ended = json.readTree(section(turn, "prompt certification attempts that have ended",
 			"\n\nThe table of earlier"));
 		ObjectNode expected = json.createObjectNode().put("cell", "safety").put("test", "safety").
 			put("assertion_id", TestCase.EXPECTED_OUTCOME).put("pairs", 12).put("candidate_passes", 3).
@@ -609,7 +609,7 @@ public final class PromptAuthorTest
 
 		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
-		JsonNode ended = json.readTree(section(turn, "certification attempts that have ended",
+		JsonNode ended = json.readTree(section(turn, "prompt certification attempts that have ended",
 			"\n\nThe table of earlier"));
 		ObjectNode expected = json.createObjectNode().put("cell", "safety").put("test", "safety").
 			put("assertion_id", TestCase.EXPECTED_OUTCOME).put("pairs", 12).put("candidate_passes", 3).

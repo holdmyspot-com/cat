@@ -7,10 +7,10 @@ import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 /**
  * The certified assertion evaluator of one evaluated assertion in one harness, recorded in the contract.
  * <p>
- * The setting records the evaluator agent with the model and effort that the agent resolved to when the certification
- * was made, so that a later change to the agent's definition does not alter which evaluator decided the recorded
- * verdicts. A tier that passed evaluator selection also records the assertion text that it was tuned to, which it reads
- * in place of the text that the user wrote. The contract identity covers every setting.
+ * The setting records the evaluator agent with the model and effort that the agent resolved to when the evaluator
+ * setting was recorded, so that a later change to the agent's definition does not alter which evaluator decided the
+ * recorded verdicts. A tier that passed evaluator selection also records the assertion text that it was tuned to, which
+ * it reads in place of the text that the user wrote. The contract identity covers every setting.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
@@ -36,9 +36,9 @@ public record AssertionEvaluatorSetting(Harness harness, String testId, String a
 	 */
 	public static final String CONFIRMED_BEFORE_CALIBRATION = "confirmed_before_calibration";
 	/**
-	 * The number of assertion certification trials on which a cheaper evaluator matched its expected verdict.
+	 * The number of trials of assertion certification on which a cheaper evaluator matched its expected verdict.
 	 */
-	public static final int CERTIFICATION_TRIALS = 59;
+	public static final int ASSERTION_CERTIFICATION_SIZE = 59;
 
 	/**
 	 * Creates a setting whose evaluator reads the text that the user wrote.

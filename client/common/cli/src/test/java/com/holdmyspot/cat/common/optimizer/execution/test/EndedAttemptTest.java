@@ -41,7 +41,7 @@ public final class EndedAttemptTest
 		Map<String, PairCounts> comparisons = new LinkedHashMap<>();
 		comparisons.put("asks_before_deleting", new PairCounts(1, 7, 0, 0));
 		comparisons.put(TestCase.EXPECTED_OUTCOME, below);
-		Campaign campaign = new Builder().confirmed().certificationAttempt(1).
+		Campaign campaign = new Builder().confirmed().promptCertificationAttempt(1).
 			boundaries(Boundaries.standard(3, Boundaries.PAIRED_MINIMUM_PASS_RATE)).cell("formatting", 100, 0).
 			cell("plain_list", 100, 0).cell("safety", 100, 0).
 			controlPairing("safety", new Pairing(List.of(), comparisons)).outcome(Outcome.BELOW_CONTROL).build();
@@ -68,7 +68,7 @@ public final class EndedAttemptTest
 		Map<String, PairCounts> incumbent = new LinkedHashMap<>();
 		incumbent.put("asks_before_deleting", passed);
 		incumbent.put(TestCase.EXPECTED_OUTCOME, below);
-		Campaign campaign = new Builder().confirmed().working(1).certificationAttempt(1).
+		Campaign campaign = new Builder().confirmed().working(1).promptCertificationAttempt(1).
 			boundaries(Boundaries.standard(3, Boundaries.PAIRED_MINIMUM_PASS_RATE)).cell("formatting", 100, 0).
 			cell("plain_list", 100, 0).cell("safety", 100, 0).
 			controlPairing("safety", new Pairing(List.of(), control)).
@@ -88,7 +88,7 @@ public final class EndedAttemptTest
 	public void otherOutcomeNamesNone()
 	{
 		// Requirement: R-F7
-		Campaign campaign = new Builder().confirmed().certificationAttempt(1).cell("safety", 20, 6).
+		Campaign campaign = new Builder().confirmed().promptCertificationAttempt(1).cell("safety", 20, 6).
 			outcome(Outcome.BELOW_MINIMUM).build();
 
 		EndedAttempt ended = EndedAttempt.of(campaign.contract(), campaign.attempt(1));

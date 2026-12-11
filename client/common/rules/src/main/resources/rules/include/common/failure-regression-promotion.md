@@ -4,7 +4,7 @@
 
 - Turn each confirmed, reproducible user-owned prompt, rule, or workflow failure into the smallest evidence-backed
 	correction at its owning decision boundary and regression scenarios that a campaign can test for its return.
-- Make that correction on the first qualifying failure without halting the user's task for a certification campaign,
+- Make that correction on the first qualifying failure without halting the user's task for a prompt certification campaign,
 	and leave certifying the corrected guidance to a campaign that the user chooses to start.
 - Keep regression scenarios coherent by consolidating cases that make the same reader decision, rather than
 	accumulating one standalone scenario per incident.

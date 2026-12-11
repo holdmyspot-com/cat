@@ -49,7 +49,7 @@ public enum Choice
 	 */
 	CONTINUE_DEVELOPMENT,
 	/**
-	 * Deliver a qualifying attempt's candidate labelled {@code improved, not certified} and end optimization.
+	 * Deliver a qualifying attempt's candidate labelled {@code improved, prompt not certified} and end optimization.
 	 */
 	KEEP_IMPROVEMENT,
 	/**
@@ -57,17 +57,17 @@ public enum Choice
 	 */
 	OPTIMIZE_FURTHER,
 	/**
-	 * Deliver a certified candidate that is proven worse than the original prompt system in some cell.
+	 * Deliver a prompt certified candidate that is proven worse than the original prompt system in some cell.
 	 */
 	ACCEPT_TRADE_OFF,
 	/**
-	 * Keep the original prompt system instead of a certified candidate that is proven worse in some cell.
+	 * Keep the original prompt system instead of a prompt certified candidate that is proven worse in some cell.
 	 */
 	RETAIN_INCUMBENT,
 	/**
-	 * Deliver the working candidate labelled {@code not certified}.
+	 * Deliver the working candidate labelled {@code prompt not certified}.
 	 */
-	ACCEPT_WITHOUT_CERTIFICATION,
+	ACCEPT_WITHOUT_PROMPT_CERTIFICATION,
 	/**
 	 * Continue development within the confirmed editable files, leaving the warned edit unmade.
 	 */
@@ -86,7 +86,7 @@ public enum Choice
 	 */
 	MORE_ROUNDS,
 	/**
-	 * Leave the failure groups that did not reproduce, and start a new certification attempt with the working
+	 * Leave the failure groups that did not reproduce, and start a new prompt certification attempt with the working
 	 * candidate once it meets the commit gate.
 	 */
 	NEW_ATTEMPT

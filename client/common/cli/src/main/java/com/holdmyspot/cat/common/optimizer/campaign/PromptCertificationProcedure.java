@@ -8,9 +8,9 @@ import com.holdmyspot.cat.common.optimizer.statistics.SignificanceLevel;
 import java.util.List;
 
 /**
- * The statistical settings frozen when a certification attempt is admitted, before its first trial is sampled.
+ * The statistical settings frozen when a prompt certification attempt is admitted, before its first trial is sampled.
  * <p>
- * The boundaries use the attempt's certification error limit {@code α_i} and trial cap. Each cell (test and
+ * The boundaries use the attempt's prompt certification error limit {@code α_i} and trial cap. Each cell (test and
  * trial profile) is compared with the incumbent's upper and lower pass-rate bounds, {@code UI(k)} and {@code LI(k)},
  * using the improvement error limit {@code β_i / K}. A comparison is unavailable unless the attempt and frozen
  * baseline record every required measurement condition with equal values.
@@ -25,14 +25,14 @@ import java.util.List;
  * @param bets the version of the bets and weights
  * @param allocationPolicy the version of the formal allocation policy
  */
-public record CertificationProcedure(SignificanceLevel improvementLevel, int baselineIndex,
+public record PromptCertificationProcedure(SignificanceLevel improvementLevel, int baselineIndex,
 	MeasurementIdentity baselineIdentity, List<String> cells, DecisionBoundaries boundaries, String bets,
 	String allocationPolicy)
 {
 	/**
-	 * The fixed bets and weights for certification and below-minimum tests.
+	 * The fixed bets and weights for prompt certification and below-minimum tests.
 	 */
-	public static final String BETS = "certification (0.4, 0.1) (0.6, 0.2) (0.8, 0.5) (1.0, 0.2); " +
+	public static final String BETS = "prompt certification (0.4, 0.1) (0.6, 0.2) (0.8, 0.5) (1.0, 0.2); " +
 		"below minimum, for the minimum pass rate p_min and the number of shortfalls n_short = 9, 3, 1, " +
 		"min(1, n_short (1 - p_min) / p_min) against the pass rate p_min - n_short (1 - p_min) with equal weights";
 	/**
@@ -55,7 +55,7 @@ public record CertificationProcedure(SignificanceLevel improvementLevel, int bas
 	 * @throws IllegalArgumentException if {@code baselineIndex} is not positive, {@code cells} is empty, the
 	 *   {@code boundaries} do not hold one comparison per cell, or {@code bets} or {@code allocationPolicy} are blank
 	 */
-	public CertificationProcedure
+	public PromptCertificationProcedure
 	{
 		requireThat(improvementLevel, "improvementLevel").isNotNull();
 		requireThat(baselineIndex, "baselineIndex").isPositive();

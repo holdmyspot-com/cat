@@ -37,7 +37,7 @@ public abstract class CapCalibratorContract
 	/**
 	 * Returns the attempts and minimum pass rates for which the calibrator is asked.
 	 *
-	 * @return the certification index and the minimum pass rate
+	 * @return the prompt certification index and the minimum pass rate
 	 */
 	@DataProvider
 	public Object[][] requests()
@@ -53,15 +53,15 @@ public abstract class CapCalibratorContract
 	 * Verifies that the calibration names the requested level and minimum pass rate and has a cap within the largest
 	 * that calibration considers.
 	 *
-	 * @param certificationIndex the certification index
+	 * @param promptCertificationIndex the prompt certification index
 	 * @param minimumPassRate    the minimum pass rate
 	 * @throws CapCalibrationException if the calibrator finds no cap
 	 */
 	@Test(dataProvider = "requests")
-	public void calibrationIsForTheRequest(int certificationIndex, BigDecimal minimumPassRate)
+	public void calibrationIsForTheRequest(int promptCertificationIndex, BigDecimal minimumPassRate)
 		throws CapCalibrationException
 	{
-		SignificanceLevel level = ErrorBudget.certificationLevel(certificationIndex);
+		SignificanceLevel level = ErrorBudget.promptCertificationLevel(promptCertificationIndex);
 		CapCalibration calibration = create().calibrate(level, minimumPassRate);
 		requireThat(calibration.level(), "level").isEqualTo(level);
 		requireThat(calibration.minimumPassRate(), "minimumPassRate").isEqualTo(minimumPassRate);
@@ -87,6 +87,6 @@ public abstract class CapCalibratorContract
 	@Test(expectedExceptions = NullPointerException.class)
 	public void rejectsNullMinimumPassRate() throws CapCalibrationException
 	{
-		create().calibrate(ErrorBudget.certificationLevel(1), null);
+		create().calibrate(ErrorBudget.promptCertificationLevel(1), null);
 	}
 }

@@ -6,14 +6,14 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.Choice;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationRecord;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.DeliveryEntry;
 import com.holdmyspot.cat.common.optimizer.campaign.DeliveryLabel;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.HistoryEntry;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.proposal.ContractTools;
-import com.holdmyspot.cat.common.optimizer.report.CertificationStatus;
+import com.holdmyspot.cat.common.optimizer.report.PromptCertificationStatus;
 import com.holdmyspot.cat.common.optimizer.report.ChoiceItem;
 import com.holdmyspot.cat.common.optimizer.workspace.WorktreeRefusedException;
 import com.holdmyspot.cat.common.runner.HarnessSandbox;
@@ -65,6 +65,11 @@ public final class Commands
 		});
 	}
 
+	/**
+	 * The identifier that {@code decide} accepted for {@link Choice#ACCEPT_WITHOUT_PROMPT_CERTIFICATION} before the
+	 * choice was renamed.
+	 */
+	private static final String EARLIER_ACCEPT_WITHOUT = "accept_without_certification";
 	private static final String MAX_CONCURRENCY = "--max-concurrency";
 	private static final String GOAL = "--goal";
 	private static final String EXTRA_PERMISSIONS = ExtraPermissions.OPTION;
@@ -302,21 +307,21 @@ public final class Commands
 	}
 
 	/**
-	 * Parses {@code approve}, whose certification scope is the weakest cell only unless the user chose another.
+	 * Parses {@code approve}, whose prompt certification scope is the weakest cell only unless the user chose another.
 	 *
 	 * @param rest the arguments after the command's name
 	 * @return the command
-	 * @throws InvalidCommandException if the arguments are not well-formed or name an unknown certification scope
+	 * @throws InvalidCommandException if the arguments are not well-formed or name an unknown prompt certification scope
 	 */
 	private static Command approve(List<String> rest)
 	{
 		if (rest.size() == 1)
-			return new Command.Approve(campaign(rest.getFirst()), CertificationScope.WEAKEST_CELL);
+			return new Command.Approve(campaign(rest.getFirst()), PromptCertificationScope.WEAKEST_CELL);
 		expect("approve", rest, 2, "<campaign> [<scope>]");
 		String campaign = campaign(rest.getFirst());
-		CertificationScope scope = CertificationScope.fromId(rest.get(1)).orElseThrow(() ->
-			new InvalidCommandException("approve: unknown certification scope '" + rest.get(1) + "'; choose " +
-				CertificationScope.choices() + "."));
+		PromptCertificationScope scope = PromptCertificationScope.fromId(rest.get(1)).orElseThrow(() ->
+			new InvalidCommandException("approve: unknown prompt certification scope '" + rest.get(1) + "'; choose " +
+				PromptCertificationScope.choices() + "."));
 		return new Command.Approve(campaign, scope);
 	}
 
@@ -493,7 +498,7 @@ public final class Commands
 	}
 
 	/**
-	 * Parses a choice.
+	 * Parses a choice. The identifier that the choice had before its rename is accepted as well.
 	 *
 	 * @param value the argument
 	 * @return the choice
@@ -501,8 +506,13 @@ public final class Commands
 	 */
 	private static Choice choice(String value)
 	{
+		String current;
+		if (value.equals(EARLIER_ACCEPT_WITHOUT))
+			current = id(Choice.ACCEPT_WITHOUT_PROMPT_CERTIFICATION);
+		else
+			current = value;
 		for (Choice choice : Choice.values())
-			if (choice != Choice.RESOLUTION && id(choice).equals(value))
+			if (choice != Choice.RESOLUTION && id(choice).equals(current))
 				return choice;
 		throw new InvalidCommandException("Unknown choice: '" + value + "'");
 	}
@@ -519,14 +529,14 @@ public final class Commands
 	}
 
 	/**
-	 * Lists the certification scopes that {@code approve} accepts, for the usage text.
+	 * Lists the prompt certification scopes that {@code approve} accepts, for the usage text.
 	 *
 	 * @return the scope identifiers separated by {@code " | "}, such as {@code weakest_cell | latest_versions}
 	 */
 	private static String scopeIds()
 	{
 		StringJoiner ids = new StringJoiner(" | ");
-		for (CertificationScope scope : CertificationScope.values())
+		for (PromptCertificationScope scope : PromptCertificationScope.values())
 			ids.add(scope.id());
 		return ids.toString();
 	}
@@ -802,7 +812,7 @@ public final class Commands
 		ObjectNode root;
 		if (result.status() == null)
 		{
-			root = certification(result.certification());
+			root = promptCertification(result.promptCertification());
 			root.putNull("harness");
 		}
 		else
@@ -827,52 +837,52 @@ public final class Commands
 	}
 
 	/**
-	 * Renders the certification history of a target that has no campaign: the latest entry of each harness with its
-	 * applicability, and the earlier entries. The {@code status} is the label that every latest entry shares, or
-	 * {@code certification history} if their labels differ.
+	 * Renders the prompt certification history of a target that has no campaign: the latest entry of each harness with
+	 * its applicability, and the earlier entries. The {@code status} is the label that every latest entry shares, or
+	 * {@code prompt certification history} if their labels differ.
 	 *
-	 * @param certification the latest entry of each harness with its applicability, and the earlier entries
+	 * @param promptCertification the latest entry of each harness with its applicability, and the earlier entries
 	 * @return the JSON object, without the fields that every result has
 	 */
-	private ObjectNode certification(CertificationStatus certification)
+	private ObjectNode promptCertification(PromptCertificationStatus promptCertification)
 	{
 		ObjectNode root = json.createObjectNode();
 		Set<DeliveryLabel> labels = EnumSet.noneOf(DeliveryLabel.class);
-		for (CertificationStatus.Latest entry : certification.latest())
+		for (PromptCertificationStatus.Latest entry : promptCertification.latest())
 			labels.add(entry.entry().label());
 		if (labels.size() == 1)
 			root.put("status", labels.iterator().next().label());
 		else
-			root.put("status", "certification history");
+			root.put("status", "prompt certification history");
 		root.putNull("campaign");
-		root.put("target", certification.target().toString());
+		root.put("target", promptCertification.target().toString());
 		ArrayNode latest = root.putArray("latest");
-		for (CertificationStatus.Latest entry : certification.latest())
+		for (PromptCertificationStatus.Latest entry : promptCertification.latest())
 		{
 			ObjectNode node = entryNode(latest.addObject(), entry.entry());
 			DeliveryJson.applicability(node.putObject("applicability"), entry.applicability());
 			if (entry.superseded().isPresent())
 			{
-				CertificationStatus.Superseded superseded = entry.superseded().get();
-				ObjectNode certificationNode = entryNode(node.putObject("superseded_certification"),
+				PromptCertificationStatus.Superseded superseded = entry.superseded().get();
+				ObjectNode promptCertificationNode = entryNode(node.putObject("superseded_prompt_certification"),
 					superseded.record());
 				if (superseded.isHistorical())
-					certificationNode.put("applicability", "historical");
+					promptCertificationNode.put("applicability", "historical");
 				else
-					certificationNode.put("applicability", "current");
-				ArrayNode changed = certificationNode.putArray("changed_sources");
+					promptCertificationNode.put("applicability", "current");
+				ArrayNode changed = promptCertificationNode.putArray("changed_sources");
 				for (Path path : superseded.changedSources())
 					changed.add(PortablePaths.text(path));
 			}
 		}
 		ArrayNode earlier = root.putArray("earlier");
-		for (HistoryEntry entry : certification.earlier())
+		for (HistoryEntry entry : promptCertification.earlier())
 			entryNode(earlier.addObject(), entry);
 		return root;
 	}
 
 	/**
-	 * Describes an entry of the certification history.
+	 * Describes an entry of the prompt certification history.
 	 *
 	 * @param node the object to describe the entry in
 	 * @param entry the entry
@@ -888,9 +898,9 @@ public final class Commands
 		node.put("label", entry.label().label());
 		switch (entry)
 		{
-			case CertificationRecord record ->
+			case PromptCertificationRecord record ->
 			{
-				node.put("attempt", record.certificationIndex());
+				node.put("attempt", record.promptCertificationIndex());
 				node.put("scope", record.scope().id());
 				Set<String> cellHarnesses = record.harnessCells().keySet();
 				if (cellHarnesses.size() > 1)

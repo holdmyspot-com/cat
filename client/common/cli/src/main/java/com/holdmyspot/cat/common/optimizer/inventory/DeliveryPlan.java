@@ -51,9 +51,9 @@ import java.util.TreeSet;
  * replaces the path itself rather than what it points to. A link that the tests expand is replaced with a directory
  * that holds the test files below it.
  * <p>
- * A plan may also write other files that are not part of the candidate, such as a certification record. Such a file
- * replaces whatever regular file the current state holds at its path, and conflicts only if the candidate also writes
- * the path, the path resolves to a different file, or the current structure collides with it.
+ * A plan may also write other files that are not part of the candidate, such as a prompt certification record. Such a
+ * file replaces whatever regular file the current state holds at its path, and conflicts only if the candidate also
+ * writes the path, the path resolves to a different file, or the current structure collides with it.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */

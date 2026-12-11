@@ -298,7 +298,7 @@ public final class RoundEndTest
 
 		Candidate working = campaign.development().working();
 		campaign = Transitions.apply(campaign, new CampaignEvent.Commit(new CapCalibration(
-			ErrorBudget.certificationLevel(1), Contract.DEFAULT_MINIMUM_PASS_RATE, 262), 1, Builder.CONTROL));
+			ErrorBudget.promptCertificationLevel(1), Contract.DEFAULT_MINIMUM_PASS_RATE, 262), 1, Builder.CONTROL));
 		requireThat(campaign.runningAttempt().orElseThrow().candidate(), "committed").isEqualTo(working);
 	}
 

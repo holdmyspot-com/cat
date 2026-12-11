@@ -6,12 +6,12 @@ import java.util.Locale;
 import java.util.Optional;
 
 /**
- * The cells that certification tests and that a claim covers: the weakest cell only unless the user chooses another
- * at confirmation.
+ * The cells that prompt certification tests and that a claim covers: the weakest cell only unless the user chooses
+ * another at confirmation.
  * <p>
- * A test with one cell is certified in that cell under every choice.
+ * A test with one cell is prompt certified in that cell under every choice.
  */
-public enum CertificationScope
+public enum PromptCertificationScope
 {
 	/**
 	 * Each test's weakest cell only: the lowest effort of the least capable model among the latest versions.
@@ -33,7 +33,7 @@ public enum CertificationScope
 	 *
 	 * @param summary the cells that the choice covers, as a phrase
 	 */
-	CertificationScope(String summary)
+	PromptCertificationScope(String summary)
 	{
 		this.summary = summary;
 	}
@@ -65,10 +65,10 @@ public enum CertificationScope
 	 * @return the choice, or empty if no choice has this identifier
 	 * @throws NullPointerException if {@code id} is null
 	 */
-	public static Optional<CertificationScope> fromId(String id)
+	public static Optional<PromptCertificationScope> fromId(String id)
 	{
 		requireThat(id, "id").isNotNull();
-		for (CertificationScope scope : values())
+		for (PromptCertificationScope scope : values())
 		{
 			if (scope.id().equals(id))
 				return Optional.of(scope);
@@ -83,7 +83,7 @@ public enum CertificationScope
 	 */
 	public static String choices()
 	{
-		CertificationScope[] scopes = values();
+		PromptCertificationScope[] scopes = values();
 		StringBuilder text = new StringBuilder();
 		for (int i = 0; i < scopes.length; ++i)
 		{

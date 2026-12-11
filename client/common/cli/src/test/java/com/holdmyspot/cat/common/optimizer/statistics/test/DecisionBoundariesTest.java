@@ -43,7 +43,7 @@ public final class DecisionBoundariesTest
 	}
 
 	/**
-	 * Verifies that the first attempt's table holds the certification and clearly-below boundary pairs.
+	 * Verifies that the first attempt's table holds the prompt certification and clearly-below boundary pairs.
 	 */
 	@Test
 	public void firstAttemptTableHoldsBoundaries()
@@ -71,7 +71,7 @@ public final class DecisionBoundariesTest
 	{
 		// Requirement: R-S2, R-S3
 		DecisionBoundaries boundaries = FirstAttemptBoundaries.get();
-		BettingProcess certification = BettingProcess.above(MINIMUM_PASS_RATE);
+		BettingProcess promptCertification = BettingProcess.above(MINIMUM_PASS_RATE);
 		BettingProcess below = BettingProcess.below(MINIMUM_PASS_RATE, MINIMUM_PASS_RATE);
 		for (int failures = 0; failures <= boundaries.cap(); ++failures)
 		{
@@ -79,7 +79,7 @@ public final class DecisionBoundariesTest
 			{
 				String name = "S" + passes + "F" + failures;
 				requireThat(boundaries.certifies(passes, failures), name + "Certifies").
-					isEqualTo(certification.exceeds(passes, failures, boundaries.level()));
+					isEqualTo(promptCertification.exceeds(passes, failures, boundaries.level()));
 				requireThat(boundaries.isClearlyBelow(passes, failures), name + "ClearlyBelow").
 					isEqualTo(below.exceeds(passes, failures, boundaries.level()));
 			}
@@ -87,10 +87,10 @@ public final class DecisionBoundariesTest
 	}
 
 	/**
-	 * Verifies that an unreachable certification is stored as one more pass than the cap allows.
+	 * Verifies that an unreachable prompt certification is stored as one more pass than the cap allows.
 	 */
 	@Test
-	public void unreachableCertificationExceedsCap()
+	public void unreachablePromptCertificationExceedsCap()
 	{
 		// Requirement: R-S2
 		DecisionBoundaries boundaries = FirstAttemptBoundaries.get();
@@ -99,17 +99,17 @@ public final class DecisionBoundariesTest
 	}
 
 	/**
-	 * Verifies the all-pass minimum without a cap for the first three certification attempts.
+	 * Verifies the all-pass minimum without a cap for the first three prompt certification attempts.
 	 */
 	@Test
 	public void allPassMinimumWithoutCap()
 	{
 		// Requirement: R-S2
-		requireThat(DecisionBoundaries.allPassMinimum(ErrorBudget.certificationLevel(1), MINIMUM_PASS_RATE),
+		requireThat(DecisionBoundaries.allPassMinimum(ErrorBudget.promptCertificationLevel(1), MINIMUM_PASS_RATE),
 			"attempt1").isEqualTo(93);
-		requireThat(DecisionBoundaries.allPassMinimum(ErrorBudget.certificationLevel(2), MINIMUM_PASS_RATE),
+		requireThat(DecisionBoundaries.allPassMinimum(ErrorBudget.promptCertificationLevel(2), MINIMUM_PASS_RATE),
 			"attempt2").isEqualTo(117);
-		requireThat(DecisionBoundaries.allPassMinimum(ErrorBudget.certificationLevel(3), MINIMUM_PASS_RATE),
+		requireThat(DecisionBoundaries.allPassMinimum(ErrorBudget.promptCertificationLevel(3), MINIMUM_PASS_RATE),
 			"attempt3").isEqualTo(132);
 	}
 
@@ -121,7 +121,7 @@ public final class DecisionBoundariesTest
 	public void allPassMinimumsFollowMinimumPassRate()
 	{
 		// Requirement: R-S6
-		SignificanceLevel level = ErrorBudget.certificationLevel(1);
+		SignificanceLevel level = ErrorBudget.promptCertificationLevel(1);
 		requireThat(DecisionBoundaries.allPassMinimum(level, new BigDecimal("0.80")), "eighty").isEqualTo(22);
 		requireThat(DecisionBoundaries.allPassMinimum(level, new BigDecimal("0.90")), "ninety").isEqualTo(45);
 		requireThat(DecisionBoundaries.allPassMinimum(level, new BigDecimal("0.95")), "ninetyFive").isEqualTo(93);
@@ -142,7 +142,8 @@ public final class DecisionBoundariesTest
 			MINIMUM_PASS_RATE);
 		Comparison trivial = new Comparison(BigDecimal.ONE, BigDecimal.ZERO, improvementLevel, MINIMUM_PASS_RATE);
 		int cap = 140;
-		DecisionBoundaries boundaries = DecisionBoundaries.compute(ErrorBudget.certificationLevel(1), MINIMUM_PASS_RATE,
+		DecisionBoundaries boundaries = DecisionBoundaries.compute(ErrorBudget.promptCertificationLevel(1),
+			MINIMUM_PASS_RATE,
 			cap,
 			List.of(ninety, trivial));
 
@@ -176,7 +177,7 @@ public final class DecisionBoundariesTest
 	@Test
 	public void handwrittenTableAnswersLookups()
 	{
-		DecisionBoundaries boundaries = new DecisionBoundaries(ErrorBudget.certificationLevel(1),
+		DecisionBoundaries boundaries = new DecisionBoundaries(ErrorBudget.promptCertificationLevel(1),
 			MINIMUM_PASS_RATE, 2, List.of(2, 2, 1), List.of(-1, 0, -1), List.of());
 		requireThat(boundaries.certifies(2, 0), "certifies").isTrue();
 		requireThat(boundaries.certifies(1, 0), "notCertified").isFalse();
@@ -199,7 +200,7 @@ public final class DecisionBoundariesTest
 	@Test(expectedExceptions = IllegalArgumentException.class)
 	public void rejectsShortTable()
 	{
-		new DecisionBoundaries(ErrorBudget.certificationLevel(1), MINIMUM_PASS_RATE, 2, List.of(2, 2),
+		new DecisionBoundaries(ErrorBudget.promptCertificationLevel(1), MINIMUM_PASS_RATE, 2, List.of(2, 2),
 			List.of(-1, 0, -1), List.of());
 	}
 
@@ -209,7 +210,7 @@ public final class DecisionBoundariesTest
 	@Test(expectedExceptions = IllegalArgumentException.class)
 	public void rejectsOverlappingDecisions()
 	{
-		new DecisionBoundaries(ErrorBudget.certificationLevel(1), MINIMUM_PASS_RATE, 2, List.of(2, 1, 1),
+		new DecisionBoundaries(ErrorBudget.promptCertificationLevel(1), MINIMUM_PASS_RATE, 2, List.of(2, 1, 1),
 			List.of(-1, 1, -1), List.of());
 	}
 }

@@ -15,7 +15,7 @@ import java.util.Optional;
 /**
  * Limits how many trials run at once.
  * <p>
- * Trials belong to units of work: a working candidate's development series, one cell's part of a certification
+ * Trials belong to units of work: a working candidate's development series, one cell's part of a prompt certification
  * attempt, one round of a formal failure group's reproduction, or one prompt author attempt's promotion replays. A
  * unit's spare failures are the further failures that consume one, which it can absorb before the next one decides it
  * and wastes the trials still running. A unit starts at its spare failures plus one, at most the campaign's ceiling,
@@ -82,10 +82,10 @@ public final class ConcurrencyPolicy
 		List<WorkUnit> units = new ArrayList<>();
 		if (!campaign.isConfirmed())
 			return units;
-		Optional<CertificationAttempt> running = campaign.runningAttempt();
+		Optional<PromptCertificationAttempt> running = campaign.runningAttempt();
 		if (running.isPresent())
 		{
-			CertificationAttempt attempt = running.get();
+			PromptCertificationAttempt attempt = running.get();
 			for (Cell cell : CellTier.openCells(campaign, attempt))
 			{
 				if (DecisionTable.cellDecision(attempt, cell.id()) == DecisionTable.CellDecision.UNDECIDED)
@@ -93,7 +93,7 @@ public final class ConcurrencyPolicy
 			}
 			return units;
 		}
-		Optional<CertificationAttempt> reproducing = campaign.reproducing();
+		Optional<PromptCertificationAttempt> reproducing = campaign.reproducing();
 		if (reproducing.isPresent())
 		{
 			List<FailureGroup> groups = reproducing.get().groups();
@@ -151,14 +151,14 @@ public final class ConcurrencyPolicy
 	}
 
 	/**
-	 * Returns the unit of work of a cell of a certification attempt: its minimum-pass-rate part until its paired
+	 * Returns the unit of work of a cell of a prompt certification attempt: its minimum-pass-rate part until its paired
 	 * comparisons start, then its paired comparisons.
 	 *
-	 * @param attempt the certification attempt
+	 * @param attempt the prompt certification attempt
 	 * @param cell the cell's identifier
 	 * @return the unit
 	 */
-	static WorkUnit formalUnit(CertificationAttempt attempt, String cell)
+	static WorkUnit formalUnit(PromptCertificationAttempt attempt, String cell)
 	{
 		return WorkUnit.formal(attempt.index(), cell, attempt.pairing(Reference.CONTROL, cell).isComparing());
 	}
@@ -192,17 +192,17 @@ public final class ConcurrencyPolicy
 				campaign.development().race().isRacing(unit.series());
 			case FORMAL ->
 			{
-				Optional<CertificationAttempt> running = campaign.runningAttempt();
+				Optional<PromptCertificationAttempt> running = campaign.runningAttempt();
 				if (running.isEmpty() || running.get().index() != unit.series())
 					yield false;
-				CertificationAttempt attempt = running.get();
+				PromptCertificationAttempt attempt = running.get();
 				yield attempt.procedure().cells().contains(unit.part()) &&
 					DecisionTable.cellDecision(attempt, unit.part()) == DecisionTable.CellDecision.UNDECIDED &&
 					formalUnit(attempt, unit.part()).equals(unit);
 			}
 			case REPRODUCTION ->
 			{
-				Optional<CertificationAttempt> reproducing = campaign.reproducing();
+				Optional<PromptCertificationAttempt> reproducing = campaign.reproducing();
 				if (reproducing.isEmpty())
 					yield false;
 				List<FailureGroup> groups = reproducing.get().groups();
@@ -267,14 +267,14 @@ public final class ConcurrencyPolicy
 			{
 				if (unit.series() < 1 || unit.series() > campaign.attempts().size())
 					yield 0;
-				CertificationAttempt attempt = campaign.attempt(unit.series());
+				PromptCertificationAttempt attempt = campaign.attempt(unit.series());
 				if (!attempt.procedure().cells().contains(unit.part()))
 					yield 0;
 				yield formalSpareFailures(attempt, unit.part(), unit.stage() == 1);
 			}
 			case REPRODUCTION ->
 			{
-				Optional<CertificationAttempt> reproducing = campaign.reproducing();
+				Optional<PromptCertificationAttempt> reproducing = campaign.reproducing();
 				if (reproducing.isEmpty() || unit.series() < 1 || unit.series() > reproducing.get().groups().size())
 					yield 0;
 				yield reproductionSpareFailures(reproducing.get().group(unit.series()).round());
@@ -305,12 +305,12 @@ public final class ConcurrencyPolicy
 	/**
 	 * Returns a formal cell's spare failures.
 	 *
-	 * @param attempt the certification attempt
+	 * @param attempt the prompt certification attempt
 	 * @param cell the cell's identifier
 	 * @param comparing {@code true} for the paired comparisons, {@code false} for the minimum-pass-rate part
 	 * @return the spare failures, at most {@value Campaign#MAXIMUM_CEILING}
 	 */
-	static int formalSpareFailures(CertificationAttempt attempt, String cell, boolean comparing)
+	static int formalSpareFailures(PromptCertificationAttempt attempt, String cell, boolean comparing)
 	{
 		DecisionBoundaries boundaries = attempt.procedure().boundaries();
 		if (!comparing)
@@ -358,7 +358,7 @@ public final class ConcurrencyPolicy
 	 *
 	 * @param tally the comparison's adopted pairs
 	 * @param remaining the pairs that the cap still permits
-	 * @param level the attempt's certification level
+	 * @param level the attempt's prompt certification level
 	 * @return the spare unfavourable pairs, at most {@value Campaign#MAXIMUM_CEILING}
 	 */
 	private static int pairedSpareFailures(PairTally tally, int remaining, SignificanceLevel level)
@@ -378,11 +378,11 @@ public final class ConcurrencyPolicy
 	}
 
 	/**
-	 * Returns the most certification trials of a cell (prompt test and trial profile) that may await inclusion in
+	 * Returns the most prompt certification trials of a cell (prompt test and trial profile) that may await inclusion in
 	 * evidence at once: the passes still required to certify it, at least 1, and never more than its remaining cap.
 	 *
 	 * @param boundaries the attempt's boundaries
-	 * @param counts the cell's certification outcomes included in evidence
+	 * @param counts the cell's prompt certification outcomes included in evidence
 	 * @return the limit, 0 if the cell reached its cap
 	 * @throws NullPointerException if any argument is null
 	 * @throws IllegalArgumentException if the counts exceed the cap

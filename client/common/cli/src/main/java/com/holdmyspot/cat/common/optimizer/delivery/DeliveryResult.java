@@ -15,15 +15,15 @@ import java.util.List;
  * The result of one {@link Delivery#deliver delivery} run. Only {@link Delivered} reports a complete delivery; every
  * other result leaves the delivery unfinished and says why.
  * <p>
- * The certification label of the delivered candidate and the delivery status are reported separately: the label is
- * part of {@link Delivered}, and the result type is the delivery status.
+ * The prompt certification label of the delivered candidate and the delivery status are reported separately: the label
+ * is part of {@link Delivered}, and the result type is the delivery status.
  */
 public sealed interface DeliveryResult
 {
 	/**
 	 * Every change of the candidate is in place in the base worktree, and verified.
 	 *
-	 * @param label the certification label that the delivered result carries, or {@code null} if the user kept the
+	 * @param label the prompt certification label that the delivered result carries, or {@code null} if the user kept the
 	 *              incumbent and only its prompt tests were delivered
 	 * @param applicability {@code HISTORICAL} if a change made outside the candidate since the fork, in the base worktree
 	 *                      or to a read-only external participant, changed a prompt source, so that the merged prompt
@@ -42,8 +42,8 @@ public sealed interface DeliveryResult
 		/**
 		 * Creates a result.
 		 *
-		 * @param label the certification label that the delivered result carries, or {@code null} if the user kept the
-		 *              incumbent and only its prompt tests were delivered
+		 * @param label the prompt certification label that the delivered result carries, or {@code null} if the user kept
+		 *   the incumbent and only its prompt tests were delivered
 		 * @param applicability {@code HISTORICAL} if a change made outside the candidate since the fork changed a prompt
 		 *                      source or the loader configuration; otherwise {@code CURRENT}
 		 * @param baseOnlyPromptSourceChanges the prompt-source paths among {@code baseOnlyChanges}

@@ -36,7 +36,7 @@ public final class ConcurrencyPolicyTest
 	private static final Instant NOW = Instant.parse("2026-10-01T12:00:00Z");
 	private static final Sha256 ATTEMPT = Builder.snapshot("attempt");
 	/**
-	 * The minimum-pass-rate part of the {@code safety} cell of the first certification attempt.
+	 * The minimum-pass-rate part of the {@code safety} cell of the first prompt certification attempt.
 	 */
 	private static final WorkUnit SAFETY = WorkUnit.formal(1, "safety", false);
 
@@ -195,7 +195,7 @@ public final class ConcurrencyPolicyTest
 	private static Builder.AttemptBuilder certifying()
 	{
 		return new Builder().confirmed().working(1).readyBaseline().development("formatting", 200, 0).
-			development("plain_list", 200, 0).development("safety", 200, 0).certificationAttempt(1).
+			development("plain_list", 200, 0).development("safety", 200, 0).promptCertificationAttempt(1).
 			cell("formatting", 100, 0).cell("plain_list", 100, 0);
 	}
 
@@ -332,7 +332,7 @@ public final class ConcurrencyPolicyTest
 	}
 
 	/**
-	 * Returns outcome counts that exceed the certification cap through passes or failures.
+	 * Returns outcome counts that exceed the prompt certification cap through passes or failures.
 	 *
 	 * @return rows of passing and failing outcomes
 	 */
@@ -348,7 +348,7 @@ public final class ConcurrencyPolicyTest
 	}
 
 	/**
-	 * Verifies that a concurrency limit rejects counts exceeding the certification cap.
+	 * Verifies that a concurrency limit rejects counts exceeding the prompt certification cap.
 	 *
 	 * @param passes the adopted passing outcomes
 	 * @param failures the adopted failing outcomes

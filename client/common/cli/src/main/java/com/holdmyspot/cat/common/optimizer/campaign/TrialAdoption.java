@@ -201,7 +201,7 @@ public final class TrialAdoption
 	{
 		if (key.series() < 1 || key.series() > draft.attempts.size())
 			return true;
-		CertificationAttempt attempt = draft.attempt(key.series());
+		PromptCertificationAttempt attempt = draft.attempt(key.series());
 		return !attempt.isRunning() ||
 			DecisionTable.cellDecision(attempt, key.cell()) != DecisionTable.CellDecision.UNDECIDED;
 	}
@@ -219,7 +219,7 @@ public final class TrialAdoption
 	{
 		if (key.series() < 1 || key.series() > draft.attempts.size())
 			return true;
-		CertificationAttempt attempt = draft.attempt(key.series());
+		PromptCertificationAttempt attempt = draft.attempt(key.series());
 		Sha256 snapshot = switch (reference)
 		{
 			case CONTROL -> attempt.control();
@@ -241,10 +241,10 @@ public final class TrialAdoption
 	private static boolean isStaleReproduction(Draft draft, LogicalTrial trial)
 	{
 		TrialKey key = trial.key();
-		Optional<CertificationAttempt> reproducing = draft.reproducing();
+		Optional<PromptCertificationAttempt> reproducing = draft.reproducing();
 		if (reproducing.isEmpty() || !key.snapshot().equals(draft.working.snapshot()))
 			return true;
-		CertificationAttempt attempt = reproducing.get();
+		PromptCertificationAttempt attempt = reproducing.get();
 		if (key.series() < 1 || key.series() > attempt.groups().size())
 			return true;
 		FailureGroup group = attempt.group(key.series());
@@ -383,7 +383,7 @@ public final class TrialAdoption
 	private static void adoptReproduction(Draft draft, LogicalTrial trial)
 	{
 		int number = trial.key().series();
-		CertificationAttempt attempt = draft.reproducing().orElseThrow();
+		PromptCertificationAttempt attempt = draft.reproducing().orElseThrow();
 		FailureGroup group = attempt.group(number);
 		Contract contract = draft.contract();
 		int index = group.round().indexOf(contract.findTest(group.testId()).orElseThrow(), trial.testCase());
@@ -397,7 +397,7 @@ public final class TrialAdoption
 		List<String> stressCellIds = CellTier.stressCells(contract, draft.header.harness(), group.cellId()).stream().
 			map(Cell::id).toList();
 		FailureGroup updated = group.adopt(index, matched, stressCellIds);
-		CertificationAttempt next = attempt.withGroup(number, updated);
+		PromptCertificationAttempt next = attempt.withGroup(number, updated);
 		draft.replaceAttempt(next);
 
 		if (updated.status() == FailureGroup.Status.REPRODUCED)
@@ -414,7 +414,7 @@ public final class TrialAdoption
 	 * @param draft   the state
 	 * @param attempt the attempt with the updated groups
 	 */
-	static void finishReproduction(Draft draft, CertificationAttempt attempt)
+	static void finishReproduction(Draft draft, PromptCertificationAttempt attempt)
 	{
 		List<FailureGroup.Status> statuses = attempt.groups().stream().map(FailureGroup::status).toList();
 		if (!statuses.contains(FailureGroup.Status.REPRODUCING) &&
@@ -1284,7 +1284,7 @@ public final class TrialAdoption
 	 */
 	private static void adoptFormal(Draft draft, LogicalTrial trial)
 	{
-		CertificationAttempt attempt = draft.attempt(trial.key().series());
+		PromptCertificationAttempt attempt = draft.attempt(trial.key().series());
 		String cell = trial.key().cell();
 		Map<String, CellCounts> counts = new LinkedHashMap<>(attempt.counts());
 		CellCounts cellCounts = attempt.count(cell).add(trial.verdict());
@@ -1297,7 +1297,7 @@ public final class TrialAdoption
 			PromptTest test = testOf(draft, cell);
 			UnpairedTrial unpaired = new UnpairedTrial(trial.testCase(), passedAssertions(test, trial));
 			boolean minimumCertified = DecisionTable.minimumDecision(boundaries, cellCounts) ==
-				DecisionTable.CellDecision.CERTIFIED;
+				DecisionTable.CellDecision.PROMPT_CERTIFIED;
 			List<String> assertionIds = test.allAssertions().stream().map(Assertion::id).toList();
 			controlPairings.put(cell, withCandidate(attempt.pairing(Reference.CONTROL, cell), unpaired,
 				minimumCertified, assertionIds));
@@ -1313,7 +1313,7 @@ public final class TrialAdoption
 			failures.add(new Failure(trial.testCase(), trial.rationale(), trial.failedAssertions(), null, List.of(),
 				trial.responses(), trial.files()));
 		}
-		CertificationAttempt updated = attempt.withEvidence(attempt.identity(), counts, controlPairings,
+		PromptCertificationAttempt updated = attempt.withEvidence(attempt.identity(), counts, controlPairings,
 			incumbentPairings, failures, attempt.formalStream());
 		// Before the paired comparisons start, a candidate failure moves the cell toward a clearly-below or
 		// out-of-reach decision. Once they compare, the pairs decide the cell, and an unpaired candidate trial
@@ -1362,11 +1362,11 @@ public final class TrialAdoption
 	 */
 	private static void adoptReference(Draft draft, LogicalTrial trial, Reference reference)
 	{
-		CertificationAttempt attempt = draft.attempt(trial.key().series());
+		PromptCertificationAttempt attempt = draft.attempt(trial.key().series());
 		String cell = trial.key().cell();
 		Pairing before = attempt.pairing(reference, cell);
 		Pairing pairing = before.withReference(trial.testCase(), passedAssertions(testOf(draft, cell), trial));
-		CertificationAttempt updated = attempt.withPairing(reference, cell, pairing);
+		PromptCertificationAttempt updated = attempt.withPairing(reference, cell, pairing);
 		// A pair that only the reference trial passed moves a comparison toward below its reference or out of reach
 		boolean unfavourable = false;
 		for (Map.Entry<String, PairCounts> comparison : pairing.comparisons().entrySet())
@@ -1430,13 +1430,13 @@ public final class TrialAdoption
 	 * @param draft the state
 	 * @param attempt the attempt
 	 */
-	private static void applyDecision(Draft draft, CertificationAttempt attempt)
+	private static void applyDecision(Draft draft, PromptCertificationAttempt attempt)
 	{
 		DecisionTable.AttemptDecision decision = DecisionTable.attemptDecision(attempt);
 		Outcome ending = switch (decision)
 		{
 			case UNDECIDED -> null;
-			case CERTIFIED, CERTIFIED_PROVEN_WORSE -> Outcome.CERTIFIED;
+			case PROMPT_CERTIFIED, PROMPT_CERTIFIED_PROVEN_WORSE -> Outcome.PROMPT_CERTIFIED;
 			case BELOW_MINIMUM -> Outcome.BELOW_MINIMUM;
 			case BELOW_CONTROL -> Outcome.BELOW_CONTROL;
 			case BELOW_INCUMBENT -> Outcome.BELOW_INCUMBENT;
@@ -1444,7 +1444,7 @@ public final class TrialAdoption
 		};
 		if (ending == null)
 			return;
-		CertificationAttempt ended = attempt.end(ending);
+		PromptCertificationAttempt ended = attempt.end(ending);
 		draft.replaceAttempt(ended);
 		draft.outcome = ending;
 		boolean qualifies = KeepImprovement.qualifies(ended, draft.lineageNumber());
@@ -1457,7 +1457,7 @@ public final class TrialAdoption
 			case DELIVER ->
 			{
 				draft.header = draft.header.withLifecycle(Lifecycle.FINISHED);
-				draft.delivery = new DeliveryRequest(ended.candidate(), ended.index(), Outcome.CERTIFIED);
+				draft.delivery = new DeliveryRequest(ended.candidate(), ended.index(), Outcome.PROMPT_CERTIFIED);
 			}
 			case AWAIT_TRADE_OFF -> draft.raise(new PendingDecision.RegressionTradeOff(ended.index()));
 			case OFFER_KEEP_IMPROVEMENT -> draft.raise(new PendingDecision.ImprovementProven(ended.index()));
@@ -1471,8 +1471,8 @@ public final class TrialAdoption
 
 	/**
 	 * Raises a review decision for the first cell whose development review point is due, if the active, confirmed
-	 * campaign has no pending decision, revision, certification attempt, diagnosis, optimization round or prompt author
-	 * attempt.
+	 * campaign has no pending decision, revision, prompt certification attempt, diagnosis, optimization round or prompt
+	 * author attempt.
 	 *
 	 * @param draft the state
 	 */

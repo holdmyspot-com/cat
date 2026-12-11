@@ -6,7 +6,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Baseline;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CellCounts;
 import com.holdmyspot.cat.common.optimizer.campaign.CellTier;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationAttempt;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationAttempt;
 import com.holdmyspot.cat.common.optimizer.campaign.Comparability;
 import com.holdmyspot.cat.common.optimizer.campaign.Pairing;
 import com.holdmyspot.cat.common.optimizer.campaign.DecisionTable;
@@ -53,7 +53,7 @@ final class CellReports
 	/**
 	 * The comparison state of every development cell.
 	 */
-	static final String NOT_CERTIFIED = "not certified";
+	static final String PROMPT_NOT_CERTIFIED = "prompt not certified";
 	/**
 	 * The state of a cell that is proven better than the incumbent.
 	 */
@@ -86,13 +86,13 @@ final class CellReports
 	 * Builds the reports of a campaign's cells.
 	 *
 	 * @param campaign the campaign, which has a confirmed contract
-	 * @param attempt the certification attempt to report, or {@code null} to report the working candidate's
+	 * @param attempt the prompt certification attempt to report, or {@code null} to report the working candidate's
 	 *   development results
-	 * @return the reports in contract order: every cell of the certification scope and every development cell for
+	 * @return the reports in contract order: every cell of the prompt certification scope and every development cell for
 	 *   development results, each development cell under a tool-output token limit right after its contract cell,
 	 *   or the cells that the attempt certifies
 	 */
-	static List<CellReport> of(Campaign campaign, CertificationAttempt attempt)
+	static List<CellReport> of(Campaign campaign, PromptCertificationAttempt attempt)
 	{
 		List<CellReport> reports = new ArrayList<>();
 		if (attempt == null)
@@ -218,12 +218,12 @@ final class CellReports
 		String commitGate = "not met";
 		if (CommitGate.isMetInCell(counts, minimumPassRate))
 			commitGate = "met";
-		return new CellReport.Threshold(NOT_CERTIFIED, minimumPassRate, commitGate, reasons, null, null, null,
+		return new CellReport.Threshold(PROMPT_NOT_CERTIFIED, minimumPassRate, commitGate, reasons, null, null, null,
 			List.of(), List.of(), null);
 	}
 
 	/**
-	 * Builds the report of a cell from a certification attempt's counts.
+	 * Builds the report of a cell from a prompt certification attempt's counts.
 	 *
 	 * @param campaign  the campaign
 	 * @param attempt   the attempt
@@ -231,7 +231,7 @@ final class CellReports
 	 * @param harness the harness if the attempt covers more than one harness
 	 * @return the report
 	 */
-	private static CellReport formal(Campaign campaign, CertificationAttempt attempt, String cell,
+	private static CellReport formal(Campaign campaign, PromptCertificationAttempt attempt, String cell,
 		Optional<Harness> harness)
 	{
 		CellCounts counts = attempt.count(cell);
@@ -242,7 +242,7 @@ final class CellReports
 			boundaries.minimumPassRate());
 		String state = switch (DecisionTable.minimumDecision(boundaries, counts))
 		{
-			case CERTIFIED -> "certified";
+			case PROMPT_CERTIFIED -> "prompt certified";
 			case CLEARLY_BELOW -> "clearly below";
 			case CAP_REACHED, OUT_OF_REACH, UNDECIDED -> UNDECIDED;
 			case BELOW_CONTROL, BELOW_INCUMBENT -> throw new AssertionError("The minimum pass rate part cannot be " +
@@ -250,7 +250,7 @@ final class CellReports
 		};
 		String cellState = switch (DecisionTable.cellDecision(attempt, cell))
 		{
-			case CERTIFIED -> "certified";
+			case PROMPT_CERTIFIED -> "prompt certified";
 			case CLEARLY_BELOW -> "clearly below";
 			case BELOW_CONTROL -> "below control";
 			case BELOW_INCUMBENT -> "below incumbent";
@@ -282,7 +282,7 @@ final class CellReports
 	 * @param reference the kind of reference trial
 	 * @return the comparisons, in assertion order
 	 */
-	private static List<CellReport.PairedReport> paired(Campaign campaign, CertificationAttempt attempt,
+	private static List<CellReport.PairedReport> paired(Campaign campaign, PromptCertificationAttempt attempt,
 		String cell, Reference reference)
 	{
 		List<CellReport.PairedReport> reports = new ArrayList<>();
@@ -338,11 +338,11 @@ final class CellReports
 	 * @param attempt the attempt
 	 * @param cell the cell's identifier
 	 * @param counts the attempt's counts for the cell
-	 * @param lower the certification lower bound
-	 * @param upper the certification upper bound
+	 * @param lower the prompt certification lower bound
+	 * @param upper the prompt certification upper bound
 	 * @return the improvement
 	 */
-	private static CellReport.Improvement formalImprovement(Campaign campaign, CertificationAttempt attempt,
+	private static CellReport.Improvement formalImprovement(Campaign campaign, PromptCertificationAttempt attempt,
 		String cell, CellCounts counts, ConfidenceBound lower, ConfidenceBound upper)
 	{
 		Comparability comparability = Comparability.of(attempt.identity(), attempt.procedure().baselineIdentity(), cell);
@@ -366,7 +366,7 @@ final class CellReports
 				points = points(counts, incumbent);
 		}
 		return new CellReport.Improvement(null, points, incumbentCounts, deficiency,
-			frozen.difference(lower, upper), "[LC - UI(k), UC - LI(k)] at the attempt's certification level", state,
+			frozen.difference(lower, upper), "[LC - UI(k), UC - LI(k)] at the attempt's prompt certification level", state,
 			frozen.incumbentUpper().doubleValue(), frozen.incumbentLower().doubleValue());
 	}
 
@@ -377,7 +377,7 @@ final class CellReports
 	 * @param cell the cell's identifier
 	 * @return the boundaries
 	 */
-	static ComparisonBoundaries comparison(CertificationAttempt attempt, String cell)
+	static ComparisonBoundaries comparison(PromptCertificationAttempt attempt, String cell)
 	{
 		int position = attempt.procedure().cells().indexOf(cell);
 		requireThat(position, "position").withContext(cell, "cell").isNotNegative();
@@ -457,7 +457,7 @@ final class CellReports
 	 *
 	 * @param baseline the baseline
 	 * @param counts the cell's counts
-	 * @param cells the number of cells in the certification scope
+	 * @param cells the number of cells in the prompt certification scope
 	 * @param minimumPassRate the campaign's minimum pass rate {@code p_min}
 	 * @return {@code proven deficient} or {@code deficiency unproven}
 	 */

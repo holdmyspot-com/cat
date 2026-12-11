@@ -650,7 +650,7 @@ final class LintFlow
 
 	/**
 	 * Ends a round that found that no test can take a required trial path without a persistent write, which makes
-	 * certification unavailable. The round leaves no ending, and its session's result is discarded.
+	 * prompt certification unavailable. The round leaves no ending, and its session's result is discarded.
 	 *
 	 * @param completed the round's session
 	 * @param result    the round's result for the proposal
@@ -665,7 +665,7 @@ final class LintFlow
 		work.announced = false;
 		save(work);
 		return new Outcome.Unavailable("Lint: no prompt test can take a required trial path without a persistent " +
-			"write outside the trial copy, so certification is unavailable: " + sentence(result.reasons()));
+			"write outside the trial copy, so prompt certification is unavailable: " + sentence(result.reasons()));
 	}
 
 	/**
@@ -1197,7 +1197,7 @@ final class LintFlow
 
 		/**
 		 * A repair round found that no test can take a required trial path without a persistent write, so
-		 * certification is unavailable.
+		 * prompt certification is unavailable.
 		 *
 		 * @param notice what the user is told
 		 */

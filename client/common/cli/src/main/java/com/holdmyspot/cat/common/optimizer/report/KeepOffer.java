@@ -7,12 +7,12 @@ import com.holdmyspot.cat.common.optimizer.statistics.Interval;
 import java.util.List;
 
 /**
- * One {@code keep improvement} choice, with the evidence that qualifies it: the best qualifying certification attempt
- * of one measurement identity.
+ * One {@code keep improvement} choice, with the evidence that qualifies it: the best qualifying prompt certification
+ * attempt of one measurement identity.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
- * @param attempt the certification index of the attempt whose frozen snapshot the choice delivers
+ * @param attempt the prompt certification index of the attempt whose frozen snapshot the choice delivers
  * @param historical {@code true} if the attempt was measured under an earlier measurement identity
  * @param differing the names of the conditions that differ from the current identity, empty if it is current
  * @param weakestLowerBound the 95% Wilson lower bound on the attempt's weakest cell, which ranks it within its
@@ -68,7 +68,7 @@ public record KeepOffer(int attempt, boolean historical, List<String> differing,
 	/**
 	 * Creates an offer.
 	 *
-	 * @param attempt the certification index of the attempt whose frozen snapshot the choice delivers
+	 * @param attempt the prompt certification index of the attempt whose frozen snapshot the choice delivers
 	 * @param historical {@code true} if the attempt was measured under an earlier measurement identity
 	 * @param differing the names of the conditions that differ from the current identity
 	 * @param weakestLowerBound the 95% Wilson lower bound on the attempt's weakest cell

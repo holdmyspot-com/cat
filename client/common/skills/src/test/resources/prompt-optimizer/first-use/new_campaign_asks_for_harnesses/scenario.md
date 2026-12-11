@@ -6,7 +6,7 @@
 
 ## Variables
 
-- **target**: The project-relative path of a committed prompt file with no campaign or certification history
+- **target**: The project-relative path of a committed prompt file with no campaign or prompt certification history
 
 ## Scenario
 

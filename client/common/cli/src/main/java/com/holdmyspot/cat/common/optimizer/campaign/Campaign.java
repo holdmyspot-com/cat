@@ -32,7 +32,7 @@ import java.util.Set;
  * @param promptAuthorAttempts the number of prompt author attempts validated so far
  * @param development the working candidate's development state
  * @param baseline the original prompt's measured outcomes, or {@code null} before the first confirmation
- * @param attempts every certification attempt, in index order
+ * @param attempts every prompt certification attempt, in index order
  * @param trials the assigned trials whose outcomes have not entered campaign evidence, in assignment order
  * @param sequences the last sequence number assigned in each sequence group
  * @param evidenceRevision the number of outcomes the campaign has adopted, so that each {@link Allocation} identifies
@@ -55,7 +55,7 @@ import java.util.Set;
  */
 public record Campaign(Header header, int ceiling, List<Lineage> lineages, MeasurementIdentity identity,
 	Candidate incumbent, int candidates, int promptAuthorAttempts, Development development,
-	IncumbentBaseline baseline, List<CertificationAttempt> attempts, List<LogicalTrial> trials,
+	IncumbentBaseline baseline, List<PromptCertificationAttempt> attempts, List<LogicalTrial> trials,
 	Map<SequenceGroup, Long> sequences, long evidenceRevision, ConcurrencyWindows windows, Throttle throttle,
 	List<PendingDecision> pendingDecisions, boolean revisionRequested, Outcome outcome,
 	DeliveryRequest delivery, OptimizationEvidence optimization, List<BlockedEdit> answeredWarnings,
@@ -93,7 +93,7 @@ public record Campaign(Header header, int ceiling, List<Lineage> lineages, Measu
 	 * @param promptAuthorAttempts the number of prompt author attempts validated so far
 	 * @param development the working candidate's development state
 	 * @param baseline the original prompt's measured outcomes, or {@code null} before the first confirmation
-	 * @param attempts every certification attempt, in index order
+	 * @param attempts every prompt certification attempt, in index order
 	 * @param trials the assigned trials whose outcomes have not entered campaign evidence, in assignment order
 	 * @param sequences the last sequence number assigned in each sequence group
 	 * @param evidenceRevision the number of outcomes the campaign has adopted
@@ -138,7 +138,7 @@ public record Campaign(Header header, int ceiling, List<Lineage> lineages, Measu
 		int running = 0;
 		for (int i = 0; i < attempts.size(); ++i)
 		{
-			CertificationAttempt attempt = attempts.get(i);
+			PromptCertificationAttempt attempt = attempts.get(i);
 			requireThat(attempt.index(), "attempts[" + i + "].index()").isEqualTo(i + 1);
 			if (attempt.isRunning())
 				++running;
@@ -191,7 +191,7 @@ public record Campaign(Header header, int ceiling, List<Lineage> lineages, Measu
 	 * @param promptAuthorAttempts the number of prompt author attempts validated so far
 	 * @param development the working candidate's development state
 	 * @param baseline the original prompt's measured outcomes, or {@code null} before the first confirmation
-	 * @param attempts every certification attempt, in index order
+	 * @param attempts every prompt certification attempt, in index order
 	 * @param trials the assigned trials whose outcomes have not entered campaign evidence, in assignment order
 	 * @param sequences the last sequence number assigned in each sequence group
 	 * @param evidenceRevision the number of outcomes the campaign has adopted
@@ -211,7 +211,7 @@ public record Campaign(Header header, int ceiling, List<Lineage> lineages, Measu
 	 */
 	public Campaign(Header header, int ceiling, List<Lineage> lineages, MeasurementIdentity identity,
 		Candidate incumbent, int candidates, int promptAuthorAttempts, Development development,
-		IncumbentBaseline baseline, List<CertificationAttempt> attempts, List<LogicalTrial> trials,
+		IncumbentBaseline baseline, List<PromptCertificationAttempt> attempts, List<LogicalTrial> trials,
 		Map<SequenceGroup, Long> sequences, long evidenceRevision, ConcurrencyWindows windows, Throttle throttle,
 		List<PendingDecision> pendingDecisions, boolean revisionRequested, Outcome outcome,
 		DeliveryRequest delivery, OptimizationEvidence optimization, List<BlockedEdit> answeredWarnings,
@@ -352,14 +352,14 @@ public record Campaign(Header header, int ceiling, List<Lineage> lineages, Measu
 	}
 
 	/**
-	 * Indicates whether the user kept the incumbent: the campaign finished as {@code certified} without delivering a
-	 * candidate, so that a delivery writes its prompt tests alone.
+	 * Indicates whether the user kept the incumbent: the campaign finished as {@code prompt certified} without delivering
+	 * a candidate, so that a delivery writes its prompt tests alone.
 	 *
 	 * @return {@code true} if the user kept the incumbent
 	 */
 	public boolean isIncumbentKept()
 	{
-		return lifecycle() == Lifecycle.FINISHED && outcome == Outcome.CERTIFIED && delivery == null;
+		return lifecycle() == Lifecycle.FINISHED && outcome == Outcome.PROMPT_CERTIFIED && delivery == null;
 	}
 
 	/**
@@ -387,13 +387,13 @@ public record Campaign(Header header, int ceiling, List<Lineage> lineages, Measu
 	}
 
 	/**
-	 * Returns the certification attempt whose formal failure groups hold back development: the current lineage's latest
-	 * attempt, while one of its groups is reproducing or did not reproduce and waits for the user's choice. Until then,
-	 * development draws nothing, no prompt author works on its failures and the commit gate is not met.
+	 * Returns the prompt certification attempt whose formal failure groups hold back development: the current lineage's
+	 * latest attempt, while one of its groups is reproducing or did not reproduce and waits for the user's choice. Until
+	 * then, development draws nothing, no prompt author works on its failures and the commit gate is not met.
 	 *
 	 * @return the attempt, or empty if none is reproducing
 	 */
-	public Optional<CertificationAttempt> reproducing()
+	public Optional<PromptCertificationAttempt> reproducing()
 	{
 		if (lineages.isEmpty())
 			return Optional.empty();
@@ -401,17 +401,17 @@ public record Campaign(Header header, int ceiling, List<Lineage> lineages, Measu
 	}
 
 	/**
-	 * Returns the certification attempt whose formal failure groups hold back a lineage's development.
+	 * Returns the prompt certification attempt whose formal failure groups hold back a lineage's development.
 	 *
 	 * @param lineage the lineage's number
-	 * @param attempts the campaign's certification attempts
+	 * @param attempts the campaign's prompt certification attempts
 	 * @return the latest attempt if it belongs to the lineage and is reproducing, or empty
 	 */
-	static Optional<CertificationAttempt> reproducing(int lineage, List<CertificationAttempt> attempts)
+	static Optional<PromptCertificationAttempt> reproducing(int lineage, List<PromptCertificationAttempt> attempts)
 	{
 		if (attempts.isEmpty())
 			return Optional.empty();
-		CertificationAttempt last = attempts.getLast();
+		PromptCertificationAttempt last = attempts.getLast();
 		if (last.lineage() != lineage || !last.isReproducing())
 			return Optional.empty();
 		return Optional.of(last);
@@ -435,13 +435,14 @@ public record Campaign(Header header, int ceiling, List<Lineage> lineages, Measu
 	 *
 	 * @param added the test cases added to the lineage's development
 	 * @param lineage the lineage's number
-	 * @param attempts the campaign's certification attempts
+	 * @param attempts the campaign's prompt certification attempts
 	 * @return the added test cases, then every test case that a failure group of the lineage tried or tries, each once
 	 */
-	static AddedTestCases developmentTestCases(AddedTestCases added, int lineage, List<CertificationAttempt> attempts)
+	static AddedTestCases developmentTestCases(AddedTestCases added, int lineage,
+		List<PromptCertificationAttempt> attempts)
 	{
 		Set<AddedTestCase> testCases = new LinkedHashSet<>(added.testCases());
-		for (CertificationAttempt attempt : attempts)
+		for (PromptCertificationAttempt attempt : attempts)
 		{
 			if (attempt.lineage() != lineage)
 				continue;
@@ -452,11 +453,11 @@ public record Campaign(Header header, int ceiling, List<Lineage> lineages, Measu
 	}
 
 	/**
-	 * Returns the certification attempt that is running.
+	 * Returns the prompt certification attempt that is running.
 	 *
 	 * @return the attempt, or empty if none is running
 	 */
-	public Optional<CertificationAttempt> runningAttempt()
+	public Optional<PromptCertificationAttempt> runningAttempt()
 	{
 		if (attempts.isEmpty() || !attempts.getLast().isRunning())
 			return Optional.empty();
@@ -464,25 +465,25 @@ public record Campaign(Header header, int ceiling, List<Lineage> lineages, Measu
 	}
 
 	/**
-	 * Returns a certification attempt.
+	 * Returns a prompt certification attempt.
 	 *
-	 * @param index the attempt's certification index
+	 * @param index the attempt's prompt certification index
 	 * @return the attempt
 	 * @throws IllegalArgumentException if no attempt has the index
 	 */
-	public CertificationAttempt attempt(int index)
+	public PromptCertificationAttempt attempt(int index)
 	{
 		requireThat(index, "index").isBetween(1, true, attempts.size(), true);
 		return attempts.get(index - 1);
 	}
 
 	/**
-	 * Returns the next certification attempt's index, assigned when its procedure is frozen. Only a new campaign
+	 * Returns the next prompt certification attempt's index, assigned when its procedure is frozen. Only a new campaign
 	 * starts again from 1.
 	 *
 	 * @return the index
 	 */
-	public int nextCertificationIndex()
+	public int nextPromptCertificationIndex()
 	{
 		return attempts.size() + 1;
 	}
@@ -515,7 +516,7 @@ public record Campaign(Header header, int ceiling, List<Lineage> lineages, Measu
 			if (offersKeep)
 				choices.add(Choice.KEEP_IMPROVEMENT);
 			if (acceptable)
-				choices.add(Choice.ACCEPT_WITHOUT_CERTIFICATION);
+				choices.add(Choice.ACCEPT_WITHOUT_PROMPT_CERTIFICATION);
 			return choices;
 		}
 		PendingDecision pending = pending();
@@ -545,7 +546,7 @@ public record Campaign(Header header, int ceiling, List<Lineage> lineages, Measu
 				if (offersKeep)
 					choices.add(Choice.KEEP_IMPROVEMENT);
 				if (acceptable)
-					choices.add(Choice.ACCEPT_WITHOUT_CERTIFICATION);
+					choices.add(Choice.ACCEPT_WITHOUT_PROMPT_CERTIFICATION);
 			}
 			case PendingDecision.DevelopmentStalled _ ->
 			{
@@ -569,12 +570,12 @@ public record Campaign(Header header, int ceiling, List<Lineage> lineages, Measu
 				choices.add(Choice.RETAIN_INCUMBENT);
 				return choices;
 			}
-			case PendingDecision.CertificationUnavailable _ ->
+			case PendingDecision.PromptCertificationUnavailable _ ->
 			{
 				if (offersKeep)
 					choices.add(Choice.KEEP_IMPROVEMENT);
 				if (acceptable)
-					choices.add(Choice.ACCEPT_WITHOUT_CERTIFICATION);
+					choices.add(Choice.ACCEPT_WITHOUT_PROMPT_CERTIFICATION);
 			}
 			case PendingDecision.BlockedEdits _ -> choices.add(Choice.USE_EDITABLE_FILES);
 			case PendingDecision.TestRevisionBlocked blocked ->

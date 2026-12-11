@@ -46,7 +46,7 @@ final class ReportBoundaries
 
 	/**
 	 * Returns the boundaries of attempt 1 for the three cells of the fixture contract at a minimum pass rate low
-	 * enough that certification compares each assertion with control and incumbent trials.
+	 * enough that prompt certification compares each assertion with control and incumbent trials.
 	 *
 	 * @return the boundaries
 	 */
@@ -97,7 +97,7 @@ final class ReportBoundaries
 				worse.add(-1);
 		}
 		ComparisonBoundaries comparison = new ComparisonBoundaries(frozen, better, worse);
-		return new DecisionBoundaries(ErrorBudget.certificationLevel(1), minimumPassRate, CAP, certify, below,
+		return new DecisionBoundaries(ErrorBudget.promptCertificationLevel(1), minimumPassRate, CAP, certify, below,
 			Collections.nCopies(cells, comparison));
 	}
 

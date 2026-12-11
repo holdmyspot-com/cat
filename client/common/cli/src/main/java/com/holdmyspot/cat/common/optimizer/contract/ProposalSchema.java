@@ -78,6 +78,14 @@ public final class ProposalSchema
 	 */
 	private static final String EARLIER_EVALUATOR = "judge";
 	/**
+	 * The name that earlier versions of CAT stored for {@value #PROFILES}.
+	 */
+	private static final String EARLIER_PROFILES = "certification_profiles";
+	/**
+	 * The property of a proposal that holds the profiles for which the proposed tests may be prompt certified.
+	 */
+	private static final String PROFILES = "prompt_certification_profiles";
+	/**
 	 * The property of an assertion that holds the reason why the evaluator decides it.
 	 */
 	private static final String EVALUATOR_REASON = "evaluator_reason";
@@ -341,9 +349,10 @@ public final class ProposalSchema
 	}
 
 	/**
-	 * Renames, in place, the properties that earlier versions of CAT stored under the judge's name: the proposal's
-	 * {@code judge}, each assertion's {@code judge_reason} and the value {@code judge} of an assertion's
-	 * {@code on_tool_failure}. A proposal that holds a property under both names with equal values keeps one.
+	 * Renames, in place, the properties that earlier versions of CAT stored under other names: the proposal's
+	 * {@code judge} and {@code certification_profiles}, each assertion's {@code judge_reason} and the value
+	 * {@code judge} of an assertion's {@code on_tool_failure}. A proposal that holds a property under both names with
+	 * equal values keeps one.
 	 *
 	 * @param proposal the proposal, stored contract or draft to rename the properties of
 	 * @return a problem with its JSON path for each property that the proposal holds under both names with different
@@ -355,6 +364,7 @@ public final class ProposalSchema
 		requireThat(proposal, "proposal").isNotNull();
 		List<String> conflicts = new ArrayList<>();
 		renameProperty(proposal, "$", EARLIER_EVALUATOR, EVALUATOR, conflicts);
+		renameProperty(proposal, "$", EARLIER_PROFILES, PROFILES, conflicts);
 		JsonNode tests = proposal.get("tests");
 		if (tests == null || !tests.isArray())
 			return conflicts;
@@ -1478,9 +1488,9 @@ public final class ProposalSchema
 			JsonNode rankingNode = node.get("ranking");
 			CapabilityRanking ranking = new CapabilityRanking(strings(rankingNode.get("families")),
 				text(rankingNode, "source"));
-			CertificationScope scope = null;
+			PromptCertificationScope scope = null;
 			if (!node.get("scope").isNull())
-				scope = EnumNames.parse(node.get("scope").asString(), CertificationScope.class);
+				scope = EnumNames.parse(node.get("scope").asString(), PromptCertificationScope.class);
 			List<Cell> cells = new ArrayList<>();
 			for (JsonNode cellNode : node.get("cells"))
 				cells.add(new Cell(text(cellNode, "id"), text(cellNode, "test"), sessionProfile(cellNode), harness));

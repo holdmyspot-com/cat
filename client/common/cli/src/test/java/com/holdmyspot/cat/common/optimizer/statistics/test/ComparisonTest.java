@@ -124,7 +124,7 @@ public final class ComparisonTest
 		requireThat(ninety.isProvenBetter(79, 0), "threeCells").isTrue();
 		requireThat(ninety.isProvenBetter(78, 0), "threeCellsOneFewer").isFalse();
 		Comparison fullAlpha = new Comparison(new BigDecimal("0.9000"), new BigDecimal("0.5000"),
-			ErrorBudget.certificationLevel(1), MINIMUM_PASS_RATE);
+			ErrorBudget.promptCertificationLevel(1), MINIMUM_PASS_RATE);
 		requireThat(fullAlpha.isProvenBetter(45, 0), "fullAlpha").isTrue();
 		requireThat(fullAlpha.isProvenBetter(44, 0), "fullAlphaOneFewer").isFalse();
 	}
@@ -169,7 +169,7 @@ public final class ComparisonTest
 	}
 
 	/**
-	 * Verifies that the displayed difference bound {@code LC - UI} is positive when the candidate is certified and
+	 * Verifies that the displayed difference bound {@code LC - UI} is positive when the candidate is prompt certified and
 	 * the incumbent is proven deficient.
 	 * <p>
 	 * The incumbent has 84 passes and 16 failures, which proves deficiency at {@code gamma_1 / 1}. Each candidate
@@ -186,12 +186,12 @@ public final class ComparisonTest
 		Comparison comparison = Comparison.freeze(84, 16, incumbentLevel, ErrorBudget.improvementLevel(1, 1),
 			MINIMUM_PASS_RATE);
 
-		SignificanceLevel certificationLevel = ErrorBudget.certificationLevel(1);
+		SignificanceLevel promptCertificationLevel = ErrorBudget.promptCertificationLevel(1);
 		int[][] certifiedStates = {{93, 0}, {147, 1}, {184, 2}};
 		for (int[] state : certifiedStates)
 		{
-			ConfidenceBound lower = ConfidenceBounds.lower(state[0], state[1], certificationLevel);
-			ConfidenceBound upper = ConfidenceBounds.upper(state[0], state[1], certificationLevel, MINIMUM_PASS_RATE);
+			ConfidenceBound lower = ConfidenceBounds.lower(state[0], state[1], promptCertificationLevel);
+			ConfidenceBound upper = ConfidenceBounds.upper(state[0], state[1], promptCertificationLevel, MINIMUM_PASS_RATE);
 			Interval difference = comparison.difference(lower, upper);
 			String name = "S" + state[0] + "F" + state[1];
 			requireThat(difference.lower(), name + "Lower").isPositive();

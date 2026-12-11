@@ -28,7 +28,7 @@ import java.math.BigInteger;
  *     <td>16, 16, 17, 17, 17</td><td>16, 16, 17, 17, 17</td></tr>
  *   <tr><td>all-pass minimum with an unsplit 5% ({@code alpha_1 = 0.025})</td><td>88</td>
  *     <td>88</td></tr>
- *   <tr><td>all-pass minimum with a certification budget of 0.025 ({@code alpha_1 = 0.0125})</td>
+ *   <tr><td>all-pass minimum with a prompt certification budget of 0.025 ({@code alpha_1 = 0.0125})</td>
  *     <td>103</td><td>103</td></tr>
  *   <tr><td>extra failures to prove deficiency when the incumbent share halves from 0.01 to
  *     0.005</td><td>at most 1</td><td>0 or 1 (50 trials: 10, 10, 11, 11, 11; 100 trials: 15, 16, 16, 16, 17
@@ -58,7 +58,7 @@ public final class BettingProcessTest
 	 * pass does not.
 	 */
 	@Test
-	public void certificationBoundaryPairs()
+	public void promptCertificationBoundaryPairs()
 	{
 		// Requirement: R-S2
 		int[][] minimumPasses =
@@ -69,22 +69,22 @@ public final class BettingProcessTest
 			{143, 204, 243},
 			{152, 215, 253}
 		};
-		BettingProcess certification = BettingProcess.above(MINIMUM_PASS_RATE);
+		BettingProcess promptCertification = BettingProcess.above(MINIMUM_PASS_RATE);
 		for (int index = 1; index <= minimumPasses.length; ++index)
 		{
-			SignificanceLevel level = ErrorBudget.certificationLevel(index);
+			SignificanceLevel level = ErrorBudget.promptCertificationLevel(index);
 			for (int failures = 0; failures < minimumPasses[index - 1].length; ++failures)
 			{
 				int passes = minimumPasses[index - 1][failures];
 				String pair = "i" + index + "F" + failures;
-				requireThat(certification.exceeds(passes, failures, level), pair + "Certifies").isTrue();
-				requireThat(certification.exceeds(passes - 1, failures, level), pair + "OneFewer").isFalse();
+				requireThat(promptCertification.exceeds(passes, failures, level), pair + "Certifies").isTrue();
+				requireThat(promptCertification.exceeds(passes - 1, failures, level), pair + "OneFewer").isFalse();
 			}
 		}
 	}
 
 	/**
-	 * Verifies both sides of the certification boundary at minimum pass rates 0.80, 0.90, 0.97 and 0.99, for
+	 * Verifies both sides of the prompt certification boundary at minimum pass rates 0.80, 0.90, 0.97 and 0.99, for
 	 * attempts 1 to 5 and 0 to 2 failures. The fixtures come from an independent exact-rational calculation of the
 	 * weighted bets, including the loss of the certain bet after a failure.
 	 */
@@ -102,16 +102,16 @@ public final class BettingProcessTest
 		};
 		for (int rate = 0; rate < rates.length; ++rate)
 		{
-			BettingProcess certification = BettingProcess.above(new BigDecimal(rates[rate]));
+			BettingProcess promptCertification = BettingProcess.above(new BigDecimal(rates[rate]));
 			for (int index = 1; index <= minimumPasses[rate].length; ++index)
 			{
-				SignificanceLevel level = ErrorBudget.certificationLevel(index);
+				SignificanceLevel level = ErrorBudget.promptCertificationLevel(index);
 				for (int failures = 0; failures < minimumPasses[rate][index - 1].length; ++failures)
 				{
 					int passes = minimumPasses[rate][index - 1][failures];
 					String pair = rates[rate] + "i" + index + "F" + failures;
-					requireThat(certification.exceeds(passes, failures, level), pair + "Certifies").isTrue();
-					requireThat(certification.exceeds(passes - 1, failures, level), pair + "OneFewer").isFalse();
+					requireThat(promptCertification.exceeds(passes, failures, level), pair + "Certifies").isTrue();
+					requireThat(promptCertification.exceeds(passes - 1, failures, level), pair + "OneFewer").isFalse();
 				}
 			}
 		}
@@ -128,10 +128,10 @@ public final class BettingProcessTest
 		int[] minimums = {93, 117, 132, 143, 152, 179, 244, 271};
 		for (int row = 0; row < indexes.length; ++row)
 		{
-			SignificanceLevel level = ErrorBudget.certificationLevel(indexes[row]);
+			SignificanceLevel level = ErrorBudget.promptCertificationLevel(indexes[row]);
 			requireAllPassMinimum(level, minimums[row], "i" + indexes[row]);
 		}
-		// An unsplit 5% gives alpha_1 = 0.025; a certification budget of 0.025 gives alpha_1 = 0.0125
+		// An unsplit 5% gives alpha_1 = 0.025; a prompt certification budget of 0.025 gives alpha_1 = 0.0125
 		requireAllPassMinimum(level(40), 88, "unsplit");
 		requireAllPassMinimum(level(80), 103, "smallerShare");
 		// 0.4 / ((1 + 9)(1 + 10)) = 1 / 275; an equal split gives 0.04 / 100 = 1 / 2500
@@ -142,15 +142,15 @@ public final class BettingProcessTest
 	/**
 	 * Requires that {@code minimum} all-pass outcomes certify at {@code level} and that one fewer do not.
 	 *
-	 * @param level   the certification level
+	 * @param level   the prompt certification level
 	 * @param minimum the expected all-pass minimum
 	 * @param name    the name of the checked value
 	 */
 	private static void requireAllPassMinimum(SignificanceLevel level, int minimum, String name)
 	{
-		BettingProcess certification = BettingProcess.above(MINIMUM_PASS_RATE);
-		requireThat(certification.exceeds(minimum, 0, level), name + "Certifies").isTrue();
-		requireThat(certification.exceeds(minimum - 1, 0, level), name + "OneFewer").isFalse();
+		BettingProcess promptCertification = BettingProcess.above(MINIMUM_PASS_RATE);
+		requireThat(promptCertification.exceeds(minimum, 0, level), name + "Certifies").isTrue();
+		requireThat(promptCertification.exceeds(minimum - 1, 0, level), name + "OneFewer").isFalse();
 	}
 
 	/**
@@ -176,7 +176,7 @@ public final class BettingProcessTest
 
 	/**
 	 * Verifies that the floating-point shortcut decides every comparison exactly as rational arithmetic does, near
-	 * the certification and clearly-below boundaries of attempt 1 and near a frozen incumbent bound.
+	 * the prompt certification and clearly-below boundaries of attempt 1 and near a frozen incumbent bound.
 	 */
 	@Test
 	public void shortcutAgreesWithExactArithmetic()
@@ -234,7 +234,7 @@ public final class BettingProcessTest
 		BettingProcess below = BettingProcess.below(MINIMUM_PASS_RATE, MINIMUM_PASS_RATE);
 		for (int index = 1; index <= maximumPasses.length; ++index)
 		{
-			SignificanceLevel level = ErrorBudget.certificationLevel(index);
+			SignificanceLevel level = ErrorBudget.promptCertificationLevel(index);
 			for (int column = 0; column < failures.length; ++column)
 			{
 				int passes = maximumPasses[index - 1][column];
@@ -320,9 +320,9 @@ public final class BettingProcessTest
 	public void certainBetVanishesAfterFailure()
 	{
 		// Requirement: R-S2
-		BettingProcess certification = BettingProcess.above(MINIMUM_PASS_RATE);
-		requireThat(certification.compareExactly(1, 0, BigInteger.ONE), "growsAfterPass").isEqualTo(1);
-		requireThat(Math.exp(certification.logValue(0, 1)), "afterFailure").isBetween(0.24 - 1.0e-12, 0.24 + 1.0e-12);
+		BettingProcess promptCertification = BettingProcess.above(MINIMUM_PASS_RATE);
+		requireThat(promptCertification.compareExactly(1, 0, BigInteger.ONE), "growsAfterPass").isEqualTo(1);
+		requireThat(Math.exp(promptCertification.logValue(0, 1)), "afterFailure").isBetween(0.24 - 1.0e-12, 0.24 + 1.0e-12);
 	}
 
 	/**

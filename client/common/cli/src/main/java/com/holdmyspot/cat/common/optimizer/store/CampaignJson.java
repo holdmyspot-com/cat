@@ -44,8 +44,8 @@ import com.holdmyspot.cat.common.optimizer.campaign.CellCounts;
 import com.holdmyspot.cat.common.optimizer.campaign.CommandCounts;
 import com.holdmyspot.cat.common.optimizer.campaign.EarlyEndCounts;
 import com.holdmyspot.cat.common.optimizer.campaign.ConcurrencyWindows;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationAttempt;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationProcedure;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationAttempt;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationProcedure;
 import com.holdmyspot.cat.common.optimizer.campaign.Pairing;
 import com.holdmyspot.cat.common.optimizer.campaign.Pairing.UnpairedTrial;
 import com.holdmyspot.cat.common.optimizer.campaign.DeliveryRequest;
@@ -156,7 +156,7 @@ import tools.jackson.databind.node.ObjectNode;
  * written with sorted keys, except a {@link Round}, whose cell order is part of its state. Contracts retain each
  * test's recorded regression scenario citations.
  * <p>
- * Counts, rounds, review points, trial keys, sequences and certification procedures are keyed by cell, and the
+ * Counts, rounds, review points, trial keys, sequences and prompt certification procedures are keyed by cell, and the
  * observed model and reasoning are recorded per cell. Big numbers and instants are written as strings so that they
  * round-trip exactly. Version-43 to version-48 documents are upgraded on read: version 43 lacks the saved approach
  * rotation, so existing rounds keep their nine-approach rotation; version 44 lacks the roles of paired replays, which
@@ -323,7 +323,7 @@ final class CampaignJson
 			node.set("counts", writeCounts(baseline.counts()));
 		}
 		ArrayNode attempts = root.putArray("attempts");
-		for (CertificationAttempt attempt : campaign.attempts())
+		for (PromptCertificationAttempt attempt : campaign.attempts())
 			attempts.add(writeAttempt(attempt));
 		ArrayNode trials = root.putArray("trials");
 		for (LogicalTrial trial : campaign.trials())
@@ -407,7 +407,7 @@ final class CampaignJson
 			baseline = new IncumbentBaseline(integer(baselineNode, "index"),
 				readIdentity(field(baselineNode, "identity")), readCounts(field(baselineNode, "counts")));
 		}
-		List<CertificationAttempt> attempts = new ArrayList<>();
+		List<PromptCertificationAttempt> attempts = new ArrayList<>();
 		for (JsonNode node : elements(root, "attempts"))
 			attempts.add(readAttempt(node));
 		List<LogicalTrial> trials = new ArrayList<>();
@@ -920,7 +920,7 @@ final class CampaignJson
 	 * commands has no counts.
 	 *
 	 * @param node the optimization evidence
-	 * @return the counts by purpose and certification attempt
+	 * @return the counts by purpose and prompt certification attempt
 	 */
 	private static Map<Purpose, Map<Integer, CommandCounts>> readCommandCounts(JsonNode node)
 	{
@@ -2401,19 +2401,19 @@ final class CampaignJson
 	}
 
 	/**
-	 * Converts a certification attempt to a document.
+	 * Converts a prompt certification attempt to a document.
 	 *
 	 * @param attempt the attempt
 	 * @return the document
 	 */
-	private ObjectNode writeAttempt(CertificationAttempt attempt)
+	private ObjectNode writeAttempt(PromptCertificationAttempt attempt)
 	{
 		ObjectNode node = json.createObjectNode();
 		node.put("index", attempt.index());
 		node.put("lineage", attempt.lineage());
 		node.set("candidate", writeCandidate(attempt.candidate()));
 		node.set("identity", writeIdentity(attempt.identity()));
-		CertificationProcedure procedure = attempt.procedure();
+		PromptCertificationProcedure procedure = attempt.procedure();
 		ObjectNode procedureNode = node.putObject("procedure");
 		procedureNode.put("improvement_level", procedure.improvementLevel().threshold().toString());
 		procedureNode.put("baseline_index", procedure.baselineIndex());
@@ -2436,22 +2436,22 @@ final class CampaignJson
 	}
 
 	/**
-	 * Converts a document to a certification attempt.
+	 * Converts a document to a prompt certification attempt.
 	 *
 	 * @param node the document
 	 * @return the attempt
 	 */
-	private static CertificationAttempt readAttempt(JsonNode node)
+	private static PromptCertificationAttempt readAttempt(JsonNode node)
 	{
 		JsonNode procedureNode = field(node, "procedure");
 		List<String> cellIds = new ArrayList<>();
 		for (JsonNode cell : elements(procedureNode, "cells"))
 			cellIds.add(stringValue(cell, "cells"));
-		CertificationProcedure procedure = new CertificationProcedure(level(procedureNode, "improvement_level"),
+		PromptCertificationProcedure procedure = new PromptCertificationProcedure(level(procedureNode, "improvement_level"),
 			integer(procedureNode, "baseline_index"), readIdentity(field(procedureNode, "baseline_identity")), cellIds,
 			readBoundaries(field(procedureNode, "boundaries")),
 			text(procedureNode, "bets"), text(procedureNode, "allocation_policy"));
-		return new CertificationAttempt(integer(node, "index"), integer(node, "lineage"),
+		return new PromptCertificationAttempt(integer(node, "index"), integer(node, "lineage"),
 			readCandidate(field(node, "candidate")), readIdentity(field(node, "identity")), procedure,
 			sha256(node, "control"), readCounts(field(node, "counts")),
 			readPairings(field(node, "control_pairings"), "control_pairings"),
@@ -2785,9 +2785,9 @@ final class CampaignJson
 				node.put("type", "regression_trade_off");
 				node.put("attempt", tradeOff.attempt());
 			}
-			case PendingDecision.CertificationUnavailable unavailable ->
+			case PendingDecision.PromptCertificationUnavailable unavailable ->
 			{
-				node.put("type", "certification_unavailable");
+				node.put("type", "prompt_certification_unavailable");
 				node.put("outcome", EnumNames.lowerCase(unavailable.outcome()));
 			}
 			case PendingDecision.BlockedEdits warnings ->
@@ -2895,8 +2895,8 @@ final class CampaignJson
 			case "failures_not_reproduced" -> new PendingDecision.FailuresNotReproduced(integer(node, "attempt"));
 			case "improvement_proven" -> new PendingDecision.ImprovementProven(integer(node, "attempt"));
 			case "regression_trade_off" -> new PendingDecision.RegressionTradeOff(integer(node, "attempt"));
-			case "certification_unavailable" ->
-				new PendingDecision.CertificationUnavailable(constant(node, "outcome", Outcome.class));
+			case "prompt_certification_unavailable", "certification_unavailable" ->
+				new PendingDecision.PromptCertificationUnavailable(constant(node, "outcome", Outcome.class));
 			case "blocked_edits" ->
 			{
 				List<BlockedEdit> warnings = new ArrayList<>();

@@ -84,8 +84,9 @@ public final class CleanupTest
 	}
 
 	/**
-	 * After a certified delivery's final verification, cleanup removes the campaign's optimization worktree, its runs in
-	 * both results folders and its campaign directory, and keeps the other campaign's files and the unattributable run.
+	 * After a prompt certified delivery's final verification, cleanup removes the campaign's optimization worktree, its
+	 * runs in both results folders and its campaign directory, and keeps the other campaign's files and the
+	 * unattributable run.
 	 *
 	 * @throws IOException if the fixture or cleanup fails
 	 */
@@ -97,10 +98,10 @@ public final class CleanupTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = Fixture.create(cleanup);
-			Campaign campaign = fixture.store(certified(new DeliveryRequest(CANDIDATE, 1, Outcome.CERTIFIED)));
+			Campaign campaign = fixture.store(certified(new DeliveryRequest(CANDIDATE, 1, Outcome.PROMPT_CERTIFIED)));
 
 			Cleanup.Removal removal = fixture.cleanup(NO_HOOK).end(campaign,
-				delivered(Outcome.CERTIFIED));
+				delivered(Outcome.PROMPT_CERTIFIED));
 
 			requireThat(removal, "removal").isEqualTo(new Cleanup.Removal.Removed());
 			fixture.requireRemoved();
@@ -119,7 +120,7 @@ public final class CleanupTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = Fixture.create(cleanup);
-			Campaign campaign = fixture.store(certified(new DeliveryRequest(CANDIDATE, 1, Outcome.CERTIFIED)));
+			Campaign campaign = fixture.store(certified(new DeliveryRequest(CANDIDATE, 1, Outcome.PROMPT_CERTIFIED)));
 			UUID requestId = UUID.randomUUID();
 			UUID pilotRequestId = UUID.randomUUID();
 			UUID generation = UUID.randomUUID();
@@ -150,7 +151,7 @@ public final class CleanupTest
 				});
 			Cleanup guarded = fixture.cleanup(step -> events.add("STEP:" + step), sessions, _ -> List.of(pilotRequestId));
 
-			Cleanup.Removal removal = guarded.end(campaign, delivered(Outcome.CERTIFIED));
+			Cleanup.Removal removal = guarded.end(campaign, delivered(Outcome.PROMPT_CERTIFIED));
 
 			requireThat(removal, "removal").isEqualTo(new Cleanup.Removal.Removed());
 			requireThat(events.stream().limit(4).toList(), "retainedTrialOperations").isEqualTo(List.of("STATUS:" + requestId,
@@ -173,13 +174,13 @@ public final class CleanupTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = Fixture.create(cleanup);
-			Campaign campaign = fixture.store(certified(new DeliveryRequest(CANDIDATE, 1, Outcome.CERTIFIED)));
+			Campaign campaign = fixture.store(certified(new DeliveryRequest(CANDIDATE, 1, Outcome.PROMPT_CERTIFIED)));
 			UUID requestId = storeRecovery(fixture);
 			Path slot = Files.createDirectories(cleanup.add(Files.createTempDirectory("stuck-")).resolve("d1"));
 			List<String> events = new ArrayList<>();
 
 			Cleanup.Removal removal = fixture.cleanup(NO_HOOK, stuckSessions(requestId, slot, events), _ -> List.of()).
-				end(campaign, delivered(Outcome.CERTIFIED));
+				end(campaign, delivered(Outcome.PROMPT_CERTIFIED));
 
 			requireThat(removal, "removal").isEqualTo(new Cleanup.Removal.Removed(List.of(slot.toAbsolutePath())));
 			requireThat(events, "operations").isEqualTo(List.of("STATUS"));
@@ -201,7 +202,7 @@ public final class CleanupTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = Fixture.create(cleanup);
-			Campaign campaign = fixture.store(certified(new DeliveryRequest(CANDIDATE, 1, Outcome.CERTIFIED)));
+			Campaign campaign = fixture.store(certified(new DeliveryRequest(CANDIDATE, 1, Outcome.PROMPT_CERTIFIED)));
 			UUID requestId = storeRecovery(fixture);
 			Path slot = Files.createDirectories(cleanup.add(Files.createTempDirectory("stuck-")).resolve("d1"));
 			SessionPort sessions = stuckSessions(requestId, slot, new ArrayList<>());
@@ -213,7 +214,7 @@ public final class CleanupTest
 			boolean crashed = false;
 			try
 			{
-				fixture.cleanup(crashing, sessions, _ -> List.of()).end(campaign, delivered(Outcome.CERTIFIED));
+				fixture.cleanup(crashing, sessions, _ -> List.of()).end(campaign, delivered(Outcome.PROMPT_CERTIFIED));
 			}
 			catch (SimulatedCrash _)
 			{
@@ -284,7 +285,7 @@ public final class CleanupTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = Fixture.create(cleanup);
-			Campaign campaign = fixture.store(certified(new DeliveryRequest(CANDIDATE, 1, Outcome.CERTIFIED)));
+			Campaign campaign = fixture.store(certified(new DeliveryRequest(CANDIDATE, 1, Outcome.PROMPT_CERTIFIED)));
 			UUID requestId = UUID.randomUUID();
 			TrialKey key = new TrialKey(Purpose.DEVELOPMENT, 1, Sha256.of("snapshot".getBytes(UTF_8)), "test", 1);
 			new FileCampaignStore(fixture.campaigns, JSON, Yielding.fileReplacer()).writeTrialRecovery(CAMPAIGN,
@@ -310,7 +311,7 @@ public final class CleanupTest
 				});
 			Cleanup guarded = fixture.cleanup(NO_HOOK, sessions, _ -> List.of());
 
-			Cleanup.Removal removal = guarded.end(campaign, delivered(Outcome.CERTIFIED));
+			Cleanup.Removal removal = guarded.end(campaign, delivered(Outcome.PROMPT_CERTIFIED));
 
 			requireThat(removal instanceof Cleanup.Removal.Failed, "removalFailedWhileBusy").isTrue();
 			requireThat(Files.exists(fixture.directory(CAMPAIGN)), "campaignRetainedWhileBusy").isTrue();
@@ -322,7 +323,7 @@ public final class CleanupTest
 
 	/**
 	 * When the user retains the incumbent, cleanup removes every file of the campaign once the incumbent's prompt tests
-	 * are delivered, as after a certified delivery.
+	 * are delivered, as after a prompt certified delivery.
 	 *
 	 * @throws IOException if the fixture or cleanup fails
 	 */
@@ -343,10 +344,11 @@ public final class CleanupTest
 	}
 
 	/**
-	 * Every other ending keeps the campaign's files: an uncertified delivery, an accepted uncertified candidate, a
-	 * cancelled campaign, a certified delivery that stopped on a conflict, a certified campaign whose delivery has not
-	 * run, and a retained incumbent whose prompt tests are not delivered yet. The endings share one fixture, because an
-	 * ending that keeps every file leaves the fixture as it found it; each ending replaces the campaign's snapshot.
+	 * Every other ending keeps the campaign's files: a prompt-uncertified delivery, an accepted prompt-uncertified
+	 * candidate, a cancelled campaign, a prompt certified delivery that stopped on a conflict, a prompt certified
+	 * campaign whose delivery has not run, and a retained incumbent whose prompt tests are not delivered yet. The endings
+	 * share one fixture, because an ending that keeps every file leaves the fixture as it found it; each ending replaces
+	 * the campaign's snapshot.
 	 *
 	 * @throws IOException if the fixture or cleanup fails
 	 */
@@ -354,14 +356,14 @@ public final class CleanupTest
 	public void otherEndingsKeepFiles() throws IOException
 	{
 		// Requirement: R-W9
-		DeliveryRequest certifiedRequest = new DeliveryRequest(CANDIDATE, 1, Outcome.CERTIFIED);
+		DeliveryRequest certifiedRequest = new DeliveryRequest(CANDIDATE, 1, Outcome.PROMPT_CERTIFIED);
 		List<Ending> endings = List.of(
-			new Ending("improved", new Builder().lifecycle(Lifecycle.FINISHED).outcome(Outcome.IMPROVED_NOT_CERTIFIED).
-				delivery(new DeliveryRequest(CANDIDATE, 1, Outcome.IMPROVED_NOT_CERTIFIED)),
-				delivered(Outcome.IMPROVED_NOT_CERTIFIED)),
-			new Ending("accepted", new Builder().lifecycle(Lifecycle.FINISHED).outcome(Outcome.NOT_CERTIFIED).
-				delivery(new DeliveryRequest(CANDIDATE, 0, Outcome.NOT_CERTIFIED)),
-				delivered(Outcome.NOT_CERTIFIED)),
+			new Ending("improved", new Builder().lifecycle(Lifecycle.FINISHED).outcome(Outcome.IMPROVED_PROMPT_NOT_CERTIFIED).
+				delivery(new DeliveryRequest(CANDIDATE, 1, Outcome.IMPROVED_PROMPT_NOT_CERTIFIED)),
+				delivered(Outcome.IMPROVED_PROMPT_NOT_CERTIFIED)),
+			new Ending("accepted", new Builder().lifecycle(Lifecycle.FINISHED).outcome(Outcome.PROMPT_NOT_CERTIFIED).
+				delivery(new DeliveryRequest(CANDIDATE, 0, Outcome.PROMPT_NOT_CERTIFIED)),
+				delivered(Outcome.PROMPT_NOT_CERTIFIED)),
 			new Ending("cancelled", new Builder().lifecycle(Lifecycle.CANCELLED), null),
 			new Ending("conflicted", certified(certifiedRequest), new Conflicted(List.of())),
 			new Ending("undelivered", certified(certifiedRequest), null),
@@ -400,7 +402,7 @@ public final class CleanupTest
 			Fixture fixture = Fixture.create(cleanup);
 			for (Cleanup.Step failing : Cleanup.Step.values())
 			{
-				Campaign campaign = fixture.store(certified(new DeliveryRequest(CANDIDATE, 1, Outcome.CERTIFIED)),
+				Campaign campaign = fixture.store(certified(new DeliveryRequest(CANDIDATE, 1, Outcome.PROMPT_CERTIFIED)),
 					failing == Cleanup.Step.WORKTREE);
 				Consumer<Cleanup.Step> crashing = step ->
 				{
@@ -410,7 +412,7 @@ public final class CleanupTest
 				boolean crashed = false;
 				try
 				{
-					fixture.cleanup(crashing).end(campaign, delivered(Outcome.CERTIFIED));
+					fixture.cleanup(crashing).end(campaign, delivered(Outcome.PROMPT_CERTIFIED));
 				}
 				catch (SimulatedCrash _)
 				{
@@ -444,12 +446,12 @@ public final class CleanupTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = Fixture.create(cleanup);
-			Campaign campaign = fixture.store(certified(new DeliveryRequest(CANDIDATE, 1, Outcome.CERTIFIED)));
+			Campaign campaign = fixture.store(certified(new DeliveryRequest(CANDIDATE, 1, Outcome.PROMPT_CERTIFIED)));
 			// Git refuses the removal in a base whose ".git" is not a Git file, and the optimization worktree stays
 			String gitFailure = "Git command failed: git worktree remove: fatal: not a git repository: .git";
 			fixture.forks().failRemovalWith(new IOException(gitFailure));
 
-			Cleanup.Removal removal = fixture.cleanup(NO_HOOK).end(campaign, delivered(Outcome.CERTIFIED));
+			Cleanup.Removal removal = fixture.cleanup(NO_HOOK).end(campaign, delivered(Outcome.PROMPT_CERTIFIED));
 
 			requireThat(removal, "removal").isInstanceOf(Cleanup.Removal.Failed.class);
 			String warning = ((Cleanup.Removal.Failed) removal).warning();
@@ -502,13 +504,13 @@ public final class CleanupTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = Fixture.create(cleanup);
-			Campaign campaign = fixture.store(certified(new DeliveryRequest(CANDIDATE, 1, Outcome.CERTIFIED)));
+			Campaign campaign = fixture.store(certified(new DeliveryRequest(CANDIDATE, 1, Outcome.PROMPT_CERTIFIED)));
 			// A directory where the record's temporary file belongs cannot be opened for writing
 			Path blocker = Files.createDirectory(fixture.directory(CAMPAIGN).resolve("removal.tmp"));
 			Files.writeString(blocker.resolve("child"), "x", UTF_8);
 
 			Cleanup.Removal removal = fixture.cleanup(NO_HOOK).end(campaign,
-				delivered(Outcome.CERTIFIED));
+				delivered(Outcome.PROMPT_CERTIFIED));
 
 			requireThat(removal, "removal").isInstanceOf(Cleanup.Removal.Failed.class);
 			String warning = ((Cleanup.Removal.Failed) removal).warning();
@@ -533,7 +535,7 @@ public final class CleanupTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = Fixture.create(cleanup);
-			fixture.store(certified(new DeliveryRequest(CANDIDATE, 1, Outcome.CERTIFIED)));
+			fixture.store(certified(new DeliveryRequest(CANDIDATE, 1, Outcome.PROMPT_CERTIFIED)));
 
 			requireThat(fixture.cleanup(NO_HOOK).resume(), "warnings").isEmpty();
 
@@ -542,14 +544,14 @@ public final class CleanupTest
 	}
 
 	/**
-	 * Returns the builder of a finished campaign whose outcome is {@code certified}.
+	 * Returns the builder of a finished campaign whose outcome is {@code prompt certified}.
 	 *
 	 * @param request the delivery request, or {@code null} if the user retained the incumbent
 	 * @return the builder
 	 */
 	private static Builder certified(DeliveryRequest request)
 	{
-		return new Builder().lifecycle(Lifecycle.FINISHED).outcome(Outcome.CERTIFIED).delivery(request);
+		return new Builder().lifecycle(Lifecycle.FINISHED).outcome(Outcome.PROMPT_CERTIFIED).delivery(request);
 	}
 
 	/**

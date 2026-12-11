@@ -91,7 +91,7 @@ public final class DriverReproductionContract
 		Path project = Path.of("/project").toAbsolutePath();
 		Campaign start = new Builder().header(new Header(DriverHarness.CAMPAIGN, project,
 			project.resolve(DriverHarness.PROMPT), harness, Lifecycle.ACTIVE)).confirmed(contract, 1).working(1).
-			readyBaseline().readyDevelopment().certificationAttempt(1).failure(failure).failure(failure).
+			readyBaseline().readyDevelopment().promptCertificationAttempt(1).failure(failure).failure(failure).
 			outcome(Outcome.BELOW_MINIMUM).groups(List.of(group)).campaign().build();
 		List<TrialProfile> limitedProfiles = new CopyOnWriteArrayList<>();
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())

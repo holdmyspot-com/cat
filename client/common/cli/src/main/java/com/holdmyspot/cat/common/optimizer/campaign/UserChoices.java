@@ -65,14 +65,14 @@ final class UserChoices
 				(PendingDecision.DevelopmentStalled) pending);
 			case ACCEPT_TRADE_OFF ->
 			{
-				CertificationAttempt attempt = draft.attempt(((PendingDecision.RegressionTradeOff) pending).attempt());
-				finish(draft, new DeliveryRequest(attempt.candidate(), attempt.index(), Outcome.CERTIFIED));
+				PromptCertificationAttempt attempt = draft.attempt(((PendingDecision.RegressionTradeOff) pending).attempt());
+				finish(draft, new DeliveryRequest(attempt.candidate(), attempt.index(), Outcome.PROMPT_CERTIFIED));
 			}
 			case RETAIN_INCUMBENT -> finish(draft, null);
-			case ACCEPT_WITHOUT_CERTIFICATION ->
+			case ACCEPT_WITHOUT_PROMPT_CERTIFICATION ->
 			{
-				draft.outcome = Outcome.NOT_CERTIFIED;
-				finish(draft, new DeliveryRequest(draft.working, 0, Outcome.NOT_CERTIFIED));
+				draft.outcome = Outcome.PROMPT_NOT_CERTIFIED;
+				finish(draft, new DeliveryRequest(draft.working, 0, Outcome.PROMPT_NOT_CERTIFIED));
 			}
 			case USE_EDITABLE_FILES -> useEditableFiles(draft, (PendingDecision.BlockedEdits) pending);
 			case RESOLUTION -> throw new IllegalArgumentException("Choose a numbered resolution of the conflict");
@@ -94,7 +94,7 @@ final class UserChoices
 	}
 
 	/**
-	 * Replaces recorded measurement conditions with observed values. Ends any running certification attempt and
+	 * Replaces recorded measurement conditions with observed values. Ends any running prompt certification attempt and
 	 * clears the working candidate's development counts and the incumbent's baseline counts; evidence recorded in
 	 * earlier attempts remains there.
 	 *
@@ -112,7 +112,7 @@ final class UserChoices
 	}
 
 	/**
-	 * Records accepted observations without resetting any evidence or certification allowance.
+	 * Records accepted observations without resetting any evidence or prompt certification allowance.
 	 *
 	 * @param draft the state
 	 * @param changed the pending measurement decision
@@ -188,11 +188,11 @@ final class UserChoices
 	}
 
 	/**
-	 * Requests delivery of the frozen candidate of an offered improvement attempt, without certification.
+	 * Requests delivery of the frozen candidate of an offered improvement attempt, without prompt certification.
 	 *
 	 * @param draft the state
 	 * @param campaign the state before the choice
-	 * @param index the attempt's certification index
+	 * @param index the attempt's prompt certification index
 	 * @throws IllegalArgumentException if the attempt is not offered
 	 */
 	private static void keepImprovement(Draft draft, Campaign campaign, int index)
@@ -204,10 +204,10 @@ final class UserChoices
 				offered = true;
 		}
 		if (!offered)
-			throw new IllegalArgumentException("Certification attempt " + index + " is not offered");
-		CertificationAttempt attempt = draft.attempt(index);
-		draft.outcome = Outcome.IMPROVED_NOT_CERTIFIED;
-		finish(draft, new DeliveryRequest(attempt.candidate(), index, Outcome.IMPROVED_NOT_CERTIFIED));
+			throw new IllegalArgumentException("Prompt certification attempt " + index + " is not offered");
+		PromptCertificationAttempt attempt = draft.attempt(index);
+		draft.outcome = Outcome.IMPROVED_PROMPT_NOT_CERTIFIED;
+		finish(draft, new DeliveryRequest(attempt.candidate(), index, Outcome.IMPROVED_PROMPT_NOT_CERTIFIED));
 	}
 
 	/**
@@ -254,7 +254,7 @@ final class UserChoices
 	private static void answerNotReproduced(Draft draft, PendingDecision.FailuresNotReproduced pending,
 		UnaryOperator<FailureGroup> answer)
 	{
-		CertificationAttempt attempt = draft.attempt(pending.attempt());
+		PromptCertificationAttempt attempt = draft.attempt(pending.attempt());
 		for (int number = 1; number <= attempt.groups().size(); ++number)
 		{
 			FailureGroup group = attempt.group(number);

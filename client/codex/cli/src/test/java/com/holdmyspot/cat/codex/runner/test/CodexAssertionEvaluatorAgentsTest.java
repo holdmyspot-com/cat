@@ -183,13 +183,13 @@ public final class CodexAssertionEvaluatorAgentsTest
 
 	/**
 	 * Verifies that an edit to an assertion evaluator definition's description or body leaves its resolution unchanged,
-	 * so that a certification recorded before the edit still holds.
+	 * so that an evaluator setting recorded before the edit still holds.
 	 *
 	 * @throws IOException          if a definition cannot be read or written
 	 * @throws InterruptedException if the thread is interrupted
 	 */
 	@Test
-	public void descriptionOrBodyEditKeepsCertification() throws IOException, InterruptedException
+	public void descriptionOrBodyEditKeepsSetting() throws IOException, InterruptedException
 	{
 		// Requirement: R-L32
 		try (TestJvmScope jvm = new TestJvmScope();
@@ -210,14 +210,14 @@ public final class CodexAssertionEvaluatorAgentsTest
 	}
 
 	/**
-	 * Verifies that a different model, a different effort or a definition that is gone makes a certification recorded
-	 * under the earlier resolution stale.
+	 * Verifies that a different model, a different effort or a definition that is gone makes an evaluator setting
+	 * recorded under the earlier resolution stale.
 	 *
 	 * @throws IOException          if a definition cannot be read or written
 	 * @throws InterruptedException if the thread is interrupted
 	 */
 	@Test
-	public void changeOrAbsenceStalesCertification() throws IOException, InterruptedException
+	public void changeOrAbsenceStalesEvaluatorSetting() throws IOException, InterruptedException
 	{
 		// Requirement: R-L32
 		try (TestJvmScope jvm = new TestJvmScope();

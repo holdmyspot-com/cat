@@ -25,7 +25,7 @@ import java.util.Set;
  *
  * @param contract the proposed contract, with the evaluator model, effort, prompt and result schema that CAT supplies
  * @param derivedSources the prompt files that load although no harness event reports them
- * @param scopeConditions the conditions that make certification unavailable
+ * @param scopeConditions the conditions that make prompt certification unavailable
  * @param conflicts the groups of requirements that no reply can satisfy together
  * @param blockedEdits the edits that would meet requirements or resolve conflicts and that CAT cannot make
  * @param observedSources non-blank text listing the prompt sources reported loading by the contract author session's
@@ -50,7 +50,7 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	 *
 	 * @param contract the proposed contract, with the evaluator model, effort, prompt and result schema that CAT supplies
 	 * @param derivedSources the prompt files that load although no harness event reports them
-	 * @param scopeConditions the conditions that make certification unavailable
+	 * @param scopeConditions the conditions that make prompt certification unavailable
 	 * @param conflicts the groups of requirements that no reply can satisfy together
 	 * @param blockedEdits the edits that would meet requirements or resolve conflicts and that CAT cannot make
 	 * @param observedSources non-blank text listing the prompt sources reported loading by the contract author
@@ -91,7 +91,7 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	 *
 	 * @param contract the proposed contract
 	 * @param derivedSources the prompt files that load although no harness event reports them
-	 * @param scopeConditions the conditions that make certification unavailable
+	 * @param scopeConditions the conditions that make prompt certification unavailable
 	 * @param conflicts the groups of requirements that no reply can satisfy together
 	 * @param observedSources the non-blank sources reported loading by the contract author session
 	 * @param derivation the contract author's non-blank output as JSON
@@ -116,7 +116,7 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	 *
 	 * @param contract the proposed contract
 	 * @param derivedSources the prompt files that load although no harness event reports them
-	 * @param scopeConditions the conditions that make certification unavailable
+	 * @param scopeConditions the conditions that make prompt certification unavailable
 	 * @param conflicts the groups of requirements that no reply can satisfy together
 	 * @param observedSources the non-blank sources reported loading by the contract author session
 	 * @param derivation the contract author's non-blank output as JSON

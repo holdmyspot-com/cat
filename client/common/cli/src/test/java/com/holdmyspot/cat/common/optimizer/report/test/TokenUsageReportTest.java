@@ -42,7 +42,8 @@ public final class TokenUsageReportTest
 	private static TokenUsageProfile profile()
 	{
 		return TokenUsageProfile.of(BINDINGS, List.of(
-			new SessionUsageRecord(Harness.CLAUDE, OptimizationStage.CERTIFICATION, "evaluator", null, "s1", "m1", "e1",
+			new SessionUsageRecord(Harness.CLAUDE, OptimizationStage.PROMPT_CERTIFICATION, "evaluator", null, "s1", "m1",
+			"e1",
 				new TokenUsage(1_000, 400, 200, 0)),
 			new SessionUsageRecord(Harness.CLAUDE, OptimizationStage.DEVELOPMENT, "trial", null, "s2", "m2", "e2",
 				new TokenUsage(3_000, 0, 500, 0)),
@@ -78,7 +79,7 @@ public final class TokenUsageReportTest
 		StatusReport report = StatusReport.of(new Builder().build(), ReportEvidence.NONE.withTokenUsage(profile()));
 		String summary = report.summary(ZoneOffset.UTC);
 		requireThat(summary, "summary").contains("Token usage profile: 2 of 3 sessions reported token counts").
-			contains("  certification: 1 session").contains("  development: 2 sessions").
+			contains("  prompt certification: 1 session").contains("  development: 2 sessions").
 			contains("Sessions without token counts").contains("Sessions on the claude xhigh binding, m1 at e1:");
 
 		StatusReport empty = StatusReport.of(new Builder().build(),
@@ -108,7 +109,7 @@ public final class TokenUsageReportTest
 		requireThat(total.get("tokens").asLong(), "totalTokens").isEqualTo(4_700L);
 
 		List<String> stages = json.get("stages").valueStream().map(stage -> stage.get("stage").asString()).toList();
-		requireThat(stages, "stages").isEqualTo(List.of("development", "certification"));
+		requireThat(stages, "stages").isEqualTo(List.of("development", "prompt_certification"));
 		JsonNode development = json.get("stages").get(0);
 		requireThat(development.get("sessions").asInt(), "developmentSessions").isEqualTo(2);
 		requireThat(Math.abs(development.get("token_share").asDouble() - 3_500.0 / 4_700.0), "tokenShareError").

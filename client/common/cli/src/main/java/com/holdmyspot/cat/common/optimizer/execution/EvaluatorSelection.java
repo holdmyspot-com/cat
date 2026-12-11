@@ -48,7 +48,7 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Chooses the certified assertion evaluator of one evaluated assertion in each requested harness, and tunes the
  * assertion's text for each pair that a harness's tier resolves to, on the assertion tuning trials that the contract
- * author wrote once and on assertion certification trials.
+ * author wrote once and on trials of assertion certification.
  * <p>
  * A pair is the model and effort that an assertion evaluator tier resolves to. Each harness tries its tiers, cheapest
  * first, and needs the tuned-assertion cache entry for the pair of the tier that it tries. It reuses the entry of
@@ -69,7 +69,7 @@ import tools.jackson.databind.json.JsonMapper;
  * none for the current tuning identity, and they are shared by every entry. Settling a disagreement changes the
  * shared trials, and the entries that were tuned earlier stay valid.
  * <p>
- * A tier that agrees with every assertion tuning trial is validated on assertion certification trials. A separate
+ * A tier that agrees with every assertion tuning trial is validated on trials of assertion certification. A separate
  * session of the contract author writes 59 of them from the frozen text, a trial that repeats another counts once and
  * is replaced, and the tier evaluates each once. The tier is certified when it matches every expected verdict. A
  * mismatch is checked by two xhigh-tier evaluators of different harnesses, or by two sessions of the one harness's
@@ -79,7 +79,7 @@ import tools.jackson.databind.json.JsonMapper;
  * {@value #MAXIMUM_VOID_TRIALS} trials of an attempt are voided and replaced: the next void trial is not replaced and
  * fails the attempt. Any other mismatch fails the attempt. The mismatched trials then join the
  * shared assertion tuning trials, one rewrite session rewrites the entry's text against them without counting toward
- * the limit of {@value #MAXIMUM_REWRITES}, and the tier is validated on 59 new assertion certification trials.
+ * the limit of {@value #MAXIMUM_REWRITES}, and the tier is validated on 59 new trials of assertion certification.
  * <p>
  * The altered-assertion check shows that each set of made-up trials depends on the assertion's wording. One session of
  * the contract author writes, from an entry's text with its requirement and evidence scope alone, one altered text for
@@ -87,7 +87,7 @@ import tools.jackson.databind.json.JsonMapper;
  * under each altered text, and the set passes only if every altered text draws at least one verdict that differs from
  * an expected verdict. The check runs once on the entry's assertion tuning trials, when the tier agrees with all of
  * them and the entry's check has not run, and the entry stores the result, and it runs on each set of 59 assertion
- * certification trials before the tier evaluates the first of them. An entry whose check failed is not reused. A set
+ * assertion certification before the tier evaluates the first of them. An entry whose check failed is not reused. A set
  * that fails the check is not used: a fresh session of the contract author writes a replacement set, and sees the
  * altered texts that drew no differing verdict and no verdict, and the check runs on the replacement. At most
  * {@value #MAXIMUM_REPLACEMENT_SETS} replacement sets are written for an entry, so that the check runs at most three
@@ -131,8 +131,8 @@ public final class EvaluatorSelection
 	 */
 	public static final int MAXIMUM_REPLACEMENT_SETS = 2;
 	/**
-	 * The most assertion certification trials of one validation attempt that are voided and replaced. The next void trial
-	 * of the attempt fails it.
+	 * The most trials of assertion certification of one validation attempt that are voided and replaced. The next void
+	 * trial of the attempt fails it.
 	 */
 	public static final int MAXIMUM_VOID_TRIALS = 10;
 	/**
@@ -289,11 +289,11 @@ public final class EvaluatorSelection
 	}
 
 	/**
-	 * Returns the number of the last session of the contract author that wrote an assertion certification trial that
+	 * Returns the number of the last session of the contract author that wrote a trial of assertion certification that
 	 * joined the assertion tuning trials.
 	 *
 	 * @param trials the assertion tuning trials
-	 * @return the number, or 0 if no certification trial joined them
+	 * @return the number, or 0 if no assertion certification trial joined them
 	 */
 	private static int highestSession(List<MadeUpTrial> trials)
 	{
@@ -437,7 +437,7 @@ public final class EvaluatorSelection
 
 	/**
 	 * Selects the certified evaluator of one harness: the first of its tiers, cheapest first, that agrees with every
-	 * assertion tuning trial and passes validation on assertion certification trials, otherwise its xhigh tier. Each
+	 * assertion tuning trial and passes validation on trials of assertion certification, otherwise its xhigh tier. Each
 	 * tier that it tries uses the cache entry of its pair, which the tier reuses or tunes.
 	 *
 	 * @param lane      the harness's own copy of the state, which this call changes
@@ -502,7 +502,7 @@ public final class EvaluatorSelection
 			if (attempts.getLast().passed())
 			{
 				return harnessSelection(lane, name, tier, null, List.of(), lane.text, attempts,
-					MadeUpTrialsJob.CERTIFICATION.minimum(), uses);
+					MadeUpTrialsJob.ASSERTION_CERTIFICATION.minimum(), uses);
 			}
 			// The next tier starts from the text of this tier's entry as validation left it
 			start = lane.text;
@@ -566,7 +566,7 @@ public final class EvaluatorSelection
 
 	/**
 	 * Validates a tier that agrees with every assertion tuning trial: runs up to {@value #MAXIMUM_ATTEMPTS} attempts,
-	 * and between them joins the mismatched assertion certification trials to the assertion tuning trials and rewrites
+	 * and between them joins the mismatched trials of assertion certification to the assertion tuning trials and rewrites
 	 * the text against them.
 	 *
 	 * @param lane      the harness's own copy of the state, which this call changes
@@ -635,7 +635,7 @@ public final class EvaluatorSelection
 		EvaluatedAssertion frozen = lane.current();
 		String key = State.key(member.harness().name(), tier);
 		List<String> texts = lane.entries.get(key).alteredTexts();
-		CertificationSet set = certificationSet(lane, frozen, directory, List.of());
+		AssertionCertificationSet set = assertionCertificationSet(lane, frozen, directory, List.of());
 		Check altered = alteredCheck(lane, member, texts, set.trials(), Check.NONE);
 		int replacements = 0;
 		int voidTrials = 0;
@@ -644,7 +644,7 @@ public final class EvaluatorSelection
 			for (; replacements < MAXIMUM_REPLACEMENT_SETS && altered.result() == AlteredAssertionCheckResult.FAILED;
 				++replacements)
 			{
-				set = certificationSet(lane, frozen, directory, altered.unmoved());
+				set = assertionCertificationSet(lane, frozen, directory, altered.unmoved());
 				altered = alteredCheck(lane, member, texts, set.trials(), Check.NONE);
 			}
 			if (altered.result() == AlteredAssertionCheckResult.FAILED)
@@ -678,7 +678,7 @@ public final class EvaluatorSelection
 	}
 
 	/**
-	 * Has a tier evaluate each trial of a set of assertion certification trials once, cross-checks each mismatch, and
+	 * Has a tier evaluate each trial of a set of trials of assertion certification once, cross-checks each mismatch, and
 	 * evaluates the replacement of each voided trial after the trials that are already waiting. The void trial that
 	 * follows the {@value #MAXIMUM_VOID_TRIALS} voided trials of the attempt is not replaced and counts as any other
 	 * mismatch does, and so does each void trial after it.
@@ -699,7 +699,8 @@ public final class EvaluatorSelection
 	 * @throws InterruptedException if the operation is interrupted
 	 */
 	private boolean evaluateSet(State lane, Member member, List<Member> members, AssertionEvaluatorTierResolution tier,
-		EvaluatedAssertion frozen, CertificationSet set, Path directory, int voidTrials, List<MadeUpTrial> evaluated,
+		EvaluatedAssertion frozen, AssertionCertificationSet set, Path directory, int voidTrials,
+		List<MadeUpTrial> evaluated,
 		List<EvaluatorSelectionResult.Mismatch> mismatches) throws IOException, InterruptedException
 	{
 		int voided = voidTrials;
@@ -737,17 +738,17 @@ public final class EvaluatorSelection
 	}
 
 	/**
-	 * A set of assertion certification trials that a session of the contract author wrote.
+	 * A set of trials of assertion certification that a session of the contract author wrote.
 	 *
 	 * @param trials the 59 trials of the set, with a replacement in place of each trial that repeated another
 	 * @param seen   every trial of the set, which a replacement for a voided trial must not repeat
 	 */
-	private record CertificationSet(List<MadeUpTrial> trials, List<MadeUpTrial> seen)
+	private record AssertionCertificationSet(List<MadeUpTrial> trials, List<MadeUpTrial> seen)
 	{
 	}
 
 	/**
-	 * Has a fresh session of the contract author write a set of assertion certification trials from the frozen text.
+	 * Has a fresh session of the contract author write a set of trials of assertion certification from the frozen text.
 	 *
 	 * @param lane      the harness's own copy of the state, which this call changes
 	 * @param frozen    the assertion with its frozen text
@@ -758,25 +759,28 @@ public final class EvaluatorSelection
 	 * @throws IOException          if a session does not complete or its output is invalid
 	 * @throws InterruptedException if the operation is interrupted
 	 */
-	private CertificationSet certificationSet(State lane, EvaluatedAssertion frozen, Path directory,
+	private AssertionCertificationSet assertionCertificationSet(State lane, EvaluatedAssertion frozen, Path directory,
 		List<String> unmoved) throws IOException, InterruptedException
 	{
 		SessionRequest request;
 		if (unmoved.isEmpty())
 		{
-			request = madeUpTrials.request(directory, authoring, MadeUpTrialsJob.CERTIFICATION, frozen, lane.test,
+			request = madeUpTrials.request(directory, authoring, MadeUpTrialsJob.ASSERTION_CERTIFICATION, frozen, lane.test,
 				lane.cases);
 		}
 		else
 		{
-			request = madeUpTrials.requestReplacementSet(directory, authoring, MadeUpTrialsJob.CERTIFICATION, frozen,
+			request = madeUpTrials.requestReplacementSet(directory, authoring, MadeUpTrialsJob.ASSERTION_CERTIFICATION,
+				frozen,
 				lane.test, lane.cases, unmoved);
 		}
 		int session = lane.authorSessions.incrementAndGet();
-		SessionResult.Completed completed = completed(sessions.run(request), "The assertion certification trials session");
-		MadeUpTrialsProtocol.Written written = madeUpTrials.readRepeating(completed, MadeUpTrialsJob.CERTIFICATION,
+		SessionResult.Completed completed = completed(sessions.run(request),
+			"The trials of assertion certification session");
+		MadeUpTrialsProtocol.Written written = madeUpTrials.readRepeating(completed,
+			MadeUpTrialsJob.ASSERTION_CERTIFICATION,
 			frozen, lane.cases, lane.scratch, List.of());
-		List<MadeUpTrial> trials = new ArrayList<>(MadeUpTrialsJob.CERTIFICATION.minimum());
+		List<MadeUpTrial> trials = new ArrayList<>(MadeUpTrialsJob.ASSERTION_CERTIFICATION.minimum());
 		List<MadeUpTrial> seen = new ArrayList<>();
 		for (MadeUpTrial trial : written.trials())
 		{
@@ -789,7 +793,7 @@ public final class EvaluatorSelection
 			seen.add(named(repeat, session));
 		for (MadeUpTrial repeat : written.repeats())
 			trials.add(replacement(lane, frozen, named(repeat, session), seen, directory));
-		return new CertificationSet(trials, seen);
+		return new AssertionCertificationSet(trials, seen);
 	}
 
 	/**
@@ -961,7 +965,7 @@ public final class EvaluatorSelection
 	 * Returns the trial of a session of the contract author under an id that no trial of another session has.
 	 *
 	 * @param trial   the trial
-	 * @param session the number of the session among the sessions that wrote assertion certification trials for the
+	 * @param session the number of the session among the sessions that wrote trials of assertion certification for the
 	 *                harness
 	 * @return the trial
 	 */
@@ -972,7 +976,7 @@ public final class EvaluatorSelection
 
 	/**
 	 * Has a session that sees no verdict write the one trial that takes the place of a voided or repeated assertion
-	 * certification trial, in the same class and of the same kind.
+	 * assertion certification trial, in the same class and of the same kind.
 	 *
 	 * @param lane      the harness's own copy of the state, which this call changes
 	 * @param frozen    the assertion with its frozen text

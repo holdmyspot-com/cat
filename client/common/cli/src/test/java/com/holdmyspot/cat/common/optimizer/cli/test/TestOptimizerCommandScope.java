@@ -703,7 +703,7 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 	}
 
 	/**
-	 * Sets how this scope's commands calibrate a certification attempt's cap.
+	 * Sets how this scope's commands calibrate a prompt certification attempt's cap.
 	 *
 	 * @param calibrator the calibrator
 	 * @throws NullPointerException if {@code calibrator} is null

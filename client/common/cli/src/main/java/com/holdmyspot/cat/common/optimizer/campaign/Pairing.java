@@ -13,7 +13,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The paired comparisons of one cell of a certification attempt with one kind of reference trial: the control
+ * The paired comparisons of one cell of a prompt certification attempt with one kind of reference trial: the control
  * trials, which run the incumbent with the target prompt file emptied and its dependents removed, or the incumbent
  * trials, which run the incumbent unchanged. The {@code j}-th reference trial of a cell pairs with the cell's
  * {@code j}-th candidate formal trial in assignment order and runs that trial's test case. Each assertion of the
@@ -64,7 +64,7 @@ public record Pairing(List<UnpairedTrial> unpaired, Map<String, PairCounts> comp
 
 	/**
 	 * Indicates whether the cell's minimum-pass-rate part certified, so that reference trials run in the cell. The
-	 * certification stays in effect when later candidate formal trials fail.
+	 * prompt certification stays in effect when later candidate formal trials fail.
 	 *
 	 * @return {@code true} if the pairing compares the cell's assertions
 	 */

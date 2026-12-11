@@ -23,7 +23,7 @@ selected. For an existing campaign, use its recorded selection.
 If the user omitted the selection and the conversation leaves it unclear whether they are starting or continuing a
 campaign, call `status <target>`. A result with `lifecycle` `active` or `cancelled` identifies a campaign that
 can continue. Follow its status and any notice that directs you to resume its owning session. A result with
-`lifecycle` `finished` or `closed`, a certification history with a null `campaign`, or a refusal with
+`lifecycle` `finished` or `closed`, a prompt certification history with a null `campaign`, or a refusal with
 `reason` `no_campaign_or_certification_record` lets you proceed with the new campaign procedure. For any other
 refusal or error, show its `message` and stop.
 
@@ -116,7 +116,7 @@ and start time, a second `continue` is `busy`, and a refusal of `request-changes
 		harness, its `message` names the configuration file and lists the plugins installed in this harness and the
 		plugins that the project builds. The configuration says which plugins every trial installs. Show the `message`,
 		then ask the user which of the listed plugins the prompt's users have installed. Tell the user that a
-		certification holds only for users who have the chosen plugins: a plugin that trials leave out, CAT included,
+		prompt certification holds only for users who have the chosen plugins: a plugin that trials leave out, CAT included,
 		can change what the model receives, and a plugin that trials add can supply guidance that the prompt's users
 		lack. For each chosen plugin that the project builds, ask the user for the command that builds it, run from the
 		project root, and the directory, relative to the project root, where the build writes the plugin; a plugin whose
@@ -164,12 +164,12 @@ and start time, a second `continue` is `busy`, and a refusal of `request-changes
 	update does not require a new turn. Keep the proposal first in the reply and end that same reply with the question
 	that this step asks, as its last sentence: write nothing after it, such as an instruction on how to answer or a
 	statement of what you will do after the answer. Read no other file or rule and run no other command between
-	reading the proposal file and that reply. The proposal holds the contract, the warnings and each certification
+	reading the proposal file and that reply. The proposal holds the contract, the warnings and each prompt certification
 	scope choice, and the user confirms only what your message shows. Its length, tens of thousands
 	of characters, is expected, and no guidance to keep a message short, to report an interruption briefly or to write a
 	one-paragraph update shortens the proposal or comes before it. Asking the question is this skill's own procedure,
 	not an escalation of a choice and not an interruption of the skill, even when the proposal lists conflicts or says
-	that certification is unavailable. When the result also holds a `message`, show the `message` after the proposal. If
+	that prompt certification is unavailable. When the result also holds a `message`, show the `message` after the proposal. If
 	the result holds a `message` but no `proposal_file`, show the `message`.
 	- The proposal's `Evaluated assertions` section explains why each assertion is left to the evaluator. If a built-in tool
 		could decide one, include that in the user's feedback for `request-changes`.
@@ -197,39 +197,39 @@ and start time, a second `continue` is `busy`, and a refusal of `request-changes
 		`request-changes <campaign> <feedback>` with feedback that says the user made the edit, and repeat this step
 		with its result. Choosing that resolution does not resolve the conflict: the conflict stays until the next
 		proposal no longer lists it.
-		Do not offer confirmation, the certification scopes or the confirmation question. End the reply with the
+		Do not offer confirmation, the prompt certification scopes or the confirmation question. End the reply with the
 		feedback question when confirmation is unavailable, given below. Run `request-changes <campaign> <feedback>`
 		with the user's resolutions and repeat this step with its result.
-	- If the proposal shows no certification choice because no test has a ranked cell (every model of every test with
+	- If the proposal shows no prompt certification choice because no test has a ranked cell (every model of every test with
 		several profiles is unranked), confirmation is refused until the user ranks their families. Ask the user where each family ranks and end the reply with the feedback
 		question when confirmation is unavailable, given below. Run `request-changes <campaign> <feedback>` with the
 		user's words and repeat this step with its result.
-	- If the proposal reports an unavailable certification condition, explain what feedback can address it.
+	- If the proposal reports an unavailable prompt certification condition, explain what feedback can address it.
 		Do not offer confirmation while the condition remains. End the reply with the feedback question when
 		confirmation is unavailable, given below.
 	- Otherwise, when the proposal warns of unranked models, show the warning and say that CAT leaves those models out
-		of the cells, the certification scopes and the claim of a test with several profiles, keeps them in a test that
+		of the cells, the prompt certification scopes and the claim of a test with several profiles, keeps them in a test that
 		has one profile, and drops a test whose models are all unranked, naming the requirements that the dropped test
-		checks. Say that the user can rank their families in feedback to include them. Then tell the user that certification covers `weakest_cell`
+		checks. Say that the user can rank their families in feedback to include them. Then tell the user that prompt certification covers `weakest_cell`
 		unless the user chooses other cells, and present these choices with their tradeoffs, naming each choice's cells,
-		weakest cells and minimum session count from the proposal's "Certification scope" section:
-		- `weakest_cell`: certification covers only each category's weakest cell, the lowest effort of the least capable
+		weakest cells and minimum session count from the proposal's "Prompt certification scope" section:
+		- `weakest_cell`: prompt certification covers only each category's weakest cell, the lowest effort of the least capable
 			model among the latest versions. It costs the fewest trials. The claim covers only that profile, and says that
-			no other profile was certified; a stronger model or a higher effort can fail in ways that the weakest profile
+			no other profile was prompt certified; a stronger model or a higher effort can fail in ways that the weakest profile
 			does not.
-		- `latest_versions`: certification covers every cell of each model family's latest version. The claim covers the
+		- `latest_versions`: prompt certification covers every cell of each model family's latest version. The claim covers the
 			models that the harness offers by default, and a failure that only a stronger profile makes is found before
-			delivery. It claims nothing about an older version in the inventory, and certification trials grow with the
+			delivery. It claims nothing about an older version in the inventory, and prompt certification trials grow with the
 			number of cells.
 		- Other: the user describes the cells in their own words.
 		After the choices, finish the reply with this question: "What feedback would you like CAT to incorporate,
-		or which certification scope would you like to confirm?"
+		or which prompt certification scope would you like to confirm?"
 	- The feedback question when confirmation is unavailable is "What feedback, if any, would you like CAT to
 		incorporate?" Put it on its own final line, after any explanation of what happens next.
 	- On feedback, run `request-changes <campaign> <feedback>` with the user's words and repeat this step with its
 		result.
 	- When the user chooses other, map the user's description to profiles of the proposal's trial profile inventory,
-		run `request-changes <campaign> <feedback>` with feedback that describes the certification scope as those
+		run `request-changes <campaign> <feedback>` with feedback that describes the prompt certification scope as those
 		profiles, and repeat this step with its result. Show the user the `described` choice's cells, weakest cells and
 		minimum session count, and ask the user to confirm them.
 	- On confirmation, run `approve <campaign> <choice>` with the choice that the user made: `weakest_cell`,
@@ -280,14 +280,14 @@ and start time, a second `continue` is `busy`, and a refusal of `request-changes
 	run `decide <campaign> resume` in the execution mode above and follow the new result's `status`.
 
 To stop a campaign that the user asks to stop, run `stop <campaign>`. When the user asks to accept or apply the
-campaign's improved prompt without waiting for certification, that request is the user's choice of
-`accept_without_certification`: unless the latest result's `choices` already lists it, run `stop <campaign>`, which
-lists it, then run `decide <campaign> accept_without_certification`, and show the delivered result as step 6 says. Only
+campaign's improved prompt without waiting for prompt certification, that request is the user's choice of
+`accept_without_prompt_certification`: unless the latest result's `choices` already lists it, run `stop <campaign>`, which
+lists it, then run `decide <campaign> accept_without_prompt_certification`, and show the delivered result as step 6 says. Only
 the launcher's delivery writes a candidate into the target: never write one into it yourself, from the campaign's
-files or in any other way, and when `choices` lists no `accept_without_certification`, show the `summary` and tell the
+files or in any other way, and when `choices` lists no `accept_without_prompt_certification`, show the `summary` and tell the
 user that CAT offers no acceptance now. To show a campaign's state without advancing it, run `status <campaign>` or
 `status <target>`. For a target that has no resumable campaign, `status <target>`
-reports the target's delivered certification, if any, instead; show its `summary`.
+reports the target's delivered prompt certification, if any, instead; show its `summary`.
 
 When the session that drove a campaign is gone, including after a context reset, crash or killed session, run
 `status <campaign>` and continue with the workflow step that its `status` selects. Show any notice that directs you

@@ -11,7 +11,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementIdentity;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.Cell;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
@@ -401,7 +401,7 @@ public final class GuardPilot
 
 	/**
 	 * Returns the cell that a prompt test's pilot runs in: the test's weakest cell when every model is allowed, since
-	 * the certification scope is known only at confirmation.
+	 * the prompt certification scope is known only at confirmation.
 	 *
 	 * @param profiles the trial profiles of one harness
 	 * @param testId the prompt test
@@ -412,7 +412,7 @@ public final class GuardPilot
 	public static Optional<Cell> pilotCell(TrialProfiles profiles, String testId)
 	{
 		requireThat(profiles, "profiles").isNotNull();
-		return CellTier.weakestCell(profiles, CertificationScope.WEAKEST_CELL, testId);
+		return CellTier.weakestCell(profiles, PromptCertificationScope.WEAKEST_CELL, testId);
 	}
 
 	/**

@@ -142,9 +142,9 @@ public final class TierFixtures
 	 *
 	 * @param inventory the profile inventory
 	 * @param ranking the capability ranking
-	 * @param described the profiles that the user described as the certification scope, or empty
+	 * @param described the profiles that the user described as the prompt certification scope, or empty
 	 * @param safety the profile that the {@code safety} requirement's file binds
-	 * @return the contract, without a certification scope
+	 * @return the contract, without a prompt certification scope
 	 */
 	public static Contract contract(ProfileCatalog inventory, CapabilityRanking ranking,
 		List<TrialProfile> described, TrialProfile safety)

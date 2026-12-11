@@ -39,7 +39,7 @@ final class Draft
 	 */
 	List<RegressionTestCase> regressionSet = new ArrayList<>();
 	/**
-	 * The conditions that make certification unavailable under the current lineage.
+	 * The conditions that make prompt certification unavailable under the current lineage.
 	 */
 	Set<Outcome> unavailable = EnumSet.noneOf(Outcome.class);
 	/**
@@ -136,9 +136,9 @@ final class Draft
 	 */
 	Map<String, CellCounts> baselineCounts = new LinkedHashMap<>();
 	/**
-	 * Every certification attempt, in index order.
+	 * Every prompt certification attempt, in index order.
 	 */
-	final List<CertificationAttempt> attempts;
+	final List<PromptCertificationAttempt> attempts;
 	/**
 	 * The logical trials that are not adopted, in assignment order.
 	 */
@@ -352,11 +352,11 @@ final class Draft
 	}
 
 	/**
-	 * Returns the certification attempt whose formal failure groups hold back development.
+	 * Returns the prompt certification attempt whose formal failure groups hold back development.
 	 *
 	 * @return the current lineage's latest attempt while it is reproducing, or empty
 	 */
-	Optional<CertificationAttempt> reproducing()
+	Optional<PromptCertificationAttempt> reproducing()
 	{
 		return Campaign.reproducing(lineageNumber(), attempts);
 	}
@@ -528,11 +528,11 @@ final class Draft
 	}
 
 	/**
-	 * Returns the running certification attempt.
+	 * Returns the running prompt certification attempt.
 	 *
 	 * @return the attempt, or empty if none runs
 	 */
-	Optional<CertificationAttempt> runningAttempt()
+	Optional<PromptCertificationAttempt> runningAttempt()
 	{
 		if (attempts.isEmpty() || !attempts.getLast().isRunning())
 			return Optional.empty();
@@ -540,38 +540,38 @@ final class Draft
 	}
 
 	/**
-	 * Returns a certification attempt.
+	 * Returns a prompt certification attempt.
 	 *
-	 * @param index the attempt's certification index
+	 * @param index the attempt's prompt certification index
 	 * @return the attempt
 	 * @throws IllegalArgumentException if no attempt has the index
 	 */
-	CertificationAttempt attempt(int index)
+	PromptCertificationAttempt attempt(int index)
 	{
 		if (index < 1 || index > attempts.size())
-			throw new IllegalArgumentException("No certification attempt has index " + index);
+			throw new IllegalArgumentException("No prompt certification attempt has index " + index);
 		return attempts.get(index - 1);
 	}
 
 	/**
-	 * Replaces a certification attempt with its updated state.
+	 * Replaces a prompt certification attempt with its updated state.
 	 *
 	 * @param attempt the updated attempt
 	 */
-	void replaceAttempt(CertificationAttempt attempt)
+	void replaceAttempt(PromptCertificationAttempt attempt)
 	{
 		attempts.set(attempt.index() - 1, attempt);
 	}
 
 	/**
-	 * Indicates whether a running certification attempt was ended and its outcome reported.
+	 * Indicates whether a running prompt certification attempt was ended and its outcome reported.
 	 *
 	 * @param ending the attempt's outcome
 	 * @return {@code true} if an attempt was running
 	 */
 	boolean endRunningAttempt(Outcome ending)
 	{
-		Optional<CertificationAttempt> running = runningAttempt();
+		Optional<PromptCertificationAttempt> running = runningAttempt();
 		if (running.isEmpty())
 			return false;
 		replaceAttempt(running.get().end(ending));

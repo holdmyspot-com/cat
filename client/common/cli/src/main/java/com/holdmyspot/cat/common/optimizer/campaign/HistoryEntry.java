@@ -7,12 +7,12 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * The entry that one delivery appended to its target's certification history: the certification record of a
- * certified delivery, or a labelled delivery entry for any other delivery.
+ * The entry that one delivery appended to its target's prompt certification history: the prompt certification record of
+ * a prompt certified delivery, or a labelled delivery entry for any other delivery.
  * <p>
  * <b>Thread Safety:</b> Implementations must be thread-safe.
  */
-public sealed interface HistoryEntry permits CertificationRecord, DeliveryEntry
+public sealed interface HistoryEntry permits PromptCertificationRecord, DeliveryEntry
 {
 	/**
 	 * Returns the delivery's target.

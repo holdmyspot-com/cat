@@ -5,19 +5,19 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.optimizer.campaign.Applicability;
 import com.holdmyspot.cat.common.optimizer.campaign.Candidate;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationAttempt;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationParameter;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationParameters;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationRecord;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationAttempt;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationParameter;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationParameters;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.ContractIdentity;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.CellCounts;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationProcedure;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationProcedure;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementCondition;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementIdentity;
 import com.holdmyspot.cat.common.optimizer.campaign.Outcome;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorSetting;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
@@ -155,15 +155,15 @@ public final class ApplicabilityTest
 	}
 
 	/**
-	 * Verifies that a historical certification attempt is kept, with its outcome, after a material change.
+	 * Verifies that a historical prompt certification attempt is kept, with its outcome, after a material change.
 	 */
 	@Test
 	public void historicalAttemptIsKept()
 	{
 		// Requirement: R-M2
-		CertificationAttempt attempt = certifiedAttempt();
+		PromptCertificationAttempt attempt = certifiedAttempt();
 		MeasurementIdentity observed = changed(MeasurementCondition.MODEL);
-		requireThat(attempt.outcome(), "outcome").isEqualTo(Outcome.CERTIFIED);
+		requireThat(attempt.outcome(), "outcome").isEqualTo(Outcome.PROMPT_CERTIFIED);
 		Applicability applicability = Applicability.of(attempt.candidate().snapshot(), attempt.identity(),
 			attempt.candidate().snapshot(), observed);
 		requireThat(applicability.status(), "status").isEqualTo(Applicability.Status.HISTORICAL);
@@ -202,8 +202,8 @@ public final class ApplicabilityTest
 	}
 
 	/**
-	 * Returns the current evaluator version per row, with the applicability of a certification whose recorded evaluator
-	 * version is {@code evaluator-1}.
+	 * Returns the current evaluator version per row, with the applicability of a prompt certification whose recorded
+	 * evaluator version is {@code evaluator-1}.
 	 *
 	 * @return the rows
 	 */
@@ -218,17 +218,17 @@ public final class ApplicabilityTest
 	}
 
 	/**
-	 * Verifies that a certification stays current while its evaluator version is unchanged and is historical under a new
-	 * evaluator version.
+	 * Verifies that a prompt certification stays current while its evaluator version is unchanged and is historical under
+	 * a new evaluator version.
 	 *
 	 * @param currentEvaluator the current evaluator version
-	 * @param expected the certification's applicability
+	 * @param expected the prompt certification's applicability
 	 */
 	@Test(dataProvider = "evaluatorVersions")
 	public void evaluatorVersionDecidesApplicability(String currentEvaluator, Applicability.Status expected)
 	{
 		// Requirement: R-M2
-		CertificationAttempt attempt = certifiedAttempt();
+		PromptCertificationAttempt attempt = certifiedAttempt();
 		requireThat(attempt.identity().values().get(MeasurementCondition.EVALUATOR), "recordedEvaluator").
 			isEqualTo("evaluator-1");
 		Map<MeasurementCondition, String> values = new EnumMap<>(MeasurementCondition.class);
@@ -236,13 +236,13 @@ public final class ApplicabilityTest
 		values.put(MeasurementCondition.EVALUATOR, currentEvaluator);
 		Applicability applicability = Applicability.of(attempt, attempt.candidate().snapshot(),
 			new MeasurementIdentity(values, attempt.identity().cells()),
-			CertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE));
+			PromptCertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE));
 		requireThat(applicability.status(), "status").isEqualTo(expected);
 	}
 
 	/**
-	 * Returns the current resolution of the assertion evaluator agent per row, with whether a certification that recorded
-	 * {@code assertion-evaluator-low} at {@code haiku} and {@code medium} is stale under it.
+	 * Returns the current resolution of the assertion evaluator agent per row, with whether an evaluator setting that
+	 * recorded {@code assertion-evaluator-low} at {@code haiku} and {@code medium} is stale under it.
 	 *
 	 * @return the rows
 	 */
@@ -259,24 +259,25 @@ public final class ApplicabilityTest
 	}
 
 	/**
-	 * Verifies that a certification is stale when its assertion evaluator agent no longer exists or now resolves to a
-	 * different model or effort, and valid while the resolution is unchanged.
+	 * Verifies that an evaluator setting is stale when its assertion evaluator agent no longer exists or now resolves to
+	 * a different model or effort, and valid while the resolution is unchanged.
 	 *
 	 * @param current the agent's resolution now
-	 * @param stale {@code true} if the certification is stale
+	 * @param stale {@code true} if the evaluator setting is stale
 	 */
 	@Test(dataProvider = "evaluatorResolutions")
-	public void resolutionMismatchStalesCertification(Optional<AssertionEvaluatorTierResolution> current, boolean stale)
+	public void resolutionMismatchStalesEvaluatorSetting(Optional<AssertionEvaluatorTierResolution> current,
+		boolean stale)
 	{
 		// Requirement: R-L32
 		AssertionEvaluatorTierResolution recorded = new AssertionEvaluatorTierResolution("assertion-evaluator-low", "haiku",
 			"medium");
-		requireThat(Applicability.certificationStale(recorded, current), "stale").isEqualTo(stale);
+		requireThat(Applicability.evaluatorSettingStale(recorded, current), "stale").isEqualTo(stale);
 	}
 
 	/**
 	 * Verifies that a verdict that was recorded under the earlier model and effort stays current after the evaluator
-	 * agent's resolution changes, while the certification that used the agent is stale.
+	 * agent's resolution changes, while the evaluator setting that used the agent is stale.
 	 */
 	@Test
 	public void verdictOutlivesResolutionMismatch()
@@ -291,14 +292,14 @@ public final class ApplicabilityTest
 		Applicability verdict = Applicability.of(snapshot, Builder.confirmedIdentity("model-a"), snapshot,
 			Builder.confirmedIdentity("model-a"));
 
-		requireThat(Applicability.certificationStale(recorded, current), "stale").isTrue();
+		requireThat(Applicability.evaluatorSettingStale(recorded, current), "stale").isTrue();
 		requireThat(verdict.status(), "verdict.status").isEqualTo(Applicability.Status.CURRENT);
 		requireThat(verdict.changed(), "verdict.changed").isEmpty();
 	}
 
 	/**
-	 * Verifies that a changed evaluator setting makes a certification historical through the contract identity, and
-	 * that an unchanged setting keeps it current.
+	 * Verifies that a changed evaluator setting makes a prompt certification historical through the contract identity,
+	 * and that an unchanged setting keeps it current.
 	 */
 	@Test
 	public void changedSettingMakesResultHistorical()
@@ -340,7 +341,7 @@ public final class ApplicabilityTest
 	}
 
 	/**
-	 * Returns a current minimum pass rate per row, with whether a certification recorded at
+	 * Returns a current minimum pass rate per row, with whether a prompt certification recorded at
 	 * {@link Contract#DEFAULT_MINIMUM_PASS_RATE} stays current under it.
 	 *
 	 * @return the rows
@@ -360,32 +361,32 @@ public final class ApplicabilityTest
 	}
 
 	/**
-	 * Verifies that a certification stays current while its recorded pass-probability threshold is at least the
+	 * Verifies that a prompt certification stays current while its recorded pass-probability threshold is at least the
 	 * current one, and is historical, naming the parameter, otherwise.
 	 *
 	 * @param currentPassRate the current minimum pass rate
-	 * @param staysCurrent {@code true} if the certification stays current
+	 * @param staysCurrent {@code true} if the prompt certification stays current
 	 */
 	@Test(dataProvider = "currentPassRates")
 	public void passRateDecidesApplicability(BigDecimal currentPassRate, boolean staysCurrent)
 	{
 		// Requirement: R-M2
-		SignificanceLevel level = ErrorBudget.certificationLevel(1);
-		assertParameterApplicability(new CertificationParameters(currentPassRate, PairedComparison.MARGIN, level),
+		SignificanceLevel level = ErrorBudget.promptCertificationLevel(1);
+		assertParameterApplicability(new PromptCertificationParameters(currentPassRate, PairedComparison.MARGIN, level),
 			staysCurrent,
-			CertificationParameter.MINIMUM_PASS_RATE);
+			PromptCertificationParameter.MINIMUM_PASS_RATE);
 	}
 
 	/**
-	 * Returns a current certification level per row, with whether a certification recorded at the level of the
-	 * first attempt stays current under it.
+	 * Returns a current prompt certification level per row, with whether a prompt certification recorded at the level of
+	 * the first attempt stays current under it.
 	 *
 	 * @return the rows
 	 */
 	@DataProvider
 	public static Object[][] currentLevels()
 	{
-		BigInteger recorded = ErrorBudget.certificationLevel(1).threshold();
+		BigInteger recorded = ErrorBudget.promptCertificationLevel(1).threshold();
 		return new Object[][]
 			{
 				// The recorded level is below the current one
@@ -397,31 +398,31 @@ public final class ApplicabilityTest
 	}
 
 	/**
-	 * Verifies that a certification stays current while its recorded certification level is at most the current
-	 * level for its attempt index, and is historical, naming the parameter, otherwise.
+	 * Verifies that a prompt certification stays current while its recorded prompt certification level is at most the
+	 * current level for its attempt index, and is historical, naming the parameter, otherwise.
 	 *
-	 * @param currentLevel the current certification level
-	 * @param staysCurrent {@code true} if the certification stays current
+	 * @param currentLevel the current prompt certification level
+	 * @param staysCurrent {@code true} if the prompt certification stays current
 	 */
 	@Test(dataProvider = "currentLevels")
 	public void levelDecidesApplicability(SignificanceLevel currentLevel, boolean staysCurrent)
 	{
 		// Requirement: R-M2
-		CertificationParameters current = new CertificationParameters(Contract.DEFAULT_MINIMUM_PASS_RATE,
+		PromptCertificationParameters current = new PromptCertificationParameters(Contract.DEFAULT_MINIMUM_PASS_RATE,
 			PairedComparison.MARGIN, currentLevel);
-		assertParameterApplicability(current, staysCurrent, CertificationParameter.CERTIFICATION_LEVEL);
+		assertParameterApplicability(current, staysCurrent, PromptCertificationParameter.PROMPT_CERTIFICATION_LEVEL);
 	}
 
 	/**
-	 * A certification record compared with a changed prompt file, evaluator version and session environment version is
-	 * historical and names each change. The trial model, which only a session observes, is unchecked rather than
-	 * changed.
+	 * A prompt certification record compared with a changed prompt file, evaluator version and session environment
+	 * version is historical and names each change. The trial model, which only a session observes, is unchecked rather
+	 * than changed.
 	 */
 	@Test
 	public void recordNamesEachChangedCondition()
 	{
 		// Requirement: R-M6
-		CertificationRecord record = record();
+		PromptCertificationRecord record = record();
 		Map<MeasurementCondition, String> known = new EnumMap<>(MeasurementCondition.class);
 		known.put(MeasurementCondition.PROVIDER, "claude");
 		known.put(MeasurementCondition.EVALUATOR, "evaluator-2");
@@ -439,14 +440,14 @@ public final class ApplicabilityTest
 	}
 
 	/**
-	 * A certification record compared with unchanged prompt files and conditions stays current, even though the trial
-	 * model that only a session observes is unchecked.
+	 * A prompt certification record compared with unchanged prompt files and conditions stays current, even though the
+	 * trial model that only a session observes is unchecked.
 	 */
 	@Test
 	public void uncheckedConditionKeepsRecordCurrent()
 	{
 		// Requirement: R-M6
-		CertificationRecord record = record();
+		PromptCertificationRecord record = record();
 		Map<MeasurementCondition, String> known = new EnumMap<>(MeasurementCondition.class);
 		known.put(MeasurementCondition.PROVIDER, "claude");
 		known.put(MeasurementCondition.EVALUATOR, "evaluator-1");
@@ -462,15 +463,15 @@ public final class ApplicabilityTest
 	}
 
 	/**
-	 * A certification record of another harness is compared with the prompt files alone: the harness's own conditions
-	 * are unchecked rather than changed, so the record stays current until a prompt file changes, and the history that
-	 * keeps one latest record per harness can tell each harness whether its own record applies.
+	 * A prompt certification record of another harness is compared with the prompt files alone: the harness's own
+	 * conditions are unchecked rather than changed, so the record stays current until a prompt file changes, and the
+	 * history that keeps one latest record per harness can tell each harness whether its own record applies.
 	 */
 	@Test
 	public void otherHarnessRecordChecksOnlyPromptFiles()
 	{
 		// Requirement: R-M6
-		CertificationRecord record = record("codex");
+		PromptCertificationRecord record = record("codex");
 		Map<MeasurementCondition, String> known = new EnumMap<>(MeasurementCondition.class);
 		known.put(MeasurementCondition.PROVIDER, "claude");
 		known.put(MeasurementCondition.EVALUATOR, "evaluator-2");
@@ -492,35 +493,35 @@ public final class ApplicabilityTest
 	}
 
 	/**
-	 * Returns the record of a first certification of {@code CLAUDE.md} by Claude Code under the current parameters,
-	 * measured with the trial model {@code model-a}, evaluator version {@code evaluator-1} and session environment
-	 * version {@code environment-1}.
+	 * Returns the record of a first prompt certification of {@code CLAUDE.md} by Claude Code under the current
+	 * parameters, measured with the trial model {@code model-a}, evaluator version {@code evaluator-1} and session
+	 * environment version {@code environment-1}.
 	 *
 	 * @return the record
 	 */
-	private static CertificationRecord record()
+	private static PromptCertificationRecord record()
 	{
 		return record("claude");
 	}
 
 	/**
-	 * Returns the record of a first certification of {@code CLAUDE.md} under the current parameters, measured with
+	 * Returns the record of a first prompt certification of {@code CLAUDE.md} under the current parameters, measured with
 	 * the trial model {@code model-a}, evaluator version {@code evaluator-1} and session environment version
 	 * {@code environment-1}.
 	 *
 	 * @param harness the model provider that the record names
 	 * @return the record
 	 */
-	private static CertificationRecord record(String harness)
+	private static PromptCertificationRecord record(String harness)
 	{
 		Map<MeasurementCondition, String> recorded = new EnumMap<>(MeasurementCondition.class);
 		recorded.put(MeasurementCondition.PROVIDER, harness);
 		recorded.put(MeasurementCondition.EVALUATOR, "evaluator-1");
 		recorded.put(MeasurementCondition.SESSION_ENVIRONMENT_VERSION, "environment-1");
 		recorded.put(MeasurementCondition.MODEL, "model-a");
-		return new CertificationRecord(Path.of("CLAUDE.md"), 1, CertificationScope.LATEST_VERSIONS,
-			CertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE),
-			List.of(new CertificationRecord.CellResult("formatting", "formatting",
+		return new PromptCertificationRecord(Path.of("CLAUDE.md"), 1, PromptCertificationScope.LATEST_VERSIONS,
+			PromptCertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE),
+			List.of(new PromptCertificationRecord.CellResult("formatting", "formatting",
 			100, 0, Map.of(), Map.of())), Map.of(Path.of("CLAUDE.md"), hash("prompt v2")),
 			new MeasurementIdentity(recorded));
 	}
@@ -537,16 +538,16 @@ public final class ApplicabilityTest
 	}
 
 	/**
-	 * Checks the applicability of an unchanged certification of the first attempt under the current parameters.
+	 * Checks the applicability of an unchanged prompt certification of the first attempt under the current parameters.
 	 *
 	 * @param current the current parameters
-	 * @param staysCurrent {@code true} if the certification must stay current
+	 * @param staysCurrent {@code true} if the prompt certification must stay current
 	 * @param parameter the parameter that must be named if it does not
 	 */
-	private static void assertParameterApplicability(CertificationParameters current, boolean staysCurrent,
-		CertificationParameter parameter)
+	private static void assertParameterApplicability(PromptCertificationParameters current, boolean staysCurrent,
+		PromptCertificationParameter parameter)
 	{
-		CertificationAttempt attempt = certifiedAttempt();
+		PromptCertificationAttempt attempt = certifiedAttempt();
 		Applicability applicability = Applicability.of(attempt, attempt.candidate().snapshot(), attempt.identity(),
 			current);
 		requireThat(applicability.changed(), "changed").isEmpty();
@@ -568,14 +569,14 @@ public final class ApplicabilityTest
 	 *
 	 * @return the attempt
 	 */
-	private static CertificationAttempt certifiedAttempt()
+	private static PromptCertificationAttempt certifiedAttempt()
 	{
 		MeasurementIdentity identity = Builder.confirmedIdentity("model-a");
-		CertificationProcedure procedure = new CertificationProcedure(ErrorBudget.improvementLevel(1, 1), 1,
-			identity, List.of("formatting"), Boundaries.standard(1), CertificationProcedure.BETS,
-			CertificationProcedure.ALLOCATION_POLICY);
-		return new CertificationAttempt(1, 1, new Candidate(1, Builder.snapshot("candidate")), identity, procedure,
+		PromptCertificationProcedure procedure = new PromptCertificationProcedure(ErrorBudget.improvementLevel(1, 1), 1,
+			identity, List.of("formatting"), Boundaries.standard(1), PromptCertificationProcedure.BETS,
+			PromptCertificationProcedure.ALLOCATION_POLICY);
+		return new PromptCertificationAttempt(1, 1, new Candidate(1, Builder.snapshot("candidate")), identity, procedure,
 			Builder.CONTROL, Map.of("formatting", new CellCounts(100, 0, List.of(0, 0))), Map.of(), Map.of(), List.of(),
-			new DrawStream.State(DrawStream.Kind.FORMAL, 1, 0, true), Outcome.CERTIFIED, List.of());
+			new DrawStream.State(DrawStream.Kind.FORMAL, 1, 0, true), Outcome.PROMPT_CERTIFIED, List.of());
 	}
 }

@@ -39,10 +39,10 @@ import tools.jackson.databind.json.JsonMapper;
  * @param classifier builds classifier requests and reads the trial failure classes of failed development trials
  * @param ranking ranks a cell's approaches before its round reserves prompt authors
  * @param promptAuthor builds prompt author requests and reads their reports
- * @param values builds the requests of the sessions that add development values after a certification
+ * @param values builds the requests of the sessions that add development values after a prompt certification
  *   attempt ended with formal failures, and reads their test cases
  * @param deliverer delivers the candidate that the campaign selects
- * @param calibrator calibrates the cap of a certification attempt
+ * @param calibrator calibrates the cap of a prompt certification attempt
  * @param terminator requests termination of processes that an earlier driver left running
  * @param leftoverSessions finds the processes of sessions that an earlier driver left running, in the session
  *   port's results folders
@@ -54,7 +54,7 @@ import tools.jackson.databind.json.JsonMapper;
  *   {@link MeasurementCondition#TOOL_OUTPUT_LIMIT} or {@link MeasurementCondition#PROMPT_SOURCES}, which only
  *   sessions observe
  * @param lockFile the campaign's write-lock file
- * @param random the source of the certification trial stream's seed when a candidate is committed
+ * @param random the source of the prompt certification trial stream's seed when a candidate is committed
  * @param settings the time limits of one bounded driver run (a slice)
  * @param json reads and writes the hook configurations that control trials remove dependents from
  * @param evaluationSessions the selected evaluation harnesses' session ports
@@ -89,10 +89,10 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 	 * @param classifier builds classifier requests and reads the trial failure classes of failed development trials
 	 * @param ranking builds and validates approach rankings
 	 * @param promptAuthor builds prompt author requests and reads their reports
-	 * @param values builds the requests of the sessions that add development values after a certification
+	 * @param values builds the requests of the sessions that add development values after a prompt certification
 	 *   attempt ended with formal failures, and reads their test cases
 	 * @param deliverer delivers the candidate that the campaign selects
-	 * @param calibrator calibrates the cap of a certification attempt
+	 * @param calibrator calibrates the cap of a prompt certification attempt
 	 * @param terminator requests termination of processes that an earlier driver left running
 	 * @param leftoverSessions finds the processes of sessions that an earlier driver left running, in the session
 	 *   port's results folders
@@ -101,7 +101,7 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 	 * @param promptSources the in-project prompt sources, relative to the project
 	 * @param environment the measurement conditions that the driver observes outside trials
 	 * @param lockFile the campaign's write-lock file
-	 * @param random the source of the certification trial stream's seed when a candidate is committed
+	 * @param random the source of the prompt certification trial stream's seed when a candidate is committed
 	 * @param settings the time limits of one bounded driver run (a slice)
 	 * @param json reads and writes the hook configurations from which control trials remove the target's dependents
 	 * @param evaluationSessions the selected evaluation harnesses' session ports
@@ -167,14 +167,14 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 	 * @param promptAuthor builds prompt author requests and reads their reports
 	 * @param values builds the requests of the sessions that add development values
 	 * @param deliverer delivers the candidate that the campaign selects
-	 * @param calibrator calibrates the cap of a certification attempt
+	 * @param calibrator calibrates the cap of a prompt certification attempt
 	 * @param terminator requests termination of processes that an earlier driver left running
 	 * @param leftoverSessions finds the processes of sessions that an earlier driver left running
 	 * @param editableFiles the confirmed editable files
 	 * @param promptSources the in-project prompt sources, relative to the project
 	 * @param environment the measurement conditions that the driver observes outside trials
 	 * @param lockFile the campaign's write-lock file
-	 * @param random the source of the certification trial stream's seed when a candidate is committed
+	 * @param random the source of the prompt certification trial stream's seed when a candidate is committed
 	 * @param settings the time limits of one bounded driver run (a slice)
 	 * @param json reads and writes the hook configurations from which control trials remove the target's dependents
 	 * @param temporaryDirectory the directory under which the driver creates its temporary directories
@@ -213,14 +213,14 @@ public record DriverContext(FileLocks fileLocks, CampaignStore store, SessionPor
 	 * @param promptAuthor builds prompt author requests and reads their reports
 	 * @param values builds the requests of the sessions that add development values
 	 * @param deliverer delivers the candidate that the campaign selects
-	 * @param calibrator calibrates the cap of a certification attempt
+	 * @param calibrator calibrates the cap of a prompt certification attempt
 	 * @param terminator requests termination of processes that an earlier driver left running
 	 * @param leftoverSessions finds the processes of sessions that an earlier driver left running
 	 * @param editableFiles the confirmed editable files
 	 * @param promptSources the in-project prompt sources, relative to the project
 	 * @param environment the measurement conditions that the driver observes outside trials
 	 * @param lockFile the campaign's write-lock file
-	 * @param random the source of the certification trial stream's seed when a candidate is committed
+	 * @param random the source of the prompt certification trial stream's seed when a candidate is committed
 	 * @param settings the time limits of one bounded driver run (a slice)
 	 * @param json reads and writes the hook configurations from which control trials remove the target's dependents
 	 * @param evaluationSessions the selected evaluation harnesses' session ports

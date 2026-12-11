@@ -84,9 +84,10 @@ public final class EvaluatorSelectionPromptTest
 			doesNotContain("The main agent is named `root`");
 		fixture.developmentCases().forEach(testCase -> requireThat(tuning, "tuning").
 			contains(testCase.expectedOutcome()));
-		String certification = prompt.render(MadeUpTrialsJob.CERTIFICATION, fixture.evaluated(), fixture.test,
+		String assertionCertification = prompt.render(MadeUpTrialsJob.ASSERTION_CERTIFICATION, fixture.evaluated(),
+			fixture.test,
 			fixture.developmentCases());
-		requireThat(certification, "certification").doesNotContain("{{count_rule}}").
+		requireThat(assertionCertification, "assertionCertification").doesNotContain("{{count_rule}}").
 			contains("The assertion's text is final. Write exactly 59 made-up trials from it as it stands.").
 			doesNotContain("Write at least 40 made-up trials.");
 	}

@@ -205,7 +205,7 @@ public final class EvaluatorCalibrationTest
 
 		List<String> models = SelectionFixture.evaluatorModels(script.requests);
 		requireThat(models.stream().distinct().toList(), "tiers").isEqualTo(List.of(LOW));
-		// Two sessions for each assertion tuning trial, and one for each of the 59 assertion certification trials
+		// Two sessions for each assertion tuning trial, and one for each of the 59 trials of assertion certification
 		requireThat(models.size(), "evaluatorSessions").isEqualTo(2 * SelectionFixture.TRIALS + 59);
 		requireThat(script.rewrites(), "rewrites").isEqualTo(1);
 		requireThat(only(result).evaluator().model(), "evaluator").isEqualTo(LOW);
@@ -308,14 +308,14 @@ public final class EvaluatorCalibrationTest
 	}
 
 	/**
-	 * Verifies that the session that writes assertion certification trials receives no assertion tuning trial and no
+	 * Verifies that the session that writes trials of assertion certification receives no assertion tuning trial and no
 	 * rewrite history: its request holds the frozen text and the assertion alone.
 	 *
 	 * @throws IOException if a session or a directory fails
 	 * @throws InterruptedException if the operation is interrupted
 	 */
 	@Test
-	public void certificationSessionSeesNoTuningTrial() throws IOException, InterruptedException
+	public void trialSessionSeesNoTuningTrial() throws IOException, InterruptedException
 	{
 		// Requirement: R-L26
 		SelectionScript script = new SelectionScript(fixture, evaluation -> disagreeOnFirstThree(evaluation, false),
@@ -325,7 +325,7 @@ public final class EvaluatorCalibrationTest
 
 		MadeUpTrialsProtocol protocol = new MadeUpTrialsProtocol(fixture.json);
 		SessionRequest request = protocol.request(Path.of("author"), SelectionFixture.AUTHORING,
-			MadeUpTrialsJob.CERTIFICATION, fixture.evaluated(only(result).assertionText(),
+			MadeUpTrialsJob.ASSERTION_CERTIFICATION, fixture.evaluated(only(result).assertionText(),
 				com.holdmyspot.cat.common.optimizer.contract.EvidenceScope.RESPONSE), fixture.test,
 			fixture.developmentCases());
 		String turn = request.turns().getFirst();
@@ -373,7 +373,7 @@ public final class EvaluatorCalibrationTest
 			fixture.harness("claude", SelectionFixture.tiersOf("claude"), recording(script, ran, "claude"), root),
 			fixture.harness("codex", SelectionFixture.tiersOf("codex"), recording(script, ran, "codex"), root)));
 
-		// One session writes the assertion tuning trials, and each harness has one that writes its certification trials
+		// One session writes the assertion tuning trials, and each harness has one that writes its assertion certification
 		requireThat(script.requests(SessionRole.MADE_UP_TRIALS_AUTHOR).size(), "authorSessions").isEqualTo(3);
 		requireThat(script.rewrites(), "rewrites").isEqualTo(2);
 		requireThat(rewritten, "rewrittenFrom").isEqualTo(List.of(List.of(0, 1), List.of(2, 3)));
@@ -391,7 +391,7 @@ public final class EvaluatorCalibrationTest
 				filter(turn -> !turn.contains("Altered condition") && !turn.contains("altered text for each condition")).
 				toList();
 			// Each evaluator reads the original text before its rewrite and the rewritten text after it, and no other. After
-			// it, it reads each assertion tuning trial twice and each of the 59 assertion certification trials once
+			// it, it reads each assertion tuning trial twice and each of the 59 trials of assertion certification once
 			requireThat(turns.stream().filter(turn -> turn.contains("version 1")).count(), harness.harness() + "Rewritten").
 				isEqualTo(2L * SelectionFixture.TRIALS + 59);
 			requireThat(turns.stream().filter(turn -> turn.contains(SelectionFixture.ORIGINAL_TEXT)).count(),

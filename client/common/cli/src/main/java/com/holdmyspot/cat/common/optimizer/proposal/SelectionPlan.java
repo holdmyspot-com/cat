@@ -37,8 +37,8 @@ import java.util.Optional;
  * <b>Thread Safety:</b> This class is immutable and thread-safe.
  *
  * @param valid   the selections that the contract records
- * @param stale   the recorded selections whose certification no longer holds because the assertion's identity changed
- *                or the certified agent resolves to another model or effort
+ * @param stale   the recorded selections whose evaluator setting no longer holds because the assertion's identity
+ *   changed or the certified agent resolves to another model or effort
  * @param pending the assertions that have no valid selection
  */
 public record SelectionPlan(List<RecordedSelection> valid, List<RecordedSelection> stale, List<Pending> pending)
@@ -98,7 +98,7 @@ public record SelectionPlan(List<RecordedSelection> valid, List<RecordedSelectio
 	 * Creates a plan.
 	 *
 	 * @param valid   the selections that the contract records
-	 * @param stale   the recorded selections whose certification no longer holds
+	 * @param stale   the recorded selections whose evaluator setting no longer holds
 	 * @param pending the assertions that have no valid selection
 	 * @throws NullPointerException if an argument is null
 	 */
@@ -110,11 +110,11 @@ public record SelectionPlan(List<RecordedSelection> valid, List<RecordedSelectio
 	}
 
 	/**
-	 * Returns the identity of an evaluated assertion: what a recorded selection must still match for its certification
-	 * to hold. The identity covers the assertion's wording, its built-in tool, its evaluator reason, the requirement
-	 * that it checks and its evidence scope, and what the tuning identity covers of the test's development test cases:
-	 * their boundary classes and fixtures, with the workspace files when the evidence scope reads them. It does not
-	 * cover what a tool failure means.
+	 * Returns the identity of an evaluated assertion: what a recorded selection must still match for its evaluator
+	 * setting to hold. The identity covers the assertion's wording, its built-in tool, its evaluator reason, the
+	 * requirement that it checks and its evidence scope, and what the tuning identity covers of the test's development
+	 * test cases: their boundary classes and fixtures, with the workspace files when the evidence scope reads them. It
+	 * does not cover what a tool failure means.
 	 *
 	 * @param contract  the contract that holds the requirement
 	 * @param test      the assertion's test
@@ -200,7 +200,7 @@ public record SelectionPlan(List<RecordedSelection> valid, List<RecordedSelectio
 							"the assertion changed since its evaluator selection ran"));
 						continue;
 					}
-					if (Applicability.certificationStale(selection.resolution(),
+					if (Applicability.evaluatorSettingStale(selection.resolution(),
 						tiers.resolve(harness, selection.resolution().agent())))
 					{
 						stale.add(selection);

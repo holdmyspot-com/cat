@@ -7,7 +7,7 @@ import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.optimizer.campaign.Applicability;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationHistory;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationHistory;
 import com.holdmyspot.cat.common.optimizer.campaign.DeliveryLabel;
 import com.holdmyspot.cat.common.optimizer.campaign.HistoryEntry;
 import com.holdmyspot.cat.common.optimizer.campaign.DeliveryRequest;
@@ -52,7 +52,7 @@ import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.inventory.TestFiles;
 import com.holdmyspot.cat.common.optimizer.port.WorkspacePort;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
-import com.holdmyspot.cat.common.optimizer.store.CertificationHistoryJson;
+import com.holdmyspot.cat.common.optimizer.store.PromptCertificationHistoryJson;
 import com.holdmyspot.cat.common.optimizer.store.DeliveryJournal;
 import com.holdmyspot.cat.common.optimizer.workspace.Forks;
 
@@ -91,10 +91,10 @@ import tools.jackson.databind.json.JsonMapper;
  *   candidate there if it is not the working candidate.</li>
  *   <li>It plans the delivery against a fresh scan of the base worktree and the read-only external participants that
  *   the fork recorded, and stops before writing anything if the plan has conflicts. Every delivery's plan also
- *   appends its labelled entry to the target's certification history, after the candidate's changes: a certified
- *   delivery its certification record, any other delivery a delivery entry. A certified delivery, and keeping the
- *   incumbent, also write each confirmed prompt test's regression scenario and values file, after the candidate's
- *   changes and before the entry.</li>
+ *   appends its labelled entry to the target's prompt certification history, after the candidate's changes: a certified
+ *   delivery its prompt certification record, any other delivery a delivery entry. A prompt certified delivery, and
+ *   keeping the incumbent, also write each confirmed prompt test's regression scenario and values file, after the
+ *   candidate's changes and before the entry.</li>
  *   <li>It writes the delivery journal, then applies each change after checking its target's live state, recording
  *   each applied change in the journal. A restarted delivery resumes from the journal and applies each change at most
  *   once.</li>
@@ -116,7 +116,7 @@ public final class Delivery
 	private final Forks forks;
 	private final JsonMapper json;
 	private final FileReplacer replacer;
-	private final CertificationHistoryJson historyCodec;
+	private final PromptCertificationHistoryJson historyCodec;
 	private final Consumer<DeliveryChange> afterWrite;
 	private final Set<Path> loaderPaths;
 
@@ -126,7 +126,7 @@ public final class Delivery
 	 * @param store the store that holds the campaign's delivery journal
 	 * @param workspace the optimization worktree
 	 * @param forks compares the delivered paths with the base worktree's {@code HEAD}
-	 * @param json the JSON mapper that reads and writes the certification history
+	 * @param json the JSON mapper that reads and writes the prompt certification history
 	 * @param replacer replaces the delivered files and links
 	 * @throws NullPointerException if any of the arguments are null
 	 */
@@ -142,7 +142,7 @@ public final class Delivery
 	 * @param store the store that holds the campaign's delivery journal
 	 * @param workspace the optimization worktree
 	 * @param forks compares the delivered paths with the base worktree's {@code HEAD}
-	 * @param json the JSON mapper that reads and writes the certification history
+	 * @param json the JSON mapper that reads and writes the prompt certification history
 	 * @param replacer replaces the delivered files and links
 	 * @param loaderPaths the project loader paths that can change applicability
 	 * @throws NullPointerException if an argument or loader path is null
@@ -161,7 +161,7 @@ public final class Delivery
 	 * @param store the store that holds the campaign's delivery journal
 	 * @param workspace the optimization worktree
 	 * @param forks compares the delivered paths with the base worktree's {@code HEAD}
-	 * @param json the JSON mapper that reads and writes the certification history
+	 * @param json the JSON mapper that reads and writes the prompt certification history
 	 * @param replacer replaces the delivered files and links
 	 * @param afterWrite receives each change after its target is written and before the journal records it; an
 	 *   exception that it throws stops the delivery at that point, as a crash would
@@ -179,7 +179,7 @@ public final class Delivery
 	 * @param store the store that holds the campaign's delivery journal
 	 * @param workspace the optimization worktree
 	 * @param forks compares the delivered paths with the base worktree's {@code HEAD}
-	 * @param json the mapper for the certification history
+	 * @param json the mapper for the prompt certification history
 	 * @param replacer replaces the delivered files and links
 	 * @param loaderPaths the project loader paths that can change applicability
 	 * @param afterWrite receives each change after it is written and before it is journaled
@@ -199,7 +199,7 @@ public final class Delivery
 		this.forks = forks;
 		this.json = json;
 		this.replacer = replacer;
-		this.historyCodec = new CertificationHistoryJson(json);
+		this.historyCodec = new PromptCertificationHistoryJson(json);
 		this.afterWrite = afterWrite;
 		this.loaderPaths = Set.copyOf(loaderPaths);
 	}
@@ -218,8 +218,8 @@ public final class Delivery
 	 * @param promptSources the participating prompt sources: paths relative to the base worktree, or absolute paths of
 	 *   read-only external participants; a change outside the candidate at or below one of them makes the result
 	 *   historical
-	 * @param entry the entry to append to the target's certification history in the base worktree: the certification
-	 *   record of a certified request, or a delivery entry with the request's label, or labelled
+	 * @param entry the entry to append to the target's prompt certification history in the base worktree: the prompt
+	 *   certification record of a prompt certified request, or a delivery entry with the request's label, or labelled
 	 *   {@code incumbent kept} if the user kept the incumbent
 	 * @param tests the confirmed prompt tests to write, which every delivery writes whatever its label
 	 * @return the result; a {@link Delivered} result carries no label when the user kept the incumbent
@@ -230,8 +230,8 @@ public final class Delivery
 	 *   {@code working} have different forks, if {@code entry}'s label differs from the delivery's, if a kept
 	 *   incumbent changes a file, or if a prompt test cannot be written as a regression scenario
 	 * @throws IllegalStateException if the campaign already journals the delivery of another candidate
-	 * @throws IOException if a file cannot be read or written, if Git fails, or if the target's certification history
-	 *   does not describe a valid history
+	 * @throws IOException if a file cannot be read or written, if Git fails, or if the target's prompt certification
+	 *   history does not describe a valid history
 	 */
 	public DeliveryResult deliver(String campaignId, DeliveryRequest request, Overlay selected, Overlay working,
 		Set<Path> promptSources, HistoryEntry entry, List<DeliveredTest> tests)
@@ -291,11 +291,18 @@ public final class Delivery
 						target, target, targetHash(original.orElse(null)), targetHash(live.orElse(null)))));
 			}
 			Map<Path, FileContent> additionalFiles = new HashMap<>();
-			Path historyFile = PromptTestLocations.certificationHistory(entry.target());
-			CertificationHistory history = CertificationHistory.EMPTY;
+			Path historyFile = PromptTestLocations.promptCertificationHistory(entry.target());
+			PromptCertificationHistory history = PromptCertificationHistory.EMPTY;
 			// Anything else at the path is a conflict that the plan reports
 			if (current.entry(historyFile).orElse(null) instanceof RegularFile)
 				history = historyCodec.read(base.resolve(historyFile));
+			else
+			{
+				// An earlier version of CAT kept the history in another file, which a delivery leaves in place
+				Path earlierFile = PromptTestLocations.earlierPromptCertificationHistory(entry.target());
+				if (current.entry(historyFile).isEmpty() && current.entry(earlierFile).orElse(null) instanceof RegularFile)
+					history = historyCodec.read(base.resolve(earlierFile));
+			}
 			additionalFiles.put(historyFile, new FileContent(historyCodec.write(history.appended(entry))));
 			DeliveryPlan plan = DeliveryPlan.of(selected, current, testFiles(selected, tests), additionalFiles);
 			if (!plan.conflicts().isEmpty())
@@ -584,15 +591,15 @@ public final class Delivery
 	 * Rejects a label that never accompanies a delivered candidate.
 	 *
 	 * @param label the label of the delivery request
-	 * @throws IllegalArgumentException if {@code label} is not {@code certified}, {@code improved, not certified} or
-	 *   {@code not certified}
+	 * @throws IllegalArgumentException if {@code label} is not {@code prompt certified},
+	 *   {@code improved, prompt not certified} or {@code prompt not certified}
 	 */
 	private static void requireDeliverable(Outcome label)
 	{
 		requireThat(label, "label").isNotNull();
 		boolean deliverable = switch (label)
 		{
-			case CERTIFIED, IMPROVED_NOT_CERTIFIED, NOT_CERTIFIED -> true;
+			case PROMPT_CERTIFIED, IMPROVED_PROMPT_NOT_CERTIFIED, PROMPT_NOT_CERTIFIED -> true;
 			case BELOW_MINIMUM, BELOW_CONTROL, BELOW_INCUMBENT, INCONCLUSIVE, STOPPED_FOR_CONTRACT_REVISION,
 				STOPPED_FOR_TEST_REVISION, TESTING_ENVIRONMENT_CHANGED, UNSUPPORTED_INSTRUCTION_SOURCE,
 				INELIGIBLE_TRIAL_EFFECT, UNSUPPORTED_OUTPUT, UNSUPPORTED_TEST_INTERACTION,
@@ -600,8 +607,8 @@ public final class Delivery
 		};
 		if (!deliverable)
 		{
-			throw new IllegalArgumentException("A delivered candidate is labelled \"certified\", \"improved, not " +
-				"certified\" or \"not certified\", but the request is labelled \"" + label.label() + "\".");
+			throw new IllegalArgumentException("A delivered candidate is labelled \"prompt certified\", \"improved, not " +
+				"certified\" or \"prompt not certified\", but the request is labelled \"" + label.label() + "\".");
 		}
 	}
 

@@ -662,7 +662,7 @@ public final class RunnerLaunchersTest
 		String text = read(rules.getFirst()).replaceAll("\\s+", " ");
 		requireThat(text, "expensive-verification-runs.md").
 			contains("Start a run whose result counts only for the final artifact, such as an acceptance or " +
-				"certification run, after every change that you know of has landed and the tree is frozen").
+				"prompt certification run, after every change that you know of has landed and the tree is frozen").
 			contains("run only checks that can find a defect that no earlier run found, such as a scenario that has " +
 				"never passed, and say why the counting run waits").
 			contains("Compare the free disk space with what the run will write, such as clones, build output and " +

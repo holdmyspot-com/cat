@@ -6,11 +6,11 @@ import java.util.List;
 
 /**
  * Offers the highest-ranked attempt that meets {@link KeepImprovement}'s conditions under one set of measurement
- * conditions. Keeping its prompt snapshot ends optimization with the label {@code improved, not certified}.
+ * conditions. Keeping its prompt snapshot ends optimization with the label {@code improved, prompt not certified}.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
- * @param attempt the attempt's certification index
+ * @param attempt the attempt's prompt certification index
  * @param identity the measurement identity that the attempt was measured under
  * @param historical {@code true} if the identity is not the current one
  * @param differing the conditions whose values differ from the current identity, including conditions that only one
@@ -22,7 +22,7 @@ public record ImprovementOffer(int attempt, MeasurementIdentity identity, boolea
 	/**
 	 * Creates an offer.
 	 *
-	 * @param attempt the attempt's certification index
+	 * @param attempt the attempt's prompt certification index
 	 * @param identity the measurement identity that the attempt was measured under
 	 * @param historical {@code true} if the identity is not the current one
 	 * @param differing the conditions whose values differ from the current identity

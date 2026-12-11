@@ -84,11 +84,11 @@ public final class BettingProcess
 	 */
 	private static final double LOG_TWO = Math.log(2);
 	/**
-	 * The certification bets {@code c_m}, as numerator and denominator pairs.
+	 * The prompt certification bets {@code c_m}, as numerator and denominator pairs.
 	 */
 	private static final long[][] ABOVE_BETS = {{2, 5}, {3, 5}, {4, 5}, {1, 1}};
 	/**
-	 * The weights {@code w_m} of the certification bets, as numerator and denominator pairs.
+	 * The weights {@code w_m} of the prompt certification bets, as numerator and denominator pairs.
 	 */
 	private static final long[][] ABOVE_WEIGHTS = {{1, 10}, {1, 5}, {1, 2}, {1, 5}};
 	/**
@@ -112,7 +112,7 @@ public final class BettingProcess
 	private final double logMagnitude;
 
 	/**
-	 * Returns the certification process, which tests the null {@code p <= nullRate}.
+	 * Returns the prompt certification process, which tests the null {@code p <= nullRate}.
 	 *
 	 * @param nullRate the null pass rate
 	 * @return the process
@@ -171,7 +171,7 @@ public final class BettingProcess
 	}
 
 	/**
-	 * Returns the certification terms for the null rate {@code p_0 = a / b}.
+	 * Returns the prompt certification terms for the null rate {@code p_0 = a / b}.
 	 * <p>
 	 * The pass factor {@code 1 - c + c / p_0} equals {@code (a (q - p) + p b) / (q a)} for {@code c = p / q}.
 	 *
@@ -282,7 +282,8 @@ public final class BettingProcess
 	}
 
 	/**
-	 * Returns the natural logarithm of the certification e-value at a floating-point null rate, for display bounds.
+	 * Returns the natural logarithm of the prompt certification e-value at a floating-point null rate, for display
+	 * bounds.
 	 *
 	 * @param nullRate the null rate, strictly between 0 and 1
 	 * @param passes   the number of adopted passes {@code S}
@@ -413,7 +414,7 @@ public final class BettingProcess
 	}
 
 	/**
-	 * Returns the fewest passes at which the certification e-value exceeds a level's threshold.
+	 * Returns the fewest passes at which the prompt certification e-value exceeds a level's threshold.
 	 *
 	 * @param failures      the number of failures {@code F}
 	 * @param level         the level

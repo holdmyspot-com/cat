@@ -5,7 +5,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.execution.DeliveryReport;
-import com.holdmyspot.cat.common.optimizer.report.CertificationStatus;
+import com.holdmyspot.cat.common.optimizer.report.PromptCertificationStatus;
 import com.holdmyspot.cat.common.optimizer.report.StatusReport;
 
 import java.nio.file.Path;
@@ -14,15 +14,17 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * What a command tells the host agent: a campaign's status, or the certification history of a target that has no
+ * What a command tells the host agent: a campaign's status, or the prompt certification history of a target that has no
  * campaign.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
- * @param status the campaign's status after the command, or {@code null} if the result reports a certification record
- * @param certification the certification history of a target that has no campaign, or {@code null} if the result
- *   reports a campaign
- * @param harness the harness that started the campaign, or {@code null} if the result reports a certification record
+ * @param status the campaign's status after the command, or {@code null} if the result reports a prompt certification
+ *   record
+ * @param promptCertification the prompt certification history of a target that has no campaign, or {@code null} if the
+ *   result reports a campaign
+ * @param harness the harness that started the campaign, or {@code null} if the result reports a prompt certification
+ *   record
  * @param proposalFile the file that holds the rendered proposal that the user must review, or {@code null} if the
  *   command presents none
  * @param delivery the delivery that the command attempted, or {@code null} if it attempted none
@@ -31,7 +33,7 @@ import java.util.List;
  * @param notices the lines that follow the status's summary, such as the removal of a campaign's files or a warning
  *   that a removal failed
  */
-public record CommandResult(StatusReport status, CertificationStatus certification, Harness harness,
+public record CommandResult(StatusReport status, PromptCertificationStatus promptCertification, Harness harness,
 	Path proposalFile, DeliveryReport delivery, String message, List<String> notices,
 	ObjectNode backgroundResult)
 {
@@ -39,27 +41,27 @@ public record CommandResult(StatusReport status, CertificationStatus certificati
 	 * Creates a result without a saved background response.
 	 *
 	 * @param status the campaign status
-	 * @param certification the target's history when no campaign is reported
+	 * @param promptCertification the target's history when no campaign is reported
 	 * @param harness the campaign harness
 	 * @param proposalFile the proposal to present
 	 * @param delivery the delivery result
 	 * @param message the command message
 	 * @param notices the command notices
 	 */
-	public CommandResult(StatusReport status, CertificationStatus certification, Harness harness,
+	public CommandResult(StatusReport status, PromptCertificationStatus promptCertification, Harness harness,
 		Path proposalFile, DeliveryReport delivery, String message, List<String> notices)
 	{
-		this(status, certification, harness, proposalFile, delivery, message, notices, null);
+		this(status, promptCertification, harness, proposalFile, delivery, message, notices, null);
 	}
 
 	/**
 	 * Creates a result.
 	 *
-	 * @param status the campaign's status after the command, or {@code null} if the result reports a certification
+	 * @param status the campaign's status after the command, or {@code null} if the result reports a prompt certification
 	 *   record
-	 * @param certification the certification history of a target that has no campaign, or {@code null} if the result
-	 *   reports a campaign
-	 * @param harness the harness that started the campaign, or {@code null} if the result reports a certification
+	 * @param promptCertification the prompt certification history of a target that has no campaign, or {@code null} if
+	 *   the result reports a campaign
+	 * @param harness the harness that started the campaign, or {@code null} if the result reports a prompt certification
 	 *   record
 	 * @param proposalFile the file that holds the rendered proposal that the user must review, or {@code null} if the
 	 *   command presents none
@@ -69,18 +71,18 @@ public record CommandResult(StatusReport status, CertificationStatus certificati
 	 * @param notices the lines that follow the status's summary
 	 * @throws NullPointerException if {@code notices} is null or contains null, or if {@code status} is present and
 	 *   {@code harness} is null
-	 * @throws IllegalArgumentException if {@code status} and {@code certification} are both present, or both are null
-	 *   without a saved background response; if a
-	 *   certification record comes with a harness, a proposal file or a delivery; or if {@code message} or a notice is
-	 *   blank
+	 * @throws IllegalArgumentException if {@code status} and {@code promptCertification} are both present, or both are
+	 *   null without a saved background response; if a
+	 *   prompt certification record comes with a harness, a proposal file or a delivery; or if {@code message} or a
+	 *   notice is blank
 	 */
 	public CommandResult
 	{
-		if (status != null && certification != null ||
-			status == null && certification == null && backgroundResult == null)
+		if (status != null && promptCertification != null ||
+			status == null && promptCertification == null && backgroundResult == null)
 		{
-			throw new IllegalArgumentException("A result reports either a campaign's status or a certification " +
-				"record. status: " + status + ", certification: " + certification);
+			throw new IllegalArgumentException("A result reports either a campaign's status or a prompt certification " +
+				"record. status: " + status + ", prompt certification: " + promptCertification);
 		}
 		if (status != null)
 			requireThat(harness, "harness").isNotNull();
@@ -143,16 +145,16 @@ public record CommandResult(StatusReport status, CertificationStatus certificati
 	}
 
 	/**
-	 * Returns a result that reports the certification history of a target that has no campaign.
+	 * Returns a result that reports the prompt certification history of a target that has no campaign.
 	 *
-	 * @param certification the latest record of each harness with its applicability, and the earlier records
+	 * @param promptCertification the latest record of each harness with its applicability, and the earlier records
 	 * @return the result
-	 * @throws NullPointerException if {@code certification} is null
+	 * @throws NullPointerException if {@code promptCertification} is null
 	 */
-	public static CommandResult of(CertificationStatus certification)
+	public static CommandResult of(PromptCertificationStatus promptCertification)
 	{
-		requireThat(certification, "certification").isNotNull();
-		return new CommandResult(null, certification, null, null, null, null, List.of());
+		requireThat(promptCertification, "promptCertification").isNotNull();
+		return new CommandResult(null, promptCertification, null, null, null, null, List.of());
 	}
 
 	/**
@@ -180,7 +182,7 @@ public record CommandResult(StatusReport status, CertificationStatus certificati
 			else
 				combinedMessage += "\n" + lines;
 		}
-		return new CommandResult(status, certification, harness, proposalFile, delivery, combinedMessage, combined,
+		return new CommandResult(status, promptCertification, harness, proposalFile, delivery, combinedMessage, combined,
 			backgroundResult);
 	}
 
@@ -200,7 +202,7 @@ public record CommandResult(StatusReport status, CertificationStatus certificati
 		else if (status != null)
 			summary = status.summary(zone);
 		else
-			summary = certification.summary();
+			summary = promptCertification.summary();
 		if (notices.isEmpty())
 			return summary;
 		return summary + "\n" + String.join("\n", notices);

@@ -49,7 +49,7 @@ public sealed interface ReportStatus
 	}
 
 	/**
-	 * The campaign ended with an outcome or with an uncertified delivery.
+	 * The campaign ended with an outcome or with a prompt-uncertified delivery.
 	 * <p>
 	 * <b>Thread Safety:</b> This class is thread-safe.
 	 *

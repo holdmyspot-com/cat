@@ -68,11 +68,11 @@ public final class TokenUsageProfileTest
 	{
 		SessionUsageRecord duplicated = record("s7", OptimizationStage.BASELINE, "trial", null, "m1", "e1", null);
 		return List.of(
-			record("s1", OptimizationStage.CERTIFICATION, "evaluator", "assertion-evaluator-low", "m1", "e1",
+			record("s1", OptimizationStage.PROMPT_CERTIFICATION, "evaluator", "assertion-evaluator-low", "m1", "e1",
 				new TokenUsage(1_000, 400, 200, 0)),
-			record("s2", OptimizationStage.CERTIFICATION, "evaluator", "assertion-evaluator-low", "m1", "e1",
+			record("s2", OptimizationStage.PROMPT_CERTIFICATION, "evaluator", "assertion-evaluator-low", "m1", "e1",
 				new TokenUsage(2_000, 0, 300, 0)),
-			record("s3", OptimizationStage.CERTIFICATION, "evaluator", "assertion-evaluator-xhigh", "m2", "e2",
+			record("s3", OptimizationStage.PROMPT_CERTIFICATION, "evaluator", "assertion-evaluator-xhigh", "m2", "e2",
 				new TokenUsage(5_000, 1_000, 700, 0)),
 			record("s4", OptimizationStage.DEVELOPMENT, "trial", null, "m1", "e1",
 				new TokenUsage(3_000, 100, 500, 0)),
@@ -111,11 +111,12 @@ public final class TokenUsageProfileTest
 			new StageUsage(OptimizationStage.LINT, new Usage(1, 1, 10, 0, 5)),
 			new StageUsage(OptimizationStage.DEVELOPMENT, new Usage(2, 2, 7_000, 100, 1_500)),
 			new StageUsage(OptimizationStage.BASELINE, new Usage(2, 1, 1_000, 0, 100)),
-			new StageUsage(OptimizationStage.CERTIFICATION, new Usage(3, 3, 8_000, 1_400, 1_200))));
-		Usage certification = profile.stages().get(3).usage();
-		requireThat(sameShare(profile.tokenShare(certification), 9_200.0 / 18_815), "certificationTokenShare").
+			new StageUsage(OptimizationStage.PROMPT_CERTIFICATION, new Usage(3, 3, 8_000, 1_400, 1_200))));
+		Usage promptCertification = profile.stages().get(3).usage();
+		requireThat(sameShare(profile.tokenShare(promptCertification), 9_200.0 / 18_815), "promptCertificationTokenShare").
 			isTrue();
-		requireThat(sameShare(profile.sessionShare(certification), 3.0 / 8), "certificationSessionShare").isTrue();
+		requireThat(sameShare(profile.sessionShare(promptCertification), 3.0 / 8),
+			"promptCertificationSessionShare").isTrue();
 		double tokenShares = 0;
 		for (StageUsage stage : profile.stages())
 			tokenShares += profile.tokenShare(stage.usage());
@@ -141,8 +142,8 @@ public final class TokenUsageProfileTest
 			new StageSubjectUsage(OptimizationStage.DEVELOPMENT, promptAuthor, new Usage(1, 1, 4_000, 0, 1_000)),
 			new StageSubjectUsage(OptimizationStage.DEVELOPMENT, trial, new Usage(1, 1, 3_000, 100, 500)),
 			new StageSubjectUsage(OptimizationStage.BASELINE, trial, new Usage(2, 1, 1_000, 0, 100)),
-			new StageSubjectUsage(OptimizationStage.CERTIFICATION, xhigh, new Usage(1, 1, 5_000, 1_000, 700)),
-			new StageSubjectUsage(OptimizationStage.CERTIFICATION, low, new Usage(2, 2, 3_000, 400, 500))));
+			new StageSubjectUsage(OptimizationStage.PROMPT_CERTIFICATION, xhigh, new Usage(1, 1, 5_000, 1_000, 700)),
+			new StageSubjectUsage(OptimizationStage.PROMPT_CERTIFICATION, low, new Usage(2, 2, 3_000, 400, 500))));
 		requireThat(low.byAgent(), "lowByAgent").isTrue();
 		requireThat(trial.byAgent(), "trialByAgent").isFalse();
 		requireThat(low.label(), "lowLabel").isEqualTo("evaluator assertion-evaluator-low");
@@ -241,12 +242,13 @@ public final class TokenUsageProfileTest
 		Map<Harness, TrialProfile> bindings = Map.of(Harness.CLAUDE, new TrialProfile("fable", "high"));
 		List<SessionUsageRecord> records = new ArrayList<>();
 		for (int i = 0; i < 917; ++i)
-			records.add(record("evaluator-" + i, OptimizationStage.CERTIFICATION, "evaluator", null, "fable", "high", null));
+			records.add(record("evaluator-" + i, OptimizationStage.PROMPT_CERTIFICATION, "evaluator", null, "fable", "high",
+				null));
 		for (int i = 0; i < 104; ++i)
-			records.add(record("bare-" + i, OptimizationStage.CERTIFICATION, null, null, "fable", "high", null));
-		records.add(record("no-effort", OptimizationStage.CERTIFICATION, "evaluator", null, "fable", null, null));
+			records.add(record("bare-" + i, OptimizationStage.PROMPT_CERTIFICATION, null, null, "fable", "high", null));
+		records.add(record("no-effort", OptimizationStage.PROMPT_CERTIFICATION, "evaluator", null, "fable", null, null));
 		for (int i = 0; i < 1_347; ++i)
-			records.add(record("other-" + i, OptimizationStage.CERTIFICATION, "trial", null, "other", "high", null));
+			records.add(record("other-" + i, OptimizationStage.PROMPT_CERTIFICATION, "trial", null, "other", "high", null));
 		// Retained copies of sessions that are already counted
 		records.addAll(new ArrayList<>(records.subList(0, 50)));
 

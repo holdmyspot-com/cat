@@ -15,18 +15,19 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * The certification history's entry of a delivery that was not certified: an improvement kept without certification,
- * an explicitly accepted uncertified candidate, or a kept incumbent whose prompt tests alone were delivered.
+ * The prompt certification history's entry of a delivery that was prompt not certified: an improvement kept without
+ * prompt certification, an explicitly accepted prompt-uncertified candidate, or a kept incumbent whose prompt tests
+ * alone were delivered.
  * <p>
  * The entry holds what the campaign proved about the delivered prompt, which is nothing unless it was kept as an
  * improvement, the incumbent it was compared with by hash, the content hash of each delivered prompt file and the
- * measurement conditions. It holds no trial and never supports a certification claim.
+ * measurement conditions. It holds no trial and never supports a prompt certification claim.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
  * @param target the campaign's target, relative to the project
- * @param label the delivery's outcome; never {@code certified}
- * @param attempt the certification index of the attempt whose frozen snapshot was delivered, or 0 if none was
+ * @param label the delivery's outcome; never {@code prompt certified}
+ * @param attempt the prompt certification index of the attempt whose frozen snapshot was delivered, or 0 if none was
  * @param provenBetter the cells in which the delivered candidate is proven better than the incumbent, with none
  *   proven worse, in cell order; empty if the campaign proved nothing about it
  * @param incumbent the snapshot hash of the incumbent that the campaign compared candidates with
@@ -40,8 +41,8 @@ public record DeliveryEntry(Path target, DeliveryLabel label, int attempt, List<
 	 * Creates an entry.
 	 *
 	 * @param target the campaign's target, relative to the project
-	 * @param label the delivery's outcome; never {@code certified}
-	 * @param attempt the certification index of the attempt whose frozen snapshot was delivered, or 0 if none was
+	 * @param label the delivery's outcome; never {@code prompt certified}
+	 * @param attempt the prompt certification index of the attempt whose frozen snapshot was delivered, or 0 if none was
 	 * @param provenBetter the cells in which the delivered candidate is proven better than the incumbent, with none
 	 *   proven worse, in cell order; empty if the campaign proved nothing about it
 	 * @param incumbent the snapshot hash of the incumbent that the campaign compared candidates with
@@ -50,15 +51,15 @@ public record DeliveryEntry(Path target, DeliveryLabel label, int attempt, List<
 	 * @throws NullPointerException if any of the arguments are null, or {@code provenBetter} or {@code promptFiles}
 	 *   contain null
 	 * @throws IllegalArgumentException if {@code target} or a prompt file's path is absolute or empty, if
-	 *   {@code label} is {@code certified}, if {@code attempt} is negative, if an improvement names no attempt or no
-	 *   cell proven better, if another label names a cell proven better, or if a kept incumbent names an attempt
+	 *   {@code label} is {@code prompt certified}, if {@code attempt} is negative, if an improvement names no attempt or
+	 *   no cell proven better, if another label names a cell proven better, or if a kept incumbent names an attempt
 	 */
 	public DeliveryEntry
 	{
 		requireThat(target, "target").isNotNull();
 		requireThat(PortablePaths.isRooted(target), "isRooted(target)").isFalse();
 		requireThat(target.toString(), "target").isNotEmpty();
-		requireThat(label, "label").isNotNull().isNotEqualTo(DeliveryLabel.CERTIFIED);
+		requireThat(label, "label").isNotNull().isNotEqualTo(DeliveryLabel.PROMPT_CERTIFIED);
 		requireThat(attempt, "attempt").isNotNegative();
 		requireThat(provenBetter, "provenBetter").isNotNull();
 		requireThat(incumbent, "incumbent").isNotNull();
@@ -72,24 +73,24 @@ public record DeliveryEntry(Path target, DeliveryLabel label, int attempt, List<
 		provenBetter = List.copyOf(provenBetter);
 		switch (label)
 		{
-			case IMPROVED_NOT_CERTIFIED ->
+			case IMPROVED_PROMPT_NOT_CERTIFIED ->
 			{
 				requireThat(attempt, "attempt").isPositive();
 				requireThat(provenBetter, "provenBetter").isNotEmpty();
 			}
-			case NOT_CERTIFIED -> requireThat(provenBetter, "provenBetter").isEmpty();
+			case PROMPT_NOT_CERTIFIED -> requireThat(provenBetter, "provenBetter").isEmpty();
 			case INCUMBENT_KEPT ->
 			{
 				requireThat(attempt, "attempt").isZero();
 				requireThat(provenBetter, "provenBetter").isEmpty();
 			}
-			case CERTIFIED -> throw new AssertionError("Rejected above");
+			case PROMPT_CERTIFIED -> throw new AssertionError("Rejected above");
 		}
 		promptFiles = Collections.unmodifiableMap(new TreeMap<>(promptFiles));
 	}
 
 	/**
-	 * Returns the entry of a delivery that was not certified.
+	 * Returns the entry of a delivery that was prompt not certified.
 	 *
 	 * @param campaign the campaign
 	 * @param request the delivery request, or {@code null} if the user kept the incumbent
@@ -98,8 +99,8 @@ public record DeliveryEntry(Path target, DeliveryLabel label, int attempt, List<
 	 *   read-only external participants, which the entry omits
 	 * @return the entry
 	 * @throws NullPointerException if {@code campaign}, {@code snapshot} or {@code promptSources} are null
-	 * @throws IllegalArgumentException if {@code request} is labelled {@code certified} or with an outcome that never
-	 *   accompanies a delivery, or names an attempt that the campaign does not have
+	 * @throws IllegalArgumentException if {@code request} is labelled {@code prompt certified} or with an outcome that
+	 *   never accompanies a delivery, or names an attempt that the campaign does not have
 	 */
 	public static DeliveryEntry of(Campaign campaign, DeliveryRequest request, FileInventory snapshot,
 		Set<Path> promptSources)
@@ -122,9 +123,9 @@ public record DeliveryEntry(Path target, DeliveryLabel label, int attempt, List<
 		List<String> provenBetter = new ArrayList<>();
 		if (index > 0)
 		{
-			CertificationAttempt attempt = campaign.attempt(index);
+			PromptCertificationAttempt attempt = campaign.attempt(index);
 			identity = attempt.identity();
-			if (label == DeliveryLabel.IMPROVED_NOT_CERTIFIED)
+			if (label == DeliveryLabel.IMPROVED_PROMPT_NOT_CERTIFIED)
 			{
 				for (String cell : attempt.procedure().cells())
 				{
@@ -134,7 +135,7 @@ public record DeliveryEntry(Path target, DeliveryLabel label, int attempt, List<
 			}
 		}
 		return new DeliveryEntry(target, label, index, provenBetter, campaign.incumbent().snapshot(),
-			CertificationRecord.promptFilesOf(snapshot, promptSources), identity);
+			PromptCertificationRecord.promptFilesOf(snapshot, promptSources), identity);
 	}
 
 	/**
@@ -150,8 +151,8 @@ public record DeliveryEntry(Path target, DeliveryLabel label, int attempt, List<
 	}
 
 	/**
-	 * Decides whether the entry's conditions apply to the current prompt files and conditions, as a certification
-	 * record's would. The entry has no certification parameters to compare.
+	 * Decides whether the entry's conditions apply to the current prompt files and conditions, as a prompt certification
+	 * record's would. The entry has no prompt certification parameters to compare.
 	 *
 	 * @param currentPromptFiles the content hash of each recorded prompt file that exists now, keyed by its path
 	 *   relative to the project
@@ -161,6 +162,6 @@ public record DeliveryEntry(Path target, DeliveryLabel label, int attempt, List<
 	 */
 	public Applicability applicability(Map<Path, Sha256> currentPromptFiles, MeasurementIdentity known)
 	{
-		return CertificationRecord.applicability(this, currentPromptFiles, known, List.of());
+		return PromptCertificationRecord.applicability(this, currentPromptFiles, known, List.of());
 	}
 }

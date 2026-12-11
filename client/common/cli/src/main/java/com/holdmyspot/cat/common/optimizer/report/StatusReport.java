@@ -8,8 +8,8 @@ import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.Candidate;
 import com.holdmyspot.cat.common.optimizer.campaign.CellCounts;
 import com.holdmyspot.cat.common.optimizer.campaign.CellTier;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationAttempt;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationParameters;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationAttempt;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationParameters;
 import com.holdmyspot.cat.common.optimizer.campaign.CommandCounts;
 import com.holdmyspot.cat.common.optimizer.campaign.Comparability;
 import com.holdmyspot.cat.common.optimizer.campaign.DecisionTable;
@@ -29,7 +29,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Revert;
 import com.holdmyspot.cat.common.optimizer.campaign.StallProgress;
 import com.holdmyspot.cat.common.optimizer.campaign.Throttle;
 import com.holdmyspot.cat.common.optimizer.contract.Cell;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
@@ -75,7 +75,7 @@ import tools.jackson.databind.node.ObjectNode;
  * @param campaignId the campaign's identifier
  * @param lifecycle the campaign's lifecycle state
  * @param phase the phase that the cell reports describe
- * @param attempt the certification index that the report describes, or 0 if none
+ * @param attempt the prompt certification index that the report describes, or 0 if none
  * @param candidate the number of the candidate that the report describes
  * @param snapshot the hexadecimal identity of that candidate's snapshot
  * @param outcome {@code infrastructure failure} when a precise failure stopped the slice of an active campaign or
@@ -84,7 +84,7 @@ import tools.jackson.databind.node.ObjectNode;
  * @param outcomeDetail the precise infrastructure failure when the outcome is {@code infrastructure failure},
  *   otherwise {@code null}
  * @param delivery the label of the result that the campaign decided to deliver, or {@code null} if none
- * @param deliveryAttempt the certification index of the delivered snapshot, or 0 if none or uncertified
+ * @param deliveryAttempt the prompt certification index of the delivered snapshot, or 0 if none or prompt-uncertified
  * @param pending a description of the decision that the campaign waits for, or {@code null} if none
  * @param choices the answers that the user may give now
  * @param blockedEdits the warnings of a pending blocked-edit decision, empty if none is asked now
@@ -93,23 +93,23 @@ import tools.jackson.databind.node.ObjectNode;
  *   weight
  * @param benchmark the benchmark weights, or {@code null} before a contract is confirmed
  * @param trialProfiles the confirmed trial profiles and cells, or {@code null} before a contract is confirmed
- * @param cellTier the certification scope and each test's weakest cell and development cells, or {@code null}
+ * @param cellTier the prompt certification scope and each test's weakest cell and development cells, or {@code null}
  *   before a contract is confirmed
  * @param remaining the minimum remaining trials
  * @param tokens the token statistics
  * @param concurrency the concurrency state
  * @param earlyEndShare the share of completed trials in the reported phase that ended early
  * @param assumptions the descriptive check by concurrency level
- * @param attempts every certification attempt
+ * @param attempts every prompt certification attempt
  * @param keepOffers each {@code keep improvement} choice with its evidence
  * @param claim the statement that the measurements support, or {@code null} before a contract is confirmed
  * @param limitations what the claim does not cover
  * @param conditions the measurement conditions that the claim holds under
  * @param optimization descriptive snapshot comparisons and retained prompt author diagnoses
  * @param reverts withdrawn working candidates and the estimates that triggered their replacement
- * @param addedTestCases the test cases added to the development part of the tests after certification attempts
+ * @param addedTestCases the test cases added to the development part of the tests after prompt certification attempts
  *   ended with formal failures, in the order they were added
- * @param certifiedEnvironment the environment that the campaign's delivered certification was measured in, or
+ * @param certifiedEnvironment the environment that the campaign's delivered prompt certification was measured in, or
  *   {@code null} if the campaign delivered none
  * @param lint how far lint got with each prompt test before confirmation, or {@code null} if the report shows no lint
  * @param tokenUsage the tokens that the campaign's nested sessions used, by stage, role and tier, or {@code null} if
@@ -129,7 +129,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	EarlyEndShare earlyEndShare,
 	AssumptionReport assumptions, List<AttemptSummary> attempts, List<KeepOffer> keepOffers, String claim,
 	List<String> limitations, Map<String, String> conditions, OptimizationReport optimization, List<Revert> reverts,
-	List<AddedTestCaseReport> addedTestCases, CertifiedEnvironment certifiedEnvironment,
+	List<AddedTestCaseReport> addedTestCases, PromptCertifiedEnvironment certifiedEnvironment,
 	LintReport lint, TokenUsageProfile tokenUsage, List<AuditEntry> auditQueue, EvaluatorReport evaluators)
 {
 	/**
@@ -155,7 +155,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 		"The benchmark covers the contract's tests. It does not cover usage frequencies or scenarios that the " +
 			"contract omits.",
 		"Provider prompt caching is assumed to behave as it did during the measurements.",
-		CertifiedEnvironment.MACHINE_LIMITATION,
+		PromptCertifiedEnvironment.MACHINE_LIMITATION,
 		"Conditions that CAT cannot observe may differ, and trials cannot be replayed deterministically.");
 	/**
 	 * The limitation that applies when an evaluator below the xhigh tier decides an assertion.
@@ -245,7 +245,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	 * @param campaignId the campaign's identifier
 	 * @param lifecycle the campaign's lifecycle state
 	 * @param phase the phase that the cell reports describe
-	 * @param attempt the certification index that the report describes, or 0 if none
+	 * @param attempt the prompt certification index that the report describes, or 0 if none
 	 * @param candidate the number of the candidate that the report describes
 	 * @param snapshot the hexadecimal identity of that candidate's snapshot
 	 * @param outcome {@code infrastructure failure} when a precise failure stopped the slice of an active campaign or
@@ -254,7 +254,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	 * @param outcomeDetail the precise infrastructure failure when the outcome is {@code infrastructure failure},
 	 *   otherwise {@code null}
 	 * @param delivery the label of the result that the campaign decided to deliver, or {@code null} if none
-	 * @param deliveryAttempt the certification index of the delivered snapshot, or 0 if none or uncertified
+	 * @param deliveryAttempt the prompt certification index of the delivered snapshot, or 0 if none or prompt-uncertified
 	 * @param pending a description of the decision that the campaign waits for, or {@code null} if none
 	 * @param choices the answers that the user may give now
 	 * @param blockedEdits the warnings of a pending blocked-edit decision, empty if none is asked now
@@ -262,22 +262,22 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	 * @param allocation the adopted outcomes of each cell in the reported phase
 	 * @param benchmark the benchmark weights, or {@code null} before a contract is confirmed
 	 * @param trialProfiles the confirmed trial profiles and cells, or {@code null} before a contract is confirmed
-	 * @param cellTier the certification scope and each test's weakest cell and development cells, or
+	 * @param cellTier the prompt certification scope and each test's weakest cell and development cells, or
 	 *   {@code null} before a contract is confirmed
 	 * @param remaining the minimum remaining trials
 	 * @param tokens the token statistics
 	 * @param concurrency the concurrency state
 	 * @param assumptions the descriptive check by concurrency level
-	 * @param attempts every certification attempt
+	 * @param attempts every prompt certification attempt
 	 * @param keepOffers each {@code keep improvement} choice with its evidence
 	 * @param claim the statement that the measurements support, or {@code null} before a contract is confirmed
 	 * @param limitations what the claim does not cover
 	 * @param conditions the measurement conditions that the claim holds under
 	 * @param optimization descriptive snapshot comparisons and retained prompt author diagnoses
 	 * @param reverts withdrawn working candidates and the estimates that triggered their replacement
-	 * @param addedTestCases the test cases added to the development part of the tests after certification attempts
+	 * @param addedTestCases the test cases added to the development part of the tests after prompt certification attempts
 	 *   ended with formal failures, in the order they were added
-	 * @param certifiedEnvironment the environment that the campaign's delivered certification was measured in, or
+	 * @param certifiedEnvironment the environment that the campaign's delivered prompt certification was measured in, or
 	 *   {@code null} if the campaign delivered none
 	 * @param lint how far lint got with each prompt test before confirmation, or {@code null} if the report shows no
 	 *   lint
@@ -330,7 +330,8 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	/**
 	 * Returns every outcome label that a campaign can report.
 	 * <p>
-	 * The {@code not certified} label describes an uncertified delivery rather than a campaign outcome, so it is absent.
+	 * The {@code prompt not certified} label describes a prompt-uncertified delivery rather than a campaign outcome, so
+	 * it is absent.
 	 *
 	 * @return the labels, in campaign outcome order
 	 */
@@ -339,7 +340,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 		List<String> labels = new ArrayList<>();
 		for (Outcome outcome : Outcome.values())
 		{
-			if (outcome != Outcome.NOT_CERTIFIED)
+			if (outcome != Outcome.PROMPT_NOT_CERTIFIED)
 				labels.add(outcome.label());
 		}
 		labels.add(INTERRUPTED);
@@ -359,7 +360,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	{
 		requireThat(campaign, "campaign").isNotNull();
 		requireThat(evidence, "evidence").isNotNull();
-		CertificationAttempt attempt = Phase.reportedAttempt(campaign).orElse(null);
+		PromptCertificationAttempt attempt = Phase.reportedAttempt(campaign).orElse(null);
 		Phase phase = Phase.of(campaign);
 		Candidate candidate = campaign.development().working();
 		int attemptIndex = 0;
@@ -371,8 +372,8 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 		AssumptionReport assumptions = AssumptionReport.of(evidence);
 		String outcome = null;
 		String outcomeDetail = null;
-		// An active campaign's outcome is an earlier certification attempt's, which the attempts still report. Showing
-		// it instead of the failure would hide why the slice stopped, and the host agent would keep running slices
+		// An active campaign's outcome is an earlier prompt certification attempt's, which the attempts still report.
+		// Showing it instead of the failure would hide why the slice stopped, and the host agent would keep running slices
 		// that stop at once
 		boolean showsFailure = evidence.infrastructureFailure() != null &&
 			(campaign.lifecycle() == Lifecycle.ACTIVE || campaign.outcome() == null);
@@ -402,7 +403,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 		List<AttemptSummary> attempts = new ArrayList<>();
 		List<KeepOffer> keepOffers = new ArrayList<>();
 		List<String> limitations = new ArrayList<>(FIXED_LIMITATIONS);
-		limitations.addAll(CertifiedEnvironment.acceptedChangeLines(campaign.identity()));
+		limitations.addAll(PromptCertifiedEnvironment.acceptedChangeLines(campaign.identity()));
 		if (campaign.isConfirmed())
 		{
 			cells = CellReports.of(campaign, attempt);
@@ -440,7 +441,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	 *
 	 * @param campaign the campaign
 	 * @param phase the reported phase
-	 * @param attempt the reported certification attempt, or 0 for development
+	 * @param attempt the reported prompt certification attempt, or 0 for development
 	 * @return the share counts
 	 */
 	private static EarlyEndShare earlyEndShare(Campaign campaign, Phase phase, int attempt)
@@ -542,8 +543,8 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 			case PendingDecision.ImprovementProven proven ->
 				"attempt " + proven.attempt() + " proved an improvement without certifying";
 			case PendingDecision.RegressionTradeOff tradeOff ->
-				"attempt " + tradeOff.attempt() + " certified but is proven worse in a cell";
-			case PendingDecision.CertificationUnavailable unavailable -> unavailable.outcome().label();
+				"attempt " + tradeOff.attempt() + " prompt certified but is proven worse in a cell";
+			case PendingDecision.PromptCertificationUnavailable unavailable -> unavailable.outcome().label();
 			case PendingDecision.BlockedEdits warnings ->
 			{
 				List<String> edits = new ArrayList<>();
@@ -769,7 +770,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	 * @param attempt the attempt
 	 * @return each such group with its formal failures and reproduction counts
 	 */
-	private static String describeNotReproduced(CertificationAttempt attempt)
+	private static String describeNotReproduced(PromptCertificationAttempt attempt)
 	{
 		List<String> groups = new ArrayList<>();
 		for (FailureGroup group : attempt.groups())
@@ -861,7 +862,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	}
 
 	/**
-	 * Returns the benchmark weights of a contract: each cell of the certification scope weighs its prompt test's
+	 * Returns the benchmark weights of a contract: each cell of the prompt certification scope weighs its prompt test's
 	 * held-out test cases equally.
 	 *
 	 * @param contract the contract
@@ -899,9 +900,9 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	}
 
 	/**
-	 * Returns the statement that the measurements support. The benchmark counts the cells of the certification scope;
-	 * a claim that covers only each test's weakest cell names each test's profile and says that no other
-	 * profile was certified.
+	 * Returns the statement that the measurements support. The benchmark counts the cells of the prompt certification
+	 * scope; a claim that covers only each test's weakest cell names each test's profile and says that no other
+	 * profile was prompt certified.
 	 *
 	 * @param campaign the campaign, which has a confirmed contract
 	 * @param candidate the candidate that the report describes
@@ -928,7 +929,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 		if (!statements.isEmpty())
 			text.append(" Evaluators: ").append(String.join("; ", statements)).append('.');
 		String claim = text.toString();
-		if (contract.profiles().scope() != CertificationScope.WEAKEST_CELL)
+		if (contract.profiles().scope() != PromptCertificationScope.WEAKEST_CELL)
 			return claim;
 		List<String> profiles = new ArrayList<>();
 		boolean shared = contract.profiles().byHarness().size() > 1;
@@ -939,18 +940,18 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 				harness = " in " + cell.harness().orElseThrow().commandName();
 			profiles.add(cell.testId() + harness + " under " + cell.profile().label());
 		}
-		return claim + " Certification covered only each test's weakest cell: " + String.join(", ", profiles) +
-			". No other profile was certified.";
+		return claim + " Prompt certification covered only each test's weakest cell: " + String.join(", ", profiles) +
+			". No other profile was prompt certified.";
 	}
 
 	/**
-	 * Returns how the shell commands of the reported phase's completed trial sessions ran. A certification attempt's
-	 * report counts its formal, control and incumbent trials; a development report counts the trials of every other
-	 * purpose.
+	 * Returns how the shell commands of the reported phase's completed trial sessions ran. A prompt certification
+	 * attempt's report counts its formal, control and incumbent trials; a development report counts the trials of every
+	 * other purpose.
 	 *
 	 * @param campaign the campaign
 	 * @param phase    the reported phase
-	 * @param attempt  the reported certification index, or 0 if none
+	 * @param attempt  the reported prompt certification index, or 0 if none
 	 * @return the counts by purpose
 	 */
 	private static Map<Purpose, CommandCounts> commands(Campaign campaign, Phase phase, int attempt)
@@ -960,12 +961,12 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 			return counts;
 		for (Map.Entry<Purpose, Map<Integer, CommandCounts>> entry : campaign.optimization().commands().entrySet())
 		{
-			boolean certification = switch (entry.getKey())
+			boolean promptCertification = switch (entry.getKey())
 			{
 				case FORMAL, CONTROL, INCUMBENT -> true;
 				case DEVELOPMENT, RACE, BASELINE, DIAGNOSTIC, PROMOTION, REPRODUCTION -> false;
 			};
-			if (certification != (phase == Phase.FORMAL))
+			if (promptCertification != (phase == Phase.FORMAL))
 				continue;
 			CommandCounts observed = entry.getValue().get(attempt);
 			if (observed != null)
@@ -994,7 +995,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	}
 
 	/**
-	 * Returns every certification attempt with its applicability.
+	 * Returns every prompt certification attempt with its applicability.
 	 *
 	 * @param campaign the campaign, which has a confirmed contract
 	 * @return the summaries
@@ -1002,10 +1003,10 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	private static List<AttemptSummary> attempts(Campaign campaign)
 	{
 		List<AttemptSummary> summaries = new ArrayList<>();
-		for (CertificationAttempt attempt : campaign.attempts())
+		for (PromptCertificationAttempt attempt : campaign.attempts())
 		{
 			Applicability applicability = Applicability.of(attempt, campaign.development().working().snapshot(),
-				campaign.identity(), CertificationParameters.current(attempt.index(),
+				campaign.identity(), PromptCertificationParameters.current(attempt.index(),
 				campaign.contract().minimumPassRate()));
 			String outcome = null;
 			if (attempt.outcome() != null)
@@ -1022,7 +1023,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	 * @param attempt the attempt
 	 * @return the descriptions, in cell order, or empty unless the attempt ended inconclusive
 	 */
-	private static List<String> undecided(CertificationAttempt attempt)
+	private static List<String> undecided(PromptCertificationAttempt attempt)
 	{
 		if (attempt.outcome() != Outcome.INCONCLUSIVE)
 			return List.of();
@@ -1033,7 +1034,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 			{
 				case OUT_OF_REACH -> "out of reach";
 				case CAP_REACHED -> "at its cap";
-				case UNDECIDED, CERTIFIED, CLEARLY_BELOW, BELOW_CONTROL, BELOW_INCUMBENT -> null;
+				case UNDECIDED, PROMPT_CERTIFIED, CLEARLY_BELOW, BELOW_CONTROL, BELOW_INCUMBENT -> null;
 			};
 			if (reason != null)
 			{
@@ -1056,7 +1057,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 		List<KeepOffer> offers = new ArrayList<>();
 		for (ImprovementOffer offer : KeepImprovement.offers(campaign))
 		{
-			CertificationAttempt attempt = campaign.attempt(offer.attempt());
+			PromptCertificationAttempt attempt = campaign.attempt(offer.attempt());
 			if (!Comparability.of(attempt.identity(), attempt.procedure().baselineIdentity()).isComparable())
 				continue;
 			DecisionBoundaries boundaries = attempt.procedure().boundaries();

@@ -67,13 +67,13 @@ public final class TestRevisionTest
 
 	/**
 	 * Verifies that a test revision ends a running attempt with its own outcome, and that the confirmation that applies
-	 * it starts a new lineage, keeps the certification index and records the revision.
+	 * it starts a new lineage, keeps the prompt certification index and records the revision.
 	 */
 	@Test
 	public void revisionStopsAttemptAndKeepsIndex()
 	{
 		// Requirement: R-L3
-		Campaign campaign = new Builder().confirmed().working(1).certificationAttempt(1).campaign().build();
+		Campaign campaign = new Builder().confirmed().working(1).promptCertificationAttempt(1).campaign().build();
 		campaign = Transitions.apply(campaign, new CampaignEvent.RequestTestRevision(safetyDefect()));
 		TestRevision revision = new TestRevision(1, "safety", "before", "after", "The turn no longer names the test.");
 
@@ -83,7 +83,7 @@ public final class TestRevisionTest
 		campaign = Transitions.apply(campaign, new CampaignEvent.Confirm(campaign.contract(), REVISED, 7L));
 
 		requireThat(campaign.lineages().size(), "lineages").isEqualTo(2);
-		requireThat(campaign.nextCertificationIndex(), "nextCertificationIndex").isEqualTo(2);
+		requireThat(campaign.nextPromptCertificationIndex(), "nextPromptCertificationIndex").isEqualTo(2);
 		requireThat(campaign.testRevisions().requests(), "requests").isEmpty();
 		requireThat(campaign.testRevisions().revisions(), "revisions").isEqualTo(List.of(revision));
 	}

@@ -218,7 +218,7 @@ public final class SelectionPlanTest
 	/**
 	 * Verifies that a change to what a tool failure means, with the tool and the evaluator reason unchanged, makes no
 	 * recorded selection stale: the assertion that its tool decides on a failure is no longer evaluated, so it has no
-	 * certification to keep, and the assertion that stays evaluated keeps its own.
+	 * evaluator setting to keep, and the assertion that stays evaluated keeps its own.
 	 *
 	 * @throws IOException if a tier cannot be resolved
 	 */
@@ -265,13 +265,13 @@ public final class SelectionPlanTest
 	}
 
 	/**
-	 * Verifies that a certification whose agent now resolves to another model is stale, is not valid, and leaves the
+	 * Verifies that an evaluator setting whose agent now resolves to another model is stale, is not valid, and leaves the
 	 * assertion pending, and that so is one whose agent is gone.
 	 *
 	 * @throws IOException if a tier cannot be resolved
 	 */
 	@Test
-	public void staleCertificationIsNotReused() throws IOException
+	public void staleEvaluatorSettingIsNotReused() throws IOException
 	{
 		// Requirement: R-L32
 		Contract contract = ContractFixtures.contract();

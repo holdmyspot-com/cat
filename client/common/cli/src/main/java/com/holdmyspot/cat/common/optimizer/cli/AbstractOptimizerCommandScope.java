@@ -575,7 +575,7 @@ public abstract class AbstractOptimizerCommandScope extends AbstractJvmScope imp
 	protected abstract Forks forks();
 
 	/**
-	 * Returns the calibration of the caps of certification attempts.
+	 * Returns the calibration of the caps of prompt certification attempts.
 	 *
 	 * @return the calibration
 	 * @throws IllegalStateException if this scope is closed

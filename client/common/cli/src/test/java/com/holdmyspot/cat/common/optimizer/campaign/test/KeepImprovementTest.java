@@ -5,7 +5,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
 import com.holdmyspot.cat.common.optimizer.campaign.Candidate;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationAttempt;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationAttempt;
 import com.holdmyspot.cat.common.optimizer.campaign.Choice;
 import com.holdmyspot.cat.common.optimizer.campaign.Pairing;
 import com.holdmyspot.cat.common.optimizer.campaign.DeliveryRequest;
@@ -43,13 +43,13 @@ public final class KeepImprovementTest
 	}
 
 	/**
-	 * Returns boundaries that distinguish the tested decisions. With {@code F} failures, the certification minimum
+	 * Returns boundaries that distinguish the tested decisions. With {@code F} failures, the prompt certification minimum
 	 * is {@code 100 + 50·F} passes. The proven-better minimum is {@code 60 + 40·F} for {@code formatting} and
 	 * {@code 150 + 40·F} for {@code safety}; {@code plain_list} is never proven better or worse, so the tests below
 	 * certify it with 100 passes and decide the attempt by the other two cells. Each minimum is capped at
 	 * {@code cap - F + 1}, where {@code cap} is the maximum total outcomes.
-	 * A cell is clearly below with at least 6 failures and fewer passes than its certification minimum; it is proven
-	 * worse with at least 8 failures and fewer passes than its proven-better minimum.
+	 * A cell is clearly below with at least 6 failures and fewer passes than its prompt certification minimum; it is
+	 * proven worse with at least 8 failures and fewer passes than its proven-better minimum.
 	 *
 	 * @return the boundaries
 	 */
@@ -70,10 +70,10 @@ public final class KeepImprovementTest
 	 * @param safetyFailures the failures in {@code safety}
 	 * @return the attempt
 	 */
-	private static CertificationAttempt attempt(int formattingPasses, int formattingFailures, int safetyPasses,
+	private static PromptCertificationAttempt attempt(int formattingPasses, int formattingFailures, int safetyPasses,
 		int safetyFailures)
 	{
-		return new Builder().confirmed().certificationAttempt(1).boundaries(boundaries()).
+		return new Builder().confirmed().promptCertificationAttempt(1).boundaries(boundaries()).
 			cell("formatting", formattingPasses, formattingFailures).cell("plain_list", 100, 0).
 			cell("safety", safetyPasses, safetyFailures).outcome(Outcome.INCONCLUSIVE).build().attempt(1);
 	}
@@ -98,9 +98,9 @@ public final class KeepImprovementTest
 	{
 		// Requirement: R-M4, R-F6
 		Campaign campaign = new Builder().confirmed().identity(MeasurementIdentity.EMPTY).
-			certificationAttempt(1).baselineIdentity(Builder.confirmedIdentity("model-a")).
+			promptCertificationAttempt(1).baselineIdentity(Builder.confirmedIdentity("model-a")).
 			boundaries(boundaries()).cell("formatting", 60, 0).cell("plain_list", 100, 0).
-			cell("safety", 100, 0).outcome(Outcome.INCONCLUSIVE).campaign().certificationAttempt(2).
+			cell("safety", 100, 0).outcome(Outcome.INCONCLUSIVE).campaign().promptCertificationAttempt(2).
 			baselineIdentity(Builder.confirmedIdentity("model-a")).
 			boundaries(boundaries()).cell("formatting", 200, 0).cell("plain_list", 100, 0).cell("safety", 200, 0).
 			outcome(Outcome.INCONCLUSIVE).build();
@@ -121,7 +121,7 @@ public final class KeepImprovementTest
 	}
 
 	/**
-	 * Verifies that every other test must be certified or have at least 100 adopted outcomes.
+	 * Verifies that every other test must be prompt certified or have at least 100 adopted outcomes.
 	 */
 	@Test
 	public void requiresRegressionCheck()
@@ -130,7 +130,7 @@ public final class KeepImprovementTest
 		requireThat(KeepImprovement.qualifies(attempt(60, 0, 95, 5), 1), "hundredOutcomes").isTrue();
 		requireThat(KeepImprovement.qualifies(attempt(60, 0, 94, 5), 1), "ninetyNineOutcomes").isFalse();
 		requireThat(KeepImprovement.qualifies(attempt(60, 0, 99, 0), 1), "ninetyNineUncertified").isFalse();
-		requireThat(KeepImprovement.qualifies(attempt(60, 0, 100, 0), 1), "certified").isTrue();
+		requireThat(KeepImprovement.qualifies(attempt(60, 0, 100, 0), 1), "promptCertified").isTrue();
 	}
 
 	/**
@@ -146,7 +146,7 @@ public final class KeepImprovementTest
 			List.of(Boundaries.comparison(Boundaries.STANDARD_CAP, 60, 40, 8, paired),
 				Boundaries.comparison(Boundaries.STANDARD_CAP, 1000, 0, Boundaries.STANDARD_CAP + 1, paired),
 				Boundaries.comparison(Boundaries.STANDARD_CAP, 150, 40, 8, paired)), paired);
-		CertificationAttempt compared = new Builder().confirmed().certificationAttempt(1).boundaries(early).
+		PromptCertificationAttempt compared = new Builder().confirmed().promptCertificationAttempt(1).boundaries(early).
 			cell("formatting", 60, 0).cell("plain_list", 20, 0).cell("safety", 150, 0).
 			outcome(Outcome.BELOW_CONTROL).build().attempt(1);
 		requireThat(KeepImprovement.qualifies(compared, 1), "compared").isTrue();
@@ -154,7 +154,7 @@ public final class KeepImprovementTest
 		Map<String, PairCounts> undecided = new LinkedHashMap<>();
 		undecided.put("keeps_requested_tone", PairCounts.EMPTY);
 		undecided.put(TestCase.EXPECTED_OUTCOME, PairCounts.EMPTY);
-		CertificationAttempt uncompared = new Builder().confirmed().certificationAttempt(1).boundaries(early).
+		PromptCertificationAttempt uncompared = new Builder().confirmed().promptCertificationAttempt(1).boundaries(early).
 			cell("formatting", 60, 0).cell("plain_list", 20, 0).
 			controlPairing("plain_list", new Pairing(List.of(), undecided)).cell("safety", 150, 0).
 			outcome(Outcome.BELOW_CONTROL).build().attempt(1);
@@ -169,7 +169,7 @@ public final class KeepImprovementTest
 	{
 		// Requirement: R-F6
 		requireThat(KeepImprovement.qualifies(attempt(60, 0, 100, 0), 2), "earlierLineage").isFalse();
-		Campaign campaign = new Builder().confirmed(ContractFixtures.contract(), 2).certificationAttempt(1).
+		Campaign campaign = new Builder().confirmed(ContractFixtures.contract(), 2).promptCertificationAttempt(1).
 			lineage(1).boundaries(boundaries()).cell("formatting", 60, 0).cell("plain_list", 100, 0).
 			cell("safety", 100, 0).
 			outcome(Outcome.INCONCLUSIVE).build();
@@ -187,19 +187,19 @@ public final class KeepImprovementTest
 			Outcome.INCONCLUSIVE, Outcome.TESTING_ENVIRONMENT_CHANGED, Outcome.STOPPED_FOR_CONTRACT_REVISION,
 			Outcome.UNSUPPORTED_OUTPUT))
 		{
-			CertificationAttempt attempt = new Builder().confirmed().certificationAttempt(1).
+			PromptCertificationAttempt attempt = new Builder().confirmed().promptCertificationAttempt(1).
 				boundaries(boundaries()).cell("formatting", 60, 0).cell("plain_list", 100, 0).cell("safety", 100, 0).
 				outcome(outcome).build().attempt(1);
 			requireThat(KeepImprovement.qualifies(attempt, 1), outcome.name()).isTrue();
 		}
-		for (Outcome outcome : List.of(Outcome.CERTIFIED, Outcome.INVALID_STATISTICAL_ASSUMPTIONS))
+		for (Outcome outcome : List.of(Outcome.PROMPT_CERTIFIED, Outcome.INVALID_STATISTICAL_ASSUMPTIONS))
 		{
-			CertificationAttempt attempt = new Builder().confirmed().certificationAttempt(1).
+			PromptCertificationAttempt attempt = new Builder().confirmed().promptCertificationAttempt(1).
 				boundaries(boundaries()).cell("formatting", 60, 0).cell("plain_list", 100, 0).cell("safety", 100, 0).
 				outcome(outcome).build().attempt(1);
 			requireThat(KeepImprovement.qualifies(attempt, 1), outcome.name()).isFalse();
 		}
-		CertificationAttempt running = new Builder().confirmed().certificationAttempt(1).
+		PromptCertificationAttempt running = new Builder().confirmed().promptCertificationAttempt(1).
 			boundaries(boundaries()).cell("formatting", 60, 0).cell("plain_list", 100, 0).cell("safety", 100, 0).
 			build().attempt(1);
 		requireThat(KeepImprovement.qualifies(running, 1), "running").isFalse();
@@ -215,10 +215,10 @@ public final class KeepImprovementTest
 	private static Builder twoAttempts(int[] first, int[] second)
 	{
 		Builder builder = new Builder().confirmed();
-		builder.certificationAttempt(1).boundaries(boundaries()).cell("formatting", first[0], 0).
+		builder.promptCertificationAttempt(1).boundaries(boundaries()).cell("formatting", first[0], 0).
 			cell("plain_list", 100, 0).
 			cell("safety", first[1], 0).outcome(Outcome.INCONCLUSIVE);
-		builder.certificationAttempt(2).boundaries(boundaries()).cell("formatting", second[0], 0).
+		builder.promptCertificationAttempt(2).boundaries(boundaries()).cell("formatting", second[0], 0).
 			cell("plain_list", 100, 0).
 			cell("safety", second[1], 0).outcome(Outcome.INCONCLUSIVE);
 		return builder;
@@ -237,7 +237,7 @@ public final class KeepImprovementTest
 		requireThat(KeepImprovement.offers(campaign), "offers").isEqualTo(List.of(new ImprovementOffer(1,
 			campaign.identity(), false, List.of())));
 
-		Campaign afterFailure = builder.certificationAttempt(3).boundaries(boundaries()).
+		Campaign afterFailure = builder.promptCertificationAttempt(3).boundaries(boundaries()).
 			cell("formatting", 0, 100).cell("plain_list", 100, 0).cell("safety", 100, 0).
 			outcome(Outcome.BELOW_MINIMUM).build();
 		requireThat(KeepImprovement.qualifies(afterFailure.attempt(3), 1), "failedAttemptQualifies").isFalse();
@@ -298,8 +298,8 @@ public final class KeepImprovementTest
 		MeasurementIdentity current = Builder.confirmedIdentity("model-b");
 		Builder builder = twoAttempts(new int[]{200, 200}, new int[]{60, 100}).identity(
 			Builder.observed("model-b")).confirmed();
-		builder.certificationAttempt(1).identity(earlier);
-		builder.certificationAttempt(2).identity(current);
+		builder.promptCertificationAttempt(1).identity(earlier);
+		builder.promptCertificationAttempt(2).identity(current);
 		Campaign campaign = builder.build();
 
 		requireThat(KeepImprovement.offers(campaign), "offers").isEqualTo(List.of(
@@ -315,7 +315,7 @@ public final class KeepImprovementTest
 	public void qualifyingAttemptStaysAvailable()
 	{
 		// Requirement: R-F6, R-D9
-		Campaign campaign = new Builder().confirmed().working(1).certificationAttempt(1).
+		Campaign campaign = new Builder().confirmed().working(1).promptCertificationAttempt(1).
 			boundaries(boundaries()).cell("formatting", 60, 0).cell("plain_list", 100, 0).cell("safety", 96, 3).build();
 		// The fourth failure leaves safety unable to certify within the cap at its 100th outcome
 		campaign = TransitionSteps.adopt(campaign, Purpose.FORMAL, "safety", Verdict.FAIL);
@@ -330,12 +330,12 @@ public final class KeepImprovementTest
 		requireThat(campaign.development().failures(), "developmentFailures").isEmpty();
 		requireThat(KeepImprovement.offers(campaign), "offers").size().isEqualTo(1);
 
-		Campaign checkpoint = new Builder().confirmed().working(1).certificationAttempt(1).
+		Campaign checkpoint = new Builder().confirmed().working(1).promptCertificationAttempt(1).
 			boundaries(boundaries()).cell("formatting", 60, 0).cell("plain_list", 100, 0).cell("safety", 94, 6).
 			outcome(Outcome.BELOW_MINIMUM).campaign().development("formatting", 198, List.of(0, 0, 0, 2)).
 			pending(new PendingDecision.CheckpointReached("formatting", 200)).build();
 		requireThat(checkpoint.choices(), "checkpointChoices").containsExactly(List.of(Choice.MORE_EVIDENCE,
-			Choice.TARGETED_OPTIMIZATION, Choice.STOP, Choice.KEEP_IMPROVEMENT, Choice.ACCEPT_WITHOUT_CERTIFICATION));
+			Choice.TARGETED_OPTIMIZATION, Choice.STOP, Choice.KEEP_IMPROVEMENT, Choice.ACCEPT_WITHOUT_PROMPT_CERTIFICATION));
 	}
 
 	/**
@@ -347,19 +347,19 @@ public final class KeepImprovementTest
 	{
 		// Requirement: R-F6
 		Candidate frozen = new Candidate(1, Builder.snapshot("candidate-1"));
-		Campaign campaign = new Builder().confirmed().working(2).certificationAttempt(1).candidate(frozen).
+		Campaign campaign = new Builder().confirmed().working(2).promptCertificationAttempt(1).candidate(frozen).
 			boundaries(boundaries()).cell("formatting", 60, 0).cell("plain_list", 100, 0).cell("safety", 100, 0).
 			outcome(Outcome.INCONCLUSIVE).campaign().pending(new PendingDecision.CheckpointReached("safety", 200)).
 			build();
 		requireThat(campaign.choices(), "choices").containsExactly(List.of(Choice.MORE_EVIDENCE,
-			Choice.TARGETED_OPTIMIZATION, Choice.KEEP_IMPROVEMENT, Choice.ACCEPT_WITHOUT_CERTIFICATION, Choice.STOP));
+			Choice.TARGETED_OPTIMIZATION, Choice.KEEP_IMPROVEMENT, Choice.ACCEPT_WITHOUT_PROMPT_CERTIFICATION, Choice.STOP));
 
 		campaign = Transitions.apply(campaign, CampaignEvent.Choose.keep(1));
 		requireThat(campaign.lifecycle(), "lifecycle").isEqualTo(Lifecycle.FINISHED);
-		requireThat(campaign.outcome(), "outcome").isEqualTo(Outcome.IMPROVED_NOT_CERTIFIED);
-		requireThat(campaign.outcome().label(), "label").isEqualTo("improved, not certified");
+		requireThat(campaign.outcome(), "outcome").isEqualTo(Outcome.IMPROVED_PROMPT_NOT_CERTIFIED);
+		requireThat(campaign.outcome().label(), "label").isEqualTo("improved, prompt not certified");
 		requireThat(campaign.delivery(), "delivery").isEqualTo(new DeliveryRequest(frozen, 1,
-			Outcome.IMPROVED_NOT_CERTIFIED));
+			Outcome.IMPROVED_PROMPT_NOT_CERTIFIED));
 	}
 
 	/**

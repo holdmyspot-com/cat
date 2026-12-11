@@ -10,7 +10,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
 import com.holdmyspot.cat.common.optimizer.campaign.Candidate;
 import com.holdmyspot.cat.common.optimizer.campaign.CellCounts;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationAttempt;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationAttempt;
 import com.holdmyspot.cat.common.optimizer.campaign.Choice;
 import com.holdmyspot.cat.common.optimizer.campaign.Diagnosis;
 import com.holdmyspot.cat.common.optimizer.campaign.DiagnosticRerun;
@@ -33,7 +33,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.TrialAttemptFailure;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialState;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorConflict;
 import java.nio.file.Path;
@@ -100,13 +100,13 @@ public final class TransitionsTest
 	}
 
 	/**
-	 * Verifies that choices advance one conflict at a time, then stop certification for a confirmed revision.
+	 * Verifies that choices advance one conflict at a time, then stop prompt certification for a confirmed revision.
 	 */
 	@Test
 	public void conflictChoicesRequestOneRevision()
 	{
 		// Requirement: R-D13
-		Campaign campaign = new Builder().confirmed().working(1).certificationAttempt(1).campaign().
+		Campaign campaign = new Builder().confirmed().working(1).promptCertificationAttempt(1).campaign().
 			pending(new PendingDecision.ConflictFound(conflicts(), List.of())).build();
 		campaign = Transitions.apply(campaign, new CampaignEvent.ResolveConflict(2));
 		requireThat(campaign.pending(), "nextConflict").isEqualTo(new PendingDecision.ConflictFound(conflicts(),
@@ -151,7 +151,7 @@ public final class TransitionsTest
 	public void revisesDuringConflictPause()
 	{
 		// Requirement: R-D13
-		Campaign campaign = new Builder().confirmed().working(1).certificationAttempt(1).campaign().
+		Campaign campaign = new Builder().confirmed().working(1).promptCertificationAttempt(1).campaign().
 			pending(new PendingDecision.ConflictFound(conflicts(), List.of(2))).build();
 		campaign = Transitions.apply(campaign, new CampaignEvent.Revise());
 		requireThat(campaign.pending(), "pending").isNull();
@@ -183,7 +183,7 @@ public final class TransitionsTest
 		// Requirement: R-C12
 		Builder builder = new Builder().confirmed().working(1).readyBaseline();
 		if (purpose == Purpose.FORMAL)
-			builder.certificationAttempt(1);
+			builder.promptCertificationAttempt(1);
 		Campaign campaign = TransitionSteps.assign(builder.build(), purpose, "safety");
 		TrialKey key = TransitionSteps.last(campaign);
 		campaign = Transitions.apply(campaign, new CampaignEvent.Start(key));
@@ -214,14 +214,14 @@ public final class TransitionsTest
 	}
 
 	/**
-	 * Returns a commit event for a certification index.
+	 * Returns a commit event for a prompt certification index.
 	 *
-	 * @param index the certification index
+	 * @param index the prompt certification index
 	 * @return the event
 	 */
 	private static CampaignEvent.Commit commit(int index)
 	{
-		return new CampaignEvent.Commit(new CapCalibration(ErrorBudget.certificationLevel(index),
+		return new CampaignEvent.Commit(new CapCalibration(ErrorBudget.promptCertificationLevel(index),
 			Contract.DEFAULT_MINIMUM_PASS_RATE, 262), index, Builder.CONTROL);
 	}
 
@@ -285,20 +285,20 @@ public final class TransitionsTest
 	}
 
 	/**
-	 * Returns the fixture contract under the latest-versions certification scope.
+	 * Returns the fixture contract under the latest-versions prompt certification scope.
 	 *
 	 * @return the contract
 	 */
 	private static Contract scopedContract()
 	{
-		return ContractFixtures.contract().withScope(CertificationScope.LATEST_VERSIONS);
+		return ContractFixtures.contract().withScope(PromptCertificationScope.LATEST_VERSIONS);
 	}
 
 	/**
-	 * Verifies that a confirmation without a certification scope is refused.
+	 * Verifies that a confirmation without a prompt certification scope is refused.
 	 */
 	@Test(expectedExceptions = IllegalArgumentException.class, expectedExceptionsMessageRegExp = ".*scope.*")
-	public void confirmationRequiresCertificationScope()
+	public void confirmationRequiresScope()
 	{
 		// Requirement: R-C15
 		new CampaignEvent.Confirm(ContractFixtures.contract(), Builder.contractHash(), 17);
@@ -327,7 +327,7 @@ public final class TransitionsTest
 	}
 
 	/**
-	 * Verifies that only freezing a certification procedure spends an index, revisions, new measurement identities
+	 * Verifies that only freezing a prompt certification procedure spends an index, revisions, new measurement identities
 	 * and cancel-then-resume keep it spent, and a new campaign starts again from 1.
 	 * <p>
 	 * Two commits and the intervening revision, identity change and cancellation exercise index retention. Their
@@ -335,35 +335,35 @@ public final class TransitionsTest
 	 * gate, whose thresholds are checked separately by {@link CommitGateTest}. No harness, files or waits are needed.
 	 */
 	@Test
-	public void certificationIndexIsPermanent()
+	public void promptCertificationIndexIsPermanent()
 	{
 		// Requirement: R-S9
 		Campaign campaign = makeReady(new Builder().confirmed().build());
-		requireThat(campaign.nextCertificationIndex(), "beforeCommit").isEqualTo(1);
+		requireThat(campaign.nextPromptCertificationIndex(), "beforeCommit").isEqualTo(1);
 		campaign = Transitions.apply(campaign, commit(1));
 		requireThat(campaign.attempt(1).index(), "first").isEqualTo(1);
 
 		campaign = Transitions.apply(campaign, new CampaignEvent.Revise());
 		campaign = Transitions.apply(campaign, new CampaignEvent.Confirm(scopedContract(),
 			REVISED, 18));
-		requireThat(campaign.nextCertificationIndex(), "afterRevision").isEqualTo(2);
+		requireThat(campaign.nextPromptCertificationIndex(), "afterRevision").isEqualTo(2);
 
 		campaign = Transitions.apply(campaign, new CampaignEvent.ChangeMeasurement(changed(campaign,
 			MeasurementCondition.MODEL)));
 		campaign = Transitions.apply(campaign, CampaignEvent.Choose.of(Choice.NEW_IDENTITY));
 		campaign = Transitions.apply(campaign, new CampaignEvent.Cancel());
 		campaign = Transitions.apply(campaign, CampaignEvent.Choose.of(Choice.RESUME));
-		requireThat(campaign.nextCertificationIndex(), "afterResume").isEqualTo(2);
+		requireThat(campaign.nextPromptCertificationIndex(), "afterResume").isEqualTo(2);
 
 		campaign = makeReady(campaign);
 		campaign = Transitions.apply(campaign, commit(2));
 		requireThat(campaign.attempt(2).index(), "second").isEqualTo(2);
 		requireThat(campaign.attempt(2).procedure().boundaries().level(), "level").
-			isEqualTo(ErrorBudget.certificationLevel(2));
+			isEqualTo(ErrorBudget.promptCertificationLevel(2));
 
 		Campaign fresh = Campaign.start(campaign.header().withLifecycle(Lifecycle.ACTIVE), 8,
 			Builder.INCUMBENT, Builder.OBSERVED);
-		requireThat(fresh.nextCertificationIndex(), "newCampaign").isEqualTo(1);
+		requireThat(fresh.nextPromptCertificationIndex(), "newCampaign").isEqualTo(1);
 	}
 
 	/**
@@ -394,7 +394,7 @@ public final class TransitionsTest
 	}
 
 	/**
-	 * Returns the four outcomes for conditions outside the supported certification scope.
+	 * Returns the four outcomes for conditions outside the supported prompt certification scope.
 	 *
 	 * @return the rows
 	 */
@@ -411,7 +411,7 @@ public final class TransitionsTest
 	}
 
 	/**
-	 * Verifies that a scope condition known before a commit makes certification unavailable and blocks the commit.
+	 * Verifies that a scope condition known before a commit makes prompt certification unavailable and blocks the commit.
 	 *
 	 * @param outcome the scope condition's outcome
 	 */
@@ -424,10 +424,10 @@ public final class TransitionsTest
 
 		requireThat(campaign.attempts(), "attempts").isEmpty();
 		requireThat(campaign.outcome(), "outcome").isEqualTo(outcome);
-		requireThat(campaign.pending(), "pending").isEqualTo(new PendingDecision.CertificationUnavailable(outcome));
+		requireThat(campaign.pending(), "pending").isEqualTo(new PendingDecision.PromptCertificationUnavailable(outcome));
 		requireThat(campaign.lineage().unavailable(), "unavailable").containsExactly(List.of(outcome));
 		requireThat(campaign.choices(), "choices").
-			containsExactly(List.of(Choice.ACCEPT_WITHOUT_CERTIFICATION, Choice.STOP));
+			containsExactly(List.of(Choice.ACCEPT_WITHOUT_PROMPT_CERTIFICATION, Choice.STOP));
 		requireThat(CommitGate.isCommitDue(campaign), "isCommitDue").isFalse();
 	}
 
@@ -441,17 +441,17 @@ public final class TransitionsTest
 	public void scopeConditionEndsAttempt(Outcome outcome)
 	{
 		// Requirement: R-C6, R-F5
-		Campaign campaign = new Builder().confirmed().working(1).certificationAttempt(1).
+		Campaign campaign = new Builder().confirmed().working(1).promptCertificationAttempt(1).
 			cell("formatting", 40, 0).cell("safety", 30, 1).build();
 		campaign = TransitionSteps.assign(campaign, Purpose.FORMAL, "safety");
 		TrialKey inFlight = TransitionSteps.last(campaign);
 		campaign = Transitions.apply(campaign, new CampaignEvent.Start(inFlight));
 		campaign = Transitions.apply(campaign, new CampaignEvent.ReportUnavailable(outcome));
 
-		CertificationAttempt attempt = campaign.attempt(1);
+		PromptCertificationAttempt attempt = campaign.attempt(1);
 		requireThat(attempt.outcome(), "attempt.outcome").isEqualTo(outcome);
 		requireThat(attempt.count("safety"), "kept").isEqualTo(counts(30, 1));
-		requireThat(campaign.nextCertificationIndex(), "nextCertificationIndex").isEqualTo(2);
+		requireThat(campaign.nextPromptCertificationIndex(), "nextPromptCertificationIndex").isEqualTo(2);
 		requireThat(campaign.lineage().unavailable(), "unavailable").containsExactly(List.of(outcome));
 		requireThat(Scheduler.plan(campaign, NOW, 8), "plan").isEmpty();
 
@@ -474,7 +474,7 @@ public final class TransitionsTest
 		requireThat(campaign.isConfirmed(), "confirmed").isFalse();
 		requireThat(campaign.outcome(), "outcome").isEqualTo(Outcome.INELIGIBLE_TRIAL_EFFECT);
 		requireThat(campaign.pending(), "pending").
-			isEqualTo(new PendingDecision.CertificationUnavailable(Outcome.INELIGIBLE_TRIAL_EFFECT));
+			isEqualTo(new PendingDecision.PromptCertificationUnavailable(Outcome.INELIGIBLE_TRIAL_EFFECT));
 		requireThat(campaign.attempts(), "attempts").isEmpty();
 		requireThat(campaign.choices(), "choices").containsExactly(List.of(Choice.STOP));
 
@@ -483,15 +483,15 @@ public final class TransitionsTest
 	}
 
 	/**
-	 * Verifies that a certification-unavailable condition survives stop and resume, so freezing a certification
-	 * procedure remains unavailable.
+	 * Verifies that a prompt-certification-unavailable condition survives stop and resume, so freezing a prompt
+	 * certification procedure remains unavailable.
 	 */
 	@Test
 	public void unavailabilitySurvivesResume()
 	{
 		// Requirement: R-F5
 		Campaign campaign = new Builder().confirmed().working(1).readyDevelopment().readyBaseline().
-			certificationAttempt(1).cell("safety", 30, 1).build();
+			promptCertificationAttempt(1).cell("safety", 30, 1).build();
 		campaign = Transitions.apply(campaign, new CampaignEvent.ReportUnavailable(
 			Outcome.INELIGIBLE_TRIAL_EFFECT));
 		campaign = Transitions.apply(campaign, CampaignEvent.Choose.of(Choice.STOP));
@@ -501,7 +501,7 @@ public final class TransitionsTest
 		requireThat(campaign.lineage().unavailable(), "unavailable").
 			containsExactly(List.of(Outcome.INELIGIBLE_TRIAL_EFFECT));
 		requireThat(campaign.pending(), "pending").
-			isEqualTo(new PendingDecision.CertificationUnavailable(Outcome.INELIGIBLE_TRIAL_EFFECT));
+			isEqualTo(new PendingDecision.PromptCertificationUnavailable(Outcome.INELIGIBLE_TRIAL_EFFECT));
 		requireThat(CommitGate.isCommitDue(campaign), "isCommitDue").isFalse();
 	}
 
@@ -736,7 +736,7 @@ public final class TransitionsTest
 	public void retryKeepsCompletedOutcomes()
 	{
 		// Requirement: R-E1, R-E5
-		Campaign campaign = new Builder().confirmed().working(1).readyBaseline().certificationAttempt(1).build();
+		Campaign campaign = new Builder().confirmed().working(1).readyBaseline().promptCertificationAttempt(1).build();
 		campaign = TransitionSteps.assign(campaign, Purpose.FORMAL, "safety");
 		TrialKey first = TransitionSteps.last(campaign);
 		campaign = TransitionSteps.assign(campaign, Purpose.FORMAL, "safety");
@@ -744,7 +744,7 @@ public final class TransitionsTest
 		campaign = TransitionSteps.run(campaign, second, Verdict.PASS);
 		LogicalTrial completed = campaign.trials().getLast();
 		campaign = failToLimit(campaign, first);
-		CertificationAttempt before = campaign.attempt(1);
+		PromptCertificationAttempt before = campaign.attempt(1);
 		requireThat(before.count("safety"), "waitingCounts").isEqualTo(CellCounts.EMPTY);
 
 		campaign = Transitions.apply(campaign, CampaignEvent.Choose.of(Choice.RETRY));
@@ -895,7 +895,7 @@ public final class TransitionsTest
 	public void newIdentityEndsAttempt()
 	{
 		// Requirement: R-M5
-		Campaign campaign = new Builder().confirmed().working(1).certificationAttempt(1).
+		Campaign campaign = new Builder().confirmed().working(1).promptCertificationAttempt(1).
 			cell("safety", 30, 0).build();
 		MeasurementIdentity observed = changed(campaign, MeasurementCondition.EVALUATOR);
 		campaign = Transitions.apply(campaign, new CampaignEvent.ChangeMeasurement(observed));
@@ -905,7 +905,7 @@ public final class TransitionsTest
 		requireThat(campaign.attempt(1).outcome(), "outcome").isEqualTo(Outcome.TESTING_ENVIRONMENT_CHANGED);
 		requireThat(campaign.attempt(1).count("safety"), "kept").isEqualTo(counts(30, 0));
 		requireThat(campaign.runningAttempt().isEmpty(), "runningAttempt.isEmpty()").isTrue();
-		requireThat(campaign.nextCertificationIndex(), "nextCertificationIndex").isEqualTo(2);
+		requireThat(campaign.nextPromptCertificationIndex(), "nextPromptCertificationIndex").isEqualTo(2);
 		requireThat(campaign.identity(), "identity").isEqualTo(observed);
 		requireThat(campaign.baseline().index(), "baseline").isEqualTo(2);
 		requireThat(campaign.development().series(), "series").isEqualTo(2);
@@ -925,7 +925,7 @@ public final class TransitionsTest
 		MeasurementIdentity initial = Builder.confirmedIdentity("model-a").extendWith(new MeasurementIdentity(
 			Map.of(MeasurementCondition.TOOL_OUTPUT_LIMIT, "original-limit")));
 		Campaign before = new Builder().identity(initial).confirmed().working(1).development("safety", 7, 1).
-			baseline("safety", 9, 2).certificationAttempt(1).cell("safety", 30, 0).build();
+			baseline("safety", 9, 2).promptCertificationAttempt(1).cell("safety", 30, 0).build();
 		before = TransitionSteps.assign(before, Purpose.FORMAL, "safety");
 		MeasurementIdentity observed = changed(before, condition);
 		Campaign campaign = Transitions.apply(before, new CampaignEvent.ChangeMeasurement(observed));
@@ -940,7 +940,7 @@ public final class TransitionsTest
 		requireThat(campaign.attempt(1).isRunning(), "running").isTrue();
 		requireThat(campaign.attempt(1).formalStream(), "formalStream").isEqualTo(before.attempt(1).formalStream());
 		requireThat(campaign.trials(), "pendingTestCases").isEqualTo(before.trials());
-		requireThat(campaign.nextCertificationIndex(), "nextIndex").isEqualTo(2);
+		requireThat(campaign.nextPromptCertificationIndex(), "nextIndex").isEqualTo(2);
 		campaign = Transitions.apply(campaign, new CampaignEvent.ChangeMeasurement(observed));
 		requireThat(campaign.pending(), "acceptedChange").isNull();
 		MeasurementIdentity unknown = observed.replaceWith(new MeasurementIdentity(Map.of(condition,
@@ -1035,7 +1035,7 @@ public final class TransitionsTest
 	public void restoreContinuesAttempt()
 	{
 		// Requirement: R-M5
-		Campaign campaign = new Builder().confirmed().working(1).certificationAttempt(1).
+		Campaign campaign = new Builder().confirmed().working(1).promptCertificationAttempt(1).
 			cell("safety", 30, 0).build();
 		campaign = Transitions.apply(campaign, new CampaignEvent.ChangeMeasurement(changed(campaign,
 			MeasurementCondition.MODEL)));
@@ -1075,14 +1075,14 @@ public final class TransitionsTest
 
 	/**
 	 * Verifies that a revision creates a new lineage with a new baseline, keeps earlier lineages and continues the
-	 * certification index.
+	 * prompt certification index.
 	 */
 	@Test
 	public void revisionCreatesLineage()
 	{
 		// Requirement: R-L2
 		Campaign campaign = new Builder().confirmed().readyDevelopment().readyBaseline().
-			certificationAttempt(1).outcome(Outcome.BELOW_MINIMUM).build();
+			promptCertificationAttempt(1).outcome(Outcome.BELOW_MINIMUM).build();
 		campaign = Transitions.apply(campaign, new CampaignEvent.Revise());
 		requireThat(campaign.revisionRequested(), "revisionRequested").isTrue();
 		requireThat(Scheduler.plan(campaign, NOW, 8), "plan").isEmpty();
@@ -1096,7 +1096,7 @@ public final class TransitionsTest
 		requireThat(campaign.baseline().index(), "baseline").isEqualTo(2);
 		requireThat(campaign.baseline().count("safety"), "baselineCounts").isEqualTo(CellCounts.EMPTY);
 		requireThat(campaign.development().count("safety"), "developmentCounts").isEqualTo(CellCounts.EMPTY);
-		requireThat(campaign.nextCertificationIndex(), "nextCertificationIndex").isEqualTo(2);
+		requireThat(campaign.nextPromptCertificationIndex(), "nextPromptCertificationIndex").isEqualTo(2);
 		requireThat(campaign.revisionRequested(), "revised").isFalse();
 	}
 
@@ -1152,7 +1152,7 @@ public final class TransitionsTest
 	public void revisionStopsAttemptAtSafeCheckpoint()
 	{
 		// Requirement: R-L3
-		Campaign campaign = new Builder().confirmed().working(1).certificationAttempt(1).
+		Campaign campaign = new Builder().confirmed().working(1).promptCertificationAttempt(1).
 			cell("safety", 30, 0).build();
 		campaign = TransitionSteps.assign(campaign, Purpose.FORMAL, "safety");
 		TrialKey inFlight = TransitionSteps.last(campaign);
@@ -1225,7 +1225,7 @@ public final class TransitionsTest
 		Campaign campaign = new Builder().confirmed().working(1).pending(unowned).
 			lifecycle(Lifecycle.CANCELLED).build();
 		campaign = Transitions.apply(campaign,
-			CampaignEvent.Choose.of(Choice.ACCEPT_WITHOUT_CERTIFICATION));
+			CampaignEvent.Choose.of(Choice.ACCEPT_WITHOUT_PROMPT_CERTIFICATION));
 		requireThat(campaign.lifecycle(), "lifecycle").isEqualTo(Lifecycle.FINISHED);
 		requireThat(campaign.pendingDecisions(), "pendingDecisions").isEqualTo(List.of(unowned));
 	}

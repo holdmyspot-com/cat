@@ -23,7 +23,7 @@ import java.util.Optional;
  * @param passRate    the estimated pass rate
  * @param improvement the improvement over the incumbent
  * @param comparison  the comparison with the minimum pass rate
- * @param errorBars   the error bars; the one-sided certification bound is kept apart from descriptive two-sided
+ * @param errorBars   the error bars; the one-sided prompt certification bound is kept apart from descriptive two-sided
  *   intervals
  * @param harness   the harness if the report covers more than one harness
  */
@@ -90,7 +90,7 @@ public record CellReport(String cell, int passes, int trials, PassRate passRate,
 	 * <p>
 	 * If {@code unavailable} is not null, every other component is null. Otherwise a component is null when its
 	 * evidence is absent: the incumbent's counts for a baseline that the campaign no longer holds, the state and the
-	 * frozen bounds outside a certification attempt.
+	 * frozen bounds outside a prompt certification attempt.
 	 * <p>
 	 * <b>Thread Safety:</b> This class is thread-safe.
 	 *
@@ -149,9 +149,9 @@ public record CellReport(String cell, int passes, int trials, PassRate passRate,
 	/**
 	 * The comparison with the minimum pass rate.
 	 * <p>
-	 * In development, {@code state} is always {@code not certified} and {@code commitGate} says whether the cell
-	 * meets the commit gate. In a certification attempt, {@code state} is the minimum-pass-rate part's
-	 * {@code certified}, {@code clearly below} or {@code undecided}, the bounds hold the attempt's level,
+	 * In development, {@code state} is always {@code prompt not certified} and {@code commitGate} says whether the cell
+	 * meets the commit gate. In a prompt certification attempt, {@code state} is the minimum-pass-rate part's
+	 * {@code prompt certified}, {@code clearly below} or {@code undecided}, the bounds hold the attempt's level,
 	 * {@code controls} and {@code incumbents} hold each assertion's control and incumbent comparisons, and
 	 * {@code cellState} decides the cell from both parts.
 	 * <p>
@@ -163,11 +163,11 @@ public record CellReport(String cell, int passes, int trials, PassRate passRate,
 	 * @param reasons why a development cell does not meet the commit gate, empty if it meets it or the phase is formal
 	 * @param lowerBound the one-sided lower confidence bound {@code LC} at {@code α_i}, or {@code null} in development
 	 * @param upperBound the one-sided upper confidence bound at {@code α_i}, or {@code null} in development
-	 * @param alpha the attempt's certification level {@code α_i}, or {@code null} in development
+	 * @param alpha the attempt's prompt certification level {@code α_i}, or {@code null} in development
 	 * @param controls each assertion's control comparison in contract order, empty in development
 	 * @param incumbents each assertion's incumbent comparison in contract order, empty in development or when the
 	 *   candidate is the incumbent
-	 * @param cellState the cell's {@code certified}, {@code clearly below}, {@code below control},
+	 * @param cellState the cell's {@code prompt certified}, {@code clearly below}, {@code below control},
 	 *   {@code below incumbent}, {@code inconclusive} or {@code undecided}, or {@code null} in development
 	 */
 	public record Threshold(String state, BigDecimal minimumPassRate, String commitGate, List<String> reasons,
@@ -183,7 +183,7 @@ public record CellReport(String cell, int passes, int trials, PassRate passRate,
 		 * @param reasons why a development cell does not meet the commit gate
 		 * @param lowerBound the one-sided lower confidence bound {@code LC} at {@code α_i}
 		 * @param upperBound the one-sided upper confidence bound at {@code α_i}
-		 * @param alpha the attempt's certification level {@code α_i}
+		 * @param alpha the attempt's prompt certification level {@code α_i}
 		 * @param controls each assertion's control comparison in contract order
 		 * @param incumbents each assertion's incumbent comparison in contract order
 		 * @param cellState the cell's state, or {@code null} in development
@@ -204,7 +204,7 @@ public record CellReport(String cell, int passes, int trials, PassRate passRate,
 	}
 
 	/**
-	 * One assertion's comparison between the candidate and its reference trials in a certification attempt: the
+	 * One assertion's comparison between the candidate and its reference trials in a prompt certification attempt: the
 	 * control trials or the incumbent trials.
 	 * <p>
 	 * <b>Thread Safety:</b> This class is thread-safe.

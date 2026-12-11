@@ -10,7 +10,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Outcome;
 import com.holdmyspot.cat.common.optimizer.campaign.PairCounts;
 import com.holdmyspot.cat.common.optimizer.campaign.test.Boundaries;
 import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.Generator;
@@ -152,7 +152,7 @@ public final class RemainingWorkTest
 
 	/**
 	 * Verifies that the commit gate counts only the development cells while the incumbent baseline and the next attempt
-	 * count every cell of the certification scope.
+	 * count every cell of the prompt certification scope.
 	 */
 	@Test
 	public void developmentWorkCoversScopeCells()
@@ -172,15 +172,15 @@ public final class RemainingWorkTest
 		requireThat(work.total(), "latestTotal").isEqualTo(1058);
 
 		// weakest cell: commit gate 200, baseline 2 × 50 = 100, next attempt 2 × 93 = 186; total = 486
-		Contract weakest = latest.withScope(CertificationScope.WEAKEST_CELL);
+		Contract weakest = latest.withScope(PromptCertificationScope.WEAKEST_CELL);
 		RemainingWork weakestWork = RemainingWork.of(new Builder().confirmed(weakest, 1).working(1).build());
 		requireThat(entries(weakestWork, TierFixtures.BIG_LOW), "outsideScope").isEmpty();
 		requireThat(weakestWork.total(), "weakestTotal").isEqualTo(486);
 	}
 
 	/**
-	 * Verifies that a development cell outside the certification scope adds its commit gate minimum and nothing else,
-	 * and follows its base cell in the entries.
+	 * Verifies that a development cell outside the prompt certification scope adds its commit gate minimum and nothing
+	 * else, and follows its base cell in the entries.
 	 */
 	@Test
 	public void outsideScopeCellAddsCommitGate()
@@ -191,8 +191,8 @@ public final class RemainingWorkTest
 		//   baseline 50 in each of the 2 scope cells                                    = 100
 		//   next attempt (i = 2) 117 in each of the 2 scope cells                       = 234
 		//   total = 634
-		Contract weakest = TierFixtures.tieredContract().withScope(CertificationScope.WEAKEST_CELL);
-		Campaign campaign = new Builder().confirmed(weakest, 1).working(1).certificationAttempt(1).
+		Contract weakest = TierFixtures.tieredContract().withScope(PromptCertificationScope.WEAKEST_CELL);
+		Campaign campaign = new Builder().confirmed(weakest, 1).working(1).promptCertificationAttempt(1).
 			failure(draw(weakest, TierFixtures.BIG_MEDIUM)).outcome(Outcome.INCONCLUSIVE).build();
 		RemainingWork work = RemainingWork.of(campaign);
 
@@ -219,7 +219,7 @@ public final class RemainingWorkTest
 		//   total = 1302
 		String limited = TierFixtures.BIG_LOW + "/tool-output-5000";
 		Contract contract = TierFixtures.tieredContract();
-		Campaign campaign = new Builder().confirmed(contract, 1).working(1).certificationAttempt(1).
+		Campaign campaign = new Builder().confirmed(contract, 1).working(1).promptCertificationAttempt(1).
 			failure(draw(contract, limited)).outcome(Outcome.INCONCLUSIVE).build();
 		RemainingWork work = RemainingWork.of(campaign);
 
@@ -243,7 +243,7 @@ public final class RemainingWorkTest
 		//   next attempt (i = 2) 117 in each of the 6 scope cells                          = 702
 		//   total = 1302
 		Contract contract = TierFixtures.tieredContract();
-		Campaign campaign = new Builder().confirmed(contract, 1).working(1).certificationAttempt(1).
+		Campaign campaign = new Builder().confirmed(contract, 1).working(1).promptCertificationAttempt(1).
 			failure(draw(contract, TierFixtures.BIG_MEDIUM)).outcome(Outcome.INCONCLUSIVE).build();
 		RemainingWork work = RemainingWork.of(campaign);
 
@@ -278,7 +278,7 @@ public final class RemainingWorkTest
 	}
 
 	/**
-	 * Verifies that the next attempt's minimum follows the certification index.
+	 * Verifies that the next attempt's minimum follows the prompt certification index.
 	 */
 	@Test
 	public void developmentNextAttemptUsesNextIndex()
@@ -287,7 +287,7 @@ public final class RemainingWorkTest
 		// attempt 1 ended; the next attempt is 2, whose all-pass minimum is 117 per cell.
 		// commit gate and baseline are met, so total = 117 + 117 + 117 = 351
 		Campaign campaign = new Builder().confirmed().working(1).readyDevelopment().readyBaseline().
-			certificationAttempt(1).outcome(Outcome.INCONCLUSIVE).build();
+			promptCertificationAttempt(1).outcome(Outcome.INCONCLUSIVE).build();
 		RemainingWork work = RemainingWork.of(campaign);
 		requireThat(work.phase(), "phase").isEqualTo(Phase.DEVELOPMENT);
 		requireThat(trials(work, "formatting", Kind.NEXT_ATTEMPT), "formattingNext").isEqualTo(117);
@@ -316,13 +316,13 @@ public final class RemainingWorkTest
 		//             cover the 105 control trials -> 105, and the 105 incumbent trials -> 105
 		// total = 40 + 110 + 105 + 10 + 105 + 105 = 475
 		Campaign campaign = new Builder().confirmed().working(1).readyDevelopment().readyBaseline().
-			certificationAttempt(1).boundaries(ReportBoundaries.paired()).cell("formatting", 60, 0).
+			promptCertificationAttempt(1).boundaries(ReportBoundaries.paired()).cell("formatting", 60, 0).
 			cell("plain_list", 100, 0).cell("safety", 140, 1).build();
 		RemainingWork work = RemainingWork.of(campaign);
 		requireThat(work.phase(), "phase").isEqualTo(Phase.FORMAL);
-		requireThat(trials(work, "formatting", Kind.CERTIFICATION), "formatting").isEqualTo(40);
+		requireThat(trials(work, "formatting", Kind.PROMPT_CERTIFICATION), "formatting").isEqualTo(40);
 		requireThat(trials(work, "formatting", Kind.CONTROL), "formattingControl").isEqualTo(110);
-		requireThat(trials(work, "safety", Kind.CERTIFICATION), "safety").isEqualTo(10);
+		requireThat(trials(work, "safety", Kind.PROMPT_CERTIFICATION), "safety").isEqualTo(10);
 		requireThat(trials(work, "formatting", Kind.INCUMBENT), "formattingIncumbent").isEqualTo(105);
 		requireThat(trials(work, "safety", Kind.CONTROL), "safetyControl").isEqualTo(105);
 		requireThat(trials(work, "safety", Kind.INCUMBENT), "safetyIncumbent").isEqualTo(105);
@@ -349,7 +349,7 @@ public final class RemainingWorkTest
 		comparisons.put("uses_requested_tone", new PairCounts(40, 0, 0, 0));
 		comparisons.put(TestCase.EXPECTED_OUTCOME, new PairCounts(0, 40, 0, 0));
 		Campaign campaign = new Builder().confirmed().readyDevelopment().readyBaseline().
-			certificationAttempt(1).boundaries(ReportBoundaries.paired()).cell("formatting", 100, 0).
+			promptCertificationAttempt(1).boundaries(ReportBoundaries.paired()).cell("formatting", 100, 0).
 			controlPairing("formatting", new Pairing(unpaired(60), comparisons)).
 			cell("plain_list", 100, 0).cell("safety", 100, 0).build();
 		RemainingWork work = RemainingWork.of(campaign);
@@ -360,7 +360,7 @@ public final class RemainingWorkTest
 
 	/**
 	 * Verifies that at a minimum pass rate of 0.95, which implies the control and incumbent comparisons, an unresolved
-	 * cell needs only the formal trials of its minimum-pass-rate part, and a certified cell needs nothing.
+	 * cell needs only the formal trials of its minimum-pass-rate part, and a prompt certified cell needs nothing.
 	 */
 	@Test
 	public void formalImpliedComparisonsNeedNoPairs()
@@ -372,11 +372,12 @@ public final class RemainingWorkTest
 		// safety:     S = 140, F = 1 -> certifies at S = 150 -> 10
 		// total = 40 + 10 = 50
 		Campaign campaign = new Builder().confirmed().working(1).readyDevelopment().readyBaseline().
-			certificationAttempt(1).boundaries(ReportBoundaries.boundaries()).cell("formatting", 60, 0).
+			promptCertificationAttempt(1).boundaries(ReportBoundaries.boundaries()).cell("formatting", 60, 0).
 			cell("plain_list", 100, 0).cell("safety", 140, 1).build();
 		RemainingWork work = RemainingWork.of(campaign);
-		requireThat(work.entries(), "entries").isEqualTo(List.of(new Entry("formatting", Kind.CERTIFICATION, 40, null),
-			new Entry("safety", Kind.CERTIFICATION, 10, null)));
+		requireThat(work.entries(), "entries").isEqualTo(List.of(new Entry("formatting", Kind.PROMPT_CERTIFICATION, 40,
+			null),
+			new Entry("safety", Kind.PROMPT_CERTIFICATION, 10, null)));
 		requireThat(work.total(), "total").isEqualTo(50);
 	}
 
@@ -398,7 +399,7 @@ public final class RemainingWorkTest
 		comparisons.put("uses_requested_tone", new PairCounts(10, 0, 0, 0));
 		comparisons.put(TestCase.EXPECTED_OUTCOME, new PairCounts(10, 0, 0, 0));
 		Campaign campaign = new Builder().confirmed().readyDevelopment().readyBaseline().
-			certificationAttempt(1).boundaries(Boundaries.decision(100, 100, 50, 5, neutral,
+			promptCertificationAttempt(1).boundaries(Boundaries.decision(100, 100, 50, 5, neutral,
 				Boundaries.PAIRED_MINIMUM_PASS_RATE)).
 			cell("formatting", 100, 0).
 			controlPairing("formatting", new Pairing(unpaired(90), comparisons)).
@@ -438,9 +439,9 @@ public final class RemainingWorkTest
 	}
 
 	/**
-	 * Returns a campaign whose certification attempt compares the formatting cell's assertions with control trials,
-	 * with one undecided comparison and a passed {@value TestCase#EXPECTED_OUTCOME} comparison. The candidate is the
-	 * incumbent, so the cell needs no incumbent trials.
+	 * Returns a campaign whose prompt certification attempt compares the formatting cell's assertions with control
+	 * trials, with one undecided comparison and a passed {@value TestCase#EXPECTED_OUTCOME} comparison. The candidate is
+	 * the incumbent, so the cell needs no incumbent trials.
 	 *
 	 * @param undecided the pairs of {@code uses_requested_tone}
 	 * @param passes the formatting cell's passes, each paired
@@ -451,7 +452,7 @@ public final class RemainingWorkTest
 		Map<String, PairCounts> comparisons = new LinkedHashMap<>();
 		comparisons.put("uses_requested_tone", undecided);
 		comparisons.put(TestCase.EXPECTED_OUTCOME, new PairCounts(0, passes, 0, 0));
-		return new Builder().confirmed().readyDevelopment().readyBaseline().certificationAttempt(1).
+		return new Builder().confirmed().readyDevelopment().readyBaseline().promptCertificationAttempt(1).
 			boundaries(ReportBoundaries.paired()).cell("formatting", Math.max(100, passes), 0).
 			controlPairing("formatting", new Pairing(List.of(), comparisons)).
 			cell("plain_list", 100, 0).cell("safety", 100, 0).build();
@@ -476,7 +477,7 @@ public final class RemainingWorkTest
 		comparisons.put("uses_requested_tone", new PairCounts(40, 0, 0, 0));
 		comparisons.put(TestCase.EXPECTED_OUTCOME, new PairCounts(0, 40, 0, 0));
 		Campaign campaign = new Builder().confirmed().working(1).readyDevelopment().readyBaseline().
-			certificationAttempt(1).boundaries(ReportBoundaries.paired()).cell("formatting", 100, 0).
+			promptCertificationAttempt(1).boundaries(ReportBoundaries.paired()).cell("formatting", 100, 0).
 			controlPairing("formatting", new Pairing(unpaired(60), comparisons)).
 			incumbentPairing("formatting", new Pairing(unpaired(60), comparisons)).
 			cell("plain_list", 100, 0).cell("safety", 100, 0).build();
@@ -509,7 +510,7 @@ public final class RemainingWorkTest
 		incumbent.put("uses_requested_tone", new PairCounts(10, 0, 0, 0));
 		incumbent.put(TestCase.EXPECTED_OUTCOME, new PairCounts(10, 0, 0, 0));
 		Campaign campaign = new Builder().confirmed().working(1).readyDevelopment().readyBaseline().
-			certificationAttempt(1).boundaries(Boundaries.decision(100, 100, 50, 5, neutral,
+			promptCertificationAttempt(1).boundaries(Boundaries.decision(100, 100, 50, 5, neutral,
 				Boundaries.PAIRED_MINIMUM_PASS_RATE)).
 			cell("formatting", 100, 0).
 			controlPairing("formatting", new Pairing(unpaired(90), control)).
@@ -537,7 +538,7 @@ public final class RemainingWorkTest
 	}
 
 	/**
-	 * Verifies that a certified cell and a clearly-below cell need no further trials.
+	 * Verifies that a prompt certified cell and a clearly-below cell need no further trials.
 	 */
 	@Test
 	public void formalResolvedCellsNeedNothing()
@@ -547,7 +548,7 @@ public final class RemainingWorkTest
 		// safety:                   S = 0,   F = 6 is clearly below (any S <= 294 at F = 6)
 		// no cell is unresolved, so the minimum is 0
 		Campaign campaign = new Builder().confirmed().working(1).readyDevelopment().readyBaseline().
-			certificationAttempt(1).boundaries(ReportBoundaries.boundaries()).cell("formatting", 100, 0).
+			promptCertificationAttempt(1).boundaries(ReportBoundaries.boundaries()).cell("formatting", 100, 0).
 			cell("plain_list", 100, 0).cell("safety", 0, 6).build();
 		RemainingWork work = RemainingWork.of(campaign);
 		requireThat(work.entries(), "entries").isEmpty();
@@ -564,7 +565,7 @@ public final class RemainingWorkTest
 		// safety: S = 200, F = 5 (n = 205 < cap 300). Certifying needs 100 + 50*5 = 350 passes, which no state with
 		// 5 failures reaches within cap 300 (at most 295 passes), so it is not clearly below and not reachable.
 		Campaign campaign = new Builder().confirmed().working(1).readyDevelopment().readyBaseline().
-			certificationAttempt(1).boundaries(ReportBoundaries.boundaries()).cell("formatting", 60, 0).
+			promptCertificationAttempt(1).boundaries(ReportBoundaries.boundaries()).cell("formatting", 60, 0).
 			cell("safety", 200, 5).build();
 		RemainingWork work = RemainingWork.of(campaign);
 		Entry safety = null;

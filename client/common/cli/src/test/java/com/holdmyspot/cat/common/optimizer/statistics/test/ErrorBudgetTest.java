@@ -36,41 +36,41 @@ public final class ErrorBudgetTest
 	}
 
 	/**
-	 * Verifies that certification attempt {@code i} receives {@code alpha_i = 0.04 / (i(i + 1))}.
+	 * Verifies that prompt certification attempt {@code i} receives {@code alpha_i = 0.04 / (i(i + 1))}.
 	 */
 	@Test
-	public void certificationLevelsFollowSeries()
+	public void promptCertificationLevelsFollowSeries()
 	{
 		// Requirement: R-S1
-		requireThat(ErrorBudget.certificationLevel(1).threshold(), "alpha1").isEqualTo(BigInteger.valueOf(50));
-		requireThat(ErrorBudget.certificationLevel(2).threshold(), "alpha2").isEqualTo(BigInteger.valueOf(150));
-		requireThat(ErrorBudget.certificationLevel(3).threshold(), "alpha3").isEqualTo(BigInteger.valueOf(300));
-		requireThat(ErrorBudget.certificationLevel(4).threshold(), "alpha4").isEqualTo(BigInteger.valueOf(500));
-		requireThat(ErrorBudget.certificationLevel(5).threshold(), "alpha5").isEqualTo(BigInteger.valueOf(750));
-		requireThat(ErrorBudget.certificationLevel(10).threshold(), "alpha10").isEqualTo(BigInteger.valueOf(2750));
-		requireThat(ErrorBudget.certificationLevel(50).threshold(), "alpha50").
+		requireThat(ErrorBudget.promptCertificationLevel(1).threshold(), "alpha1").isEqualTo(BigInteger.valueOf(50));
+		requireThat(ErrorBudget.promptCertificationLevel(2).threshold(), "alpha2").isEqualTo(BigInteger.valueOf(150));
+		requireThat(ErrorBudget.promptCertificationLevel(3).threshold(), "alpha3").isEqualTo(BigInteger.valueOf(300));
+		requireThat(ErrorBudget.promptCertificationLevel(4).threshold(), "alpha4").isEqualTo(BigInteger.valueOf(500));
+		requireThat(ErrorBudget.promptCertificationLevel(5).threshold(), "alpha5").isEqualTo(BigInteger.valueOf(750));
+		requireThat(ErrorBudget.promptCertificationLevel(10).threshold(), "alpha10").isEqualTo(BigInteger.valueOf(2750));
+		requireThat(ErrorBudget.promptCertificationLevel(50).threshold(), "alpha50").
 			isEqualTo(BigInteger.valueOf(63_750));
-		requireThat(ErrorBudget.certificationLevel(100).threshold(), "alpha100").
+		requireThat(ErrorBudget.promptCertificationLevel(100).threshold(), "alpha100").
 			isEqualTo(BigInteger.valueOf(252_500));
 	}
 
 	/**
-	 * Verifies that the displayed certification probabilities round to the reference percentages per attempt.
+	 * Verifies that the displayed prompt certification probabilities round to the reference percentages per attempt.
 	 */
 	@Test
-	public void certificationProbabilitiesMatchTable()
+	public void promptCertificationProbabilitiesMatch()
 	{
 		// Requirement: R-S1
-		requireThat(ErrorBudget.certificationLevel(1).probability(), "alpha1").isEqualTo(0.02);
-		requireThat(ErrorBudget.certificationLevel(2).probability(), "alpha2").isBetween(0.006_665, 0.006_675);
-		requireThat(ErrorBudget.certificationLevel(3).probability(), "alpha3").isBetween(0.003_325, 0.003_335);
-		requireThat(ErrorBudget.certificationLevel(4).probability(), "alpha4").isBetween(0.001_995, 0.002_005);
-		requireThat(ErrorBudget.certificationLevel(5).probability(), "alpha5").isBetween(0.001_325, 0.001_335);
-		requireThat(ErrorBudget.certificationLevel(10).probability(), "alpha10").
+		requireThat(ErrorBudget.promptCertificationLevel(1).probability(), "alpha1").isEqualTo(0.02);
+		requireThat(ErrorBudget.promptCertificationLevel(2).probability(), "alpha2").isBetween(0.006_665, 0.006_675);
+		requireThat(ErrorBudget.promptCertificationLevel(3).probability(), "alpha3").isBetween(0.003_325, 0.003_335);
+		requireThat(ErrorBudget.promptCertificationLevel(4).probability(), "alpha4").isBetween(0.001_995, 0.002_005);
+		requireThat(ErrorBudget.promptCertificationLevel(5).probability(), "alpha5").isBetween(0.001_325, 0.001_335);
+		requireThat(ErrorBudget.promptCertificationLevel(10).probability(), "alpha10").
 			isBetween(0.000_363_5, 0.000_364_5);
-		requireThat(ErrorBudget.certificationLevel(50).probability(), "alpha50").
+		requireThat(ErrorBudget.promptCertificationLevel(50).probability(), "alpha50").
 			isBetween(0.000_015_65, 0.000_015_75);
-		requireThat(ErrorBudget.certificationLevel(100).probability(), "alpha100").
+		requireThat(ErrorBudget.promptCertificationLevel(100).probability(), "alpha100").
 			isBetween(0.000_003_955, 0.000_003_965);
 	}
 
@@ -88,7 +88,7 @@ public final class ErrorBudgetTest
 
 	/**
 	 * Verifies that each cell's incumbent bounds use {@code gamma_b / K}, where {@code b} numbers the baseline
-	 * independently of the certification index.
+	 * independently of the prompt certification index.
 	 */
 	@Test
 	public void incumbentLevelDividesByCells()
@@ -112,7 +112,7 @@ public final class ErrorBudgetTest
 		Sum sum = new Sum(BigInteger.ZERO, BigInteger.ONE);
 		for (int index = 1; index <= indexes; ++index)
 		{
-			sum = sum.plus(1, ErrorBudget.certificationLevel(index));
+			sum = sum.plus(1, ErrorBudget.promptCertificationLevel(index));
 			// The improvement and incumbent levels are spent once per cell.
 			sum = sum.plus(cells, ErrorBudget.improvementLevel(index, cells));
 			sum = sum.plus(cells, ErrorBudget.incumbentLevel(index, cells));
@@ -131,16 +131,16 @@ public final class ErrorBudgetTest
 		// Requirement: R-S1
 		BigInteger index = BigInteger.valueOf(Integer.MAX_VALUE);
 		BigInteger expected = BigInteger.valueOf(25).multiply(index).multiply(index.add(BigInteger.ONE));
-		requireThat(ErrorBudget.certificationLevel(Integer.MAX_VALUE).threshold(), "threshold").isEqualTo(expected);
+		requireThat(ErrorBudget.promptCertificationLevel(Integer.MAX_VALUE).threshold(), "threshold").isEqualTo(expected);
 	}
 
 	/**
-	 * Verifies that certification indexes start at 1.
+	 * Verifies that prompt certification indexes start at 1.
 	 */
 	@Test(expectedExceptions = IllegalArgumentException.class)
-	public void rejectsCertificationIndexZero()
+	public void rejectsPromptCertificationIndexZero()
 	{
-		ErrorBudget.certificationLevel(0);
+		ErrorBudget.promptCertificationLevel(0);
 	}
 
 	/**

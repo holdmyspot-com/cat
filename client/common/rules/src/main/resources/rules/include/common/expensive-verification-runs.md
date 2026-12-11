@@ -39,7 +39,7 @@
 	does not delay the run it was meant to speed up.
 - A run that a newer run supersedes stops consuming time and resources once nothing needs its result, when the agent
 	started it, while a run that someone else started is left to its owner.
-<!-- A long end-to-end evaluation that had reached certification was discarded because a new release superseded the
+<!-- A long end-to-end evaluation that had reached prompt certification was discarded because a new release superseded the
      build it ran on, although none of that release's fixes affected it. -->
 - A long evaluation that runs on one build in rounds is not voided mid-round by a new release of fixes that it does not
 	need: those fixes ship together between rounds, and only a fix that the running round needs ships during it.
@@ -163,7 +163,7 @@ next action. A change that is only possible, or whose necessity this run would s
 and neither does a task that requires a run of the revision as it stands. Do not start a run on a revision that is
 already superseded. Verify the replacement itself for a gate that requires evidence for that revision.
 
-Start a run whose result counts only for the final artifact, such as an acceptance or certification run, after every
+Start a run whose result counts only for the final artifact, such as an acceptance or prompt certification run, after every
 change that you know of has landed and the tree is frozen. Until then run only checks that can find a defect that no
 earlier run found, such as a scenario that has never passed, and say why the counting run waits.
 

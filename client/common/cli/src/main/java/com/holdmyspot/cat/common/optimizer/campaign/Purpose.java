@@ -22,7 +22,7 @@ public enum Purpose
 	 */
 	BASELINE,
 	/**
-	 * A trial of a certification attempt, counted in the attempt's formal counts.
+	 * A trial of a prompt certification attempt, counted in the attempt's formal counts.
 	 */
 	FORMAL,
 	/**

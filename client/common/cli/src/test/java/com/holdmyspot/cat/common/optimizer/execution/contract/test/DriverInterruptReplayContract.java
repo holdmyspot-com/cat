@@ -74,14 +74,14 @@ public final class DriverInterruptReplayContract
 		{
 			Path directory = cleanup.add(Files.createTempDirectory("driver-interrupt-replay-"));
 			Campaign initial = new Builder().confirmed().working(1).readyBaseline().development("formatting", 50, 0).
-				development("plain_list", 50, 0).development("safety", 50, 0).ceiling(4).certificationAttempt(1).
+				development("plain_list", 50, 0).development("safety", 50, 0).ceiling(4).promptCertificationAttempt(1).
 				boundaries(neutralBoundaries()).cell("formatting", 10, 0).cell("plain_list", 10, 0).cell("safety", 10, 0).
 				campaign().window(4).build();
 			DriverHarness harness = new DriverHarness(directory, initial);
 			harness.trials(_ -> harness.passed());
 			Map<String, CellCounts> countsBefore = attemptCounts(harness.campaign());
-			int certificationIndex = harness.campaign().runningAttempt().orElseThrow().index();
-			requireThat(certificationIndex, "initial_certification_index").isEqualTo(1);
+			int promptCertificationIndex = harness.campaign().runningAttempt().orElseThrow().index();
+			requireThat(promptCertificationIndex, "initial_prompt_certification_index").isEqualTo(1);
 			ReplayPort sessions = new ReplayPort(harness.sessions(), interruptedSessions);
 
 			Set<TrialKey> interruptedKeys;
@@ -125,8 +125,8 @@ public final class DriverInterruptReplayContract
 				requireThat(attemptCounts(interrupted), "retained_outcomes").isEqualTo(countsAtInterrupt);
 				requireThat(keys(trials(interrupted, TrialState.ASSIGNED)), "retained_assignments").
 					isEqualTo(interruptedKeys);
-				requireThat(interrupted.runningAttempt().orElseThrow().index(), "certification_index").
-					isEqualTo(certificationIndex);
+				requireThat(interrupted.runningAttempt().orElseThrow().index(), "prompt_certification_index").
+					isEqualTo(promptCertificationIndex);
 			}
 
 			try (Driver driver = Driver.open(harness.context(), DriverHarness.CAMPAIGN).orElseThrow())
@@ -142,8 +142,8 @@ public final class DriverInterruptReplayContract
 				Map<String, CellCounts> countsAfterResume = countsAfterPasses(countsAtInterrupt, resumedKeys);
 				requireThat(attemptCounts(harness.campaign()), "outcomes_after_one_rerun_per_key").
 					isEqualTo(countsAfterResume);
-				requireThat(harness.campaign().runningAttempt().orElseThrow().index(), "certification_index").
-					isEqualTo(certificationIndex);
+				requireThat(harness.campaign().runningAttempt().orElseThrow().index(), "prompt_certification_index").
+					isEqualTo(promptCertificationIndex);
 			}
 		}
 	}
@@ -172,7 +172,7 @@ public final class DriverInterruptReplayContract
 	}
 
 	/**
-	 * Returns the running certification attempt's per-cell counts.
+	 * Returns the running prompt certification attempt's per-cell counts.
 	 *
 	 * @param campaign the campaign
 	 * @return the counts
@@ -204,7 +204,7 @@ public final class DriverInterruptReplayContract
 	}
 
 	/**
-	 * Returns the neutral certification boundaries used by the composed host-interrupt driver test.
+	 * Returns the neutral prompt certification boundaries used by the composed host-interrupt driver test.
 	 *
 	 * @return the boundaries
 	 */

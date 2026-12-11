@@ -14,14 +14,14 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * What validation on assertion certification trials decided for one harness, kept with the harness's recorded
+ * What validation on trials of assertion certification decided for one harness, kept with the harness's recorded
  * selection: N, whether the weaker cross-check ran, and each attempt with its mismatches, the voided trials and their
  * replacements.
  * <p>
  * <b>Thread Safety:</b> This class is immutable and thread-safe.
  *
- * @param trialCount  N: how many assertion certification trials the certified tier's verdicts matched, 59 when a tier
- *                    passed, otherwise 0
+ * @param trialCount  N: how many trials of assertion certification the certified tier's verdicts matched, 59 when a
+ *   tier passed, otherwise 0
  * @param weakerCheck {@code true} if two sessions of one harness's xhigh-tier evaluator cross-checked the mismatches
  * @param attempts    each validation attempt, in order
  */
@@ -69,7 +69,7 @@ public record RecordedValidation(int trialCount, boolean weakerCheck, List<Attem
 	}
 
 	/**
-	 * An assertion certification trial on which a tier's verdict differed from the expected verdict.
+	 * a trial of assertion certification on which a tier's verdict differed from the expected verdict.
 	 *
 	 * @param trialId       the trial's identifier
 	 * @param trialClass    the trial's class

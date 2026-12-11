@@ -222,7 +222,7 @@ public final class MeasurementIdentityTest
 	}
 
 	/**
-	 * Verifies that a certification attempt records the measurement identity it was committed under.
+	 * Verifies that a prompt certification attempt records the measurement identity it was committed under.
 	 */
 	@Test
 	public void attemptRecordsIdentity()
@@ -230,7 +230,7 @@ public final class MeasurementIdentityTest
 		// Requirement: R-M1
 		Campaign campaign = new Builder().confirmed().readyDevelopment().readyBaseline().build();
 		campaign = Transitions.apply(campaign, new CampaignEvent.Commit(
-			new CapCalibration(ErrorBudget.certificationLevel(1), Contract.DEFAULT_MINIMUM_PASS_RATE, 262), 11,
+			new CapCalibration(ErrorBudget.promptCertificationLevel(1), Contract.DEFAULT_MINIMUM_PASS_RATE, 262), 11,
 			Builder.CONTROL));
 		requireThat(campaign.attempt(1).identity(), "attempt.identity()").isEqualTo(campaign.identity());
 	}

@@ -71,7 +71,7 @@ public final class EvaluatorVersionContentTest
 
 	/**
 	 * Verifies that a change to the evaluator profile's model or effort leaves the hash unchanged, because each evaluator
-	 * setting records them and a stale certification does not raise the evaluator version.
+	 * setting records them and a stale evaluator setting does not raise the evaluator version.
 	 */
 	@Test
 	public void modelAndEffortLeaveTheHashUnchanged()

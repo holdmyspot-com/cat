@@ -101,7 +101,7 @@ public sealed interface CampaignEvent
 	 * <p>
 	 * <b>Thread Safety:</b> This class is thread-safe.
 	 *
-	 * @param contract the confirmed contract, with the certification scope that the user chose
+	 * @param contract the confirmed contract, with the prompt certification scope that the user chose
 	 * @param contractHash the contract's identity
 	 * @param seed the seed of the lineage's development and baseline draw streams
 	 * @param environment the newly confirmed evaluation environment, or empty for the existing single-harness flow
@@ -112,12 +112,12 @@ public sealed interface CampaignEvent
 		/**
 		 * Creates the event.
 		 *
-		 * @param contract the confirmed contract, with the certification scope that the user chose
+		 * @param contract the confirmed contract, with the prompt certification scope that the user chose
 		 * @param contractHash the contract's identity
 		 * @param seed the seed of the lineage's development and baseline draw streams
 		 * @param environment the newly confirmed evaluation environment
 		 * @throws NullPointerException if any of the arguments are null
-		 * @throws IllegalArgumentException if {@code contract} has no certification scope
+		 * @throws IllegalArgumentException if {@code contract} has no prompt certification scope
 		 */
 		public Confirm
 		{
@@ -125,17 +125,17 @@ public sealed interface CampaignEvent
 			requireThat(contractHash, "contractHash").isNotNull();
 			requireThat(environment, "environment").isNotNull();
 			if (contract.profiles().scope() == null)
-				throw new IllegalArgumentException("A confirmed contract needs a certification scope");
+				throw new IllegalArgumentException("A confirmed contract needs a prompt certification scope");
 		}
 
 		/**
 		 * Creates a confirmation using the campaign's existing environment.
 		 *
-		 * @param contract the confirmed contract with its certification scope
+		 * @param contract the confirmed contract with its prompt certification scope
 		 * @param contractHash the contract's identity
 		 * @param seed the seed of the lineage's development and baseline draw streams
 		 * @throws NullPointerException if any of the arguments are null
-		 * @throws IllegalArgumentException if the contract has no certification scope
+		 * @throws IllegalArgumentException if the contract has no prompt certification scope
 		 */
 		public Confirm(Contract contract, Sha256 contractHash, long seed)
 		{
@@ -144,7 +144,7 @@ public sealed interface CampaignEvent
 	}
 
 	/**
-	 * The user asked to revise the contract. A running certification attempt stops and never resumes.
+	 * The user asked to revise the contract. A running prompt certification attempt stops and never resumes.
 	 * <p>
 	 * <b>Thread Safety:</b> This class is thread-safe.
 	 */
@@ -594,11 +594,12 @@ public sealed interface CampaignEvent
 	}
 
 	/**
-	 * Starts the working candidate's next certification attempt by freezing its procedure and opening its trial stream.
+	 * Starts the working candidate's next prompt certification attempt by freezing its procedure and opening its trial
+	 * stream.
 	 * <p>
 	 * <b>Thread Safety:</b> This class is thread-safe.
 	 *
-	 * @param calibration the cap calibrated for the attempt's certification level
+	 * @param calibration the cap calibrated for the attempt's prompt certification level
 	 * @param formalSeed the seed of the attempt's formal draw stream
 	 * @param control the snapshot that the attempt's control trials run: the incumbent with every target prompt file
 	 *   emptied
@@ -608,7 +609,7 @@ public sealed interface CampaignEvent
 		/**
 		 * Creates the event.
 		 *
-		 * @param calibration the cap calibrated for the attempt's certification level
+		 * @param calibration the cap calibrated for the attempt's prompt certification level
 		 * @param formalSeed the seed of the attempt's formal draw stream
 		 * @param control the snapshot that the attempt's control trials run: the incumbent with every target prompt
 		 *   file emptied
@@ -735,7 +736,7 @@ public sealed interface CampaignEvent
 	}
 
 	/**
-	 * Cap calibration for the next certification attempt failed.
+	 * Cap calibration for the next prompt certification attempt failed.
 	 * <p>
 	 * <b>Thread Safety:</b> This class is thread-safe.
 	 *
@@ -903,7 +904,7 @@ public sealed interface CampaignEvent
 	 * <b>Thread Safety:</b> This class is thread-safe.
 	 *
 	 * @param choice the answer
-	 * @param attempt the certification index of the attempt to keep for {@link Choice#KEEP_IMPROVEMENT}, otherwise
+	 * @param attempt the prompt certification index of the attempt to keep for {@link Choice#KEEP_IMPROVEMENT}, otherwise
 	 *   0
 	 * @param reviewPoint the next review point for {@link Choice#MORE_EVIDENCE}, otherwise 0
 	 */
@@ -913,7 +914,7 @@ public sealed interface CampaignEvent
 		 * Creates the event.
 		 *
 		 * @param choice the answer
-		 * @param attempt the certification index of the attempt to keep for {@link Choice#KEEP_IMPROVEMENT},
+		 * @param attempt the prompt certification index of the attempt to keep for {@link Choice#KEEP_IMPROVEMENT},
 		 *   otherwise 0
 		 * @param reviewPoint the next review point for {@link Choice#MORE_EVIDENCE}, otherwise 0
 		 * @throws NullPointerException if {@code choice} is null
@@ -951,7 +952,7 @@ public sealed interface CampaignEvent
 		/**
 		 * Returns a {@link Choice#KEEP_IMPROVEMENT} choice.
 		 *
-		 * @param attempt the certification index of the attempt to keep
+		 * @param attempt the prompt certification index of the attempt to keep
 		 * @return the event
 		 * @throws IllegalArgumentException if {@code attempt} is not positive
 		 */
@@ -1071,19 +1072,19 @@ public sealed interface CampaignEvent
 	}
 
 	/**
-	 * CAT found a condition that makes certification unavailable: under the current lineage after confirmation, or for
-	 * the proposal before it.
+	 * CAT found a condition that makes prompt certification unavailable: under the current lineage after confirmation, or
+	 * for the proposal before it.
 	 * <p>
 	 * <b>Thread Safety:</b> This class is thread-safe.
 	 *
-	 * @param outcome the matching {@code certification unavailable} outcome
+	 * @param outcome the matching {@code prompt certification unavailable} outcome
 	 */
 	record ReportUnavailable(Outcome outcome) implements CampaignEvent
 	{
 		/**
 		 * Creates the event.
 		 *
-		 * @param outcome the matching {@code certification unavailable} outcome
+		 * @param outcome the matching {@code prompt certification unavailable} outcome
 		 * @throws NullPointerException if {@code outcome} is null
 		 * @throws IllegalArgumentException if {@code outcome} does not report unavailability
 		 */

@@ -37,7 +37,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Removes the files of a campaign that ended by a certified delivery or by retaining the incumbent.
+ * Removes the files of a campaign that ended by a prompt certified delivery or by retaining the incumbent.
  * <p>
  * Removal runs three steps, in order: it removes the campaign's optimization worktree, then the campaign's runs below
  * every results folder, then the campaign directory. A nested session belongs to the campaign when its manifest's
@@ -148,9 +148,9 @@ public final class Cleanup
 	}
 
 	/**
-	 * Indicates whether a campaign's ending removes its files: the campaign finished as {@code certified}, and either
-	 * the user kept the incumbent and the delivery of its prompt tests passed final verification, or its certified
-	 * delivery passed final verification.
+	 * Indicates whether a campaign's ending removes its files: the campaign finished as {@code prompt certified}, and
+	 * either the user kept the incumbent and the delivery of its prompt tests passed final verification, or its prompt
+	 * certified delivery passed final verification.
 	 *
 	 * @param campaign the campaign, as stored after the command that may have ended it
 	 * @param delivery the result of the delivery that the command ran, or null if it ran none
@@ -160,7 +160,7 @@ public final class Cleanup
 	public static boolean isRemovable(Campaign campaign, DeliveryResult delivery)
 	{
 		requireThat(campaign, "campaign").isNotNull();
-		if (campaign.lifecycle() != Lifecycle.FINISHED || campaign.outcome() != Outcome.CERTIFIED ||
+		if (campaign.lifecycle() != Lifecycle.FINISHED || campaign.outcome() != Outcome.PROMPT_CERTIFIED ||
 			!(delivery instanceof Delivered delivered))
 		{
 			return false;
@@ -168,7 +168,7 @@ public final class Cleanup
 		// The delivery of a kept incumbent's prompt tests carries no label
 		if (campaign.isIncumbentKept())
 			return delivered.label() == null;
-		return delivered.label() == Outcome.CERTIFIED;
+		return delivered.label() == Outcome.PROMPT_CERTIFIED;
 	}
 
 	/**

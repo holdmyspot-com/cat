@@ -6,8 +6,8 @@ import java.math.BigDecimal;
 import java.util.List;
 
 /**
- * A certification attempt's per-cell cap, calibrated once before admission and persisted with the attempt. A cell is
- * one prompt test under one trial profile.
+ * A prompt certification attempt's per-cell cap, calibrated once before admission and persisted with the attempt. A
+ * cell is one prompt test under one trial profile.
  * <p>
  * The cap is the smallest number of adopted outcomes at which a cell whose true pass rate is the planning rate for the
  * minimum pass rate {@code p_min}, {@code 1 - (1 - p_min) / 5}, certifies with probability at least {@link #POWER}.
@@ -18,7 +18,7 @@ import java.util.List;
  * The calculation sums probabilities in {@code double}. The decisions that bound the absorbing states are exact
  * {@link DecisionBoundaries}.
  *
- * @param level           the attempt's certification level {@code alpha_i}
+ * @param level           the attempt's prompt certification level {@code alpha_i}
  * @param minimumPassRate the campaign's minimum pass rate {@code p_min}
  * @param cap             the per-cell cap, in {@code [1, MAXIMUM_CAP]}
  */
@@ -39,7 +39,7 @@ public record CapCalibration(SignificanceLevel level, BigDecimal minimumPassRate
 	/**
 	 * Creates a calibration.
 	 *
-	 * @param level           the attempt's certification level {@code alpha_i}
+	 * @param level           the attempt's prompt certification level {@code alpha_i}
 	 * @param minimumPassRate the campaign's minimum pass rate {@code p_min}
 	 * @param cap             the per-cell cap
 	 * @throws NullPointerException     if any of the arguments are null
@@ -56,7 +56,7 @@ public record CapCalibration(SignificanceLevel level, BigDecimal minimumPassRate
 	/**
 	 * Calibrates the cap of an attempt.
 	 *
-	 * @param level           the attempt's certification level {@code alpha_i}
+	 * @param level           the attempt's prompt certification level {@code alpha_i}
 	 * @param minimumPassRate the campaign's minimum pass rate {@code p_min}
 	 * @return the calibration
 	 * @throws NullPointerException     if any of the arguments are null

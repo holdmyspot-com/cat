@@ -7,8 +7,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * A certification attempt's precomputed decision table, computed once at commit and persisted with the attempt, so
- * that every later decision is a lookup.
+ * A prompt certification attempt's precomputed decision table, computed once at commit and persisted with the attempt,
+ * so that every later decision is a lookup.
  * <p>
  * Element {@code F} of each list describes the states with {@code F} failures, for {@code F} from 0 to the cap
  * {@code n}. A state {@code (S, F)} certifies when {@code E_up(S, F) > 1 / alpha_i} at the null rate
@@ -18,8 +18,8 @@ import java.util.List;
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
- * @param level                     the attempt's certification level {@code alpha_i}
- * @param minimumPassRate           the pass probability that a certified cell exceeds
+ * @param level                     the attempt's prompt certification level {@code alpha_i}
+ * @param minimumPassRate           the pass probability that a prompt certified cell exceeds
  * @param cap                       the attempt's per-cell cap
  * @param minimumCertifyingPasses   for each {@code F}, the fewest passes that certify, or {@code n - F + 1} if no
  *                                  state within the cap does
@@ -33,8 +33,8 @@ public record DecisionBoundaries(SignificanceLevel level, BigDecimal minimumPass
 	/**
 	 * Creates a table.
 	 *
-	 * @param level                     the attempt's certification level {@code alpha_i}
-	 * @param minimumPassRate           the pass probability that a certified cell exceeds
+	 * @param level                     the attempt's prompt certification level {@code alpha_i}
+	 * @param minimumPassRate           the pass probability that a prompt certified cell exceeds
 	 * @param cap                       the attempt's per-cell cap
 	 * @param minimumCertifyingPasses   for each {@code F}, the fewest passes that certify, or {@code n - F + 1} if no
 	 *                                  state within the cap does
@@ -71,9 +71,9 @@ public record DecisionBoundaries(SignificanceLevel level, BigDecimal minimumPass
 	}
 
 	/**
-	 * Computes a certification attempt's decision table.
+	 * Computes a prompt certification attempt's decision table.
 	 *
-	 * @param certificationLevel the attempt's certification level {@code alpha_i}
+	 * @param promptCertificationLevel the attempt's prompt certification level {@code alpha_i}
 	 * @param minimumPassRate    the campaign's minimum pass rate {@code p_min}, the pass probability that a certified
 	 *                           cell exceeds
 	 * @param cap                the attempt's per-cell cap
@@ -83,42 +83,42 @@ public record DecisionBoundaries(SignificanceLevel level, BigDecimal minimumPass
 	 * @throws IllegalArgumentException if {@code minimumPassRate} is not strictly between 0 and 1, if {@code cap} is
 	 *                                  not positive, or if a comparison uses a different minimum pass rate
 	 */
-	public static DecisionBoundaries compute(SignificanceLevel certificationLevel, BigDecimal minimumPassRate,
+	public static DecisionBoundaries compute(SignificanceLevel promptCertificationLevel, BigDecimal minimumPassRate,
 		int cap, List<Comparison> comparisons)
 	{
-		requireThat(certificationLevel, "certificationLevel").isNotNull();
+		requireThat(promptCertificationLevel, "promptCertificationLevel").isNotNull();
 		requireThat(minimumPassRate, "minimumPassRate").isGreaterThan(BigDecimal.ZERO).isLessThan(BigDecimal.ONE);
 		requireThat(cap, "cap").isPositive();
 		requireThat(comparisons, "comparisons").isNotNull();
 
 		List<Integer> minimums = BoundaryLists.computeMinimums(BettingProcess.above(minimumPassRate),
-			certificationLevel, cap);
+			promptCertificationLevel, cap);
 		List<Integer> maximums = BoundaryLists.computeMaximums(BettingProcess.below(minimumPassRate,
-			minimumPassRate), certificationLevel, cap);
+			minimumPassRate), promptCertificationLevel, cap);
 		List<ComparisonBoundaries> comparisonBoundaries = new ArrayList<>(comparisons.size());
 		for (Comparison comparison : comparisons)
 			comparisonBoundaries.add(ComparisonBoundaries.compute(comparison, cap));
-		return new DecisionBoundaries(certificationLevel, minimumPassRate, cap, minimums, maximums,
+		return new DecisionBoundaries(promptCertificationLevel, minimumPassRate, cap, minimums, maximums,
 			comparisonBoundaries);
 	}
 
 	/**
 	 * Returns the fewest passes that certify when no outcome failed, without a cap.
 	 *
-	 * @param certificationLevel the attempt's certification level {@code alpha_i}
+	 * @param promptCertificationLevel the attempt's prompt certification level {@code alpha_i}
 	 * @param minimumPassRate    the campaign's minimum pass rate {@code p_min}
 	 * @return the all-pass minimum
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code minimumPassRate} is not strictly between 0 and 1
 	 */
-	public static int allPassMinimum(SignificanceLevel certificationLevel, BigDecimal minimumPassRate)
+	public static int allPassMinimum(SignificanceLevel promptCertificationLevel, BigDecimal minimumPassRate)
 	{
-		requireThat(certificationLevel, "certificationLevel").isNotNull();
-		BettingProcess certification = BettingProcess.above(minimumPassRate);
+		requireThat(promptCertificationLevel, "promptCertificationLevel").isNotNull();
+		BettingProcess promptCertification = BettingProcess.above(minimumPassRate);
 		int maximumPasses = 1;
-		while (!certification.exceeds(maximumPasses, 0, certificationLevel))
+		while (!promptCertification.exceeds(maximumPasses, 0, promptCertificationLevel))
 			maximumPasses *= 2;
-		return certification.findMinimumExceedingPasses(0, certificationLevel, maximumPasses);
+		return promptCertification.findMinimumExceedingPasses(0, promptCertificationLevel, maximumPasses);
 	}
 
 	/**

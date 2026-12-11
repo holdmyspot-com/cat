@@ -7,7 +7,7 @@ import com.holdmyspot.cat.common.optimizer.statistics.SignificanceLevel;
 import java.math.BigDecimal;
 
 /**
- * Determines the maximum trial count for a certification attempt when the {@link Driver} commits a candidate.
+ * Determines the maximum trial count for a prompt certification attempt when the {@link Driver} commits a candidate.
  * <p>
  * Production passes {@link CapCalibration#calibrate(SignificanceLevel, BigDecimal)}; tests pass a precomputed
  * calibration.
@@ -16,9 +16,9 @@ import java.math.BigDecimal;
 public interface CapCalibrator
 {
 	/**
-	 * Determines the trial cap that reaches the required certification power at a significance level.
+	 * Determines the trial cap that reaches the required prompt certification power at a significance level.
 	 *
-	 * @param level           the attempt's certification level
+	 * @param level           the attempt's prompt certification level
 	 * @param minimumPassRate the campaign's minimum pass rate {@code p_min}
 	 * @return the calibration
 	 * @throws NullPointerException    if any of the arguments are null

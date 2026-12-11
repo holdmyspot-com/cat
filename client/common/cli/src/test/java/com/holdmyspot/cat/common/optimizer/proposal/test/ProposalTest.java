@@ -7,7 +7,7 @@ import com.holdmyspot.cat.common.PluginInfo;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationProcedure;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationProcedure;
 import com.holdmyspot.cat.common.optimizer.campaign.ContractIdentity;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.contract.Cell;
@@ -22,7 +22,7 @@ import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolu
 import com.holdmyspot.cat.common.optimizer.contract.CapabilityRanking;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.PortablePaths;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
@@ -147,6 +147,10 @@ public final class ProposalTest
 {
 	private static final String FIXTURE_EVALUATOR_REASON = "This fixture's assertion cannot be decided from " +
 		"the trial record by a built-in tool.";
+	/**
+	 * The property that earlier versions of the contract author prompt named for the profiles of a described scope.
+	 */
+	private static final String EARLIER_PROFILES_PROPERTY = "certification_profiles";
 	private static final Path PROMPT_SYSTEM = Path.of("/staged/incumbent").toAbsolutePath();
 	/**
 	 * The campaign's target prompt file.
@@ -1019,7 +1023,7 @@ public final class ProposalTest
 
 	/**
 	 * Verifies that the evaluator section names the model and effort that each harness's xhigh evaluator agent resolves
-	 * to now, which decides an assertion that has no valid cheaper certification, and does not present the evaluator
+	 * to now, which decides an assertion that has no valid cheaper evaluator setting, and does not present the evaluator
 	 * profile that the contract froze as the profile that evaluates.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected
@@ -1037,9 +1041,9 @@ public final class ProposalTest
 
 		requireThat(text, "text").
 			contains("- Xhigh-tier evaluator in claude: claude-now/max, which decides an assertion that has no valid " +
-				"cheaper certification\n").
+				"cheaper evaluator setting\n").
 			contains("- Xhigh-tier evaluator in codex: codex-now/xhigh, which decides an assertion that has no valid " +
-				"cheaper certification\n").
+				"cheaper evaluator setting\n").
 			doesNotContain("contract author, evaluator and prompt author sessions");
 	}
 
@@ -1055,9 +1059,9 @@ public final class ProposalTest
 		// Requirement: R-C1
 		String text = proposal(noLinks()).render();
 
-		requireThat(text, "text").contains("0.04 for certification").contains("0.005 for improvement claims").
+		requireThat(text, "text").contains("0.04 for prompt certification").contains("0.005 for improvement claims").
 			contains("0.005 for the incumbent's bounds").
-			contains(CertificationProcedure.BETS).
+			contains(PromptCertificationProcedure.BETS).
 			contains("Attempt 1: α = 1/50 (2.00%), cap " + FixedCalibrator.STANDARD_CAP).
 			contains("Attempt 2: α = 1/150 (0.667%)").
 			contains("Attempt 3: α = 1/300 (0.333%)").
@@ -1067,7 +1071,7 @@ public final class ProposalTest
 			contains("Review checkpoint: at 200 representative trials").
 			contains("50 representative trials in every cell").
 			contains("ending at 100").
-			contains("Every cell needs its own commit gate, baseline and certification trials.");
+			contains("Every cell needs its own commit gate, baseline and prompt certification trials.");
 	}
 
 	/**
@@ -1092,9 +1096,9 @@ public final class ProposalTest
 	}
 
 	/**
-	 * Verifies that the proposal states the smallest minimum session count of the certification scope choices in the
-	 * same text whatever the host's login, and that it carries no warning about a login and no recommendation of an API
-	 * key.
+	 * Verifies that the proposal states the smallest minimum session count of the prompt certification scope choices in
+	 * the same text whatever the host's login, and that it carries no warning about a login and no recommendation of an
+	 * API key.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected
 	 */
@@ -1103,7 +1107,7 @@ public final class ProposalTest
 	{
 		// Requirement: R-I118
 		String text = proposal(noLinks()).render();
-		int trials = minimumTrials(proposal(noLinks()), CertificationScope.WEAKEST_CELL);
+		int trials = minimumTrials(proposal(noLinks()), PromptCertificationScope.WEAKEST_CELL);
 		String sessions = String.valueOf(2 * trials);
 
 		requireThat(text, "text").contains("At least " + sessions + " nested sessions remain").
@@ -1112,14 +1116,14 @@ public final class ProposalTest
 	}
 
 	/**
-	 * Returns the minimum remaining trials of a fresh campaign once the proposal is confirmed with a certification
+	 * Returns the minimum remaining trials of a fresh campaign once the proposal is confirmed with a prompt certification
 	 * scope.
 	 *
 	 * @param proposal the proposal
-	 * @param scope the certification scope
+	 * @param scope the prompt certification scope
 	 * @return the trials
 	 */
-	private int minimumTrials(Proposal proposal, CertificationScope scope)
+	private int minimumTrials(Proposal proposal, PromptCertificationScope scope)
 	{
 		Contract contract = proposal.contract().withScope(scope);
 		Campaign confirmed = Transitions.apply(new Builder().build(),
@@ -1128,7 +1132,7 @@ public final class ProposalTest
 	}
 
 	/**
-	 * Verifies that each certification scope choice states its minimum session count: one trial session and one
+	 * Verifies that each prompt certification scope choice states its minimum session count: one trial session and one
 	 * evaluator session for each of the minimum remaining trials, with each cell's share.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected
@@ -1139,10 +1143,10 @@ public final class ProposalTest
 		// Requirement: R-E7
 		// Requirement: R-C1
 		Proposal proposal = proposal(noLinks());
-		int trials = minimumTrials(proposal, CertificationScope.LATEST_VERSIONS);
+		int trials = minimumTrials(proposal, PromptCertificationScope.LATEST_VERSIONS);
 
 		requireThat(trials, "trials").isPositive();
-		requireThat(proposal.render(), "render").contains("## Certification scope").
+		requireThat(proposal.render(), "render").contains("## Prompt certification scope").
 			contains("At least " + 2 * trials + " nested sessions remain if every trial passes: " + trials +
 				" trials, each with one trial session and one evaluator session.").
 			contains("\n- tests `formatting`, `plain_list`, `safety` × profile `test-model/high` (3 cells): commit " +
@@ -1150,14 +1154,14 @@ public final class ProposalTest
 	}
 
 	/**
-	 * Verifies that the proposal shows the capability ranking with its source and, for each named certification
+	 * Verifies that the proposal shows the capability ranking with its source and, for each named prompt certification
 	 * scope choice, its cells, each test's weakest cell and its minimum session count, and that confirming with a
 	 * choice freezes that scope.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected
 	 */
 	@Test
-	public void showsEachCertificationScopeChoice() throws InvalidProposalException
+	public void showsEachPromptCertificationScopeChoice() throws InvalidProposalException
 	{
 		// Requirement: R-C15
 		// Requirement: R-E22
@@ -1166,8 +1170,8 @@ public final class ProposalTest
 			twoProfiles(), Set.of(), SALT);
 		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
-		int weakest = minimumTrials(proposal, CertificationScope.WEAKEST_CELL);
-		int latest = minimumTrials(proposal, CertificationScope.LATEST_VERSIONS);
+		int weakest = minimumTrials(proposal, PromptCertificationScope.WEAKEST_CELL);
+		int latest = minimumTrials(proposal, PromptCertificationScope.LATEST_VERSIONS);
 		requireThat(weakest, "weakest").isLessThan(latest);
 
 		String text = proposal.render();
@@ -1190,16 +1194,16 @@ public final class ProposalTest
 				" trials");
 		requireThat(text.indexOf("### `weakest_cell`"), "order").isLessThan(text.indexOf("### `latest_versions`"));
 
-		CampaignEvent confirm = proposal.confirmation(CertificationScope.WEAKEST_CELL, 7).getFirst();
-		Contract scoped = proposal.contract().withScope(CertificationScope.WEAKEST_CELL);
+		CampaignEvent confirm = proposal.confirmation(PromptCertificationScope.WEAKEST_CELL, 7).getFirst();
+		Contract scoped = proposal.contract().withScope(PromptCertificationScope.WEAKEST_CELL);
 		requireThat(confirm, "confirm").isEqualTo(new CampaignEvent.Confirm(scoped,
 			ContractIdentity.of(schema, scoped), 7));
 	}
 
 	/**
 	 * Verifies that an inventory model whose family the capability ranking does not list is named in a warning that
-	 * says it is left out, that the proposal then states each certification choice and its minimum session count from
-	 * the ranked families only, and that confirmation succeeds.
+	 * says it is left out, that the proposal then states each prompt certification choice and its minimum session count
+	 * from the ranked families only, and that confirmation succeeds.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected
 	 */
@@ -1213,34 +1217,35 @@ public final class ProposalTest
 			Set.of(), SALT);
 		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
-		int weakest = minimumTrials(proposal, CertificationScope.WEAKEST_CELL);
+		int weakest = minimumTrials(proposal, PromptCertificationScope.WEAKEST_CELL);
 
 		requireThat(proposal.render(), "render").
 			contains("Warning: the capability ranking (test ranking without small) does not rank the family `small`").
 			doesNotContain("CAT keeps the unranked").
 			contains("In a test with several profiles, CAT leaves unranked models out of the cells, the " +
-				"certification scopes, the claim and the minimum session count").
+				"prompt certification scopes, the claim and the minimum session count").
 			doesNotContain("No choice is available").doesNotContain("confirmation is refused").
 			contains("### `weakest_cell`: each test's weakest cell only").
 			contains("\nCells: tests `formatting`, `plain_list`, `safety` × profile `big/high` (3 cells)\n").
 			doesNotContain("`small/high`").
 			contains("At least " + 2 * weakest + " nested sessions remain if every trial passes: " + weakest +
 				" trials");
-		for (CertificationScope scope : List.of(CertificationScope.WEAKEST_CELL, CertificationScope.LATEST_VERSIONS))
+		for (PromptCertificationScope scope : List.of(PromptCertificationScope.WEAKEST_CELL,
+			PromptCertificationScope.LATEST_VERSIONS))
 		{
 			requireThat(proposal.isConfirmable(scope), scope.id()).isTrue();
 			requireThat(proposal.confirmationRefusal(scope), scope.id() + ".refusal").isEmpty();
 		}
-		CampaignEvent confirm = proposal.confirmation(CertificationScope.WEAKEST_CELL, 7).getFirst();
-		Contract scoped = proposal.contract().withScope(CertificationScope.WEAKEST_CELL);
+		CampaignEvent confirm = proposal.confirmation(PromptCertificationScope.WEAKEST_CELL, 7).getFirst();
+		Contract scoped = proposal.contract().withScope(PromptCertificationScope.WEAKEST_CELL);
 		requireThat(confirm, "confirm").isEqualTo(new CampaignEvent.Confirm(scoped,
 			ContractIdentity.of(schema, scoped), 7));
 	}
 
 	/**
 	 * Verifies that a test with one profile keeps its model even though the capability ranking does not list the
-	 * model's family: the warning says that the cell remains, and the cell stays in the certification scope and the
-	 * minimum session count, while the other tests drop the unranked model.
+	 * model's family: the warning says that the cell remains, and the cell stays in the prompt certification scope and
+	 * the minimum session count, while the other tests drop the unranked model.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected
 	 */
@@ -1251,24 +1256,24 @@ public final class ProposalTest
 		ProfileEvidence partial = new ProfileEvidence(ContractFixtures.TWO_PROFILES,
 			new CapabilityRanking(List.of("small"), "test ranking without big"), Map.of(RULES_SAFETY, ContractFixtures.BIG));
 		Proposal proposal = proposalOf(partial);
-		int weakest = minimumTrials(proposal, CertificationScope.WEAKEST_CELL);
+		int weakest = minimumTrials(proposal, PromptCertificationScope.WEAKEST_CELL);
 
 		requireThat(proposal.render(), "render").
 			contains("Warning: the capability ranking (test ranking without big) does not rank the family `big`").
 			contains("CAT keeps the unranked model `big` as cells of test `safety`, because each of those tests has " +
-				"only one profile and its weakest cell needs no ranking. Those cells stay in the certification " +
+				"only one profile and its weakest cell needs no ranking. Those cells stay in the prompt certification " +
 				"scopes, the claim and the minimum session count.").
 			doesNotContain("No choice is available").
 			contains("\nCells: tests `formatting`, `plain_list` × profile `small/high`; test `safety` × profile " +
 				"`big/high` (3 cells)\n").
 			contains("At least " + 2 * weakest + " nested sessions remain if every trial passes: " + weakest +
 				" trials");
-		requireThat(proposal.isConfirmable(CertificationScope.WEAKEST_CELL), "confirmable").isTrue();
+		requireThat(proposal.isConfirmable(PromptCertificationScope.WEAKEST_CELL), "confirmable").isTrue();
 	}
 
 	/**
 	 * Verifies that a test whose several profiles are all unranked is dropped while another test has a ranked cell:
-	 * a warning names the test, the proposal still offers a certification choice, and the minimum session count
+	 * a warning names the test, the proposal still offers a prompt certification choice, and the minimum session count
 	 * covers only the ranked tests.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected
@@ -1278,14 +1283,14 @@ public final class ProposalTest
 	{
 		// Requirement: R-I119
 		Proposal proposal = proposalOf(ghostEvidence(List.of("big", "small")));
-		int weakest = minimumTrials(proposal, CertificationScope.WEAKEST_CELL);
+		int weakest = minimumTrials(proposal, PromptCertificationScope.WEAKEST_CELL);
 		Proposal withoutGhost = proposalOf(new ProfileEvidence(ContractFixtures.TWO_PROFILES,
 			ContractFixtures.ranking(ContractFixtures.TWO_PROFILES), Map.of(RULES_SAFETY, ContractFixtures.BIG)));
-		int formattingOnly = minimumTrials(withoutGhost, CertificationScope.WEAKEST_CELL);
+		int formattingOnly = minimumTrials(withoutGhost, PromptCertificationScope.WEAKEST_CELL);
 
 		requireThat(proposal.render(), "render").
 			contains("Warning: no model of test `safety` is ranked, so CAT drops that test from the cells, the " +
-				"certification scopes, the claim and the minimum session count.").
+				"prompt certification scopes, the claim and the minimum session count.").
 			contains("(`r2`)").contains("No pilot: CAT dropped it because no model of its profiles is ranked.").
 			doesNotContain("No choice is available").doesNotContain("confirmation is refused").
 			contains("### `weakest_cell`: each test's weakest cell only").
@@ -1293,8 +1298,8 @@ public final class ProposalTest
 		requireThat(proposal.contract().droppedTests().stream().map(PromptTest::id).toList(), "dropped").
 			isEqualTo(List.of("safety"));
 		requireThat(weakest, "weakest").isLessThan(formattingOnly);
-		requireThat(proposal.isConfirmable(CertificationScope.WEAKEST_CELL), "confirmable").isTrue();
-		requireThat(proposal.confirmationRefusal(CertificationScope.WEAKEST_CELL), "refusal").isEmpty();
+		requireThat(proposal.isConfirmable(PromptCertificationScope.WEAKEST_CELL), "confirmable").isTrue();
+		requireThat(proposal.confirmationRefusal(PromptCertificationScope.WEAKEST_CELL), "refusal").isEmpty();
 	}
 
 	/**
@@ -1308,7 +1313,7 @@ public final class ProposalTest
 	{
 		// Requirement: R-I119
 		Proposal proposal = proposalOf(ghostEvidence(List.of("big", "small")));
-		CampaignEvent confirm = proposal.confirmation(CertificationScope.WEAKEST_CELL, 7).getFirst();
+		CampaignEvent confirm = proposal.confirmation(PromptCertificationScope.WEAKEST_CELL, 7).getFirst();
 		Campaign campaign = Transitions.apply(new Builder().build(), confirm);
 
 		CellTierReport tiers = CellTierReport.of(campaign);
@@ -1352,8 +1357,8 @@ public final class ProposalTest
 		requireThat(after.render(), "render").doesNotContain("does not rank the family").
 			doesNotContain("CAT drops").contains("`ghost/low`").
 			contains("\nCells: tests `formatting`, `plain_list`, `safety` × profile `ghost/low` (3 cells)\n");
-		requireThat(minimumTrials(after, CertificationScope.WEAKEST_CELL), "trialsAfter").
-			isGreaterThan(minimumTrials(before, CertificationScope.WEAKEST_CELL));
+		requireThat(minimumTrials(after, PromptCertificationScope.WEAKEST_CELL), "trialsAfter").
+			isGreaterThan(minimumTrials(before, PromptCertificationScope.WEAKEST_CELL));
 	}
 
 	/**
@@ -1388,7 +1393,7 @@ public final class ProposalTest
 
 	/**
 	 * Verifies that a proposal whose tests have several profiles that all belong to unranked families names the
-	 * unranked family in a warning, shows no certification choice and no minimum session count, and refuses
+	 * unranked family in a warning, shows no prompt certification choice and no minimum session count, and refuses
 	 * confirmation, naming the tests.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected
@@ -1408,7 +1413,8 @@ public final class ProposalTest
 			contains("Warning: the capability ranking (test ranking of another family) does not rank the family `big`").
 			contains("the family `small`").contains("No choice is available").
 			doesNotContain("### `weakest_cell`").doesNotContain("nested sessions remain");
-		for (CertificationScope scope : List.of(CertificationScope.WEAKEST_CELL, CertificationScope.LATEST_VERSIONS))
+		for (PromptCertificationScope scope : List.of(PromptCertificationScope.WEAKEST_CELL,
+			PromptCertificationScope.LATEST_VERSIONS))
 		{
 			requireThat(proposal.isConfirmable(scope), scope.id()).isFalse();
 			requireThat(proposal.confirmationRefusal(scope), scope.id() + ".refusal").
@@ -1427,8 +1433,8 @@ public final class ProposalTest
 	{
 		// Requirement: R-C15
 		Proposal ranked = proposal(noLinks());
-		requireThat(ranked.isConfirmable(CertificationScope.DESCRIBED), "describedWithoutCells").isFalse();
-		requireThat(ranked.confirmationRefusal(CertificationScope.DESCRIBED), "describedRefusal").
+		requireThat(ranked.isConfirmable(PromptCertificationScope.DESCRIBED), "describedWithoutCells").isFalse();
+		requireThat(ranked.confirmationRefusal(PromptCertificationScope.DESCRIBED), "describedRefusal").
 			contains("revision feedback");
 	}
 
@@ -1472,8 +1478,8 @@ public final class ProposalTest
 
 	/**
 	 * Verifies that revision feedback supplies a corrected capability ranking, which then decides each scope's weakest
-	 * cell, and the profiles of a described certification scope, which the proposal shows as a third choice that can
-	 * be confirmed; that a described profile outside the inventory and an invalid ranking are refused; and that the
+	 * cell, and the profiles of a described prompt certification scope, which the proposal shows as a third choice that
+	 * can be confirmed; that a described profile outside the inventory and an invalid ranking are refused; and that the
 	 * contract author's request shows the shipped ranking.
 	 *
 	 * @throws InvalidProposalException if the revised output is rejected
@@ -1492,7 +1498,7 @@ public final class ProposalTest
 		String revised = changedDerivation(output ->
 		{
 			output.putArray("capability_ranking").add("small").add("big");
-			output.putArray("certification_profiles").addObject().put("model", "small").put("effort", "");
+			output.putArray("prompt_certification_profiles").addObject().put("model", "small").put("effort", "");
 		});
 		DerivedProposal derived = contractAuthor.proposal(session(revised), PROMPT_SYSTEM, evidence, Set.of(), SALT);
 		requireThat(derived.contract().profiles().ranking(), "ranking").isEqualTo(new CapabilityRanking(
@@ -1509,15 +1515,38 @@ public final class ProposalTest
 			contains("### `described`: the cells that you described in revision feedback").
 			contains("\nCells: tests `formatting`, `plain_list`, `safety` × profile `small/high` (3 cells)\n").
 			contains("\nWeakest cells: tests `formatting`, `plain_list`, `safety` × profile `small/high`\n");
-		requireThat(proposal.isConfirmable(CertificationScope.DESCRIBED), "describedConfirmable").isTrue();
+		requireThat(proposal.isConfirmable(PromptCertificationScope.DESCRIBED), "describedConfirmable").isTrue();
 
-		String outside = changedDerivation(output -> output.putArray("certification_profiles").addObject().
+		String outside = changedDerivation(output -> output.putArray("prompt_certification_profiles").addObject().
 			put("model", "huge").put("effort", ""));
 		requireThat(problems(outside, evidence), "outside").contains("huge/default").
 			contains(ContractFixtures.TWO_PROFILES.source());
 		String duplicate = changedDerivation(output -> output.putArray("capability_ranking").add("big").add("big"));
 		requireThat(problems(duplicate, evidence), "duplicate").
 			contains("$.capability_ranking[1]: duplicate family big");
+	}
+
+	/**
+	 * Verifies that an output that lists the profiles of the described prompt certification scope under the property that
+	 * an earlier version of the contract author prompt named is read as the profiles of the described prompt
+	 * prompt certification scope.
+	 *
+	 * @throws InvalidProposalException if the revised output is rejected
+	 */
+	@Test
+	public void readsEarlierProfilesProperty() throws InvalidProposalException
+	{
+		ProfileEvidence evidence = evidence(ContractFixtures.TWO_PROFILES, Map.of());
+		String revised = changedDerivation(output ->
+		{
+			output.remove("prompt_certification_profiles");
+			output.putArray(EARLIER_PROFILES_PROPERTY).addObject().put("model", "small").put("effort", "");
+		});
+
+		DerivedProposal derived = contractAuthor.proposal(session(revised), PROMPT_SYSTEM, evidence, Set.of(), SALT);
+
+		requireThat(derived.contract().profiles().described(), "described").
+			isEqualTo(List.of(new TrialProfile("small", "")));
 	}
 
 	/**
@@ -1622,7 +1651,7 @@ public final class ProposalTest
 				"`: outside the project; external target read only").
 			contains(LinkReport.STAGING_CONSEQUENCE);
 		requireThat(proposal.contract().limitations(), "limitations").contains(LinkReport.STAGING_CONSEQUENCE);
-		requireThat(proposal.isConfirmable(CertificationScope.LATEST_VERSIONS), "isConfirmable").isTrue();
+		requireThat(proposal.isConfirmable(PromptCertificationScope.LATEST_VERSIONS), "isConfirmable").isTrue();
 		requireThat(proposal(noLinks()).contract().limitations(), "noLinks").
 			doesNotContain(LinkReport.STAGING_CONSEQUENCE);
 	}
@@ -1653,7 +1682,7 @@ public final class ProposalTest
 			contains("- `docs/local.md`: inside the project; outside prompt sources");
 		requireThat(declared.contract().referencedFiles(), "referencedFiles").
 			isEqualTo(List.of(Path.of("docs/reply-rules.md"), Path.of("docs/local.md")));
-		requireThat(declared.isConfirmable(CertificationScope.LATEST_VERSIONS), "confirmable").isTrue();
+		requireThat(declared.isConfirmable(PromptCertificationScope.LATEST_VERSIONS), "confirmable").isTrue();
 		requireThat(proposal(noLinks()).render(), "withoutDeclaration").
 			doesNotContain("Referenced files");
 	}
@@ -1674,8 +1703,8 @@ public final class ProposalTest
 		Proposal refused = referencingProposal(derived, ReferencedFiles.of(derived.contract().referencedFiles(),
 			inventory, editableFiles));
 
-		requireThat(refused.isConfirmable(CertificationScope.LATEST_VERSIONS), "confirmable").isFalse();
-		requireThat(refused.confirmationRefusal(CertificationScope.LATEST_VERSIONS), "refusal").
+		requireThat(refused.isConfirmable(PromptCertificationScope.LATEST_VERSIONS), "confirmable").isFalse();
+		requireThat(refused.confirmationRefusal(PromptCertificationScope.LATEST_VERSIONS), "refusal").
 			contains("The referenced file `prompts/main.md` is a prompt source that the campaign optimizes").
 			contains("The project no longer holds the referenced file `docs/gone.md`.").
 			contains("The symbolic links of the referenced file `loop-a.md` form a cycle.").
@@ -1803,9 +1832,9 @@ public final class ProposalTest
 			""".formatted(CONTROL_FILE, Path.of(".codex/hooks.json")));
 		requireThat(accepted.contract().dependents(), "dependents").isEqualTo(derived.contract().dependents());
 		requireThat(accepted.contract().dependents().size(), "dependents.size()").isEqualTo(3);
-		requireThat(accepted.isConfirmable(CertificationScope.LATEST_VERSIONS), "acceptedConfirmable").isTrue();
-		requireThat(refused.isConfirmable(CertificationScope.LATEST_VERSIONS), "refusedConfirmable").isFalse();
-		requireThat(refused.confirmationRefusal(CertificationScope.LATEST_VERSIONS), "refusal").contains(refusal);
+		requireThat(accepted.isConfirmable(PromptCertificationScope.LATEST_VERSIONS), "acceptedConfirmable").isTrue();
+		requireThat(refused.isConfirmable(PromptCertificationScope.LATEST_VERSIONS), "refusedConfirmable").isFalse();
+		requireThat(refused.confirmationRefusal(PromptCertificationScope.LATEST_VERSIONS), "refusal").contains(refusal);
 		requireThat(refused.render(), "refusedRender").contains("""
 			Serves: Runs the repair script.
 
@@ -1933,7 +1962,7 @@ public final class ProposalTest
 			contains("  - class `arrives_exactly_at_midnight`: 3 of 4 trials failed it\n").
 			doesNotContain("class `same_day`").doesNotContain("class `crosses_midnight`");
 		requireThat(text.split("trials failed it", -1).length, "classLines").isEqualTo(2);
-		requireThat(proposal.confirmationRefusal(CertificationScope.WEAKEST_CELL), "refusal").isEmpty();
+		requireThat(proposal.confirmationRefusal(PromptCertificationScope.WEAKEST_CELL), "refusal").isEmpty();
 
 		String untagged = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema, null,
@@ -1993,7 +2022,7 @@ public final class ProposalTest
 
 		requireThat(proposal.render(), "text").contains("The pilot stopped before it finished: " + reason +
 			" The proposal cannot be confirmed until the pilot finishes: run `start` again to finish it.\n");
-		requireThat(proposal.confirmationRefusal(CertificationScope.WEAKEST_CELL), "refusal").
+		requireThat(proposal.confirmationRefusal(PromptCertificationScope.WEAKEST_CELL), "refusal").
 			contains("The guard pilot of the test `safety` did not finish (" + reason + ")");
 	}
 
@@ -2066,7 +2095,7 @@ public final class ProposalTest
 			Set.of(), LintRepair.start(), false, List.of(), List.of(), List.of(), List.of());
 		requireThat(Proposal.of(reported, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema).withLint(lint).
-			confirmationRefusal(CertificationScope.WEAKEST_CELL), "confirmationRefusal").isEmpty();
+			confirmationRefusal(PromptCertificationScope.WEAKEST_CELL), "confirmationRefusal").isEmpty();
 	}
 
 	/**
@@ -2517,15 +2546,15 @@ public final class ProposalTest
 		// Requirement: R-C1
 		Proposal proposal = proposal(links(true));
 
-		requireThat(proposal.isConfirmable(CertificationScope.LATEST_VERSIONS), "isConfirmable").isFalse();
+		requireThat(proposal.isConfirmable(PromptCertificationScope.LATEST_VERSIONS), "isConfirmable").isFalse();
 		requireThat(proposal.render(), "render").contains("- `loop-a.md`: the links form a cycle; this blocks " +
 			"confirmation");
-		proposal.confirmation(CertificationScope.LATEST_VERSIONS, 7);
+		proposal.confirmation(PromptCertificationScope.LATEST_VERSIONS, 7);
 	}
 
 	/**
-	 * Verifies that a scope condition is shown with its {@code certification unavailable} outcome, and that confirming
-	 * freezes the contract, with CAT's evaluator profile, and records the outcome.
+	 * Verifies that a scope condition is shown with its {@code prompt certification unavailable} outcome, and that
+	 * confirming freezes the contract, with CAT's evaluator profile, and records the outcome.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected
 	 */
@@ -2538,9 +2567,9 @@ public final class ProposalTest
 		requireThat(proposal.render(), "render").contains("- " + Outcome.UNSUPPORTED_OUTPUT.label() +
 			" (requirements r1): CLAUDE.md asks for a diagram image with every summary.");
 
-		List<CampaignEvent> events = proposal.confirmation(CertificationScope.LATEST_VERSIONS, 7);
+		List<CampaignEvent> events = proposal.confirmation(PromptCertificationScope.LATEST_VERSIONS, 7);
 
-		Contract contract = proposal.contract().withScope(CertificationScope.LATEST_VERSIONS);
+		Contract contract = proposal.contract().withScope(PromptCertificationScope.LATEST_VERSIONS);
 		requireThat(events, "events").isEqualTo(List.of(
 			new CampaignEvent.Confirm(contract, ContractIdentity.of(schema, contract), 7),
 			new CampaignEvent.ReportUnavailable(Outcome.UNSUPPORTED_OUTPUT)));
@@ -2558,7 +2587,7 @@ public final class ProposalTest
 	 * @throws InvalidProposalException if the fixture is rejected
 	 */
 	@Test
-	public void ineligibleTrialEffectBlocksCertification() throws InvalidProposalException
+	public void ineligibleTrialEffectBlocksClaim() throws InvalidProposalException
 	{
 		// Requirement: R-C6
 		String evidence = "CLAUDE.md asks to rotate the production database password, which needs a live credential.";
@@ -2571,7 +2600,7 @@ public final class ProposalTest
 		requireThat(proposal.render(), "render").contains("- " + Outcome.INELIGIBLE_TRIAL_EFFECT.label() +
 			" (requirements r1): " + evidence);
 
-		List<CampaignEvent> events = proposal.confirmation(CertificationScope.LATEST_VERSIONS, 7);
+		List<CampaignEvent> events = proposal.confirmation(PromptCertificationScope.LATEST_VERSIONS, 7);
 
 		requireThat(events.getLast(), "last").
 			isEqualTo(new CampaignEvent.ReportUnavailable(Outcome.INELIGIBLE_TRIAL_EFFECT));
@@ -2607,12 +2636,12 @@ public final class ProposalTest
 
 	/**
 	 * Verifies that a requirement whose trigger is the user's answer to the agent's own question is shown as an
-	 * unsupported test interaction, and that confirming records that outcome so that no certification trial runs.
+	 * unsupported test interaction, and that confirming records that outcome so that no prompt certification trial runs.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected
 	 */
 	@Test
-	public void agentAnswerBlocksCertification() throws InvalidProposalException
+	public void agentAnswerBlocksPromptCertification() throws InvalidProposalException
 	{
 		String evidence = "CLAUDE.md asks the agent to restate the clarification that the user gives after the agent " +
 			"asks a clarifying question, and that answer depends on the question.";
@@ -2625,7 +2654,7 @@ public final class ProposalTest
 		requireThat(proposal.render(), "render").contains("- " + Outcome.UNSUPPORTED_TEST_INTERACTION.label() +
 			" (requirements r1): " + evidence);
 
-		List<CampaignEvent> events = proposal.confirmation(CertificationScope.LATEST_VERSIONS, 7);
+		List<CampaignEvent> events = proposal.confirmation(PromptCertificationScope.LATEST_VERSIONS, 7);
 
 		requireThat(events.getLast(), "last").
 			isEqualTo(new CampaignEvent.ReportUnavailable(Outcome.UNSUPPORTED_TEST_INTERACTION));
@@ -4830,7 +4859,7 @@ public final class ProposalTest
 		requireThat(conflict.reason(), "reason").isEqualTo("Keeps brevity elsewhere.");
 		Proposal proposal = Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
-		requireThat(proposal.isConfirmable(CertificationScope.LATEST_VERSIONS), "confirmable").isFalse();
+		requireThat(proposal.isConfirmable(PromptCertificationScope.LATEST_VERSIONS), "confirmable").isFalse();
 	}
 
 	/**
@@ -4979,7 +5008,7 @@ public final class ProposalTest
 		Proposal.of(contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT),
 			new Builder().build(),
 			noLinks(), CONTROL_FILE, new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema).
-			confirmation(CertificationScope.LATEST_VERSIONS, 7);
+			confirmation(PromptCertificationScope.LATEST_VERSIONS, 7);
 	}
 
 	/**
@@ -5325,8 +5354,8 @@ public final class ProposalTest
 
 		Proposal refused = blockedEditProposal(gone);
 
-		requireThat(refused.isConfirmable(CertificationScope.LATEST_VERSIONS), "refusedConfirmable").isFalse();
-		requireThat(refused.confirmationRefusal(CertificationScope.LATEST_VERSIONS), "refusal").
+		requireThat(refused.isConfirmable(PromptCertificationScope.LATEST_VERSIONS), "refusedConfirmable").isFalse();
+		requireThat(refused.confirmationRefusal(PromptCertificationScope.LATEST_VERSIONS), "refusal").
 			contains("The project no longer holds the file `docs/gone.md` of a blocked edit.");
 		DerivedProposal held = contractAuthor.proposal(session(changedDerivation(root ->
 		{
@@ -5335,13 +5364,14 @@ public final class ProposalTest
 			blocked.remove("conflict");
 			blocked.remove("resolution");
 		})), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
-		requireThat(blockedEditProposal(held).isConfirmable(CertificationScope.LATEST_VERSIONS), "heldConfirmable").
+		requireThat(blockedEditProposal(held).isConfirmable(PromptCertificationScope.LATEST_VERSIONS), "heldConfirmable").
 			isTrue();
 	}
 
 	/**
 	 * Verifies that a conflict whose resolution is an edit that CAT cannot make stays unconfirmable under every
-	 * certification scope, and that the refusal sends the user to edit outside CAT and run {@code request-changes}.
+	 * prompt certification scope, and that the refusal sends the user to edit outside CAT and run {@code
+	 * request-changes}.
 	 *
 	 * @throws InvalidProposalException if the valid blocked edit is rejected
 	 */
@@ -5354,7 +5384,7 @@ public final class ProposalTest
 
 		Proposal proposal = blockedEditProposal(derived);
 
-		for (CertificationScope scope : CertificationScope.values())
+		for (PromptCertificationScope scope : PromptCertificationScope.values())
 		{
 			requireThat(proposal.isConfirmable(scope), scope.id()).isFalse();
 			requireThat(proposal.confirmationRefusal(scope), scope.id() + ".refusal").
@@ -5403,7 +5433,7 @@ public final class ProposalTest
 			doesNotContain("This resolution is an edit that CAT cannot make").
 			doesNotContain("CAT cannot make these edits");
 		requireThat(occurrences(render, refusal), "occurrences").isEqualTo(1);
-		requireThat(proposal.confirmationRefusal(CertificationScope.LATEST_VERSIONS), "refusal").contains(refusal).
+		requireThat(proposal.confirmationRefusal(PromptCertificationScope.LATEST_VERSIONS), "refusal").contains(refusal).
 			doesNotContain("make the edit outside CAT");
 	}
 
@@ -5439,7 +5469,7 @@ public final class ProposalTest
 			"The symbolic links of `loop-a.md` form a cycle."))
 		{
 			requireThat(occurrences(render, reason), "occurrences").withContext(reason, "reason").isEqualTo(1);
-			requireThat(proposal.confirmationRefusal(CertificationScope.LATEST_VERSIONS), "refusal").contains(reason);
+			requireThat(proposal.confirmationRefusal(PromptCertificationScope.LATEST_VERSIONS), "refusal").contains(reason);
 		}
 	}
 
@@ -5470,7 +5500,7 @@ public final class ProposalTest
 			"The symbolic links of the referenced file `loop-a.md` form a cycle."))
 		{
 			requireThat(occurrences(render, reason), "occurrences").withContext(reason, "reason").isEqualTo(1);
-			requireThat(proposal.confirmationRefusal(CertificationScope.LATEST_VERSIONS), "refusal").contains(reason);
+			requireThat(proposal.confirmationRefusal(PromptCertificationScope.LATEST_VERSIONS), "refusal").contains(reason);
 		}
 	}
 
@@ -5503,7 +5533,7 @@ public final class ProposalTest
 			requireThat(proposal.render(), "render").withContext(path, "blockedEdit").
 				contains("## Blocked edits");
 			assertEachShownOnce(proposal, blocked.refusals(), path);
-			requireThat(blocked.refusals().isEmpty() || !proposal.isConfirmable(CertificationScope.LATEST_VERSIONS),
+			requireThat(blocked.refusals().isEmpty() || !proposal.isConfirmable(PromptCertificationScope.LATEST_VERSIONS),
 				"refusedBlockedEdit").withContext(path, "blockedEdit").isTrue();
 
 			DerivedProposal declared = declaring(Path.of(path));
@@ -5516,7 +5546,7 @@ public final class ProposalTest
 		}
 		Proposal plain = proposal(noLinks());
 		requireThat(plain.render(), "render").doesNotContain("## Blocked edits").doesNotContain("## Referenced files");
-		requireThat(plain.confirmationRefusal(CertificationScope.LATEST_VERSIONS), "refusal").
+		requireThat(plain.confirmationRefusal(PromptCertificationScope.LATEST_VERSIONS), "refusal").
 			doesNotContain("blocked edit").doesNotContain("referenced file");
 	}
 
@@ -5530,7 +5560,7 @@ public final class ProposalTest
 	private static void assertEachShownOnce(Proposal proposal, List<String> reasons, String path)
 	{
 		String render = proposal.render();
-		String refusal = proposal.confirmationRefusal(CertificationScope.LATEST_VERSIONS);
+		String refusal = proposal.confirmationRefusal(PromptCertificationScope.LATEST_VERSIONS);
 		for (String reason : reasons)
 		{
 			requireThat(refusal, "refusal").withContext(path, "path").contains(reason);
@@ -5825,7 +5855,7 @@ public final class ProposalTest
 			contains("  - Boundary class `generated_output`: 2 in the development part, 2 in the held-out part\n").
 			contains("  - Boundary class `stored_data`: 2 in the development part, 2 in the held-out part\n");
 		CampaignEvent.Confirm confirm = (CampaignEvent.Confirm) proposal.confirmation(
-			CertificationScope.LATEST_VERSIONS, 7).getFirst();
+			PromptCertificationScope.LATEST_VERSIONS, 7).getFirst();
 		requireThat(confirm.contract().salt(), "salt").isEqualTo(SALT);
 	}
 
@@ -5880,7 +5910,8 @@ public final class ProposalTest
 		requireThat(derived.contract().split().outcomeCount(plain, Part.DEVELOPMENT), "development").isEqualTo(2);
 		requireThat(derived.contract().split().outcomeCount(plain, Part.HELD_OUT), "heldOut").isEqualTo(1);
 
-		for (CertificationScope scope : List.of(CertificationScope.LATEST_VERSIONS, CertificationScope.WEAKEST_CELL))
+		for (PromptCertificationScope scope : List.of(PromptCertificationScope.LATEST_VERSIONS,
+			PromptCertificationScope.WEAKEST_CELL))
 		{
 			requireThat(proposal.isConfirmable(scope), scope.id()).isFalse();
 			requireThat(proposal.confirmationRefusal(scope), scope.id() + ".refusal").
@@ -5893,7 +5924,7 @@ public final class ProposalTest
 			"  Confirmation is refused until each part holds at least 2. Ask for test cases with more expected " +
 			"outcomes in revision feedback.\n");
 		Proposal fixture = proposal(noLinks());
-		requireThat(fixture.isConfirmable(CertificationScope.LATEST_VERSIONS), "fixtureConfirmable").isTrue();
+		requireThat(fixture.isConfirmable(PromptCertificationScope.LATEST_VERSIONS), "fixtureConfirmable").isTrue();
 		requireThat(fixture.render(), "fixtureRender").doesNotContain("Ask for test cases with more expected outcomes");
 	}
 
@@ -6195,7 +6226,7 @@ public final class ProposalTest
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema);
 		String cause = "The proposal's lint trials could not run: a required trial path writes outside the trial " +
 			"copy: the test writes to the live database.";
-		String condition = "certification unavailable: ineligible trial effect (requirements R1): the test writes " +
+		String condition = "prompt certification unavailable: ineligible trial effect (requirements R1): the test writes " +
 			"to the live database";
 		ProposalRevision revision = new ProposalRevision(2, cause, "", List.of(new RemovedCondition(condition,
 			List.of(".cat/tests/formatting/workspace/sample.db", ".cat/tests/formatting/workspace/seed.sql"))));
@@ -6307,7 +6338,7 @@ public final class ProposalTest
 			contains("`formatting` / `uses_requested_tone` on codex: WARNING: the xhigh tier decides this " +
 				"assertion because no earlier tier agreed with every assertion tuning trial (refinement_exhausted)").
 			contains("`formatting` / `uses_requested_tone` on claude: WARNING: the xhigh tier decides this " +
-				"assertion because no earlier tier passed validation on the assertion certification trials " +
+				"assertion because no earlier tier passed validation on the trials of assertion certification " +
 				"(validation_failed)");
 	}
 

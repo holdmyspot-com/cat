@@ -174,8 +174,8 @@ public final class CommitGateTest
 	}
 
 	/**
-	 * Verifies that the gate does not hold while a failure group of the latest certification attempt is reproducing,
-	 * and holds again once the group is reproduced or the user chose a new attempt without reproducing it.
+	 * Verifies that the gate does not hold while a failure group of the latest prompt certification attempt is
+	 * reproducing, and holds again once the group is reproduced or the user chose a new attempt without reproducing it.
 	 */
 	@Test
 	public void gateWaitsForReproduction()
@@ -183,7 +183,7 @@ public final class CommitGateTest
 		// Requirement: R-C19
 		DrawnTestCase testCase = Builder.testCase("safety", "logs");
 		FailedAssertion failed = new FailedAssertion("uses_requested_tone", "wrong_tone");
-		Builder.AttemptBuilder attempt = ready().certificationAttempt(1).
+		Builder.AttemptBuilder attempt = ready().promptCertificationAttempt(1).
 			failure(new Failure(testCase, "failure", List.of(failed), null, List.of(), List.of(), Builder.FILES)).
 			outcome(Outcome.BELOW_MINIMUM);
 		requireThat(CommitGate.isMet(attempt.build()), "reproducing").isFalse();
@@ -208,8 +208,8 @@ public final class CommitGateTest
 		requireThat(CommitGate.isCommitDue(ready().revisionRequested().build()), "revision").isFalse();
 		requireThat(CommitGate.isCommitDue(ready().lifecycle(Lifecycle.CANCELLED).build()), "cancelled").
 			isFalse();
-		requireThat(CommitGate.isCommitDue(ready().certificationAttempt(1).build()), "running").isFalse();
-		requireThat(CommitGate.isCommitDue(ready().certificationAttempt(1).outcome(Outcome.INCONCLUSIVE).
+		requireThat(CommitGate.isCommitDue(ready().promptCertificationAttempt(1).build()), "running").isFalse();
+		requireThat(CommitGate.isCommitDue(ready().promptCertificationAttempt(1).outcome(Outcome.INCONCLUSIVE).
 			build()), "ended").isTrue();
 		requireThat(CommitGate.isCommitDue(ready().unavailable(Outcome.UNSUPPORTED_OUTPUT).build()),
 			"unavailable").isFalse();
@@ -313,7 +313,7 @@ public final class CommitGateTest
 
 	/**
 	 * Verifies that the gate applies to the development cells only: an empty cell outside them does not
-	 * block it, and a cell where a certification attempt of the lineage adopted a failure must meet it too.
+	 * block it, and a cell where a prompt certification attempt of the lineage adopted a failure must meet it too.
 	 */
 	@Test
 	public void gateCoversDevelopmentCells()
@@ -327,8 +327,8 @@ public final class CommitGateTest
 
 		DrawnTestCase failure = new Generator(contract).draw(TierFixtures.BIG_HIGH,
 			DrawStream.create(DrawStream.Kind.DEVELOPMENT, 1));
-		Campaign failed = weakest.certificationAttempt(1).failure(failure).outcome(Outcome.INCONCLUSIVE).build();
-		requireThat(CommitGate.isMet(failed), "certificationFailure").isFalse();
+		Campaign failed = weakest.promptCertificationAttempt(1).failure(failure).outcome(Outcome.INCONCLUSIVE).build();
+		requireThat(CommitGate.isMet(failed), "promptCertificationFailure").isFalse();
 	}
 
 	/**

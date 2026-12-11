@@ -204,8 +204,8 @@ public final class StalledDevelopmentTest
 	}
 
 	/**
-	 * Verifies that keeping the best proven candidate is offered at the pause only when a certification attempt
-	 * qualifies for it, and that keeping it ends the campaign without certification.
+	 * Verifies that keeping the best proven candidate is offered at the pause only when a prompt certification attempt
+	 * qualifies for it, and that keeping it ends the campaign without prompt certification.
 	 */
 	@Test
 	public void keepImprovementOfferedOnlyWhenQualified()
@@ -222,14 +222,14 @@ public final class StalledDevelopmentTest
 
 		Campaign kept = Transitions.apply(with, new CampaignEvent.Choose(Choice.KEEP_IMPROVEMENT, 1, 0));
 		requireThat(kept.lifecycle(), "lifecycle").isEqualTo(Lifecycle.FINISHED);
-		requireThat(kept.outcome(), "outcome").isEqualTo(Outcome.IMPROVED_NOT_CERTIFIED);
+		requireThat(kept.outcome(), "outcome").isEqualTo(Outcome.IMPROVED_PROMPT_NOT_CERTIFIED);
 		requireThat(kept.pending(), "pendingAfterKeep").isNull();
 	}
 
 	/**
-	 * Returns a developing campaign with an ended certification attempt whose {@code formatting} cell has the given
-	 * passes and no failures. The attempt proves {@code formatting} better only from 60 passes on, and certifies the
-	 * other cells.
+	 * Returns a developing campaign with an ended prompt certification attempt whose {@code formatting} cell has the
+	 * given passes and no failures. The attempt proves {@code formatting} better only from 60 passes on, and certifies
+	 * the other cells.
 	 *
 	 * @param formattingPasses the passes in {@code formatting}
 	 * @return the campaign
@@ -237,7 +237,7 @@ public final class StalledDevelopmentTest
 	private static Campaign withAttempt(int formattingPasses)
 	{
 		return new Builder().confirmed().working(1).development("safety", 100, 0).development("formatting", 100, 0).
-			development("plain_list", 100, 0).window(4).certificationAttempt(1).
+			development("plain_list", 100, 0).window(4).promptCertificationAttempt(1).
 			boundaries(Boundaries.decision(Boundaries.STANDARD_CAP, 100, 50, 6,
 				List.of(Boundaries.comparison(Boundaries.STANDARD_CAP, 60, 40, 8),
 					Boundaries.comparison(Boundaries.STANDARD_CAP, 1000, 0, Boundaries.STANDARD_CAP + 1),

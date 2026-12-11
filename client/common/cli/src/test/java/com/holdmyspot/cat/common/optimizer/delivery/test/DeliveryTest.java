@@ -11,10 +11,10 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.git.Git;
 import com.holdmyspot.cat.common.optimizer.campaign.Applicability;
 import com.holdmyspot.cat.common.optimizer.campaign.Candidate;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationParameters;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationRecord.CellResult;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationHistory;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationRecord;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationParameters;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationRecord.CellResult;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationHistory;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.DeliveryEntry;
 import com.holdmyspot.cat.common.optimizer.campaign.HistoryEntry;
 import com.holdmyspot.cat.common.optimizer.campaign.DeliveryLabel;
@@ -26,7 +26,7 @@ import com.holdmyspot.cat.common.optimizer.contract.AddedTestCases;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionExamples;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.ExamplesFile;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
@@ -70,7 +70,7 @@ import com.holdmyspot.cat.common.optimizer.lint.LintRecord;
 import com.holdmyspot.cat.common.optimizer.lint.LintRecordFile;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeWorkspacePort;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
-import com.holdmyspot.cat.common.optimizer.store.CertificationHistoryJson;
+import com.holdmyspot.cat.common.optimizer.store.PromptCertificationHistoryJson;
 import com.holdmyspot.cat.common.optimizer.store.DeliveryJournal;
 import com.holdmyspot.cat.common.optimizer.store.FileCampaignStore;
 import com.holdmyspot.cat.common.optimizer.workspace.Forks;
@@ -116,8 +116,8 @@ import tools.jackson.databind.node.ObjectNode;
  * Every test starts from the same fork: the base holds the prompt sources {@code rules/main.md},
  * {@code rules/style.md} and {@code rules/old.md} and the non-prompt file {@code README.md}, and the external directory
  * holds the read-only prompt source {@code shared.md}. The candidate edits {@code rules/main.md}, creates
- * {@code rules/new.md} and deletes {@code rules/old.md}. A certified delivery also appends the certification record of
- * the target {@code rules/main.md} to {@code .cat/tests/rules/main/certifications.json}.
+ * {@code rules/new.md} and deletes {@code rules/old.md}. A prompt certified delivery also appends the prompt
+ * certification record of the target {@code rules/main.md} to {@code .cat/tests/rules/main/prompt-certifications.json}.
  */
 public final class DeliveryTest
 {
@@ -131,8 +131,12 @@ public final class DeliveryTest
 	private static final Consumer<DeliveryChange> NO_HOOK = _ ->
 	{
 	};
-	private static final CertificationRecord RECORD = record(1);
-	private static final Path RECORD_FILE = Path.of(".cat/tests/rules/main/certifications.json");
+	private static final PromptCertificationRecord RECORD = record(1);
+	/**
+	 * The name of the file that earlier versions kept the history in.
+	 */
+	private static final String EARLIER_RECORD_NAME = "certifications.json";
+	private static final Path RECORD_FILE = Path.of(".cat/tests/rules/main/prompt-certifications.json");
 	/**
 	 * The directory that holds the regression scenarios of the target {@code rules/main.md}.
 	 */
@@ -235,8 +239,8 @@ public final class DeliveryTest
 	}
 
 	/**
-	 * A certified candidate is delivered, labelled {@code certified}, while an edit that the user made after the fork to
-	 * a file the candidate does not change survives. The result is
+	 * A prompt certified candidate is delivered, labelled {@code prompt certified}, while an edit that the user made
+	 * after the fork to a file the candidate does not change survives. The result is
 	 * current because the surviving edit is not a prompt source, and its diff holds the patches of the delivered
 	 * changes but not that of the surviving edit.
 	 *
@@ -253,11 +257,11 @@ public final class DeliveryTest
 			Files.writeString(fixture.base().resolve("README.md"), "readme edited by the user\n", UTF_8);
 
 			DeliveryResult result = fixture.delivery(fixture.store(), candidate, NO_HOOK).
-				deliver(CAMPAIGN, request(candidate, Outcome.CERTIFIED), candidate, candidate, fixture.promptSources(),
+				deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate, fixture.promptSources(),
 					RECORD, List.of());
 
 			Delivered delivered = requireDelivered(result);
-			requireThat(delivered.label(), "label").isEqualTo(Outcome.CERTIFIED);
+			requireThat(delivered.label(), "label").isEqualTo(Outcome.PROMPT_CERTIFIED);
 			requireThat(delivered.applicability().status(), "status").isEqualTo(Applicability.Status.CURRENT);
 			requireThat(delivered.baseOnlyChanges(), "baseOnlyChanges").isEqualTo(List.of(Path.of("README.md")));
 			requireThat(delivered.baseOnlyPromptSourceChanges(), "baseOnlyPromptSourceChanges").isEmpty();
@@ -288,7 +292,7 @@ public final class DeliveryTest
 			List<DeliveryChange> writes = new ArrayList<>();
 
 			DeliveryResult result = fixture.delivery(store, candidate, writes::add).
-				deliver(CAMPAIGN, request(candidate, Outcome.CERTIFIED), candidate, candidate, fixture.promptSources(),
+				deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate, fixture.promptSources(),
 					RECORD, List.of());
 
 			requireThat(result, "result").isInstanceOf(Conflicted.class);
@@ -307,12 +311,12 @@ public final class DeliveryTest
 
 	/**
 	 * A crash after a change's file is written, but before the journal records it, is followed by a restart that
-	 * resumes the same delivery: every change, including the certification record's, is written exactly once across
-	 * both runs, and the delivery completes. The restart decides whether a change was written from its kind, so the
-	 * crash follows each kind once: the certification record's creation, an edit and a deletion. Each crash point runs
-	 * its two deliveries in its own copy of one fixture. A controlled modification time on a completed creation or
-	 * edit survives restart, so rewriting identical bytes cannot masquerade as resuming an already applied change.
-	 * The persisted plan reaches completion, the deleted file stays absent and history holds one record.
+	 * resumes the same delivery: every change, including the prompt certification record's, is written exactly once
+	 * across both runs, and the delivery completes. The restart decides whether a change was written from its kind, so
+	 * the crash follows each kind once: the prompt certification record's creation, an edit and a deletion. Each crash
+	 * point runs its two deliveries in its own copy of one fixture. A controlled modification time on a completed
+	 * creation or edit survives restart, so rewriting identical bytes cannot masquerade as resuming an already applied
+	 * change. The persisted plan reaches completion, the deleted file stays absent and history holds one record.
 	 *
 	 * @throws IOException if the fixture or delivery fails
 	 */
@@ -329,7 +333,7 @@ public final class DeliveryTest
 				{
 					Fixture fixture = original.copy(cleanup);
 					Overlay candidate = fixture.candidate();
-					DeliveryRequest request = request(candidate, Outcome.CERTIFIED);
+					DeliveryRequest request = request(candidate, Outcome.PROMPT_CERTIFIED);
 					Consumer<DeliveryChange> crashing = change ->
 					{
 						if (change.target().equals(crashAfter))
@@ -402,7 +406,7 @@ public final class DeliveryTest
 					write(editedByUser, "edited by the user during delivery\n");
 			};
 			CampaignStore store = fixture.store();
-			DeliveryRequest request = request(candidate, Outcome.CERTIFIED);
+			DeliveryRequest request = request(candidate, Outcome.PROMPT_CERTIFIED);
 
 			DeliveryResult result = fixture.delivery(store, candidate, userEdit).
 				deliver(CAMPAIGN, request, candidate, candidate, fixture.promptSources(), RECORD, List.of());
@@ -436,7 +440,7 @@ public final class DeliveryTest
 			Files.writeString(fixture.base().resolve("rules/style.md"), "style edited by the user\n", UTF_8);
 
 			DeliveryResult result = fixture.delivery(fixture.store(), candidate, NO_HOOK).
-				deliver(CAMPAIGN, request(candidate, Outcome.CERTIFIED), candidate, candidate, fixture.promptSources(),
+				deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate, fixture.promptSources(),
 					RECORD, List.of());
 
 			Delivered delivered = requireDelivered(result);
@@ -444,7 +448,7 @@ public final class DeliveryTest
 				isEqualTo(new Applicability(Applicability.Status.HISTORICAL, true, List.of()));
 			requireThat(delivered.baseOnlyPromptSourceChanges(), "baseOnlyPromptSourceChanges").
 				isEqualTo(List.of(Path.of("rules/style.md")));
-			requireThat(delivered.label(), "label").isEqualTo(Outcome.CERTIFIED);
+			requireThat(delivered.label(), "label").isEqualTo(Outcome.PROMPT_CERTIFIED);
 			requireThat(read(fixture.base().resolve("rules/style.md")), "style.md").
 				isEqualTo("style edited by the user\n");
 			requireCandidateDelivered(fixture);
@@ -472,7 +476,7 @@ public final class DeliveryTest
 			Delivery delivery = new Delivery(fixture.store(), workspace, fixture.forks(), JSON,
 				Yielding.fileReplacer(), Set.of(loaderPath));
 
-			Delivered delivered = requireDelivered(delivery.deliver(CAMPAIGN, request(candidate, Outcome.CERTIFIED),
+			Delivered delivered = requireDelivered(delivery.deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED),
 				candidate, candidate, fixture.promptSources(), RECORD, List.of()));
 
 			requireThat(delivered.applicability(), "applicability").isEqualTo(
@@ -502,8 +506,8 @@ public final class DeliveryTest
 			Files.writeString(fixture.shared(), "shared edited by the user\n", UTF_8);
 
 			DeliveryResult result = fixture.delivery(fixture.store(), candidate, NO_HOOK).
-				deliver(CAMPAIGN, request(candidate, Outcome.NOT_CERTIFIED), candidate, candidate,
-					fixture.promptSources(), entry(DeliveryLabel.NOT_CERTIFIED), List.of());
+				deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_NOT_CERTIFIED), candidate, candidate,
+					fixture.promptSources(), entry(DeliveryLabel.PROMPT_NOT_CERTIFIED), List.of());
 
 			Delivered delivered = requireDelivered(result);
 			requireThat(delivered.applicability(), "applicability").
@@ -536,8 +540,8 @@ public final class DeliveryTest
 			try
 			{
 				fixture.delivery(store, candidate, writes::add).
-					deliver(CAMPAIGN, request(candidate, Outcome.NOT_CERTIFIED), candidate, candidate,
-						fixture.promptSources(), entry(DeliveryLabel.NOT_CERTIFIED), List.of());
+					deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_NOT_CERTIFIED), candidate, candidate,
+						fixture.promptSources(), entry(DeliveryLabel.PROMPT_NOT_CERTIFIED), List.of());
 				throw new AssertionError("A candidate that changes an external file was delivered");
 			}
 			catch (IllegalArgumentException e)
@@ -554,7 +558,7 @@ public final class DeliveryTest
 
 	/**
 	 * Keeping an improvement whose candidate is older than the working candidate first materializes the kept candidate
-	 * in the optimization worktree, then delivers that candidate, labelled {@code improved, not certified}.
+	 * in the optimization worktree, then delivers that candidate, labelled {@code improved, prompt not certified}.
 	 *
 	 * @throws IOException if the fixture or delivery fails
 	 */
@@ -573,13 +577,13 @@ public final class DeliveryTest
 				JSON, Yielding.fileReplacer(), NO_HOOK);
 
 			DeliveryResult result = delivery.deliver(CAMPAIGN,
-				new DeliveryRequest(new Candidate(1, kept.identity()), 1, Outcome.IMPROVED_NOT_CERTIFIED),
-				kept, working, fixture.promptSources(), entry(DeliveryLabel.IMPROVED_NOT_CERTIFIED), List.of());
+				new DeliveryRequest(new Candidate(1, kept.identity()), 1, Outcome.IMPROVED_PROMPT_NOT_CERTIFIED),
+				kept, working, fixture.promptSources(), entry(DeliveryLabel.IMPROVED_PROMPT_NOT_CERTIFIED), List.of());
 
 			Delivered delivered = requireDelivered(result);
 			requireThat(workspace.scanWorktree(), "worktree").isEqualTo(kept.snapshot());
-			requireThat(delivered.label(), "label").isEqualTo(Outcome.IMPROVED_NOT_CERTIFIED);
-			requireThat(delivered.label().label(), "labelText").isEqualTo("improved, not certified");
+			requireThat(delivered.label(), "label").isEqualTo(Outcome.IMPROVED_PROMPT_NOT_CERTIFIED);
+			requireThat(delivered.label().label(), "labelText").isEqualTo("improved, prompt not certified");
 			requireCandidateDelivered(fixture);
 		}
 	}
@@ -603,7 +607,7 @@ public final class DeliveryTest
 			String headBefore = git.run("rev-parse", "HEAD");
 
 			requireDelivered(fixture.delivery(fixture.store(), candidate, NO_HOOK).
-				deliver(CAMPAIGN, request(candidate, Outcome.CERTIFIED), candidate, candidate, fixture.promptSources(),
+				deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate, fixture.promptSources(),
 					RECORD, List.of()));
 
 			requireThat(git.lines("rev-list", "--all"), "commits").isEqualTo(commitsBefore);
@@ -638,7 +642,7 @@ public final class DeliveryTest
 
 			DeliveryResult result = new Delivery(store, workspace, fixture.forks(), JSON,
 				Yielding.fileReplacer(), NO_HOOK).deliver(CAMPAIGN,
-				request(candidate, Outcome.CERTIFIED), candidate, candidate, fixture.promptSources(), RECORD,
+				request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate, fixture.promptSources(), RECORD,
 				List.of());
 
 			requireThat(result, "result").isEqualTo(new UnownedChange(List.of(
@@ -650,8 +654,8 @@ public final class DeliveryTest
 	}
 
 	/**
-	 * A candidate that the user explicitly accepted without certification is delivered labelled
-	 * {@code not certified}.
+	 * A candidate that the user explicitly accepted without prompt certification is delivered labelled
+	 * {@code prompt not certified}.
 	 *
 	 * @throws IOException if the fixture or delivery fails
 	 */
@@ -666,21 +670,21 @@ public final class DeliveryTest
 
 			DeliveryResult result = fixture.delivery(fixture.store(), candidate, NO_HOOK).
 				deliver(CAMPAIGN,
-					new DeliveryRequest(new Candidate(2, candidate.identity()), 0, Outcome.NOT_CERTIFIED),
-					candidate, candidate, fixture.promptSources(), entry(DeliveryLabel.NOT_CERTIFIED), List.of());
+					new DeliveryRequest(new Candidate(2, candidate.identity()), 0, Outcome.PROMPT_NOT_CERTIFIED),
+					candidate, candidate, fixture.promptSources(), entry(DeliveryLabel.PROMPT_NOT_CERTIFIED), List.of());
 
-			requireThat(requireDelivered(result).label().label(), "label").isEqualTo("not certified");
+			requireThat(requireDelivered(result).label().label(), "label").isEqualTo("prompt not certified");
 		}
 	}
 
 	/**
-	 * A request labelled with an outcome that never delivers a candidate, such as {@code not certified: below
+	 * A request labelled with an outcome that never delivers a candidate, such as {@code prompt not certified: below
 	 * minimum}, is rejected before anything changes.
 	 *
 	 * @throws IOException if the fixture or delivery fails
 	 */
 	@Test(expectedExceptions = IllegalArgumentException.class,
-		expectedExceptionsMessageRegExp = "(?s).*not certified: below minimum.*")
+		expectedExceptionsMessageRegExp = "(?s).*prompt not certified: below minimum.*")
 	public void rejectsUndeliverableLabel() throws IOException
 	{
 		// Requirement: R-F3
@@ -695,7 +699,7 @@ public final class DeliveryTest
 			{
 				fixture.delivery(store, candidate, NO_HOOK).
 					deliver(CAMPAIGN, request(candidate, Outcome.BELOW_MINIMUM), candidate, candidate,
-						fixture.promptSources(), entry(DeliveryLabel.NOT_CERTIFIED), List.of());
+						fixture.promptSources(), entry(DeliveryLabel.PROMPT_NOT_CERTIFIED), List.of());
 			}
 			catch (IllegalArgumentException e)
 			{
@@ -720,7 +724,7 @@ public final class DeliveryTest
 			Fixture fixture = Fixture.create(template, cleanup);
 			Overlay candidate = fixture.candidate();
 			CampaignStore store = fixture.store();
-			DeliveryRequest request = request(candidate, Outcome.CERTIFIED);
+			DeliveryRequest request = request(candidate, Outcome.PROMPT_CERTIFIED);
 			DeliveryResult first = fixture.delivery(store, candidate, NO_HOOK).
 				deliver(CAMPAIGN, request, candidate, candidate, fixture.promptSources(), RECORD, List.of());
 			List<DeliveryChange> writes = new ArrayList<>();
@@ -753,14 +757,15 @@ public final class DeliveryTest
 			store.writeJournal(CAMPAIGN, new DeliveryJournal(other.identity(), List.of(), 0));
 
 			fixture.delivery(store, candidate, NO_HOOK).
-				deliver(CAMPAIGN, request(candidate, Outcome.CERTIFIED), candidate, candidate, fixture.promptSources(),
+				deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate, fixture.promptSources(),
 					RECORD, List.of());
 		}
 	}
 
 	/**
-	 * A certified delivery creates the target's certification record as the last change of the same change set: the
-	 * record is in the delivered diff, is not reported as a base-only change, and reads back as the delivered record.
+	 * A prompt certified delivery creates the target's prompt certification record as the last change of the same change
+	 * set: the record is in the delivered diff, is not reported as a base-only change, and reads back as the delivered
+	 * record.
 	 *
 	 * @throws IOException if the fixture or delivery fails
 	 */
@@ -774,7 +779,7 @@ public final class DeliveryTest
 			Overlay candidate = fixture.candidate();
 
 			Delivered delivered = requireDelivered(fixture.delivery(fixture.store(), candidate, NO_HOOK).
-				deliver(CAMPAIGN, request(candidate, Outcome.CERTIFIED), candidate, candidate, fixture.promptSources(),
+				deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate, fixture.promptSources(),
 					RECORD, List.of()));
 
 			DeliveryChange last = delivered.changes().getLast();
@@ -790,9 +795,37 @@ public final class DeliveryTest
 	}
 
 	/**
-	 * A certified delivery appends its record to the history that an earlier certification of the same target left:
-	 * the history holds the earlier record unchanged, followed by the delivered one, and the record is in the
-	 * delivered diff.
+	 * A prompt certified delivery that finds the history in the file that earlier versions named after the prompt
+	 * certifications writes the earlier records and the delivered one to the file that is named after the prompt
+	 * certifications.
+	 *
+	 * @throws IOException if the fixture or delivery fails
+	 */
+	@Test
+	public void certifiedDeliveryMovesEarlierHistoryFile() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			PromptCertificationHistoryJson codec = new PromptCertificationHistoryJson(JSON);
+			byte[] earlier = codec.write(PromptCertificationHistory.EMPTY.appended(record(3)));
+			Path earlierFile = RECORD_FILE.resolveSibling(EARLIER_RECORD_NAME);
+			Fixture fixture = Fixture.create(template, cleanup).recordFile(earlierFile, earlier);
+			Overlay candidate = fixture.candidate();
+
+			Delivered delivered = requireDelivered(fixture.delivery(fixture.store(), candidate, NO_HOOK).
+				deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate, fixture.promptSources(),
+					RECORD, List.of()));
+
+			requireThat(patchedPaths(delivered), "patchedPaths").contains(RECORD_FILE);
+			requireThat(history(fixture).records(), "records").isEqualTo(List.of(record(3), RECORD));
+			requireThat(Files.readAllBytes(fixture.resolve(earlierFile)), "earlierFile").isEqualTo(earlier);
+		}
+	}
+
+	/**
+	 * A prompt certified delivery appends its record to the history that an earlier prompt certification of the same
+	 * target left: the history holds the earlier record unchanged, followed by the delivered one, and the record is in
+	 * the delivered diff.
 	 *
 	 * @throws IOException if the fixture or delivery fails
 	 */
@@ -802,21 +835,22 @@ public final class DeliveryTest
 		// Requirement: R-M6
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			CertificationHistoryJson codec = new CertificationHistoryJson(JSON);
-			ObjectNode earlierRoot = (ObjectNode) JSON.readTree(codec.write(CertificationHistory.EMPTY.appended(record(3))));
+			PromptCertificationHistoryJson codec = new PromptCertificationHistoryJson(JSON);
+			ObjectNode earlierRoot = (ObjectNode) JSON.readTree(
+			codec.write(PromptCertificationHistory.EMPTY.appended(record(3))));
 			((ObjectNode) earlierRoot.get("records").get(0)).remove("control_margin");
 			byte[] earlier = JSON.writeValueAsBytes(earlierRoot);
 			Fixture fixture = Fixture.create(template, cleanup).recordFile(RECORD_FILE, earlier);
 			Overlay candidate = fixture.candidate();
 
 			Delivered delivered = requireDelivered(fixture.delivery(fixture.store(), candidate, NO_HOOK).
-				deliver(CAMPAIGN, request(candidate, Outcome.CERTIFIED), candidate, candidate, fixture.promptSources(),
+				deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate, fixture.promptSources(),
 					RECORD, List.of()));
 
 			DeliveryChange last = delivered.changes().getLast();
 			requireThat(last, "last").isInstanceOf(Edit.class);
 			requireThat(last.target(), "target").isEqualTo(RECORD_FILE);
-			CertificationHistory appended = history(fixture);
+			PromptCertificationHistory appended = history(fixture);
 			requireThat(appended.records(), "records").isEqualTo(List.of(record(3), RECORD));
 			requireThat(appended.records().get(0).parameters().controlMargin(), "earlierMargin").
 				isEqualTo(new BigDecimal("0.05"));
@@ -853,7 +887,7 @@ public final class DeliveryTest
 			try
 			{
 				fixture.delivery(fixture.store(), candidate, writes::add).
-					deliver(CAMPAIGN, request(candidate, Outcome.CERTIFIED), candidate, candidate,
+					deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate,
 						fixture.promptSources(), RECORD, List.of());
 			}
 			catch (IOException e)
@@ -870,15 +904,15 @@ public final class DeliveryTest
 	}
 
 	/**
-	 * Returns the certification history that a delivery left in the fixture.
+	 * Returns the prompt certification history that a delivery left in the fixture.
 	 *
 	 * @param fixture the fixture
 	 * @return the history
 	 * @throws IOException if the history cannot be read
 	 */
-	private static CertificationHistory history(Fixture fixture) throws IOException
+	private static PromptCertificationHistory history(Fixture fixture) throws IOException
 	{
-		return new CertificationHistoryJson(JSON).read(fixture.resolve(RECORD_FILE));
+		return new PromptCertificationHistoryJson(JSON).read(fixture.resolve(RECORD_FILE));
 	}
 
 	/**
@@ -901,7 +935,7 @@ public final class DeliveryTest
 			List<DeliveryChange> writes = new ArrayList<>();
 
 			DeliveryResult conflicted = fixture.delivery(fixture.store(), candidate, writes::add).
-				deliver(CAMPAIGN, request(candidate, Outcome.CERTIFIED), candidate, candidate, fixture.promptSources(),
+				deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate, fixture.promptSources(),
 					RECORD, List.of());
 
 			requireThat(conflicted, "conflicted").isEqualTo(new Conflicted(List.of(new DeliveryConflict(
@@ -932,7 +966,7 @@ public final class DeliveryTest
 			};
 
 			DeliveryResult result = fixture.delivery(fixture.store(), candidate, userEdit).
-				deliver(CAMPAIGN, request(candidate, Outcome.CERTIFIED), candidate, candidate, fixture.promptSources(),
+				deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate, fixture.promptSources(),
 					RECORD, List.of());
 
 			requireThat(result, "result").isInstanceOf(ConcurrentEdit.class);
@@ -942,9 +976,9 @@ public final class DeliveryTest
 	}
 
 	/**
-	 * Only a certified delivery carries a certification record, and every other delivery carries the entry of its own
-	 * label: a certified request with a delivery entry, an uncertified request with a record, and a kept incumbent
-	 * with another label's entry are rejected before anything changes.
+	 * Only a prompt certified delivery carries a prompt certification record, and every other delivery carries the entry
+	 * of its own label: a prompt certified request with a delivery entry, a prompt-uncertified request with a record, and
+	 * a kept incumbent with another label's entry are rejected before anything changes.
 	 *
 	 * @throws IOException if the fixture or delivery fails
 	 */
@@ -962,9 +996,9 @@ public final class DeliveryTest
 
 			try
 			{
-				delivery.deliver(CAMPAIGN, request(candidate, Outcome.CERTIFIED), candidate, candidate,
-					fixture.promptSources(), entry(DeliveryLabel.NOT_CERTIFIED), List.of());
-				throw new AssertionError("A certified delivery without a record was accepted");
+				delivery.deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate,
+					fixture.promptSources(), entry(DeliveryLabel.PROMPT_NOT_CERTIFIED), List.of());
+				throw new AssertionError("A prompt certified delivery without a record was accepted");
 			}
 			catch (IllegalArgumentException e)
 			{
@@ -975,8 +1009,8 @@ public final class DeliveryTest
 			try
 			{
 				delivery.deliver(CAMPAIGN, null, Overlay.of(fixture.fork()), candidate, fixture.promptSources(),
-					entry(DeliveryLabel.NOT_CERTIFIED), List.of());
-				throw new AssertionError("A kept incumbent with a \"not certified\" entry was accepted");
+					entry(DeliveryLabel.PROMPT_NOT_CERTIFIED), List.of());
+				throw new AssertionError("A kept incumbent with a \"prompt not certified\" entry was accepted");
 			}
 			catch (IllegalArgumentException e)
 			{
@@ -986,9 +1020,9 @@ public final class DeliveryTest
 			}
 			try
 			{
-				delivery.deliver(CAMPAIGN, request(candidate, Outcome.IMPROVED_NOT_CERTIFIED), candidate, candidate,
+				delivery.deliver(CAMPAIGN, request(candidate, Outcome.IMPROVED_PROMPT_NOT_CERTIFIED), candidate, candidate,
 					fixture.promptSources(), RECORD, List.of());
-				throw new AssertionError("An uncertified delivery with a record was accepted");
+				throw new AssertionError("A prompt-uncertified delivery with a record was accepted");
 			}
 			catch (IllegalArgumentException e)
 			{
@@ -1001,7 +1035,7 @@ public final class DeliveryTest
 	}
 
 	/**
-	 * A certified delivery writes each prompt test's values file, holding every test case of the campaign, and its
+	 * A prompt certified delivery writes each prompt test's values file, holding every test case of the campaign, and its
 	 * regression scenario. A created prompt test gets a new scenario titled with its identifier; an edited prompt test
 	 * keeps the title, preamble and design goals of the scenario that the fork recorded. Each written scenario reads back
 	 * as the prompt test's scenario.
@@ -1023,11 +1057,11 @@ public final class DeliveryTest
 
 			DeliveryResult result = fixture.delivery(fixture.store(), candidate, NO_HOOK,
 				recordedScenario()).
-				deliver(CAMPAIGN, request(candidate, Outcome.CERTIFIED), candidate, candidate, fixture.promptSources(),
+				deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate, fixture.promptSources(),
 					RECORD, List.of(created, edited));
 
 			Delivered delivered = requireDelivered(result);
-			requireThat(delivered.label(), "label").isEqualTo(Outcome.CERTIFIED);
+			requireThat(delivered.label(), "label").isEqualTo(Outcome.PROMPT_CERTIFIED);
 			requireThat(delivered.baseOnlyChanges(), "baseOnlyChanges").isEmpty();
 			requireCandidateDelivered(fixture);
 			requirePromptTestDelivered(fixture, created);
@@ -1069,7 +1103,7 @@ public final class DeliveryTest
 			DeliveryResult result = fixture.delivery(fixture.store(), candidate, NO_HOOK,
 				Map.of(notesFile, content(notes), agentsFile, content("Reply briefly.\n"), EDITED_SCENARIO,
 					content(RECORDED_SCENARIO))).
-				deliver(CAMPAIGN, request(candidate, Outcome.CERTIFIED), candidate, candidate, fixture.promptSources(),
+				deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate, fixture.promptSources(),
 					RECORD, List.of(test));
 
 			requireDelivered(result);
@@ -1161,7 +1195,7 @@ public final class DeliveryTest
 			Files.writeString(fixture.resolve(baseOnlyExample), "Added after the fork.\n", UTF_8);
 			DeliveryResult result = fixture.delivery(fixture.store(), candidate, NO_HOOK,
 				Map.of(EDITED_SCENARIO, content(RECORDED_SCENARIO), editedReplies, content(recordedReplies))).
-				deliver(CAMPAIGN, request(candidate, Outcome.CERTIFIED), candidate, candidate, fixture.promptSources(),
+				deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate, fixture.promptSources(),
 					RECORD, tests);
 
 			Delivered delivered = requireDelivered(result);
@@ -1226,7 +1260,7 @@ public final class DeliveryTest
 			Fixture fixture = Fixture.create(template, cleanup);
 			Overlay candidate = fixture.candidate();
 			Delivered delivered = requireDelivered(fixture.delivery(fixture.store(), candidate, NO_HOOK).
-				deliver(CAMPAIGN, request(candidate, Outcome.CERTIFIED), candidate, candidate, fixture.promptSources(),
+				deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate, fixture.promptSources(),
 					RECORD, tests));
 			Path examplesFile = testDirectory.resolve(ExamplesFile.NAME);
 			requireThat(patchedPaths(delivered), "patchedPaths").contains(examplesFile);
@@ -1310,7 +1344,7 @@ public final class DeliveryTest
 			Overlay candidate = fixture.candidate();
 			Delivered delivered = requireDelivered(fixture.delivery(fixture.store(), candidate, NO_HOOK,
 				Map.of(EDITED_SCENARIO, content(RECORDED_SCENARIO))).
-				deliver(CAMPAIGN, request(candidate, Outcome.CERTIFIED), candidate, candidate, fixture.promptSources(),
+				deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate, fixture.promptSources(),
 					RECORD, tests));
 
 			requireThat(Files.notExists(fixture.resolve(staleFile)), "staleFileRemoved").isTrue();
@@ -1459,7 +1493,7 @@ public final class DeliveryTest
 
 			DeliveryResult result = fixture.delivery(store, candidate, writes::add,
 				Map.of(EDITED_SCENARIO, content(RECORDED_SCENARIO), repliesFile, content(recordedReplies))).
-				deliver(CAMPAIGN, request(candidate, Outcome.CERTIFIED), candidate, candidate, fixture.promptSources(),
+				deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate, fixture.promptSources(),
 					RECORD, List.of(test));
 
 			requireThat(result, "result").isEqualTo(new Conflicted(List.of(
@@ -1523,7 +1557,7 @@ public final class DeliveryTest
 			Overlay candidate = fixture.candidate();
 			DeliveryResult result = fixture.delivery(fixture.store(), candidate, NO_HOOK,
 				recordedScenario()).
-				deliver(CAMPAIGN, request(candidate, Outcome.CERTIFIED), candidate, candidate, fixture.promptSources(),
+				deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate, fixture.promptSources(),
 					RECORD, tests);
 
 			requireDelivered(result);
@@ -1584,7 +1618,7 @@ public final class DeliveryTest
 			Overlay candidate = fixture.candidate();
 			DeliveryResult result = fixture.delivery(fixture.store(), candidate, NO_HOOK,
 				recordedScenario()).
-				deliver(CAMPAIGN, request(candidate, Outcome.CERTIFIED), candidate, candidate, fixture.promptSources(),
+				deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate, fixture.promptSources(),
 					RECORD, tests);
 
 			requireDelivered(result);
@@ -1657,7 +1691,7 @@ public final class DeliveryTest
 	}
 
 	/**
-	 * Returns each delivery that is not certified.
+	 * Returns each delivery that is prompt not certified.
 	 *
 	 * @return the label of each delivery
 	 */
@@ -1666,17 +1700,17 @@ public final class DeliveryTest
 	{
 		return new Object[][]
 			{
-				{DeliveryLabel.IMPROVED_NOT_CERTIFIED},
-				{DeliveryLabel.NOT_CERTIFIED},
+				{DeliveryLabel.IMPROVED_PROMPT_NOT_CERTIFIED},
+				{DeliveryLabel.PROMPT_NOT_CERTIFIED},
 				{DeliveryLabel.INCUMBENT_KEPT}
 			};
 	}
 
 	/**
-	 * An improvement kept without certification, an explicitly accepted uncertified candidate and a kept incumbent
-	 * each append their labelled entry after an earlier certification of the same target: the history holds the
-	 * earlier record unchanged, followed by the entry, which reads back with its label, and the history file is in
-	 * the delivered diff.
+	 * An improvement kept without prompt certification, an explicitly accepted prompt-uncertified candidate and a kept
+	 * incumbent each append their labelled entry after an earlier prompt certification of the same target: the history
+	 * holds the earlier record unchanged, followed by the entry, which reads back with its label, and the history file is
+	 * in the delivered diff.
 	 *
 	 * @param label the label of the delivery
 	 * @throws IOException if the fixture or delivery fails
@@ -1686,26 +1720,27 @@ public final class DeliveryTest
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			byte[] earlier = new CertificationHistoryJson(JSON).write(CertificationHistory.EMPTY.appended(record(3)));
+			byte[] earlier = new PromptCertificationHistoryJson(JSON).write(
+			PromptCertificationHistory.EMPTY.appended(record(3)));
 			Fixture fixture = Fixture.create(template, cleanup).recordFile(RECORD_FILE, earlier);
 			Overlay candidate = fixture.candidate();
 			DeliveryRequest request = null;
 			Overlay selected = Overlay.of(fixture.fork());
-			if (label == DeliveryLabel.IMPROVED_NOT_CERTIFIED)
+			if (label == DeliveryLabel.IMPROVED_PROMPT_NOT_CERTIFIED)
 			{
-				request = request(candidate, Outcome.IMPROVED_NOT_CERTIFIED);
+				request = request(candidate, Outcome.IMPROVED_PROMPT_NOT_CERTIFIED);
 				selected = candidate;
 			}
-			else if (label == DeliveryLabel.NOT_CERTIFIED)
+			else if (label == DeliveryLabel.PROMPT_NOT_CERTIFIED)
 			{
-				request = new DeliveryRequest(new Candidate(2, candidate.identity()), 0, Outcome.NOT_CERTIFIED);
+				request = new DeliveryRequest(new Candidate(2, candidate.identity()), 0, Outcome.PROMPT_NOT_CERTIFIED);
 				selected = candidate;
 			}
 
 			Delivered delivered = requireDelivered(fixture.delivery(fixture.store(), candidate, NO_HOOK).
 				deliver(CAMPAIGN, request, selected, candidate, fixture.promptSources(), entry(label), List.of()));
 
-			CertificationHistory history = history(fixture);
+			PromptCertificationHistory history = history(fixture);
 			requireThat(history.entries(), "entries").isEqualTo(List.of(record(3), entry(label)));
 			requireThat(history.entries().getLast().label(), "label").isEqualTo(label);
 			requireThat(history.records(), "records").isEqualTo(List.of(record(3)));
@@ -1739,7 +1774,7 @@ public final class DeliveryTest
 			List<DeliveryChange> writes = new ArrayList<>();
 
 			DeliveryResult result = fixture.delivery(store, candidate, writes::add, recordedScenario()).
-				deliver(CAMPAIGN, request(candidate, Outcome.CERTIFIED), candidate, candidate, fixture.promptSources(),
+				deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate, fixture.promptSources(),
 					RECORD, List.of(promptTest("created_summary", true), promptTest("release_notes", false)));
 
 			requireThat(result, "result").isInstanceOf(Conflicted.class);
@@ -1756,7 +1791,7 @@ public final class DeliveryTest
 	/**
 	 * A crash after the first prompt-test file is written, before the journal records it, is followed by a restart
 	 * that completes the same delivery. Every previously completed file keeps its physical modification time, the
-	 * durable plan completes unchanged, and certification history contains one record. The remaining prompt-test
+	 * durable plan completes unchanged, and prompt certification history contains one record. The remaining prompt-test
 	 * scenario, values and workspace files must all be present with their intended contents.
 	 * <p>
 	 * Marking completed files makes an identical-byte rewrite observable without waiting for the filesystem clock.
@@ -1774,7 +1809,7 @@ public final class DeliveryTest
 		{
 			Fixture fixture = Fixture.create(template, cleanup);
 			Overlay candidate = fixture.candidate();
-			DeliveryRequest request = request(candidate, Outcome.CERTIFIED);
+			DeliveryRequest request = request(candidate, Outcome.PROMPT_CERTIFIED);
 			Consumer<DeliveryChange> crashing = change ->
 			{
 				if (change.target().startsWith(created.location().directory()))
@@ -1828,9 +1863,10 @@ public final class DeliveryTest
 	}
 
 	/**
-	 * Every delivery writes the prompt tests that it carries, whatever its label: an improved but uncertified delivery
-	 * and an accepted uncertified one each write the values file, the scenario and the fixtures of a created prompt
-	 * test and of an edited one. A kept incumbent that changes a file is still rejected before anything changes.
+	 * Every delivery writes the prompt tests that it carries, whatever its label: an improved but prompt-uncertified
+	 * delivery and an accepted prompt-uncertified one each write the values file, the scenario and the fixtures of a
+	 * created prompt test and of an edited one. A kept incumbent that changes a file is still rejected before anything
+	 * changes.
 	 *
 	 * @throws IOException             if the fixture or delivery fails
 	 * @throws ScenarioFormatException if a written file cannot be read back
@@ -1839,7 +1875,7 @@ public final class DeliveryTest
 	public void everyLabelWritesPromptTests() throws IOException, ScenarioFormatException
 	{
 		// Requirement: R-W11
-		for (Outcome label : List.of(Outcome.IMPROVED_NOT_CERTIFIED, Outcome.NOT_CERTIFIED))
+		for (Outcome label : List.of(Outcome.IMPROVED_PROMPT_NOT_CERTIFIED, Outcome.PROMPT_NOT_CERTIFIED))
 		{
 			try (TemporaryDirectories cleanup = new TemporaryDirectories())
 			{
@@ -1851,15 +1887,15 @@ public final class DeliveryTest
 				DeliveredTest edited = promptTest("release_notes", false);
 				DeliveryRequest request;
 				DeliveryLabel entryLabel;
-				if (label == Outcome.IMPROVED_NOT_CERTIFIED)
+				if (label == Outcome.IMPROVED_PROMPT_NOT_CERTIFIED)
 				{
-					request = request(candidate, Outcome.IMPROVED_NOT_CERTIFIED);
-					entryLabel = DeliveryLabel.IMPROVED_NOT_CERTIFIED;
+					request = request(candidate, Outcome.IMPROVED_PROMPT_NOT_CERTIFIED);
+					entryLabel = DeliveryLabel.IMPROVED_PROMPT_NOT_CERTIFIED;
 				}
 				else
 				{
-					request = new DeliveryRequest(new Candidate(2, candidate.identity()), 0, Outcome.NOT_CERTIFIED);
-					entryLabel = DeliveryLabel.NOT_CERTIFIED;
+					request = new DeliveryRequest(new Candidate(2, candidate.identity()), 0, Outcome.PROMPT_NOT_CERTIFIED);
+					entryLabel = DeliveryLabel.PROMPT_NOT_CERTIFIED;
 				}
 
 				DeliveryResult result = delivery.deliver(CAMPAIGN, request, candidate, candidate,
@@ -1908,9 +1944,9 @@ public final class DeliveryTest
 
 	/**
 	 * Delivery writes each prompt test's lint record as {@code lint.json} beside its scenario under every label: a
-	 * certified delivery, an improvement that is not certified, an uncertified candidate that the user accepts and a
-	 * kept incumbent each write the record of a created prompt test and of an edited one, and a prompt test without
-	 * a record gets none.
+	 * prompt certified delivery, an improvement that is prompt not certified, a prompt-uncertified candidate that the
+	 * user accepts and a kept incumbent each write the record of a created prompt test and of an edited one, and a prompt
+	 * test without a record gets none.
 	 *
 	 * @throws IOException             if the fixture or delivery fails
 	 * @throws ScenarioFormatException if a written file cannot be read back
@@ -1920,8 +1956,8 @@ public final class DeliveryTest
 	{
 		// Requirement: R-I95
 		// A null label is a kept incumbent
-		List<Outcome> labels = new ArrayList<>(List.of(Outcome.CERTIFIED, Outcome.IMPROVED_NOT_CERTIFIED,
-			Outcome.NOT_CERTIFIED));
+		List<Outcome> labels = new ArrayList<>(List.of(Outcome.PROMPT_CERTIFIED, Outcome.IMPROVED_PROMPT_NOT_CERTIFIED,
+			Outcome.PROMPT_NOT_CERTIFIED));
 		labels.add(null);
 		for (Outcome label : labels)
 		{
@@ -1939,7 +1975,7 @@ public final class DeliveryTest
 				DeliveryRequest request = null;
 				Overlay selected = Overlay.of(fixture.fork());
 				HistoryEntry entry = entry(DeliveryLabel.INCUMBENT_KEPT);
-				if (label == Outcome.CERTIFIED)
+				if (label == Outcome.PROMPT_CERTIFIED)
 				{
 					request = request(candidate, label);
 					selected = candidate;
@@ -1979,7 +2015,8 @@ public final class DeliveryTest
 	public void stoppedCampaignWritesNoLintRecord() throws IOException
 	{
 		// Requirement: R-I95
-		Set<Outcome> delivering = Set.of(Outcome.CERTIFIED, Outcome.IMPROVED_NOT_CERTIFIED, Outcome.NOT_CERTIFIED);
+		Set<Outcome> delivering = Set.of(Outcome.PROMPT_CERTIFIED, Outcome.IMPROVED_PROMPT_NOT_CERTIFIED,
+			Outcome.PROMPT_NOT_CERTIFIED);
 		int stopped = 0;
 		for (Outcome label : Outcome.values())
 		{
@@ -2001,7 +2038,7 @@ public final class DeliveryTest
 				{
 					fixture.delivery(fixture.store(), candidate, NO_HOOK, recordedScenario()).
 						deliver(CAMPAIGN, request(candidate, label), candidate, candidate, fixture.promptSources(),
-							entry(DeliveryLabel.NOT_CERTIFIED), List.of(created, edited));
+							entry(DeliveryLabel.PROMPT_NOT_CERTIFIED), List.of(created, edited));
 					throw new AssertionError("The delivery of " + label + " was not refused.");
 				}
 				catch (IllegalArgumentException _)
@@ -2047,7 +2084,7 @@ public final class DeliveryTest
 			DeliveredTest replaced = promptTest("replaced_summary", false).withLintRecord(current);
 
 			requireDelivered(fixture.delivery(fixture.store(), candidate, NO_HOOK, recordedScenario()).
-				deliver(CAMPAIGN, request(candidate, Outcome.CERTIFIED), candidate, candidate, fixture.promptSources(),
+				deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate, fixture.promptSources(),
 					RECORD, List.of(edited, replaced)));
 
 			requireThat(Files.notExists(fixture.resolve(staleFile)), "staleIsRemoved").isTrue();
@@ -2110,8 +2147,8 @@ public final class DeliveryTest
 	{
 		// Requirement: R-L34
 		String tuned = "The reply summarizes the notes in at most three sentences.";
-		List<Outcome> labels = new ArrayList<>(List.of(Outcome.CERTIFIED, Outcome.IMPROVED_NOT_CERTIFIED,
-			Outcome.NOT_CERTIFIED));
+		List<Outcome> labels = new ArrayList<>(List.of(Outcome.PROMPT_CERTIFIED, Outcome.IMPROVED_PROMPT_NOT_CERTIFIED,
+			Outcome.PROMPT_NOT_CERTIFIED));
 		labels.add(null);
 		for (Outcome label : labels)
 		{
@@ -2127,7 +2164,7 @@ public final class DeliveryTest
 				DeliveryRequest request = null;
 				Overlay selected = Overlay.of(fixture.fork());
 				HistoryEntry entry = entry(DeliveryLabel.INCUMBENT_KEPT);
-				if (label == Outcome.CERTIFIED)
+				if (label == Outcome.PROMPT_CERTIFIED)
 				{
 					request = request(candidate, label);
 					selected = candidate;
@@ -2192,7 +2229,7 @@ public final class DeliveryTest
 			DeliveredTest uncached = promptTest("replaced_summary", false);
 
 			requireDelivered(fixture.delivery(fixture.store(), candidate, NO_HOOK, recordedScenario()).
-				deliver(CAMPAIGN, request(candidate, Outcome.CERTIFIED), candidate, candidate, fixture.promptSources(),
+				deliver(CAMPAIGN, request(candidate, Outcome.PROMPT_CERTIFIED), candidate, candidate, fixture.promptSources(),
 					RECORD, List.of(edited, uncached)));
 
 			requireThat(Files.notExists(fixture.resolve(removedFile)), "removedAssertionIsRemoved").isTrue();
@@ -2261,7 +2298,7 @@ public final class DeliveryTest
 	}
 
 	/**
-	 * Returns the history entry of a delivery of the target {@code rules/main.md} that is not certified.
+	 * Returns the history entry of a delivery of the target {@code rules/main.md} that is prompt not certified.
 	 *
 	 * @param label the delivery's label
 	 * @return the entry
@@ -2270,7 +2307,7 @@ public final class DeliveryTest
 	{
 		int attempt = 0;
 		List<String> provenBetter = List.of();
-		if (label == DeliveryLabel.IMPROVED_NOT_CERTIFIED)
+		if (label == DeliveryLabel.IMPROVED_PROMPT_NOT_CERTIFIED)
 		{
 			attempt = 1;
 			provenBetter = List.of("formatting");
@@ -2281,15 +2318,16 @@ public final class DeliveryTest
 	}
 
 	/**
-	 * Returns the certification record of the target {@code rules/main.md}.
+	 * Returns the prompt certification record of the target {@code rules/main.md}.
 	 *
-	 * @param certificationIndex the certification index
+	 * @param promptCertificationIndex the prompt certification index
 	 * @return the record
 	 */
-	private static CertificationRecord record(int certificationIndex)
+	private static PromptCertificationRecord record(int promptCertificationIndex)
 	{
-		return new CertificationRecord(Path.of("rules/main.md"), certificationIndex, CertificationScope.WEAKEST_CELL,
-			CertificationParameters.current(certificationIndex, Contract.DEFAULT_MINIMUM_PASS_RATE),
+		return new PromptCertificationRecord(Path.of("rules/main.md"), promptCertificationIndex,
+			PromptCertificationScope.WEAKEST_CELL,
+			PromptCertificationParameters.current(promptCertificationIndex, Contract.DEFAULT_MINIMUM_PASS_RATE),
 			List.of(new CellResult("formatting", "formatting",
 			120, 0, Map.of(), Map.of())), Map.of(Path.of("rules/main.md"), content("main v2\n").hash()),
 			new MeasurementIdentity(Map.of(MeasurementCondition.PROVIDER, "claude"), Map.of()));
@@ -2473,7 +2511,7 @@ public final class DeliveryTest
 
 		/**
 		 * Returns the Git adapter of the fixture's repository. The delivered diff shows which of the files that the
-		 * candidate, a certified delivery or a user's edit changes delivery selected.
+		 * candidate, a prompt certified delivery or a user's edit changes delivery selected.
 		 *
 		 * @return the forks
 		 */
@@ -2674,8 +2712,8 @@ public final class DeliveryTest
 			CampaignStore store = fixture.store();
 			List<DeliveryChange> writes = new ArrayList<>();
 			DeliveryResult result = fixture.delivery(store, candidate, writes::add).deliver(CAMPAIGN,
-				request(candidate, Outcome.IMPROVED_NOT_CERTIFIED), candidate, candidate, fixture.promptSources(),
-				entry(DeliveryLabel.IMPROVED_NOT_CERTIFIED), List.of());
+				request(candidate, Outcome.IMPROVED_PROMPT_NOT_CERTIFIED), candidate, candidate, fixture.promptSources(),
+				entry(DeliveryLabel.IMPROVED_PROMPT_NOT_CERTIFIED), List.of());
 			requireThat(result, "result").isInstanceOf(Conflicted.class);
 			DeliveryConflict conflict = ((Conflicted) result).conflicts().getFirst();
 			requireThat(conflict.kind(), "kind").isEqualTo(DeliveryConflict.Kind.TARGET_CHANGED);

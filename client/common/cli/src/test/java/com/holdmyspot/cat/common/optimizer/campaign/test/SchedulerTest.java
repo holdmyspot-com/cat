@@ -14,7 +14,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.AllocationRule;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
 import com.holdmyspot.cat.common.optimizer.campaign.CellTier;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationAttempt;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationAttempt;
 import com.holdmyspot.cat.common.optimizer.campaign.Pairing;
 import com.holdmyspot.cat.common.optimizer.campaign.Pairing.UnpairedTrial;
 import com.holdmyspot.cat.common.optimizer.campaign.Diagnosis;
@@ -35,7 +35,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.campaign.WorkUnit;
 import com.holdmyspot.cat.common.optimizer.contract.AddedTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.Generator;
@@ -208,13 +208,13 @@ public final class SchedulerTest
 	private static Builder.AttemptBuilder controlAttempt()
 	{
 		return working().development("formatting", 200, 0).development("plain_list", 200, 0).
-			development("safety", 200, 0).window(8).certificationAttempt(1).
+			development("safety", 200, 0).window(8).promptCertificationAttempt(1).
 			boundaries(Boundaries.standard(3, Boundaries.PAIRED_MINIMUM_PASS_RATE)).cell("formatting", 100, 0).
 			cell("plain_list", 100, 0);
 	}
 
 	/**
-	 * Verifies that no control or incumbent trial runs in a cell whose minimum-pass-rate part has not certified.
+	 * Verifies that no control or incumbent trial runs in a cell whose minimum-pass-rate part has prompt not certified.
 	 */
 	@Test
 	public void noReferenceTrialBeforeMinimumCertifies()
@@ -237,7 +237,7 @@ public final class SchedulerTest
 	{
 		// Requirement: R-F9, R-E3
 		Campaign campaign = working().development("formatting", 200, 0).development("plain_list", 200, 0).
-			development("safety", 200, 0).window(8).certificationAttempt(1).
+			development("safety", 200, 0).window(8).promptCertificationAttempt(1).
 			cell("formatting", 100, 0).cell("plain_list", 100, 0).cell("safety", 99, 0).campaign().build();
 		campaign = runNext(campaign, Verdict.PASS);
 		for (Admission admission : Scheduler.plan(campaign, NOW, 8))
@@ -360,7 +360,7 @@ public final class SchedulerTest
 		DrawnTestCase logs = Builder.testCase("safety", "logs");
 		Campaign campaign = new Builder().confirmed().readyBaseline().development("formatting", 200, 0).
 			development("plain_list", 200, 0).development("safety", 200, 0).window(8).
-			certificationAttempt(1).boundaries(Boundaries.standard(3, Boundaries.PAIRED_MINIMUM_PASS_RATE)).
+			promptCertificationAttempt(1).boundaries(Boundaries.standard(3, Boundaries.PAIRED_MINIMUM_PASS_RATE)).
 			cell("formatting", 100, 0).cell("plain_list", 100, 0).cell("safety", 100, 0).
 			controlPairing("safety", safetyPairing(new PairCounts(0, 6, 0, 0), List.of(logs))).campaign().build();
 		requireThat(Scheduler.plan(campaign, NOW, 8), "plan").isEqualTo(List.of(
@@ -576,12 +576,12 @@ public final class SchedulerTest
 	{
 		// Requirement: R-E3
 		Campaign campaign = working().ceiling(1).
-			certificationAttempt(1).build();
+			promptCertificationAttempt(1).build();
 		requireThat(Scheduler.plan(campaign, NOW, 8), "first").isEqualTo(List.of(formal("formatting")));
 		campaign = TransitionSteps.assign(campaign, Purpose.FORMAL, "formatting");
 		// A ceiling of 2 allows a second trial
 		campaign = working().development("formatting", 60, 0).ceiling(2).
-			trial(campaign.trials().getFirst()).certificationAttempt(1).build();
+			trial(campaign.trials().getFirst()).promptCertificationAttempt(1).build();
 		requireThat(Scheduler.plan(campaign, NOW, 8), "second").isEqualTo(List.of(
 			new Admission.Rerun(TransitionSteps.last(campaign)), formal("plain_list")));
 	}
@@ -595,28 +595,28 @@ public final class SchedulerTest
 	{
 		// Requirement: R-E3
 		Campaign lower = working().ceiling(1).
-			certificationAttempt(1).cell("formatting", 50, 0).cell("plain_list", 50, 0).cell("safety", 50, 1).build();
+			promptCertificationAttempt(1).cell("formatting", 50, 0).cell("plain_list", 50, 0).cell("safety", 50, 1).build();
 		requireThat(Scheduler.plan(lower, NOW, 8), "lowerBound").isEqualTo(List.of(formal("safety")));
 
 		Campaign fewer = working().ceiling(1).
-			certificationAttempt(1).cell("formatting", 0, 2).cell("plain_list", 0, 2).cell("safety", 0, 1).build();
+			promptCertificationAttempt(1).cell("formatting", 0, 2).cell("plain_list", 0, 2).cell("safety", 0, 1).build();
 		requireThat(Scheduler.plan(fewer, NOW, 8), "fewerOutcomes").isEqualTo(List.of(formal("safety")));
 
 		Campaign order = working().ceiling(1).
-			certificationAttempt(1).cell("formatting", 50, 0).cell("plain_list", 50, 0).cell("safety", 50, 0).build();
+			promptCertificationAttempt(1).cell("formatting", 50, 0).cell("plain_list", 50, 0).cell("safety", 50, 0).build();
 		requireThat(Scheduler.plan(order, NOW, 8), "testOrder").isEqualTo(List.of(formal("formatting")));
 	}
 
 	/**
 	 * Verifies that a decided cell receives no new formal trials and an undecided cell's remaining passes to
-	 * certification limit its unadopted trials.
+	 * prompt certification limit its unadopted trials.
 	 */
 	@Test
 	public void formalRespectsDecisionsAndCellLimit()
 	{
 		// Requirement: R-E3
 		Campaign campaign = working().development("formatting", 200, 0).development("plain_list", 200, 0).
-			development("safety", 200, 0).window(8).certificationAttempt(1).
+			development("safety", 200, 0).window(8).promptCertificationAttempt(1).
 			cell("formatting", 100, 0).cell("plain_list", 100, 0).cell("safety", 97, 0).build();
 		requireThat(Scheduler.plan(campaign, NOW, 8), "plan").isEqualTo(List.of(formal("safety"), formal("safety"),
 			formal("safety")));
@@ -659,7 +659,7 @@ public final class SchedulerTest
 			isEqualTo(List.of(ContractFixtures.SMALL_CELL, ContractFixtures.SMALL_CELL));
 
 		Campaign formal = new Builder().confirmed(contract, 1).working(1).readyBaseline().
-			ceiling(1).certificationAttempt(1).cell(ContractFixtures.BIG_CELL, 50, 0).
+			ceiling(1).promptCertificationAttempt(1).cell(ContractFixtures.BIG_CELL, 50, 0).
 			cell(ContractFixtures.PLAIN_BIG_CELL, 50, 0).cell(ContractFixtures.PLAIN_SMALL_CELL, 50, 0).
 			cell("safety", 50, 0).build();
 		requireThat(cellIds(Scheduler.plan(formal, NOW, 8)), "formal").
@@ -694,13 +694,13 @@ public final class SchedulerTest
 	}
 
 	/**
-	 * Returns a builder of a confirmed campaign of {@link TierFixtures#tieredContract()} under a certification scope,
-	 * whose working candidate 1 has replaced the incumbent.
+	 * Returns a builder of a confirmed campaign of {@link TierFixtures#tieredContract()} under a prompt certification
+	 * scope, whose working candidate 1 has replaced the incumbent.
 	 *
-	 * @param scope the certification scope
+	 * @param scope the prompt certification scope
 	 * @return the builder
 	 */
-	private static Builder tiered(CertificationScope scope)
+	private static Builder tiered(PromptCertificationScope scope)
 	{
 		return new Builder().confirmed(TierFixtures.tieredContract().withScope(scope), 1).working(1);
 	}
@@ -718,7 +718,7 @@ public final class SchedulerTest
 	}
 
 	/**
-	 * Returns new test cases of the test of a failed test case, written after certification attempt 1.
+	 * Returns new test cases of the test of a failed test case, written after prompt certification attempt 1.
 	 *
 	 * @param failure the failed test case
 	 * @return 4 test cases, each of which gives every variable of the test a new value
@@ -730,8 +730,8 @@ public final class SchedulerTest
 	}
 
 	/**
-	 * Verifies that after a certification attempt ends with formal failures, reproduction trials run in the failure
-	 * group's cell before any development trial, so no prompt author works on the failures before they reproduce.
+	 * Verifies that after a prompt certification attempt ends with formal failures, reproduction trials run in the
+	 * failure group's cell before any development trial, so no prompt author works on the failures before they reproduce.
 	 */
 	@Test
 	public void reproductionRunsBeforeDevelopment()
@@ -741,8 +741,8 @@ public final class SchedulerTest
 		Failure formal = new Failure(failure, "", List.of(new FailedAssertion("uses_requested_tone", "wrong_tone")),
 			null, List.of(), List.of(), Builder.FILES);
 		Campaign failed = tiered().window(WorkUnit.reproduction(1, 1), 4).development(SMALL_HIGH, 60, 0).
-			development(SAFETY, 60, 0).certificationAttempt(1).failure(formal).outcome(Outcome.INCONCLUSIVE).build();
-		requireThat(failed.reproducing().map(CertificationAttempt::index), "reproducing").isEqualTo(Optional.of(1));
+			development(SAFETY, 60, 0).promptCertificationAttempt(1).failure(formal).outcome(Outcome.INCONCLUSIVE).build();
+		requireThat(failed.reproducing().map(PromptCertificationAttempt::index), "reproducing").isEqualTo(Optional.of(1));
 		requireThat(Scheduler.plan(failed, NOW, 8).stream().anyMatch(admission ->
 			admission instanceof Admission.Assign), "assigned").isFalse();
 
@@ -763,8 +763,8 @@ public final class SchedulerTest
 
 	/**
 	 * Verifies that development assigns representative trials only to development cells: each test's weakest
-	 * cell, plus a cell where a certification attempt of the lineage adopted a failure. The other cells are empty and
-	 * would have the lowest bound.
+	 * cell, plus a cell where a prompt certification attempt of the lineage adopted a failure. The other cells are empty
+	 * and would have the lowest bound.
 	 */
 	@Test
 	public void developmentSamplesOnlyDevelopmentCells()
@@ -785,9 +785,9 @@ public final class SchedulerTest
 		for (String cell : developmentCells)
 			certified.development(cell, 100, 0);
 		DrawnTestCase failure = tieredFailure(BIG_MEDIUM);
-		Campaign campaign = certified.development(BIG_MEDIUM, 60, 0).certificationAttempt(1).failure(failure).
+		Campaign campaign = certified.development(BIG_MEDIUM, 60, 0).promptCertificationAttempt(1).failure(failure).
 			outcome(Outcome.INCONCLUSIVE).build();
-		requireThat(Scheduler.plan(campaign, NOW, 8), "certificationFailure").
+		requireThat(Scheduler.plan(campaign, NOW, 8), "promptCertificationFailure").
 			isEqualTo(List.of(development(BIG_MEDIUM)));
 	}
 
@@ -840,10 +840,10 @@ public final class SchedulerTest
 	public void formalFailureAddsDevelopmentCell()
 	{
 		// Requirement: R-E19
-		Builder.AttemptBuilder attempt = tiered().ceiling(1).certificationAttempt(1);
+		Builder.AttemptBuilder attempt = tiered().ceiling(1).promptCertificationAttempt(1);
 		for (String cell : TierFixtures.tieredContract().cellIds())
 			attempt.cell(cell, 50, 0);
-		// The cells below BIG_HIGH and the development cell are certified, so BIG_HIGH is open
+		// The cells below BIG_HIGH and the development cell are prompt certified, so BIG_HIGH is open
 		for (String cell : List.of(SMALL_HIGH, BIG_LOW, BIG_MEDIUM))
 			attempt.cell(cell, 100, 0);
 		Campaign campaign = attempt.cell(BIG_HIGH, 50, 1).build();
@@ -855,8 +855,8 @@ public final class SchedulerTest
 	}
 
 	/**
-	 * Verifies that formal and baseline trials run in the certification scope's cells only: the weakest cell of each
-	 * test under the weakest-cell scope, and every cell of the latest versions under the latest-versions scope.
+	 * Verifies that formal and baseline trials run in the prompt certification scope's cells only: the weakest cell of
+	 * each test under the weakest-cell scope, and every cell of the latest versions under the latest-versions scope.
 	 */
 	@Test
 	public void formalAndBaselineCellsPerScope()
@@ -864,16 +864,16 @@ public final class SchedulerTest
 		// Requirement: R-C15
 		// Requirement: R-D7
 		// Requirement: R-E3
-		Campaign weakestFormal = tiered(CertificationScope.WEAKEST_CELL).readyBaseline().
-			ceiling(1).certificationAttempt(1).cell(SMALL_HIGH, 50, 0).cell(SAFETY, 50, 1).
+		Campaign weakestFormal = tiered(PromptCertificationScope.WEAKEST_CELL).readyBaseline().
+			ceiling(1).promptCertificationAttempt(1).cell(SMALL_HIGH, 50, 0).cell(SAFETY, 50, 1).
 			build();
 		requireThat(weakestFormal.runningAttempt().orElseThrow().procedure().cells(), "weakestProcedure").
 			isEqualTo(List.of(SMALL_HIGH, SAFETY));
 		requireThat(Scheduler.plan(weakestFormal, NOW, 8), "weakestFormal").isEqualTo(List.of(formal(SAFETY)));
 
-		requireThat(baselineCells(tiered(CertificationScope.WEAKEST_CELL).build()), "weakestBaseline").
+		requireThat(baselineCells(tiered(PromptCertificationScope.WEAKEST_CELL).build()), "weakestBaseline").
 			isEqualTo(Set.of(SMALL_HIGH, SAFETY));
-		requireThat(baselineCells(tiered(CertificationScope.LATEST_VERSIONS).build()), "latestBaseline").
+		requireThat(baselineCells(tiered(PromptCertificationScope.LATEST_VERSIONS).build()), "latestBaseline").
 			isEqualTo(Set.copyOf(TierFixtures.tieredContract().cellIds()));
 	}
 
@@ -896,7 +896,7 @@ public final class SchedulerTest
 
 	/**
 	 * Verifies that after an edit, the new working candidate starts again with counts at zero and receives
-	 * representative trials only in the development cells, including a cell where certification failed.
+	 * representative trials only in the development cells, including a cell where prompt certification failed.
 	 */
 	// Requirement: R-D3
 	@Test
@@ -907,7 +907,7 @@ public final class SchedulerTest
 		DrawnTestCase failing = new Generator(contract).markTargeted(tieredFailure(BIG_MEDIUM));
 		Campaign campaign = tiered().development(SMALL_HIGH, 100, 0).development(SAFETY, 100, 0).
 			development(BIG_MEDIUM, 0, 1).failure(failing).round(new Round(Map.of(BIG_MEDIUM, 0))).
-			certificationAttempt(1).failure(tieredFailure(BIG_MEDIUM)).outcome(Outcome.INCONCLUSIVE).build();
+			promptCertificationAttempt(1).failure(tieredFailure(BIG_MEDIUM)).outcome(Outcome.INCONCLUSIVE).build();
 		campaign = TransitionSteps.submit(campaign, BIG_MEDIUM, Builder.snapshot("attempt"), List.of());
 		while (Promotion.decide(campaign.development().promptAuthor(), campaign.development().working().snapshot(),
 			campaign.lineage().regressionSet(),
@@ -956,17 +956,17 @@ public final class SchedulerTest
 	}
 
 	/**
-	 * Returns the builder of a running certification attempt of {@link #codexContract()} under the latest-versions
-	 * scope, whose concurrency window is 8 and whose listed cells are certified.
+	 * Returns the builder of a running prompt certification attempt of {@link #codexContract()} under the latest-versions
+	 * scope, whose concurrency window is 8 and whose listed cells are prompt certified.
 	 *
-	 * @param certified the identifiers of the certified cells
+	 * @param certified the identifiers of the prompt certified cells
 	 * @return the attempt's builder
 	 */
 	private static Builder.AttemptBuilder codexAttempt(String... certified)
 	{
 		Builder.AttemptBuilder attempt = new Builder().confirmed(codexContract(), 1).working(1).readyBaseline().
 			development(codexCell("gpt-6-luna", "low"), 200, 0).development(SAFETY, 200, 0).
-			window(8).certificationAttempt(1);
+			window(8).promptCertificationAttempt(1);
 		for (String cell : certified)
 			attempt.cell(cell, 100, 0);
 		return attempt;
@@ -1000,14 +1000,14 @@ public final class SchedulerTest
 		requireThat(formalCells(codexAttempt().build()), "latestVersions").
 			isEqualTo(Set.of(codexCell("gpt-6-luna", "low"), SAFETY));
 
-		Campaign weakest = tiered(CertificationScope.WEAKEST_CELL).readyBaseline().development(SMALL_HIGH, 200, 0).
-			development(SAFETY, 200, 0).window(8).certificationAttempt(1).build();
+		Campaign weakest = tiered(PromptCertificationScope.WEAKEST_CELL).readyBaseline().development(SMALL_HIGH, 200, 0).
+			development(SAFETY, 200, 0).window(8).promptCertificationAttempt(1).build();
 		requireThat(formalCells(weakest), "weakestCell").isEqualTo(Set.of(SMALL_HIGH, SAFETY));
 	}
 
 	/**
-	 * Verifies that a stronger cell receives formal trials only once every cell below it is certified: certifying the
-	 * weakest cell opens the next effort of the same model and the lowest effort of the next model, but not the
+	 * Verifies that a stronger cell receives formal trials only once every cell below it is prompt certified: certifying
+	 * the weakest cell opens the next effort of the same model and the lowest effort of the next model, but not the
 	 * cells above them.
 	 */
 	@Test
@@ -1024,8 +1024,8 @@ public final class SchedulerTest
 	}
 
 	/**
-	 * Verifies that a cell opens once the cells below it are certified, whatever the state of a cell that it is not
-	 * below: {@code gpt-6.1-sol/medium} opens while {@code gpt-6-luna/high}, a weaker model at a higher effort, is
+	 * Verifies that a cell opens once the cells below it are prompt certified, whatever the state of a cell that it is
+	 * not below: {@code gpt-6.1-sol/medium} opens while {@code gpt-6-luna/high}, a weaker model at a higher effort, is
 	 * undecided, and the two run together.
 	 */
 	@Test
@@ -1078,7 +1078,7 @@ public final class SchedulerTest
 	public void baselineIsNotOrdered()
 	{
 		// Requirement: R-E23
-		Contract contract = codexContract().withScope(CertificationScope.LATEST_VERSIONS);
+		Contract contract = codexContract().withScope(PromptCertificationScope.LATEST_VERSIONS);
 		Campaign campaign = new Builder().confirmed(contract, 1).working(1).build();
 		List<String> scope = CellTier.scopeCellIds(contract);
 		List<String> baseline = new ArrayList<>();

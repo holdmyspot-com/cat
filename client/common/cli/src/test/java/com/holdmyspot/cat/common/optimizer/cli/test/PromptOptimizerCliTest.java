@@ -520,7 +520,7 @@ public final class PromptOptimizerCliTest
 	}
 
 	/**
-	 * Verifies that the caller can distinguish a target without a campaign or certification from other refusals.
+	 * Verifies that the caller can distinguish a target without a campaign or prompt certification from other refusals.
 	 *
 	 * @throws IOException if the test filesystem cannot be used
 	 */
@@ -545,7 +545,7 @@ public final class PromptOptimizerCliTest
 			requireThat(result.get("status").asString(), "status").isEqualTo("refused");
 			requireThat(result.path("reason").asString(""), "reason").isEqualTo("no_campaign_or_certification_record");
 			requireThat(result.get("message").asString(), "message").
-				isEqualTo("No campaign or certification record exists for AGENTS.md.");
+				isEqualTo("No campaign or prompt certification record exists for AGENTS.md.");
 			requireThat(contents(project), "contents").isEqualTo(before);
 		}
 	}

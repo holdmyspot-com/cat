@@ -15,7 +15,7 @@ public final class CommandRefusedException extends Exception
 	enum Reason
 	{
 		/**
-		 * The target has neither a campaign nor delivered certification history.
+		 * The target has neither a campaign nor delivered prompt certification history.
 		 */
 		NO_CAMPAIGN_OR_CERTIFICATION_RECORD,
 		/**

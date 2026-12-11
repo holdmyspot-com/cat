@@ -16,7 +16,7 @@ import java.util.Optional;
 
 /**
  * Chooses the assertion evaluator that decides an assertion: the evaluator that the contract certified for the
- * assertion while the certification holds, and otherwise the xhigh-tier evaluator.
+ * assertion while the evaluator setting holds, and otherwise the xhigh-tier evaluator.
  * <p>
  * Each agent is resolved at most once, so that every trial of a driver's run is evaluated under the same model and
  * effort.
@@ -47,7 +47,7 @@ final class CertifiedEvaluators
 	/**
 	 * Returns the evaluator that decides an assertion.
 	 * <p>
-	 * A certification is used when the agent that it records still resolves to the recorded model and effort. A
+	 * An evaluator setting is used when the agent that it records still resolves to the recorded model and effort. A
 	 * contract without a setting for the assertion, and a setting whose agent is gone or resolves to another model or
 	 * effort, leave the assertion with the xhigh-tier evaluator.
 	 *
@@ -67,7 +67,7 @@ final class CertifiedEvaluators
 		if (setting.isPresent())
 		{
 			AssertionEvaluatorTierResolution recorded = setting.get().resolution();
-			if (!Applicability.certificationStale(recorded, resolve(recorded.agent())))
+			if (!Applicability.evaluatorSettingStale(recorded, resolve(recorded.agent())))
 				return recorded;
 		}
 		return xhigh();
@@ -76,7 +76,7 @@ final class CertifiedEvaluators
 	/**
 	 * Returns the text that the certified tier of an assertion reads in place of the text that the user wrote.
 	 * <p>
-	 * The text is used while the certification holds, which is when {@link #of} returns the recorded agent.
+	 * The text is used while the evaluator setting holds, which is when {@link #of} returns the recorded agent.
 	 *
 	 * @param contract the campaign's contract
 	 * @param testId the identifier of the assertion's test
@@ -93,7 +93,7 @@ final class CertifiedEvaluators
 		Optional<AssertionEvaluatorSetting> setting = contract.evaluatorSetting(harness, testId, assertionId);
 		if (setting.isEmpty() || setting.get().tunedText() == null)
 			return Optional.empty();
-		if (Applicability.certificationStale(setting.get().resolution(), resolve(setting.get().resolution().agent())))
+		if (Applicability.evaluatorSettingStale(setting.get().resolution(), resolve(setting.get().resolution().agent())))
 			return Optional.empty();
 		return Optional.of(setting.get().tunedText());
 	}

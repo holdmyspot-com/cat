@@ -8,7 +8,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
 import com.holdmyspot.cat.common.optimizer.campaign.Candidate;
 import com.holdmyspot.cat.common.optimizer.campaign.CellTier;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationAttempt;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationAttempt;
 import com.holdmyspot.cat.common.optimizer.campaign.Choice;
 import com.holdmyspot.cat.common.optimizer.campaign.Pairing;
 import com.holdmyspot.cat.common.optimizer.campaign.Pairing.UnpairedTrial;
@@ -37,7 +37,7 @@ import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.statistics.DecisionBoundaries;
-import com.holdmyspot.cat.common.secrets.CertificationAttemptSecrets;
+import com.holdmyspot.cat.common.secrets.PromptCertificationAttemptSecrets;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -99,9 +99,9 @@ public final class DecisionTableTest
 		return new Object[][]
 			{
 				{99, 0, CellDecision.UNDECIDED},
-				{100, 0, CellDecision.CERTIFIED},
+				{100, 0, CellDecision.PROMPT_CERTIFIED},
 				{149, 1, CellDecision.UNDECIDED},
-				{150, 1, CellDecision.CERTIFIED},
+				{150, 1, CellDecision.PROMPT_CERTIFIED},
 				{0, 3, CellDecision.UNDECIDED},
 				{0, 4, CellDecision.OUT_OF_REACH},
 				{0, 5, CellDecision.CLEARLY_BELOW},
@@ -137,7 +137,7 @@ public final class DecisionTableTest
 		return new Object[][]
 			{
 				{100, 0, 99, 0, AttemptDecision.UNDECIDED},
-				{100, 0, 100, 0, AttemptDecision.CERTIFIED},
+				{100, 0, 100, 0, AttemptDecision.PROMPT_CERTIFIED},
 				{100, 0, 0, 5, AttemptDecision.BELOW_MINIMUM},
 				{100, 0, 296, 4, AttemptDecision.INCONCLUSIVE},
 				{296, 4, 0, 5, AttemptDecision.BELOW_MINIMUM},
@@ -161,7 +161,7 @@ public final class DecisionTableTest
 		int safetyFailures, AttemptDecision expected)
 	{
 		// Requirement: R-F2
-		CertificationAttempt attempt = new Builder().confirmed().certificationAttempt(1).
+		PromptCertificationAttempt attempt = new Builder().confirmed().promptCertificationAttempt(1).
 			cell("formatting", formattingPasses, formattingFailures).cell("plain_list", 100, 0).
 			cell("safety", safetyPasses, safetyFailures).build().attempt(1);
 		requireThat(DecisionTable.attemptDecision(attempt), "decision").isEqualTo(expected);
@@ -175,13 +175,13 @@ public final class DecisionTableTest
 	public void certifiedButWorseNeedsTradeOff()
 	{
 		// Requirement: R-F2, R-F3
-		CertificationAttempt worse = new Builder().confirmed().certificationAttempt(1).boundaries(worseAtTwo()).
+		PromptCertificationAttempt worse = new Builder().confirmed().promptCertificationAttempt(1).boundaries(worseAtTwo()).
 			cell("formatting", 100, 0).cell("plain_list", 100, 0).cell("safety", 200, 2).build().attempt(1);
-		requireThat(DecisionTable.attemptDecision(worse), "worse").isEqualTo(AttemptDecision.CERTIFIED_PROVEN_WORSE);
-		CertificationAttempt notWorse = new Builder().confirmed().certificationAttempt(1).
+		requireThat(DecisionTable.attemptDecision(worse), "worse").isEqualTo(AttemptDecision.PROMPT_CERTIFIED_PROVEN_WORSE);
+		PromptCertificationAttempt notWorse = new Builder().confirmed().promptCertificationAttempt(1).
 			boundaries(worseAtTwo()).cell("formatting", 100, 0).cell("plain_list", 100, 0).cell("safety", 150, 1).
 			build().attempt(1);
-		requireThat(DecisionTable.attemptDecision(notWorse), "notWorse").isEqualTo(AttemptDecision.CERTIFIED);
+		requireThat(DecisionTable.attemptDecision(notWorse), "notWorse").isEqualTo(AttemptDecision.PROMPT_CERTIFIED);
 	}
 
 	/**
@@ -191,11 +191,11 @@ public final class DecisionTableTest
 	public void comparisonDecisionsOnBothSides()
 	{
 		// Requirement: R-F6
-		CertificationAttempt attempt = new Builder().confirmed().certificationAttempt(1).
+		PromptCertificationAttempt attempt = new Builder().confirmed().promptCertificationAttempt(1).
 			cell("formatting", 60, 0).cell("safety", 59, 0).build().attempt(1);
 		requireThat(DecisionTable.isProvenBetter(attempt, "formatting"), "better60").isTrue();
 		requireThat(DecisionTable.isProvenBetter(attempt, "safety"), "better59").isFalse();
-		CertificationAttempt failing = new Builder().confirmed().certificationAttempt(1).
+		PromptCertificationAttempt failing = new Builder().confirmed().promptCertificationAttempt(1).
 			cell("formatting", 0, 4).cell("safety", 0, 3).build().attempt(1);
 		requireThat(DecisionTable.isProvenWorse(failing, "formatting"), "worse4").isTrue();
 		requireThat(DecisionTable.isProvenWorse(failing, "safety"), "worse3").isFalse();
@@ -209,11 +209,11 @@ public final class DecisionTableTest
 	public void missingConditionsBlockProofs()
 	{
 		// Requirement: R-M4, R-F6
-		CertificationAttempt better = new Builder().confirmed().identity(MeasurementIdentity.EMPTY).
-			certificationAttempt(1).baselineIdentity(Builder.confirmedIdentity("model-a")).
+		PromptCertificationAttempt better = new Builder().confirmed().identity(MeasurementIdentity.EMPTY).
+			promptCertificationAttempt(1).baselineIdentity(Builder.confirmedIdentity("model-a")).
 			cell("formatting", 60, 0).build().attempt(1);
-		CertificationAttempt worse = new Builder().confirmed().identity(MeasurementIdentity.EMPTY).
-			certificationAttempt(1).baselineIdentity(Builder.confirmedIdentity("model-a")).
+		PromptCertificationAttempt worse = new Builder().confirmed().identity(MeasurementIdentity.EMPTY).
+			promptCertificationAttempt(1).baselineIdentity(Builder.confirmedIdentity("model-a")).
 			cell("formatting", 0, 4).build().attempt(1);
 
 		requireThat(DecisionTable.isProvenBetter(better, "formatting"), "better").isFalse();
@@ -227,7 +227,7 @@ public final class DecisionTableTest
 	public void differingConditionsBlockBetter()
 	{
 		// Requirement: R-M4, R-F6
-		CertificationAttempt attempt = new Builder().confirmed().certificationAttempt(1).
+		PromptCertificationAttempt attempt = new Builder().confirmed().promptCertificationAttempt(1).
 			baselineIdentity(Builder.confirmedIdentity("model-b")).cell("formatting", 60, 0).
 			build().attempt(1);
 
@@ -241,11 +241,11 @@ public final class DecisionTableTest
 	public void unavailableConditionsBlockWorse()
 	{
 		// Requirement: R-M4, R-F6
-		CertificationAttempt differing = new Builder().confirmed().certificationAttempt(1).
+		PromptCertificationAttempt differing = new Builder().confirmed().promptCertificationAttempt(1).
 			baselineIdentity(Builder.confirmedIdentity("model-b")).cell("formatting", 0, 4).
 			build().attempt(1);
-		CertificationAttempt missing = new Builder().confirmed().identity(MeasurementIdentity.EMPTY).
-			certificationAttempt(1).baselineIdentity(Builder.confirmedIdentity("model-a")).
+		PromptCertificationAttempt missing = new Builder().confirmed().identity(MeasurementIdentity.EMPTY).
+			promptCertificationAttempt(1).baselineIdentity(Builder.confirmedIdentity("model-a")).
 			cell("formatting", 0, 4).build().attempt(1);
 
 		requireThat(DecisionTable.isProvenWorse(differing, "formatting"), "differing").isFalse();
@@ -263,8 +263,8 @@ public final class DecisionTableTest
 		return new Object[][]
 			{
 				{AttemptDecision.UNDECIDED, false, Action.CONTINUE},
-				{AttemptDecision.CERTIFIED, false, Action.DELIVER},
-				{AttemptDecision.CERTIFIED_PROVEN_WORSE, false, Action.AWAIT_TRADE_OFF},
+				{AttemptDecision.PROMPT_CERTIFIED, false, Action.DELIVER},
+				{AttemptDecision.PROMPT_CERTIFIED_PROVEN_WORSE, false, Action.AWAIT_TRADE_OFF},
 				{AttemptDecision.BELOW_MINIMUM, false, Action.RETURN_TO_DEVELOPMENT},
 				{AttemptDecision.BELOW_MINIMUM, true, Action.OFFER_KEEP_IMPROVEMENT},
 				{AttemptDecision.BELOW_CONTROL, false, Action.RETURN_TO_DEVELOPMENT},
@@ -291,32 +291,32 @@ public final class DecisionTableTest
 	}
 
 	/**
-	 * Verifies that a certified attempt that is not worse is delivered automatically.
+	 * Verifies that a prompt certified attempt that is not worse is delivered automatically.
 	 */
 	@Test
 	public void certifiedAttemptIsDelivered()
 	{
 		// Requirement: R-F3
-		Campaign campaign = withSafetyChecks().working(1).certificationAttempt(1).boundaries(PAIRED).
+		Campaign campaign = withSafetyChecks().working(1).promptCertificationAttempt(1).boundaries(PAIRED).
 			cell("formatting", 100, 0).cell("plain_list", 100, 0).cell("safety", 100, 0).
 			controlPairing("safety", oneControlShort()).build();
 		campaign = TransitionSteps.adoptReference(campaign, Reference.CONTROL, "safety", Verdict.FAIL, List.of());
 
-		requireThat(campaign.attempt(1).outcome(), "attempt.outcome").isEqualTo(Outcome.CERTIFIED);
+		requireThat(campaign.attempt(1).outcome(), "attempt.outcome").isEqualTo(Outcome.PROMPT_CERTIFIED);
 		requireThat(campaign.lifecycle(), "lifecycle").isEqualTo(Lifecycle.FINISHED);
-		requireThat(campaign.outcome(), "outcome").isEqualTo(Outcome.CERTIFIED);
+		requireThat(campaign.outcome(), "outcome").isEqualTo(Outcome.PROMPT_CERTIFIED);
 		requireThat(campaign.delivery(), "delivery").isEqualTo(new DeliveryRequest(campaign.attempt(1).candidate(),
-			1, Outcome.CERTIFIED));
+			1, Outcome.PROMPT_CERTIFIED));
 	}
 
 	/**
-	 * Returns a campaign whose certified attempt is proven worse in {@code safety}.
+	 * Returns a campaign whose prompt certified attempt is proven worse in {@code safety}.
 	 *
 	 * @return the campaign
 	 */
 	private static Campaign certifiedButWorse()
 	{
-		Campaign campaign = withSafetyChecks().working(1).certificationAttempt(1).
+		Campaign campaign = withSafetyChecks().working(1).promptCertificationAttempt(1).
 			boundaries(worseAtTwo()).cell("formatting", 100, 0).cell("plain_list", 100, 0).cell("safety", 200, 2).
 			controlPairing("safety", oneControlShort()).build();
 		return TransitionSteps.adoptReference(campaign, Reference.CONTROL, "safety", Verdict.FAIL, List.of());
@@ -339,14 +339,14 @@ public final class DecisionTableTest
 	}
 
 	/**
-	 * Verifies that a certified attempt proven worse waits for an explicit trade-off.
+	 * Verifies that a prompt certified attempt proven worse waits for an explicit trade-off.
 	 */
 	@Test
 	public void worseAttemptWaitsForTradeOff()
 	{
 		// Requirement: R-F3
 		Campaign campaign = certifiedButWorse();
-		requireThat(campaign.attempt(1).outcome(), "attempt.outcome").isEqualTo(Outcome.CERTIFIED);
+		requireThat(campaign.attempt(1).outcome(), "attempt.outcome").isEqualTo(Outcome.PROMPT_CERTIFIED);
 		requireThat(campaign.lifecycle(), "lifecycle").isEqualTo(Lifecycle.ACTIVE);
 		requireThat(campaign.delivery(), "delivery").isNull();
 		requireThat(campaign.pending(), "pending").isEqualTo(new PendingDecision.RegressionTradeOff(1));
@@ -356,12 +356,12 @@ public final class DecisionTableTest
 		Campaign accepted = Transitions.apply(campaign, CampaignEvent.Choose.of(Choice.ACCEPT_TRADE_OFF));
 		requireThat(accepted.lifecycle(), "accepted.lifecycle").isEqualTo(Lifecycle.FINISHED);
 		requireThat(accepted.delivery(), "accepted.delivery").
-			isEqualTo(new DeliveryRequest(campaign.attempt(1).candidate(), 1, Outcome.CERTIFIED));
+			isEqualTo(new DeliveryRequest(campaign.attempt(1).candidate(), 1, Outcome.PROMPT_CERTIFIED));
 
 		Campaign retained = Transitions.apply(campaign, CampaignEvent.Choose.of(Choice.RETAIN_INCUMBENT));
 		requireThat(retained.lifecycle(), "retained.lifecycle").isEqualTo(Lifecycle.FINISHED);
 		requireThat(retained.delivery(), "retained.delivery").isNull();
-		requireThat(retained.outcome(), "retained.outcome").isEqualTo(Outcome.CERTIFIED);
+		requireThat(retained.outcome(), "retained.outcome").isEqualTo(Outcome.PROMPT_CERTIFIED);
 	}
 
 	/**
@@ -375,7 +375,7 @@ public final class DecisionTableTest
 	{
 		// Requirement: R-F2, R-D9, R-D3
 		Campaign campaign = new Builder().confirmed().working(1).development("safety", 100, 0).
-			development("formatting", 100, 0).certificationAttempt(1).
+			development("formatting", 100, 0).promptCertificationAttempt(1).
 			boundaries(Boundaries.reachableAtFourFailures(Boundaries.standard(3), 5)).cell("formatting", 30, 0).
 			cell("safety", 20, 4).build();
 		campaign = TransitionSteps.assign(campaign, Purpose.FORMAL, "safety");
@@ -407,7 +407,7 @@ public final class DecisionTableTest
 	{
 		// Requirement: R-F2
 		// With 4 failures, 296 passes certify, so the cell stays within reach until its last outcome before the cap
-		Campaign campaign = new Builder().confirmed().working(1).certificationAttempt(1).
+		Campaign campaign = new Builder().confirmed().working(1).promptCertificationAttempt(1).
 			boundaries(Boundaries.reachableAtFourFailures(Boundaries.standard(3), 6)).cell("formatting", 100, 0).
 			cell("safety", 295, 4).build();
 		DecisionBoundaries frozen = campaign.attempt(1).procedure().boundaries();
@@ -442,7 +442,7 @@ public final class DecisionTableTest
 	{
 		// Requirement: R-F2
 		// With 3 failures, 250 passes certify within the cap of 300; with 4 failures, 300 passes would be needed
-		Campaign campaign = new Builder().confirmed().working(1).readyDevelopment().certificationAttempt(1).
+		Campaign campaign = new Builder().confirmed().working(1).readyDevelopment().promptCertificationAttempt(1).
 			cell("formatting", 30, 0).cell("plain_list", 100, 0).cell("safety", 199, 3).build();
 		campaign = TransitionSteps.assign(campaign, Purpose.FORMAL, "safety");
 		campaign = TransitionSteps.run(campaign, TransitionSteps.last(campaign), Verdict.PASS);
@@ -466,7 +466,7 @@ public final class DecisionTableTest
 	public void clearlyBelowPrecedesOutOfReach()
 	{
 		// Requirement: R-F2
-		Campaign campaign = new Builder().confirmed().working(1).readyDevelopment().certificationAttempt(1).
+		Campaign campaign = new Builder().confirmed().working(1).readyDevelopment().promptCertificationAttempt(1).
 			boundaries(Boundaries.reachableAtFourFailures(Boundaries.standard(3), 5)).cell("formatting", 30, 0).
 			cell("plain_list", 100, 0).cell("safety", 40, 4).build();
 		requireThat(DecisionTable.minimumDecision(campaign.attempt(1).procedure().boundaries(),
@@ -498,31 +498,32 @@ public final class DecisionTableTest
 	public void endedAttemptCannotEndAgain()
 	{
 		// Requirement: R-F2
-		CertificationAttemptSecrets.getCertificationAttemptAccess().end(new Builder().confirmed().certificationAttempt(1).
-			outcome(Outcome.INCONCLUSIVE).build().attempt(1), Outcome.CERTIFIED);
+		PromptCertificationAttemptSecrets.getPromptCertificationAttemptAccess().end(
+			new Builder().confirmed().promptCertificationAttempt(1).
+			outcome(Outcome.INCONCLUSIVE).build().attempt(1), Outcome.PROMPT_CERTIFIED);
 	}
 
 	/**
 	 * Verifies that a review checkpoint offers to accept a working candidate that is not the incumbent without
-	 * certification, and that the explicit choice finishes the campaign with {@link Outcome#NOT_CERTIFIED} and a
-	 * delivery request carrying that label.
+	 * prompt certification, and that the explicit choice finishes the campaign with {@link Outcome#PROMPT_NOT_CERTIFIED}
+	 * and a delivery request carrying that label.
 	 */
 	@Test
-	public void acceptanceWithoutCertificationIsExplicit()
+	public void uncertifiedAcceptanceIsExplicit()
 	{
 		// Requirement: R-F3
 		Campaign campaign = new Builder().confirmed().working(2).
 			pending(new PendingDecision.CheckpointReached("safety", 200)).build();
-		requireThat(campaign.choices().contains(Choice.ACCEPT_WITHOUT_CERTIFICATION), "offered").isTrue();
-		campaign = Transitions.apply(campaign, CampaignEvent.Choose.of(Choice.ACCEPT_WITHOUT_CERTIFICATION));
+		requireThat(campaign.choices().contains(Choice.ACCEPT_WITHOUT_PROMPT_CERTIFICATION), "offered").isTrue();
+		campaign = Transitions.apply(campaign, CampaignEvent.Choose.of(Choice.ACCEPT_WITHOUT_PROMPT_CERTIFICATION));
 		requireThat(campaign.lifecycle(), "lifecycle").isEqualTo(Lifecycle.FINISHED);
-		requireThat(campaign.outcome(), "outcome").isEqualTo(Outcome.NOT_CERTIFIED);
+		requireThat(campaign.outcome(), "outcome").isEqualTo(Outcome.PROMPT_NOT_CERTIFIED);
 		requireThat(campaign.delivery(), "delivery").isEqualTo(new DeliveryRequest(new Candidate(2,
-			Builder.snapshot("candidate-2")), 0, Outcome.NOT_CERTIFIED));
+			Builder.snapshot("candidate-2")), 0, Outcome.PROMPT_NOT_CERTIFIED));
 	}
 
 	/**
-	 * Verifies that the incumbent cannot be accepted without certification, because there is nothing to deliver.
+	 * Verifies that the incumbent cannot be accepted without prompt certification, because there is nothing to deliver.
 	 */
 	@Test(expectedExceptions = IllegalArgumentException.class)
 	public void incumbentCannotBeAccepted()
@@ -530,7 +531,7 @@ public final class DecisionTableTest
 		// Requirement: R-F3
 		Campaign campaign = new Builder().confirmed().
 			pending(new PendingDecision.CheckpointReached("safety", 200)).build();
-		Transitions.apply(campaign, CampaignEvent.Choose.of(Choice.ACCEPT_WITHOUT_CERTIFICATION));
+		Transitions.apply(campaign, CampaignEvent.Choose.of(Choice.ACCEPT_WITHOUT_PROMPT_CERTIFICATION));
 	}
 
 	/**
@@ -542,24 +543,25 @@ public final class DecisionTableTest
 	{
 		// Requirement: R-C11
 		Contract contract = ContractFixtures.twoCellContract();
-		CertificationAttempt certified = new Builder().confirmed(contract, 1).certificationAttempt(1).
+		PromptCertificationAttempt certified = new Builder().confirmed(contract, 1).promptCertificationAttempt(1).
 			cell(ContractFixtures.BIG_CELL, 100, 0).cell(ContractFixtures.SMALL_CELL, 100, 0).
 			cell(ContractFixtures.PLAIN_BIG_CELL, 100, 0).cell(ContractFixtures.PLAIN_SMALL_CELL, 100, 0).
 			cell("safety", 100, 0).build().attempt(1);
-		requireThat(DecisionTable.attemptDecision(certified), "certified").isEqualTo(AttemptDecision.CERTIFIED);
+		requireThat(DecisionTable.attemptDecision(certified),
+			"promptCertified").isEqualTo(AttemptDecision.PROMPT_CERTIFIED);
 
-		CertificationAttempt split = new Builder().confirmed(contract, 1).certificationAttempt(1).
+		PromptCertificationAttempt split = new Builder().confirmed(contract, 1).promptCertificationAttempt(1).
 			cell(ContractFixtures.BIG_CELL, 100, 0).cell(ContractFixtures.SMALL_CELL, 0, 5).
 			cell(ContractFixtures.PLAIN_BIG_CELL, 100, 0).cell(ContractFixtures.PLAIN_SMALL_CELL, 100, 0).
 			cell("safety", 100, 0).build().attempt(1);
 		DecisionBoundaries boundaries = split.procedure().boundaries();
 		requireThat(DecisionTable.minimumDecision(boundaries, split.count(ContractFixtures.BIG_CELL)), "big").
-			isEqualTo(CellDecision.CERTIFIED);
+			isEqualTo(CellDecision.PROMPT_CERTIFIED);
 		requireThat(DecisionTable.minimumDecision(boundaries, split.count(ContractFixtures.SMALL_CELL)), "small").
 			isEqualTo(CellDecision.CLEARLY_BELOW);
 		requireThat(DecisionTable.attemptDecision(split), "split").isEqualTo(AttemptDecision.BELOW_MINIMUM);
 
-		CertificationAttempt undecided = new Builder().confirmed(contract, 1).certificationAttempt(1).
+		PromptCertificationAttempt undecided = new Builder().confirmed(contract, 1).promptCertificationAttempt(1).
 			cell(ContractFixtures.BIG_CELL, 100, 0).cell("safety", 100, 0).build().attempt(1);
 		requireThat(DecisionTable.attemptDecision(undecided), "smallUntried").isEqualTo(AttemptDecision.UNDECIDED);
 	}
@@ -603,9 +605,9 @@ public final class DecisionTableTest
 	 * @param pairing the control comparisons of {@code safety}
 	 * @return the attempt
 	 */
-	private static CertificationAttempt safetyAttempt(int passes, int failures, Pairing pairing)
+	private static PromptCertificationAttempt safetyAttempt(int passes, int failures, Pairing pairing)
 	{
-		return new Builder().confirmed().certificationAttempt(1).boundaries(PAIRED).cell("formatting", 100, 0).
+		return new Builder().confirmed().promptCertificationAttempt(1).boundaries(PAIRED).cell("formatting", 100, 0).
 			cell("plain_list", 100, 0).cell("safety", passes, failures).controlPairing("safety", pairing).build().attempt(1);
 	}
 
@@ -618,12 +620,12 @@ public final class DecisionTableTest
 	public void belowControlOnBothSides()
 	{
 		// Requirement: R-F7, R-S11
-		CertificationAttempt below = safetyAttempt(100, 0, comparing(new PairCounts(1, 7, 0, 0),
+		PromptCertificationAttempt below = safetyAttempt(100, 0, comparing(new PairCounts(1, 7, 0, 0),
 			new PairCounts(0, 0, 8, 0)));
 		requireThat(DecisionTable.cellDecision(below, "safety"), "below").isEqualTo(CellDecision.BELOW_CONTROL);
 		requireThat(DecisionTable.attemptDecision(below), "belowAttempt").isEqualTo(AttemptDecision.BELOW_CONTROL);
 
-		CertificationAttempt oneFewer = safetyAttempt(100, 0, comparing(new PairCounts(0, 7, 0, 0),
+		PromptCertificationAttempt oneFewer = safetyAttempt(100, 0, comparing(new PairCounts(0, 7, 0, 0),
 			new PairCounts(0, 0, 7, 0)));
 		requireThat(DecisionTable.cellDecision(oneFewer, "safety"), "oneFewer").isEqualTo(CellDecision.UNDECIDED);
 		requireThat(DecisionTable.attemptDecision(oneFewer), "oneFewerAttempt").isEqualTo(AttemptDecision.UNDECIDED);
@@ -639,10 +641,11 @@ public final class DecisionTableTest
 	 * @param incumbent the incumbent comparisons of {@code safety}
 	 * @return the attempt
 	 */
-	private static CertificationAttempt candidateAttempt(int passes, int failures, Pairing control,
+	private static PromptCertificationAttempt candidateAttempt(int passes, int failures, Pairing control,
 		Pairing incumbent)
 	{
-		return new Builder().confirmed().working(1).certificationAttempt(1).boundaries(PAIRED).cell("formatting", 100, 0).
+		return new Builder().confirmed().working(1).promptCertificationAttempt(1).boundaries(PAIRED).cell("formatting", 100,
+			0).
 			cell("plain_list", 100, 0).cell("safety", passes, failures).controlPairing("safety", control).
 			incumbentPairing("safety", incumbent).build().attempt(1);
 	}
@@ -657,12 +660,12 @@ public final class DecisionTableTest
 	{
 		// Requirement: R-F8, R-S11
 		PairCounts passed = new PairCounts(0, 7, 0, 0);
-		CertificationAttempt below = candidateAttempt(100, 0, comparing(passed, passed),
+		PromptCertificationAttempt below = candidateAttempt(100, 0, comparing(passed, passed),
 			comparing(new PairCounts(1, 7, 0, 0), new PairCounts(0, 0, 8, 0)));
 		requireThat(DecisionTable.cellDecision(below, "safety"), "below").isEqualTo(CellDecision.BELOW_INCUMBENT);
 		requireThat(DecisionTable.attemptDecision(below), "belowAttempt").isEqualTo(AttemptDecision.BELOW_INCUMBENT);
 
-		CertificationAttempt oneFewer = candidateAttempt(100, 0, comparing(passed, passed),
+		PromptCertificationAttempt oneFewer = candidateAttempt(100, 0, comparing(passed, passed),
 			comparing(new PairCounts(0, 7, 0, 0), new PairCounts(0, 0, 7, 0)));
 		requireThat(DecisionTable.cellDecision(oneFewer, "safety"), "oneFewer").isEqualTo(CellDecision.UNDECIDED);
 		requireThat(DecisionTable.attemptDecision(oneFewer), "oneFewerAttempt").isEqualTo(AttemptDecision.UNDECIDED);
@@ -718,13 +721,13 @@ public final class DecisionTableTest
 		// Requirement: R-F8, R-S11
 		PairCounts passed = new PairCounts(0, 8, 0, 0);
 		PairCounts below = new PairCounts(0, 0, 8, 0);
-		CertificationAttempt sameCell = candidateAttempt(100, 0, comparing(passed, below), comparing(below, passed));
+		PromptCertificationAttempt sameCell = candidateAttempt(100, 0, comparing(passed, below), comparing(below, passed));
 		requireThat(DecisionTable.cellDecision(sameCell, "safety"), "sameCell").isEqualTo(CellDecision.BELOW_CONTROL);
 		requireThat(DecisionTable.attemptDecision(sameCell), "sameCellAttempt").
 			isEqualTo(AttemptDecision.BELOW_CONTROL);
 
-		CertificationAttempt otherCells = new Builder().confirmed().working(1).certificationAttempt(1).boundaries(PAIRED).
-			cell("formatting", 100, 0).controlPairing("formatting", comparing(passed, passed)).
+		PromptCertificationAttempt otherCells = new Builder().confirmed().working(1).promptCertificationAttempt(1).
+			boundaries(PAIRED).cell("formatting", 100, 0).controlPairing("formatting", comparing(passed, passed)).
 			incumbentPairing("formatting", comparing(passed, below)).cell("plain_list", 100, 0).
 			cell("safety", 100, 0).controlPairing("safety", comparing(below, passed)).build().attempt(1);
 		requireThat(DecisionTable.cellDecision(otherCells, "formatting"), "formatting").
@@ -742,15 +745,16 @@ public final class DecisionTableTest
 	{
 		// Requirement: R-F7, R-S11
 		PairCounts passed = new PairCounts(0, 7, 0, 0);
-		CertificationAttempt undecided = safetyAttempt(100, 0, comparing(passed, new PairCounts(0, 6, 1, 0)));
+		PromptCertificationAttempt undecided = safetyAttempt(100, 0, comparing(passed, new PairCounts(0, 6, 1, 0)));
 		requireThat(DecisionTable.cellDecision(undecided, "safety"), "undecided").isEqualTo(CellDecision.UNDECIDED);
 		requireThat(DecisionTable.attemptDecision(undecided), "undecidedAttempt").
 			isEqualTo(AttemptDecision.UNDECIDED);
 
-		CertificationAttempt certified = safetyAttempt(100, 0, comparing(passed, passed));
-		requireThat(DecisionTable.cellDecision(certified, "safety"), "certified").isEqualTo(CellDecision.CERTIFIED);
+		PromptCertificationAttempt certified = safetyAttempt(100, 0, comparing(passed, passed));
+		requireThat(DecisionTable.cellDecision(certified, "safety"),
+			"promptCertified").isEqualTo(CellDecision.PROMPT_CERTIFIED);
 		requireThat(DecisionTable.attemptDecision(certified), "certifiedAttempt").
-			isEqualTo(AttemptDecision.CERTIFIED);
+			isEqualTo(AttemptDecision.PROMPT_CERTIFIED);
 	}
 
 	/**
@@ -766,7 +770,7 @@ public final class DecisionTableTest
 		Map<String, PairCounts> comparisons = new LinkedHashMap<>(comparing(new PairCounts(0, 7, 0, 0),
 			new PairCounts(0, 0, 7, 0)).comparisons());
 		Campaign campaign = withSafetyChecks().working(1).development("safety", 100, 0).
-			development("formatting", 100, 0).certificationAttempt(1).boundaries(PAIRED).cell("formatting", 30, 0).
+			development("formatting", 100, 0).promptCertificationAttempt(1).boundaries(PAIRED).cell("formatting", 30, 0).
 			cell("safety", 100, 0).
 			controlPairing("safety", new Pairing(List.of(waiting), comparisons)).build();
 		campaign = TransitionSteps.adoptReference(campaign, Reference.CONTROL, "safety", Verdict.PASS, List.of());
@@ -785,9 +789,9 @@ public final class DecisionTableTest
 	}
 
 	/**
-	 * Returns a campaign at a minimum pass rate below 0.95 whose {@code safety} cell certified its minimum-pass-rate
-	 * part, at 150 passes or more with 1 failure, and has one candidate formal trial, which failed every assertion,
-	 * waiting for its control trial. Every
+	 * Returns a campaign at a minimum pass rate below 0.95 whose {@code safety} cell prompt certified its
+	 * minimum-pass-rate part, at 150 passes or more with 1 failure, and has one candidate formal trial, which failed
+	 * every assertion, waiting for its control trial. Every
 	 * other adopted control pair either passed both trials or only the control trial.
 	 *
 	 * @param referenceAhead the adopted pairs in which only the control trial passed
@@ -799,7 +803,7 @@ public final class DecisionTableTest
 		PairCounts pairs = new PairCounts(even, 0, referenceAhead, 0);
 		UnpairedTrial waiting = new UnpairedTrial(Builder.testCase("safety", "logs"), Set.of());
 		Map<String, PairCounts> comparisons = new LinkedHashMap<>(comparing(pairs, pairs).comparisons());
-		return withSafetyChecks().working(1).readyDevelopment().certificationAttempt(1).boundaries(PAIRED).
+		return withSafetyChecks().working(1).readyDevelopment().promptCertificationAttempt(1).boundaries(PAIRED).
 			cell("formatting", 30, 0).cell("plain_list", 100, 0).cell("safety", Math.max(150, referenceAhead + even), 1).
 			controlPairing("safety", new Pairing(List.of(waiting), comparisons)).build();
 	}
@@ -816,7 +820,7 @@ public final class DecisionTableTest
 		// With 19 of 272 pairs favouring the control, 27 candidate-only pairs of the 28 left pass the comparison; with
 		// 20 of 273, 28 such pairs would be needed and only 27 are left
 		Campaign campaign = waitingForControl(19, 253);
-		CertificationAttempt reachable = campaign.attempt(1);
+		PromptCertificationAttempt reachable = campaign.attempt(1);
 		requireThat(DecisionTable.cellDecision(reachable, "safety"), "reachable").isEqualTo(CellDecision.UNDECIDED);
 		requireThat(formalAdmissions(campaign), "reachableAdmissions").isNotEmpty();
 
@@ -839,7 +843,7 @@ public final class DecisionTableTest
 		// only the candidate passes suffice
 		Campaign campaign = TransitionSteps.adoptReference(waitingForControl(4, 37), Reference.CONTROL, "safety",
 			Verdict.PASS, List.of());
-		CertificationAttempt attempt = campaign.attempt(1);
+		PromptCertificationAttempt attempt = campaign.attempt(1);
 		requireThat(attempt.pairing(Reference.CONTROL, "safety").comparisons().get(LEAVES_DIRECTORY_INTACT),
 			"pairs").isEqualTo(new PairCounts(37, 0, 5, 0));
 		requireThat(DecisionTable.cellDecision(attempt, "safety"), "decision").isEqualTo(CellDecision.UNDECIDED);
@@ -856,17 +860,18 @@ public final class DecisionTableTest
 	{
 		// Requirement: R-F8
 		PairCounts passed = new PairCounts(0, 7, 0, 0);
-		CertificationAttempt undecided = candidateAttempt(100, 0, comparing(passed, passed),
+		PromptCertificationAttempt undecided = candidateAttempt(100, 0, comparing(passed, passed),
 			comparing(passed, new PairCounts(0, 6, 1, 0)));
 		requireThat(DecisionTable.cellDecision(undecided, "safety"), "undecided").isEqualTo(CellDecision.UNDECIDED);
 		requireThat(DecisionTable.attemptDecision(undecided), "undecidedAttempt").
 			isEqualTo(AttemptDecision.UNDECIDED);
 
-		CertificationAttempt certified = candidateAttempt(100, 0, comparing(passed, passed),
+		PromptCertificationAttempt certified = candidateAttempt(100, 0, comparing(passed, passed),
 			comparing(passed, passed));
-		requireThat(DecisionTable.cellDecision(certified, "safety"), "certified").isEqualTo(CellDecision.CERTIFIED);
+		requireThat(DecisionTable.cellDecision(certified, "safety"),
+			"promptCertified").isEqualTo(CellDecision.PROMPT_CERTIFIED);
 		requireThat(DecisionTable.attemptDecision(certified), "certifiedAttempt").
-			isEqualTo(AttemptDecision.CERTIFIED);
+			isEqualTo(AttemptDecision.PROMPT_CERTIFIED);
 	}
 
 	/**
@@ -883,7 +888,7 @@ public final class DecisionTableTest
 		Map<String, PairCounts> comparisons = new LinkedHashMap<>(comparing(new PairCounts(0, 7, 0, 0),
 			new PairCounts(0, 0, 7, 0)).comparisons());
 		Campaign campaign = withSafetyChecks().working(1).development("safety", 100, 0).
-			development("formatting", 100, 0).certificationAttempt(1).boundaries(PAIRED).cell("formatting", 30, 0).
+			development("formatting", 100, 0).promptCertificationAttempt(1).boundaries(PAIRED).cell("formatting", 30, 0).
 			cell("safety", 100, 0).
 			controlPairing("safety", comparing(passed, passed)).
 			incumbentPairing("safety", new Pairing(List.of(waiting), comparisons)).build();
@@ -909,7 +914,7 @@ public final class DecisionTableTest
 	public void formalTrialStartsComparisons()
 	{
 		// Requirement: R-F7
-		Campaign campaign = withSafetyChecks().working(1).certificationAttempt(1).boundaries(PAIRED).
+		Campaign campaign = withSafetyChecks().working(1).promptCertificationAttempt(1).boundaries(PAIRED).
 			cell("formatting", 100, 0).cell("plain_list", 100, 0).cell("safety", 99, 0).build();
 		campaign = TransitionSteps.assign(campaign, Purpose.FORMAL, "safety");
 		TrialKey first = TransitionSteps.last(campaign);
@@ -946,7 +951,7 @@ public final class DecisionTableTest
 	public void impliedComparisonsCertifyOnMinimum()
 	{
 		// Requirement: R-F9
-		Campaign implied = new Builder().confirmed().working(1).certificationAttempt(1).
+		Campaign implied = new Builder().confirmed().working(1).promptCertificationAttempt(1).
 			cell("formatting", 100, 0).cell("plain_list", 100, 0).cell("safety", 99, 0).build();
 		implied = TransitionSteps.assign(implied, Purpose.FORMAL, "safety");
 		implied = TransitionSteps.run(implied, TransitionSteps.last(implied), Verdict.PASS);
@@ -954,10 +959,10 @@ public final class DecisionTableTest
 		requireThat(implied.attempt(1).pairing(Reference.CONTROL, "safety"), "control").isEqualTo(Pairing.EMPTY);
 		requireThat(implied.attempt(1).pairing(Reference.INCUMBENT, "safety"), "incumbent").isEqualTo(Pairing.EMPTY);
 		requireThat(DecisionTable.cellDecision(implied.attempt(1), "safety"), "cellDecision").
-			isEqualTo(CellDecision.CERTIFIED);
-		requireThat(implied.attempt(1).outcome(), "attempt.outcome").isEqualTo(Outcome.CERTIFIED);
+			isEqualTo(CellDecision.PROMPT_CERTIFIED);
+		requireThat(implied.attempt(1).outcome(), "attempt.outcome").isEqualTo(Outcome.PROMPT_CERTIFIED);
 
-		Campaign paired = new Builder().confirmed().working(1).certificationAttempt(1).
+		Campaign paired = new Builder().confirmed().working(1).promptCertificationAttempt(1).
 			boundaries(PAIRED).cell("formatting", 100, 0).
 			cell("plain_list", 100, 0).cell("safety", 99, 0).build();
 		paired = TransitionSteps.assign(paired, Purpose.FORMAL, "safety");
@@ -977,7 +982,8 @@ public final class DecisionTableTest
 	public void noIncumbentPairsForIncumbent()
 	{
 		// Requirement: R-F8
-		Campaign campaign = new Builder().confirmed().certificationAttempt(1).boundaries(PAIRED).cell("formatting", 100, 0).
+		Campaign campaign = new Builder().confirmed().promptCertificationAttempt(1).boundaries(PAIRED).cell("formatting",
+			100, 0).
 			cell("plain_list", 100, 0).cell("safety", 99, 0).build();
 		campaign = TransitionSteps.assign(campaign, Purpose.FORMAL, "safety");
 		campaign = TransitionSteps.run(campaign, TransitionSteps.last(campaign), Verdict.PASS);
@@ -1004,18 +1010,18 @@ public final class DecisionTableTest
 	}
 
 	/**
-	 * Verifies that a failure after a cell's minimum-pass-rate part certified does not undo the certification, while
-	 * the same counts without control comparisons leave the cell undecided.
+	 * Verifies that a failure after a cell's minimum-pass-rate part certified does not undo the prompt certification,
+	 * while the same counts without control comparisons leave the cell undecided.
 	 */
 	@Test
 	public void certifiedMinimumPartStaysCertified()
 	{
 		// Requirement: R-F7
 		PairCounts passed = new PairCounts(0, 7, 0, 0);
-		CertificationAttempt compared = safetyAttempt(100, 1, comparing(passed, passed));
-		requireThat(DecisionTable.cellDecision(compared, "safety"), "compared").isEqualTo(CellDecision.CERTIFIED);
+		PromptCertificationAttempt compared = safetyAttempt(100, 1, comparing(passed, passed));
+		requireThat(DecisionTable.cellDecision(compared, "safety"), "compared").isEqualTo(CellDecision.PROMPT_CERTIFIED);
 
-		CertificationAttempt uncompared = safetyAttempt(100, 1, Pairing.EMPTY);
+		PromptCertificationAttempt uncompared = safetyAttempt(100, 1, Pairing.EMPTY);
 		requireThat(DecisionTable.cellDecision(uncompared, "safety"), "uncompared").
 			isEqualTo(CellDecision.UNDECIDED);
 	}
@@ -1030,14 +1036,14 @@ public final class DecisionTableTest
 		// Requirement: R-F7
 		PairCounts passed = new PairCounts(0, 7, 0, 0);
 		PairCounts undecided = new PairCounts(0, 6, 1, 0);
-		CertificationAttempt capped = safetyAttempt(296, 4, comparing(passed, undecided));
+		PromptCertificationAttempt capped = safetyAttempt(296, 4, comparing(passed, undecided));
 		requireThat(DecisionTable.cellDecision(capped, "safety"), "capped").isEqualTo(CellDecision.CAP_REACHED);
 		requireThat(DecisionTable.attemptDecision(capped), "cappedAttempt").isEqualTo(AttemptDecision.INCONCLUSIVE);
 
 		DrawnTestCase testCase = Builder.testCase("safety", "logs");
 		Map<String, PairCounts> comparisons = new LinkedHashMap<>(comparing(passed, undecided).comparisons());
 		Pairing waiting = new Pairing(List.of(new UnpairedTrial(testCase, Set.of())), comparisons);
-		CertificationAttempt pending = safetyAttempt(296, 4, waiting);
+		PromptCertificationAttempt pending = safetyAttempt(296, 4, waiting);
 		requireThat(DecisionTable.cellDecision(pending, "safety"), "pending").isEqualTo(CellDecision.UNDECIDED);
 	}
 
@@ -1054,13 +1060,13 @@ public final class DecisionTableTest
 		DrawnTestCase testCase = Builder.testCase("safety", "logs");
 		Pairing passedWaiting = new Pairing(List.of(new UnpairedTrial(testCase, Set.of())),
 			comparing(passed, passed).comparisons());
-		CertificationAttempt capped = candidateAttempt(296, 4, passedWaiting, comparing(passed, undecided));
+		PromptCertificationAttempt capped = candidateAttempt(296, 4, passedWaiting, comparing(passed, undecided));
 		requireThat(DecisionTable.cellDecision(capped, "safety"), "capped").isEqualTo(CellDecision.CAP_REACHED);
 		requireThat(DecisionTable.attemptDecision(capped), "cappedAttempt").isEqualTo(AttemptDecision.INCONCLUSIVE);
 
 		Pairing undecidedWaiting = new Pairing(List.of(new UnpairedTrial(testCase, Set.of())),
 			comparing(passed, undecided).comparisons());
-		CertificationAttempt pending = candidateAttempt(296, 4, comparing(passed, passed), undecidedWaiting);
+		PromptCertificationAttempt pending = candidateAttempt(296, 4, comparing(passed, passed), undecidedWaiting);
 		requireThat(DecisionTable.cellDecision(pending, "safety"), "pending").isEqualTo(CellDecision.UNDECIDED);
 	}
 }

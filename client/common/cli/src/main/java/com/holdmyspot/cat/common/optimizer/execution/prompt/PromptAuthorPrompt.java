@@ -305,7 +305,7 @@ public final class PromptAuthorPrompt implements PromptAuthorProtocol
 	 *
 	 * @param json  the operation-owned mapper
 	 * @param brief the failure context
-	 * @return development failures and ended certification attempts
+	 * @return development failures and ended prompt certification attempts
 	 */
 	public static ObjectNode failureEvidence(JsonMapper json, PromptAuthorBrief brief)
 	{

@@ -3,7 +3,7 @@ package com.holdmyspot.cat.common.optimizer.report;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.PortablePaths;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationRecord;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementCondition;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementIdentity;
@@ -21,7 +21,7 @@ import java.util.StringJoiner;
 import java.util.TreeMap;
 
 /**
- * The environment that a certification was measured in, worded for a user who knows none of CAT's terms.
+ * The environment that a prompt certification was measured in, worded for a user who knows none of CAT's terms.
  * <p>
  * Each line of the block shows conditions that the measurement identity records. A line whose condition the identity
  * does not record says {@code not recorded}, and a line whose condition the reporting session could not check ends
@@ -29,14 +29,14 @@ import java.util.TreeMap;
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
- * @param identity    the measurement conditions that the certification was measured under
- * @param cells       the identifiers of the cells of the certification scope, in cell order
+ * @param identity    the measurement conditions that the prompt certification was measured under
+ * @param cells       the identifiers of the cells of the prompt certification scope, in cell order
  * @param promptFiles the certified prompt files, relative to the project, in the order that the block lists them
  * @param unchecked   the recorded conditions that the reporting session could not check
  * @param harnesses  the measured cells grouped by harness
  * @param snapshot    the measured snapshot digest, or empty for a record predating it
  */
-public record CertifiedEnvironment(MeasurementIdentity identity, List<String> cells, List<Path> promptFiles,
+public record PromptCertifiedEnvironment(MeasurementIdentity identity, List<String> cells, List<Path> promptFiles,
 	List<MeasurementCondition> unchecked, Map<String, List<String>> harnesses, Optional<Sha256> snapshot)
 {
 	/**
@@ -60,15 +60,15 @@ public record CertifiedEnvironment(MeasurementIdentity identity, List<String> ce
 	/**
 	 * Creates an environment.
 	 *
-	 * @param identity    the measurement conditions that the certification was measured under
-	 * @param cells       the identifiers of the cells of the certification scope, in cell order
+	 * @param identity    the measurement conditions that the prompt certification was measured under
+	 * @param cells       the identifiers of the cells of the prompt certification scope, in cell order
 	 * @param promptFiles the certified prompt files, relative to the project, in the order that the block lists them
 	 * @param unchecked   the recorded conditions that the reporting session could not check
 	 * @param harnesses  the measured cells grouped by harness
 	 * @param snapshot    the measured snapshot digest, or empty for a record predating it
 	 * @throws NullPointerException if any of the arguments are null or contain null
 	 */
-	public CertifiedEnvironment
+	public PromptCertifiedEnvironment
 	{
 		requireThat(identity, "identity").isNotNull();
 		requireThat(cells, "cells").isNotNull();
@@ -87,32 +87,32 @@ public record CertifiedEnvironment(MeasurementIdentity identity, List<String> ce
 	/**
 	 * Creates an environment that records campaign-wide harness and loader conditions.
 	 *
-	 * @param identity    the measurement conditions that the certification was measured under
-	 * @param cells       the identifiers of the cells of the certification scope, in cell order
+	 * @param identity    the measurement conditions that the prompt certification was measured under
+	 * @param cells       the identifiers of the cells of the prompt certification scope, in cell order
 	 * @param promptFiles the certified prompt files, relative to the project, in the order that the block lists them
 	 * @param unchecked   the recorded conditions that the reporting session could not check
 	 */
-	public CertifiedEnvironment(MeasurementIdentity identity, List<String> cells, List<Path> promptFiles,
+	public PromptCertifiedEnvironment(MeasurementIdentity identity, List<String> cells, List<Path> promptFiles,
 		List<MeasurementCondition> unchecked)
 	{
 		this(identity, cells, promptFiles, unchecked, Map.of(), Optional.empty());
 	}
 
 	/**
-	 * Returns the environment of a certification record. The block lists the target before the other prompt files.
+	 * Returns the environment of a prompt certification record. The block lists the target before the other prompt files.
 	 *
 	 * @param record    the record
 	 * @param unchecked the recorded conditions that the reporting session could not check
 	 * @return the environment
 	 * @throws NullPointerException if any of the arguments are null or contain null
 	 */
-	public static CertifiedEnvironment of(CertificationRecord record, List<MeasurementCondition> unchecked)
+	public static PromptCertifiedEnvironment of(PromptCertificationRecord record, List<MeasurementCondition> unchecked)
 	{
 		requireThat(record, "record").isNotNull();
 		List<String> cells = new ArrayList<>();
-		for (CertificationRecord.CellResult cell : record.cells())
+		for (PromptCertificationRecord.CellResult cell : record.cells())
 			cells.add(cell.cell());
-		return new CertifiedEnvironment(record.identity(), cells,
+		return new PromptCertifiedEnvironment(record.identity(), cells,
 			targetFirst(record.target(), record.promptFiles().keySet()), unchecked, record.harnessCells(),
 			record.snapshot());
 	}
@@ -139,13 +139,13 @@ public record CertifiedEnvironment(MeasurementIdentity identity, List<String> ce
 	/**
 	 * Returns the block's lines.
 	 *
-	 * @return the lines, beginning with {@code Certified for the following environment:} and an empty line, and ending
-	 *   with an empty line and {@link #MACHINE_LIMITATION}
+	 * @return the lines, beginning with {@code Prompt certified for the following environment:} and an empty line, and
+	 *   ending with an empty line and {@link #MACHINE_LIMITATION}
 	 */
 	public List<String> lines()
 	{
 		List<String> lines = new ArrayList<>();
-		lines.add("Certified for the following environment:");
+		lines.add("Prompt certified for the following environment:");
 		lines.add("");
 		if (harnesses.size() > 1)
 			sharedLines(lines);
@@ -194,7 +194,7 @@ public record CertifiedEnvironment(MeasurementIdentity identity, List<String> ce
 	 */
 	private void sharedLines(List<String> lines)
 	{
-		snapshot.ifPresent(digest -> lines.add("Certified snapshot " + digest.hex()));
+		snapshot.ifPresent(digest -> lines.add("Prompt certified snapshot " + digest.hex()));
 		lines.add(checked("Prompt files loaded: " + promptFileList(), MeasurementCondition.PROMPT_SOURCES));
 		for (List<String> measured : harnesses.values())
 		{

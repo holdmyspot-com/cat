@@ -293,8 +293,8 @@ public final class Transitions
 	private static void reproductionValues(Draft draft, CampaignEvent.ReproductionValues values)
 	{
 		requireConfirmed(draft);
-		CertificationAttempt attempt = draft.reproducing().orElseThrow(() ->
-			new IllegalStateException("No certification attempt is reproducing its formal failures"));
+		PromptCertificationAttempt attempt = draft.reproducing().orElseThrow(() ->
+			new IllegalStateException("No prompt certification attempt is reproducing its formal failures"));
 		if (attempt.index() != values.attempt())
 		{
 			throw new IllegalArgumentException("Attempt " + attempt.index() + " is reproducing its formal failures, " +
@@ -321,11 +321,11 @@ public final class Transitions
 	private static void exhaustReproductionValues(Draft draft, CampaignEvent.ExhaustReproductionValues exhausted)
 	{
 		requireConfirmed(draft);
-		CertificationAttempt attempt = draft.reproducing().orElseThrow(() ->
-			new IllegalStateException("No certification attempt is reproducing its formal failures"));
+		PromptCertificationAttempt attempt = draft.reproducing().orElseThrow(() ->
+			new IllegalStateException("No prompt certification attempt is reproducing its formal failures"));
 		requireThat(exhausted.attempt(), "exhausted.attempt()").isEqualTo(attempt.index(), "attempt.index()");
 		FailureGroup group = attempt.group(exhausted.group());
-		CertificationAttempt next = attempt.withGroup(exhausted.group(), group.exhaustValues());
+		PromptCertificationAttempt next = attempt.withGroup(exhausted.group(), group.exhaustValues());
 		draft.replaceAttempt(next);
 		TrialAdoption.finishReproduction(draft, next);
 	}
@@ -433,7 +433,7 @@ public final class Transitions
 	}
 
 	/**
-	 * Applies a test revision. A running attempt stops, keeping its certification index, and the revised contract
+	 * Applies a test revision. A running attempt stops, keeping its prompt certification index, and the revised contract
 	 * waits for confirmation. The reports that a test is sound carry over to the next lineage for the tests that the
 	 * revision left unchanged.
 	 *
@@ -594,10 +594,10 @@ public final class Transitions
 	 */
 	private static DrawnTestCase assignFormal(Draft draft, Admission.Assign admission)
 	{
-		Optional<CertificationAttempt> running = draft.runningAttempt();
+		Optional<PromptCertificationAttempt> running = draft.runningAttempt();
 		if (running.isEmpty())
-			throw new IllegalArgumentException("No certification attempt runs: " + admission);
-		CertificationAttempt attempt = running.get();
+			throw new IllegalArgumentException("No prompt certification attempt runs: " + admission);
+		PromptCertificationAttempt attempt = running.get();
 		requireSeriesAndSnapshot(admission, attempt.index(), attempt.candidate());
 		DrawStream stream = DrawStream.resume(attempt.formalStream());
 		DrawnTestCase drawn = draft.generator().draw(admission.cell(), stream);
@@ -621,10 +621,10 @@ public final class Transitions
 	 */
 	private static DrawnTestCase assignReference(Draft draft, Admission.Assign admission, Reference reference)
 	{
-		Optional<CertificationAttempt> running = draft.runningAttempt();
+		Optional<PromptCertificationAttempt> running = draft.runningAttempt();
 		if (running.isEmpty())
-			throw new IllegalArgumentException("No certification attempt runs: " + admission);
-		CertificationAttempt attempt = running.get();
+			throw new IllegalArgumentException("No prompt certification attempt runs: " + admission);
+		PromptCertificationAttempt attempt = running.get();
 		Sha256 snapshot = switch (reference)
 		{
 			case CONTROL -> attempt.control();
@@ -672,8 +672,8 @@ public final class Transitions
 	 */
 	private static DrawnTestCase assignReproduction(Draft draft, Admission.Assign admission)
 	{
-		CertificationAttempt attempt = draft.reproducing().orElseThrow(() ->
-			new IllegalArgumentException("No certification attempt is reproducing its formal failures: " + admission));
+		PromptCertificationAttempt attempt = draft.reproducing().orElseThrow(() ->
+			new IllegalArgumentException("No prompt certification attempt is reproducing its formal failures: " + admission));
 		if (admission.series() < 1 || admission.series() > attempt.groups().size())
 			throw new IllegalArgumentException("Attempt " + attempt.index() + " has no failure group: " + admission);
 		FailureGroup group = attempt.group(admission.series());
@@ -834,10 +834,10 @@ public final class Transitions
 	private static void extendIdentity(Draft draft, MeasurementIdentity observed)
 	{
 		draft.identity = draft.identity.extendWith(observed);
-		Optional<CertificationAttempt> running = draft.runningAttempt();
+		Optional<PromptCertificationAttempt> running = draft.runningAttempt();
 		if (running.isPresent())
 		{
-			CertificationAttempt attempt = running.get();
+			PromptCertificationAttempt attempt = running.get();
 			draft.replaceAttempt(attempt.withEvidence(attempt.identity().extendWith(observed), attempt.counts(),
 				attempt.controlPairings(), attempt.incumbentPairings(), attempt.failures(), attempt.formalStream()));
 		}
@@ -1002,8 +1002,8 @@ public final class Transitions
 	}
 
 	/**
-	 * Commits the working candidate: freezes the procedure over the certification scope's cells, the comparisons and
-	 * the formal stream, and assigns the next certification index.
+	 * Commits the working candidate: freezes the procedure over the prompt certification scope's cells, the comparisons
+	 * and the formal stream, and assigns the next prompt certification index.
 	 *
 	 * @param draft the state
 	 * @param campaign the state before the event
@@ -1015,7 +1015,7 @@ public final class Transitions
 		if (!CommitGate.isCommitDue(campaign))
 			throw new IllegalStateException("No commit is due");
 		int index = draft.attempts.size() + 1;
-		SignificanceLevel level = ErrorBudget.certificationLevel(index);
+		SignificanceLevel level = ErrorBudget.promptCertificationLevel(index);
 		CapCalibration calibration = commit.calibration();
 		if (!calibration.level().equals(level))
 		{
@@ -1047,12 +1047,12 @@ public final class Transitions
 		}
 		DecisionBoundaries boundaries = DecisionBoundaries.compute(level, minimumPassRate, calibration.cap(),
 			comparisons);
-		CertificationProcedure procedure = new CertificationProcedure(improvementLevel, draft.baselineIndex,
-			draft.baselineIdentity, cells, boundaries, CertificationProcedure.BETS,
-			CertificationProcedure.ALLOCATION_POLICY);
+		PromptCertificationProcedure procedure = new PromptCertificationProcedure(improvementLevel, draft.baselineIndex,
+			draft.baselineIdentity, cells, boundaries, PromptCertificationProcedure.BETS,
+			PromptCertificationProcedure.ALLOCATION_POLICY);
 		DrawStream formal = DrawStream.create(DrawStream.Kind.FORMAL, commit.formalSeed());
 		formal.open();
-		draft.attempts.add(new CertificationAttempt(index, draft.lineageNumber(), draft.working, draft.identity,
+		draft.attempts.add(new PromptCertificationAttempt(index, draft.lineageNumber(), draft.working, draft.identity,
 			procedure, commit.control(), Map.of(), Map.of(), Map.of(), List.of(), formal.state(), null, List.of()));
 		draft.outcome = null;
 	}
@@ -1075,10 +1075,10 @@ public final class Transitions
 	}
 
 	/**
-	 * Records a condition that makes certification unavailable. After confirmation it holds under the current lineage
-	 * and ends the running certification attempt. Before confirmation, such as when a lint repair round finds that no
-	 * prompt test can take a required trial path without a persistent write, no lineage or attempt exists yet, so the
-	 * campaign only asks the user, who can then only stop it.
+	 * Records a condition that makes prompt certification unavailable. After confirmation it holds under the current
+	 * lineage and ends the running prompt certification attempt. Before confirmation, such as when a lint repair round
+	 * finds that no prompt test can take a required trial path without a persistent write, no lineage or attempt exists
+	 * yet, so the campaign only asks the user, who can then only stop it.
 	 *
 	 * @param draft the state
 	 * @param outcome the condition
@@ -1093,7 +1093,7 @@ public final class Transitions
 			draft.unavailable.add(outcome);
 		}
 		draft.outcome = outcome;
-		draft.raise(new PendingDecision.CertificationUnavailable(outcome));
+		draft.raise(new PendingDecision.PromptCertificationUnavailable(outcome));
 	}
 
 	/**

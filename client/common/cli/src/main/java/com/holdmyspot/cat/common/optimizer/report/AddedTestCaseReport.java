@@ -13,12 +13,12 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * One test case that CAT added to the development part of a test after a certification attempt ended with formal
+ * One test case that CAT added to the development part of a test after a prompt certification attempt ended with formal
  * failures.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
- * @param attempt         the index of the certification attempt after which the test case was added
+ * @param attempt         the index of the prompt certification attempt after which the test case was added
  * @param testId          the identifier of the test that the test case belongs to
  * @param values          each variable's value as {@link TestValue#describe()} gives it, in the test's variable order
  * @param expectedOutcome the result that a compliant reply gives for these values
@@ -28,7 +28,7 @@ public record AddedTestCaseReport(int attempt, String testId, Map<String, String
 	/**
 	 * Creates a report of one test case.
 	 *
-	 * @param attempt         the index of the certification attempt after which the test case was added
+	 * @param attempt         the index of the prompt certification attempt after which the test case was added
 	 * @param testId          the identifier of the test that the test case belongs to
 	 * @param values          each variable's value as {@link TestValue#describe()} gives it, in the test's variable order
 	 * @param expectedOutcome the result that a compliant reply gives for these values

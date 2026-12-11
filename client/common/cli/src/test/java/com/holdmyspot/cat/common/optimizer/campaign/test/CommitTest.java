@@ -8,8 +8,8 @@ import com.holdmyspot.cat.common.optimizer.campaign.PromptAuthorAttempt;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
 import com.holdmyspot.cat.common.optimizer.campaign.Candidate;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationAttempt;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationProcedure;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationAttempt;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationProcedure;
 import com.holdmyspot.cat.common.optimizer.campaign.Header;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClass;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementIdentity;
@@ -20,7 +20,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.CommitGate;
 import com.holdmyspot.cat.common.optimizer.campaign.Transitions;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialFailureClassification;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
@@ -40,7 +40,7 @@ import java.util.Map;
 import org.testng.annotations.Test;
 
 /**
- * Tests the commit that freezes a certification attempt.
+ * Tests the commit that freezes a prompt certification attempt.
  */
 public final class CommitTest
 {
@@ -82,14 +82,14 @@ public final class CommitTest
 	}
 
 	/**
-	 * Returns the calibration of a certification index.
+	 * Returns the calibration of a prompt certification index.
 	 *
-	 * @param index the certification index
+	 * @param index the prompt certification index
 	 * @return a calibration with the index's level and a cap of 262
 	 */
 	private static CapCalibration calibration(int index)
 	{
-		return new CapCalibration(ErrorBudget.certificationLevel(index), Contract.DEFAULT_MINIMUM_PASS_RATE, 262);
+		return new CapCalibration(ErrorBudget.promptCertificationLevel(index), Contract.DEFAULT_MINIMUM_PASS_RATE, 262);
 	}
 
 	/**
@@ -103,7 +103,7 @@ public final class CommitTest
 		Campaign campaign = ready().identity(MeasurementIdentity.EMPTY).
 			baselineIdentity(Builder.confirmedIdentity("model-a")).build();
 		campaign = Transitions.apply(campaign, new CampaignEvent.Commit(calibration(1), 1, Builder.CONTROL));
-		CertificationProcedure procedure = campaign.attempt(1).procedure();
+		PromptCertificationProcedure procedure = campaign.attempt(1).procedure();
 		Comparison unavailable = new Comparison(BigDecimal.ONE, BigDecimal.ZERO, procedure.improvementLevel(),
 			Contract.DEFAULT_MINIMUM_PASS_RATE);
 
@@ -121,7 +121,7 @@ public final class CommitTest
 		MeasurementIdentity baselineIdentity = Builder.confirmedIdentity("model-b");
 		Campaign campaign = ready().baselineIdentity(baselineIdentity).build();
 		campaign = Transitions.apply(campaign, new CampaignEvent.Commit(calibration(1), 1, Builder.CONTROL));
-		CertificationProcedure procedure = campaign.attempt(1).procedure();
+		PromptCertificationProcedure procedure = campaign.attempt(1).procedure();
 		Comparison unavailable = new Comparison(BigDecimal.ONE, BigDecimal.ZERO, procedure.improvementLevel(),
 			Contract.DEFAULT_MINIMUM_PASS_RATE);
 
@@ -141,7 +141,7 @@ public final class CommitTest
 		Campaign before = ready().build();
 		requireThat(before.development().counts(), "developmentBeforeCommit").isNotEmpty();
 		Campaign campaign = Transitions.apply(before, new CampaignEvent.Commit(calibration(1), 41, Builder.CONTROL));
-		CertificationAttempt attempt = campaign.attempt(1);
+		PromptCertificationAttempt attempt = campaign.attempt(1);
 
 		requireThat(attempt.counts(), "formalCounts").isEmpty();
 		requireThat(campaign.development().counts(), "developmentAfterCommit").
@@ -149,13 +149,13 @@ public final class CommitTest
 		requireThat(attempt.isRunning(), "isRunning").isTrue();
 		requireThat(attempt.lineage(), "lineage").isEqualTo(1);
 		requireThat(attempt.candidate(), "candidate").isEqualTo(before.development().working());
-		CertificationProcedure procedure = attempt.procedure();
+		PromptCertificationProcedure procedure = attempt.procedure();
 		SignificanceLevel improvement = ErrorBudget.improvementLevel(1, 3);
 		requireThat(procedure.baselineIdentity(), "baselineIdentity").isEqualTo(before.baseline().identity());
 		requireThat(procedure.improvementLevel(), "improvementLevel").isEqualTo(improvement);
 		requireThat(procedure.baselineIndex(), "baselineIndex").isEqualTo(1);
 		requireThat(procedure.cells(), "cells").isEqualTo(List.of("formatting", "plain_list", "safety"));
-		requireThat(procedure.boundaries().level(), "level").isEqualTo(ErrorBudget.certificationLevel(1));
+		requireThat(procedure.boundaries().level(), "level").isEqualTo(ErrorBudget.promptCertificationLevel(1));
 		requireThat(procedure.boundaries().cap(), "cap").isEqualTo(262);
 		SignificanceLevel incumbent = ErrorBudget.incumbentLevel(1, 3);
 		requireThat(procedure.boundaries().comparisons().get(0).comparison(), "formattingComparison").
@@ -164,9 +164,9 @@ public final class CommitTest
 			isEqualTo(Comparison.freeze(50, 0, incumbent, improvement, Contract.DEFAULT_MINIMUM_PASS_RATE));
 		requireThat(procedure.boundaries().comparisons().get(2).comparison(), "safetyComparison").
 			isEqualTo(Comparison.freeze(48, 2, incumbent, improvement, Contract.DEFAULT_MINIMUM_PASS_RATE));
-		requireThat(procedure.bets(), "bets").isEqualTo(CertificationProcedure.BETS);
+		requireThat(procedure.bets(), "bets").isEqualTo(PromptCertificationProcedure.BETS);
 		requireThat(procedure.allocationPolicy(), "allocationPolicy").
-			isEqualTo(CertificationProcedure.ALLOCATION_POLICY);
+			isEqualTo(PromptCertificationProcedure.ALLOCATION_POLICY);
 		requireThat(attempt.formalStream(), "formalStream").
 			isEqualTo(new DrawStream.State(DrawStream.Kind.FORMAL, 41, 0, true));
 		requireThat(campaign.trials(), "trials").isEmpty();
@@ -202,7 +202,7 @@ public final class CommitTest
 	}
 
 	/**
-	 * Verifies that a calibration for another certification index is rejected.
+	 * Verifies that a calibration for another prompt certification index is rejected.
 	 */
 	@Test(expectedExceptions = IllegalStateException.class)
 	public void calibrationMustMatchIndex()
@@ -235,7 +235,7 @@ public final class CommitTest
 	}
 
 	/**
-	 * Verifies that no prompt author attempt can edit the candidate while its certification attempt runs.
+	 * Verifies that no prompt author attempt can edit the candidate while its prompt certification attempt runs.
 	 */
 	@Test(expectedExceptions = IllegalStateException.class)
 	public void noEditDuringAttempt()
@@ -282,7 +282,7 @@ public final class CommitTest
 		campaign = Transitions.apply(campaign, new CampaignEvent.AdvanceMinimality(edit));
 		requireThat(campaign.attempt(1).candidate(), "frozen").isEqualTo(frozen);
 		requireThat(campaign.development().working(), "working").isEqualTo(new Candidate(2, edit));
-		requireThat(campaign.nextCertificationIndex(), "nextCertificationIndex").isEqualTo(2);
+		requireThat(campaign.nextPromptCertificationIndex(), "nextPromptCertificationIndex").isEqualTo(2);
 	}
 
 	/**
@@ -299,7 +299,7 @@ public final class CommitTest
 			baseline(ContractFixtures.PLAIN_BIG_CELL, 50, 0).baseline(ContractFixtures.PLAIN_SMALL_CELL, 50, 0).
 			baseline("safety", 50, 0);
 		Campaign campaign = Transitions.apply(ready.build(), new CampaignEvent.Commit(calibration(1), 41, Builder.CONTROL));
-		CertificationProcedure procedure = campaign.attempt(1).procedure();
+		PromptCertificationProcedure procedure = campaign.attempt(1).procedure();
 
 		requireThat(procedure.cells(), "cells").isEqualTo(List.of(ContractFixtures.BIG_CELL,
 			ContractFixtures.SMALL_CELL, ContractFixtures.PLAIN_BIG_CELL, ContractFixtures.PLAIN_SMALL_CELL,
@@ -325,12 +325,12 @@ public final class CommitTest
 	{
 		// Requirement: R-C15
 		// Requirement: R-C11
-		Contract contract = TierFixtures.tieredContract().withScope(CertificationScope.WEAKEST_CELL);
+		Contract contract = TierFixtures.tieredContract().withScope(PromptCertificationScope.WEAKEST_CELL);
 		Campaign before = new Builder().confirmed(contract, 1).working(1).
 			development(TierFixtures.SMALL_HIGH, 100, 0).development(TierFixtures.SAFETY, 100, 0).
 			baseline(TierFixtures.SMALL_HIGH, 50, 0).baseline(TierFixtures.SAFETY, 50, 0).build();
 		Campaign campaign = Transitions.apply(before, new CampaignEvent.Commit(calibration(1), 41, Builder.CONTROL));
-		CertificationProcedure procedure = campaign.attempt(1).procedure();
+		PromptCertificationProcedure procedure = campaign.attempt(1).procedure();
 		requireThat(procedure.cells(), "cells").isEqualTo(List.of(TierFixtures.SMALL_HIGH, TierFixtures.SAFETY));
 		requireThat(procedure.improvementLevel(), "improvementLevel").isEqualTo(ErrorBudget.improvementLevel(1, 2));
 		requireThat(procedure.boundaries().comparisons().size(), "comparisons").isEqualTo(2);
@@ -346,13 +346,14 @@ public final class CommitTest
 		Campaign before = readyShared().baseline("claude:safety", 48, 2).build();
 		Campaign after = Transitions.apply(before, new CampaignEvent.Commit(calibration(1), 41, Builder.CONTROL));
 		requireThat(after.attempts().size(), "attempts").isEqualTo(1);
-		CertificationAttempt attempt = after.attempt(1);
+		PromptCertificationAttempt attempt = after.attempt(1);
 		requireThat(attempt.candidate(), "frozenCandidate").isEqualTo(before.development().working());
-		CertificationProcedure procedure = attempt.procedure();
+		PromptCertificationProcedure procedure = attempt.procedure();
 		List<String> cells = List.of("claude:formatting", "claude:plain_list", "claude:safety", "codex:formatting",
 			"codex:plain_list", "codex:safety");
 		requireThat(procedure.cells(), "cells").isEqualTo(cells);
-		requireThat(procedure.boundaries().level(), "certificationLevel").isEqualTo(ErrorBudget.certificationLevel(1));
+		requireThat(procedure.boundaries().level(),
+			"promptCertificationLevel").isEqualTo(ErrorBudget.promptCertificationLevel(1));
 		requireThat(procedure.boundaries().cap(), "cap").isEqualTo(calibration(1).cap());
 		SignificanceLevel improvement = ErrorBudget.improvementLevel(1, cells.size());
 		SignificanceLevel incumbent = ErrorBudget.incumbentLevel(1, cells.size());
@@ -367,26 +368,26 @@ public final class CommitTest
 	}
 
 	/**
-	 * A new shared candidate that enters certification gets the next attempt index and the next attempt's budget, and
-	 * the formal passes that one harness recorded for the previous candidate's ended attempt do not count toward it.
+	 * A new shared candidate that enters prompt certification gets the next attempt index and the next attempt's budget,
+	 * and the formal passes that one harness recorded for the previous candidate's ended attempt do not count toward it.
 	 */
 	@Test
 	public void newSharedCandidateStartsEmptyAttempt()
 	{
 		// Requirement: R-L9
 		Candidate previous = new Candidate(1, Builder.snapshot("candidate-1"));
-		Campaign before = readyShared().working(2).series(2).certificationAttempt(1).candidate(previous).
+		Campaign before = readyShared().working(2).series(2).promptCertificationAttempt(1).candidate(previous).
 			cell("claude:safety", 40, 0).cell("codex:safety", 3, 0).outcome(Outcome.INCONCLUSIVE).build();
 		Campaign after = Transitions.apply(before, new CampaignEvent.Commit(calibration(2), 43, Builder.CONTROL));
 		requireThat(after.attempts().size(), "attempts").isEqualTo(2);
 		requireThat(after.attempt(1), "previousAttempt").isEqualTo(before.attempt(1));
-		CertificationAttempt attempt = after.attempt(2);
+		PromptCertificationAttempt attempt = after.attempt(2);
 		requireThat(attempt.index(), "index").isEqualTo(2);
 		requireThat(attempt.isRunning(), "running").isTrue();
 		requireThat(attempt.candidate(), "frozenCandidate").isEqualTo(before.development().working());
 		requireThat(attempt.candidate().snapshot(), "frozenSnapshot").isNotEqualTo(previous.snapshot());
-		requireThat(attempt.procedure().boundaries().level(), "certificationLevel").
-			isEqualTo(ErrorBudget.certificationLevel(2));
+		requireThat(attempt.procedure().boundaries().level(), "promptCertificationLevel").
+			isEqualTo(ErrorBudget.promptCertificationLevel(2));
 		for (String cell : attempt.procedure().cells())
 			requireThat(attempt.count(cell), cell).isEqualTo(Builder.counts(0, 0));
 		requireThat(attempt.procedure().cells(), "cells").containsAll(List.of("claude:safety", "codex:safety"));

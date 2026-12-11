@@ -3,7 +3,7 @@ package com.holdmyspot.cat.common.optimizer.cli;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.Choice;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -188,29 +188,29 @@ public interface Core
 	 * Reports a campaign without changing it. Either harness may report any campaign.
 	 * <p>
 	 * {@code subject} names a campaign by its identifier or by its target. A target resolves as {@code start}
-	 * resolves it. A target reports its resumable campaign; otherwise its certification history, if any, and whether
-	 * each harness's latest record still applies; otherwise its latest campaign.
+	 * resolves it. A target reports its resumable campaign; otherwise its prompt certification history, if any, and
+	 * whether each harness's latest record still applies; otherwise its latest campaign.
 	 *
 	 * @param subject the campaign's identifier, or a target
 	 * @return the result
 	 * @throws CommandRefusedException if no campaign has the identifier and the target has neither a campaign nor a
-	 *   certification record, or if the target lies outside the project
+	 *   prompt certification record, or if the target lies outside the project
 	 * @throws IOException if the store, the record or the prompt files cannot be read
 	 */
 	CommandResult status(String subject) throws CommandRefusedException, IOException;
 
 	/**
-	 * Confirms the campaign's current proposal with a certification scope.
+	 * Confirms the campaign's current proposal with a prompt certification scope.
 	 *
 	 * @param campaign the campaign's identifier
-	 * @param scope the certification scope
+	 * @param scope the prompt certification scope
 	 * @return the result
 	 * @throws NullPointerException if {@code scope} is null
 	 * @throws CommandRefusedException if the campaign does not exist, the other harness started it, another process
 	 *   runs it, it has no proposal to confirm, or the proposal cannot be confirmed with {@code scope}
 	 * @throws IOException if the store or the workspace fails
 	 */
-	CommandResult approve(String campaign, CertificationScope scope) throws CommandRefusedException, IOException;
+	CommandResult approve(String campaign, PromptCertificationScope scope) throws CommandRefusedException, IOException;
 
 	/**
 	 * Regenerates the proposal from the user's feedback. When the contract author does not derive a revised contract
@@ -236,7 +236,7 @@ public interface Core
 	 *
 	 * @param campaign the campaign's identifier
 	 * @param choice the choice
-	 * @param attempt the certification index that {@link Choice#KEEP_IMPROVEMENT} names, otherwise 0
+	 * @param attempt the prompt certification index that {@link Choice#KEEP_IMPROVEMENT} names, otherwise 0
 	 * @param reviewPoint the review point that {@link Choice#MORE_EVIDENCE} names, otherwise 0
 	 * @return the result
 	 * @throws CommandRefusedException if the campaign does not exist, the other harness started it, another process

@@ -7,10 +7,10 @@ import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorSetting;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 
 /**
- * The evaluator that decides one evaluated assertion in one harness, and what its certification counts.
+ * The evaluator that decides one evaluated assertion in one harness, and what its evaluator setting counts.
  * <p>
  * The statement claims only what the counts show: that the evaluator matched the expected verdicts of the assertion's
- * made-up certification trials and agreed with the xhigh-tier evaluator on the counted pilot and audited trials. It
+ * assertion certification and agreed with the xhigh-tier evaluator on the counted pilot and audited trials. It
  * says nothing about the user's wishes or about the campaign's real trials.
  * <p>
  * <b>Thread Safety:</b> This class is immutable and thread-safe.
@@ -27,18 +27,18 @@ import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
  * @param pilotTrials the guard pilot trials on which the evaluator gave the verdict that the xhigh-tier evaluator gave
  * @param auditedAgreements the audited trials on which the xhigh-tier evaluator gave the verdict that the evaluator
  *   gave
- * @param stale why the assertion's certification is stale, which is that its agent no longer exists or now resolves to
- *   another model or effort, or {@code null} if it is not known to be stale. The xhigh-tier evaluator decides an
- *   assertion with a stale certification, so its {@code agent} is the xhigh-tier evaluator's and its {@code model} and
- *   {@code effort} are what that agent resolves to now
+ * @param stale why the assertion's evaluator setting is stale, which is that its agent no longer exists or now resolves
+ *   to another model or effort, or {@code null} if it is not known to be stale. The xhigh-tier evaluator decides an
+ *   assertion with a stale evaluator setting, so its {@code agent} is the xhigh-tier evaluator's and its {@code model}
+ *   and {@code effort} are what that agent resolves to now
  */
-public record EvaluatorCertification(Harness harness, String test, String assertion, String agent, String model,
+public record EvaluatorSettingEntry(Harness harness, String test, String assertion, String agent, String model,
 	String effort, String reason, int pilotTrials, int auditedAgreements, String stale)
 {
 	private static final String AGENT_PREFIX = "assertion-evaluator-";
 
 	/**
-	 * Creates a certification.
+	 * Creates an evaluator setting entry.
 	 *
 	 * @param harness the harness that runs the evaluator
 	 * @param test the identifier of the assertion's prompt test
@@ -50,13 +50,13 @@ public record EvaluatorCertification(Harness harness, String test, String assert
 	 * @param reason why the xhigh-tier evaluator decides the assertion, or {@code null} if there is none
 	 * @param pilotTrials the guard pilot trials on which the evaluator agreed with the xhigh-tier evaluator
 	 * @param auditedAgreements the audited trials on which the xhigh-tier evaluator agreed with the evaluator
-	 * @param stale why the assertion's certification is stale, or {@code null} if it is not known to be stale
+	 * @param stale why the assertion's evaluator setting is stale, or {@code null} if it is not known to be stale
 	 * @throws NullPointerException if {@code harness}, {@code test}, {@code assertion} or {@code agent} are null
 	 * @throws IllegalArgumentException if a text is blank, a count is negative, the model and the effort are not both
-	 *   known or both unknown, a cheaper tier than the xhigh tier has an unknown model, or the certification is stale
+	 *   known or both unknown, a cheaper tier than the xhigh tier has an unknown model, or the evaluator setting is stale
 	 *   and its agent is not the xhigh-tier evaluator's
 	 */
-	public EvaluatorCertification
+	public EvaluatorSettingEntry
 	{
 		requireThat(harness, "harness").isNotNull();
 		requireThat(test, "test").isNotBlank();
@@ -115,10 +115,10 @@ public record EvaluatorCertification(Harness harness, String test, String assert
 	}
 
 	/**
-	 * Returns the statement of the certification.
+	 * Returns the statement of the evaluator setting.
 	 *
 	 * @return what decides the assertion, with its model and effort and either its agreement counts or its reason, or
-	 *   the cause of a stale certification
+	 *   the cause of a stale evaluator setting
 	 */
 	public String statement()
 	{
@@ -127,8 +127,8 @@ public record EvaluatorCertification(Harness harness, String test, String assert
 			String statement = "evaluated by the xhigh-tier evaluator (" + xhighModelAndEffort() + ")";
 			if (stale != null)
 			{
-				return statement + ", because the assertion's certification is stale: " + stale + ", so the " +
-					"assertion has no valid certification until evaluator selection runs again at the next " +
+				return statement + ", because the assertion's evaluator setting is stale: " + stale + ", so the " +
+					"assertion has no valid evaluator setting until evaluator selection runs again at the next " +
 					"campaign's confirmation";
 			}
 			if (reason == null)
@@ -136,8 +136,8 @@ public record EvaluatorCertification(Harness harness, String test, String assert
 			return statement + ", because " + reason;
 		}
 		return "evaluated by tier " + tier() + " (" + model + " at " + effort + " effort), which matched its " +
-			"expected verdict on " + AssertionEvaluatorSetting.CERTIFICATION_TRIALS + " assertion certification " +
-			"trials (at most 5% disagreement at 95%) and the xhigh-tier evaluator on " + agreedTrials() + " pilot " +
+			"expected verdict on " + AssertionEvaluatorSetting.ASSERTION_CERTIFICATION_SIZE + " trials of assertion " +
+			"certification (at most 5% disagreement at 95%) and the xhigh-tier evaluator on " + agreedTrials() + " pilot " +
 			"trials and audited trials";
 	}
 

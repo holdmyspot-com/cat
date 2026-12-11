@@ -123,7 +123,7 @@ public final class RaceDriverTest
 					isEqualTo(initial.development().counts());
 				requireThat(waiting.development().testCaseOutcomes(), "predecessorTestCaseEvidenceDuringRace").
 					isEqualTo(initial.development().testCaseOutcomes());
-				requireThat(waiting.attempts(), "certificationDuringRace").isEqualTo(initial.attempts());
+				requireThat(waiting.attempts(), "promptCertificationDuringRace").isEqualTo(initial.attempts());
 				requireThat(waiting.baseline(), "baselineDuringRace").isEqualTo(initial.baseline());
 				requireThat(waiting.development().promptAuthor(), "noMinimalityBeforeWinner").isNull();
 

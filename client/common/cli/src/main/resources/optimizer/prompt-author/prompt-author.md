@@ -120,7 +120,7 @@ The development counts of the working candidate per cell, as JSON:
 
 {{development_counts}}
 
-The formal outcomes of the certification attempts that have ended, as JSON. Certification test cases are held out
+The formal outcomes of the prompt certification attempts that have ended, as JSON. Prompt certification test cases are held out
 from you, so each formal failure gives only its `cell`, its `test`, its `boundary_class`, the kind of input boundary of
 the failed test case, which development test cases carry too, and, in `failed_assertions`, the `assertion_id` of each
 assertion it failed with the `behavior` through which it failed. `below_control` lists each assertion that the
@@ -128,7 +128,7 @@ candidate passed less often than trials with the target prompt file empty, with 
 paired trials and each side's passes: the edits harmed an operation that the agent performs without them.
 `below_incumbent` lists, in the same form, each assertion that the candidate passed less often than the prompt files
 before this campaign's edits: the edits made the agent pass that assertion less often than it did before them. These
-outcomes show which assertions still fail in certification, and how; they are not supplied failures, so do not group
+outcomes show which assertions still fail in prompt certification, and how; they are not supplied failures, so do not group
 or cite them:
 
 {{ended_attempts}}

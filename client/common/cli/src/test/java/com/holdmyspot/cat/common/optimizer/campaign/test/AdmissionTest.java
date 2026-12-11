@@ -49,7 +49,7 @@ public final class AdmissionTest
 		campaign = Transitions.apply(campaign, new CampaignEvent.CalibrationFailed("no cap below 10000"));
 
 		requireThat(campaign.attempts(), "attempts").isEmpty();
-		requireThat(campaign.nextCertificationIndex(), "nextCertificationIndex").isEqualTo(1);
+		requireThat(campaign.nextPromptCertificationIndex(), "nextPromptCertificationIndex").isEqualTo(1);
 		requireThat(campaign.pending(), "pending").
 			isEqualTo(new PendingDecision.CalibrationFailure("no cap below 10000"));
 		requireThat(CommitGate.isCommitDue(campaign), "isCommitDue").isFalse();
@@ -58,7 +58,7 @@ public final class AdmissionTest
 		campaign = Transitions.apply(campaign, CampaignEvent.Choose.of(Choice.RETRY));
 		requireThat(CommitGate.isCommitDue(campaign), "retried").isTrue();
 		campaign = Transitions.apply(campaign, new CampaignEvent.Commit(
-			new CapCalibration(ErrorBudget.certificationLevel(1), Contract.DEFAULT_MINIMUM_PASS_RATE, 262), 5,
+			new CapCalibration(ErrorBudget.promptCertificationLevel(1), Contract.DEFAULT_MINIMUM_PASS_RATE, 262), 5,
 			Builder.CONTROL));
 		requireThat(campaign.attempt(1).index(), "index").isEqualTo(1);
 	}

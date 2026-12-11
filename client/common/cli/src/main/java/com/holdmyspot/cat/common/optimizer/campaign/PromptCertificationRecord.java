@@ -4,7 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.optimizer.contract.Cell;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.RegularFile;
@@ -26,51 +26,52 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * What a delivered certification claims and the conditions it was measured under, kept in the project after the
+ * What a delivered prompt certification claims and the conditions it was measured under, kept in the project after the
  * campaign's files are removed.
  * <p>
- * The record holds the certification's index, scope, parameters, per-cell counts, per-assertion control and incumbent
- * pairs, the content hash of each delivered prompt file, and every measurement condition that the attempt recorded,
- * which names the prompt sources and the contract by hash. It holds no trial, so its size depends only on the number
- * of cells, assertions, prompt files and conditions.
+ * The record holds the prompt certification's index, scope, parameters, per-cell counts, per-assertion control and
+ * incumbent pairs, the content hash of each delivered prompt file, and every measurement condition that the attempt
+ * recorded, which names the prompt sources and the contract by hash. It holds no trial, so its size depends only on the
+ * number of cells, assertions, prompt files and conditions.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
  * @param target the campaign's target, relative to the project
- * @param certificationIndex the certification index {@code i} of the certified attempt
- * @param scope the certification scope that the user confirmed
- * @param parameters the minimum pass rate, comparison margin and significance level of the certification's claim
- * @param cells the certified attempt's counts of each cell, in cell order
+ * @param promptCertificationIndex the prompt certification index {@code i} of the prompt certified attempt
+ * @param scope the prompt certification scope that the user confirmed
+ * @param parameters the minimum pass rate, comparison margin and significance level of the prompt certification's claim
+ * @param cells the prompt certified attempt's counts of each cell, in cell order
  * @param promptFiles the content hash of each delivered prompt file, keyed by its path relative to the project
  * @param identity the measurement conditions that the attempt was measured under
  * @param snapshot the frozen candidate's snapshot digest, or empty for a record predating it
  */
-public record CertificationRecord(Path target, int certificationIndex, CertificationScope scope,
-	CertificationParameters parameters, List<CellResult> cells, Map<Path, Sha256> promptFiles,
+public record PromptCertificationRecord(Path target, int promptCertificationIndex, PromptCertificationScope scope,
+	PromptCertificationParameters parameters, List<CellResult> cells, Map<Path, Sha256> promptFiles,
 	MeasurementIdentity identity, Optional<Sha256> snapshot) implements HistoryEntry
 {
 	/**
 	 * Creates a record.
 	 *
 	 * @param target the campaign's target, relative to the project
-	 * @param certificationIndex the certification index {@code i} of the certified attempt
-	 * @param scope the certification scope that the user confirmed
-	 * @param parameters the minimum pass rate, comparison margin and significance level of the certification's claim
-	 * @param cells the certified attempt's counts of each cell, in cell order
+	 * @param promptCertificationIndex the prompt certification index {@code i} of the prompt certified attempt
+	 * @param scope the prompt certification scope that the user confirmed
+	 * @param parameters the minimum pass rate, comparison margin and significance level of the prompt certification's
+	 *   claim
+	 * @param cells the prompt certified attempt's counts of each cell, in cell order
 	 * @param promptFiles the content hash of each delivered prompt file, keyed by its path relative to the project
 	 * @param identity the measurement conditions that the attempt was measured under
 	 * @param snapshot the frozen candidate's snapshot digest, or empty for a record predating it
 	 * @throws NullPointerException if any of the arguments are null, or {@code cells} or {@code promptFiles} contain
 	 *   null
 	 * @throws IllegalArgumentException if {@code target} or a prompt file's path is absolute or empty, or if
-	 *   {@code certificationIndex} is not positive
+	 *   {@code promptCertificationIndex} is not positive
 	 */
-	public CertificationRecord
+	public PromptCertificationRecord
 	{
 		requireThat(target, "target").isNotNull();
 		requireThat(PortablePaths.isRooted(target), "isRooted(target)").isFalse();
 		requireThat(target.toString(), "target").isNotEmpty();
-		requireThat(certificationIndex, "certificationIndex").isPositive();
+		requireThat(promptCertificationIndex, "promptCertificationIndex").isPositive();
 		requireThat(scope, "scope").isNotNull();
 		requireThat(parameters, "parameters").isNotNull();
 		requireThat(cells, "cells").isNotNull();
@@ -90,25 +91,25 @@ public record CertificationRecord(Path target, int certificationIndex, Certifica
 	 * Creates a record without a frozen snapshot digest.
 	 *
 	 * @param target the campaign's target, relative to the project
-	 * @param certificationIndex the certification index of the certified attempt
-	 * @param scope the certification scope that the user confirmed
-	 * @param parameters the certification claim's parameters
-	 * @param cells the certified attempt's counts of each cell, in cell order
+	 * @param promptCertificationIndex the prompt certification index of the prompt certified attempt
+	 * @param scope the prompt certification scope that the user confirmed
+	 * @param parameters the prompt certification claim's parameters
+	 * @param cells the prompt certified attempt's counts of each cell, in cell order
 	 * @param promptFiles the content hash of each delivered prompt file, keyed by its path relative to the project
 	 * @param identity the measurement conditions that the attempt was measured under
 	 */
-	public CertificationRecord(Path target, int certificationIndex, CertificationScope scope,
-		CertificationParameters parameters, List<CellResult> cells, Map<Path, Sha256> promptFiles,
+	public PromptCertificationRecord(Path target, int promptCertificationIndex, PromptCertificationScope scope,
+		PromptCertificationParameters parameters, List<CellResult> cells, Map<Path, Sha256> promptFiles,
 		MeasurementIdentity identity)
 	{
-		this(target, certificationIndex, scope, parameters, cells, promptFiles, identity, Optional.empty());
+		this(target, promptCertificationIndex, scope, parameters, cells, promptFiles, identity, Optional.empty());
 	}
 
 	/**
-	 * Returns the record of a certified attempt.
+	 * Returns the record of a prompt certified attempt.
 	 *
 	 * @param campaign the campaign
-	 * @param attempt the certified attempt
+	 * @param attempt the prompt certified attempt
 	 * @param snapshot the files of the delivered candidate
 	 * @param promptSources the participating prompt sources: paths relative to the project, or absolute paths of
 	 *   read-only external participants, which the record omits
@@ -117,7 +118,8 @@ public record CertificationRecord(Path target, int certificationIndex, Certifica
 	 * @throws IllegalArgumentException if the campaign has no lineage of the attempt, or that lineage's contract has
 	 *   no cell that the attempt counted
 	 */
-	public static CertificationRecord of(Campaign campaign, CertificationAttempt attempt, FileInventory snapshot,
+	public static PromptCertificationRecord of(Campaign campaign, PromptCertificationAttempt attempt,
+		FileInventory snapshot,
 		Set<Path> promptSources)
 	{
 		requireThat(campaign, "campaign").isNotNull();
@@ -140,7 +142,7 @@ public record CertificationRecord(Path target, int certificationIndex, Certifica
 				attempt.pairing(Reference.INCUMBENT, cell).comparisons()));
 		}
 
-		return new CertificationRecord(target, attempt.index(), contract.profiles().scope(), attempt.parameters(),
+		return new PromptCertificationRecord(target, attempt.index(), contract.profiles().scope(), attempt.parameters(),
 			cells, promptFilesOf(snapshot, promptSources), attempt.identity(), Optional.of(attempt.candidate().snapshot()));
 	}
 
@@ -201,17 +203,17 @@ public record CertificationRecord(Path target, int certificationIndex, Certifica
 	@Override
 	public DeliveryLabel label()
 	{
-		return DeliveryLabel.CERTIFIED;
+		return DeliveryLabel.PROMPT_CERTIFIED;
 	}
 
 	/**
-	 * Returns the contract that an attempt was certified under.
+	 * Returns the contract that an attempt was prompt certified under.
 	 *
 	 * @param campaign the campaign
 	 * @param attempt the attempt
 	 * @return the contract of the attempt's lineage
 	 */
-	private static Contract contractOf(Campaign campaign, CertificationAttempt attempt)
+	private static Contract contractOf(Campaign campaign, PromptCertificationAttempt attempt)
 	{
 		for (Lineage lineage : campaign.lineages())
 		{
@@ -222,12 +224,12 @@ public record CertificationRecord(Path target, int certificationIndex, Certifica
 	}
 
 	/**
-	 * Decides whether the certification applies to the current prompt files and conditions.
+	 * Decides whether the prompt certification applies to the current prompt files and conditions.
 	 *
 	 * @param currentPromptFiles the content hash of each recorded prompt file that exists now, keyed by its path
 	 *   relative to the project
 	 * @param known the conditions that CAT knows now
-	 * @param minimumPassRate the minimum pass rate {@code p_min} that a certification must prove now
+	 * @param minimumPassRate the minimum pass rate {@code p_min} that a prompt certification must prove now
 	 * @return the applicability, naming each known change and each recorded condition that {@code known} lacks. If
 	 *   {@code known} records another provider than the record, the harness-specific conditions are unchecked rather
 	 *   than changed.
@@ -236,26 +238,26 @@ public record CertificationRecord(Path target, int certificationIndex, Certifica
 	public Applicability applicability(Map<Path, Sha256> currentPromptFiles, MeasurementIdentity known,
 		BigDecimal minimumPassRate)
 	{
-		List<CertificationParameter> notImplied = parameters.notImplying(
-			CertificationParameters.current(certificationIndex, minimumPassRate));
+		List<PromptCertificationParameter> notImplied = parameters.notImplying(
+			PromptCertificationParameters.current(promptCertificationIndex, minimumPassRate));
 		return applicability(this, currentPromptFiles, known, notImplied);
 	}
 
 	/**
-	 * Decides whether an entry of the certification history applies to the current prompt files and conditions.
+	 * Decides whether an entry of the prompt certification history applies to the current prompt files and conditions.
 	 *
 	 * @param entry the entry
 	 * @param currentPromptFiles the content hash of each recorded prompt file that exists now, keyed by its path
 	 *   relative to the project
 	 * @param known the conditions that CAT knows now
-	 * @param notImplied the certification parameters whose recorded value does not imply their current value
+	 * @param notImplied the prompt certification parameters whose recorded value does not imply their current value
 	 * @return the applicability, naming each known change and each recorded condition that {@code known} lacks. If
 	 *   {@code known} records another provider than the entry, the harness-specific conditions are unchecked rather
 	 *   than changed.
 	 * @throws NullPointerException if any of the arguments are null
 	 */
 	static Applicability applicability(HistoryEntry entry, Map<Path, Sha256> currentPromptFiles,
-		MeasurementIdentity known, List<CertificationParameter> notImplied)
+		MeasurementIdentity known, List<PromptCertificationParameter> notImplied)
 	{
 		requireThat(currentPromptFiles, "currentPromptFiles").isNotNull();
 		requireThat(known, "known").isNotNull();
@@ -283,7 +285,7 @@ public record CertificationRecord(Path target, int certificationIndex, Certifica
 		if (knownProvider == null)
 			return known;
 		String recordedProvider = entry.identity().values().get(MeasurementCondition.PROVIDER);
-		if (entry instanceof CertificationRecord record)
+		if (entry instanceof PromptCertificationRecord record)
 		{
 			Map<String, List<String>> harnessCells = record.harnessCells();
 			if (harnessCells.size() > 1 || recordedProvider == null && !harnessCells.isEmpty())
@@ -337,18 +339,18 @@ public record CertificationRecord(Path target, int certificationIndex, Certifica
 	}
 
 	/**
-	 * The certified attempt's counts of one cell.
+	 * The prompt certified attempt's counts of one cell.
 	 * <p>
 	 * <b>Thread Safety:</b> This class is thread-safe.
 	 *
 	 * @param test the cell's prompt test
 	 * @param cell the cell's identifier
-	 * @param passes the passing outcomes in certification evidence
-	 * @param failures the failing outcomes in certification evidence
+	 * @param passes the passing outcomes in prompt certification evidence
+	 * @param failures the failing outcomes in prompt certification evidence
 	 * @param controlComparisons the pairs of each assertion's control comparison, keyed by the assertion's identifier
 	 *   in contract order
 	 * @param incumbentComparisons the pairs of each assertion's incumbent comparison, keyed by the assertion's
-	 *   identifier in contract order, or empty if the certified candidate is the incumbent
+	 *   identifier in contract order, or empty if the prompt certified candidate is the incumbent
 	 */
 	public record CellResult(String test, String cell, int passes, int failures,
 		Map<String, PairCounts> controlComparisons, Map<String, PairCounts> incumbentComparisons)
@@ -358,12 +360,12 @@ public record CertificationRecord(Path target, int certificationIndex, Certifica
 		 *
 		 * @param test the cell's prompt test
 		 * @param cell the cell's identifier
-		 * @param passes the passing outcomes in certification evidence
-		 * @param failures the failing outcomes in certification evidence
+		 * @param passes the passing outcomes in prompt certification evidence
+		 * @param failures the failing outcomes in prompt certification evidence
 		 * @param controlComparisons the pairs of each assertion's control comparison, keyed by the assertion's
 		 *   identifier in contract order
 		 * @param incumbentComparisons the pairs of each assertion's incumbent comparison, keyed by the assertion's
-		 *   identifier in contract order, or empty if the certified candidate is the incumbent
+		 *   identifier in contract order, or empty if the prompt certified candidate is the incumbent
 		 * @throws NullPointerException if any of the arguments are null, or {@code controlComparisons} or
 		 *   {@code incumbentComparisons} contain null
 		 * @throws IllegalArgumentException if {@code test} or {@code cell} are blank, or {@code passes} or

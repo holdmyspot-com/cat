@@ -134,7 +134,7 @@ public final class ConflictPauseTest
 
 	/**
 	 * Returns a campaign ready to launch a safety prompt author with one supplied failure. Its working candidate is
-	 * the first edit, and a certification attempt runs. The ceiling allows the prompt author and one trial.
+	 * the first edit, and a prompt certification attempt runs. The ceiling allows the prompt author and one trial.
 	 *
 	 * @return the campaign
 	 */
@@ -142,6 +142,6 @@ public final class ConflictPauseTest
 	{
 		return new Builder().confirmed().ceiling(2).readyBaseline().development("formatting", 50, 0).
 			development("safety", 50, 1).failure(Builder.testCase("safety", "logs")).
-			round(new Round(Map.of("safety", 0))).working(1).certificationAttempt(1).build();
+			round(new Round(Map.of("safety", 0))).working(1).promptCertificationAttempt(1).build();
 	}
 }

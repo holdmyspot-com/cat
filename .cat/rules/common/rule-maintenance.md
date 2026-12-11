@@ -26,12 +26,12 @@ evidence in source-only tests or records rather than comments.
 When deciding whether guidance belongs in a bundled rule or the project rules, lazy load
 `${CAT_PROJECT_ROOT}/.cat/rules/common/rule-coverage/plugin-rule-placement.md`.
 
-A change to rule or skill text needs neither a certification nor the user's approval of the change. Verify it with the
+A change to rule or skill text needs neither a prompt certification nor the user's approval of the change. Verify it with the
 build, the routing and audience tests, a check that its route reaches the text, and at most one or two runs whose
 transcripts you read; a pass count from so few runs proves nothing, so do not report one. Until the prompt optimizer is
 complete, do not run baseline-versus-candidate screening batches: they cost about 25 minutes a round, give results that
 are not significant at 10 to 20 runs, and are ruined by infrastructure faults. Write a scenario for later optimizer use
-when the change calls for one. A certification campaign that the plan requires still runs.
+when the change calls for one. A prompt certification campaign that the plan requires still runs.
 
 Do not start a campaign that shortens the behavior rules, such as User Request Scheduling, Intermediate versus Terminal
 Goals and Request Execution, by merging repeated decisions, until the prompt optimizer is complete: without it, no one can

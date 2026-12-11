@@ -7,9 +7,9 @@ import java.math.BigDecimal;
 /**
  * Display confidence bounds that invert the {@link BettingProcess} tests over the null rate.
  * <p>
- * The lower bound is the null rate at which the certification e-value falls to the level's threshold: every smaller
- * null rate is rejected. The upper bound is the null rate at which the below-minimum e-value rises to the threshold:
- * every larger null rate is rejected. Each holds at the level's error probability, uniformly over time.
+ * The lower bound is the null rate at which the prompt certification e-value falls to the level's threshold: every
+ * smaller null rate is rejected. The upper bound is the null rate at which the below-minimum e-value rises to the
+ * threshold: every larger null rate is rejected. Each holds at the level's error probability, uniformly over time.
  * <p>
  * The bounds are found by bisection in floating-point arithmetic and are display values. Each is rounded outward to
  * the end of its final bisection bracket. Decisions never use them; they compare exact rationals against a frozen

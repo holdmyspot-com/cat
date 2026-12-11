@@ -1,7 +1,7 @@
 package com.holdmyspot.cat.common.optimizer.cli;
 
 import com.holdmyspot.cat.common.optimizer.campaign.Applicability;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationParameter;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationParameter;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementCondition;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveryResult;
 import com.holdmyspot.cat.common.optimizer.execution.DeliveryReport;
@@ -46,7 +46,7 @@ final class DeliveryJson
 				if (delivered.label() != null)
 					root.put("label", delivered.label().label());
 				applicability(root.putObject("applicability"), delivered.applicability());
-				// Only a delivered certification has an environment that it was measured in
+				// Only a delivered prompt certification has an environment that it was measured in
 				if (report.environment() != null)
 					root.put("environment", String.join("\n", report.environment().lines()));
 				writtenChanges(root.putArray("delivered_changes"), delivered.changes());
@@ -115,7 +115,7 @@ final class DeliveryJson
 		ArrayNode changed = node.putArray("changed");
 		for (MeasurementCondition condition : applicability.changed())
 			changed.add(EnumNames.lowerCase(condition));
-		for (CertificationParameter parameter : applicability.parameters())
+		for (PromptCertificationParameter parameter : applicability.parameters())
 			changed.add(EnumNames.lowerCase(parameter));
 		ArrayNode unchecked = node.putArray("unchecked");
 		for (MeasurementCondition condition : applicability.unchecked())

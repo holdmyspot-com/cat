@@ -37,7 +37,7 @@ import java.util.List;
  * @param changes             each settlement that the contract author made, in order
  * @param cacheUses           the tuned-assertion cache entry of each tier that the harness tried, in order
  * @param pilotDisagreements  the pilot trials on which the two cheapest verdicts differed
- * @param validation          what validation on assertion certification trials decided: N, whether the weaker check
+ * @param validation          what validation on trials of assertion certification decided: N, whether the weaker check
  *                            ran, and each attempt with its mismatches, voided trials and replacements
  */
 public record RecordedSelection(Harness harness, String testId, String assertionId, String identity,

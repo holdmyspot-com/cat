@@ -5,7 +5,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import java.util.List;
 
 /**
- * What development learns of a certification failure, whose test case is held out: the failure's cell, test, the
+ * What development learns of a prompt certification failure, whose test case is held out: the failure's cell, test, the
  * boundary class of its test case and its failed assertions with their behaviors, without its test case's values,
  * reply or rationale. The class is a label that development test cases carry too, so it names the kind of input that
  * failed and none of the failed test case's values.

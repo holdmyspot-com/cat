@@ -16,7 +16,7 @@ this project's own sources and rules, which costs about 1.6 million tokens a der
 working directory lies under the Claude Code scratch directory (`/tmp/claude-*`) drops its user prompt. Leave a campaign
 that is already running where it is, because its records hold absolute paths.
 
-Write the prompt of a live probe, an end-to-end scenario or a certification check as the request that a real user would
+Write the prompt of a live probe, an end-to-end scenario or a prompt certification check as the request that a real user would
 send, such as "print these files". Never tell the model the expected result, that the run is a test, or to act despite
 its configuration, and never coach it toward the outcome. A run whose prompt does so is not evidence. When the model
 declines on its own, record that as the outcome. Rephrase a request only when the new wording stays free of hints.

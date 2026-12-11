@@ -23,7 +23,7 @@ public enum AllocationRule
 	/** Chooses a racer with the shortest representative prefix. */
 	RACER,
 	/**
-	 * Rule 4: choose a certification cell with no trial yet, otherwise the cell furthest from certifying.
+	 * Rule 4: choose a prompt certification cell with no trial yet, otherwise the cell furthest from certifying.
 	 */
 	FORMAL,
 	/**

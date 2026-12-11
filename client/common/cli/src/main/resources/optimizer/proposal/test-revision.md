@@ -3,7 +3,7 @@
 ## Design Goals
 
 - Decide whether one prompt test of the confirmed contract proves its requirements with the least work that can
-	still fail them, through organic turns, so that certification measures the prompt system rather than a defect of
+	still fail them, through organic turns, so that prompt certification measures the prompt system rather than a defect of
 	the test.
 - When the test breaks one of those rules, correct its files and return its item of the proposal file so that it
 	proves the same requirements, and CAT can measure it without asking the user to confirm the contract again.

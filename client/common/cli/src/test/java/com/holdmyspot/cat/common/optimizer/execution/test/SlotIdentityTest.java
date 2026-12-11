@@ -83,7 +83,7 @@ public final class SlotIdentityTest
 		{
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
 				recording(recorded).confirmed().working(1).readyDevelopment().readyBaseline().
-					certificationAttempt(1).cell("formatting", 50, 0).cell("safety", 50, 0).build());
+					promptCertificationAttempt(1).cell("formatting", 50, 0).cell("safety", 50, 0).build());
 			harness.trials(_ -> harness.completed("pass", DriverHarness.MODEL, observed));
 			try (Driver driver = harness.open())
 			{

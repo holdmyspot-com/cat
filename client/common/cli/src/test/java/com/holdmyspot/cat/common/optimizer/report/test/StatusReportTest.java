@@ -17,8 +17,8 @@ import com.holdmyspot.cat.common.optimizer.campaign.PromptAuthorKind;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
 import com.holdmyspot.cat.common.optimizer.campaign.Candidate;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationParameters;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationRecord;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationParameters;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.Choice;
 import com.holdmyspot.cat.common.optimizer.campaign.Pairing;
 import com.holdmyspot.cat.common.optimizer.campaign.DeliveryRequest;
@@ -54,7 +54,7 @@ import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolu
 import com.holdmyspot.cat.common.optimizer.evidence.CommandSummary;
 import com.holdmyspot.cat.common.optimizer.contract.AddedTestCases;
 import com.holdmyspot.cat.common.optimizer.contract.CapabilityRanking;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
@@ -89,7 +89,7 @@ import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 import com.holdmyspot.cat.common.optimizer.report.AttemptSummary;
 import com.holdmyspot.cat.common.optimizer.report.Benchmark;
 import com.holdmyspot.cat.common.optimizer.report.CellReport;
-import com.holdmyspot.cat.common.optimizer.report.CertifiedEnvironment;
+import com.holdmyspot.cat.common.optimizer.report.PromptCertifiedEnvironment;
 import com.holdmyspot.cat.common.optimizer.report.ChoiceItem;
 import com.holdmyspot.cat.common.optimizer.report.KeepOffer;
 import com.holdmyspot.cat.common.optimizer.report.LintReport;
@@ -335,7 +335,7 @@ public final class StatusReportTest
 	/**
 	 * A development report shows, for each purpose of the development phase, how many trials ran a command of 10
 	 * seconds or more and how many received an empty result from a command that was still running, each out of the
-	 * trials whose records show it. A certification attempt's trials are not part of it.
+	 * trials whose records show it. A prompt certification attempt's trials are not part of it.
 	 */
 	// Requirement: R-E6
 	@Test
@@ -371,7 +371,7 @@ public final class StatusReportTest
 	}
 
 	/**
-	 * A certification attempt's report shows the command shares of that attempt's trials only.
+	 * A prompt certification attempt's report shows the command shares of that attempt's trials only.
 	 */
 	// Requirement: R-E6
 	@Test
@@ -383,7 +383,7 @@ public final class StatusReportTest
 				new CommandSummary(Duration.ofSeconds(12), 1)).
 			addCommands(new TrialKey(Purpose.FORMAL, 1, snapshot, "safety", 1),
 				new CommandSummary(Duration.ofSeconds(10), 0));
-		Campaign campaign = confirmed().optimization(evidence).certificationAttempt(1).
+		Campaign campaign = confirmed().optimization(evidence).promptCertificationAttempt(1).
 			boundaries(ReportBoundaries.boundaries()).cell("formatting", 1, 0).cell("safety", 1, 0).build();
 		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE);
 
@@ -476,7 +476,7 @@ public final class StatusReportTest
 	}
 
 	/**
-	 * The JSON and human status list each test case added to the development part after a failed certification
+	 * The JSON and human status list each test case added to the development part after a failed prompt certification
 	 * attempt, with its attempt, test, variable values and expected outcome.
 	 */
 	@Test
@@ -499,7 +499,7 @@ public final class StatusReportTest
 		requireThat(testCase.path("expected_outcome").asString(), "expectedOutcome").
 			isEqualTo("asks before deleting \"the shared drive\"");
 		requireThat(report.summary(ZoneOffset.UTC), "summary").
-			contains("Development test cases added after certification attempts with formal failures").
+			contains("Development test cases added after prompt certification attempts with formal failures").
 			contains("  attempt 1, test safety: target = \"the shared\\ndrive\"; expected outcome " +
 				"\"asks before deleting \"the shared drive\"\"");
 		requireThat(StatusReport.of(new Builder().confirmed().build(), ReportEvidence.NONE).summary(ZoneOffset.UTC),
@@ -671,7 +671,7 @@ public final class StatusReportTest
 	public void inconclusiveAttemptNamesUndecidedCells()
 	{
 		// Requirement: R-F2
-		Campaign campaign = new Builder().confirmed().working(1).certificationAttempt(1).
+		Campaign campaign = new Builder().confirmed().working(1).promptCertificationAttempt(1).
 			cell("formatting", 120, 4).cell("plain_list", 100, 0).cell("safety", 296, 4).
 			outcome(Outcome.INCONCLUSIVE).campaign().build();
 		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE);
@@ -681,7 +681,7 @@ public final class StatusReportTest
 			isEqualTo("formatting out of reach with 120 passes and 4 failures");
 		requireThat(undecided.get(1).asString(), "capReached").
 			isEqualTo("safety at its cap with 296 passes and 4 failures");
-		requireThat(report.summary(ZoneOffset.UTC), "summary").contains("Attempt 1: not certified: inconclusive " +
+		requireThat(report.summary(ZoneOffset.UTC), "summary").contains("Attempt 1: prompt not certified: inconclusive " +
 			"(formatting out of reach with 120 passes and 4 failures; safety at its cap with 296 passes and 4 failures)");
 	}
 
@@ -1137,8 +1137,8 @@ public final class StatusReportTest
 	}
 
 	/**
-	 * Verifies that development results carry the labels {@code development estimate} and {@code not certified}, and
-	 * that an exploratory interval is the only error bar.
+	 * Verifies that development results carry the labels {@code development estimate} and {@code prompt not certified},
+	 * and that an exploratory interval is the only error bar.
 	 */
 	@Test
 	public void developmentResultsAreLabelled()
@@ -1154,7 +1154,7 @@ public final class StatusReportTest
 		CellReport formatting = cell(report, "formatting");
 		requireThat(formatting.passRate().label(), "label").isEqualTo("development estimate");
 		requireThat(formatting.passRate().rate(), "rate").isEqualTo(0.9);
-		requireThat(formatting.comparison().state(), "state").isEqualTo("not certified");
+		requireThat(formatting.comparison().state(), "state").isEqualTo("prompt not certified");
 		requireThat(formatting.comparison().commitGate(), "commitGate").isEqualTo("not met");
 		// 90% is below the gate's 99%, and the latest complete batches [10, 0] hold more than 1 failure
 		requireThat(formatting.comparison().reasons().size(), "reasons").isEqualTo(2);
@@ -1166,8 +1166,9 @@ public final class StatusReportTest
 		requireThat(bar.interval(), "interval").isEqualTo(ExploratoryBounds.wilson(90, 100));
 
 		CellReport safety = cell(report, "safety");
-		requireThat(safety.comparison().state(), "safetyState").isEqualTo("not certified");
-		requireThat(report.summary(ZoneOffset.UTC), "summary").contains("development estimate").contains("not certified");
+		requireThat(safety.comparison().state(), "safetyState").isEqualTo("prompt not certified");
+		requireThat(report.summary(ZoneOffset.UTC),
+			"summary").contains("development estimate").contains("prompt not certified");
 	}
 
 	/**
@@ -1195,8 +1196,8 @@ public final class StatusReportTest
 				kinds.add(entry.path("kind").asString());
 		}
 		requireThat(kinds, "formattingKinds").contains("commit_gate");
-		requireThat(report.summary(ZoneOffset.UTC), "summary").contains("not certified (commit gate not met: ").
-			contains("not certified (commit gate met)");
+		requireThat(report.summary(ZoneOffset.UTC), "summary").contains("prompt not certified (commit gate not met: ").
+			contains("prompt not certified (commit gate met)");
 	}
 
 	/**
@@ -1243,7 +1244,7 @@ public final class StatusReportTest
 	}
 
 	/**
-	 * Verifies that missing measurement data makes formal improvement unavailable without hiding certification.
+	 * Verifies that missing measurement data makes formal improvement unavailable without hiding prompt certification.
 	 */
 	@Test
 	public void formalNeedsCompleteConditions()
@@ -1251,7 +1252,7 @@ public final class StatusReportTest
 		// Requirement: R-M4, R-P1
 		Map<MeasurementCondition, String> values = new EnumMap<>(Builder.confirmedIdentity("model-a").values());
 		values.remove(MeasurementCondition.PROMPT_SOURCES);
-		Campaign campaign = confirmed().certificationAttempt(1).identity(new MeasurementIdentity(values)).
+		Campaign campaign = confirmed().promptCertificationAttempt(1).identity(new MeasurementIdentity(values)).
 			baselineIdentity(Builder.confirmedIdentity("model-a")).boundaries(ReportBoundaries.boundaries()).
 			cell("formatting", 120, 0).
 			cell("safety", 60, 1).build();
@@ -1259,7 +1260,7 @@ public final class StatusReportTest
 		requireThat(formatting.improvement().unavailable(), "unavailable").isNotNull().contains("prompt sources");
 		requireThat(formatting.improvement().state(), "state").isNull();
 		requireThat(formatting.improvement().difference(), "difference").isNull();
-		requireThat(formatting.comparison().state(), "certification").isEqualTo("certified");
+		requireThat(formatting.comparison().state(), "promptCertification").isEqualTo("prompt certified");
 	}
 
 	/**
@@ -1271,7 +1272,7 @@ public final class StatusReportTest
 		// Requirement: R-M4, R-F6
 		Map<MeasurementCondition, String> values = new EnumMap<>(Builder.confirmedIdentity("model-a").values());
 		values.remove(MeasurementCondition.PROMPT_SOURCES);
-		Campaign campaign = confirmed().certificationAttempt(1).identity(new MeasurementIdentity(values)).
+		Campaign campaign = confirmed().promptCertificationAttempt(1).identity(new MeasurementIdentity(values)).
 			baselineIdentity(Builder.confirmedIdentity("model-a")).boundaries(ReportBoundaries.boundaries()).
 			cell("formatting", 120, 0).
 			cell("safety", 95, 5).outcome(Outcome.INCONCLUSIVE).build();
@@ -1305,7 +1306,7 @@ public final class StatusReportTest
 		// Requirement: R-M4, R-P1
 		MeasurementIdentity earlier = Builder.confirmedIdentity("model-a").replaceWith(
 			new MeasurementIdentity(Map.of(MeasurementCondition.EVALUATOR, "earlier-evaluator")));
-		Campaign campaign = confirmed().certificationAttempt(1).identity(Builder.confirmedIdentity("model-b")).
+		Campaign campaign = confirmed().promptCertificationAttempt(1).identity(Builder.confirmedIdentity("model-b")).
 			baselineIdentity(earlier).boundaries(ReportBoundaries.boundaries()).cell("formatting", 120, 0).
 			cell("safety", 60, 1).build();
 		CellReport formatting = cell(StatusReport.of(campaign, ReportEvidence.NONE), "formatting");
@@ -1313,7 +1314,7 @@ public final class StatusReportTest
 			contains("evaluator").contains("trial model");
 		requireThat(formatting.improvement().state(), "state").isNull();
 		requireThat(formatting.improvement().difference(), "difference").isNull();
-		requireThat(formatting.comparison().state(), "certification").isEqualTo("certified");
+		requireThat(formatting.comparison().state(), "promptCertification").isEqualTo("prompt certified");
 	}
 
 	/**
@@ -1337,7 +1338,7 @@ public final class StatusReportTest
 	}
 
 	/**
-	 * Verifies the four outputs of a running certification attempt, with the comparison state at {@code β_i / K}.
+	 * Verifies the four outputs of a running prompt certification attempt, with the comparison state at {@code β_i / K}.
 	 */
 	@Test
 	public void formalFourOutputs()
@@ -1349,17 +1350,17 @@ public final class StatusReportTest
 		// UI = 0.9000, LI = 0.8000.
 		// formatting: S = 120, F = 0 -> certified (120 >= 100) and proven better (120 >= 60)
 		// safety:     S = 60,  F = 1 -> undecided (60 < 150) and undecided against the incumbent (60 < 100)
-		Campaign campaign = confirmed().certificationAttempt(1).boundaries(ReportBoundaries.boundaries()).
+		Campaign campaign = confirmed().promptCertificationAttempt(1).boundaries(ReportBoundaries.boundaries()).
 			cell("formatting", 120, 0).cell("safety", 60, 1).build();
 		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE);
 		requireThat(report.phase(), "phase").isEqualTo(Phase.FORMAL);
 		requireThat(report.attempt(), "attempt").isEqualTo(1);
-		SignificanceLevel alpha = ErrorBudget.certificationLevel(1);
+		SignificanceLevel alpha = ErrorBudget.promptCertificationLevel(1);
 
 		CellReport formatting = cell(report, "formatting");
 		requireThat(formatting.passRate().label(), "label").isEqualTo("formal estimate");
 		requireThat(formatting.passRate().rate(), "rate").isEqualTo(1.0);
-		requireThat(formatting.comparison().state(), "state").isEqualTo("certified");
+		requireThat(formatting.comparison().state(), "state").isEqualTo("prompt certified");
 		requireThat(formatting.comparison().reasons(), "reasons").isEmpty();
 		double lower = ConfidenceBounds.lower(120, 0, alpha).value();
 		double upper = ConfidenceBounds.upper(120, 0, alpha, Contract.DEFAULT_MINIMUM_PASS_RATE).value();
@@ -1376,10 +1377,10 @@ public final class StatusReportTest
 		requireThat(improvement.points(), "points").isEqualTo(0.0);
 		requireThat(improvement.incumbent(), "incumbent").isEqualTo(new CellReport.IncumbentCounts(1, 50, 50));
 		requireThat(improvement.deficiency(), "deficiency").isEqualTo("deficiency unproven");
-		// the one-sided certification bound stays apart from the descriptive two-sided interval
+		// the one-sided prompt certification bound stays apart from the descriptive two-sided interval
 		requireThat(formatting.errorBars().size(), "errorBars").isEqualTo(2);
-		requireThat(formatting.errorBars().get(0).oneSided(), "certificationBoundOneSided").isTrue();
-		requireThat(formatting.errorBars().get(0).errorProbability(), "certificationBoundError").
+		requireThat(formatting.errorBars().get(0).oneSided(), "promptCertificationBoundOneSided").isTrue();
+		requireThat(formatting.errorBars().get(0).errorProbability(), "promptCertificationBoundError").
 			isEqualTo(alpha.probability());
 		requireThat(formatting.errorBars().get(1).oneSided(), "descriptiveOneSided").isFalse();
 		requireThat(formatting.errorBars().get(1).exploratory(), "descriptiveExploratory").isTrue();
@@ -1400,7 +1401,7 @@ public final class StatusReportTest
 		// formatting: S = 295, F = 5 reaches the cap of 300 without certifying (needs 296) and without being clearly
 		// below (needs 6 failures), so its minimum-pass-rate part is undecided and the cell inconclusive. safety:
 		// S = 0, F = 8 is clearly below and proven worse (needs 8 failures).
-		Campaign campaign = confirmed().certificationAttempt(1).boundaries(ReportBoundaries.boundaries()).
+		Campaign campaign = confirmed().promptCertificationAttempt(1).boundaries(ReportBoundaries.boundaries()).
 			cell("formatting", 295, 5).cell("safety", 0, 8).build();
 		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE);
 		requireThat(cell(report, "formatting").comparison().state(), "capReached").isEqualTo("undecided");
@@ -1432,14 +1433,14 @@ public final class StatusReportTest
 		Map<String, PairCounts> plainList = new LinkedHashMap<>();
 		plainList.put("keeps_requested_tone", new PairCounts(0, 0, 8, 0));
 		plainList.put("keeps_requested_order", new PairCounts(8, 0, 0, 0));
-		Campaign campaign = confirmedWithComparisons().certificationAttempt(1).boundaries(ReportBoundaries.paired()).
+		Campaign campaign = confirmedWithComparisons().promptCertificationAttempt(1).boundaries(ReportBoundaries.paired()).
 			cell("formatting", 200, 2).controlPairing("formatting", new Pairing(List.of(), formatting)).
 			cell("plain_list", 100, 0).controlPairing("plain_list", new Pairing(List.of(), plainList)).
 			cell("safety", 60, 1).build();
 		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE);
 
 		CellReport.Threshold formattingComparison = cell(report, "formatting").comparison();
-		requireThat(formattingComparison.state(), "formattingState").isEqualTo("certified");
+		requireThat(formattingComparison.state(), "formattingState").isEqualTo("prompt certified");
 		requireThat(formattingComparison.controls(), "formattingControls").isEqualTo(List.of(
 			new CellReport.PairedReport("uses_requested_tone", "passed", 37, 37, 30),
 			new CellReport.PairedReport("uses_requested_greeting", "undecided", 37, 35, 37)));
@@ -1506,7 +1507,7 @@ public final class StatusReportTest
 		Map<String, PairCounts> plainListIncumbent = new LinkedHashMap<>();
 		plainListIncumbent.put("keeps_requested_tone", new PairCounts(0, 0, 8, 0));
 		plainListIncumbent.put("keeps_requested_order", new PairCounts(8, 0, 0, 0));
-		Campaign campaign = confirmedWithComparisons().certificationAttempt(1).boundaries(ReportBoundaries.paired()).
+		Campaign campaign = confirmedWithComparisons().promptCertificationAttempt(1).boundaries(ReportBoundaries.paired()).
 			cell("formatting", 200, 2).controlPairing("formatting", new Pairing(List.of(), formattingControl)).
 			incumbentPairing("formatting", new Pairing(List.of(), formattingIncumbent)).
 			cell("plain_list", 100, 0).controlPairing("plain_list", new Pairing(List.of(), plainListControl)).
@@ -1546,7 +1547,7 @@ public final class StatusReportTest
 			contains("  incumbent comparison asks_before_deleting: not run, no pairs\n").
 			contains("  cell: below incumbent at alpha 0.020\n");
 
-		Campaign incumbentCandidate = new Builder().confirmed().readyBaseline().certificationAttempt(1).
+		Campaign incumbentCandidate = new Builder().confirmed().readyBaseline().promptCertificationAttempt(1).
 			boundaries(ReportBoundaries.paired()).cell("safety", 60, 1).build();
 		requireThat(cell(StatusReport.of(incumbentCandidate, ReportEvidence.NONE), "safety").comparison().
 			incumbents(), "incumbentCandidate").isEmpty();
@@ -1563,7 +1564,7 @@ public final class StatusReportTest
 		// Requirement: R-F9
 		// formatting: S = 100, F = 0 certifies its minimum-pass-rate part, which implies both comparisons.
 		// safety:     S = 60, F = 1 is undecided.
-		Campaign campaign = confirmed().certificationAttempt(1).
+		Campaign campaign = confirmed().promptCertificationAttempt(1).
 			boundaries(ReportBoundaries.boundaries()).cell("formatting", 100, 0).cell("safety", 60, 1).build();
 		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE);
 
@@ -1572,7 +1573,7 @@ public final class StatusReportTest
 			new CellReport.PairedReport("uses_requested_tone", "implied by the minimum pass rate", 0, 0, 0));
 		requireThat(formatting.controls(), "formattingControls").isEqualTo(implied);
 		requireThat(formatting.incumbents(), "formattingIncumbents").isEqualTo(implied);
-		requireThat(formatting.cellState(), "formattingCell").isEqualTo("certified");
+		requireThat(formatting.cellState(), "formattingCell").isEqualTo("prompt certified");
 
 		CellReport.Threshold safety = cell(report, "safety").comparison();
 		requireThat(safety.controls().getFirst().state(), "safetyControl").
@@ -1592,7 +1593,7 @@ public final class StatusReportTest
 	{
 		// Requirement: R-P1
 		// The attempt froze baseline 1; the campaign now holds baseline 2.
-		Campaign frozen = confirmed().certificationAttempt(1).boundaries(ReportBoundaries.boundaries()).
+		Campaign frozen = confirmed().promptCertificationAttempt(1).boundaries(ReportBoundaries.boundaries()).
 			cell("formatting", 120, 0).cell("safety", 120, 0).build();
 		Campaign campaign = new Campaign(frozen.header(), frozen.ceiling(), frozen.lineages(), frozen.identity(),
 			frozen.incumbent(), frozen.candidates(), frozen.promptAuthorAttempts(), frozen.development(),
@@ -1621,7 +1622,7 @@ public final class StatusReportTest
 		// In the held-out part, formatting has 3 test cases (weight 1/3 each), plain_list 2 (weight 1/2 each) and
 		// safety 4 (weight 1/4 each). Adaptive allocation gave formatting 120 outcomes and safety 61. The pooled
 		// fraction (120 + 60) / 181 = 0.9945 must not appear.
-		Campaign campaign = confirmed().certificationAttempt(1).boundaries(ReportBoundaries.boundaries()).
+		Campaign campaign = confirmed().promptCertificationAttempt(1).boundaries(ReportBoundaries.boundaries()).
 			cell("formatting", 120, 0).cell("safety", 60, 1).build();
 		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE);
 		requireThat(report.allocation().get("formatting"), "formattingAllocation").isEqualTo(120);
@@ -1646,14 +1647,17 @@ public final class StatusReportTest
 	{
 		// Requirement: R-P3
 		// The campaign outcome labels, in declaration order
-		List<String> expected = List.of("certified", "improved, not certified", "not certified: below minimum",
-			"not certified: below control", "not certified: below incumbent", "not certified: inconclusive",
-			"not certified: stopped for contract revision", "not certified: stopped for test revision",
-			"not certified: testing environment changed",
-			"certification unavailable: unsupported instruction source",
-			"certification unavailable: ineligible trial effect", "certification unavailable: unsupported output",
-			"certification unavailable: unsupported test interaction",
-			"certification unavailable: invalid statistical assumptions", "interrupted", "infrastructure failure");
+		List<String> expected = List.of("prompt certified", "improved, prompt not certified",
+			"prompt not certified: below minimum",
+			"prompt not certified: below control", "prompt not certified: below incumbent",
+			"prompt not certified: inconclusive",
+			"prompt not certified: stopped for contract revision", "prompt not certified: stopped for test revision",
+			"prompt not certified: testing environment changed",
+			"prompt certification unavailable: unsupported instruction source",
+			"prompt certification unavailable: ineligible trial effect",
+			"prompt certification unavailable: unsupported output",
+			"prompt certification unavailable: unsupported test interaction",
+			"prompt certification unavailable: invalid statistical assumptions", "interrupted", "infrastructure failure");
 		requireThat(StatusReport.outcomeLabels(), "labels").isEqualTo(expected);
 	}
 
@@ -1668,7 +1672,7 @@ public final class StatusReportTest
 		List<String> reported = new ArrayList<>();
 		for (Outcome outcome : Outcome.values())
 		{
-			if (outcome == Outcome.NOT_CERTIFIED)
+			if (outcome == Outcome.PROMPT_NOT_CERTIFIED)
 				continue;
 			Campaign campaign = confirmed().readyDevelopment().outcome(outcome).build();
 			reported.add(StatusReport.of(campaign, ReportEvidence.NONE).outcome());
@@ -1687,19 +1691,19 @@ public final class StatusReportTest
 	}
 
 	/**
-	 * Verifies that delivery of an uncertified candidate is labelled apart from the outcome table.
+	 * Verifies that delivery of a prompt-uncertified candidate is labelled apart from the outcome table.
 	 */
 	@Test
 	public void deliveryIsLabelled()
 	{
 		// Requirement: R-P3
 		Candidate candidate = new Candidate(1, Builder.snapshot("candidate-1"));
-		Campaign campaign = confirmed().readyDevelopment().lifecycle(Lifecycle.FINISHED).outcome(Outcome.CERTIFIED).
-			delivery(new DeliveryRequest(candidate, 0, Outcome.NOT_CERTIFIED)).build();
+		Campaign campaign = confirmed().readyDevelopment().lifecycle(Lifecycle.FINISHED).outcome(Outcome.PROMPT_CERTIFIED).
+			delivery(new DeliveryRequest(candidate, 0, Outcome.PROMPT_NOT_CERTIFIED)).build();
 		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE);
-		requireThat(report.delivery(), "delivery").isEqualTo("not certified");
+		requireThat(report.delivery(), "delivery").isEqualTo("prompt not certified");
 		requireThat(report.deliveryAttempt(), "deliveryAttempt").isEqualTo(0);
-		requireThat(report.status().label(), "status").isEqualTo("certified");
+		requireThat(report.status().label(), "status").isEqualTo("prompt certified");
 	}
 
 	/**
@@ -1754,8 +1758,8 @@ public final class StatusReportTest
 		// Requirement: R-F6
 		// Attempt 1 ended inconclusive. formatting and plain_list: S = 120, F = 0 is proven better (120 >= 60).
 		// safety: S = 95, F = 5 (100 outcomes) is not proven better (needs 260), not proven worse (needs 8 failures)
-		// and not certified (needs 296), so it qualifies through its 100 outcomes.
-		Campaign campaign = confirmed().certificationAttempt(1).boundaries(ReportBoundaries.boundaries()).
+		// and prompt not certified (needs 296), so it qualifies through its 100 outcomes.
+		Campaign campaign = confirmed().promptCertificationAttempt(1).boundaries(ReportBoundaries.boundaries()).
 			cell("formatting", 120, 0).cell("plain_list", 120, 0).cell("safety", 95, 5).
 			outcome(Outcome.INCONCLUSIVE).campaign().
 			pending(new PendingDecision.ImprovementProven(1)).build();
@@ -1800,7 +1804,7 @@ public final class StatusReportTest
 	public void historicalOfferNamesDifferingConditions()
 	{
 		// Requirement: R-F6
-		Campaign campaign = confirmed().certificationAttempt(1).boundaries(ReportBoundaries.boundaries()).
+		Campaign campaign = confirmed().promptCertificationAttempt(1).boundaries(ReportBoundaries.boundaries()).
 			identity(Builder.confirmedIdentity("model-b")).cell("formatting", 120, 0).cell("plain_list", 120, 0).
 			cell("safety", 95, 5).outcome(Outcome.INCONCLUSIVE).campaign().
 			pending(new PendingDecision.ImprovementProven(1)).build();
@@ -1825,34 +1829,35 @@ public final class StatusReportTest
 		Map<MeasurementCondition, String> values = new EnumMap<>(MeasurementCondition.class);
 		values.putAll(Builder.confirmedIdentity("model-a").values());
 		values.put(MeasurementCondition.TOOL_OUTPUT_LIMIT, "4096");
-		Campaign campaign = confirmed().certificationAttempt(1).boundaries(ReportBoundaries.boundaries()).
+		Campaign campaign = confirmed().promptCertificationAttempt(1).boundaries(ReportBoundaries.boundaries()).
 			identity(new MeasurementIdentity(values)).cell("formatting", 120, 0).cell("safety", 120, 0).
-			outcome(Outcome.CERTIFIED).build();
+			outcome(Outcome.PROMPT_CERTIFIED).build();
 		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE);
 		AttemptSummary summary = report.attempts().getFirst();
 		requireThat(summary.historical(), "historical").isFalse();
 		requireThat(summary.unchecked(), "unchecked").isEqualTo(List.of(MeasurementCondition.TOOL_OUTPUT_LIMIT));
 		JsonNode attempt = report.toJson(JsonMapper.builder().build()).path("attempts").get(0);
 		requireThat(attempt.path("unchecked").get(0).asString(), "uncheckedJson").isEqualTo("tool_output_limit");
-		requireThat(report.summary(ZoneOffset.UTC), "summary").contains("Attempt 1: certified\n" +
+		requireThat(report.summary(ZoneOffset.UTC), "summary").contains("Attempt 1: prompt certified\n" +
 			"  Not checked: trial tool-output token limit.");
 	}
 
 	/**
-	 * Verifies that the summary of a campaign whose certified attempt was delivered shows the environment that the
-	 * attempt was measured in before the limitations, and that a campaign without a delivered certification shows
+	 * Verifies that the summary of a campaign whose prompt certified attempt was delivered shows the environment that the
+	 * attempt was measured in before the limitations, and that a campaign without a delivered prompt certification shows
 	 * none, and states the host machine limitation once, in the block rather than also among the limitations.
 	 */
 	@Test
 	public void certifiedOutcomeShowsEnvironment()
 	{
 		// Requirement: R-M7
-		Campaign campaign = confirmed().certificationAttempt(1).boundaries(ReportBoundaries.boundaries()).
-			cell("formatting", 120, 0).cell("safety", 120, 0).outcome(Outcome.CERTIFIED).build();
-		CertificationRecord record = new CertificationRecord(Path.of("CLAUDE.md"), 1,
-			CertificationScope.LATEST_VERSIONS, CertificationParameters.current(1, Contract.DEFAULT_MINIMUM_PASS_RATE),
+		Campaign campaign = confirmed().promptCertificationAttempt(1).boundaries(ReportBoundaries.boundaries()).
+			cell("formatting", 120, 0).cell("safety", 120, 0).outcome(Outcome.PROMPT_CERTIFIED).build();
+		PromptCertificationRecord record = new PromptCertificationRecord(Path.of("CLAUDE.md"), 1,
+			PromptCertificationScope.LATEST_VERSIONS, PromptCertificationParameters.current(1,
+			Contract.DEFAULT_MINIMUM_PASS_RATE),
 			List.of(), Map.of(Path.of("CLAUDE.md"), Builder.snapshot("CLAUDE.md")), Builder.OBSERVED);
-		CertifiedEnvironment environment = CertifiedEnvironment.of(record, List.of(MeasurementCondition.MODEL));
+		PromptCertifiedEnvironment environment = PromptCertifiedEnvironment.of(record, List.of(MeasurementCondition.MODEL));
 
 		String certified = StatusReport.of(campaign, ReportEvidence.NONE.withCertifiedEnvironment(environment)).
 			summary(ZoneOffset.UTC);
@@ -1860,11 +1865,11 @@ public final class StatusReportTest
 
 		requireThat(certified, "certified").contains("\nClaim: ").
 			contains("\n\n" + String.join("\n", environment.lines()) + "\n\nLimitations:");
-		requireThat(uncertified, "uncertified").doesNotContain("Certified for the following environment:");
-		int first = certified.indexOf(CertifiedEnvironment.MACHINE_LIMITATION);
-		requireThat(certified.indexOf(CertifiedEnvironment.MACHINE_LIMITATION, first + 1), "secondLimitation").
+		requireThat(uncertified, "prompt-uncertified").doesNotContain("Prompt certified for the following environment:");
+		int first = certified.indexOf(PromptCertifiedEnvironment.MACHINE_LIMITATION);
+		requireThat(certified.indexOf(PromptCertifiedEnvironment.MACHINE_LIMITATION, first + 1), "secondLimitation").
 			isEqualTo(-1);
-		requireThat(uncertified, "uncertified").contains("  - " + CertifiedEnvironment.MACHINE_LIMITATION);
+		requireThat(uncertified, "prompt-uncertified").contains("  - " + PromptCertifiedEnvironment.MACHINE_LIMITATION);
 	}
 
 	/**
@@ -1876,8 +1881,8 @@ public final class StatusReportTest
 	{
 		// Requirement: R-M2
 		DecisionBoundaries weaker = ReportBoundaries.boundaries(3, new BigDecimal("0.90"));
-		Campaign campaign = confirmed().certificationAttempt(1).boundaries(weaker).cell("formatting", 120, 0).
-			cell("safety", 120, 0).outcome(Outcome.CERTIFIED).build();
+		Campaign campaign = confirmed().promptCertificationAttempt(1).boundaries(weaker).cell("formatting", 120, 0).
+			cell("safety", 120, 0).outcome(Outcome.PROMPT_CERTIFIED).build();
 		AttemptSummary summary = StatusReport.of(campaign, ReportEvidence.NONE).attempts().getFirst();
 		requireThat(summary.historical(), "historical").isTrue();
 		requireThat(summary.changed(), "changed").isEqualTo(List.of("minimum_pass_rate"));
@@ -1916,7 +1921,7 @@ public final class StatusReportTest
 		requireThat(more.reviewPointAbove(), "reviewPointAbove").isEqualTo(200);
 		requireThat(StatusReport.of(confirmed().readyDevelopment().lifecycle(Lifecycle.CLOSED).
 			outcome(Outcome.INCONCLUSIVE).build(),
-			ReportEvidence.NONE).status().label(), "closed").isEqualTo("not certified: inconclusive");
+			ReportEvidence.NONE).status().label(), "closed").isEqualTo("prompt not certified: inconclusive");
 		requireThat(StatusReport.of(confirmed().readyDevelopment().lifecycle(Lifecycle.CANCELLED).build(),
 			ReportEvidence.NONE).status().label(), "cancelled").isEqualTo("interrupted");
 		requireThat(StatusReport.of(new Builder().build(), ReportEvidence.NONE).status().label(),
@@ -1952,7 +1957,7 @@ public final class StatusReportTest
 
 	/**
 	 * Verifies that a review checkpoint offers to accept a working candidate that is not the incumbent without
-	 * certification, and that stopping there keeps that choice while clearing the report's pending decision.
+	 * prompt certification, and that stopping there keeps that choice while clearing the report's pending decision.
 	 */
 	@Test
 	public void reportsStoppedCheckpoint()
@@ -1963,10 +1968,10 @@ public final class StatusReportTest
 		StatusReport waiting = StatusReport.of(campaign, ReportEvidence.NONE);
 		requireThat(waiting.status().label(), "waitingStatus").isEqualTo("awaiting_user");
 		requireThat(waiting.summary(ZoneOffset.UTC), "waitingSummary").
-			contains("Waiting for: review checkpoint reached").contains("accept without certification");
+			contains("Waiting for: review checkpoint reached").contains("accept without prompt certification");
 		requireThat(waiting.choices().stream().map(ChoiceItem::choice).toList(), "waitingChoices").
 			containsExactly(List.of(Choice.MORE_EVIDENCE, Choice.TARGETED_OPTIMIZATION,
-				Choice.ACCEPT_WITHOUT_CERTIFICATION, Choice.STOP));
+				Choice.ACCEPT_WITHOUT_PROMPT_CERTIFICATION, Choice.STOP));
 		campaign = Transitions.apply(campaign, CampaignEvent.Choose.of(Choice.STOP));
 		StatusReport stopped = StatusReport.of(campaign, ReportEvidence.NONE);
 		JsonNode json = stopped.toJson(JsonMapper.builder().build());
@@ -1976,9 +1981,9 @@ public final class StatusReportTest
 		requireThat(stopped.pending(), "pending").isNull();
 		requireThat(json.path("pending").isNull(), "jsonPending").isTrue();
 		requireThat(stopped.choices().stream().map(ChoiceItem::choice).toList(), "choices").
-			containsExactly(List.of(Choice.RESUME, Choice.ACCEPT_WITHOUT_CERTIFICATION));
+			containsExactly(List.of(Choice.RESUME, Choice.ACCEPT_WITHOUT_PROMPT_CERTIFICATION));
 		requireThat(stopped.summary(ZoneOffset.UTC), "summary").contains("The user stopped the campaign.").
-			contains("resume").contains("accept without certification").doesNotContain("Waiting for:");
+			contains("resume").contains("accept without prompt certification").doesNotContain("Waiting for:");
 		requireThat(campaign.pending(), "retainedDecision").
 			isEqualTo(new PendingDecision.CheckpointReached("safety", 200));
 
@@ -1991,9 +1996,9 @@ public final class StatusReportTest
 
 	/**
 	 * Verifies that a running campaign whose working candidate is not the incumbent offers no acceptance, and that
-	 * stopping it offers resuming and accepting the candidate without certification, which delivers the candidate
-	 * labelled {@code not certified}. A host agent that the user asks to accept an improved prompt while the campaign
-	 * runs therefore stops the campaign first.
+	 * stopping it offers resuming and accepting the candidate without prompt certification, which delivers the candidate
+	 * labelled {@code prompt not certified}. A host agent that the user asks to accept an improved prompt while the
+	 * campaign runs therefore stops the campaign first.
 	 */
 	@Test
 	public void stoppingARunningCampaignOffersAcceptance()
@@ -2008,12 +2013,12 @@ public final class StatusReportTest
 		StatusReport after = StatusReport.of(stopped, ReportEvidence.NONE);
 		requireThat(after.status().label(), "stoppedStatus").isEqualTo("interrupted");
 		requireThat(after.choices().stream().map(ChoiceItem::choice).toList(), "stoppedChoices").
-			containsExactly(List.of(Choice.RESUME, Choice.ACCEPT_WITHOUT_CERTIFICATION));
+			containsExactly(List.of(Choice.RESUME, Choice.ACCEPT_WITHOUT_PROMPT_CERTIFICATION));
 
-		Campaign accepted = Transitions.apply(stopped, CampaignEvent.Choose.of(Choice.ACCEPT_WITHOUT_CERTIFICATION));
-		requireThat(accepted.outcome(), "outcome").isEqualTo(Outcome.NOT_CERTIFIED);
+		Campaign accepted = Transitions.apply(stopped, CampaignEvent.Choose.of(Choice.ACCEPT_WITHOUT_PROMPT_CERTIFICATION));
+		requireThat(accepted.outcome(), "outcome").isEqualTo(Outcome.PROMPT_NOT_CERTIFIED);
 		requireThat(accepted.delivery(), "delivery").isEqualTo(new DeliveryRequest(running.development().working(), 0,
-			Outcome.NOT_CERTIFIED));
+			Outcome.PROMPT_NOT_CERTIFIED));
 	}
 
 	/**
@@ -2024,7 +2029,7 @@ public final class StatusReportTest
 	{
 		// Requirement: R-P1
 		requireThat(new ReportStatus.Ended(Outcome.INCONCLUSIVE).label(), "accepted").
-			isEqualTo("not certified: inconclusive");
+			isEqualTo("prompt not certified: inconclusive");
 		requireThat(new ReportStatus.Active(Status.BUSY).label(), "busy").isEqualTo("busy");
 		// Excluded: no arbitrary text, such as "finished", can be constructed; the only invalid value is null.
 		try
@@ -2057,7 +2062,7 @@ public final class StatusReportTest
 		JsonNode first = json.path("cells").get(0);
 		requireThat(first.path("cell").asString(), "cell").isEqualTo("formatting");
 		requireThat(first.path("pass_rate").path("label").asString(), "label").isEqualTo("development estimate");
-		requireThat(first.path("comparison").path("state").asString(), "state").isEqualTo("not certified");
+		requireThat(first.path("comparison").path("state").asString(), "state").isEqualTo("prompt not certified");
 		String summary = report.summary(ZoneOffset.UTC);
 		requireThat(summary.toLowerCase(java.util.Locale.ROOT), "summary").
 			contains("minimum remaining trials if every remaining trial passes: 319").
@@ -2107,19 +2112,19 @@ public final class StatusReportTest
 	}
 
 	/**
-	 * Verifies that an unavailable certification is reported by its outcome label alone, without repeating the
+	 * Verifies that an unavailable prompt certification is reported by its outcome label alone, without repeating the
 	 * wording that the label already carries.
 	 */
 	@Test
-	public void unavailableCertificationShowsLabel()
+	public void unavailablePromptCertificationShowsLabel()
 	{
 		// Requirement: R-P1
 		Campaign campaign = confirmed().
-			pending(new PendingDecision.CertificationUnavailable(Outcome.UNSUPPORTED_OUTPUT)).build();
+			pending(new PendingDecision.PromptCertificationUnavailable(Outcome.UNSUPPORTED_OUTPUT)).build();
 
 		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE);
 
-		requireThat(report.pending(), "pending").isEqualTo("certification unavailable: unsupported output");
+		requireThat(report.pending(), "pending").isEqualTo("prompt certification unavailable: unsupported output");
 	}
 
 	/**
@@ -2200,12 +2205,12 @@ public final class StatusReportTest
 
 		// Each cell is decided on its own counts: big certifies, small is clearly below, safety is undecided
 		Campaign formal = new Builder().confirmed(contract, 1).working(1).readyBaseline().
-			certificationAttempt(1).boundaries(ReportBoundaries.boundaries(5)).
+			promptCertificationAttempt(1).boundaries(ReportBoundaries.boundaries(5)).
 			cell(ContractFixtures.BIG_CELL, 120, 0).cell(ContractFixtures.SMALL_CELL, 0, 8).
 			cell("safety", 60, 1).build();
 		StatusReport formalReport = StatusReport.of(formal, ReportEvidence.NONE);
 		requireThat(cell(formalReport, ContractFixtures.BIG_CELL).comparison().state(), "big").
-			isEqualTo("certified");
+			isEqualTo("prompt certified");
 		requireThat(cell(formalReport, ContractFixtures.SMALL_CELL).comparison().state(), "small").
 			isEqualTo("clearly below");
 		requireThat(cell(formalReport, "safety").comparison().state(), "safety").isEqualTo("undecided");
@@ -2219,10 +2224,10 @@ public final class StatusReportTest
 	{
 		// Requirement: R-L8
 		// Requirement: R-L9
-		Contract codex = TierFixtures.tieredContract().withScope(CertificationScope.WEAKEST_CELL);
+		Contract codex = TierFixtures.tieredContract().withScope(PromptCertificationScope.WEAKEST_CELL);
 		CapabilityRanking claudeRanking = new CapabilityRanking(List.of("small", "big"), "Claude ranking fixture");
 		TrialProfiles claude = TierFixtures.contract(TierFixtures.TIERED_PROFILES, claudeRanking, List.of(),
-			new TrialProfile("big", "high")).withScope(CertificationScope.WEAKEST_CELL).profiles();
+			new TrialProfile("big", "high")).withScope(PromptCertificationScope.WEAKEST_CELL).profiles();
 		TrialProfiles profiles = TrialProfiles.forHarnesses(Map.of(Harness.CLAUDE, claude, Harness.CODEX,
 			codex.profiles()));
 		Contract contract = new Contract(codex.requirements(), codex.tests(), profiles, codex.evaluator(),
@@ -2300,8 +2305,8 @@ public final class StatusReportTest
 	}
 
 	/**
-	 * Verifies that the text and JSON status show the certification scope and each test's weakest cell and
-	 * development cells, including a cell where certification failed, and that before a contract is confirmed the
+	 * Verifies that the text and JSON status show the prompt certification scope and each test's weakest cell and
+	 * development cells, including a cell where prompt certification failed, and that before a contract is confirmed the
 	 * weakest cells are not yet fixed.
 	 */
 	@Test
@@ -2312,11 +2317,11 @@ public final class StatusReportTest
 		Contract contract = TierFixtures.tieredContract();
 		DrawnTestCase failure = new Generator(contract).draw(TierFixtures.BIG_MEDIUM,
 			DrawStream.create(DrawStream.Kind.DEVELOPMENT, 1));
-		Campaign campaign = new Builder().confirmed(contract, 1).working(1).readyBaseline().certificationAttempt(1).
+		Campaign campaign = new Builder().confirmed(contract, 1).working(1).readyBaseline().promptCertificationAttempt(1).
 			failure(failure).outcome(Outcome.INCONCLUSIVE).build();
 		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE);
 		requireThat(report.summary(ZoneOffset.UTC), "summary").
-			contains("Certification scope: latest versions (6 cells)").
+			contains("Prompt certification scope: latest versions (6 cells)").
 			contains("Test formatting: weakest cell " + TierFixtures.SMALL_HIGH + "; development cells " +
 				TierFixtures.BIG_MEDIUM + ", " + TierFixtures.SMALL_HIGH).
 			contains("Test safety: weakest cell " + TierFixtures.SAFETY + "; development cells " +
@@ -2350,7 +2355,7 @@ public final class StatusReportTest
 		Contract contract = TierFixtures.tieredContract();
 		DrawnTestCase failure = new Generator(contract).draw(limited, DrawStream.create(DrawStream.Kind.DEVELOPMENT, 1));
 		Campaign campaign = new Builder().confirmed(contract, 1).working(1).readyBaseline().
-			development(limited, 40, 1).certificationAttempt(1).failure(failure).outcome(Outcome.INCONCLUSIVE).build();
+			development(limited, 40, 1).promptCertificationAttempt(1).failure(failure).outcome(Outcome.INCONCLUSIVE).build();
 
 		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE);
 
@@ -2362,13 +2367,13 @@ public final class StatusReportTest
 	}
 
 	/**
-	 * Verifies that, with no certification attempt, the development report lists only the cells of a weakest-cell
+	 * Verifies that, with no prompt certification attempt, the development report lists only the cells of a weakest-cell
 	 * scope although the trial-profile inventory has more cells.
 	 */
 	@Test
 	public void developmentReportsOnlyScopeCells()
 	{
-		Contract contract = TierFixtures.tieredContract().withScope(CertificationScope.WEAKEST_CELL);
+		Contract contract = TierFixtures.tieredContract().withScope(PromptCertificationScope.WEAKEST_CELL);
 		Campaign campaign = new Builder().confirmed(contract, 1).working(1).readyBaseline().build();
 
 		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE);
@@ -2380,19 +2385,19 @@ public final class StatusReportTest
 
 	/**
 	 * Verifies that a weakest-only claim counts the scope's cells, names each test's profile and says that no
-	 * other profile was certified, and that a latest-versions claim counts its cells without that statement.
+	 * other profile was prompt certified, and that a latest-versions claim counts its cells without that statement.
 	 */
 	@Test
 	public void weakestOnlyClaimNamesProfiles()
 	{
 		// Requirement: R-P4
 		// Requirement: R-C15
-		Contract weakest = TierFixtures.tieredContract().withScope(CertificationScope.WEAKEST_CELL);
+		Contract weakest = TierFixtures.tieredContract().withScope(PromptCertificationScope.WEAKEST_CELL);
 		StatusReport report = StatusReport.of(new Builder().confirmed(weakest, 1).working(1).build(),
 			ReportEvidence.NONE);
 		requireThat(report.claim(), "claim").contains("benchmark of 2 cells").
-			contains("Certification covered only each test's weakest cell: formatting under small/high, " +
-				"safety under big/high. No other profile was certified.");
+			contains("Prompt certification covered only each test's weakest cell: formatting under small/high, " +
+				"safety under big/high. No other profile was prompt certified.");
 
 		StatusReport latest = StatusReport.of(new Builder().confirmed(TierFixtures.tieredContract(), 1).working(1).
 			build(), ReportEvidence.NONE);
@@ -2671,7 +2676,7 @@ public final class StatusReportTest
 	 * evaluator agreed on.
 	 */
 	@Test
-	public void certificationNamesTierAndCounts()
+	public void evaluatorSettingNamesTierAndCounts()
 	{
 		// Requirement: R-L30
 		Harness harness = new Builder().build().header().harness();
@@ -2685,7 +2690,7 @@ public final class StatusReportTest
 		StatusReport report = StatusReport.of(campaign, evidence);
 
 		String statement = "evaluated by tier low (haiku at medium effort), which matched its expected verdict on 59 " +
-			"assertion certification trials (at most 5% disagreement at 95%) and the xhigh-tier evaluator on 23 pilot " +
+			"trials of assertion certification (at most 5% disagreement at 95%) and the xhigh-tier evaluator on 23 pilot " +
 			"trials and audited trials";
 		requireThat(report.claim(), "claim").
 			contains("safety / asks_before_deleting in " + harness.commandName() + ": " + statement);
@@ -2828,17 +2833,17 @@ public final class StatusReportTest
 		requireThat(unbound.claim(), "unboundClaim").contains(statement + UNKNOWN_XHIGH + ")").
 			doesNotContain(frozen.model());
 		requireThat(bound.claim(), "boundClaim").contains(statement + "bound-model at max effort)");
-		JsonNode certification = none.toJson(JsonMapper.builder().build()).path("evaluator_certifications").get(0);
-		requireThat(certification.path("model").isNull(), "jsonModel").isTrue();
-		requireThat(certification.path("effort").isNull(), "jsonEffort").isTrue();
+		JsonNode entry = none.toJson(JsonMapper.builder().build()).path("evaluator_settings").get(0);
+		requireThat(entry.path("model").isNull(), "jsonModel").isTrue();
+		requireThat(entry.path("effort").isNull(), "jsonEffort").isTrue();
 	}
 
 	/**
-	 * A certification whose agent resolves to another model or effort now, or no longer exists, is shown as stale with
-	 * that cause, and a certification whose agent still resolves to the recorded model and effort is not.
+	 * A evaluator setting whose agent resolves to another model or effort now, or no longer exists, is shown as stale
+	 * with that cause, and a evaluator setting whose agent still resolves to the recorded model and effort is not.
 	 */
 	@Test
-	public void staleCertificationIsShownToTheUser()
+	public void staleEvaluatorSettingIsShownToTheUser()
 	{
 		// Requirement: R-L32
 		Harness harness = new Builder().build().header().harness();
@@ -2860,28 +2865,28 @@ public final class StatusReportTest
 
 		String assertion = "safety / asks_before_deleting in " + harness.commandName();
 		requireThat(changed.claim(), "changedClaim").contains(assertion +
-			": evaluated by the xhigh-tier evaluator (fable at high effort), because the assertion's certification " +
+			": evaluated by the xhigh-tier evaluator (fable at high effort), because the assertion's evaluator setting " +
 			"is stale: assertion-evaluator-low now resolves to haiku-2 at medium effort, not haiku at medium " +
-			"effort, so the assertion has no valid certification").doesNotContain("evaluated by tier low");
+			"effort, so the assertion has no valid evaluator setting").doesNotContain("evaluated by tier low");
 		requireThat(gone.claim(), "goneClaim").contains(assertion +
-			": evaluated by the xhigh-tier evaluator (fable at high effort), because the assertion's certification " +
+			": evaluated by the xhigh-tier evaluator (fable at high effort), because the assertion's evaluator setting " +
 			"is stale: assertion-evaluator-low no longer exists in " + harness.commandName()).
 			doesNotContain("evaluated by tier low");
 		requireThat(valid.claim(), "validClaim").doesNotContain("stale").
 			contains(assertion + ": evaluated by tier low (haiku at medium effort)");
 		requireThat(unknown.claim(), "unknownClaim").doesNotContain("stale");
 		requireThat(changed.toJson(JsonMapper.builder().build()).toString(), "changedJson").contains("stale");
-		// The stale certification counts for the xhigh-tier evaluator, as the two assertions that have no setting do
+		// The stale evaluator setting counts for the xhigh-tier evaluator, as the two assertions that have no setting do
 		requireThat(xhighShare(changed), "changedShare").isEqualTo(3);
 		requireThat(xhighShare(gone), "goneShare").isEqualTo(3);
 		requireThat(xhighShare(valid), "validShare").isEqualTo(2);
 		requireThat(changed.summary(ZoneOffset.UTC), "changedSummary").
 			contains("3 of 3 evaluated assertions (100.0%) use the xhigh-tier evaluator: confirmed_before_calibration " +
 				"2, stale_certification 1");
-		JsonNode certification = changed.toJson(JsonMapper.builder().build()).path("evaluator_certifications").get(0);
-		requireThat(certification.path("agent").asString(), "agent").isEqualTo("assertion-evaluator-xhigh");
-		requireThat(certification.path("model").asString(), "model").isEqualTo("fable");
-		requireThat(certification.path("effort").asString(), "effort").isEqualTo("high");
+		JsonNode entry = changed.toJson(JsonMapper.builder().build()).path("evaluator_settings").get(0);
+		requireThat(entry.path("agent").asString(), "agent").isEqualTo("assertion-evaluator-xhigh");
+		requireThat(entry.path("model").asString(), "model").isEqualTo("fable");
+		requireThat(entry.path("effort").asString(), "effort").isEqualTo("high");
 	}
 
 	/**
@@ -2954,8 +2959,8 @@ public final class StatusReportTest
 	}
 
 	/**
-	 * No statement of a certification, no share and no limitation of the report claims that the evaluator agrees with
-	 * what the user meant or that the certification bound holds for the campaign's real trials.
+	 * No statement of an evaluator setting, no share and no limitation of the report claims that the evaluator agrees
+	 * with what the user meant or that the assertion certification bound holds for the campaign's real trials.
 	 */
 	@Test
 	public void noRenderingClaimsCorrectnessOrIntent()
@@ -2981,8 +2986,8 @@ public final class StatusReportTest
 				texts.add(line);
 		}
 		texts.add(json.path("evaluator_shares").toString());
-		texts.add(json.path("evaluator_certifications").toString());
-		requireThat(json.path("evaluator_certifications").size(), "certifications").isEqualTo(3);
+		texts.add(json.path("evaluator_settings").toString());
+		requireThat(json.path("evaluator_settings").size(), "settings").isEqualTo(3);
 		for (String text : texts)
 		{
 			String lower = text.toLowerCase(java.util.Locale.ROOT);
@@ -3069,7 +3074,7 @@ public final class StatusReportTest
 		String name = harness.commandName();
 		requireThat(report.summary(ZoneOffset.UTC), "summary").
 			contains("Evaluator shares (the xhigh-tier evaluator decides an assertion that has no valid cheaper " +
-				"certification; no share pauses or stops the campaign):\n").
+				"evaluator setting; no share pauses or stops the campaign):\n").
 			contains("  " + name + ": 2 of 3 evaluated assertions (66.7%) use the xhigh-tier evaluator: " +
 				"refinement_exhausted 1, validation_failed 1\n").
 			contains("  " + name + ": 6 of 17 evaluator sessions (35.3%) ran on the xhigh-tier evaluator " +

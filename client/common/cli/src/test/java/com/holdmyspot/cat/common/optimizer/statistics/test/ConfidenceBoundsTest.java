@@ -49,7 +49,7 @@ public final class ConfidenceBoundsTest
 	public void boundsMatchReference()
 	{
 		// Requirement: R-S5
-		SignificanceLevel level = ErrorBudget.certificationLevel(1);
+		SignificanceLevel level = ErrorBudget.promptCertificationLevel(1);
 		requireBounds(93, 0, level, 0.950_241_738_742, 1);
 		requireBounds(92, 0, level, 0.949_716_136_456, 1);
 		requireBounds(3, 3, level, 0.051_723_989_446, 0.945_315_359_467);
@@ -87,8 +87,8 @@ public final class ConfidenceBoundsTest
 	public void boundsAgreeWithDecisions()
 	{
 		// Requirement: R-S5
-		SignificanceLevel level = ErrorBudget.certificationLevel(1);
-		requireThat(ConfidenceBounds.lower(93, 0, level).value(), "certified").isGreaterThan(0.95);
+		SignificanceLevel level = ErrorBudget.promptCertificationLevel(1);
+		requireThat(ConfidenceBounds.lower(93, 0, level).value(), "promptCertified").isGreaterThan(0.95);
 		requireThat(ConfidenceBounds.lower(92, 0, level).value(), "notCertified").isLessThan(0.95);
 		requireThat(ConfidenceBounds.lower(147, 1, level).value(), "certifiedAfterFailure").isGreaterThan(0.95);
 		requireThat(ConfidenceBounds.lower(146, 1, level).value(), "notCertifiedAfterFailure").isLessThan(0.95);
@@ -124,7 +124,7 @@ public final class ConfidenceBoundsTest
 	public void boundsWithoutEvidenceAreTrivial()
 	{
 		// Requirement: R-S5
-		SignificanceLevel level = ErrorBudget.certificationLevel(1);
+		SignificanceLevel level = ErrorBudget.promptCertificationLevel(1);
 		requireThat(ConfidenceBounds.lower(0, 7, level).value(), "lowerWithoutPasses").isEqualTo(0.0);
 		requireThat(ConfidenceBounds.upper(7, 0, level, MINIMUM_PASS_RATE).value(), "upperWithoutFailures").isEqualTo(1.0);
 		requireThat(ConfidenceBounds.lower(0, 0, level).value(), "lowerWithoutOutcomes").isEqualTo(0.0);
@@ -137,7 +137,7 @@ public final class ConfidenceBoundsTest
 	@Test(expectedExceptions = IllegalArgumentException.class)
 	public void rejectsNegativeFailures()
 	{
-		ConfidenceBounds.upper(1, -1, ErrorBudget.certificationLevel(1), MINIMUM_PASS_RATE);
+		ConfidenceBounds.upper(1, -1, ErrorBudget.promptCertificationLevel(1), MINIMUM_PASS_RATE);
 	}
 
 	/**
@@ -146,6 +146,6 @@ public final class ConfidenceBoundsTest
 	@Test(expectedExceptions = IllegalArgumentException.class)
 	public void rejectsBoundAboveOne()
 	{
-		new ConfidenceBound(1.5, ErrorBudget.certificationLevel(1));
+		new ConfidenceBound(1.5, ErrorBudget.promptCertificationLevel(1));
 	}
 }

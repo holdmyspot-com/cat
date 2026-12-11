@@ -27,8 +27,8 @@ public final class Boundaries
 	 */
 	public static final int STANDARD_CAP = 300;
 	/**
-	 * A minimum pass rate below {@code 1 - PairedComparison.MARGIN}, at which certification compares each assertion
-	 * with control and incumbent trials.
+	 * A minimum pass rate below {@code 1 - PairedComparison.MARGIN}, at which prompt certification compares each
+	 * assertion with control and incumbent trials.
 	 */
 	public static final BigDecimal PAIRED_MINIMUM_PASS_RATE = new BigDecimal("0.90");
 	/**
@@ -36,7 +36,7 @@ public final class Boundaries
 	 */
 	public static final int PAIRED_CAP = 60;
 	/**
-	 * The certification level of {@link #paired(int)}: an error probability of {@code 1 / 2}, at which a paired
+	 * The prompt certification level of {@link #paired(int)}: an error probability of {@code 1 / 2}, at which a paired
 	 * comparison passes after 22 pairs in which both trials pass.
 	 */
 	private static final SignificanceLevel PAIRED_LEVEL = new SignificanceLevel(BigInteger.TWO);
@@ -80,13 +80,14 @@ public final class Boundaries
 	}
 
 	/**
-	 * Returns boundaries at the minimum pass rate {@link #PAIRED_MINIMUM_PASS_RATE}, at which certification compares
-	 * each assertion with control and incumbent trials, scaled down so that the paired comparisons need few pairs.
+	 * Returns boundaries at the minimum pass rate {@link #PAIRED_MINIMUM_PASS_RATE}, at which prompt certification
+	 * compares each assertion with control and incumbent trials, scaled down so that the paired comparisons need few
+	 * pairs.
 	 * <p>
 	 * A paired comparison's e-value is exact integer arithmetic whose cost grows with its pairs and with the pairs
 	 * that the cap still permits, and the driver evaluates it for every comparison at every step. These boundaries
 	 * keep both small for tests whose claim is how the driver acts on comparisons rather than how many pairs they
-	 * need: the certification level is {@code 1 / 2} rather than an attempt's, and the cap is {@value #PAIRED_CAP}
+	 * need: the prompt certification level is {@code 1 / 2} rather than an attempt's, and the cap is {@value #PAIRED_CAP}
 	 * outcomes. A cell certifies at {@code 20 + 10 * failures} passes when that count is reachable within the cap and
 	 * is clearly below once it has 5 failures. It is proven better at {@code 12 + 8 * failures} passes when reachable,
 	 * and proven worse at 4 or more failures only if its pass count is below the proven-better minimum.
@@ -101,7 +102,7 @@ public final class Boundaries
 
 	/**
 	 * Returns the boundaries of {@link #paired(int)} that certify at {@code 20 + 9 * failures} passes when reachable
-	 * within the cap of {@value #PAIRED_CAP}. Unlike {@link #paired(int)}, 4 failures still leave certification
+	 * within the cap of {@value #PAIRED_CAP}. Unlike {@link #paired(int)}, 4 failures still leave prompt certification
 	 * within reach, at 56 passes, and a fifth failure puts it out of reach.
 	 *
 	 * @param cells the number of cells requiring comparison boundaries
@@ -115,7 +116,7 @@ public final class Boundaries
 	}
 
 	/**
-	 * Returns boundaries at the cap and certification level of {@link #paired(int)}.
+	 * Returns boundaries at the cap and prompt certification level of {@link #paired(int)}.
 	 *
 	 * @param base the passes that certify with no failures
 	 * @param step the additional passes that each failure requires
@@ -136,7 +137,7 @@ public final class Boundaries
 	/**
 	 * Returns boundaries that certify at {@code 100 + 49 * failures} passes when reachable within the cap of
 	 * {@value #STANDARD_CAP}, with another table's comparisons and minimum pass rate. Unlike the standard boundaries,
-	 * 4 failures still leave certification within reach, at 296 passes, and a fifth failure puts it out of reach.
+	 * 4 failures still leave prompt certification within reach, at 296 passes, and a fifth failure puts it out of reach.
 	 *
 	 * @param comparisons the boundaries whose comparisons and minimum pass rate to use
 	 * @param belowFailures the minimum failures for a clearly-below decision when passes are below the certifying
@@ -180,7 +181,7 @@ public final class Boundaries
 		List<ComparisonBoundaries> comparisons, BigDecimal minimumPassRate)
 	{
 		List<Integer> minimums = minimums(cap, base, step);
-		return new DecisionBoundaries(ErrorBudget.certificationLevel(1), minimumPassRate, cap, minimums,
+		return new DecisionBoundaries(ErrorBudget.promptCertificationLevel(1), minimumPassRate, cap, minimums,
 			maximums(cap, minimums, belowFailures), comparisons);
 	}
 

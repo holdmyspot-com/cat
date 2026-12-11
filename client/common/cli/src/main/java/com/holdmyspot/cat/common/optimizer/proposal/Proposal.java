@@ -11,7 +11,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Outcome;
 import com.holdmyspot.cat.common.optimizer.contract.AddedTestCases;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorSetting;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
@@ -23,7 +23,7 @@ import com.holdmyspot.cat.common.optimizer.delivery.DeliveredTest;
 import com.holdmyspot.cat.common.optimizer.execution.CapCalibrator;
 import com.holdmyspot.cat.common.optimizer.execution.PilotResult;
 import com.holdmyspot.cat.common.optimizer.lint.LintState;
-import com.holdmyspot.cat.common.optimizer.report.CertificationStatus;
+import com.holdmyspot.cat.common.optimizer.report.PromptCertificationStatus;
 import com.holdmyspot.cat.common.optimizer.statistics.CapCalibrationException;
 import com.holdmyspot.cat.common.optimizer.statistics.ErrorBudget;
 import com.holdmyspot.cat.common.optimizer.statistics.SignificanceLevel;
@@ -73,7 +73,7 @@ public final class Proposal
 		"target still references it, so a control trial may still read it and find nothing, and a part of the prompt " +
 		"system that serves the target but that the contract does not list still runs in control trials.";
 	/**
-	 * The number of certification attempts whose caps the proposal shows.
+	 * The number of prompt certification attempts whose caps the proposal shows.
 	 */
 	private static final int ATTEMPTS_SHOWN = 3;
 	/**
@@ -87,9 +87,9 @@ public final class Proposal
 	private final LinkReport links;
 	private final Path controlFile;
 	private final int ceiling;
-	private final Map<CertificationScope, Campaign> previews;
+	private final Map<PromptCertificationScope, Campaign> previews;
 	private final List<String> caps;
-	private final CertificationStatus incumbent;
+	private final PromptCertificationStatus incumbent;
 	private final Map<String, PilotResult> pilots;
 	private final Map<String, DeliveredTest> delivered;
 	private final PluginCheck plugin;
@@ -107,15 +107,15 @@ public final class Proposal
 	 * Creates a proposal.
 	 *
 	 * @param derived the contract author's proposal
-	 * @param contract the contract that confirmation freezes once the user chooses its certification scope
+	 * @param contract the contract that confirmation freezes once the user chooses its prompt certification scope
 	 * @param links the symbolic links
 	 * @param controlFile the target prompt file, which the control source empties, relative to the project directory
 	 * @param schema the proposal schema, which identifies the contract
 	 * @param ceiling the campaign's concurrency ceiling
-	 * @param previews the campaign as it would be after confirmation with each certification scope that the user
+	 * @param previews the campaign as it would be after confirmation with each prompt certification scope that the user
 	 *   may choose, in choice order; empty while a test has several cells and none of their models is ranked
 	 * @param caps the level and cap of each of the first attempts, as text
-	 * @param incumbent the delivered certification of the target, or {@code null} if the target has none
+	 * @param incumbent the delivered prompt certification of the target, or {@code null} if the target has none
 	 * @param pilots the guard pilot of each prompt test that has one, by prompt test
 	 * @param delivered each prompt test as delivery would write it, by prompt test
 	 * @param plugin the check of the trial plugins
@@ -128,8 +128,8 @@ public final class Proposal
 	 * @param selection which evaluated assertions keep a recorded evaluator selection and which have none that is valid
 	 */
 	private Proposal(DerivedProposal derived, Contract contract, LinkReport links, Path controlFile,
-		ProposalSchema schema, int ceiling, Map<CertificationScope, Campaign> previews,
-		List<String> caps, CertificationStatus incumbent, Map<String, PilotResult> pilots,
+		ProposalSchema schema, int ceiling, Map<PromptCertificationScope, Campaign> previews,
+		List<String> caps, PromptCertificationStatus incumbent, Map<String, PilotResult> pilots,
 		Map<String, DeliveredTest> delivered, PluginCheck plugin, List<String> controlRefusals,
 		List<String> trialFiles, HookReport hooks, ReferencedFiles referencedFiles,
 		BlockedEditReport blockedEdits, String goal, SelectionPlan selection)
@@ -223,7 +223,7 @@ public final class Proposal
 	 *   requested
 	 * @param links the symbolic links of the prompt system
 	 * @param controlFile the target prompt file, which the control source empties, relative to the project directory
-	 * @param calibrator calibrates the caps of the first certification attempts
+	 * @param calibrator calibrates the caps of the first prompt certification attempts
 	 * @param schema the proposal schema, which identifies the contract
 	 * @return the proposal
 	 * @throws NullPointerException if any of the arguments are null
@@ -236,39 +236,39 @@ public final class Proposal
 	}
 
 	/**
-	 * Completes a contract author's proposal for presentation, showing the target's delivered certification.
+	 * Completes a contract author's proposal for presentation, showing the target's delivered prompt certification.
 	 *
 	 * @param derived the contract author's proposal
 	 * @param campaign the campaign that the proposal is for, which has no confirmed contract or has a revision
 	 *   requested
 	 * @param links the symbolic links of the prompt system
 	 * @param controlFile the target prompt file, which the control source empties, relative to the project directory
-	 * @param calibrator calibrates the caps of the first certification attempts
+	 * @param calibrator calibrates the caps of the first prompt certification attempts
 	 * @param schema the proposal schema, which identifies the contract
-	 * @param incumbent the target's delivered certification and whether it applies to what CAT knows when it
+	 * @param incumbent the target's delivered prompt certification and whether it applies to what CAT knows when it
 	 *   proposes, or null if the target has none
 	 * @return the proposal
 	 * @throws NullPointerException if any argument other than {@code incumbent} is null
 	 * @throws IllegalStateException if the campaign cannot accept a confirmation
 	 */
 	public static Proposal of(DerivedProposal derived, Campaign campaign, LinkReport links, Path controlFile,
-		CapCalibrator calibrator, ProposalSchema schema, CertificationStatus incumbent)
+		CapCalibrator calibrator, ProposalSchema schema, PromptCertificationStatus incumbent)
 	{
 		return of(derived, campaign, links, controlFile, calibrator, schema, incumbent, Map.of());
 	}
 
 	/**
-	 * Completes a contract author's proposal for presentation, showing the target's delivered certification and the
-	 * guard pilot of each prompt test.
+	 * Completes a contract author's proposal for presentation, showing the target's delivered prompt certification and
+	 * the guard pilot of each prompt test.
 	 *
 	 * @param derived the contract author's proposal
 	 * @param campaign the campaign that the proposal is for, which has no confirmed contract or has a revision
 	 *   requested
 	 * @param links the symbolic links of the prompt system
 	 * @param controlFile the target prompt file, which the control source empties, relative to the project directory
-	 * @param calibrator calibrates the caps of the first certification attempts
+	 * @param calibrator calibrates the caps of the first prompt certification attempts
 	 * @param schema the proposal schema, which identifies the contract
-	 * @param incumbent the target's delivered certification and whether it applies to what CAT knows when it
+	 * @param incumbent the target's delivered prompt certification and whether it applies to what CAT knows when it
 	 *   proposes, or null if the target has none
 	 * @param pilots the guard pilot of each prompt test that has one, by prompt test
 	 * @return the proposal
@@ -276,7 +276,7 @@ public final class Proposal
 	 * @throws IllegalStateException if the campaign cannot accept a confirmation
 	 */
 	public static Proposal of(DerivedProposal derived, Campaign campaign, LinkReport links, Path controlFile,
-		CapCalibrator calibrator, ProposalSchema schema, CertificationStatus incumbent,
+		CapCalibrator calibrator, ProposalSchema schema, PromptCertificationStatus incumbent,
 		Map<String, PilotResult> pilots)
 	{
 		return of(derived, campaign, links, controlFile, calibrator, schema, incumbent, pilots,
@@ -284,7 +284,7 @@ public final class Proposal
 	}
 
 	/**
-	 * Completes a contract author's proposal for presentation, showing the target's delivered certification, the
+	 * Completes a contract author's proposal for presentation, showing the target's delivered prompt certification, the
 	 * guard pilot of each prompt test and the trial plugins.
 	 *
 	 * @param derived the contract author's proposal
@@ -292,9 +292,9 @@ public final class Proposal
 	 *   requested
 	 * @param links the symbolic links of the prompt system
 	 * @param controlFile the target prompt file, which the control source empties, relative to the project directory
-	 * @param calibrator calibrates the caps of the first certification attempts
+	 * @param calibrator calibrates the caps of the first prompt certification attempts
 	 * @param schema the proposal schema, which identifies the contract
-	 * @param incumbent the target's delivered certification and whether it applies to what CAT knows when it
+	 * @param incumbent the target's delivered prompt certification and whether it applies to what CAT knows when it
 	 *   proposes, or null if the target has none
 	 * @param pilots the guard pilot of each prompt test that has one, by prompt test
 	 * @param plugin the check of the campaign's trial plugins
@@ -303,7 +303,7 @@ public final class Proposal
 	 * @throws IllegalStateException if the campaign cannot accept a confirmation
 	 */
 	public static Proposal of(DerivedProposal derived, Campaign campaign, LinkReport links, Path controlFile,
-		CapCalibrator calibrator, ProposalSchema schema, CertificationStatus incumbent,
+		CapCalibrator calibrator, ProposalSchema schema, PromptCertificationStatus incumbent,
 		Map<String, PilotResult> pilots, PluginCheck plugin)
 	{
 		return of(derived, campaign, links, controlFile, calibrator, schema, incumbent, pilots, plugin,
@@ -311,7 +311,7 @@ public final class Proposal
 	}
 
 	/**
-	 * Completes a contract author's proposal for presentation, showing the target's delivered certification, the
+	 * Completes a contract author's proposal for presentation, showing the target's delivered prompt certification, the
 	 * guard pilot of each prompt test, the trial plugins and why the control source cannot be built.
 	 *
 	 * @param derived the contract author's proposal
@@ -319,9 +319,9 @@ public final class Proposal
 	 *   requested
 	 * @param links the symbolic links of the prompt system
 	 * @param controlFile the target prompt file, which the control source empties, relative to the project directory
-	 * @param calibrator calibrates the caps of the first certification attempts
+	 * @param calibrator calibrates the caps of the first prompt certification attempts
 	 * @param schema the proposal schema, which identifies the contract
-	 * @param incumbent the target's delivered certification and whether it applies to what CAT knows when it
+	 * @param incumbent the target's delivered prompt certification and whether it applies to what CAT knows when it
 	 *   proposes, or null if the target has none
 	 * @param pilots the guard pilot of each prompt test that has one, by prompt test
 	 * @param plugin the check of the campaign's trial plugins
@@ -332,7 +332,7 @@ public final class Proposal
 	 * @throws IllegalStateException if the campaign cannot accept a confirmation
 	 */
 	public static Proposal of(DerivedProposal derived, Campaign campaign, LinkReport links, Path controlFile,
-		CapCalibrator calibrator, ProposalSchema schema, CertificationStatus incumbent,
+		CapCalibrator calibrator, ProposalSchema schema, PromptCertificationStatus incumbent,
 		Map<String, PilotResult> pilots, PluginCheck plugin, List<String> controlRefusals)
 	{
 		return of(derived, campaign, links, controlFile, calibrator, schema, incumbent, pilots, plugin,
@@ -340,7 +340,7 @@ public final class Proposal
 	}
 
 	/**
-	 * Completes a contract author's proposal for presentation, showing the target's delivered certification, the
+	 * Completes a contract author's proposal for presentation, showing the target's delivered prompt certification, the
 	 * guard pilot of each prompt test, the trial plugins, why the control source cannot be built and the files that
 	 * every trial receives.
 	 *
@@ -349,9 +349,9 @@ public final class Proposal
 	 *   requested
 	 * @param links the symbolic links of the prompt system
 	 * @param controlFile the target prompt file, which the control source empties, relative to the project directory
-	 * @param calibrator calibrates the caps of the first certification attempts
+	 * @param calibrator calibrates the caps of the first prompt certification attempts
 	 * @param schema the proposal schema, which identifies the contract
-	 * @param incumbent the target's delivered certification and whether it applies to what CAT knows when it
+	 * @param incumbent the target's delivered prompt certification and whether it applies to what CAT knows when it
 	 *   proposes, or null if the target has none
 	 * @param pilots the guard pilot of each prompt test that has one, by prompt test
 	 * @param plugin the check of the campaign's trial plugins
@@ -364,7 +364,7 @@ public final class Proposal
 	 * @throws IllegalStateException if the campaign cannot accept a confirmation
 	 */
 	public static Proposal of(DerivedProposal derived, Campaign campaign, LinkReport links, Path controlFile,
-		CapCalibrator calibrator, ProposalSchema schema, CertificationStatus incumbent,
+		CapCalibrator calibrator, ProposalSchema schema, PromptCertificationStatus incumbent,
 		Map<String, PilotResult> pilots, PluginCheck plugin, List<String> controlRefusals, List<String> trialFiles)
 	{
 		return of(derived, campaign, links, controlFile, calibrator, schema, incumbent, pilots, plugin,
@@ -372,7 +372,7 @@ public final class Proposal
 	}
 
 	/**
-	 * Completes a contract author's proposal for presentation, showing the target's delivered certification, the
+	 * Completes a contract author's proposal for presentation, showing the target's delivered prompt certification, the
 	 * guard pilot of each prompt test, the trial plugins, why the control source cannot be built, the files that
 	 * every trial receives and the hooks whose output differs in a trial's workspace.
 	 *
@@ -381,9 +381,9 @@ public final class Proposal
 	 *   requested
 	 * @param links the symbolic links of the prompt system
 	 * @param controlFile the target prompt file, which the control source empties, relative to the project directory
-	 * @param calibrator calibrates the caps of the first certification attempts
+	 * @param calibrator calibrates the caps of the first prompt certification attempts
 	 * @param schema the proposal schema, which identifies the contract
-	 * @param incumbent the target's delivered certification and whether it applies to what CAT knows when it
+	 * @param incumbent the target's delivered prompt certification and whether it applies to what CAT knows when it
 	 *   proposes, or null if the target has none
 	 * @param pilots the guard pilot of each prompt test that has one, by prompt test
 	 * @param plugin the check of the campaign's trial plugins
@@ -397,7 +397,7 @@ public final class Proposal
 	 * @throws IllegalStateException if the campaign cannot accept a confirmation
 	 */
 	public static Proposal of(DerivedProposal derived, Campaign campaign, LinkReport links, Path controlFile,
-		CapCalibrator calibrator, ProposalSchema schema, CertificationStatus incumbent,
+		CapCalibrator calibrator, ProposalSchema schema, PromptCertificationStatus incumbent,
 		Map<String, PilotResult> pilots, PluginCheck plugin, List<String> controlRefusals, List<String> trialFiles,
 		HookReport hooks)
 	{
@@ -406,7 +406,7 @@ public final class Proposal
 	}
 
 	/**
-	 * Completes a contract author's proposal for presentation, showing the target's delivered certification, the
+	 * Completes a contract author's proposal for presentation, showing the target's delivered prompt certification, the
 	 * guard pilot of each prompt test, the trial plugins, why the control source cannot be built, the files that
 	 * every trial receives, the hooks whose output differs in a trial's workspace and the files that the contract
 	 * declares the target refers to.
@@ -416,9 +416,9 @@ public final class Proposal
 	 *   requested
 	 * @param links the symbolic links of the prompt system
 	 * @param controlFile the target prompt file, which the control source empties, relative to the project directory
-	 * @param calibrator calibrates the caps of the first certification attempts
+	 * @param calibrator calibrates the caps of the first prompt certification attempts
 	 * @param schema the proposal schema, which identifies the contract
-	 * @param incumbent the target's delivered certification and whether it applies to what CAT knows when it
+	 * @param incumbent the target's delivered prompt certification and whether it applies to what CAT knows when it
 	 *   proposes, or null if the target has none
 	 * @param pilots the guard pilot of each prompt test that has one, by prompt test
 	 * @param plugin the check of the campaign's trial plugins
@@ -433,7 +433,7 @@ public final class Proposal
 	 * @throws IllegalStateException if the campaign cannot accept a confirmation
 	 */
 	public static Proposal of(DerivedProposal derived, Campaign campaign, LinkReport links, Path controlFile,
-		CapCalibrator calibrator, ProposalSchema schema, CertificationStatus incumbent,
+		CapCalibrator calibrator, ProposalSchema schema, PromptCertificationStatus incumbent,
 		Map<String, PilotResult> pilots, PluginCheck plugin, List<String> controlRefusals, List<String> trialFiles,
 		HookReport hooks, ReferencedFiles referencedFiles)
 	{
@@ -450,9 +450,9 @@ public final class Proposal
 	 *   requested
 	 * @param links the symbolic links of the prompt system
 	 * @param controlFile the target prompt file, which the control source empties, relative to the project directory
-	 * @param calibrator calibrates the caps of the first certification attempts
+	 * @param calibrator calibrates the caps of the first prompt certification attempts
 	 * @param schema the proposal schema, which identifies the contract
-	 * @param incumbent the target's delivered certification and whether it applies to what CAT knows when it
+	 * @param incumbent the target's delivered prompt certification and whether it applies to what CAT knows when it
 	 *   proposes, or null if the target has none
 	 * @param pilots the guard pilot of each prompt test that has one, by prompt test
 	 * @param plugin the check of the campaign's trial plugins
@@ -468,7 +468,7 @@ public final class Proposal
 	 * @throws IllegalStateException if the campaign cannot accept a confirmation
 	 */
 	public static Proposal of(DerivedProposal derived, Campaign campaign, LinkReport links, Path controlFile,
-		CapCalibrator calibrator, ProposalSchema schema, CertificationStatus incumbent,
+		CapCalibrator calibrator, ProposalSchema schema, PromptCertificationStatus incumbent,
 		Map<String, PilotResult> pilots, PluginCheck plugin, List<String> controlRefusals, List<String> trialFiles,
 		HookReport hooks, ReferencedFiles referencedFiles, BlockedEditReport blockedEdits)
 	{
@@ -487,9 +487,9 @@ public final class Proposal
 	 *   requested
 	 * @param links the symbolic links of the prompt system
 	 * @param controlFile the target prompt file, which the control source empties, relative to the project directory
-	 * @param calibrator calibrates the caps of the first certification attempts
+	 * @param calibrator calibrates the caps of the first prompt certification attempts
 	 * @param schema the proposal schema, which identifies the contract
-	 * @param incumbent the target's delivered certification and whether it applies to what CAT knows when it
+	 * @param incumbent the target's delivered prompt certification and whether it applies to what CAT knows when it
 	 *   proposes, or null if the target has none
 	 * @param pilots the guard pilot of each prompt test that has one, by prompt test
 	 * @param plugin the check of the campaign's trial plugins
@@ -506,7 +506,7 @@ public final class Proposal
 	 * @throws IllegalStateException if the campaign cannot accept a confirmation
 	 */
 	public static Proposal of(DerivedProposal derived, Campaign campaign, LinkReport links, Path controlFile,
-		CapCalibrator calibrator, ProposalSchema schema, CertificationStatus incumbent,
+		CapCalibrator calibrator, ProposalSchema schema, PromptCertificationStatus incumbent,
 		Map<String, PilotResult> pilots, PluginCheck plugin, List<String> controlRefusals, List<String> trialFiles,
 		HookReport hooks, ReferencedFiles referencedFiles, BlockedEditReport blockedEdits, SelectionPlan selection)
 	{
@@ -537,12 +537,12 @@ public final class Proposal
 		Contract contract = new Contract(proposed.requirements(), proposed.tests(), proposed.profiles(),
 			proposed.evaluator(), limitations, proposed.minimumPassRate(), proposed.salt(),
 			proposed.dependents(), proposed.referencedFiles(), settings);
-		Map<CertificationScope, Campaign> previews = new LinkedHashMap<>();
+		Map<PromptCertificationScope, Campaign> previews = new LinkedHashMap<>();
 		if (contract.profiles().testsWithoutRankedCell().isEmpty())
 		{
-			for (CertificationScope scope : CertificationScope.values())
+			for (PromptCertificationScope scope : PromptCertificationScope.values())
 			{
-				if (scope == CertificationScope.DESCRIBED && contract.profiles().described().isEmpty())
+				if (scope == PromptCertificationScope.DESCRIBED && contract.profiles().described().isEmpty())
 					continue;
 				// The seed changes only the draw streams, which the remaining work does not depend on
 				previews.put(scope, Transitions.apply(campaign, confirm(contract, scope, schema, 0)));
@@ -550,10 +550,10 @@ public final class Proposal
 		}
 
 		List<String> caps = new ArrayList<>();
-		int first = campaign.nextCertificationIndex();
+		int first = campaign.nextPromptCertificationIndex();
 		for (int index = first; index < first + ATTEMPTS_SHOWN; ++index)
 		{
-			SignificanceLevel level = ErrorBudget.certificationLevel(index);
+			SignificanceLevel level = ErrorBudget.promptCertificationLevel(index);
 			String cap;
 			try
 			{
@@ -637,15 +637,15 @@ public final class Proposal
 	}
 
 	/**
-	 * Returns the event that confirms a contract with a certification scope.
+	 * Returns the event that confirms a contract with a prompt certification scope.
 	 *
-	 * @param contract the contract, without a certification scope
-	 * @param scope the certification scope
+	 * @param contract the contract, without a prompt certification scope
+	 * @param scope the prompt certification scope
 	 * @param schema the proposal schema, which identifies the contract
 	 * @param seed the seed of the contract's draw streams
 	 * @return the event
 	 */
-	private static CampaignEvent.Confirm confirm(Contract contract, CertificationScope scope, ProposalSchema schema,
+	private static CampaignEvent.Confirm confirm(Contract contract, PromptCertificationScope scope, ProposalSchema schema,
 		long seed)
 	{
 		Contract scoped = contract.withScope(scope);
@@ -653,10 +653,10 @@ public final class Proposal
 	}
 
 	/**
-	 * Returns the contract that confirmation freezes once the user chooses its certification scope: the contract
+	 * Returns the contract that confirmation freezes once the user chooses its prompt certification scope: the contract
 	 * author's contract with the limitations that CAT records.
 	 *
-	 * @return the contract, without a certification scope
+	 * @return the contract, without a prompt certification scope
 	 */
 	public Contract contract()
 	{
@@ -664,31 +664,31 @@ public final class Proposal
 	}
 
 	/**
-	 * Indicates whether the user may confirm the proposal with a certification scope. A link cycle or a link to a
+	 * Indicates whether the user may confirm the proposal with a prompt certification scope. A link cycle or a link to a
 	 * missing target blocks confirmation until the user resolves it. Conflicting requirements, a test with fewer than
 	 * {@value #MINIMUM_OUTCOMES} distinct expected outcomes in either part, an inventory model whose family the
 	 * capability ranking does not list, and a described scope without described cells also block confirmation.
 	 *
-	 * @param scope the certification scope that the user chose
+	 * @param scope the prompt certification scope that the user chose
 	 * @return {@code true} if nothing blocks confirmation
 	 * @throws NullPointerException if {@code scope} is null
 	 */
-	public boolean isConfirmable(CertificationScope scope)
+	public boolean isConfirmable(PromptCertificationScope scope)
 	{
 		return confirmationRefusal(scope).isEmpty();
 	}
 
 	/**
-	 * Returns the reason confirmation with a certification scope is refused, listing blocking links, conflicting
+	 * Returns the reason confirmation with a prompt certification scope is refused, listing blocking links, conflicting
 	 * requirements, dependents that the control source cannot remove, referenced files that a candidate may edit,
 	 * tests with too few distinct expected outcomes in a part, a guard pilot that stopped before it finished,
 	 * tests whose models the ranking does not list and a described scope without described cells, in that order.
 	 *
-	 * @param scope the certification scope that the user chose
+	 * @param scope the prompt certification scope that the user chose
 	 * @return the refusal message, or an empty string if confirmation is allowed
 	 * @throws NullPointerException if {@code scope} is null
 	 */
-	public String confirmationRefusal(CertificationScope scope)
+	public String confirmationRefusal(PromptCertificationScope scope)
 	{
 		requireThat(scope, "scope").isNotNull();
 		List<String> reasons = new ArrayList<>();
@@ -716,11 +716,11 @@ public final class Proposal
 				"model that " + TrialProfiles.testList(unrankedTests) + " uses. Run `request-changes` with feedback that " +
 				"ranks them.");
 		}
-		if (scope == CertificationScope.DESCRIBED && profiles.described().isEmpty())
+		if (scope == PromptCertificationScope.DESCRIBED && profiles.described().isEmpty())
 		{
-			reasons.add("The described certification scope needs the cells that you described in revision " +
+			reasons.add("The described prompt certification scope needs the cells that you described in revision " +
 				"feedback, and none are described. Run `request-changes` with feedback that describes them, or choose " +
-				CertificationScope.WEAKEST_CELL.id() + " or " + CertificationScope.LATEST_VERSIONS.id() + ".");
+				PromptCertificationScope.WEAKEST_CELL.id() + " or " + PromptCertificationScope.LATEST_VERSIONS.id() + ".");
 		}
 		StringJoiner refusal = new StringJoiner(" ");
 		for (int i = 0; i < reasons.size(); ++i)
@@ -827,16 +827,16 @@ public final class Proposal
 	}
 
 	/**
-	 * Returns the events that confirm the proposal with a certification scope: the confirmation, then one report for
-	 * each condition that makes certification unavailable.
+	 * Returns the events that confirm the proposal with a prompt certification scope: the confirmation, then one report
+	 * for each condition that makes prompt certification unavailable.
 	 *
-	 * @param scope the certification scope that the user chose
+	 * @param scope the prompt certification scope that the user chose
 	 * @param seed the seed of the contract's draw streams
 	 * @return the events, in the order to apply them
 	 * @throws NullPointerException if {@code scope} is null
 	 * @throws IllegalStateException if anything blocks confirmation with {@code scope}
 	 */
-	public List<CampaignEvent> confirmation(CertificationScope scope, long seed)
+	public List<CampaignEvent> confirmation(PromptCertificationScope scope, long seed)
 	{
 		if (!isConfirmable(scope))
 			throw new IllegalStateException(confirmationRefusal(scope));

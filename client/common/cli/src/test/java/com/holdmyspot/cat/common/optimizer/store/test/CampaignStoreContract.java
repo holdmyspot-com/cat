@@ -23,7 +23,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
 import com.holdmyspot.cat.common.optimizer.campaign.Candidate;
 import com.holdmyspot.cat.common.optimizer.campaign.CellTier;
 import com.holdmyspot.cat.common.optimizer.campaign.Choice;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationAttempt;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationAttempt;
 import com.holdmyspot.cat.common.optimizer.campaign.Pairing;
 import com.holdmyspot.cat.common.optimizer.campaign.Pairing.UnpairedTrial;
 import com.holdmyspot.cat.common.optimizer.campaign.DeliveryRequest;
@@ -72,7 +72,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
 import com.holdmyspot.cat.common.optimizer.contract.AddedTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.AddedTestCases;
 import com.holdmyspot.cat.common.optimizer.contract.CapabilityRanking;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
@@ -148,7 +148,7 @@ public abstract class CampaignStoreContract
 	{
 		// Requirement: R-M3, R-M4, R-M5
 		Campaign original = new Builder().confirmed().working(1).development("safety", 7, 1).
-			baseline("safety", 9, 2).certificationAttempt(1).cell("safety", 30, 0).build();
+			baseline("safety", 9, 2).promptCertificationAttempt(1).cell("safety", 30, 0).build();
 		MeasurementIdentity observed = original.identity().replaceWith(new MeasurementIdentity(
 			Map.of(MeasurementCondition.EVALUATOR, "accepted-evaluator")));
 		Campaign accepted = Transitions.apply(original, new CampaignEvent.ChangeMeasurement(observed));
@@ -645,13 +645,13 @@ public abstract class CampaignStoreContract
 	}
 
 	/**
-	 * The confirmed contract's certification scope, capability ranking and described cells survive a restart, so the
-	 * scope's cells and the development cells are unchanged.
+	 * The confirmed contract's prompt certification scope, capability ranking and described cells survive a restart, so
+	 * the scope's cells and the development cells are unchanged.
 	 *
 	 * @throws IOException if the store fails
 	 */
 	@Test
-	public void certificationScopeSurvivesReload() throws IOException
+	public void promptCertificationScopeSurvivesReload() throws IOException
 	{
 		// Requirement: R-C15
 		// Requirement: R-E22
@@ -661,7 +661,7 @@ public abstract class CampaignStoreContract
 				"the user's revision feedback");
 			Contract contract = TierFixtures.contract(TierFixtures.CODEX_PROFILES, corrected,
 				List.of(new TrialProfile("gpt-6-sol", ""), new TrialProfile("gpt-6-astra", "low")),
-				new TrialProfile("gpt-6.1-sol", "high")).withScope(CertificationScope.DESCRIBED);
+				new TrialProfile("gpt-6.1-sol", "high")).withScope(PromptCertificationScope.DESCRIBED);
 			String weakest = "formatting@gpt-6-astra/low";
 			Campaign campaign = new Builder().header(header("campaign-scope")).confirmed(contract, 1).
 				working(1).development(weakest, 4, 1).build();
@@ -669,7 +669,7 @@ public abstract class CampaignStoreContract
 
 			Campaign loaded = fixture.reopen().load("campaign-scope").orElseThrow();
 			requireThat(loaded, "loaded").isEqualTo(campaign);
-			requireThat(loaded.contract().profiles().scope(), "scope").isEqualTo(CertificationScope.DESCRIBED);
+			requireThat(loaded.contract().profiles().scope(), "scope").isEqualTo(PromptCertificationScope.DESCRIBED);
 			requireThat(loaded.contract().profiles().ranking(), "ranking").isEqualTo(corrected);
 			requireThat(CellTier.scopeCellIds(loaded.contract()), "scopeCells").
 				isEqualTo(CellTier.scopeCellIds(contract));
@@ -707,7 +707,7 @@ public abstract class CampaignStoreContract
 			Failure failure = new Failure(failed, "", List.of(wrongTone), null, List.of(), List.of(), Builder.FILES);
 			Campaign campaign = new Builder().header(header("campaign-tool-output")).identity(identity).
 				confirmed(contract, 1).working(1).development(limited, 40, 1).
-				certificationAttempt(1).failure(failure).failure(failure).outcome(Outcome.BELOW_MINIMUM).
+				promptCertificationAttempt(1).failure(failure).failure(failure).outcome(Outcome.BELOW_MINIMUM).
 				groups(List.of(group)).campaign().build();
 			fixture.store().replaceSnapshot(campaign);
 
@@ -752,7 +752,7 @@ public abstract class CampaignStoreContract
 	}
 
 	/**
-	 * The commit fields of every certification attempt survive a reload unchanged.
+	 * The commit fields of every prompt certification attempt survive a reload unchanged.
 	 *
 	 * @throws IOException if the store fails
 	 */
@@ -769,8 +769,8 @@ public abstract class CampaignStoreContract
 			requireThat(loaded.attempts(), "attempts").isEqualTo(campaign.attempts());
 			for (int i = 0; i < campaign.attempts().size(); ++i)
 			{
-				CertificationAttempt expected = campaign.attempts().get(i);
-				CertificationAttempt actual = loaded.attempts().get(i);
+				PromptCertificationAttempt expected = campaign.attempts().get(i);
+				PromptCertificationAttempt actual = loaded.attempts().get(i);
 				requireThat(actual.index(), "index").isEqualTo(expected.index());
 				requireThat(actual.procedure().improvementLevel(), "improvementLevel").
 					isEqualTo(expected.procedure().improvementLevel());
@@ -785,12 +785,12 @@ public abstract class CampaignStoreContract
 	}
 
 	/**
-	 * The next certification index survives a reload, and only a new campaign starts again at 1.
+	 * The next prompt certification index survives a reload, and only a new campaign starts again at 1.
 	 *
 	 * @throws IOException if the store fails
 	 */
 	@Test
-	public void certificationIndexIsPermanent() throws IOException
+	public void promptCertificationIndexIsPermanent() throws IOException
 	{
 		// Requirement: R-S9
 		try (StoreFixture fixture = open())
@@ -801,9 +801,9 @@ public abstract class CampaignStoreContract
 			fixture.store().replaceSnapshot(fresh);
 
 			CampaignStore reopened = fixture.reopen();
-			requireThat(reopened.load("campaign-full").orElseThrow().nextCertificationIndex(), "existing").
+			requireThat(reopened.load("campaign-full").orElseThrow().nextPromptCertificationIndex(), "existing").
 				isEqualTo(3);
-			requireThat(reopened.load("campaign-new").orElseThrow().nextCertificationIndex(), "new").isEqualTo(1);
+			requireThat(reopened.load("campaign-new").orElseThrow().nextPromptCertificationIndex(), "new").isEqualTo(1);
 		}
 	}
 
@@ -1754,7 +1754,7 @@ public abstract class CampaignStoreContract
 			stalls("formatting", new StallProgress(Map.of("formatting", 0.5), 0, List.of())).
 			pending(new PendingDecision.ImprovementProven(1)).
 			pending(new PendingDecision.RegressionTradeOff(2)).
-			pending(new PendingDecision.CertificationUnavailable(Outcome.UNSUPPORTED_TEST_INTERACTION)).
+			pending(new PendingDecision.PromptCertificationUnavailable(Outcome.UNSUPPORTED_TEST_INTERACTION)).
 			pending(new PendingDecision.FailuresNotReproduced(1)).
 			pending(new PendingDecision.BlockedEdits(List.of(
 				new BlockedEdit("R1", Path.of("rules/shared.md"), Path.of("/external/shared.md").toAbsolutePath(),
@@ -1781,10 +1781,10 @@ public abstract class CampaignStoreContract
 				List.of(new TestRevision(1, "plain_list", "before\n", "after\n", "Three items suffice.")),
 				List.of(new SoundTest(1, "safety", "The turn is organic.")))).
 			revisionRequested().
-			outcome(Outcome.IMPROVED_NOT_CERTIFIED).
+			outcome(Outcome.IMPROVED_PROMPT_NOT_CERTIFIED).
 			delivery(new DeliveryRequest(new Candidate(3, Builder.snapshot("candidate-3")), 1,
-				Outcome.IMPROVED_NOT_CERTIFIED)).
-			certificationAttempt(1).
+				Outcome.IMPROVED_PROMPT_NOT_CERTIFIED)).
+			promptCertificationAttempt(1).
 			lineage(1).
 			boundaries(Boundaries.standard(3, Boundaries.PAIRED_MINIMUM_PASS_RATE)).
 			candidate(new Candidate(2, Builder.snapshot("candidate-2"))).
@@ -1796,7 +1796,7 @@ public abstract class CampaignStoreContract
 			outcome(Outcome.STOPPED_FOR_TEST_REVISION).
 			groups(failureGroups()).
 			campaign().
-			certificationAttempt(2).
+			promptCertificationAttempt(2).
 			identity(Builder.confirmedIdentity("model-a")).
 			boundaries(Boundaries.standard(3, Boundaries.PAIRED_MINIMUM_PASS_RATE)).
 			cell("safety", 30, 1).
@@ -1812,10 +1812,10 @@ public abstract class CampaignStoreContract
 				new DrawStream.State(DrawStream.Kind.BASELINE, -5 * lineage.number(), 19, false),
 				lineage.regressionSet(), lineage.unavailable(), addedTestCases(lineage.number())));
 		}
-		List<CertificationAttempt> attempts = new ArrayList<>();
-		for (CertificationAttempt attempt : built.attempts())
+		List<PromptCertificationAttempt> attempts = new ArrayList<>();
+		for (PromptCertificationAttempt attempt : built.attempts())
 		{
-			attempts.add(new CertificationAttempt(attempt.index(), attempt.lineage(), attempt.candidate(),
+			attempts.add(new PromptCertificationAttempt(attempt.index(), attempt.lineage(), attempt.candidate(),
 				attempt.identity(), attempt.procedure(), attempt.control(), attempt.counts(),
 				attempt.controlPairings(), attempt.incumbentPairings(),
 				attempt.failures(),

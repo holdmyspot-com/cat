@@ -161,7 +161,7 @@ public sealed interface PendingDecision
 		public enum Kind
 		{
 			/**
-			 * A check of the whole pass failed: held-out secrecy or the calibration of the first certification
+			 * A check of the whole pass failed: held-out secrecy or the calibration of the first prompt certification
 			 * attempt's cap. Only a change to CAT or its launch configuration can fix it.
 			 */
 			CHECKS,
@@ -322,19 +322,19 @@ public sealed interface PendingDecision
 	}
 
 	/**
-	 * A certification attempt ended without certification and meets {@link KeepImprovement}'s conditions for offering
-	 * its snapshot as an improvement over the original prompt system.
+	 * A prompt certification attempt ended without prompt certification and meets {@link KeepImprovement}'s conditions
+	 * for offering its snapshot as an improvement over the original prompt system.
 	 * <p>
 	 * <b>Thread Safety:</b> This class is thread-safe.
 	 *
-	 * @param attempt the attempt's certification index
+	 * @param attempt the attempt's prompt certification index
 	 */
 	record ImprovementProven(int attempt) implements PendingDecision
 	{
 		/**
 		 * Creates the decision.
 		 *
-		 * @param attempt the attempt's certification index
+		 * @param attempt the attempt's prompt certification index
 		 * @throws IllegalArgumentException if {@code attempt} is not positive
 		 */
 		public ImprovementProven
@@ -344,19 +344,19 @@ public sealed interface PendingDecision
 	}
 
 	/**
-	 * Every failure group of an ended certification attempt either reproduced or ran its rounds without reproducing,
-	 * and at least one did not reproduce. No prompt author works on a group that did not reproduce.
+	 * Every failure group of an ended prompt certification attempt either reproduced or ran its rounds without
+	 * reproducing, and at least one did not reproduce. No prompt author works on a group that did not reproduce.
 	 * <p>
 	 * <b>Thread Safety:</b> This class is thread-safe.
 	 *
-	 * @param attempt the attempt's certification index
+	 * @param attempt the attempt's prompt certification index
 	 */
 	record FailuresNotReproduced(int attempt) implements PendingDecision
 	{
 		/**
 		 * Creates the decision.
 		 *
-		 * @param attempt the attempt's certification index
+		 * @param attempt the attempt's prompt certification index
 		 * @throws IllegalArgumentException if {@code attempt} is not positive
 		 */
 		public FailuresNotReproduced
@@ -366,18 +366,18 @@ public sealed interface PendingDecision
 	}
 
 	/**
-	 * A certification attempt certified, but some cell is proven worse than the original prompt system.
+	 * A prompt certification attempt certified, but some cell is proven worse than the original prompt system.
 	 * <p>
 	 * <b>Thread Safety:</b> This class is thread-safe.
 	 *
-	 * @param attempt the attempt's certification index
+	 * @param attempt the attempt's prompt certification index
 	 */
 	record RegressionTradeOff(int attempt) implements PendingDecision
 	{
 		/**
 		 * Creates the decision.
 		 *
-		 * @param attempt the attempt's certification index
+		 * @param attempt the attempt's prompt certification index
 		 * @throws IllegalArgumentException if {@code attempt} is not positive
 		 */
 		public RegressionTradeOff
@@ -387,22 +387,22 @@ public sealed interface PendingDecision
 	}
 
 	/**
-	 * A condition makes certification unavailable under the current confirmed contract.
+	 * A condition makes prompt certification unavailable under the current confirmed contract.
 	 * <p>
 	 * <b>Thread Safety:</b> This class is thread-safe.
 	 *
-	 * @param outcome the {@code certification unavailable} outcome
+	 * @param outcome the {@code prompt certification unavailable} outcome
 	 */
-	record CertificationUnavailable(Outcome outcome) implements PendingDecision
+	record PromptCertificationUnavailable(Outcome outcome) implements PendingDecision
 	{
 		/**
 		 * Creates the decision.
 		 *
-		 * @param outcome the {@code certification unavailable} outcome
+		 * @param outcome the {@code prompt certification unavailable} outcome
 		 * @throws NullPointerException if {@code outcome} is null
 		 * @throws IllegalArgumentException if {@code outcome} does not report unavailability
 		 */
-		public CertificationUnavailable
+		public PromptCertificationUnavailable
 		{
 			requireThat(outcome, "outcome").isNotNull();
 			requireThat(outcome.isUnavailable(), "outcome.isUnavailable()").isTrue();

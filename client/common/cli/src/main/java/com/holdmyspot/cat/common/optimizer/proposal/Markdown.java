@@ -5,7 +5,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Baseline;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CellTier;
 import com.holdmyspot.cat.common.optimizer.campaign.CellCounts;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationProcedure;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationProcedure;
 import com.holdmyspot.cat.common.optimizer.campaign.Development;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.CommitGate;
@@ -13,7 +13,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.Cell;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.Dependent;
 import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
@@ -51,7 +51,7 @@ import com.holdmyspot.cat.common.optimizer.lint.ProposalRevision;
 import com.holdmyspot.cat.common.optimizer.lint.TrialCheckFailure;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal.ExampleEvaluation;
 import com.holdmyspot.cat.common.optimizer.proposal.DerivedProposal.TestReport;
-import com.holdmyspot.cat.common.optimizer.report.CertificationStatus;
+import com.holdmyspot.cat.common.optimizer.report.PromptCertificationStatus;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
 import com.holdmyspot.cat.common.optimizer.report.RemainingWork;
 import com.holdmyspot.cat.common.optimizer.statistics.SignificanceLevel;
@@ -101,9 +101,9 @@ public final class Markdown
 	private final LinkReport links;
 	private final Path controlFile;
 	private final int ceiling;
-	private final Map<CertificationScope, Campaign> previews;
+	private final Map<PromptCertificationScope, Campaign> previews;
 	private final List<String> caps;
-	private final CertificationStatus incumbent;
+	private final PromptCertificationStatus incumbent;
 	private final Map<String, PilotResult> pilots;
 	private final Map<String, DeliveredTest> delivered;
 	private final PluginCheck plugin;
@@ -126,10 +126,10 @@ public final class Markdown
 	 * @param links the symbolic links
 	 * @param controlFile the target prompt file, which the control source empties, relative to the project directory
 	 * @param ceiling the campaign's concurrency ceiling
-	 * @param previews the campaign as it would be after confirmation with each certification scope that the user
+	 * @param previews the campaign as it would be after confirmation with each prompt certification scope that the user
 	 *   may choose, in choice order; empty while a test has several cells and none of their models is ranked
 	 * @param caps the level and cap of each of the first attempts, as text
-	 * @param incumbent the delivered certification of the target, or {@code null} if the target has none
+	 * @param incumbent the delivered prompt certification of the target, or {@code null} if the target has none
 	 * @param pilots the guard pilot of each prompt test that has one, by prompt test
 	 * @param delivered each prompt test as delivery would write it, by prompt test
 	 * @param plugin the check of the trial plugins
@@ -144,8 +144,8 @@ public final class Markdown
 	 * @param xhighEvaluators the model and effort that each harness's xhigh evaluator agent resolves to now
 	 */
 	Markdown(DerivedProposal derived, Contract contract, LinkReport links, Path controlFile,
-		int ceiling, Map<CertificationScope, Campaign> previews, List<String> caps,
-		CertificationStatus incumbent, Map<String, PilotResult> pilots, Map<String, DeliveredTest> delivered,
+		int ceiling, Map<PromptCertificationScope, Campaign> previews, List<String> caps,
+		PromptCertificationStatus incumbent, Map<String, PilotResult> pilots, Map<String, DeliveredTest> delivered,
 		PluginCheck plugin, List<String> controlRefusals, List<String> trialFiles, HookReport hooks,
 		ReferencedFiles referencedFiles, BlockedEditReport blockedEdits, String goal, LintState lint,
 		SelectionPlan selection, Map<Harness, AssertionEvaluatorTierResolution> xhighEvaluators)
@@ -173,7 +173,7 @@ public final class Markdown
 	}
 
 	/**
-	 * Returns a certification level as a fraction and a percentage.
+	 * Returns a prompt certification level as a fraction and a percentage.
 	 *
 	 * @param level the level
 	 * @return text such as {@code 1/50 (2.00%)}
@@ -210,7 +210,7 @@ public final class Markdown
 		procedure();
 		symbolicLinks();
 		volume();
-		certificationScope();
+		promptCertificationScope();
 		conflicts();
 		blockedEdits();
 		scope();
@@ -219,14 +219,14 @@ public final class Markdown
 	}
 
 	/**
-	 * Shows the latest entry of each harness in the target's certification history and whether it applies to what CAT
-	 * knows now, if the target has a history.
+	 * Shows the latest entry of each harness in the target's prompt certification history and whether it applies to what
+	 * CAT knows now, if the target has a history.
 	 */
 	private void incumbent()
 	{
 		if (incumbent == null)
 			return;
-		heading("Incumbent certification history");
+		heading("Incumbent prompt certification history");
 		text.append(incumbent.summary()).append('\n');
 	}
 
@@ -385,7 +385,7 @@ public final class Markdown
 	private void tests()
 	{
 		heading("Prompt tests");
-		text.append("Each prompt test is certified on its own, in its own cells. This is a balanced benchmark: a " +
+		text.append("Each prompt test is prompt certified on its own, in its own cells. This is a balanced benchmark: a " +
 			"trial draws each test case of its part with equal probability. These weights are testing assumptions, " +
 			"not usage frequencies; actual future usage frequencies are unknown.\n\n" +
 			"Each test case has a boundary class: the kind of input boundary that it exercises. Each distinct " +
@@ -414,7 +414,7 @@ public final class Markdown
 			"files share a complete profile, CAT uses it as written. Otherwise, CAT selects inventory profiles " +
 			"matching their shared bound dimensions, or uses those bindings as written if none match. Every cell " +
 			"needs its own commit " +
-			"gate, baseline and certification trials. Confirmation freezes the profile set. In revision feedback, " +
+			"gate, baseline and prompt certification trials. Confirmation freezes the profile set. In revision feedback, " +
 			"you may restrict it to part of the " +
 			"inventory.\n\n");
 		for (String line : contract.profiles().describe())
@@ -429,7 +429,7 @@ public final class Markdown
 			if (ids.size() > 1)
 				those = "those tests";
 			text.append("Warning: no model of ").append(TrialProfiles.testList(ids)).append(" is ranked, so CAT drops ").
-				append(those).append(" from the cells, the certification scopes, the claim and the minimum session ").
+				append(those).append(" from the cells, the prompt certification scopes, the claim and the minimum session ").
 				append("count. The requirements checked by ").append(those).append(" (").
 				append(String.join(", ", requirements)).append(") get no trial through ").append(those).
 				append(". To include ").append(those).append(", rank the families of their models in revision feedback.\n");
@@ -1134,8 +1134,8 @@ public final class Markdown
 		{
 			case EvaluatorSelection.REFINEMENT_EXHAUSTED -> "no earlier tier agreed with every assertion tuning " +
 				"trial (" + reason + ")";
-			case EvaluatorSelection.VALIDATION_FAILED -> "no earlier tier passed validation on the assertion " +
-				"certification trials (" + reason + ")";
+			case EvaluatorSelection.VALIDATION_FAILED -> "no earlier tier passed validation on the " +
+				"trials of assertion certification (" + reason + ")";
 			case EvaluatorSelection.ALTERED_CHECK_FAILED -> "the altered-assertion check failed on a set of made-up " +
 				"trials and on each of its " + EvaluatorSelection.MAXIMUM_REPLACEMENT_SETS + " replacement sets (" +
 				reason + ")";
@@ -1158,7 +1158,7 @@ public final class Markdown
 		{
 			text.append("- Xhigh-tier evaluator in ").append(xhigh.getKey().commandName()).append(": ").
 				append(xhigh.getValue().profile().label()).
-				append(", which decides an assertion that has no valid cheaper certification\n");
+				append(", which decides an assertion that has no valid cheaper evaluator setting\n");
 		}
 		text.append("- Prompt: CAT's evaluator prompt, which states the evaluator's authority and output rules; the " +
 				"prompt system cannot change it\n").
@@ -1179,10 +1179,10 @@ public final class Markdown
 		String batchFailures = "failures";
 		if (batchFailureLimit == 1)
 			batchFailures = "failure";
-		text.append("- Joint error budget: 0.05, split into 0.04 for certification, 0.005 for improvement claims " +
-			"and 0.005 for the incumbent's bounds. Certification attempt i uses α_i = 0.04/(i(i + 1)).\n").
-			append("- Certification: every cell must show a pass rate above ").append(minimumRate).
-			append(". Bets: ").append(CertificationProcedure.BETS).append(".\n").
+		text.append("- Joint error budget: 0.05, split into 0.04 for prompt certification, 0.005 for improvement claims " +
+			"and 0.005 for the incumbent's bounds. Prompt certification attempt i uses α_i = 0.04/(i(i + 1)).\n").
+			append("- Prompt certification: every cell must show a pass rate above ").append(minimumRate).
+			append(". Bets: ").append(PromptCertificationProcedure.BETS).append(".\n").
 			append("- Caps of the first attempts, in formal trials per cell:\n");
 		for (String cap : caps)
 			text.append("  - ").append(cap).append('\n');
@@ -1516,7 +1516,7 @@ public final class Markdown
 	}
 
 	/**
-	 * Shows the volume safeguards. The minimum session count of each certification scope choice is stated with the
+	 * Shows the volume safeguards. The minimum session count of each prompt certification scope choice is stated with the
 	 * choice, whatever login the harness uses.
 	 */
 	private void volume()
@@ -1528,18 +1528,19 @@ public final class Markdown
 	}
 
 	/**
-	 * Shows the capability ranking's outcome and each certification scope choice: its cells, each test's weakest
+	 * Shows the capability ranking's outcome and each prompt certification scope choice: its cells, each test's weakest
 	 * cell and its minimum session count.
 	 */
-	private void certificationScope()
+	private void promptCertificationScope()
 	{
-		heading("Certification scope");
-		text.append("Certification covers each test's weakest cell in each harness unless you choose another scope. " +
+		heading("Prompt certification scope");
+		text.append("Prompt certification covers each test's weakest cell in each harness unless you choose another " +
+			"scope. " +
 			"`approve <campaign>` approves those cells, and `approve <campaign> <choice>` approves a choice. " +
 			"Development runs in each harness's weakest cells, at the lowest effort of the least capable models " +
-			"that the choice covers, and in every cell where a certification attempt fails. The choice sets the " +
-			"cells that the incumbent baseline and every certification attempt run in, and the cells that the " +
-			"claim covers. A test with one cell is certified in that cell under every choice. To certify " +
+			"that the choice covers, and in every cell where a prompt certification attempt fails. The choice sets the " +
+			"cells that the incumbent baseline and every prompt certification attempt run in, and the cells that the " +
+			"claim covers. A test with one cell is prompt certified in that cell under every choice. To certify " +
 			"other cells, describe them in revision feedback; the next proposal shows them as the `described` " +
 			"choice.\n");
 		if (previews.isEmpty())
@@ -1550,17 +1551,17 @@ public final class Markdown
 				append(" uses. Rank them in revision feedback; confirmation is refused until then.\n");
 			return;
 		}
-		for (Map.Entry<CertificationScope, Campaign> entry : previews.entrySet())
+		for (Map.Entry<PromptCertificationScope, Campaign> entry : previews.entrySet())
 			scopeChoice(entry.getKey(), entry.getValue());
 	}
 
 	/**
-	 * Shows one certification scope choice.
+	 * Shows one prompt certification scope choice.
 	 *
 	 * @param scope the choice
 	 * @param preview the campaign as it would be after confirmation with the choice
 	 */
-	private void scopeChoice(CertificationScope scope, Campaign preview)
+	private void scopeChoice(PromptCertificationScope scope, Campaign preview)
 	{
 		Contract scoped = preview.contract();
 		text.append("\n### `").append(scope.id()).append("`: ").append(scope.summary()).append("\n\n").
@@ -1746,17 +1747,18 @@ public final class Markdown
 	}
 
 	/**
-	 * Lists every condition that makes certification unavailable.
+	 * Lists every condition that makes prompt certification unavailable.
 	 */
 	private void scope()
 	{
 		heading("Certifiable scope");
 		if (derived.scopeConditions().isEmpty())
 		{
-			text.append("The contract author found no condition that makes certification unavailable.\n");
+			text.append("The contract author found no condition that makes prompt certification unavailable.\n");
 			return;
 		}
-		text.append("Confirming records these outcomes, and no certification attempt can commit while they hold:\n\n");
+		text.append("Confirming records these outcomes, and no prompt certification attempt can commit while they " +
+			"hold:\n\n");
 		for (ScopeCondition condition : derived.scopeConditions())
 		{
 			text.append("- ").append(condition.outcome().label()).append(" (requirements ").

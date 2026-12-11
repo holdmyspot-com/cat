@@ -30,9 +30,9 @@ public interface Deliverer
 	 * @param selected the overlay of the candidate that {@code request} names, or the incumbent's if the user kept it
 	 * @param working the working candidate's overlay
 	 * @param promptSources the participating prompt sources
-	 * @param entry the entry to append to the target's certification history: the certification record of a certified
-	 *   request, or a delivery entry with the request's label, or labelled {@code incumbent kept} if the user kept the
-	 *   incumbent
+	 * @param entry the entry to append to the target's prompt certification history: the prompt certification record of a
+	 *   prompt certified request, or a delivery entry with the request's label, or labelled {@code incumbent kept} if the
+	 *   user kept the incumbent
 	 * @param tests the confirmed prompt tests to write, which every delivery writes whatever its label
 	 * @return the result
 	 * @throws NullPointerException if {@code campaignId}, {@code selected}, {@code working}, {@code promptSources},

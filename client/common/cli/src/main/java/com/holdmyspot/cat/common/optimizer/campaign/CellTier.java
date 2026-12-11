@@ -4,7 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.optimizer.contract.CapabilityRanking;
 import com.holdmyspot.cat.common.optimizer.contract.Cell;
-import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
+import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.ProfileCatalog;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
@@ -21,18 +21,18 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Selects the cells of the certification scope and the development cells. A cell tests one prompt test under one model
- * and reasoning profile.
+ * Selects the cells of the prompt certification scope and the development cells. A cell tests one prompt test under one
+ * model and reasoning profile.
  * <p>
- * Formal trials and the incumbent baseline run in the cells of the contract's {@link CertificationScope}. Development
- * runs in each test's development cells: its weakest cell in each harness, plus every cell where a certification
- * attempt of the lineage adopted a failure and every cell where a failure group reproduced. The weakest cell is the
- * lowest effort of the least capable model by the contract's {@link CapabilityRanking}; the contract lists each
- * test's cells in inventory order, and the inventory lists each model's efforts from the lowest to the highest, so
+ * Formal trials and the incumbent baseline run in the cells of the contract's {@link PromptCertificationScope}.
+ * Development runs in each test's development cells: its weakest cell in each harness, plus every cell where a prompt
+ * certification attempt of the lineage adopted a failure and every cell where a failure group reproduced. The weakest
+ * cell is the lowest effort of the least capable model by the contract's {@link CapabilityRanking}; the contract lists
+ * each test's cells in inventory order, and the inventory lists each model's efforts from the lowest to the highest, so
  * a model's first cell in a test is its lowest effort.
  * <p>
  * A running attempt's formal trials go to its open cells: each test's development cells, and each other scope cell
- * once the same test's development cells and lower scope cells in its harness are certified.
+ * once the same test's development cells and lower scope cells in its harness are prompt certified.
  */
 public final class CellTier
 {
@@ -49,16 +49,16 @@ public final class CellTier
 	}
 
 	/**
-	 * Returns the cells that a certification scope covers.
+	 * Returns the cells that a prompt certification scope covers.
 	 *
 	 * @param profiles the trial profiles
-	 * @param scope a certification scope
+	 * @param scope a prompt certification scope
 	 * @return the cells, in contract order
 	 * @throws NullPointerException if any of the arguments are null
-	 * @throws IllegalArgumentException if {@code scope} is {@link CertificationScope#WEAKEST_CELL} and a test's
+	 * @throws IllegalArgumentException if {@code scope} is {@link PromptCertificationScope#WEAKEST_CELL} and a test's
 	 *   weakest cell depends on a model whose family is unranked
 	 */
-	public static List<Cell> scopeCells(TrialProfiles profiles, CertificationScope scope)
+	public static List<Cell> scopeCells(TrialProfiles profiles, PromptCertificationScope scope)
 	{
 		requireThat(profiles, "profiles").isNotNull();
 		requireThat(scope, "scope").isNotNull();
@@ -67,7 +67,7 @@ public final class CellTier
 		List<Cell> scopeCells = new ArrayList<>();
 		for (List<Cell> testCells : byTest(profiles.cells()))
 		{
-			if (scope == CertificationScope.WEAKEST_CELL)
+			if (scope == PromptCertificationScope.WEAKEST_CELL)
 				scopeCells.add(requireWeakestCell(profiles, scope, testCells.getFirst().testId()));
 			else
 				scopeCells.addAll(candidates(profiles, scope, testCells));
@@ -81,12 +81,12 @@ public final class CellTier
 	 * @param contract a confirmed contract
 	 * @return the cells in contract order
 	 * @throws NullPointerException if {@code contract} is null
-	 * @throws IllegalArgumentException if the contract has no certification scope
+	 * @throws IllegalArgumentException if the contract has no prompt certification scope
 	 */
 	public static List<Cell> weakestCells(Contract contract)
 	{
 		requireThat(contract, "contract").isNotNull();
-		CertificationScope scope = scope(contract);
+		PromptCertificationScope scope = scope(contract);
 		TrialProfiles profiles = contract.profiles();
 		Collection<TrialProfiles> localProfiles = profiles.byHarness().values();
 		if (localProfiles.isEmpty())
@@ -101,12 +101,12 @@ public final class CellTier
 	}
 
 	/**
-	 * Returns the cells of a contract's certification scope.
+	 * Returns the cells of a contract's prompt certification scope.
 	 *
 	 * @param contract a confirmed contract
 	 * @return the cells, in contract order
 	 * @throws NullPointerException if {@code contract} is null
-	 * @throws IllegalArgumentException if the contract has no certification scope
+	 * @throws IllegalArgumentException if the contract has no prompt certification scope
 	 */
 	public static List<Cell> scopeCells(Contract contract)
 	{
@@ -115,12 +115,12 @@ public final class CellTier
 	}
 
 	/**
-	 * Returns the identifiers of the cells of a contract's certification scope.
+	 * Returns the identifiers of the cells of a contract's prompt certification scope.
 	 *
 	 * @param contract a confirmed contract
 	 * @return the identifiers, in contract order
 	 * @throws NullPointerException if {@code contract} is null
-	 * @throws IllegalArgumentException if the contract has no certification scope
+	 * @throws IllegalArgumentException if the contract has no prompt certification scope
 	 */
 	public static List<String> scopeCellIds(Contract contract)
 	{
@@ -128,34 +128,34 @@ public final class CellTier
 	}
 
 	/**
-	 * Returns a contract's certification scope.
+	 * Returns a contract's prompt certification scope.
 	 *
 	 * @param contract a contract
 	 * @return the scope
-	 * @throws IllegalArgumentException if the contract has no certification scope
+	 * @throws IllegalArgumentException if the contract has no prompt certification scope
 	 */
-	private static CertificationScope scope(Contract contract)
+	private static PromptCertificationScope scope(Contract contract)
 	{
-		CertificationScope scope = contract.profiles().scope();
+		PromptCertificationScope scope = contract.profiles().scope();
 		if (scope == null)
-			throw new IllegalArgumentException("The contract has no certification scope");
+			throw new IllegalArgumentException("The contract has no prompt certification scope");
 		return scope;
 	}
 
 	/**
-	 * Returns a test's weakest cell under a certification scope: among the test's cells that the scope
-	 * allows, the lowest effort of the least capable model. For {@link CertificationScope#WEAKEST_CELL} and
-	 * {@link CertificationScope#LATEST_VERSIONS} those are the cells of each model family's latest version, and for
-	 * {@link CertificationScope#DESCRIBED} the described cells. A test with one cell uses it.
+	 * Returns a test's weakest cell under a prompt certification scope: among the test's cells that the scope
+	 * allows, the lowest effort of the least capable model. For {@link PromptCertificationScope#WEAKEST_CELL} and
+	 * {@link PromptCertificationScope#LATEST_VERSIONS} those are the cells of each model family's latest version, and for
+	 * {@link PromptCertificationScope#DESCRIBED} the described cells. A test with one cell uses it.
 	 *
 	 * @param profiles the trial profiles
-	 * @param scope a certification scope
+	 * @param scope a prompt certification scope
 	 * @param testId the test
 	 * @return the cell, or empty if it depends on a model whose family is unranked
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IllegalArgumentException if the test has no cell
 	 */
-	public static Optional<Cell> weakestCell(TrialProfiles profiles, CertificationScope scope, String testId)
+	public static Optional<Cell> weakestCell(TrialProfiles profiles, PromptCertificationScope scope, String testId)
 	{
 		requireThat(profiles, "profiles").isNotNull();
 		requireThat(scope, "scope").isNotNull();
@@ -180,13 +180,13 @@ public final class CellTier
 	}
 
 	/**
-	 * Returns a test's weakest cell under a contract's certification scope.
+	 * Returns a test's weakest cell under a contract's prompt certification scope.
 	 *
 	 * @param contract a confirmed contract
 	 * @param testId the test
 	 * @return the cell
 	 * @throws NullPointerException if any of the arguments are null
-	 * @throws IllegalArgumentException if the contract has no certification scope or the test has no cell
+	 * @throws IllegalArgumentException if the contract has no prompt certification scope or the test has no cell
 	 */
 	public static Cell weakestCell(Contract contract, String testId)
 	{
@@ -198,12 +198,12 @@ public final class CellTier
 	 * Returns a test's weakest cell in one harness's profiles.
 	 *
 	 * @param profiles one harness's profiles
-	 * @param scope the certification scope
+	 * @param scope the prompt certification scope
 	 * @param testId the test
 	 * @return the weakest cell
 	 * @throws IllegalArgumentException if the test has no cell or its weakest cell is unranked
 	 */
-	private static Cell requireWeakestCell(TrialProfiles profiles, CertificationScope scope, String testId)
+	private static Cell requireWeakestCell(TrialProfiles profiles, PromptCertificationScope scope, String testId)
 	{
 		return weakestCell(profiles, scope, testId).orElseThrow(() ->
 			new IllegalArgumentException("The weakest cell of the test '" + testId + "' depends on " +
@@ -211,19 +211,19 @@ public final class CellTier
 	}
 
 	/**
-	 * Returns the cells of a test that a certification scope allows.
+	 * Returns the cells of a test that a prompt certification scope allows.
 	 *
 	 * @param profiles the trial profiles
-	 * @param scope a certification scope
+	 * @param scope a prompt certification scope
 	 * @param testCells the test's cells, in contract order
-	 * @return the test's only cell; the described cells for {@link CertificationScope#DESCRIBED}; otherwise the
+	 * @return the test's only cell; the described cells for {@link PromptCertificationScope#DESCRIBED}; otherwise the
 	 *   cells of each model family's latest version among the test's cells
 	 */
-	private static List<Cell> candidates(TrialProfiles profiles, CertificationScope scope, List<Cell> testCells)
+	private static List<Cell> candidates(TrialProfiles profiles, PromptCertificationScope scope, List<Cell> testCells)
 	{
 		if (testCells.size() == 1)
 			return testCells;
-		if (scope == CertificationScope.DESCRIBED)
+		if (scope == PromptCertificationScope.DESCRIBED)
 			return testCells.stream().filter(profiles::isDescribed).toList();
 		Map<String, String> latest = new HashMap<>();
 		for (Cell cell : testCells)
@@ -259,24 +259,24 @@ public final class CellTier
 
 	/**
 	 * Returns the development cells of a lineage: each test's weakest cell, plus every cell in which a
-	 * certification attempt of the lineage adopted a failure, every cell that ended an attempt of the lineage below
-	 * control or below incumbent, and every stress cell in which a failure group of the lineage reproduced.
+	 * prompt certification attempt of the lineage adopted a failure, every cell that ended an attempt of the lineage
+	 * below control or below incumbent, and every stress cell in which a failure group of the lineage reproduced.
 	 *
 	 * @param contract the lineage's confirmed contract
 	 * @param lineage the lineage's number
-	 * @param attempts the campaign's certification attempts
+	 * @param attempts the campaign's prompt certification attempts
 	 * @return the cells, in contract order, each cell under the tool-output stress limit right after its contract cell
 	 * @throws NullPointerException if any of the arguments are null
-	 * @throws IllegalArgumentException if the contract has no certification scope
+	 * @throws IllegalArgumentException if the contract has no prompt certification scope
 	 */
-	public static List<Cell> developmentCells(Contract contract, int lineage, List<CertificationAttempt> attempts)
+	public static List<Cell> developmentCells(Contract contract, int lineage, List<PromptCertificationAttempt> attempts)
 	{
 		requireThat(contract, "contract").isNotNull();
 		requireThat(attempts, "attempts").isNotNull();
 		Set<String> cells = new HashSet<>();
 		for (Cell cell : weakestCells(contract))
 			cells.add(cell.id());
-		for (CertificationAttempt attempt : attempts)
+		for (PromptCertificationAttempt attempt : attempts)
 		{
 			if (attempt.lineage() != lineage)
 				continue;
@@ -416,7 +416,7 @@ public final class CellTier
 	}
 
 	/**
-	 * Returns the open cells of a running certification attempt: in each test, its development cells, and each
+	 * Returns the open cells of a running prompt certification attempt: in each test, its development cells, and each
 	 * other cell of the attempt once the same test's development cells and lower cells in its harness are
 	 * certified.
 	 * <p>
@@ -432,7 +432,7 @@ public final class CellTier
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IllegalArgumentException if the contract lacks a cell of the attempt
 	 */
-	static List<Cell> openCells(Campaign campaign, CertificationAttempt attempt)
+	static List<Cell> openCells(Campaign campaign, PromptCertificationAttempt attempt)
 	{
 		requireThat(campaign, "campaign").isNotNull();
 		requireThat(attempt, "attempt").isNotNull();
@@ -442,8 +442,8 @@ public final class CellTier
 		for (String id : attempt.procedure().cells())
 		{
 			cells.add(profiles.findCell(id).orElseThrow(() -> new IllegalArgumentException("The contract lacks " +
-				"the cell '" + id + "' of certification attempt " + attempt.index())));
-			if (DecisionTable.cellDecision(attempt, id) == DecisionTable.CellDecision.CERTIFIED)
+				"the cell '" + id + "' of prompt certification attempt " + attempt.index())));
+			if (DecisionTable.cellDecision(attempt, id) == DecisionTable.CellDecision.PROMPT_CERTIFIED)
 				certified.add(id);
 		}
 		Set<String> development = new HashSet<>(developmentCellIds(campaign));

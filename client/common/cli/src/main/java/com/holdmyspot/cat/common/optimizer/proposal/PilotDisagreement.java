@@ -7,7 +7,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 /**
  * A pilot trial on which the two verdicts of the cheapest evaluator tier differed.
  * <p>
- * The difference is shown to the user and never fails a certification.
+ * The difference is shown to the user and never fails a prompt certification.
  * <p>
  * <b>Thread Safety:</b> This class is immutable and thread-safe.
  *

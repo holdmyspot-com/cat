@@ -8,7 +8,7 @@ import com.holdmyspot.cat.common.optimizer.statistics.DecisionBoundaries;
 import com.holdmyspot.cat.common.optimizer.statistics.SignificanceLevel;
 
 /**
- * Maps adopted formal counts to cell and certification-attempt decisions, then selects the campaign action.
+ * Maps adopted formal counts to cell and prompt-certification-attempt decisions, then selects the campaign action.
  * <p>
  * A cell tests one prompt test with one model and reasoning effort. Decisions use each cell's adopted counts and the
  * attempt's fixed boundaries; this class does not change the attempt or campaign.
@@ -16,7 +16,7 @@ import com.holdmyspot.cat.common.optimizer.statistics.SignificanceLevel;
 public final class DecisionTable
 {
 	/**
-	 * The decision for one cell of a certification attempt.
+	 * The decision for one cell of a prompt certification attempt.
 	 */
 	public enum CellDecision
 	{
@@ -27,13 +27,13 @@ public final class DecisionTable
 		/**
 		 * The cell certifies.
 		 */
-		CERTIFIED,
+		PROMPT_CERTIFIED,
 		/**
 		 * The cell's pass rate is clearly below the minimum pass rate.
 		 */
 		CLEARLY_BELOW,
 		/**
-		 * The cell reached its outcome cap without certification or a clearly-below decision.
+		 * The cell reached its outcome cap without prompt certification or a clearly-below decision.
 		 */
 		CAP_REACHED,
 		/**
@@ -55,7 +55,7 @@ public final class DecisionTable
 	}
 
 	/**
-	 * The state of a certification attempt.
+	 * The state of a prompt certification attempt.
 	 */
 	public enum AttemptDecision
 	{
@@ -64,13 +64,13 @@ public final class DecisionTable
 		 */
 		UNDECIDED,
 		/**
-		 * Every cell certified and none is proven worse than the incumbent.
+		 * Every cell prompt certified and none is proven worse than the incumbent.
 		 */
-		CERTIFIED,
+		PROMPT_CERTIFIED,
 		/**
-		 * Every cell certified and at least one is proven worse than the incumbent.
+		 * Every cell prompt certified and at least one is proven worse than the incumbent.
 		 */
-		CERTIFIED_PROVEN_WORSE,
+		PROMPT_CERTIFIED_PROVEN_WORSE,
 		/**
 		 * At least one cell's pass rate is clearly below the minimum pass rate.
 		 */
@@ -101,7 +101,7 @@ public final class DecisionTable
 		 */
 		CONTINUE,
 		/**
-		 * Deliver the certified candidate automatically.
+		 * Deliver the prompt certified candidate automatically.
 		 */
 		DELIVER,
 		/**
@@ -145,7 +145,7 @@ public final class DecisionTable
 		requireThat(boundaries, "boundaries").isNotNull();
 		requireThat(counts, "counts").isNotNull();
 		if (boundaries.certifies(counts.passes(), counts.failures()))
-			return CellDecision.CERTIFIED;
+			return CellDecision.PROMPT_CERTIFIED;
 		if (boundaries.isClearlyBelow(counts.passes(), counts.failures()))
 			return CellDecision.CLEARLY_BELOW;
 		if (counts.outcomes() >= boundaries.cap())
@@ -156,9 +156,9 @@ public final class DecisionTable
 	}
 
 	/**
-	 * Decides one cell of a certification attempt from its adopted formal counts, control comparisons and incumbent
-	 * comparisons. Once the cell's minimum-pass-rate part certified, later formal failures do not undo it. The cell
-	 * then is below control once any assertion's control comparison is, and otherwise below incumbent once any
+	 * Decides one cell of a prompt certification attempt from its adopted formal counts, control comparisons and
+	 * incumbent comparisons. Once the cell's minimum-pass-rate part certified, later formal failures do not undo it. The
+	 * cell then is below control once any assertion's control comparison is, and otherwise below incumbent once any
 	 * assertion's incumbent comparison is. It certifies once every assertion's control and incumbent comparisons
 	 * passed, and reaches its cap once its formal outcomes reach the cap and each has its trial of every kind whose
 	 * comparisons have not all passed. Before that, it is out of reach once some undecided comparison cannot pass
@@ -172,7 +172,7 @@ public final class DecisionTable
 	 * @throws NullPointerException if {@code attempt} or {@code cell} are null
 	 * @throws IllegalArgumentException if the attempt's procedure has no cell identified by {@code cell}
 	 */
-	public static CellDecision cellDecision(CertificationAttempt attempt, String cell)
+	public static CellDecision cellDecision(PromptCertificationAttempt attempt, String cell)
 	{
 		requireThat(attempt, "attempt").isNotNull();
 		requireThat(cell, "cell").isNotNull();
@@ -184,9 +184,9 @@ public final class DecisionTable
 		if (!control.isComparing())
 		{
 			CellDecision minimum = minimumDecision(boundaries, counts);
-			if (minimum == CellDecision.CERTIFIED)
+			if (minimum == CellDecision.PROMPT_CERTIFIED)
 			{
-				// The paired comparisons start when the adopted outcome that certified the minimum-pass-rate part
+				// The paired comparisons start when the adopted outcome that prompt certified the minimum-pass-rate part
 				// is adopted
 				return CellDecision.UNDECIDED;
 			}
@@ -201,7 +201,7 @@ public final class DecisionTable
 		boolean controlPassed = isEveryPassed(control, level);
 		boolean incumbentPassed = isEveryPassed(incumbent, level);
 		if (controlPassed && incumbentPassed)
-			return CellDecision.CERTIFIED;
+			return CellDecision.PROMPT_CERTIFIED;
 		if (counts.outcomes() >= boundaries.cap() && (controlPassed || control.unpaired().isEmpty()) &&
 			(incumbentPassed || incumbent.unpaired().isEmpty()))
 		{
@@ -283,7 +283,7 @@ public final class DecisionTable
 	 * Indicates whether the candidate is below the reference trials in any of a pairing's comparisons.
 	 *
 	 * @param pairing the pairing
-	 * @param level the attempt's certification level
+	 * @param level the attempt's prompt certification level
 	 * @return {@code true} if some assertion's comparison is below
 	 */
 	private static boolean isAnyBelow(Pairing pairing, SignificanceLevel level)
@@ -300,7 +300,7 @@ public final class DecisionTable
 	 * Indicates whether every comparison of a pairing passed.
 	 *
 	 * @param pairing the pairing
-	 * @param level the attempt's certification level
+	 * @param level the attempt's prompt certification level
 	 * @return {@code true} if every assertion's comparison passed, including when the pairing compares nothing
 	 */
 	private static boolean isEveryPassed(Pairing pairing, SignificanceLevel level)
@@ -314,13 +314,13 @@ public final class DecisionTable
 	}
 
 	/**
-	 * Decides a certification attempt from its adopted counts.
+	 * Decides a prompt certification attempt from its adopted counts.
 	 *
 	 * @param attempt the attempt
 	 * @return the decision
 	 * @throws NullPointerException if {@code attempt} is null
 	 */
-	public static AttemptDecision attemptDecision(CertificationAttempt attempt)
+	public static AttemptDecision attemptDecision(PromptCertificationAttempt attempt)
 	{
 		requireThat(attempt, "attempt").isNotNull();
 		boolean inconclusive = false;
@@ -352,7 +352,7 @@ public final class DecisionTable
 					allCertified = false;
 				}
 				case UNDECIDED -> allCertified = false;
-				case CERTIFIED ->
+				case PROMPT_CERTIFIED ->
 				{
 					if (isProvenWorse(attempt, cell))
 						provenWorse = true;
@@ -366,8 +366,8 @@ public final class DecisionTable
 		if (!allCertified)
 			return AttemptDecision.UNDECIDED;
 		if (provenWorse)
-			return AttemptDecision.CERTIFIED_PROVEN_WORSE;
-		return AttemptDecision.CERTIFIED;
+			return AttemptDecision.PROMPT_CERTIFIED_PROVEN_WORSE;
+		return AttemptDecision.PROMPT_CERTIFIED;
 	}
 
 	/**
@@ -384,8 +384,8 @@ public final class DecisionTable
 		return switch (decision)
 		{
 			case UNDECIDED -> Action.CONTINUE;
-			case CERTIFIED -> Action.DELIVER;
-			case CERTIFIED_PROVEN_WORSE -> Action.AWAIT_TRADE_OFF;
+			case PROMPT_CERTIFIED -> Action.DELIVER;
+			case PROMPT_CERTIFIED_PROVEN_WORSE -> Action.AWAIT_TRADE_OFF;
 			case BELOW_MINIMUM, BELOW_CONTROL, BELOW_INCUMBENT, INCONCLUSIVE ->
 			{
 				if (qualifiesForKeep)
@@ -405,7 +405,7 @@ public final class DecisionTable
 	 * @throws NullPointerException if {@code attempt} or {@code cell} are null
 	 * @throws IllegalArgumentException if the attempt's procedure has no cell identified by {@code cell}
 	 */
-	public static boolean isProvenBetter(CertificationAttempt attempt, String cell)
+	public static boolean isProvenBetter(PromptCertificationAttempt attempt, String cell)
 	{
 		requireThat(attempt, "attempt").isNotNull();
 		requireThat(cell, "cell").isNotNull();
@@ -425,7 +425,7 @@ public final class DecisionTable
 	 * @throws NullPointerException if {@code attempt} or {@code cell} are null
 	 * @throws IllegalArgumentException if the attempt's procedure has no cell identified by {@code cell}
 	 */
-	public static boolean isProvenWorse(CertificationAttempt attempt, String cell)
+	public static boolean isProvenWorse(PromptCertificationAttempt attempt, String cell)
 	{
 		requireThat(attempt, "attempt").isNotNull();
 		requireThat(cell, "cell").isNotNull();
@@ -443,9 +443,9 @@ public final class DecisionTable
 	 * @return the boundaries
 	 * @throws IllegalArgumentException if the attempt's procedure has no cell identified by {@code cell}
 	 */
-	private static ComparisonBoundaries comparison(CertificationAttempt attempt, String cell)
+	private static ComparisonBoundaries comparison(PromptCertificationAttempt attempt, String cell)
 	{
-		CertificationProcedure procedure = attempt.procedure();
+		PromptCertificationProcedure procedure = attempt.procedure();
 		return procedure.boundaries().comparisons().get(procedure.position(cell));
 	}
 }

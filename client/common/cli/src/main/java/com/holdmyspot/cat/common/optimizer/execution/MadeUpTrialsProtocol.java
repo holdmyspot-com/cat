@@ -139,7 +139,7 @@ public final class MadeUpTrialsProtocol
 
 	/**
 	 * Builds the request that asks the contract author for the one trial that takes the place of a voided or repeated
-	 * assertion certification trial. The request holds the class and kind of that trial and nothing else about it.
+	 * trial of assertion certification. The request holds the class and kind of that trial and nothing else about it.
 	 *
 	 * @param directory  the existing, empty directory that the session works in
 	 * @param profile    the profile that the contract author's sessions run in

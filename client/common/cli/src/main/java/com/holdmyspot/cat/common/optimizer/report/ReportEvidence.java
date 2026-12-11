@@ -26,8 +26,8 @@ import java.util.Map;
  *   {@code null} if none did
  * @param sharedHoldUntil the end of the hold on the harness's shared capacity, which stops the trials of every
  *   campaign of the harness, or {@code null} if none lasts
- * @param certifiedEnvironment the environment that the campaign's delivered certification was measured in, which the
- *   report shows, or {@code null} if the campaign delivered none
+ * @param certifiedEnvironment the environment that the campaign's delivered prompt certification was measured in, which
+ *   the report shows, or {@code null} if the campaign delivered none
  * @param pilotUnfinished {@code true} if a command ran the campaign's guard pilot for one slice and left it with
  *   trials to run, so that the host agent repeats the command and the campaign is {@code running} even though it waits
  *   for its first confirmation
@@ -45,7 +45,7 @@ import java.util.Map;
  */
 public record ReportEvidence(List<AssumptionCheck.Observation> observations, boolean symbolicLinks,
 	boolean interrupted, String infrastructureFailure, Instant sharedHoldUntil,
-	CertifiedEnvironment certifiedEnvironment, boolean pilotUnfinished, LintReport lint,
+	PromptCertifiedEnvironment certifiedEnvironment, boolean pilotUnfinished, LintReport lint,
 	TokenUsageProfile tokenUsage, List<AuditEntry> auditQueue, List<AuditLog.AuditCount> auditCounts,
 	List<PilotAgreement> pilotAgreements,
 	Map<Harness, Map<String, AssertionEvaluatorTierResolution>> currentEvaluators)
@@ -63,7 +63,7 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	 * @param interrupted {@code true} if work stopped and can resume
 	 * @param infrastructureFailure the precise failure that stopped work, or {@code null} if none did
 	 * @param sharedHoldUntil the end of the hold on the harness's shared capacity, or {@code null} if none lasts
-	 * @param certifiedEnvironment the environment that the campaign's delivered certification was measured in, or
+	 * @param certifiedEnvironment the environment that the campaign's delivered prompt certification was measured in, or
 	 *   {@code null} if the campaign delivered none
 	 * @param pilotUnfinished {@code true} if a command left the campaign's guard pilot with trials to run
 	 * @param lint how far lint got with each prompt test before confirmation, or {@code null} if the report shows no
@@ -95,7 +95,7 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	}
 
 	/**
-	 * Creates evidence without a hold on the harness's shared capacity or a delivered certification.
+	 * Creates evidence without a hold on the harness's shared capacity or a delivered prompt certification.
 	 *
 	 * @param observations the adopted outcomes of the reported phase, each with the concurrency level it ran at
 	 * @param symbolicLinks {@code true} if staging replaced symbolic links with copies of their targets
@@ -125,13 +125,13 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	}
 
 	/**
-	 * Returns this evidence with the campaign's delivered certification.
+	 * Returns this evidence with the campaign's delivered prompt certification.
 	 *
-	 * @param certifiedEnvironment the environment that the delivered certification was measured in, or {@code null}
-	 *   if the campaign delivered none
+	 * @param certifiedEnvironment the environment that the delivered prompt certification was measured in, or {@code
+	 *   null} if the campaign delivered none
 	 * @return the evidence
 	 */
-	public ReportEvidence withCertifiedEnvironment(CertifiedEnvironment certifiedEnvironment)
+	public ReportEvidence withCertifiedEnvironment(PromptCertifiedEnvironment certifiedEnvironment)
 	{
 		return new ReportEvidence(observations, symbolicLinks, interrupted,
 			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage, auditQueue,

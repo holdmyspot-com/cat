@@ -50,7 +50,7 @@ final class ReportSummary
 	{
 		if (testCases.isEmpty())
 			return;
-		lines.add("Development test cases added after certification attempts with formal failures (development " +
+		lines.add("Development test cases added after prompt certification attempts with formal failures (development " +
 			"draws only; the contract, its claims and formal draws are unchanged):");
 		for (AddedTestCaseReport testCase : testCases)
 		{
@@ -296,8 +296,8 @@ final class ReportSummary
 		lines.add("Limitations:");
 		for (String limitation : report.limitations())
 		{
-			// The certified environment block already ends with the host machine limitation
-			if (report.certifiedEnvironment() == null || !limitation.equals(CertifiedEnvironment.MACHINE_LIMITATION))
+			// The prompt certified environment block already ends with the host machine limitation
+			if (report.certifiedEnvironment() == null || !limitation.equals(PromptCertifiedEnvironment.MACHINE_LIMITATION))
 				lines.add("  - " + limitation);
 		}
 		return String.join("\n", lines);
@@ -323,7 +323,7 @@ final class ReportSummary
 	}
 
 	/**
-	 * Describes a certification attempt's outcome, its applicability and the conditions it leaves unchecked.
+	 * Describes a prompt certification attempt's outcome, its applicability and the conditions it leaves unchecked.
 	 *
 	 * @param lines receives the text's lines
 	 * @param attempt the attempt
@@ -379,7 +379,7 @@ final class ReportSummary
 	}
 
 	/**
-	 * Adds the certification scope and each test's weakest cell and development cells.
+	 * Adds the prompt certification scope and each test's weakest cell and development cells.
 	 *
 	 * @param lines the lines
 	 * @param tier the cells, or {@code null} before a contract is confirmed
@@ -391,7 +391,7 @@ final class ReportSummary
 			lines.add("Weakest cells: not yet fixed; confirmation fixes them from the capability ranking");
 			return;
 		}
-		lines.add("Certification scope: " + EnumNames.lowerCase(tier.scope()).replace('_', ' ') + " (" +
+		lines.add("Prompt certification scope: " + EnumNames.lowerCase(tier.scope()).replace('_', ' ') + " (" +
 			tier.scopeCells() + " cells)");
 		for (CellTierReport.TestCells cells : tier.tests())
 		{

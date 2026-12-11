@@ -5,7 +5,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Allocation;
 import com.holdmyspot.cat.common.optimizer.campaign.AllocationRule;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.CampaignEvent;
-import com.holdmyspot.cat.common.optimizer.campaign.CertificationAttempt;
+import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationAttempt;
 import com.holdmyspot.cat.common.optimizer.campaign.FailedAssertion;
 import com.holdmyspot.cat.common.optimizer.campaign.LogicalTrial;
 import com.holdmyspot.cat.common.optimizer.campaign.Purpose;
@@ -97,7 +97,7 @@ final class TransitionSteps
 				campaign.incumbent().snapshot(), cell, null, allocation);
 			case FORMAL ->
 			{
-				CertificationAttempt attempt = campaign.runningAttempt().orElseThrow();
+				PromptCertificationAttempt attempt = campaign.runningAttempt().orElseThrow();
 				yield new Admission.Assign(purpose, attempt.index(), attempt.candidate().snapshot(), cell, null,
 					allocation);
 			}
@@ -264,7 +264,7 @@ final class TransitionSteps
 	 */
 	static Campaign assignReference(Campaign campaign, Reference reference, String cell)
 	{
-		CertificationAttempt attempt = campaign.runningAttempt().orElseThrow();
+		PromptCertificationAttempt attempt = campaign.runningAttempt().orElseThrow();
 		int inFlight = 0;
 		for (LogicalTrial trial : campaign.trials())
 		{
