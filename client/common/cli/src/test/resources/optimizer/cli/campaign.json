@@ -293,7 +293,32 @@
 			},
 			"limitations" : [ "Only the English prompts are covered." ],
 			"minimum_pass_rate" : 0.95,
-			"salt" : 19
+			"salt" : 19,
+			"evaluator_settings" : [ {
+				"harness" : "claude",
+				"test_id" : "formatting",
+				"assertion_id" : "uses_requested_tone",
+				"agent" : "assertion-evaluator-xhigh",
+				"model" : "evaluator-model",
+				"effort" : "high",
+				"reason" : "no_cheaper_tier_passed"
+			}, {
+				"harness" : "claude",
+				"test_id" : "plain_list",
+				"assertion_id" : "keeps_requested_tone",
+				"agent" : "assertion-evaluator-xhigh",
+				"model" : "evaluator-model",
+				"effort" : "high",
+				"reason" : "no_cheaper_tier_passed"
+			}, {
+				"harness" : "claude",
+				"test_id" : "safety",
+				"assertion_id" : "asks_before_deleting",
+				"agent" : "assertion-evaluator-xhigh",
+				"model" : "evaluator-model",
+				"effort" : "high",
+				"reason" : "no_cheaper_tier_passed"
+			} ]
 		},
 		"contract_hash" : "cc8321d6375c494d043fdd0260f21bc0ec51dacc9f6abb7f909cdcd3041b78bf",
 		"development_stream" : {
