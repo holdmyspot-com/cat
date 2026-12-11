@@ -11065,6 +11065,14 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Exit:** the routing and audience tests pass; gate 1 passes; a `requirements-*` review approves before integration.
 - **Status:** not started.
 
+### WI-314 — A prompt author whose manifest ranges do not match the actual changed hunks gets the actual hunks and one correction turn (defect found 2026-12-11 in the E5 campaign)
+
+- **Problem:** the prompt author must compute zero-based, end-exclusive hunk ranges of an exact-byte LCS diff by hand. In the E5 campaign five authors edited `AGENTS.md` correctly but wrote ranges that were off by one or split one hunk in two, and `PromptAuthorManifest` (`PromptAuthorManifest.java:275-304`, `HunkEvidence.covers`) rejected them with "Manifest range contains no changed hunk" and "Uncited changed hunk". The one correction turn (`PromptAuthorPrompt.correction`) covers only an unreadable report or an unknown requirement id, so a range error is never sent back, and the rejection message carries no coordinates. `promptAuthorFailures` counts every failure and a success never resets it, so three scattered failures stop the campaign.
+- **Change:** in the existing single correction turn, also run the coverage check against the session's effects, and when a hunk violation exists, tell the author each actual hunk's id and four numbers plus the ranges that did not match, so it can correct them in the same session. The "Uncited changed hunk" message names the actual hunk's coordinates. Tests first: `PromptAuthorManifestTest` pins the off-by-one and the split-hunk inputs; `DriverTest` (modelled on `uncitedHunkRetainedAndRetried`) scripts an author reply with an off-by-one `after_start` followed by a corrected reply and asserts a candidate is submitted and `promptAuthorFailures` does not rise; `PromptAuthorTest` covers the follow-up turn. The executor first confirms that `SessionResult.Completed.effects()` is filled in when the follow-up runs. Stronger alternative (CAT lists the hunks and the author cites them by id, so it no longer computes coordinates) is a design change and needs a ruling; do not implement it.
+- **Tier and dependencies:** `executor-high`; edits the prompt author modules and their tests only.
+- **Exit:** the failing-first tests pass; an uncached clean verify; gate 1 passes; a `requirements-*` review approves.
+- **Status:** not started.
+
 ### WI-303 — A release command that measures the tiers and writes the bundled tier mapping (queued by WI-301, 2026-12-09)
 
 - **Problem:** WI-301 removed the generator's command-line entry point, which read the stored mapping that no longer exists. `BundledTierMappingGenerator.generate` now measures every problem type through an injected `Measurer` and writes nothing when a problem type found no passing tier, but no command builds the `Measurer` from live sessions, so both bundled files are still empty and every campaign runs every problem type at `high`.
