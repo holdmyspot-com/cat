@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementIdentity;
 import com.holdmyspot.cat.common.optimizer.contract.Cell;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
@@ -87,6 +88,7 @@ public final class LintTrials
 	private final SessionPort sessions;
 	private final Map<Harness, SessionPort> harnesses;
 	private final WorkspacePort workspace;
+	private final AssertionEvaluatorTierResolution ownerEvaluator;
 	private final Path target;
 	private final GuardPilot.DirectoryRemoval directoryRemoval;
 	private final EvaluatorProtocol evaluator;
@@ -98,6 +100,7 @@ public final class LintTrials
 	 * Creates the runner.
 	 *
 	 * @param sessions   starts evaluators, and the trials of a harness without its own port
+	 * @param ownerEvaluator the owner's xhigh-tier evaluator, which decides every lint trial
 	 * @param harnesses starts the trials of each harness that has its own port
 	 * @param workspace  stages the sources
 	 * @param target     the normalized project-relative path of the target prompt file
@@ -109,10 +112,12 @@ public final class LintTrials
 	 * @throws IllegalArgumentException if {@code target} is absolute or not normalized, or {@code ceiling} is not
 	 *                                  positive
 	 */
-	public LintTrials(SessionPort sessions, Map<Harness, SessionPort> harnesses, WorkspacePort workspace, Path target,
-		EvaluatorProtocol evaluator, VerdictRecords verdicts, JsonMapper json, int ceiling)
+	public LintTrials(SessionPort sessions, AssertionEvaluatorTierResolution ownerEvaluator,
+		Map<Harness, SessionPort> harnesses, WorkspacePort workspace, Path target, EvaluatorProtocol evaluator,
+		VerdictRecords verdicts, JsonMapper json, int ceiling)
 	{
 		requireThat(sessions, "sessions").isNotNull();
+		requireThat(ownerEvaluator, "ownerEvaluator").isNotNull();
 		requireThat(harnesses, "harnesses").isNotNull();
 		requireThat(workspace, "workspace").isNotNull();
 		FileInventory.requireInventoryPath(target, "target");
@@ -122,6 +127,7 @@ public final class LintTrials
 		requireThat(json, "json").isNotNull();
 		requireThat(ceiling, "ceiling").isPositive();
 		this.sessions = sessions;
+		this.ownerEvaluator = ownerEvaluator;
 		this.harnesses = Map.copyOf(harnesses);
 		this.workspace = workspace;
 		this.target = target;
@@ -259,8 +265,8 @@ public final class LintTrials
 				batch.stagedOn(harnessSources);
 			}
 			Map<String, LintResult> reserved = places;
-			new TrialRun(sessions, target, evaluator, verdicts, directoryRemoval, ceiling, NOUN, contract, batches,
-				() -> checkpoint.save(snapshot(reserved, batches)), slice).run();
+			new TrialRun(sessions, ownerEvaluator, target, evaluator, verdicts, directoryRemoval, ceiling, NOUN, contract,
+				batches, () -> checkpoint.save(snapshot(reserved, batches)), slice).run();
 		}
 		for (LintBatch batch : batches)
 			places.put(batch.key(), batch.result());
@@ -426,7 +432,8 @@ public final class LintTrials
 			}
 			reused = reusable(earlier, plan, pending.keySet(), obsolete);
 		}
-		LintBatch batch = new LintBatch(test, cell, conditions, testCases, plan, reused, pending, contract.evaluator());
+		LintBatch batch = new LintBatch(test, cell, conditions, testCases, plan, reused, pending,
+			contract.evaluator().withResolution(ownerEvaluator));
 		if (earlier != null)
 		{
 			String pause = retainedPause(earlier, pending);
@@ -760,7 +767,7 @@ public final class LintTrials
 		 * @param plan          the digest of everything that shapes each trial's session, by position
 		 * @param reused        the earlier trial of each position that is decided again on its record
 		 * @param undecided     the earlier recovery state that the trials keep, by position
-		 * @param evaluatorProfile  the contract's evaluator
+		 * @param evaluatorProfile  the evaluator under the owner's xhigh-tier model and effort
 		 */
 		LintBatch(PromptTest test, Cell cell, LintHarness conditions, List<TestCase> testCases, List<Sha256> plan,
 			Map<Integer, LintTrial> reused, Map<Integer, PilotTrialRecovery> undecided,

@@ -217,6 +217,7 @@ final class ReportJson
 			element.put("model", certification.model());
 			element.put("effort", certification.effort());
 			putText(element, "reason", certification.reason());
+			putText(element, "stale", certification.stale());
 			if (certification.xhigh())
 			{
 				element.putNull("certification_trials");

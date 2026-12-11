@@ -63,6 +63,8 @@ import com.holdmyspot.cat.common.optimizer.cli.Commands;
 import com.holdmyspot.cat.common.optimizer.cli.OptimizerCore;
 import com.holdmyspot.cat.common.optimizer.cli.PromptOptimizerCli;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorSetting;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.PromptConfiguration;
@@ -71,7 +73,6 @@ import com.holdmyspot.cat.common.optimizer.contract.PromptTestFiles;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestLocations;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestValue;
-import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.TrialPlugin;
 import com.holdmyspot.cat.common.optimizer.contract.ValuesFile;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveryResult.Delivered;
@@ -302,14 +303,33 @@ public final class OptimizerCoreTest
 	private static Project project(TemporaryDirectories scope, Harness owner, boolean confirmed)
 		throws IOException, CommandRefusedException
 	{
+		Contract contract = null;
+		if (confirmed)
+			contract = ContractFixtures.contract();
+		return project(scope, owner, contract);
+	}
+
+	/**
+	 * Creates a project with one campaign that a harness started.
+	 *
+	 * @param scope removes the project
+	 * @param owner the harness that started the campaign
+	 * @param contract the contract that the campaign confirmed, or {@code null} if it waits for its first
+	 * @return the project
+	 * @throws IOException if the project cannot be written
+	 * @throws CommandRefusedException if the project is not a Git repository
+	 */
+	private static Project project(TemporaryDirectories scope, Harness owner, Contract contract)
+		throws IOException, CommandRefusedException
+	{
 		Path root = scope.add(Files.createTempDirectory("optimizer-core")).toRealPath();
 		Files.createDirectory(root.resolve(".git"));
 		Path target = root.resolve("CLAUDE.md");
 		Files.writeString(target, "Be brief.\n");
 		Header header = new Header("campaign-1", root, target, owner, Lifecycle.ACTIVE);
 		Builder builder = new Builder().header(header);
-		if (confirmed)
-			builder = builder.confirmed();
+		if (contract != null)
+			builder = builder.confirmed(contract, 1);
 		Campaign campaign = builder.build();
 		try (TestOptimizerCommandScope<FakeSessionPort> command = TestOptimizerCommandScope.of(owner, root))
 		{
@@ -491,7 +511,9 @@ public final class OptimizerCoreTest
 
 	/**
 	 * Verifies that the status of a campaign reports the tokens that its recorded sessions used, by stage, role and
-	 * tier, against the evaluator profile that the campaign's contract froze, whichever harness reports it.
+	 * tier, against the xhigh evaluator of the harness that started the campaign, and that another harness that cannot
+	 * resolve that evaluator reports the counts without a binding instead of binding them to the evaluator that the
+	 * campaign's contract froze.
 	 */
 	@Test
 	public void statusReportsTheTokenUsageProfile() throws Exception
@@ -519,7 +541,50 @@ public final class OptimizerCoreTest
 				requireThat(profile.total().counted(), "counted").isEqualTo(1);
 				requireThat(profile.total().input(), "input").isEqualTo(100L);
 				requireThat(profile.withoutCounts().size(), "withoutCounts").isEqualTo(1);
-				requireThat(profile.bindings().keySet(), "bindings").isEqualTo(Set.of(Harness.CLAUDE));
+				requireThat(profile.bindings(), "bindings").isEmpty();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the xhigh row of another harness's campaign is bound to the model and effort that the xhigh
+	 * evaluator agent of that harness resolves to now, not to the evaluator profile that the campaign's contract froze.
+	 */
+	@Test
+	public void peerXhighRowFollowsItsCurrentAgent() throws Exception
+	{
+		// Requirement: R-L32
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Project project = project(scope, Harness.CLAUDE);
+			TrialProfile peerXhigh = new AssertionEvaluatorTierResolution(AssertionEvaluatorTiers.XHIGH_AGENT,
+				"codex-xhigh", "xhigh").profile();
+			try (TestOptimizerCommandScope<FakeSessionPort> command = project.scope(Harness.CLAUDE))
+			{
+				CampaignStore store = OptimizerCommandScopeSecrets.getOptimizerCommandScopeAccess().store(command);
+				Campaign campaign = store.load(project.campaign()).orElseThrow();
+				TrialProfile frozen = campaign.contract().evaluator().profile();
+				requireThat(frozen, "frozen").isNotEqualTo(peerXhigh);
+				store.appendSessionUsage(project.campaign(), new SessionUsageRecord(Harness.CLAUDE,
+					OptimizationStage.CERTIFICATION, "evaluator", null, "session-1", frozen.model(), frozen.effort(),
+					null));
+				store.appendSessionUsage(project.campaign(), new SessionUsageRecord(Harness.CLAUDE,
+					OptimizationStage.CERTIFICATION, "evaluator", null, "session-2", peerXhigh.model(),
+					peerXhigh.effort(), null));
+			}
+			try (TestOptimizerCommandScope<FakeSessionPort> command = project.scope(Harness.CODEX))
+			{
+				command.usePeerArtifact(project.root().resolve("installed-peer"));
+				command.launchProcesses(builder ->
+				{
+					List<String> args = builder.command().subList(1, builder.command().size());
+					requireThat(args.getFirst(), "command").isEqualTo("--resolve-profile");
+					return peerProfile(args.get(args.indexOf("--agent") + 1));
+				});
+
+				TokenUsageProfile profile = new OptimizerCore(command).status(project.campaign()).status().tokenUsage();
+
+				requireThat(profile.bindings(), "bindings").isEqualTo(Map.of(Harness.CLAUDE, peerXhigh));
 				requireThat(profile.xhigh(Harness.CLAUDE).started(), "started").isEqualTo(2);
 				requireThat(profile.xhigh(Harness.CLAUDE).xhigh(), "xhigh").isEqualTo(1);
 			}
@@ -557,6 +622,65 @@ public final class OptimizerCoreTest
 				requireThat(profile.bindings(), "bindings").isEqualTo(Map.of(Harness.CLAUDE, xhigh.profile()));
 				requireThat(profile.xhigh(Harness.CLAUDE).started(), "started").isEqualTo(2);
 				requireThat(profile.xhigh(Harness.CLAUDE).xhigh(), "xhigh").isEqualTo(1);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the status shows, for an assertion of a contract that records no evaluator setting, the model and
+	 * effort that the xhigh evaluator agent resolves to now, and shows a certification as stale when its agent resolves
+	 * to another model or effort or no longer exists.
+	 */
+	@Test
+	public void statusShowsCurrentXhighAndStaleness() throws Exception
+	{
+		// Requirement: R-L32
+		AssertionEvaluatorTierResolution xhigh =
+			new AssertionEvaluatorTierResolution(AssertionEvaluatorTiers.XHIGH_AGENT, "xhigh-model", "max");
+		AssertionEvaluatorTierResolution low =
+			new AssertionEvaluatorTierResolution("assertion-evaluator-low", "low-model", "low");
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Contract legacy = ContractFixtures.contract();
+			PromptTest test = legacy.tests().getFirst();
+			String assertion = test.evaluatedAssertions().getFirst().id();
+			Contract settled = ContractFixtures.withEvaluatorSettings(legacy,
+				List.of(new AssertionEvaluatorSetting(Harness.CLAUDE, test.id(), assertion, low, null)));
+			Project legacyProject = project(scope, Harness.CLAUDE, legacy);
+			Project settledProject = project(scope, Harness.CLAUDE, settled);
+			try (TestOptimizerCommandScope<FakeSessionPort> command = legacyProject.scope(Harness.CLAUDE))
+			{
+				command.evaluatorTiers().define(xhigh);
+
+				List<EvaluatorCertification> certifications = new OptimizerCore(command).
+					status(legacyProject.campaign()).status().evaluators().certifications();
+
+				requireThat(certifications, "certifications").isNotEmpty();
+				for (EvaluatorCertification certification : certifications)
+				{
+					requireThat(certification.model(), "model").isEqualTo("xhigh-model");
+					requireThat(certification.effort(), "effort").isEqualTo("max");
+				}
+			}
+			try (TestOptimizerCommandScope<FakeSessionPort> command = settledProject.scope(Harness.CLAUDE))
+			{
+				command.evaluatorTiers().define(xhigh).define(
+					new AssertionEvaluatorTierResolution(low.agent(), "low-model-2", low.effort()));
+
+				EvaluatorCertification changed = new OptimizerCore(command).status(settledProject.campaign()).status().
+					evaluators().certifications().stream().filter(certification -> !certification.xhigh()).
+					findFirst().orElseThrow();
+
+				requireThat(changed.stale(), "changedStale").isEqualTo(
+					"assertion-evaluator-low now resolves to low-model-2 at low effort, not low-model at low effort");
+
+				command.evaluatorTiers().remove(low.agent());
+
+				EvaluatorCertification gone = new OptimizerCore(command).status(settledProject.campaign()).status().
+					evaluators().certifications().stream().filter(certification -> !certification.xhigh()).
+					findFirst().orElseThrow();
+
+				requireThat(gone.stale(), "goneStale").isEqualTo("assertion-evaluator-low no longer exists in claude");
 			}
 		}
 	}
@@ -3118,6 +3242,29 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Verifies that the proposal that {@code start} presents names the model and effort that the xhigh evaluator agent
+	 * resolves to now.
+	 */
+	@Test
+	public void proposalNamesTheCurrentXhighEvaluator() throws Exception
+	{
+		// Requirement: R-L32
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> derivation(_ ->
+			{
+			}));
+			TrialProfile xhigh = ContractFixtures.evaluator().profile();
+
+			CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
+
+			requireThat(proposalText(result), "proposal").
+				contains("- Xhigh-tier evaluator in claude: " + xhigh.label() + ", which decides an assertion that " +
+					"has no valid cheaper certification\n");
+		}
+	}
+
+	/**
 	 * Verifies that {@code start} derives a proposal, runs the guard pilot's control trials before presenting it,
 	 * persists both, and runs nothing else: the pilot's sessions spend no allowance and the proposal stays
 	 * unconfirmed.
@@ -3236,6 +3383,40 @@ public final class OptimizerCoreTest
 		}
 	}
 
+
+	/**
+	 * Checks that the held-out example checks that a paused retry runs use the model and effort that the owner's
+	 * xhigh-tier assertion evaluator resolves to when the retry runs, not the model and effort that the paused draft
+	 * recorded.
+	 *
+	 * @throws Exception if the model-free command or campaign fixture fails
+	 */
+	@Test
+	public void retriedExampleChecksUseCurrentXhighTier() throws Exception
+	{
+		// Requirement: R-L25
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation());
+			repository.sessions().evaluatorEnd = _ -> new SessionResult.Failed("The evaluator fixture stopped.", List.of());
+			CommandResult paused = repository.core().start(Path.of("CLAUDE.md"));
+			String id = paused.status().campaignId();
+			int failed = repository.sessions().requests(SessionRole.EVALUATOR).size();
+			AssertionEvaluatorTierResolution xhigh = new AssertionEvaluatorTierResolution("assertion-evaluator-xhigh",
+				"current-xhigh-model", "max");
+			repository.scope().evaluatorTiers().define(xhigh);
+			repository.sessions().evaluatorEnd = _ -> null;
+
+			repository.core().decide(id, Choice.RETRY, 0, 0);
+
+			Path evaluatorDirectory = repository.directory(id).resolve("held_out/assertion_evaluator");
+			List<SessionRequest> retried = assertionCheckRequests(repository, evaluatorDirectory).stream().
+				skip(failed).filter(request -> !request.turns().getFirst().startsWith("# Assertion lint")).toList();
+			requireThat(retried, "retried").isNotEmpty();
+			for (SessionRequest example : retried)
+				requireThat(example.profile(), "profile").isEqualTo(xhigh.profile());
+		}
+	}
 
 	/**
 	 * Checks that every assertion lint of a campaign runs at the highest tier that the bundled mapping gives the five

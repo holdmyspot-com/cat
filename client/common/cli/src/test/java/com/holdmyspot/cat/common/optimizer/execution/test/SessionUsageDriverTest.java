@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
 import com.holdmyspot.cat.common.optimizer.execution.Driver;
 import com.holdmyspot.cat.common.optimizer.execution.DriverContext;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgentResolution;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.ExtraPermissionSessions;
@@ -366,6 +367,38 @@ public final class SessionUsageDriverTest
 					requireThat(record.model(), "model").isEqualTo("support-model");
 					requireThat(record.effort(), "effort").isEqualTo("support-effort");
 				}
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a trial failure classifier that runs under no role agent runs under the model and effort that the
+	 * xhigh-tier assertion evaluator resolves to now, not under the model and effort that the contract froze.
+	 *
+	 * @throws IOException if the fixture cannot be used
+	 */
+	@Test
+	public void classifierUsesTheCurrentXhighProfile() throws IOException
+	{
+		// Requirement: R-L25
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("usage-classifier")),
+				developing().build());
+			harness.trials(_ -> harness.failed());
+			AssertionEvaluatorTierResolution current = new AssertionEvaluatorTierResolution(
+				AssertionEvaluatorTiers.XHIGH_AGENT, "current-xhigh-model", "max");
+			harness.evaluatorTiers().define(current);
+			try (Driver driver = Driver.open(harness.context(), DriverHarness.CAMPAIGN).orElseThrow())
+			{
+				harness.runUntil(driver, () -> harness.sessions().sessions().stream().
+					anyMatch(session -> session.request().role() == SessionRole.TRIAL_FAILURE_CLASSIFIER));
+
+				List<FakeSession> classifiers = harness.sessions().sessions().stream().
+					filter(session -> session.request().role() == SessionRole.TRIAL_FAILURE_CLASSIFIER).toList();
+				requireThat(classifiers, "classifiers").isNotEmpty();
+				for (FakeSession classifier : classifiers)
+					requireThat(classifier.request().profile(), "profile").isEqualTo(current.profile());
 			}
 		}
 	}

@@ -2778,6 +2778,63 @@ public final class StatusReportTest
 	}
 
 	/**
+	 * An assertion of a contract that records no evaluator setting is stated with the model and effort that the xhigh
+	 * evaluator agent resolves to now, not with the evaluator profile that the contract froze.
+	 */
+	@Test
+	public void legacyAssertionStatesCurrentXhigh()
+	{
+		// Requirement: R-L32
+		Harness harness = new Builder().build().header().harness();
+		AssertionEvaluatorTierResolution current =
+			new AssertionEvaluatorTierResolution("assertion-evaluator-xhigh", "current-model", "max");
+		TrialProfile frozen = ContractFixtures.evaluator().profile();
+		requireThat(frozen.model(), "frozen").isNotEqualTo(current.model());
+
+		StatusReport report = StatusReport.of(confirmedWithSettings(List.of()),
+			ReportEvidence.NONE.withCurrentEvaluators(Map.of(harness, Map.of(current.agent(), current))));
+
+		requireThat(report.claim(), "claim").contains("safety / asks_before_deleting in " + harness.commandName() +
+			": evaluated by the xhigh-tier evaluator (current-model at max effort), because " +
+			"confirmed_before_calibration");
+	}
+
+	/**
+	 * A certification whose agent resolves to another model or effort now, or no longer exists, is shown as stale with
+	 * that cause, and a certification whose agent still resolves to the recorded model and effort is not.
+	 */
+	@Test
+	public void staleCertificationIsShownToTheUser()
+	{
+		// Requirement: R-L32
+		Harness harness = new Builder().build().header().harness();
+		AssertionEvaluatorTierResolution recorded =
+			new AssertionEvaluatorTierResolution("assertion-evaluator-low", "haiku", "medium");
+		AssertionEvaluatorTierResolution xhigh =
+			new AssertionEvaluatorTierResolution("assertion-evaluator-xhigh", "fable", "high");
+		Campaign campaign = confirmedWithSettings(List.of(
+			new AssertionEvaluatorSetting(harness, "safety", "asks_before_deleting", recorded, null)));
+
+		StatusReport changed = StatusReport.of(campaign, ReportEvidence.NONE.withCurrentEvaluators(Map.of(harness,
+			Map.of(xhigh.agent(), xhigh, recorded.agent(),
+				new AssertionEvaluatorTierResolution(recorded.agent(), "haiku-2", "medium")))));
+		StatusReport gone = StatusReport.of(campaign,
+			ReportEvidence.NONE.withCurrentEvaluators(Map.of(harness, Map.of(xhigh.agent(), xhigh))));
+		StatusReport valid = StatusReport.of(campaign, ReportEvidence.NONE.withCurrentEvaluators(Map.of(harness,
+			Map.of(xhigh.agent(), xhigh, recorded.agent(), recorded))));
+		StatusReport unknown = StatusReport.of(campaign, ReportEvidence.NONE);
+
+		requireThat(changed.claim(), "changedClaim").contains("safety / asks_before_deleting in " +
+			harness.commandName() + ": evaluated by tier low (haiku at medium effort)").
+			contains("its certification is stale: assertion-evaluator-low now resolves to haiku-2 at medium effort");
+		requireThat(gone.claim(), "goneClaim").
+			contains("its certification is stale: assertion-evaluator-low no longer exists");
+		requireThat(valid.claim(), "validClaim").doesNotContain("stale");
+		requireThat(unknown.claim(), "unknownClaim").doesNotContain("stale");
+		requireThat(changed.toJson(JsonMapper.builder().build()).toString(), "changedJson").contains("stale");
+	}
+
+	/**
 	 * An xhigh-tier assertion whose setting records no reason says that no reason is recorded, rather than leaving the
 	 * reason out.
 	 */

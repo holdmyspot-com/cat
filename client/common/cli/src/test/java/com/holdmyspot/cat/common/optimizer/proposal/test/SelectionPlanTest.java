@@ -187,6 +187,56 @@ public final class SelectionPlanTest
 	}
 
 	/**
+	 * Verifies that the identity follows the assertion's tool and evaluator reason, and that a change to another
+	 * assertion's tool or reason leaves the identity as it was.
+	 */
+	@Test
+	public void identityFollowsTheToolAndTheReason()
+	{
+		// Requirement: R-L25
+		Contract original = SelectionFixtures.contractWithSecondAssertion("The summary states its tone.");
+		Contract withTool = SelectionFixtures.withToolAndReason(original, SelectionFixtures.ASSERTION_ID,
+			"forbidden-text tone", "A pattern cannot tell.");
+		Contract otherTool = SelectionFixtures.withToolAndReason(original, SelectionFixtures.ASSERTION_ID,
+			"forbidden-text mood", "A pattern cannot tell.");
+		Contract otherReason = SelectionFixtures.withToolAndReason(original, SelectionFixtures.ASSERTION_ID,
+			"forbidden-text tone", "A pattern misses synonyms.");
+
+		String plain = SelectionFixtures.identity(original, SelectionFixtures.ASSERTION_ID);
+		String tooled = SelectionFixtures.identity(withTool, SelectionFixtures.ASSERTION_ID);
+
+		requireThat(tooled, "withTool").isNotEqualTo(plain);
+		requireThat(SelectionFixtures.identity(otherTool, SelectionFixtures.ASSERTION_ID), "otherTool").
+			isNotEqualTo(tooled);
+		requireThat(SelectionFixtures.identity(otherReason, SelectionFixtures.ASSERTION_ID), "otherReason").
+			isNotEqualTo(tooled);
+		requireThat(SelectionFixtures.identity(withTool, SECOND_ID), "second").
+			isEqualTo(SelectionFixtures.identity(original, SECOND_ID));
+	}
+
+	/**
+	 * Verifies that a selection stays valid when only another assertion of its test changes its tool and evaluator
+	 * reason, and that the changed assertion's own selection becomes stale.
+	 *
+	 * @throws IOException if a tier cannot be resolved
+	 */
+	@Test
+	public void selectionSurvivesAnotherToolChange() throws IOException
+	{
+		// Requirement: R-L25
+		Contract before = SelectionFixtures.contractWithSecondAssertion("The summary states its tone.");
+		RecordedSelection first = SelectionFixtures.certified(before, SelectionFixtures.ASSERTION_ID, 0);
+		RecordedSelection second = SelectionFixtures.certified(before, SECOND_ID, 1);
+		Contract after = SelectionFixtures.withToolAndReason(before, SECOND_ID, "forbidden-text tone",
+			"A pattern cannot tell.");
+
+		SelectionPlan plan = SelectionPlan.of(after, Set.of(Harness.CLAUDE), List.of(first, second), UNCHANGED);
+
+		requireThat(plan.valid(), "valid").isEqualTo(List.of(first));
+		requireThat(plan.stale(), "stale").isEqualTo(List.of(second));
+	}
+
+	/**
 	 * Verifies that a certification whose agent now resolves to another model is stale, is not valid, and leaves the
 	 * assertion pending, and that so is one whose agent is gone.
 	 *

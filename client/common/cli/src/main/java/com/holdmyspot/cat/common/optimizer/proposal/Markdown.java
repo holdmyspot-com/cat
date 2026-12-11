@@ -7,9 +7,11 @@ import com.holdmyspot.cat.common.optimizer.campaign.CellTier;
 import com.holdmyspot.cat.common.optimizer.campaign.CellCounts;
 import com.holdmyspot.cat.common.optimizer.campaign.CertificationProcedure;
 import com.holdmyspot.cat.common.optimizer.campaign.Development;
+import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.CommitGate;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.Cell;
 import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
@@ -113,6 +115,7 @@ public final class Markdown
 	private final String goal;
 	private final LintState lint;
 	private final SelectionPlan selection;
+	private final Map<Harness, AssertionEvaluatorTierResolution> xhighEvaluators;
 	private final StringBuilder text = new StringBuilder(INITIAL_CAPACITY);
 
 	/**
@@ -138,13 +141,14 @@ public final class Markdown
 	 * @param goal what the user wants the target to achieve, or {@code null} if the user stated no goal
 	 * @param lint how far lint got with the prompt tests, or {@code null} if the proposal shows no lint results
 	 * @param selection the recorded evaluator selections and the assertions that have none that is valid
+	 * @param xhighEvaluators the model and effort that each harness's xhigh evaluator agent resolves to now
 	 */
 	Markdown(DerivedProposal derived, Contract contract, LinkReport links, Path controlFile,
 		int ceiling, Map<CertificationScope, Campaign> previews, List<String> caps,
 		CertificationStatus incumbent, Map<String, PilotResult> pilots, Map<String, DeliveredTest> delivered,
 		PluginCheck plugin, List<String> controlRefusals, List<String> trialFiles, HookReport hooks,
 		ReferencedFiles referencedFiles, BlockedEditReport blockedEdits, String goal, LintState lint,
-		SelectionPlan selection)
+		SelectionPlan selection, Map<Harness, AssertionEvaluatorTierResolution> xhighEvaluators)
 	{
 		this.derived = derived;
 		this.contract = contract;
@@ -165,6 +169,7 @@ public final class Markdown
 		this.goal = goal;
 		this.lint = lint;
 		this.selection = selection;
+		this.xhighEvaluators = xhighEvaluators;
 	}
 
 	/**
@@ -1148,9 +1153,15 @@ public final class Markdown
 		heading("Evaluator");
 		AssertionEvaluatorProfile evaluator = contract.evaluator();
 		text.append("- Role profile: ").append(evaluator.profile().label()).
-			append(" (used by the contract author, evaluator and " + "prompt author sessions)\n").
-			append("- Prompt: CAT's evaluator prompt, which states the evaluator's authority and output rules; the prompt " +
-				"system cannot change it\n").
+			append(" (used by the contract author and prompt author sessions)\n");
+		for (Map.Entry<Harness, AssertionEvaluatorTierResolution> xhigh : new TreeMap<>(xhighEvaluators).entrySet())
+		{
+			text.append("- Xhigh-tier evaluator in ").append(xhigh.getKey().commandName()).append(": ").
+				append(xhigh.getValue().profile().label()).
+				append(", which decides an assertion that has no valid cheaper certification\n");
+		}
+		text.append("- Prompt: CAT's evaluator prompt, which states the evaluator's authority and output rules; the " +
+				"prompt system cannot change it\n").
 			append("- Rubric: ").append(evaluator.rubric()).append('\n').
 			append("- Decision rule: ").append(evaluator.decisionRule()).append('\n').
 			append("- Result schema: `").append(evaluator.resultSchema()).append("`\n");

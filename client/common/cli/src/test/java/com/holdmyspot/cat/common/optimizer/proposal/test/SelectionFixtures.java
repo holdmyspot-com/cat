@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolu
 import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestValue;
@@ -99,6 +100,33 @@ public final class SelectionFixtures
 		MappedAssertion first = assertions.getFirst();
 		assertions.set(0, ContractFixtures.evaluated(first.assertion().id(), first.assertion().kind(), text,
 			first.requirementId()));
+		return ContractFixtures.withAssertions(contract, Map.of(TEST_ID, assertions));
+	}
+
+	/**
+	 * Returns a contract in which the {@code formatting} test's assertion that has the given identifier is decided by a
+	 * built-in tool that leaves a tool failure to the evaluator.
+	 *
+	 * @param contract    the contract
+	 * @param assertionId the identifier of the assertion to change
+	 * @param tool        the tool that decides the assertion
+	 * @param reason      why a pattern cannot decide the assertion alone
+	 * @return the contract
+	 */
+	public static Contract withToolAndReason(Contract contract, String assertionId, String tool, String reason)
+	{
+		PromptTest test = contract.findTest(TEST_ID).orElseThrow();
+		List<MappedAssertion> assertions = new ArrayList<>();
+		for (MappedAssertion mapped : test.assertions())
+		{
+			Assertion assertion = mapped.assertion();
+			if (assertion.id().equals(assertionId))
+			{
+				assertion = new Assertion(assertion.id(), assertion.kind(), tool, OnToolFailure.EVALUATOR,
+					assertion.statement(), reason);
+			}
+			assertions.add(new MappedAssertion(assertion, mapped.requirementId()));
+		}
 		return ContractFixtures.withAssertions(contract, Map.of(TEST_ID, assertions));
 	}
 

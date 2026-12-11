@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
@@ -120,6 +121,38 @@ public final class LintTrialsTest
 			}
 			requireThat(store.listHeaders(), "campaigns").isEmpty();
 			requireThat(store.readSnapshot(LintFixture.CAMPAIGN), "campaign").isEmpty();
+		}
+	}
+
+	/**
+	 * The lint trials' evaluator sessions run under the xhigh-tier model and effort that the owner resolves now, not
+	 * under the model and effort that the contract froze.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the thread is interrupted
+	 */
+	@Test
+	public void evaluatorsUseTheOwnersCurrentXhigh() throws IOException, InterruptedException
+	{
+		// Requirement: R-L25
+		Contract contract = LintFixture.sharedContract();
+		AssertionEvaluatorTierResolution current = new AssertionEvaluatorTierResolution("assertion-evaluator-xhigh",
+			"current-xhigh-model", "max");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("lint-current-xhigh"));
+			SessionScript claude = new SessionScript(directory.resolve("claude"), _ -> "pass");
+			InMemoryCampaignStore store = new InMemoryCampaignStore();
+
+			LintFixture.lint(claude, current, Map.of(Harness.CLAUDE, claude.port()), LintFixture.workspace(directory), 4,
+				store).run(contract, LintFixture.sources(Harness.CLAUDE), LintFixture.tests("formatting"), Map.of(), _ ->
+				{
+				}, null);
+
+			List<SessionRequest> evaluators = claude.requests(SessionRole.EVALUATOR);
+			requireThat(evaluators, "evaluators").isNotEmpty();
+			for (SessionRequest request : evaluators)
+				requireThat(request.profile(), "evaluatorProfile").isEqualTo(current.profile());
 		}
 	}
 

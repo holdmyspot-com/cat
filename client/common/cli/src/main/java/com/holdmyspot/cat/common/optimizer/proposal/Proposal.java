@@ -10,6 +10,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.ContractIdentity;
 import com.holdmyspot.cat.common.optimizer.campaign.Outcome;
 import com.holdmyspot.cat.common.optimizer.contract.AddedTestCases;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorSetting;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
@@ -100,6 +101,7 @@ public final class Proposal
 	private final String goal;
 	private final LintState lint;
 	private final SelectionPlan selection;
+	private final Map<Harness, AssertionEvaluatorTierResolution> xhighEvaluators;
 
 	/**
 	 * Creates a proposal.
@@ -152,15 +154,17 @@ public final class Proposal
 		this.goal = goal;
 		this.selection = selection;
 		this.lint = null;
+		this.xhighEvaluators = Map.of();
 	}
 
 	/**
-	 * Creates a copy of a proposal that shows lint's results.
+	 * Creates a copy of a proposal that shows lint's results and the xhigh evaluators.
 	 *
 	 * @param proposal the proposal
 	 * @param lint     how far lint got with the proposal's prompt tests
+	 * @param xhighEvaluators the model and effort that each harness's xhigh evaluator agent resolves to
 	 */
-	private Proposal(Proposal proposal, LintState lint)
+	private Proposal(Proposal proposal, LintState lint, Map<Harness, AssertionEvaluatorTierResolution> xhighEvaluators)
 	{
 		this.derived = proposal.derived;
 		this.contract = proposal.contract;
@@ -182,6 +186,7 @@ public final class Proposal
 		this.goal = proposal.goal;
 		this.selection = proposal.selection;
 		this.lint = lint;
+		this.xhighEvaluators = xhighEvaluators;
 	}
 
 	/**
@@ -194,7 +199,20 @@ public final class Proposal
 	public Proposal withLint(LintState lint)
 	{
 		requireThat(lint, "lint").isNotNull();
-		return new Proposal(this, lint);
+		return new Proposal(this, lint, xhighEvaluators);
+	}
+
+	/**
+	 * Returns the proposal that shows the model and effort that each harness's xhigh evaluator agent resolves to now.
+	 *
+	 * @param xhighEvaluators the resolution of the xhigh evaluator agent of each harness that evaluates the target
+	 * @return the proposal
+	 * @throws NullPointerException if {@code xhighEvaluators} is null
+	 */
+	public Proposal withXhighEvaluators(Map<Harness, AssertionEvaluatorTierResolution> xhighEvaluators)
+	{
+		requireThat(xhighEvaluators, "xhighEvaluators").isNotNull();
+		return new Proposal(this, lint, Map.copyOf(xhighEvaluators));
 	}
 
 	/**
@@ -805,7 +823,7 @@ public final class Proposal
 	{
 		return new Markdown(derived, contract, links, controlFile, ceiling, previews, caps, incumbent, pilots,
 			delivered, plugin, controlRefusals, trialFiles, hooks, referencedFiles, blockedEdits, goal, lint,
-			selection).render();
+			selection, xhighEvaluators).render();
 	}
 
 	/**

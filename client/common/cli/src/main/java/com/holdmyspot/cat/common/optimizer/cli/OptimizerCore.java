@@ -44,6 +44,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Transitions;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialFiles;
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorSetting;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.CertificationScope;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
@@ -5146,8 +5147,8 @@ public final class OptimizerCore implements Core
 				}
 			};
 			VerdictRecords verdicts = new VerdictRecords(store, id, starting, owner.evaluatorVersion());
-			trials = new LintTrials(owner, trialPorts, fork.workspace(), relative, evaluator, verdicts, scope.json(),
-				campaign.ceiling());
+			trials = new LintTrials(owner, scope.evaluatorTiers().xhigh(), trialPorts, fork.workspace(), relative,
+				evaluator, verdicts, scope.json(), campaign.ceiling());
 		}
 		LintChecks checks = new LintChecks(evaluator, scope.calibrator(), new HeldOutSecrecy(LaunchDenials.of(owner)),
 			scope.temporaryDirectory());
@@ -5621,8 +5622,9 @@ public final class OptimizerCore implements Core
 		if (campaign.header().auditSeed().isPresent())
 			auditSeed = campaign.header().auditSeed().getAsLong();
 		PilotAuditLog audits = new PilotAuditLog(store, campaign.header().id(), campaign.header().harness(), auditSeed);
-		return new GuardPilot(owner, trials, peerEvaluators(trials), fork.workspace(), relativeTarget(campaign),
-			evaluatorPrompt(campaign), verdicts, schema, scope.json(), campaign.ceiling()).withAudits(audits);
+		return new GuardPilot(owner, scope.evaluatorTiers().xhigh(), trials, peerEvaluators(trials), fork.workspace(),
+			relativeTarget(campaign), evaluatorPrompt(campaign), verdicts, schema, scope.json(), campaign.ceiling()).
+			withAudits(audits);
 	}
 
 	/**
@@ -5734,7 +5736,37 @@ public final class OptimizerCore implements Core
 			trialFiles, new HookReportFile(campaignDirectory(campaign.header().id()), scope.json(),
 			scope.fileReplacer()).read(), ReferencedFiles.of(derived.contract().referencedFiles(), inventory,
 			editableFiles), BlockedEditReport.of(derived.blockedEdits(), inventory, editableFiles),
-			selectionPlan(campaign, derived.contract()));
+			selectionPlan(campaign, derived.contract())).withXhighEvaluators(xhighEvaluators(campaign));
+	}
+
+	/**
+	 * Returns what the xhigh evaluator agent of each harness that evaluates the campaign's target resolves to now.
+	 *
+	 * @param campaign the campaign
+	 * @return the resolution of each harness whose agent can be resolved; a harness that has no installed artifact to
+	 *   resolve it through, or no xhigh agent, is absent
+	 * @throws InterruptedIOException if the thread is interrupted while an agent is resolved
+	 */
+	private Map<Harness, AssertionEvaluatorTierResolution> xhighEvaluators(Campaign campaign)
+		throws InterruptedIOException
+	{
+		Map<Harness, AssertionEvaluatorTierResolution> result = new EnumMap<>(Harness.class);
+		for (Harness harness : campaign.header().evaluationHarnesses())
+		{
+			try
+			{
+				currentTier(harness, AssertionEvaluatorTiers.XHIGH_AGENT).ifPresent(xhigh -> result.put(harness, xhigh));
+			}
+			catch (InterruptedIOException e)
+			{
+				throw e;
+			}
+			catch (IOException _)
+			{
+				// The harness cannot resolve its agents here, so the proposal does not name its xhigh evaluator
+			}
+		}
+		return result;
 	}
 
 	/**
@@ -6997,7 +7029,8 @@ public final class OptimizerCore implements Core
 		if (pilotUnfinished)
 			evidence = evidence.withUnfinishedPilot();
 		evidence = evidence.withLint(lintReport(root, campaign)).withTokenUsage(tokenUsage(root, campaign)).
-			withAuditLog(auditLog(root, campaign)).withPilotAgreements(pilotAgreements(campaign));
+			withAuditLog(auditLog(root, campaign)).withPilotAgreements(pilotAgreements(campaign)).
+			withCurrentEvaluators(currentEvaluators(campaign));
 		Path proposalFile = null;
 		if (proposal != null)
 			proposalFile = new ProposalTextFile(directory, scope.fileReplacer()).write(proposal);
@@ -7034,10 +7067,10 @@ public final class OptimizerCore implements Core
 	/**
 	 * Returns the tokens that a campaign's nested sessions used, by stage, role and tier.
 	 * <p>
-	 * The xhigh binding is the model and effort of the xhigh-tier assertion evaluator agent of the harness that started
-	 * the campaign, whether or not the campaign has a confirmed contract. Another harness cannot resolve that
-	 * harness's agents, so it binds a confirmed campaign's row to the evaluator profile that the contract froze and gives
-	 * an unconfirmed campaign none.
+	 * The xhigh binding is the model and effort that the xhigh-tier assertion evaluator agent of the harness that
+	 * started the campaign resolves to now, whether or not the campaign has a confirmed contract. A command of another
+	 * harness resolves the agent through that harness's installed artifact. If it cannot, the campaign has no binding,
+	 * because the evaluator profile that the contract froze may no longer be the agent's.
 	 *
 	 * @param root the project root
 	 * @param campaign the campaign
@@ -7046,11 +7079,11 @@ public final class OptimizerCore implements Core
 	 */
 	private TokenUsageProfile tokenUsage(Path root, Campaign campaign) throws IOException
 	{
-		Map<Harness, TrialProfile> bindings = Map.of();
+		Map<Harness, TrialProfile> bindings;
 		if (campaign.header().harness() == scope.harness())
 			bindings = TokenUsageBindings.of(scope.harness(), scope.evaluatorTiers());
-		else if (campaign.isConfirmed())
-			bindings = Map.of(campaign.header().harness(), campaign.contract().evaluator().profile());
+		else
+			bindings = peerBindings(campaign.header().harness());
 		String id = campaign.header().id();
 		Map<Harness, Map<TierProblemType, AgentTier>> bundled = Map.of();
 		if (campaign.header().harness() == scope.harness())
@@ -7058,6 +7091,74 @@ public final class OptimizerCore implements Core
 		// The campaign may belong to another session, whose store holds its session usage records
 		return TokenUsageProfile.of(bindings, new FileCampaignStore(campaignsOf(id), root, scope.json(),
 			scope.fileReplacer()).readSessionUsage(id), bundled);
+	}
+
+	/**
+	 * Returns what the evaluator agents of a confirmed campaign resolve to now: the xhigh agent, which evaluates an
+	 * assertion that has no setting, and each agent that a setting records, in each harness that evaluates the target.
+	 *
+	 * @param campaign the campaign
+	 * @return each resolvable harness's agents, without an agent that no longer exists, and without a harness that
+	 *   cannot be resolved, such as a peer that has no installed artifact; empty if the campaign has no confirmed
+	 *   contract
+	 * @throws InterruptedIOException if the thread is interrupted while an agent is resolved
+	 */
+	private Map<Harness, Map<String, AssertionEvaluatorTierResolution>> currentEvaluators(Campaign campaign)
+		throws InterruptedIOException
+	{
+		if (!campaign.isConfirmed())
+			return Map.of();
+		Map<Harness, Map<String, AssertionEvaluatorTierResolution>> result = new EnumMap<>(Harness.class);
+		for (Harness harness : campaign.header().evaluationHarnesses())
+		{
+			Set<String> agents = new TreeSet<>();
+			agents.add(AssertionEvaluatorTiers.XHIGH_AGENT);
+			for (AssertionEvaluatorSetting setting : campaign.contract().evaluatorSettings())
+			{
+				if (setting.harness() == harness)
+					agents.add(setting.resolution().agent());
+			}
+			try
+			{
+				Map<String, AssertionEvaluatorTierResolution> current = new TreeMap<>();
+				for (String agent : agents)
+					currentTier(harness, agent).ifPresent(resolution -> current.put(agent, resolution));
+				result.put(harness, current);
+			}
+			catch (InterruptedIOException e)
+			{
+				throw e;
+			}
+			catch (IOException _)
+			{
+				// The harness has no installed artifact to resolve its agents through, so its certifications are not
+				// judged stale
+			}
+		}
+		return result;
+	}
+
+	/**
+	 * Returns the xhigh binding of another harness, resolved through that harness's installed artifact.
+	 *
+	 * @param harness the other harness
+	 * @return the harness's binding, or none if its xhigh agent cannot be resolved
+	 * @throws InterruptedIOException if the thread is interrupted while the agent is resolved
+	 */
+	private Map<Harness, TrialProfile> peerBindings(Harness harness) throws InterruptedIOException
+	{
+		try
+		{
+			return TokenUsageBindings.of(harness, scope.peerEvaluatorTiers(harness));
+		}
+		catch (InterruptedIOException e)
+		{
+			throw e;
+		}
+		catch (IOException _)
+		{
+			return Map.of();
+		}
 	}
 
 	/**

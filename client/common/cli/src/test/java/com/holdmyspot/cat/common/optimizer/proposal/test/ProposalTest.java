@@ -18,6 +18,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Transitions;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.CapabilityRanking;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.PortablePaths;
@@ -65,6 +66,7 @@ import com.holdmyspot.cat.common.optimizer.lint.LintState;
 import com.holdmyspot.cat.common.optimizer.lint.ProposalRevision;
 import com.holdmyspot.cat.common.optimizer.lint.ProposalRevision.RemovedCondition;
 import com.holdmyspot.cat.common.optimizer.lint.TrialCheckFailure;
+import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.HookRegistration;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
@@ -1011,8 +1013,34 @@ public final class ProposalTest
 		}
 		requireThat(text, "text").contains("Rubric: " + contract.evaluator().rubric()).
 			contains("Decision rule: " + contract.evaluator().decisionRule()).
-			contains("Role profile: " + ROLE.label()).
+			contains("Role profile: " + ROLE.label() + " (used by the contract author and prompt author sessions)").
 			contains("Only the English prompts are covered.");
+	}
+
+	/**
+	 * Verifies that the evaluator section names the model and effort that each harness's xhigh evaluator agent resolves
+	 * to now, which decides an assertion that has no valid cheaper certification, and does not present the evaluator
+	 * profile that the contract froze as the profile that evaluates.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void proposalNamesEachCurrentXhighEvaluator() throws InvalidProposalException
+	{
+		// Requirement: R-L32
+		Proposal proposal = proposal(noLinks()).withXhighEvaluators(Map.of(
+			Harness.CLAUDE, new AssertionEvaluatorTierResolution(AssertionEvaluatorTiers.XHIGH_AGENT, "claude-now", "max"),
+			Harness.CODEX, new AssertionEvaluatorTierResolution(AssertionEvaluatorTiers.XHIGH_AGENT, "codex-now",
+				"xhigh")));
+
+		String text = proposal.render();
+
+		requireThat(text, "text").
+			contains("- Xhigh-tier evaluator in claude: claude-now/max, which decides an assertion that has no valid " +
+				"cheaper certification\n").
+			contains("- Xhigh-tier evaluator in codex: codex-now/xhigh, which decides an assertion that has no valid " +
+				"cheaper certification\n").
+			doesNotContain("contract author, evaluator and prompt author sessions");
 	}
 
 	/**

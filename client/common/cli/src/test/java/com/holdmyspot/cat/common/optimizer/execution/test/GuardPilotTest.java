@@ -9,6 +9,8 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
+import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
+import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
@@ -46,6 +48,8 @@ import com.holdmyspot.cat.common.optimizer.execution.PilotResult;
 import com.holdmyspot.cat.common.optimizer.execution.PilotSlice;
 import com.holdmyspot.cat.common.optimizer.execution.PilotTrial;
 import com.holdmyspot.cat.common.optimizer.execution.PilotTrialRecovery;
+import com.holdmyspot.cat.common.optimizer.execution.RecordedSessions;
+import com.holdmyspot.cat.common.optimizer.execution.SessionUsageRecorder;
 import com.holdmyspot.cat.common.optimizer.execution.SliceSettings;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictKey;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecord;
@@ -61,6 +65,7 @@ import com.holdmyspot.cat.common.optimizer.port.PluginRemovals;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
+import com.holdmyspot.cat.common.optimizer.port.SessionPort;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.port.SourceSelection;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort;
@@ -641,7 +646,9 @@ public final class GuardPilotTest
 				"assertion-evaluator-xhigh", "peer-xhigh-model", "xhigh");
 			TrialProfile peerXhigh = peerResolution.profile();
 			PilotEvaluator peerEvaluator = new PilotEvaluator(peer.port(), peerResolution);
-			GuardPilot pilot = new GuardPilot(owner.port(),
+			AssertionEvaluatorTierResolution ownerResolution = new AssertionEvaluatorTierResolution(
+				"assertion-evaluator-xhigh", "owner-xhigh-model", "max");
+			GuardPilot pilot = new GuardPilot(owner.port(), ownerResolution,
 				Map.of(Harness.CLAUDE, owner.port(), Harness.CODEX, peer.port()), Map.of(Harness.CODEX, peerEvaluator),
 				workspace, PROMPT, both(owner, peer), verdicts(new InMemoryCampaignStore()), new ProposalSchema(json),
 				json, 4);
@@ -656,9 +663,83 @@ public final class GuardPilotTest
 				requireThat(request.profile(), "peerEvaluatorProfile").isEqualTo(peerXhigh);
 			for (SessionRequest request : owner.requests(SessionRole.EVALUATOR))
 			{
-				requireThat(request.profile(), "ownerEvaluatorProfile").
-					isEqualTo(contract.evaluator().profile());
+				requireThat(request.profile(), "ownerEvaluatorProfile").isEqualTo(ownerResolution.profile());
 			}
+		}
+	}
+
+	/**
+	 * The owner's pilot trials are evaluated under the xhigh-tier model and effort that the owner resolves now, not under
+	 * the model and effort that the contract froze, and each evaluator session is recorded under the xhigh-tier agent.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the thread is interrupted
+	 */
+	@Test
+	public void ownerTrialsUseCurrentXhighEvaluator() throws IOException, InterruptedException
+	{
+		// Requirement: R-L25
+		Contract contract = sharedContract();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("pilot-owner-evaluator"));
+			SessionScript owner = new SessionScript(directory.resolve("owner"), _ -> "pass");
+			SessionScript peer = new SessionScript(directory.resolve("peer"), _ -> "pass");
+			InMemoryCampaignStore store = new InMemoryCampaignStore();
+			AssertionEvaluatorTierResolution current = new AssertionEvaluatorTierResolution(
+				"assertion-evaluator-xhigh", "current-xhigh-model", "max");
+			SessionPort recorded = new RecordedSessions(owner.port(), new SessionUsageRecorder(store, CAMPAIGN),
+				Harness.CLAUDE, OptimizationStage.GUARD_PILOT);
+			GuardPilot pilot = new GuardPilot(recorded, current,
+				Map.of(Harness.CLAUDE, recorded, Harness.CODEX, peer.port()), workspace(directory), PROMPT,
+				owner.evaluator(), verdicts(store), new ProposalSchema(json), json, 4);
+
+			pilot.run(contract, List.of(), control(), Set.of(), SELECTION, Map.of(), new SplittableRandom(1));
+
+			List<SessionRequest> evaluators = owner.requests(SessionRole.EVALUATOR);
+			requireThat(evaluators, "evaluators").isNotEmpty();
+			for (SessionRequest request : evaluators)
+				requireThat(request.profile(), "evaluatorProfile").isEqualTo(current.profile());
+			List<SessionUsageRecord> records = store.readSessionUsage(CAMPAIGN).stream().
+				filter(record -> record.role().equals("evaluator")).toList();
+			requireThat(records.size(), "records").isEqualTo(evaluators.size());
+			for (SessionUsageRecord record : records)
+			{
+				requireThat(record.agent(), "agent").isEqualTo(current.agent());
+				requireThat(record.model(), "model").isEqualTo(current.model());
+			}
+		}
+	}
+
+	/**
+	 * Each consistency-check session of a certified cheaper tier is recorded under that tier's agent, not under the
+	 * xhigh-tier agent that the pilot's other evaluator sessions use.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the thread is interrupted
+	 */
+	@Test
+	public void checkSessionsRecordTheirOwnAgent() throws IOException, InterruptedException
+	{
+		// Requirement: R-L25
+		Contract contract = sharedContract();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("pilot-check-agent"));
+			SessionScript owner = new SessionScript(directory.resolve("owner"), _ -> "pass");
+			SessionScript peer = new SessionScript(directory.resolve("peer"), _ -> "pass");
+			InMemoryCampaignStore store = new InMemoryCampaignStore();
+			SessionPort recorded = new RecordedSessions(owner.port(), new SessionUsageRecorder(store, CAMPAIGN),
+				Harness.CLAUDE, OptimizationStage.GUARD_PILOT).withEvaluatorAgent(AssertionEvaluatorTiers.XHIGH_AGENT);
+			GuardPilot pilot = new GuardPilot(recorded, ownerXhigh(),
+				Map.of(Harness.CLAUDE, recorded, Harness.CODEX, peer.port()), workspace(directory), PROMPT,
+				owner.evaluator(), verdicts(store), new ProposalSchema(json), json, 4).withChecks(cheapCheck());
+
+			pilot.run(contract, List.of(), control(), Set.of(), SELECTION, Map.of(), new SplittableRandom(1));
+
+			List<String> checkAgents = store.readSessionUsage(CAMPAIGN).stream().
+				filter(record -> record.model().equals(CHEAP_MODEL)).map(SessionUsageRecord::agent).distinct().toList();
+			requireThat(checkAgents, "checkAgents").isEqualTo(List.of("assertion-evaluator-low"));
 		}
 	}
 
@@ -3069,8 +3150,20 @@ public final class GuardPilotTest
 	private GuardPilot pilot(SessionScript sessions, FakeWorkspacePort workspace, int ceiling,
 		VerdictRecords verdicts)
 	{
-		return new GuardPilot(sessions.port(), workspace, PROMPT, sessions.evaluator(), verdicts,
+		return new GuardPilot(sessions.port(), ownerXhigh(), workspace, PROMPT, sessions.evaluator(), verdicts,
 			new ProposalSchema(json), json, ceiling);
+	}
+
+	/**
+	 * Returns the xhigh-tier evaluator that the owner resolves to, which is the model and effort that the fixture
+	 * contracts froze.
+	 *
+	 * @return the xhigh-tier evaluator
+	 */
+	private static AssertionEvaluatorTierResolution ownerXhigh()
+	{
+		TrialProfile frozen = ContractFixtures.evaluator().profile();
+		return new AssertionEvaluatorTierResolution(AssertionEvaluatorTiers.XHIGH_AGENT, frozen.model(), frozen.effort());
 	}
 
 	/**
@@ -3140,9 +3233,9 @@ public final class GuardPilotTest
 	 */
 	private GuardPilot sharedPilot(SessionScript owner, SessionScript peer, FakeWorkspacePort workspace, int ceiling)
 	{
-		return new GuardPilot(owner.port(), Map.of(Harness.CLAUDE, owner.port(), Harness.CODEX, peer.port()),
-			workspace, PROMPT, owner.evaluator(), verdicts(new InMemoryCampaignStore()), new ProposalSchema(json), json,
-			ceiling);
+		return new GuardPilot(owner.port(), ownerXhigh(),
+			Map.of(Harness.CLAUDE, owner.port(), Harness.CODEX, peer.port()), workspace, PROMPT, owner.evaluator(),
+			verdicts(new InMemoryCampaignStore()), new ProposalSchema(json), json, ceiling);
 	}
 
 	/**
@@ -3171,8 +3264,9 @@ public final class GuardPilotTest
 	private GuardPilot pilot(SessionScript sessions, FakeWorkspacePort workspace, int ceiling,
 		GuardPilot.DirectoryRemoval removal)
 	{
-		return GuardPilotSecrets.getGuardPilotAccess().create(sessions.port(), workspace, PROMPT, sessions.evaluator(),
-			verdicts(new InMemoryCampaignStore()), new ProposalSchema(json), json, ceiling, removal);
+		return GuardPilotSecrets.getGuardPilotAccess().create(sessions.port(), ownerXhigh(), workspace, PROMPT,
+			sessions.evaluator(), verdicts(new InMemoryCampaignStore()), new ProposalSchema(json), json, ceiling,
+			removal);
 	}
 
 	/**

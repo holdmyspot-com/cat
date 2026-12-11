@@ -2071,7 +2071,7 @@ public final class Driver implements AutoCloseable
 			if (findRunningTrial(classifying.key()).isEmpty())
 				continue;
 			started = true;
-			SessionRequest request = context.classifier().request(campaign.contract().evaluator().profile(),
+			SessionRequest request = context.classifier().request(evaluators.xhigh().profile(),
 				classifying.testCase(), classifying.evidence(), classifying.results(), classifying.evidenceSection(),
 				classifying.rationale());
 			SessionHandle handle;

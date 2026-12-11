@@ -2,12 +2,14 @@ package com.holdmyspot.cat.common.optimizer.report;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.optimizer.campaign.Applicability;
 import com.holdmyspot.cat.common.optimizer.campaign.AuditEntry;
 import com.holdmyspot.cat.common.optimizer.campaign.AuditLog;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorSetting;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
@@ -169,15 +171,47 @@ public record EvaluatorReport(List<EvaluatorCertification> certifications, List<
 				++disagreements;
 		}
 		int agreed = Math.max(0, audited - disagreements);
+		Map<String, AssertionEvaluatorTierResolution> current = evidence.currentEvaluators().get(harness);
 		if (setting.isEmpty())
 		{
-			return new EvaluatorCertification(harness, test, assertion, AssertionEvaluatorTiers.XHIGH_AGENT,
-				fallback.model(), fallback.effort(), AssertionEvaluatorSetting.CONFIRMED_BEFORE_CALIBRATION, pilot,
-				agreed);
+			String model = fallback.model();
+			String effort = fallback.effort();
+			if (current != null && current.containsKey(AssertionEvaluatorTiers.XHIGH_AGENT))
+			{
+				AssertionEvaluatorTierResolution xhigh = current.get(AssertionEvaluatorTiers.XHIGH_AGENT);
+				model = xhigh.model();
+				effort = xhigh.effort();
+			}
+			return new EvaluatorCertification(harness, test, assertion, AssertionEvaluatorTiers.XHIGH_AGENT, model,
+				effort, AssertionEvaluatorSetting.CONFIRMED_BEFORE_CALIBRATION, pilot, agreed, null);
 		}
 		AssertionEvaluatorSetting recorded = setting.orElseThrow();
 		return new EvaluatorCertification(harness, test, assertion, recorded.resolution().agent(),
-			recorded.resolution().model(), recorded.resolution().effort(), recorded.reason(), pilot, agreed);
+			recorded.resolution().model(), recorded.resolution().effort(), recorded.reason(), pilot, agreed,
+			staleness(harness, recorded.resolution(), current));
+	}
+
+	/**
+	 * Returns why a certification is stale.
+	 *
+	 * @param harness the harness that runs the evaluator
+	 * @param recorded the resolution that the certification records
+	 * @param current what each evaluator agent of the harness resolves to now, or {@code null} if the harness could not
+	 *   be resolved
+	 * @return the cause, or {@code null} if the certification still holds or the harness could not be resolved
+	 */
+	private static String staleness(Harness harness, AssertionEvaluatorTierResolution recorded,
+		Map<String, AssertionEvaluatorTierResolution> current)
+	{
+		if (current == null)
+			return null;
+		Optional<AssertionEvaluatorTierResolution> now = Optional.ofNullable(current.get(recorded.agent()));
+		if (!Applicability.certificationStale(recorded, now))
+			return null;
+		if (now.isEmpty())
+			return recorded.agent() + " no longer exists in " + harness.commandName();
+		return recorded.agent() + " now resolves to " + now.get().model() + " at " + now.get().effort() +
+			" effort, not " + recorded.model() + " at " + recorded.effort() + " effort";
 	}
 
 	/**

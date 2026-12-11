@@ -3,13 +3,16 @@ package com.holdmyspot.cat.common.optimizer.execution.test;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
+import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfiles;
 import com.holdmyspot.cat.common.optimizer.contract.VariableDeclaration;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
+import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.contract.test.TierFixtures;
 import com.holdmyspot.cat.common.optimizer.execution.LintResult;
 import com.holdmyspot.cat.common.optimizer.execution.LintSources;
@@ -20,6 +23,7 @@ import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.RegularFile;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
 import com.holdmyspot.cat.common.optimizer.inventory.Overlay;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SourceSelection;
@@ -129,7 +133,27 @@ final class LintFixture
 	static LintTrials lint(SessionScript evaluators, Map<Harness, SessionPort> harnesses, FakeWorkspacePort workspace,
 		int ceiling, InMemoryCampaignStore store)
 	{
-		return new LintTrials(evaluators.port(), harnesses, workspace, PROMPT, evaluators.evaluator(),
+		TrialProfile frozen = ContractFixtures.evaluator().profile();
+		return lint(evaluators, new AssertionEvaluatorTierResolution(AssertionEvaluatorTiers.XHIGH_AGENT, frozen.model(),
+			frozen.effort()), harnesses, workspace, ceiling, store);
+	}
+
+	/**
+	 * Returns a runner whose evaluators follow a script and decide under an xhigh-tier evaluator that the owner
+	 * resolves.
+	 *
+	 * @param evaluators the script of the evaluators
+	 * @param xhigh      the owner's xhigh-tier evaluator
+	 * @param harnesses  the port of each harness
+	 * @param workspace  the workspace
+	 * @param ceiling    the most sessions that run at a time
+	 * @param store      the store that holds the campaign's verdicts
+	 * @return the runner
+	 */
+	static LintTrials lint(SessionScript evaluators, AssertionEvaluatorTierResolution xhigh,
+		Map<Harness, SessionPort> harnesses, FakeWorkspacePort workspace, int ceiling, InMemoryCampaignStore store)
+	{
+		return new LintTrials(evaluators.port(), xhigh, harnesses, workspace, PROMPT, evaluators.evaluator(),
 			new VerdictRecords(store, CAMPAIGN, Harness.CLAUDE, 1), JSON, ceiling);
 	}
 

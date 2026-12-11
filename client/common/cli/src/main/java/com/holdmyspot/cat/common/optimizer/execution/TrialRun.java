@@ -162,6 +162,11 @@ public final class TrialRun
 	private final Object checkpointLock = new Object();
 	private final SessionPort sessions;
 	/**
+	 * The model and effort that the owner's xhigh-tier evaluator resolves to now, which decides every trial whose
+	 * harness has no evaluator of its own.
+	 */
+	private final AssertionEvaluatorTierResolution ownerEvaluator;
+	/**
 	 * The evaluator of each harness whose trials are not evaluated by the owner's evaluator.
 	 */
 	private final Map<Harness, PilotEvaluator> harnessEvaluators;
@@ -214,6 +219,7 @@ public final class TrialRun
 	 * Creates a run.
 	 *
 	 * @param sessions         the port that starts evaluators
+	 * @param ownerEvaluator   the owner's xhigh-tier evaluator, which decides every trial
 	 * @param target           the project-relative path of the target prompt file, which every staged source holds
 	 * @param evaluator            builds evaluator requests and reads their verdicts
 	 * @param verdicts         the campaign's verdict records
@@ -226,18 +232,19 @@ public final class TrialRun
 	 * @param slice            the slice's time bound, or {@code null} if the run lasts until every trial ends or the
 	 *                         run stops
 	 */
-	public TrialRun(SessionPort sessions, Path target, EvaluatorProtocol evaluator, VerdictRecords verdicts,
-		GuardPilot.DirectoryRemoval directoryRemoval, int ceiling, String noun, Contract contract,
-		List<? extends TrialBatch> batches, Checkpoint checkpoint, PilotSlice slice)
+	public TrialRun(SessionPort sessions, AssertionEvaluatorTierResolution ownerEvaluator, Path target,
+		EvaluatorProtocol evaluator, VerdictRecords verdicts, GuardPilot.DirectoryRemoval directoryRemoval, int ceiling,
+		String noun, Contract contract, List<? extends TrialBatch> batches, Checkpoint checkpoint, PilotSlice slice)
 	{
-		this(sessions, Map.of(), target, evaluator, verdicts, directoryRemoval, ceiling, noun, contract, batches,
-			checkpoint, slice);
+		this(sessions, ownerEvaluator, Map.of(), target, evaluator, verdicts, directoryRemoval, ceiling, noun, contract,
+			batches, checkpoint, slice);
 	}
 
 	/**
 	 * Creates a run in which the trials of some harnesses are evaluated by that harness's own evaluator.
 	 *
 	 * @param sessions          the port that starts the evaluators of every other trial
+	 * @param ownerEvaluator    the owner's xhigh-tier evaluator, which decides the trials of every other harness
 	 * @param harnessEvaluators the evaluator that decides each harness's trials, which takes the place of
 	 *                          {@code sessions} and the contract's evaluator for them
 	 * @param target            the project-relative path of the target prompt file, which every staged source holds
@@ -252,12 +259,14 @@ public final class TrialRun
 	 * @param slice             the slice's time bound, or {@code null} if the run lasts until every trial ends or the
 	 *                          run stops
 	 */
-	public TrialRun(SessionPort sessions, Map<Harness, PilotEvaluator> harnessEvaluators, Path target,
-		EvaluatorProtocol evaluator, VerdictRecords verdicts, GuardPilot.DirectoryRemoval directoryRemoval,
-		int ceiling, String noun, Contract contract, List<? extends TrialBatch> batches, Checkpoint checkpoint,
-		PilotSlice slice)
+	public TrialRun(SessionPort sessions, AssertionEvaluatorTierResolution ownerEvaluator,
+		Map<Harness, PilotEvaluator> harnessEvaluators, Path target, EvaluatorProtocol evaluator,
+		VerdictRecords verdicts, GuardPilot.DirectoryRemoval directoryRemoval, int ceiling, String noun,
+		Contract contract, List<? extends TrialBatch> batches, Checkpoint checkpoint, PilotSlice slice)
 	{
+		requireThat(ownerEvaluator, "ownerEvaluator").isNotNull();
 		this.sessions = sessions;
+		this.ownerEvaluator = ownerEvaluator;
 		this.harnessEvaluators = Map.copyOf(harnessEvaluators);
 		this.target = target;
 		this.evaluator = evaluator;
@@ -289,15 +298,15 @@ public final class TrialRun
 	 * Returns the evaluator profile that decides a batch's trials.
 	 *
 	 * @param batch the batch
-	 * @return the evaluator under its harness's xhigh-tier model and effort, or the contract's evaluator if the harness
-	 *   has no evaluator of its own
+	 * @return the evaluator under its harness's xhigh-tier model and effort, or under the owner's xhigh-tier model and
+	 *   effort if the harness has no evaluator of its own
 	 */
 	private AssertionEvaluatorProfile evaluatorProfile(TrialBatch batch)
 	{
 		PilotEvaluator own = harnessEvaluator(batch);
 		if (own != null)
 			return contract.evaluator().withResolution(own.resolution());
-		return contract.evaluator();
+		return contract.evaluator().withResolution(ownerEvaluator);
 	}
 
 	/**
@@ -714,6 +723,8 @@ public final class TrialRun
 				}
 				else if (job instanceof EvaluatorJob evaluating)
 					handle = port.startEvaluator(request, evaluatorProfile(evaluating.batch()).agent());
+				else if (job instanceof CheckJob check)
+					handle = port.startEvaluator(request, check.check().resolution().agent());
 				else
 					handle = port.start(request);
 			}

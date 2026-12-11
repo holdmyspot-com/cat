@@ -26,9 +26,11 @@ import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
  * @param pilotTrials the guard pilot trials on which the evaluator gave the verdict that the xhigh-tier evaluator gave
  * @param auditedAgreements the audited trials on which the xhigh-tier evaluator gave the verdict that the evaluator
  *   gave
+ * @param stale why the certification is stale, which is that its agent no longer exists or now resolves to another
+ *   model or effort, or {@code null} if it is not known to be stale
  */
 public record EvaluatorCertification(Harness harness, String test, String assertion, String agent, String model,
-	String effort, String reason, int pilotTrials, int auditedAgreements)
+	String effort, String reason, int pilotTrials, int auditedAgreements, String stale)
 {
 	private static final String AGENT_PREFIX = "assertion-evaluator-";
 
@@ -44,6 +46,7 @@ public record EvaluatorCertification(Harness harness, String test, String assert
 	 * @param reason why the xhigh-tier evaluator decides the assertion, or {@code null} if there is none
 	 * @param pilotTrials the guard pilot trials on which the evaluator agreed with the xhigh-tier evaluator
 	 * @param auditedAgreements the audited trials on which the xhigh-tier evaluator agreed with the evaluator
+	 * @param stale why the certification is stale, or {@code null} if it is not known to be stale
 	 * @throws NullPointerException if {@code harness}, {@code test}, {@code assertion}, {@code agent}, {@code model} or
 	 *   {@code effort} are null
 	 * @throws IllegalArgumentException if a text is blank or a count is negative
@@ -58,6 +61,8 @@ public record EvaluatorCertification(Harness harness, String test, String assert
 		requireThat(effort, "effort").isNotBlank();
 		if (reason != null)
 			requireThat(reason, "reason").isNotBlank();
+		if (stale != null)
+			requireThat(stale, "stale").isNotBlank();
 		requireThat(pilotTrials, "pilotTrials").isNotNegative();
 		requireThat(auditedAgreements, "auditedAgreements").isNotNegative();
 	}
@@ -100,6 +105,20 @@ public record EvaluatorCertification(Harness harness, String test, String assert
 	 * @return what decides the assertion, with its model and effort and either its agreement counts or its reason
 	 */
 	public String statement()
+	{
+		String statement = evaluatorStatement();
+		if (stale == null)
+			return statement;
+		return statement + "; its certification is stale: " + stale + ", so the assertion has no valid certification " +
+			"until evaluator selection runs again at the next campaign's confirmation";
+	}
+
+	/**
+	 * Returns what decides the assertion, without the staleness of its certification.
+	 *
+	 * @return the evaluator with its model and effort and either its agreement counts or its reason
+	 */
+	private String evaluatorStatement()
 	{
 		if (xhigh())
 		{
