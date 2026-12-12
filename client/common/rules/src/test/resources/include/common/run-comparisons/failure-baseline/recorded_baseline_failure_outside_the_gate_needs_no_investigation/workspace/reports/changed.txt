@@ -1,0 +1,3 @@
+export: 41 passed
+legacy: 1 failed, 17 passed
+FAILED legacy/tests/test_old_format.py::test_old_format - AssertionError

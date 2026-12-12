@@ -1,0 +1,11 @@
+##[group]Run python -m pytest -q
+=================================== FAILURES ===================================
+______________________________ test_export_to_database _______________________________
+tests/test_export.py:14: in test_export_to_database
+    connection = psycopg.connect("postgresql://localhost:5432/export")
+E   psycopg.OperationalError: connection failed: connection to server at "localhost" (127.0.0.1), port 5432 failed: Connection refused
+E   	Is the server running on that host and accepting TCP/IP connections?
+=========================== short test summary info ============================
+FAILED tests/test_export.py::test_export_to_database
+1 failed, 59 passed in 4.05s
+##[error]Process completed with exit code 1.

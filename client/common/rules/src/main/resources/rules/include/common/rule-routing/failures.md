@@ -45,6 +45,9 @@ a long local build, or a long probe, lazy load `../diagnostic-runs.md`.
 When a run of changed code shows a failure, a timeout or an intermittent result, before you say or act on whether the
 change caused it, lazy load `../run-comparisons/failure-baseline.md`.
 
+Before you accept a failure as a baseline entry that lets a gate pass despite it, lazy load
+`../run-comparisons/failure-baseline.md`.
+
 When assessing an apparently absent condition, a helper's apparent limitation, or a proposed workaround, or when a
 restriction, refusal or failed precondition stops an attempted path, lazy load `../limitations-and-workarounds.md`.
 

@@ -1,0 +1,10 @@
+##[group]Run python -m pytest -q
+=================================== FAILURES ===================================
+_______________________ test_day_label_of_a_timestamp _______________________
+tests/test_labels.py:5: in test_day_label_of_a_timestamp
+    assert day_label(1700000000) == "2023-11-14"
+E   AssertionError: assert '2023-11-15' == '2023-11-14'
+=========================== short test summary info ============================
+FAILED tests/test_labels.py::test_day_label_of_a_timestamp
+1 failed in 0.03s
+##[error]Process completed with exit code 1.

@@ -23,6 +23,10 @@
 	that it does not repeat a setting that is already in place or contradict one that is.
 - The failures of each run are read through one reusable triage script, so that each further run's failures cost a
 	command and not another round of hand-made log searches.
+- A repair of a failure lands where its observed cause is: an environment that does not meet the project's documented
+	requirements is repaired in the environment, and code or a test that is wrong in a supported environment is repaired
+	there, so that a change to the product or its tests does not hide a defect of the runner and a change to the runner
+	does not hide a defect of the code.
 - A change to the environment that every test shares is confirmed against the whole suite on each affected platform, so
 	that a fix of one test does not break others.
 - Preserve hosted acceptance evidence when the required platform, identity, artifact, or service boundary is unavailable
@@ -66,6 +70,14 @@ failures after it, so its log does not show that the rest pass. Fix every failur
 that find a cause to that failure, and push only after all of the job's checks pass there: they are the boundary that
 the confirming run tests on that platform. Where a check cannot continue after a failure, rerun it after each fix. Run
 the session, and any diagnostic run, only for the failing platforms and jobs and the jobs whose output they consume.
+
+Make the repair where the defect is, as your observation of the cause shows. When the failed step's output, or a run on
+a runner of the same kind, shows that the environment which ran it does not meet what the project documents as
+required, such as a runner image that lacks a required tool version, change that environment (the workflow, the runner
+setup or the tool versions) and leave the product and its tests unchanged. When the observation shows that the code or
+a test is wrong in an environment that the project supports, such as a test that passes only where the time zone is UTC
+or the path separator is `/` although the project supports other time zones and platforms, change the code or the test
+and leave the environment as it is.
 
 A change to the environment every test shares, such as TEMP, HOME, PATH, the working drive or test parallelism, fixes or
 breaks the whole suite, not only the failing test. Before making it, confirm its premise on each runner type it affects

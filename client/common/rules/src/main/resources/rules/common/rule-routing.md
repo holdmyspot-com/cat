@@ -168,7 +168,7 @@ resumed, timings before and after a change, or the results of two prompt or conf
 ad-hoc comparison that is neither test nor build evidence, lazy load `../include/common/run-comparisons.md`.
 
 Before choosing or applying a change, or adding functionality, that is meant to improve the performance of a program or
-build, including a slow build or workflow, lazy load `../include/common/performance-changes.md`.
+build, including a slow build, workflow, or test, lazy load `../include/common/performance-changes.md`.
 
 When a failure, a compiler, linter, or static-analysis warning or finding, a scope violation, a misapplied instruction,
 an apparently absent condition or apparent limitation, a restriction, refusal or failed precondition that stops an

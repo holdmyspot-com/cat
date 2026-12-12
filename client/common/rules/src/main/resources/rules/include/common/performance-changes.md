@@ -7,6 +7,8 @@
 	improvement is meaningful, or the user explicitly approves a small improvement after reviewing the measurements.
 - The cause of a slow build or workflow is located in its own timing output before a change is chosen, so that the
 	change targets where the time goes and not an assumed cause.
+- A change that moves work out of what its metric times is judged on the whole workflow, so that a fix for a slow test
+	does not cost more elsewhere than it saves.
 - When the benchmark shows only a small improvement, the user decides whether the change proceeds, with the measured
 	numbers in front of them.
 - When the benchmark shows that performance degrades, the change is not made, and the user can see the measured numbers
@@ -46,7 +48,10 @@ When the change is meant to speed up a slow build or workflow, locate where its 
 
 1. Choose the metric the change is meant to improve, and the smallest benchmark that exercises the code or build step
 	the change affects, on an input that represents how it is used. A timed command or a short script is enough; do not
-	build a benchmark suite.
+	build a benchmark suite. When the change moves work out of what that metric times, such as into a build step, a
+	cache fill or a shard that runs in parallel, count that work in the metric: use the wall clock time of the whole
+	workflow and the resource use of its runner, such as disk, measured with the cache state and parallelism that the
+	workflow really has, not the time of the one test.
 2. Run the benchmark on the unchanged program or build. Then run it on the changed one, which you apply only in a
 	scratch copy or as an uncommitted edit that you can discard. Use the same machine, the same input, and the same
 	conditions for both runs, and run each version enough times to show how much its result varies from run to run. For a

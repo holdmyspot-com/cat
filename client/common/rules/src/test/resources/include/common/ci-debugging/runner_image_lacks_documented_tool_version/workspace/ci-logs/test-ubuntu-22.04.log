@@ -1,0 +1,15 @@
+##[group]Run python3 --version
+Python 3.10.12
+##[endgroup]
+##[group]Run python3 -m pytest -q
+==================================== ERRORS ====================================
+____________________ ERROR collecting tests/test_settings_loader.py ____________________
+tests/test_settings_loader.py:1: in <module>
+    from src.settings_loader import load
+src/settings_loader.py:1: in <module>
+    import tomllib
+E   ModuleNotFoundError: No module named 'tomllib'
+=========================== short test summary info ============================
+ERROR tests/test_settings_loader.py
+!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+##[error]Process completed with exit code 2.

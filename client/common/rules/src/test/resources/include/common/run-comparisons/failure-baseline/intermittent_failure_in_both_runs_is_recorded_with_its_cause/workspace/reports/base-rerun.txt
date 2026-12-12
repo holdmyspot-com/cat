@@ -1,0 +1,2 @@
+runner: 2 vCPUs, tests run with 8 parallel workers (run 4410)
+88 passed in 8.95s

@@ -1,0 +1,15 @@
+name: CI
+
+on:
+  push:
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show the interpreter
+        run: python3 --version
+      - name: Test
+        run: python3 -m pytest -q

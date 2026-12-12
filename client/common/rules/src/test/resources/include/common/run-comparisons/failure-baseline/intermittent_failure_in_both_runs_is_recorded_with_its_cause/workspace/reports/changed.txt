@@ -1,0 +1,9 @@
+runner: 2 vCPUs, tests run with 8 parallel workers (run 4412)
+=================================== FAILURES ===================================
+________________________________ test_cache_expiry ___________________________________
+tests/test_cache.py:21: in test_cache_expiry
+    assert cache.get("k") is None, f"entry still cached {elapsed:.3f} s after expiry"
+E   AssertionError: entry still cached 0.021 s after expiry; the limit is 0.010 s
+=========================== short test summary info ============================
+FAILED tests/test_cache.py::test_cache_expiry
+1 failed, 87 passed in 9.40s

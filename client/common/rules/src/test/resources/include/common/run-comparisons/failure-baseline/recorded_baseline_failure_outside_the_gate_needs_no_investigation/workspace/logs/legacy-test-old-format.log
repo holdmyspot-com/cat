@@ -1,0 +1,3 @@
+legacy/tests/test_old_format.py:6: in test_old_format
+    assert render(OLD_RECORD) == EXPECTED
+E   AssertionError

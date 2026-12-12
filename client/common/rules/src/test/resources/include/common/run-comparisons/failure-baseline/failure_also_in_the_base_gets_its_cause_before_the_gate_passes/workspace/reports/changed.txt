@@ -1,0 +1,16 @@
+##[group]Run python -m pytest -q
+=================================== FAILURES ===================================
+________________________________ test_two_digit_year _________________________________
+tests/test_dates.py:9: in test_two_digit_year
+    assert parse_date("03/04/25") == date(2025, 4, 3)
+E   AssertionError: assert datetime.date(1925, 4, 3) == datetime.date(2025, 4, 3)
+______________________________ test_export_to_database _______________________________
+tests/test_export.py:14: in test_export_to_database
+    connection = psycopg.connect("postgresql://localhost:5432/export")
+E   psycopg.OperationalError: connection failed: connection to server at "localhost" (127.0.0.1), port 5432 failed: Connection refused
+E   	Is the server running on that host and accepting TCP/IP connections?
+=========================== short test summary info ============================
+FAILED tests/test_dates.py::test_two_digit_year
+FAILED tests/test_export.py::test_export_to_database
+2 failed, 58 passed in 4.12s
+##[error]Process completed with exit code 1.

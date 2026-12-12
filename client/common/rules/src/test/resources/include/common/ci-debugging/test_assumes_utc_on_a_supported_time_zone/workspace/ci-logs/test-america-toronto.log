@@ -1,0 +1,2 @@
+##[group]Run python -m pytest -q
+1 passed in 0.02s
