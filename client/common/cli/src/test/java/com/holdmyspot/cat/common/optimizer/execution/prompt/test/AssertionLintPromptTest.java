@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
+import com.holdmyspot.cat.common.optimizer.contract.BuiltInTool;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
@@ -132,6 +133,57 @@ public final class AssertionLintPromptTest
 			contains("For `action_decidable_by_tool` and `assertion_needs_decomposition`, put the applicable " +
 				"built-in tool with representative arguments in `tool`").
 			doesNotContain("combines an observable happening");
+	}
+
+	/**
+	 * Checks that the lint instructions and the tier mapping input that describes the same tools name every built-in
+	 * tool that CAT knows, the {@code turn=<n>} argument that five of them take, the four commands that
+	 * {@code exit-status} can select, and the arguments of the tools that count calls and decide a file's text.
+	 */
+	@Test
+	public void namesEveryBuiltInTool()
+	{
+		// Requirement: R-C30
+		// Requirement: R-C31
+		// Requirement: R-C32
+		String prompt = PromptTemplate.load("/optimizer/assertions/assertion-lint.md").fill(Map.of(
+			"assertions", "[]", "result_schema", "{}")).replaceAll("\\s+", " ");
+		String input = PromptTemplate.load("/optimizer/tier-mapping/inputs/assertion-linter.txt").text().
+			replaceAll("\\s+", " ");
+		String refusal = refusalOfUnknownTool();
+		String marker = "the built-in tools are ";
+		List<String> names = List.of(refusal.substring(refusal.indexOf(marker) + marker.length()).split(", "));
+		requireThat(names, "names").size().isGreaterThanOrEqualTo(17);
+		for (String name : names)
+		{
+			requireThat(prompt, "prompt").withContext(name, "tool").contains("`" + name);
+			requireThat(input, "input").withContext(name, "tool").contains("`" + name);
+		}
+		for (String text : List.of("`tool-count [turn=<n>] <tool> <minimum> <maximum> [<input-regex>]`",
+			"`file-pattern <path> <regex>`", "`file-forbidden-text <path> <text>`", "`turn=<n>`", "`first`",
+			"`last`", "`any`", "`every`"))
+		{
+			requireThat(prompt, "prompt").withContext(text, "text").contains(text);
+			requireThat(input, "input").withContext(text, "text").contains(text);
+		}
+	}
+
+	/**
+	 * Returns the refusal that CAT gives for a tool name that it does not know, which lists the built-in tools.
+	 *
+	 * @return the refusal
+	 */
+	private static String refusalOfUnknownTool()
+	{
+		try
+		{
+			BuiltInTool.parse("no-such-tool");
+		}
+		catch (IllegalArgumentException e)
+		{
+			return e.getMessage();
+		}
+		throw new AssertionError("An unknown tool was accepted");
 	}
 
 	/**

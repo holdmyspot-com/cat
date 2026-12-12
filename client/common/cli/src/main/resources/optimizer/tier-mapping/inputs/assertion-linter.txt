@@ -8,8 +8,14 @@ string, with one object for each assertion that the test declares. Each object h
 decide it) and `requirement`, an object with the `description` and `trigger` of the requirement that the assertion
 checks. An assertion that a tool decides carries no `evidence_scope`, `evaluator_reason` or `requirement`. CAT's
 built-in tools for actions are `file-exists <path>`, `file-absent <path>`, `file-content <path> <text>`,
-`changed-only <path>...`, `tool-used <tool> [<input-regex>]`, `tool-unused <tool> [<input-regex>]`, `no-tool-call`,
-`exit-status <command-regex> <status>`, `read-in-full <path>` and `read-at-most <path> <percent>`, and for replies
-`exact-text <text>`, `forbidden-text <text>`, `pattern <regex>` and `count <regex> <minimum> <maximum>`. The correct
+`file-pattern <path> <regex>`, `file-forbidden-text <path> <text>`, `changed-only <path>...`,
+`tool-used [turn=<n>] <tool> [<input-regex>]`, `tool-unused [turn=<n>] <tool> [<input-regex>]`,
+`tool-count [turn=<n>] <tool> <minimum> <maximum> [<input-regex>]`, `no-tool-call [turn=<n>]`,
+`exit-status [turn=<n>] <command-regex> <status> [first|last|any|every]`, `read-in-full <path>` and
+`read-at-most <path> <percent>`, and for replies `exact-text <text>`, `forbidden-text <text>`, `pattern <regex>` and
+`count <regex> <minimum> <maximum>`. `turn=<n>`, written first, limits a tool to turn n, counted from 1.
+`tool-count` counts the calls of one named tool by every agent within inclusive bounds. `file-pattern` and
+`file-forbidden-text` decide a file's text and fail a file that does not exist. `exit-status` takes a last argument
+that selects which matching command decides: `first`, `last` (the default), `any` or `every`. The correct
 answer is about the whole array: the problem type's label if the linter should report a finding of that problem type for
 any assertion in it, and `no_finding` if it should report no finding of that problem type for any of them.

@@ -44,12 +44,22 @@ tool activity and results and changes to files. Apply these evidence boundaries 
 - Use `no_finding` when none of those decisions applies. Where a check needs both kinds of evidence or its scope is
   unclear, `actions` is appropriate.
 
-CAT's built-in tools for actions are `file-exists <path>`, `file-absent <path>` and `file-content <path> <text>`
-for the final project, `changed-only <path>...` for allowed changes, `tool-used <tool> [<input-regex>]`,
-`tool-unused <tool> [<input-regex>]` and `no-tool-call` for tool calls, `exit-status <command-regex> <status>` for a
-command's result, and `read-in-full <path>` and `read-at-most <path> <percent>` for how much of a file reached the
-agent. CAT's built-in tools for replies are `exact-text <text>`, `forbidden-text <text>`, `pattern <regex>` and
-`count <regex> <minimum> <maximum>`. For `action_decidable_by_tool` and `assertion_needs_decomposition`, put the
+CAT's built-in tools for actions are `file-exists <path>`, `file-absent <path>`, `file-content <path> <text>`,
+`file-pattern <path> <regex>` and `file-forbidden-text <path> <text>` for the final project, `changed-only <path>...`
+for allowed changes, `tool-used [turn=<n>] <tool> [<input-regex>]`, `tool-unused [turn=<n>] <tool> [<input-regex>]`,
+`tool-count [turn=<n>] <tool> <minimum> <maximum> [<input-regex>]` and `no-tool-call [turn=<n>]` for tool calls,
+`exit-status [turn=<n>] <command-regex> <status> [first|last|any|every]` for a command's result, and
+`read-in-full <path>` and `read-at-most <path> <percent>` for how much of a file reached the agent. `file-pattern`
+decides that a file's text contains a match of a regular expression, such as a setting with its value, and
+`file-forbidden-text` decides that it does not contain a text, such as a leftover debug line; both fail a file that does
+not exist. `tool-count` decides how many times the agents called a tool that the assertion names, a child agent's
+calls included, within inclusive bounds, such as at most one test run or at least two reads; how many calls of any
+kind the agent made is not decided by it. `turn=<n>`, written first, limits a tool-call tool or `exit-status` to the
+calls and commands of turn n, counted from 1, so an assertion about what happened in one turn can use it. `exit-status`
+takes a last argument that selects which matching command decides: `first`, `last` (the default), `any` (at least one
+matching command) or `every` (each matching command, and at least one matches). CAT's built-in tools for replies are
+`exact-text <text>`, `forbidden-text <text>`, `pattern <regex>` and `count <regex> <minimum> <maximum>`, and each takes
+`turn=<n>` first to examine only the reply to turn n. For `action_decidable_by_tool` and `assertion_needs_decomposition`, put the
 applicable built-in tool with representative arguments in `tool`. For `degree_word_without_measurable_condition`, put the applicable built-in tool in `tool`, or
 null when none applies. Quote arguments containing spaces and use placeholders for values that vary by case. For
 every other decision, `no_finding` included, set `tool` to null.
