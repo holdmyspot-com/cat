@@ -1132,7 +1132,7 @@ public final class Markdown
 		if (reason == null)
 			return "no tier was certified";
 		if (recorded.noTierTried())
-			return "the harness defines no cheaper evaluator tier, so none was tried";
+			return "the harness defined no cheaper evaluator tier when evaluator selection ran, so none was tried";
 		return switch (reason)
 		{
 			case EvaluatorSelection.NO_CHEAPER_TIER_PASSED -> "no earlier tier agreed with every assertion tuning " +

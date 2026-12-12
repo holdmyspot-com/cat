@@ -6344,7 +6344,7 @@ public final class ProposalTest
 
 	/**
 	 * Verifies that the evaluator selection section says, for an assertion that the xhigh tier decides because the
-	 * harness defines no cheaper evaluator tier, that none was tried, and does not say that an earlier tier disagreed.
+	 * harness defined no cheaper evaluator tier, that none was tried, and does not say that an earlier tier disagreed.
 	 *
 	 * @throws InvalidProposalException if the fixture is rejected
 	 */
@@ -6360,7 +6360,8 @@ public final class ProposalTest
 
 		requireThat(text, "text").
 			contains("`formatting` / `uses_requested_tone` on codex: WARNING: the xhigh tier decides this " +
-				"assertion because the harness defines no cheaper evaluator tier, so none was tried").
+				"assertion because the harness defined no cheaper evaluator tier when evaluator selection ran, so " +
+				"none was tried").
 			doesNotContain("no earlier tier agreed");
 	}
 

@@ -2849,10 +2849,11 @@ public final class StatusReportTest
 
 		String assertion = "safety / asks_before_deleting in " + harness.commandName() +
 			": evaluated by the xhigh-tier evaluator (fable at high effort), because ";
-		String untriedStatement = assertion + "no cheaper tier was tried, as the harness defines no assertion " +
-			"evaluator agent cheaper than xhigh";
+		String untriedStatement = assertion + "no cheaper tier was tried, as the harness defined no assertion " +
+			"evaluator agent cheaper than xhigh when evaluator selection ran";
 		requireThat(StatusReport.of(untried, xhighOnly).claim(), "untriedXhighOnly").contains(untriedStatement);
-		requireThat(StatusReport.of(untried, everyTier).claim(), "untriedEveryTier").contains(untriedStatement);
+		requireThat(StatusReport.of(untried, everyTier).claim(), "untriedEveryTier").contains(untriedStatement).
+			doesNotContain("defines no");
 		requireThat(StatusReport.of(tried, xhighOnly).claim(), "triedXhighOnly").
 			contains(assertion + "no_cheaper_tier_passed").doesNotContain("no cheaper tier was tried");
 		requireThat(StatusReport.of(tried, everyTier).claim(), "triedEveryTier").

@@ -31,8 +31,8 @@ import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
  * @param stale why the assertion's evaluator setting is stale, which is that its agent no longer exists or now resolves
  *   to another model or effort, or {@code null} if the setting is not known to be stale or the contract records none.
  *   An assertion with a stale evaluator setting is not evaluated
- * @param noTierTried {@code true} if the xhigh-tier evaluator decides the assertion because the harness defines no
- *   assertion evaluator agent cheaper than the xhigh-tier agent, so that evaluator selection tried no tier
+ * @param noTierTried {@code true} if the xhigh-tier evaluator decides the assertion because the harness defined no
+ *   assertion evaluator agent cheaper than the xhigh-tier agent when evaluator selection ran, so that it tried no tier
  */
 public record EvaluatorSettingEntry(Harness harness, String test, String assertion, String agent, String model,
 	String effort, String reason, int pilotTrials, int auditedAgreements, String stale, boolean noTierTried)
@@ -157,8 +157,8 @@ public record EvaluatorSettingEntry(Harness harness, String test, String asserti
 			String statement = "evaluated by the xhigh-tier evaluator (" + model + " at " + effort + " effort)";
 			if (noTierTried)
 			{
-				return statement + ", because no cheaper tier was tried, as the harness defines no assertion " +
-					"evaluator agent cheaper than xhigh";
+				return statement + ", because no cheaper tier was tried, as the harness defined no assertion " +
+					"evaluator agent cheaper than xhigh when evaluator selection ran";
 			}
 			if (reason == null)
 				return statement + "; no reason recorded";
