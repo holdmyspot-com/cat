@@ -356,7 +356,7 @@ public final class ContractInitTest
 
 		Report empty = ContractToolSessions.check(json, contextFile);
 
-		requireThat(empty.output(), "empty").contains("`contract check` found 1 problem(s):").
+		requireThat(empty.output(), "empty").contains("`contract check` found 2 problem(s):").
 			contains("scenario.md: the file is missing");
 		requireThat(empty.exitCode(), "empty.exitCode").isEqualTo(1);
 

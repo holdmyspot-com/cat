@@ -172,7 +172,7 @@ public final class SelectionPreflightTest
 	 * @throws InterruptedException if the test is interrupted
 	 */
 	@Test
-	public void unstageableCertificationTrialFailsEarly()
+	public void unstageableFullSetTrialFailsEarly()
 		throws IOException, InterruptedException
 	{
 		// Requirement: R-L42
@@ -289,7 +289,7 @@ public final class SelectionPreflightTest
 	 * @throws InterruptedException if the test is interrupted
 	 */
 	@Test(dataProvider = "windows")
-	public void certificationStartsWithEachClass(int size) throws IOException, InterruptedException
+	public void fullSetStartsWithEachClass(int size) throws IOException, InterruptedException
 	{
 		// Requirement: R-L43
 		SelectionScript script = script().certifying(fixture::byClass);
