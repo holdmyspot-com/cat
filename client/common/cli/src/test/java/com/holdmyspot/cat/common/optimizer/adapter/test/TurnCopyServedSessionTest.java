@@ -56,14 +56,15 @@ public final class TurnCopyServedSessionTest
 	}
 
 	/**
-	 * Supplies the harnesses that a nested session's runner serves.
+	 * Supplies the harnesses that a nested session's runner serves and the role of the session that each serves.
 	 *
-	 * @return the harness of each case
+	 * @return the harness and the role of each case
 	 */
 	@DataProvider
-	public Object[][] harnesses()
+	public Object[][] harnessesAndRoles()
 	{
-		return new Object[][]{{"claude"}, {"codex"}};
+		return new Object[][]{{"claude", SessionRole.TRIAL}, {"codex", SessionRole.TRIAL},
+			{"claude", SessionRole.PROMPT_AUTHOR}, {"codex", SessionRole.PROMPT_AUTHOR}};
 	}
 
 	/**
@@ -71,13 +72,14 @@ public final class TurnCopyServedSessionTest
 	 * workspace, reads that file and needs no correction.
 	 *
 	 * @param harness the harness whose runner serves the session
+	 * @param role    the role of the session
 	 * @throws IOException          if a fixture cannot be created
 	 * @throws InterruptedException if the wait is interrupted
 	 * @throws ExecutionException   if the session cannot determine a result
 	 * @throws TimeoutException     if the session does not end
 	 */
-	@Test(dataProvider = "harnesses", timeOut = 120_000)
-	public void followUpReadsOutputWrittenInFirstTurn(String harness)
+	@Test(dataProvider = "harnessesAndRoles", timeOut = 120_000)
+	public void followUpReadsOutputWrittenInFirstTurn(String harness, SessionRole role)
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
 		try (TestJvmScope jvm = new TestJvmScope();
@@ -85,6 +87,8 @@ public final class TurnCopyServedSessionTest
 		{
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-turn-copy-")).toRealPath();
 			Path source = Files.createDirectories(root.resolve("source"));
+			if (role == SessionRole.PROMPT_AUTHOR)
+				writePromptAuthorRules(root);
 			try (RequestingNestedSession parent = RequestingNestedSession.sandboxed(root.resolve("parent"),
 				jvm.fileLocks(), 1))
 			{
@@ -109,7 +113,7 @@ public final class TurnCopyServedSessionTest
 						return Optional.of("correct the output file");
 					}
 				};
-				SessionRequest request = new SessionRequest(SessionRole.TRIAL, partOf(SessionRole.TRIAL), source,
+				SessionRequest request = new SessionRequest(role, partOf(role), source,
 					List.of(RequestingNestedSession.WRITE_OUTPUT), List.of(), Duration.ofMinutes(5),
 					new TrialProfile("model-a", "low"), TestWorkspace.NONE, List.of(), Optional.of(validate));
 				SessionHandle handle = sessions.start(request);
@@ -131,6 +135,22 @@ public final class TurnCopyServedSessionTest
 				requireThat(Files.isRegularFile(completed.effects().resolve("result.txt")), "resultKept").isTrue();
 			}
 		}
+	}
+
+	/**
+	 * Writes the rules that the runner delivers in the first brief of a prompt author, which it reads from its artifact.
+	 *
+	 * @param artifact the runner's artifact
+	 * @throws IOException if a rule cannot be written
+	 */
+	private static void writePromptAuthorRules(Path artifact) throws IOException
+	{
+		Path common = Files.createDirectories(artifact.resolve("rules/include/common/write-clearly"));
+		for (String rule : List.of("write-clearly", "failure-prevention", "contract-design", "rule-organization",
+			"prompt-file-dependencies", "prompt-file-references"))
+			Files.writeString(common.getParent().resolve(rule + ".md"), "# " + rule + "\n");
+		for (String rule : List.of("replies", "naming", "questions", "explanations", "change-claims"))
+			Files.writeString(common.resolve(rule + ".md"), "# " + rule + "\n");
 	}
 
 	/**

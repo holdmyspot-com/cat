@@ -150,23 +150,42 @@ public record SessionRequestAccess(Path requests, Path responses, Path requested
 
 	/**
 	 * Returns the message with which a CAT command that starts sessions refuses to run inside a nested session whose
-	 * runner is on another build than the copy of CAT that runs the command.
+	 * runner is on another build than the copy of CAT that runs the command. The copy differs from the runner's build
+	 * when a runner resumed the nested session, which keeps the copy that its start installed, or when the copy is a
+	 * candidate that {@code --install-cat} installed. The message names the action for each cause and says what the
+	 * command can still do: a command that starts a campaign runs in a new nested session, but a campaign belongs to the
+	 * session that started it, so a command that advances one cannot run there.
 	 *
-	 * @param command       names the command, such as {@code "The prompt optimizer"}
-	 * @param ownVersion    the full plugin version of the copy of CAT that runs the command
-	 * @param runnerVersion the full plugin version that the nested session's runner states
-	 * @return the message, which names both builds and the action that lets the command run
-	 * @throws NullPointerException if any of the arguments are null
+	 * @param command         names the command, such as {@code "The prompt optimizer"}
+	 * @param ownVersion      the full plugin version of the copy of CAT that runs the command
+	 * @param runnerVersion   the full plugin version that the nested session's runner states
+	 * @param startsCampaign  {@code true} if the command starts a campaign, {@code false} if it advances a campaign that
+	 *   this session started
+	 * @return the message, which names both builds, the action for each cause and what the command can still do
+	 * @throws NullPointerException if {@code command}, {@code ownVersion} or {@code runnerVersion} is null
 	 */
-	public static String buildRefusalMessage(String command, String ownVersion, String runnerVersion)
+	public static String buildRefusalMessage(String command, String ownVersion, String runnerVersion,
+		boolean startsCampaign)
 	{
 		requireThat(command, "command").isNotNull();
 		requireThat(ownVersion, "ownVersion").isNotNull();
 		requireThat(runnerVersion, "runnerVersion").isNotNull();
-		return command + " refuses to run: it runs from CAT build " + ownVersion + ", but the runner that serves " +
-			"this nested session runs CAT build " + runnerVersion + ". A nested session that a runner resumes keeps " +
-			"the copy of CAT that its start installed, which an update does not replace. Start a new nested session, " +
-			"which installs the runner's build, and run the command there. Nothing was started or changed.";
+		String ending;
+		if (startsCampaign)
+			ending = " Run the command in the new nested session.";
+		else
+		{
+			ending = " A campaign belongs to the session that started it, so a new nested session cannot continue it or " +
+				"start a second campaign for its target, and can start a campaign for another target. The stop command " +
+				"is not refused here and ends this campaign.";
+		}
+		return command + " refuses to run: it runs from CAT build " + ownVersion + ", but the runner that " +
+			"serves this nested session runs CAT build " + runnerVersion + ". The builds differ when a runner resumed " +
+			"this nested session, which keeps the copy of CAT that its start installed and which an update does not " +
+			"replace, or when the copy is a candidate that --install-cat installed. If a runner resumed the nested " +
+			"session, start a new nested session, which installs the runner's build. If the copy is a candidate, " +
+			"start the nested session without --install-cat, because a new nested session that --install-cat starts " +
+			"installs the candidate again and is refused the same way." + ending + " Nothing was started or changed.";
 	}
 
 	/**

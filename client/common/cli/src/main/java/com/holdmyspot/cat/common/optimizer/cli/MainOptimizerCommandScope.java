@@ -475,11 +475,12 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 	 * {@inheritDoc}
 	 * <p>
 	 * Inside a nested session whose runner lets its session request sessions, the runner states its build in its
-	 * limits. A copy of CAT that the nested session kept from its start is older than a runner that an update replaced,
-	 * so its commands are refused when the runner's build is not the build of this scope's plugin.
+	 * limits. The copy of CAT that the nested session runs from, which it kept from its start or which is a candidate
+	 * that {@code --install-cat} installed, can differ from the runner's build, so its commands are refused when the
+	 * runner's build is not the build of this scope's plugin.
 	 */
 	@Override
-	protected final Optional<String> runnerBuildRefusal()
+	protected final Optional<String> runnerBuildRefusal(boolean startsCampaign)
 	{
 		ensureOpen();
 		if (!(launchRoute() instanceof LaunchRoute.Forward(Path requests)))
@@ -493,7 +494,7 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 			if (ownVersion.equals(runnerVersion.get()))
 				return Optional.empty();
 			return Optional.of(SessionRequestAccess.buildRefusalMessage(RunnerSessions.COMMAND, ownVersion,
-				runnerVersion.get()));
+				runnerVersion.get(), startsCampaign));
 		}
 		catch (IOException _)
 		{

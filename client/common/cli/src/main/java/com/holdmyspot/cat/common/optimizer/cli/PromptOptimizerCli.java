@@ -185,16 +185,16 @@ public final class PromptOptimizerCli
 		Optional<Command> parsed = Commands.sessionStartingCommand(args);
 		if (parsed.isEmpty())
 			return Optional.empty();
+		Command command = parsed.get();
+		if (command instanceof Command.Background background)
+			command = background.command();
 		// A copy of CAT that is not the runner's build is refused first, also for a continuation that could resume a trial
-		Optional<String> buildRefusal = scope.runnerBuildRefusal();
+		Optional<String> buildRefusal = scope.runnerBuildRefusal(command instanceof Command.Start);
 		if (buildRefusal.isPresent())
 			return buildRefusal;
 		Optional<String> refusal = scope.nestedSessionRefusal();
 		if (refusal.isEmpty())
 			return refusal;
-		Command command = parsed.get();
-		if (command instanceof Command.Background background)
-			command = background.command();
 		if (command instanceof Command.Continue continued && scope.hasRecoverableTrial(continued.campaign()))
 			return Optional.empty();
 		return refusal;

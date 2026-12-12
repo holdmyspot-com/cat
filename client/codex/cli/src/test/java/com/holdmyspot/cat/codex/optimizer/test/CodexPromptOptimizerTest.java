@@ -669,7 +669,7 @@ public final class CodexPromptOptimizerTest
 	public static Object[][] buildsOfRunner()
 	{
 		List<Object[]> cases = new ArrayList<>();
-		for (Object[] command : sessionCommands())
+		for (Object[] command : buildRefusedCommands())
 		{
 			cases.add(new Object[]{command[0], "1.0+b2280209e2eb1", "1.0+bbe2ab904e23e", true});
 			cases.add(new Object[]{command[0], "1.0+bbe2ab904e23e", "1.0+bbe2ab904e23e", false});
@@ -718,18 +718,96 @@ public final class CodexPromptOptimizerTest
 
 				int exit = run(setup, environment, command, output);
 
-				String message = SessionRequestAccess.buildRefusalMessage(RunnerSessions.COMMAND, ownBuild,
-					String.valueOf(runnerBuild));
 				if (refused)
 				{
 					requireThat(exit, "exit").isEqualTo(2);
 					JsonNode json = JsonMapper.builder().build().readTree(output.toString());
 					requireThat(json.get("status").asString(), "status").isEqualTo("refused");
-					requireThat(json.get("message").asString(), "message").isEqualTo(message);
+					String text = json.get("message").asString();
+					requireThat(text, "message").isEqualTo(SessionRequestAccess.buildRefusalMessage(RunnerSessions.COMMAND,
+						ownBuild, runnerBuild, command.getFirst().equals("start")));
+					requireThat(text, "message").contains("CAT build " + ownBuild).contains("CAT build " + runnerBuild).
+						contains("--install-cat").doesNotContain("older");
+					if (command.getFirst().equals("start"))
+					{
+						requireThat(text, "message").contains("Run the command in the new nested session.").
+							doesNotContain("belongs to the session that started it");
+					}
+					else
+					{
+						requireThat(text, "message").contains("A campaign belongs to the session that started it, so a " +
+							"new nested session cannot continue it or start a second campaign for its target, and can start a " +
+							"campaign for another target.").
+							contains("The stop command is not refused here and ends this campaign.").
+							doesNotContain("Run the command in the new nested session.");
+					}
 					requireThat(tree(setup.root()), "tree").isEqualTo(before);
 				}
 				else
 					requireThat(output.toString(), "output").doesNotContain(" refuses to run: it runs from CAT build ");
+				requireThat(parent.launches().size(), "launches").isEqualTo(0);
+			}
+		}
+	}
+
+	/**
+	 * Returns every command that starts sessions and is refused for another build than its runner's, with each form of
+	 * {@code decide}: a choice and a resolution of a conflict.
+	 *
+	 * @return the commands and their arguments
+	 */
+	@DataProvider
+	public static Object[][] buildRefusedCommands()
+	{
+		List<Object[]> commands = new ArrayList<>(List.of(sessionCommands()));
+		commands.add(new Object[]{List.of("decide", CAMPAIGN, "stop")});
+		commands.add(new Object[]{List.of("decide", CAMPAIGN, "resolution_2")});
+		return commands.toArray(Object[][]::new);
+	}
+
+	/**
+	 * Returns the commands that start no session.
+	 *
+	 * @return the commands and their arguments
+	 */
+	@DataProvider
+	public static Object[][] commandsThatStartNoSession()
+	{
+		return new Object[][]{{List.of("status", CAMPAIGN)}, {List.of("status")}, {List.of("stop", CAMPAIGN)}};
+	}
+
+	/**
+	 * Verifies that {@code status} and {@code stop}, which start no session, are not refused in a nested session whose
+	 * runner states another build than the copy of CAT that runs them, so that a campaign of the nested session can
+	 * still be inspected and stopped.
+	 *
+	 * @param command the command and its arguments
+	 * @throws IOException if a file cannot be read or written
+	 */
+	@Test(dataProvider = "commandsThatStartNoSession", timeOut = 30_000)
+	public void nestedStatusAndStopRunOnOtherBuild(List<String> command) throws IOException
+	{
+		// Requirement: R-I125
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Setup setup = setup(scope);
+			Path artifact = Files.createDirectories(setup.home().resolve("artifact/bin"));
+			Files.writeString(artifact.resolve("VERSION"), "1.0+b2280209e2eb1\n");
+			Path results = scope.add(Files.createTempDirectory("codex-optimizer-results")).toRealPath();
+			Path parentRoot = results.resolve("parent");
+			Files.createDirectories(parentRoot.resolve("bin"));
+			Files.writeString(parentRoot.resolve("bin/VERSION"), "1.0+bbe2ab904e23e\n");
+			try (RequestingNestedSession parent = new RequestingNestedSession(parentRoot, new FileLocks(), 5))
+			{
+				Map<String, String> environment = new HashMap<>(Map.of("CODEX_THREAD_ID", SESSION_ID, "CAT_NESTED_SESSION",
+					"1"));
+				environment.put(SessionRequestAccess.REQUESTS_VARIABLE, parent.requests().toString());
+				environment.put(Platform.current().homeVariable(), setup.home().toString());
+				StringBuilder output = new StringBuilder();
+
+				run(setup, environment, command, output);
+
+				requireThat(output.toString(), "output").doesNotContain(" refuses to run: it runs from CAT build ");
 				requireThat(parent.launches().size(), "launches").isEqualTo(0);
 			}
 		}

@@ -41,12 +41,12 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * FakeHarnessCli} that plays a harness runner's bridge: it reports its start, answers each turn with the reply {@code
  * reply <n>}, and completes with a retained-evidence receipt. A turn whose prompt is {@value #HOLD} gets no reply until
  * an {@code interrupt} record arrives, which the session answers with an {@code interrupted} record and the turn's
- * completion, as a Claude runner does. A turn whose prompt is {@value #WRITE_OUTPUT} writes {@value #OUTPUT_FILE} to
- * the session's project, and one whose prompt starts with {@value #WRITE_DRAFT} creates {@value #DRAFT} there. A
- * session that the broker asks for turn copies copies its project and initial project, as the bridge does, including
- * the link declarations of the directory that {@code --result-project-links} names, before it reports a turn's
- * completion. A copy that fails ends the turn with a {@code turn_failed} record, as the bridge does. Its nested session
- * holds {@code project/result.txt} and a login in its home.
+ * completion, as a Claude runner does. A turn whose prompt starts with {@value #WRITE_OUTPUT} writes {@value
+ * #OUTPUT_FILE} to the session's project, and one whose prompt starts with {@value #WRITE_DRAFT} creates {@value
+ * #DRAFT} there. A session that the broker asks for turn copies copies its project and initial project, as the bridge
+ * does, including the link declarations of the directory that {@code --result-project-links} names, before it reports
+ * a turn's completion. A copy that fails ends the turn with a {@code turn_failed} record, as the bridge does. Its
+ * nested session holds {@code project/result.txt} and a login in its home.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -61,8 +61,8 @@ public final class RequestingNestedSession implements AutoCloseable
 	 */
 	public static final String HOLD = "hold";
 	/**
-	 * The prompt of a turn in which the requested session writes {@value #OUTPUT_FILE} to its project before it
-	 * replies.
+	 * The start of the prompt of a turn in which the requested session writes {@value #OUTPUT_FILE} to its project
+	 * before it replies. The runner may append to a first prompt the rules of the session's role.
 	 */
 	public static final String WRITE_OUTPUT = "write output";
 	/**
@@ -310,7 +310,7 @@ public final class RequestingNestedSession implements AutoCloseable
 							holding.countDown();
 							return;
 						}
-						if (record.path("prompt").asString().equals(WRITE_OUTPUT))
+						if (record.path("prompt").asString().startsWith(WRITE_OUTPUT))
 							Files.writeString(child.directory().resolve("project").resolve(OUTPUT_FILE), "{\"written\":true}");
 						if (record.path("prompt").asString().startsWith(WRITE_DRAFT))
 							Files.createDirectories(child.directory().resolve("project").resolve(DRAFT));

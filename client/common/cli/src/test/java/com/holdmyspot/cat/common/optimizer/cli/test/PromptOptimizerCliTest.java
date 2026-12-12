@@ -796,7 +796,7 @@ public final class PromptOptimizerCliTest
 				if (preflight != Preflight.MISSING)
 					storeRunningTrial(scope, project, campaign, original, preflight != Preflight.LEGACY);
 				scope.buildRefusal = SessionRequestAccess.buildRefusalMessage("The prompt optimizer",
-					"1.0+b111111111111", "1.0+b222222222222");
+					"1.0+b111111111111", "1.0+b222222222222", false);
 				scope.sandboxRefusal = "The next command guard was reached.";
 				if (preflight != Preflight.NO_LOOKUP)
 					scope.retainedTrialLookup = requestId -> preflightResponse(preflight, original);
@@ -813,7 +813,105 @@ public final class PromptOptimizerCliTest
 				JsonNode result = JsonMapper.builder().build().readTree(bytes.toString(StandardCharsets.UTF_8));
 				requireThat(result.get("status").asString(), "status").isEqualTo("refused");
 				requireThat(result.get("message").asString(), "message").isEqualTo(scope.buildRefusal);
+				requireThat(scope.buildRefusalForNewCampaign, "startsCampaign").isFalse();
 				requireThat(contents(project), "contents").isEqualTo(before);
+			}
+		}
+	}
+
+	/**
+	 * Returns each command that starts sessions, its refusal when the copy of CAT is not the runner's build, and whether
+	 * the command starts a campaign, which a new nested session runs, as opposed to advancing one, which only the session
+	 * that started the campaign runs.
+	 *
+	 * @return the arguments and whether the command starts a campaign
+	 */
+	@DataProvider
+	public Object[][] commandsByCampaignUse()
+	{
+		return new Object[][]
+		{
+			{new String[]{"start", "prompts/a.md"}, true},
+			{new String[]{"start", "prompts/a.md", "--background"}, true},
+			{new String[]{"continue", "campaign-1"}, false},
+			{new String[]{"continue", "campaign-1", "--background"}, false},
+			{new String[]{"request-changes", "campaign-1", "feedback"}, false},
+			{new String[]{"approve", "campaign-1"}, false},
+			{new String[]{"decide", "campaign-1", "stop"}, false},
+			{new String[]{"decide", "campaign-1", "resolution_2"}, false}
+		};
+	}
+
+	/**
+	 * A command that starts a campaign is refused for the build of its copy of CAT as one that a new nested session runs,
+	 * and every command that advances a campaign, each form of {@code decide} included, as one that a new nested session
+	 * cannot run.
+	 *
+	 * @param args           the command and its arguments
+	 * @param startsCampaign whether the command starts a campaign
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "commandsByCampaignUse")
+	public void refusalNamesWhatTheCommandCanDo(String[] args, boolean startsCampaign) throws IOException
+	{
+		// Requirement: R-I125
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("prompt-optimizer-cli-"));
+			Files.createDirectory(project.resolve(".git"));
+			ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+			try (TestOptimizerCommandScope<?> scope = TestOptimizerCommandScope.of(Harness.CLAUDE, project);
+				PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8))
+			{
+				scope.buildRefusal = "refused as the build differs";
+
+				int exit = PromptOptimizerCli.run(args, _ -> scope, ZoneOffset.UTC, out);
+
+				requireThat(exit, "exit").isEqualTo(2);
+				requireThat(bytes.toString(StandardCharsets.UTF_8), "output").contains(scope.buildRefusal);
+				requireThat(scope.buildRefusalForNewCampaign, "startsCampaign").isEqualTo(startsCampaign);
+			}
+		}
+	}
+
+	/**
+	 * The commands that start no session, which are not refused for the build of their copy of CAT, whatever the
+	 * campaign.
+	 *
+	 * @return the arguments
+	 */
+	@DataProvider
+	public Object[][] commandsThatStartNoSession()
+	{
+		return new Object[][]{{new String[]{"status", "campaign-1"}}, {new String[]{"status"}},
+			{new String[]{"stop", "campaign-1"}}};
+	}
+
+	/**
+	 * {@code status} and {@code stop} do not ask for the build refusal, so a campaign of a nested session whose copy of
+	 * CAT is not the runner's build can still be inspected and stopped.
+	 *
+	 * @param args the command and its arguments
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "commandsThatStartNoSession")
+	public void noSessionCommandIsNotRefusedForBuild(String[] args) throws IOException
+	{
+		// Requirement: R-I125
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("prompt-optimizer-cli-"));
+			Files.createDirectory(project.resolve(".git"));
+			ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+			try (TestOptimizerCommandScope<?> scope = TestOptimizerCommandScope.of(Harness.CLAUDE, project);
+				PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8))
+			{
+				scope.buildRefusal = "refused as the build differs";
+
+				PromptOptimizerCli.run(args, _ -> scope, ZoneOffset.UTC, out);
+
+				requireThat(bytes.toString(StandardCharsets.UTF_8), "output").doesNotContain(scope.buildRefusal);
+				requireThat(scope.buildRefusalForNewCampaign, "buildRefusalAsked").isNull();
 			}
 		}
 	}
@@ -836,11 +934,12 @@ public final class PromptOptimizerCliTest
 				PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8))
 			{
 				scope.buildRefusal = SessionRequestAccess.buildRefusalMessage("The prompt optimizer",
-					"1.0+b111111111111", "1.0+b222222222222");
+					"1.0+b111111111111", "1.0+b222222222222", false);
 
 				PromptOptimizerCli.run(new String[]{"status", "campaign-1"}, _ -> scope, ZoneOffset.UTC, out);
 
 				requireThat(bytes.toString(StandardCharsets.UTF_8), "output").doesNotContain(scope.buildRefusal);
+				requireThat(scope.buildRefusalForNewCampaign, "buildRefusalAsked").isNull();
 			}
 		}
 	}

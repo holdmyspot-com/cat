@@ -445,9 +445,8 @@ public final class SessionRequestBrokerTest
 	}
 
 	/**
-	 * Verifies that the runner states its own build in the limits, when its broker starts and after it accepts a request,
-	 * so that a command that runs from another copy of CAT can tell that it is not the build that serves it, and that
-	 * the field is left out when the runner's artifact states no version.
+	 * Verifies that the runner states its own build in the limits when its broker starts, so that a command that runs
+	 * from another copy of CAT can tell that it is not the build that serves it, and that a reader reads that build.
 	 *
 	 * @throws IOException if fixture or broker I/O fails
 	 */
@@ -473,6 +472,41 @@ public final class SessionRequestBrokerTest
 					"\"runner_version\":\"1.0+b0123456789ab\"}"));
 			requireThat(SessionRequestAccess.runnerVersion(fixture.requests), "runnerVersion").
 				isEqualTo(Optional.of("1.0+b0123456789ab"));
+		}
+	}
+
+	/**
+	 * Verifies that a runner that resumes a nested session states its own build when its broker starts, over a limits
+	 * file that an earlier runner of another build left, before the session runs a command and without any request.
+	 *
+	 * @throws IOException if fixture or broker I/O fails
+	 */
+	@Test(timeOut = 30_000)
+	public void resumedRunnerReplacesEarlierBuild() throws IOException
+	{
+		// Requirement: R-I125
+		try (Fixture fixture = new Fixture("--session-requests", "1", "--slot-id", "s-1", "--resume-slot",
+			"5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90");
+			SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager, fixture.options,
+				(_, _, _) ->
+			{
+				throw new AssertionError("The nested session requests no session");
+			}))
+		{
+			requireThat(fixture.options.resumeSlot(), "resumeSlot").isNotNull();
+			Files.writeString(fixture.responses.resolve(SessionRequestAccess.LIMITS_FILE),
+				"{\"format_version\":1,\"requests_allowed\":1,\"requests_used\":0,\"depth_remaining\":0," +
+					"\"runner_version\":\"1.0+b2280209e2eb1\"}");
+			requireThat(SessionRequestAccess.runnerVersion(fixture.requests), "earlierVersion").
+				isEqualTo(Optional.of("1.0+b2280209e2eb1"));
+			Files.createDirectories(fixture.root.resolve("bin"));
+			Files.writeString(fixture.root.resolve("bin/VERSION"), "1.0+bbe2ab904e23e\n");
+			broker.endUnanswered();
+			broker.start(_ -> () ->
+			{
+			});
+			requireThat(SessionRequestAccess.runnerVersion(fixture.requests), "resumedVersion").
+				isEqualTo(Optional.of("1.0+bbe2ab904e23e"));
 		}
 	}
 
