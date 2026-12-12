@@ -339,7 +339,9 @@ public final class CiRuleAdoptionTest
 			contains("the installed version does not show what ran").
 			contains("the result says nothing about the change").
 			contains("before you call the change ineffective or ask for another build").
-			contains("Skip this check when you edited the code and ran it in the same command");
+			contains("Skip this check when the run read the changed files directly, with no installed, deployed, cached " +
+				"or built copy between the change and the run.").
+			doesNotContain("edited the code and ran it in the same command");
 		requireThat(bundled(FAILURE_ROUTING), FAILURE_ROUTING).
 			contains("judging whether a change fixed a failure, or proposing another change after a run that should " +
 				"have carried the change, lazy load `../distinguishing-causes.md`.");

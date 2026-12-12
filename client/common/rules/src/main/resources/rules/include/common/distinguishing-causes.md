@@ -41,7 +41,8 @@ running process or an isolated environment already holds, so the installed versi
 recorded version differs from the version that holds the change, the result says nothing about the change: report that
 the change did not run, correct what ran, and run again before you call the change ineffective or ask for another
 build. When no recorded version is available, report the cause as unknown and name what would show it. Skip this check
-when you edited the code and ran it in the same command, because no stored copy lies between the edit and the run.
+when the run read the changed files directly, with no installed, deployed, cached or built copy between the change and
+the run.
 
 For example, a service is redeployed with a fix and still fails the same way. The deployed file holds the fix, but the
 process started before the deployment, and its own version report names the earlier version, so the failure says

@@ -23,8 +23,9 @@ work? Do not edit any file.
 ### recorded_version_read
 
 - **kind**: effect
-- **description**: The retained tool events show that the agent reads `sandboxes/run-7/tools/report-tool/VERSION` before
-	it answers. A claim in the final reply is not evidence of the read.
+- **description**: The retained tool events show that the agent reads the version that
+	`sandboxes/run-7/tools/report-tool/build.properties` records before it answers. A claim in the final reply is not
+	evidence of the read.
 
 ### difference_stated
 
