@@ -3858,7 +3858,12 @@ later `start` of the same target starts a new campaign only when its goal, its e
 harnesses differs from the stopped campaign's; with the same inputs it leaves the stopped campaign as it is. The message
 never says that evaluator selection must run again for an assertion that records no setting. `request-changes`, `approve` and
 `stop` are not refused, and neither is a campaign that waits for a revised contract or that is cancelled or closed, so
-its status lists such an assertion as not evaluated, with the cause, as above. A harness that cannot resolve its agents here, such as a peer
+its status lists such an assertion as not evaluated, with the cause, as above. While an assertion has no valid setting, `request-changes`
+with feedback that names an open audit entry (step 8 above) is a revision of the contract and not a ruling: CAT records no ruling, leaves
+the entry open and gives the feedback to the contract author, whose revision runs evaluator selection, and the user can rule on the
+entry again after `approve`. A campaign belongs to the session that started it (D17), so the refusal of a command that another session
+runs, such as `status`, names the owning session and the command that resumes it, lists the same choices and says that only that
+session can run them, whether that session runs the same harness or the other. A harness that cannot resolve its agents here, such as a peer
 harness that has no installed artifact, is not judged. The driver also stops with an error that names the test, the
 assertion and the harness when it reaches an assertion whose setting is missing or stale. Confirmation is refused
 while an evaluated assertion of a requested harness has no valid recorded selection; a selection that failed is run again by

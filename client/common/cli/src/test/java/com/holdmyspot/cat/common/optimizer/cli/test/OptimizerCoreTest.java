@@ -41,6 +41,7 @@ import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
 import com.holdmyspot.cat.common.optimizer.campaign.Header;
 import com.holdmyspot.cat.common.optimizer.campaign.Lifecycle;
+import com.holdmyspot.cat.common.optimizer.campaign.Lineage;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementCondition;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementIdentity;
 import com.holdmyspot.cat.common.optimizer.campaign.Outcome;
@@ -169,6 +170,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.function.Function;
 import java.util.function.IntFunction;
+import java.util.function.UnaryOperator;
 import java.util.function.Predicate;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -345,6 +347,24 @@ public final class OptimizerCoreTest
 	private static Project project(TemporaryDirectories scope, Harness owner, Contract contract, Lifecycle lifecycle)
 		throws IOException, CommandRefusedException
 	{
+		return project(scope, owner, contract, lifecycle, UnaryOperator.identity());
+	}
+
+	/**
+	 * Creates a project with one campaign that a harness started.
+	 *
+	 * @param scope removes the project
+	 * @param owner the harness that started the campaign
+	 * @param contract the contract that the campaign confirmed, or {@code null} if it waits for its first
+	 * @param lifecycle the campaign's lifecycle
+	 * @param change changes the campaign's builder after the contract is confirmed
+	 * @return the project
+	 * @throws IOException if the project cannot be written
+	 * @throws CommandRefusedException if the project is not a Git repository
+	 */
+	private static Project project(TemporaryDirectories scope, Harness owner, Contract contract, Lifecycle lifecycle,
+		UnaryOperator<Builder> change) throws IOException, CommandRefusedException
+	{
 		Path root = scope.add(Files.createTempDirectory("optimizer-core")).toRealPath();
 		Files.createDirectory(root.resolve(".git"));
 		Path target = root.resolve("CLAUDE.md");
@@ -353,6 +373,7 @@ public final class OptimizerCoreTest
 		Builder builder = new Builder().header(header);
 		if (contract != null)
 			builder = builder.confirmed(contract, 1);
+		builder = change.apply(builder);
 		Campaign campaign = builder.build();
 		try (TestOptimizerCommandScope<FakeSessionPort> command = TestOptimizerCommandScope.of(owner, root))
 		{
@@ -964,6 +985,375 @@ public final class OptimizerCoreTest
 		requireThat(refusal.getMessage(), "message").contains(id).contains("no valid evaluator setting").
 			contains("evaluator selection").contains("`request-changes " + id + " <feedback>`").
 			contains("`approve " + id + "`").contains("`stop " + id + "`").doesNotContain("confirmed again");
+	}
+
+	/**
+	 * The ways in which an evaluated assertion of a confirmed campaign has no valid evaluator setting after the
+	 * campaign's evaluator selection recorded one for each assertion.
+	 *
+	 * @return the name of the way
+	 */
+	@DataProvider
+	public Object[][] missingAndStale()
+	{
+		return new Object[][]
+		{
+			{"missing"},
+			{"stale"}
+		};
+	}
+
+	/**
+	 * Starts a campaign, confirms it, and makes the evaluator setting of its first evaluated assertion unusable.
+	 *
+	 * @param repository the repository
+	 * @param kind {@code missing} removes the setting from the contract, {@code stale} makes the recorded agent resolve
+	 *   to another model
+	 * @return the campaign's identifier
+	 * @throws Exception if the campaign cannot start, confirm or change
+	 */
+	private static String confirmedWithoutValidSetting(Repository repository, String kind) throws Exception
+	{
+		String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+		repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+		Campaign confirmed = repository.load(id);
+		List<AssertionEvaluatorSetting> settings = confirmed.contract().evaluatorSettings();
+		requireThat(settings, "settings").isNotEmpty();
+		if (kind.equals("missing"))
+		{
+			Contract without = ContractFixtures.withEvaluatorSettings(confirmed.contract(),
+				settings.subList(1, settings.size()));
+			store(repository).replaceSnapshot(withContract(confirmed, without));
+			// A contract that never had the setting has no record of an evaluator selection for the assertion either
+			selections(repository, id).write(List.of());
+		}
+		else
+		{
+			AssertionEvaluatorTierResolution recorded = settings.getFirst().resolution();
+			String changed = "changed-" + recorded.model();
+			repository.scope().evaluatorTiers().define(
+				new AssertionEvaluatorTierResolution(recorded.agent(), changed, recorded.effort()));
+		}
+		return id;
+	}
+
+	/**
+	 * Returns a campaign whose current contract is another one, with everything else kept, like a campaign that was
+	 * confirmed with that contract.
+	 *
+	 * @param campaign the campaign, which has a confirmed contract
+	 * @param contract the contract
+	 * @return the campaign
+	 */
+	private static Campaign withContract(Campaign campaign, Contract contract)
+	{
+		List<Lineage> lineages = new ArrayList<>(campaign.lineages());
+		Lineage last = lineages.getLast();
+		lineages.set(lineages.size() - 1, new Lineage(last.number(), contract, last.contractHash(), last.development(),
+			last.baseline(), last.regressionSet(), last.unavailable(), last.added()));
+		return new Campaign(campaign.header(), campaign.ceiling(), lineages, campaign.identity(), campaign.incumbent(),
+			campaign.candidates(), campaign.promptAuthorAttempts(), campaign.development(), campaign.baseline(),
+			campaign.attempts(), campaign.trials(), campaign.sequences(), campaign.evidenceRevision(),
+			campaign.windows(), campaign.throttle(), campaign.pendingDecisions(), campaign.revisionRequested(),
+			campaign.outcome(), campaign.delivery(), campaign.optimization(), campaign.answeredWarnings(),
+			campaign.testRevisions(), campaign.plugins(), campaign.harnessPlugins());
+	}
+
+	/**
+	 * Verifies that {@code request-changes} with feedback that names an open audit entry is not refused when an
+	 * evaluated assertion of the confirmed campaign has no valid evaluator setting, and records nothing before it
+	 * revises the contract: the feedback goes to the contract author, the audit entry stays open, no test revision is
+	 * requested, and {@code approve} then records a selection for the assertion.
+	 *
+	 * @param kind how the setting is unusable
+	 * @throws Exception if the campaign cannot start, revise or confirm
+	 */
+	@Test(dataProvider = "missingAndStale")
+	public void auditFeedbackRevisesContract(String kind) throws Exception
+	{
+		// Requirement: R-L25
+		EvaluatorVerdict certified = new EvaluatorVerdict("assertion-evaluator-low", "low-model", "low",
+			Verdict.PASS, "It names a tone.");
+		EvaluatorVerdict audit = new EvaluatorVerdict("assertion-evaluator-xhigh", "xhigh-model", "xhigh",
+			Verdict.FAIL, "The tone is not the requested one.");
+		AuditLog log = AuditLog.NONE.withAudit("formatting", "uses_requested_tone", Harness.CLAUDE, "trial-7",
+			"A polite reply.", certified, audit);
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> derivation(_ ->
+			{
+			}));
+			String id = confirmedWithoutValidSetting(repository, kind);
+			store(repository).writeAuditLog(id, log);
+			String feedback = "On `uses_requested_tone`, `trial-7` should fail: a polite reply is not the tone.";
+
+			CommandResult revised = repository.core().requestChanges(id, feedback);
+
+			requireThat(store(repository).readAuditLog(id).entries().getFirst().status(), kind + "-status").
+				isEqualTo(AuditEntry.Status.OPEN);
+			Campaign after = repository.load(id);
+			requireThat(after.revisionRequested(), kind + "-contractRevision").isTrue();
+			requireThat(after.testRevisions().requests(), kind + "-testRevisions").isEmpty();
+			requireThat(proposalText(revised), kind + "-proposal").isNotNull();
+
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+
+			requireThat(repository.core().status(id).status().evaluators().settings().stream().
+				allMatch(EvaluatorSettingEntry::evaluated), kind + "-evaluated").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that {@code request-changes}, then {@code approve}, then {@code continue} recover a confirmed campaign
+	 * whose evaluator setting is missing or stale: {@code continue} and {@code status} are refused first and start no
+	 * session, {@code request-changes} and {@code approve} are not refused, evaluator selection starts sessions for the
+	 * assertion that has no valid setting, and {@code continue} then runs trial sessions.
+	 *
+	 * @param kind how the setting is unusable
+	 * @throws Exception if the campaign cannot start, revise, confirm or continue
+	 */
+	@Test(dataProvider = "missingAndStale")
+	public void requestChangesThenContinueRecovers(String kind) throws Exception
+	{
+		// Requirement: R-L25
+		// Requirement: R-L32
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> derivation(output -> output.putArray("scope_conditions")));
+			String id = confirmedWithoutValidSetting(repository, kind);
+			OptimizerCore core = repository.core();
+			int before = repository.sessions().requests().size();
+
+			requireRefusal(() -> core.continueCampaign(id), id);
+			requireRefusal(() -> core.status(id), id);
+
+			requireThat(repository.sessions().requests().size(), kind + "-refusedRequests").isEqualTo(before);
+			CommandResult revised = core.requestChanges(id, "Say more.");
+			List<SessionRequest> selecting = repository.sessions().requests().subList(before,
+				repository.sessions().requests().size());
+			requireThat(selecting.stream().anyMatch(request -> request.role() == SessionRole.EVALUATOR_TRIALS_AUTHOR ||
+				request.role() == SessionRole.EVALUATOR &&
+				EvaluatorSelectionScript.decidesTrial(request.turns().getFirst())), kind + "-selection").isTrue();
+			requireThat(proposalText(revised), kind + "-proposal").contains("Evaluator selection");
+
+			core.approve(id, PromptCertificationScope.LATEST_VERSIONS);
+
+			requireThat(core.status(id).status().evaluators().settings().stream().
+				allMatch(EvaluatorSettingEntry::evaluated), kind + "-evaluated").isTrue();
+			int beforeContinue = repository.sessions().requests().size();
+			// Each session takes a minute, so that the slice's budget runs out after a few trials
+			repository.sessions().sessionDuration(Duration.ofMinutes(1));
+
+			core.continueCampaign(id);
+
+			List<SessionRequest> continued = repository.sessions().requests().subList(beforeContinue,
+				repository.sessions().requests().size());
+			requireThat(continued.stream().map(SessionRequest::role).toList(), kind + "-continuedRoles").
+				contains(SessionRole.TRIAL);
+		}
+	}
+
+	/**
+	 * Verifies that {@code stop}, and the {@code stop} choice of {@code decide}, are not refused when an evaluated
+	 * assertion of the confirmed campaign has no valid evaluator setting.
+	 *
+	 * @param kind how the setting is unusable
+	 * @throws Exception if the campaign cannot start, confirm or stop
+	 */
+	@Test(dataProvider = "missingAndStale")
+	public void stopIsNotRefusedWithoutValidSetting(String kind) throws Exception
+	{
+		// Requirement: R-L25
+		for (boolean viaDecide : List.of(false, true))
+		{
+			try (TemporaryDirectories scope = new TemporaryDirectories())
+			{
+				Repository repository = repository(scope, _ -> derivation(_ ->
+				{
+				}));
+				String id = confirmedWithoutValidSetting(repository, kind);
+				int before = repository.sessions().requests().size();
+
+				if (viaDecide)
+					repository.core().decide(id, Choice.STOP, 0, 0);
+				else
+					repository.core().stop(id);
+
+				requireThat(repository.load(id).lifecycle(), kind + "-" + viaDecide + "-lifecycle").
+					isNotEqualTo(Lifecycle.ACTIVE);
+				requireThat(repository.sessions().requests().size(), kind + "-" + viaDecide + "-requests").
+					isEqualTo(before);
+			}
+		}
+	}
+
+	/**
+	 * The campaigns that no command runs and whose assertions have no valid evaluator setting.
+	 *
+	 * @return the campaign's name, its lifecycle and whether it waits for a revised contract
+	 */
+	@DataProvider
+	public Object[][] campaignsThatDoNotRun()
+	{
+		return new Object[][]
+		{
+			{"waiting-for-revised-contract", Lifecycle.ACTIVE, true},
+			{"cancelled", Lifecycle.CANCELLED, false},
+			{"closed", Lifecycle.CLOSED, false},
+			{"finished", Lifecycle.FINISHED, false}
+		};
+	}
+
+	/**
+	 * Verifies that the status of a campaign that waits for a revised contract, and of a campaign that is cancelled,
+	 * closed or finished, is not refused although its confirmed contract records no setting for an evaluated assertion,
+	 * and lists the assertion as not evaluated.
+	 *
+	 * @param name the campaign's name, which labels each check
+	 * @param lifecycle the campaign's lifecycle
+	 * @param revisionRequested whether the campaign waits for a revised contract
+	 * @throws Exception if the project cannot be written
+	 */
+	@Test(dataProvider = "campaignsThatDoNotRun")
+	public void statusOfIdleCampaignIsNotRefused(String name, Lifecycle lifecycle,
+		boolean revisionRequested) throws Exception
+	{
+		// Requirement: R-L25
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Contract recorded = Builder.withXhighSettings(ContractFixtures.contract(), Set.of(Harness.CLAUDE));
+			Contract contract = ContractFixtures.withEvaluatorSettings(recorded,
+				recorded.evaluatorSettings().subList(1, recorded.evaluatorSettings().size()));
+			Project project = project(scope, Harness.CLAUDE, contract, lifecycle, builder ->
+			{
+				if (revisionRequested)
+					return builder.revisionRequested();
+				return builder;
+			});
+			try (TestOptimizerCommandScope<FakeSessionPort> command = project.scope(Harness.CLAUDE))
+			{
+				for (String subject : List.of(project.campaign(), project.target().toString()))
+				{
+					CommandResult result = new OptimizerCore(command).status(subject);
+
+					requireThat(result.status().campaignId(), name + "-" + subject).isEqualTo(project.campaign());
+					requireThat(result.status().evaluators().settings().stream().filter(entry -> !entry.evaluated()).
+						count(), name + "-" + subject + "-notEvaluated").isEqualTo(1L);
+				}
+				requireThat(command.sessions().sessions(), name + "-sessions").isEmpty();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a new campaign is not refused, runs evaluator selection for each of its evaluated assertions when
+	 * it starts, and records a valid setting for each when it is confirmed.
+	 *
+	 * @throws Exception if the campaign cannot start or confirm
+	 */
+	@Test
+	public void newCampaignSelectsEvaluatorsAndConfirms() throws Exception
+	{
+		// Requirement: R-L25
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> derivation(_ ->
+			{
+			}));
+
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+
+			requireThat(repository.sessions().roles(), "startRoles").contains(SessionRole.EVALUATOR_TRIALS_AUTHOR);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			Campaign confirmed = repository.load(id);
+			for (PromptTest test : confirmed.contract().tests())
+			{
+				for (Assertion assertion : test.evaluatedAssertions())
+				{
+					requireThat(confirmed.contract().evaluatorSetting(Harness.CLAUDE, test.id(), assertion.id()).
+						isPresent(), test.id() + "/" + assertion.id() + "-setting").isTrue();
+				}
+			}
+			requireThat(repository.core().status(id).status().evaluators().settings().stream().
+				allMatch(EvaluatorSettingEntry::evaluated), "evaluated").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that the status of a campaign that another session started, with a missing or stale evaluator setting,
+	 * is refused with the message that names the owning session and the command that resumes it, and says that the
+	 * choices that the message offers can only be run there.
+	 *
+	 * @param kind what is wrong with the assertion's setting
+	 * @param cause what the message says about it
+	 * @throws Exception if the project cannot be written
+	 */
+	@Test(dataProvider = "unusableSettings")
+	public void otherSessionRefusalNamesTheOwningSession(String kind, String cause) throws Exception
+	{
+		// Requirement: R-L25
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Contract recorded = Builder.withXhighSettings(ContractFixtures.contract(), Set.of(Harness.CLAUDE));
+			Contract contract = recorded;
+			if (kind.equals("missing"))
+			{
+				contract = ContractFixtures.withEvaluatorSettings(recorded,
+					recorded.evaluatorSettings().subList(1, recorded.evaluatorSettings().size()));
+			}
+			Project project = project(scope, Harness.CLAUDE, contract);
+			try (TestOptimizerCommandScope<FakeSessionPort> command = TestOptimizerCommandScope.of(Harness.CLAUDE,
+				OTHER_SESSION, project.root()))
+			{
+				OptimizerCommandScopeSecrets.getOptimizerCommandScopeAccess().sessionDirectory(command);
+				if (kind.equals("changed"))
+					command.evaluatorTiers().define(new AssertionEvaluatorTierResolution(
+						AssertionEvaluatorTiers.XHIGH_AGENT, "other-model", "high"));
+				else if (kind.equals("gone"))
+					command.evaluatorTiers().remove(AssertionEvaluatorTiers.XHIGH_AGENT);
+				OptimizerCore core = new OptimizerCore(command);
+				for (String subject : List.of(project.campaign(), "CLAUDE.md"))
+				{
+					String message = refusal(() -> core.status(subject));
+
+					requireThat(message, kind + "-" + subject).contains(project.campaign()).contains(cause).
+						contains("claude session " + TestOptimizerCommandScope.SESSION_ID).
+						contains("Resume that session with `claude --resume " + TestOptimizerCommandScope.SESSION_ID +
+							"`").contains("`request-changes " + project.campaign() + " <feedback>`").
+						contains("`stop " + project.campaign() + "`");
+				}
+				requireThat(command.sessions().sessions(), kind + "-sessions").isEmpty();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the status of a campaign that the other harness started, with a missing evaluator setting, is
+	 * refused with the message that names the harness that started it and says that it can only be resumed there.
+	 *
+	 * @throws Exception if the project cannot be written
+	 */
+	@Test
+	public void otherHarnessRefusalNamesTheOwningHarness() throws Exception
+	{
+		// Requirement: R-L25
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Contract recorded = Builder.withXhighSettings(ContractFixtures.contract(), Set.of(Harness.CLAUDE));
+			Contract contract = ContractFixtures.withEvaluatorSettings(recorded,
+				recorded.evaluatorSettings().subList(1, recorded.evaluatorSettings().size()));
+			Project project = project(scope, Harness.CLAUDE, contract);
+			try (TestOptimizerCommandScope<FakeSessionPort> command = project.scope(Harness.CODEX))
+			{
+				String message = refusal(() -> new OptimizerCore(command).status(project.campaign()));
+
+				requireThat(message, "message").contains(project.campaign()).contains("no valid evaluator setting").
+					contains("was started by claude and can only be resumed there").
+					contains("`request-changes " + project.campaign() + " <feedback>`").
+					contains("`stop " + project.campaign() + "`");
+				requireThat(command.sessions().sessions(), "sessions").isEmpty();
+			}
+		}
 	}
 
 	/**

@@ -89,6 +89,26 @@ public final class EvaluatorSettingRefusalTest
 	}
 
 	/**
+	 * Verifies that the message to a session that does not own the campaign offers the same choices, says that this
+	 * session cannot run them, and gives the sentences that say where the owner runs them.
+	 */
+	@Test
+	public void messageToNonOwnerSaysWhereToRun()
+	{
+		// Requirement: R-L25
+		Campaign campaign = campaign(Set.of(Harness.CLAUDE), List.of());
+
+		String message = EvaluatorSettingRefusal.message(campaign, Map.of(),
+			"Resume claude session 1234 with `claude --resume 1234`.").orElseThrow();
+
+		requireThat(message, "message").contains("no valid evaluator setting").
+			contains("The campaign's owner can run `request-changes campaign-1 <feedback>`").
+			contains("`approve campaign-1`").contains("`stop campaign-1`").
+			contains("This session cannot run them. Resume claude session 1234 with `claude --resume 1234`.").
+			doesNotContain("Either run");
+	}
+
+	/**
 	 * Verifies that a setting whose agent now resolves to another model or effort is named with that cause.
 	 */
 	@Test

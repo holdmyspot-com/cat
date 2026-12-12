@@ -34,7 +34,7 @@ public final class EvaluatorSettingRefusal
 
 	/**
 	 * Returns the message that refuses a confirmed campaign whose evaluated assertion of a requested harness has no
-	 * valid evaluator setting.
+	 * valid evaluator setting, to the session that owns the campaign, which can run the choices that it offers.
 	 *
 	 * @param campaign the campaign, which has a confirmed contract
 	 * @param current what each evaluator agent resolves to now, by harness and agent name, without an agent that no
@@ -45,6 +45,43 @@ public final class EvaluatorSettingRefusal
 	 */
 	public static Optional<String> message(Campaign campaign,
 		Map<Harness, Map<String, AssertionEvaluatorTierResolution>> current)
+	{
+		return refusal(campaign, current, "Either run");
+	}
+
+	/**
+	 * Returns the message that refuses a confirmed campaign whose evaluated assertion of a requested harness has no
+	 * valid evaluator setting, to a session that does not own the campaign. It offers the same choices and says that
+	 * only the owner can run them.
+	 *
+	 * @param campaign the campaign, which has a confirmed contract
+	 * @param current what each evaluator agent resolves to now, by harness and agent name, without an agent that no
+	 *   longer exists; a harness that cannot be resolved, such as a peer that has no installed artifact, is absent and
+	 *   its settings are not judged stale
+	 * @param owner the sentences that say who owns the campaign and where to run its choices
+	 * @return the message, or empty if every evaluated assertion of every requested harness has a setting that holds
+	 * @throws NullPointerException if any argument is null
+	 * @throws IllegalArgumentException if {@code owner} is blank
+	 */
+	public static Optional<String> message(Campaign campaign,
+		Map<Harness, Map<String, AssertionEvaluatorTierResolution>> current, String owner)
+	{
+		requireThat(owner, "owner").isNotBlank();
+		return refusal(campaign, current, "The campaign's owner can run").map(message -> message +
+			" This session cannot run them. " + owner);
+	}
+
+	/**
+	 * Returns the message that refuses a campaign.
+	 *
+	 * @param campaign the campaign, which has a confirmed contract
+	 * @param current what each evaluator agent resolves to now
+	 * @param offer the words that introduce the choices
+	 * @return the message, or empty if every evaluated assertion of every requested harness has a setting that holds
+	 * @throws NullPointerException if any argument is null
+	 */
+	private static Optional<String> refusal(Campaign campaign,
+		Map<Harness, Map<String, AssertionEvaluatorTierResolution>> current, String offer)
 	{
 		requireThat(campaign, "campaign").isNotNull();
 		requireThat(current, "current").isNotNull();
@@ -70,10 +107,10 @@ public final class EvaluatorSettingRefusal
 			count = unevaluated.size() + " evaluated assertions have";
 		return Optional.of("Campaign " + id + " cannot run, because " + count + " no valid evaluator setting: " +
 			String.join("; ", named) + ". CAT does not evaluate an assertion that has no valid evaluator setting. " +
-			"Either run `request-changes " + id + " <feedback>`, whose revision runs evaluator selection for each " +
-			"assertion that has no valid setting, and then `approve " + id + "`, which records the selection; or run " +
-			"`stop " + id + "` to end the campaign. After `stop`, `start` begins a new campaign only for another goal, " +
-			"other extra permissions or another set of harnesses.");
+			offer + " `request-changes " + id + " <feedback>`, whose revision runs evaluator selection for each " +
+			"assertion that has no valid setting, and then `approve " + id + "`, which records the selection; or " +
+			"`stop " + id + "` to end the campaign. After `stop`, `start` begins a new campaign only for another " +
+			"goal, other extra permissions or another set of harnesses.");
 	}
 
 	/**

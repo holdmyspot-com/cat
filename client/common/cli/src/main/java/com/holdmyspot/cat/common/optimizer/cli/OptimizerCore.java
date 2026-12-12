@@ -1520,7 +1520,8 @@ public final class OptimizerCore implements Core
 	 * of a requested harness has no valid evaluator setting, because the contract records none for it or the setting is
 	 * stale. CAT does not evaluate such an assertion, so no command runs or reports the campaign until the user asks for
 	 * a revision, which runs evaluator selection for it, or stops the campaign. A new campaign never has this state,
-	 * because confirmation runs evaluator selection.
+	 * because confirmation runs evaluator selection. When the campaign was started by the other harness, the message
+	 * says where the user can run the choices that it offers.
 	 *
 	 * @param campaign the campaign
 	 * @throws CommandRefusedException if the campaign is active, confirmed, not waiting for a revised contract, and an
@@ -1529,14 +1530,64 @@ public final class OptimizerCore implements Core
 	 */
 	private void requireEvaluatorSettings(Campaign campaign) throws CommandRefusedException, IOException
 	{
-		if (campaign.lifecycle() != Lifecycle.ACTIVE || !campaign.isConfirmed() || campaign.revisionRequested())
-			return;
-		boolean evaluates = campaign.contract().tests().stream().anyMatch(test -> !test.evaluatedAssertions().isEmpty());
-		if (!evaluates)
-			return;
-		Optional<String> refusal = EvaluatorSettingRefusal.message(campaign, currentEvaluators(campaign));
+		requireEvaluatorSettings(campaign, startedByOtherHarness(campaign));
+	}
+
+	/**
+	 * Refuses a campaign that is active, confirmed and not waiting for a revised contract, when an evaluated assertion
+	 * of a requested harness has no valid evaluator setting.
+	 *
+	 * @param campaign the campaign
+	 * @param owner the sentences that say who owns the campaign and where to run the choices that the message offers,
+	 *   or empty if this session owns the campaign
+	 * @throws CommandRefusedException if the campaign is active, confirmed, not waiting for a revised contract, and an
+	 *   evaluated assertion of a requested harness has no valid evaluator setting
+	 * @throws IOException if the thread is interrupted while an evaluator agent is resolved
+	 */
+	private void requireEvaluatorSettings(Campaign campaign, Optional<String> owner)
+		throws CommandRefusedException, IOException
+	{
+		Optional<String> refusal = evaluatorSettingRefusal(campaign, owner);
 		if (refusal.isPresent())
 			throw new CommandRefusedException(refusal.get());
+	}
+
+	/**
+	 * Returns the refusal of a campaign that is active, confirmed and not waiting for a revised contract, when an
+	 * evaluated assertion of a requested harness has no valid evaluator setting.
+	 *
+	 * @param campaign the campaign
+	 * @param owner the sentences that say who owns the campaign and where to run the choices that the message offers,
+	 *   or empty if this session owns the campaign
+	 * @return the message, or empty if the campaign is not refused
+	 * @throws IOException if the thread is interrupted while an evaluator agent is resolved
+	 */
+	private Optional<String> evaluatorSettingRefusal(Campaign campaign, Optional<String> owner) throws IOException
+	{
+		if (campaign.lifecycle() != Lifecycle.ACTIVE || !campaign.isConfirmed() || campaign.revisionRequested())
+			return Optional.empty();
+		boolean evaluates = campaign.contract().tests().stream().anyMatch(test -> !test.evaluatedAssertions().isEmpty());
+		if (!evaluates)
+			return Optional.empty();
+		Map<Harness, Map<String, AssertionEvaluatorTierResolution>> current = currentEvaluators(campaign);
+		if (owner.isEmpty())
+			return EvaluatorSettingRefusal.message(campaign, current);
+		return EvaluatorSettingRefusal.message(campaign, current, owner.get());
+	}
+
+	/**
+	 * Describes where the choices of a campaign that the other harness started can be run.
+	 *
+	 * @param campaign the campaign
+	 * @return the sentence that names the harness that started the campaign, or empty if this command's harness did
+	 */
+	private Optional<String> startedByOtherHarness(Campaign campaign)
+	{
+		Harness started = campaign.header().harness();
+		if (started == scope.harness())
+			return Optional.empty();
+		return Optional.of("Campaign " + campaign.header().id() + " was started by " + started.commandName() +
+			" and can only be resumed there.");
 	}
 
 	/**
@@ -3591,15 +3642,17 @@ public final class OptimizerCore implements Core
 	 * @param root the project root
 	 * @param other the campaign and the session that started it
 	 * @return the result
-	 * @throws CommandRefusedException if an evaluated assertion of the campaign has no valid evaluator setting
+	 * @throws CommandRefusedException if an evaluated assertion of the campaign has no valid evaluator setting; the
+	 *   refusal names the session that owns the campaign and the command that resumes it, where the user can run the
+	 *   choices that it offers
 	 * @throws IOException if the campaign's fork cannot be read
 	 */
 	private CommandResult reportOtherSession(Path root, SessionCampaign other)
 		throws CommandRefusedException, IOException
 	{
 		Registry.OwnedHeader owner = new Registry.OwnedHeader(other.sessionId(), other.campaign().header());
-		return reportSavedStatus(root, other.campaign()).
-			withNotices(List.of("Campaign " + owner.header().id() + " " + ownership(owner)));
+		String ownership = "Campaign " + owner.header().id() + " " + ownership(owner);
+		return reportSavedStatus(root, other.campaign(), Optional.of(ownership)).withNotices(List.of(ownership));
 	}
 
 	/**
@@ -3613,7 +3666,24 @@ public final class OptimizerCore implements Core
 	 */
 	private CommandResult reportSavedStatus(Path root, Campaign campaign) throws CommandRefusedException, IOException
 	{
-		requireEvaluatorSettings(campaign);
+		return reportSavedStatus(root, campaign, startedByOtherHarness(campaign));
+	}
+
+	/**
+	 * Reports saved progress, including lint or a guard pilot that can continue without a user decision.
+	 *
+	 * @param root the project root
+	 * @param campaign the campaign snapshot
+	 * @param owner the sentences that say who owns the campaign and where to run the choices that a refusal offers,
+	 *   or empty if this session owns the campaign
+	 * @return the status result
+	 * @throws CommandRefusedException if an evaluated assertion of the campaign has no valid evaluator setting
+	 * @throws IOException if the lint state, the pilot checkpoint or other status evidence cannot be read
+	 */
+	private CommandResult reportSavedStatus(Path root, Campaign campaign, Optional<String> owner)
+		throws CommandRefusedException, IOException
+	{
+		requireEvaluatorSettings(campaign, owner);
 		if (campaign.lifecycle() == Lifecycle.ACTIVE && (!campaign.isConfirmed() || campaign.revisionRequested()) &&
 			campaign.pending() == null)
 		{
@@ -4128,7 +4198,8 @@ public final class OptimizerCore implements Core
 	 * @param feedback the user's feedback
 	 * @param lock the campaign's write lock, which the caller holds
 	 * @param sliceStart when the command started
-	 * @return the campaign's result after the ruling, or empty if the feedback rules on no open entry
+	 * @return the campaign's result after the ruling, or empty if the feedback rules on no open entry or an evaluated
+	 *   assertion of the campaign has no valid evaluator setting
 	 * @throws CommandRefusedException if the campaign does not accept a test revision now
 	 * @throws IOException if the store or the workspace fails
 	 * @throws InterruptedException if the thread is interrupted while it waits for a session
@@ -4142,6 +4213,11 @@ public final class OptimizerCore implements Core
 			filter(entry -> entry.status() == AuditEntry.Status.OPEN && feedback.contains(entry.assertion()) &&
 				feedback.contains(entry.trial())).map(AuditEntry::id).toList();
 		if (named.isEmpty())
+			return Optional.empty();
+		// A ruling is run as a test revision, which a campaign with no valid evaluator setting refuses. Nothing is
+		// recorded then: the feedback is a revision of the contract, whose revision runs evaluator selection, and the
+		// entry stays open
+		if (evaluatorSettingRefusal(campaign, Optional.empty()).isPresent())
 			return Optional.empty();
 		String id = campaign.header().id();
 		try
