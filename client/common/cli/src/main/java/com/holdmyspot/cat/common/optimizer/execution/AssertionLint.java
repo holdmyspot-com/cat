@@ -181,9 +181,46 @@ public final class AssertionLint
 	{
 		requireThat(result, "result").isNotNull();
 		requireThat(assertions, "assertions").isNotNull();
-		ObjectNode output = responses.parseFinalResponse(result).orElse(null);
-		if (output == null || !schema.violations(output).isEmpty())
+		Reading reading = read(result, assertions);
+		if (reading.problem() != null)
 			return Optional.empty();
+		return Optional.of(reading.findings());
+	}
+
+	/**
+	 * Explains why a linter session's final response is not a valid lint, in the words that CAT gives the session to
+	 * correct it.
+	 *
+	 * @param result the completed linter session
+	 * @param assertions the test's declared assertions
+	 * @return the first problem of the final response, or empty if {@link #findings} extracts the lint's findings
+	 * @throws NullPointerException if any of the arguments or assertions is null
+	 */
+	public Optional<String> problem(SessionResult.Completed result, List<MappedAssertion> assertions)
+	{
+		requireThat(result, "result").isNotNull();
+		requireThat(assertions, "assertions").isNotNull();
+		return Optional.ofNullable(read(result, assertions).problem());
+	}
+
+	/**
+	 * Reads a linter session's final response.
+	 *
+	 * @param result the completed linter session
+	 * @param assertions the test's declared assertions
+	 * @return the findings of a valid lint, or the first problem of an invalid one
+	 */
+	private Reading read(SessionResult.Completed result, List<MappedAssertion> assertions)
+	{
+		ObjectNode output = responses.parseFinalResponse(result).orElse(null);
+		if (output == null)
+		{
+			return Reading.invalid("The final response is not exactly one JSON object, bare or alone inside one " +
+				"Markdown code fence.");
+		}
+		List<String> violations = schema.violations(output);
+		if (!violations.isEmpty())
+			return Reading.invalid("The response does not match the result schema: " + violations.getFirst());
 
 		Map<String, EvidenceScope> scopes = new HashMap<>();
 		for (MappedAssertion mapped : assertions)
@@ -200,35 +237,72 @@ public final class AssertionLint
 			{
 				String id = row.get("assertion_id").asString();
 				EvidenceScope scope = scopes.get(id);
-				if (scope == null || clear.contains(id))
-					return Optional.empty();
+				if (scope == null)
+				{
+					return Reading.invalid("The row for assertion `" + id + "` names an assertion that is not an evaluated " +
+						"assertion of this test.");
+				}
+				if (clear.contains(id))
+					return Reading.invalid("Assertion `" + id + "` has another row after its `no_finding` row.");
 				String decision = row.get("problem_type").asString();
 				JsonNode tool = row.get("tool");
 				if (decision.equals("no_finding"))
 				{
-					if (!tool.isNull() || problemTypes.containsKey(id))
-						return Optional.empty();
+					if (!tool.isNull())
+						return Reading.invalid("The `no_finding` row for assertion `" + id + "` must have a null `tool`.");
+					if (problemTypes.containsKey(id))
+					{
+						return Reading.invalid("Assertion `" + id + "` has a `no_finding` row after a row that reports a " +
+							"finding.");
+					}
 					clear.add(id);
 					continue;
 				}
 				ProblemType problemType = EnumNames.parse(decision, ProblemType.class);
-				boolean unsuitedScope = problemType.scope != null && problemType.scope != scope;
+				if (problemType.scope != null && problemType.scope != scope)
+				{
+					return Reading.invalid("The problem type `" + decision + "` does not apply to assertion `" + id +
+						"`, whose evidence scope is `" + EnumNames.lowerCase(scope) + "`.");
+				}
 				Set<ProblemType> found = problemTypes.computeIfAbsent(id, _ -> EnumSet.noneOf(ProblemType.class));
-				if (unsuitedScope || !found.add(problemType))
-					return Optional.empty();
+				if (!found.add(problemType))
+				{
+					return Reading.invalid("Assertion `" + id + "` has more than one row of problem type `" + decision +
+						"`.");
+				}
 				findings.add(new Finding(id, problemType, row.get("rationale").asString(), toolOf(problemType, tool)));
 			}
 		}
-		catch (IllegalArgumentException _)
+		catch (IllegalArgumentException e)
 		{
-			return Optional.empty();
+			return Reading.invalid(e.getMessage() + ".");
 		}
 		for (String id : scopes.keySet())
 		{
 			if (!clear.contains(id) && !problemTypes.containsKey(id))
-				return Optional.empty();
+				return Reading.invalid("Assertion `" + id + "` has no row.");
 		}
-		return Optional.of(List.copyOf(findings));
+		return new Reading(List.copyOf(findings), null);
+	}
+
+	/**
+	 * What a linter session's final response says.
+	 *
+	 * @param findings the findings of a valid lint, in the linter's order
+	 * @param problem the first problem of an invalid lint, or {@code null} if the lint is valid
+	 */
+	private record Reading(List<Finding> findings, String problem)
+	{
+		/**
+		 * Returns the reading of an invalid lint.
+		 *
+		 * @param problem the first problem
+		 * @return the reading
+		 */
+		static Reading invalid(String problem)
+		{
+			return new Reading(List.of(), problem);
+		}
 	}
 
 	/**

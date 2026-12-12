@@ -4127,7 +4127,8 @@ public final class OptimizerCoreTest
 			});
 			repository.sessions().evaluatorEnd = _ -> new SessionResult.Failed("The evaluator fixture stopped.", List.of());
 
-			CommandResult paused = repository.core().start(target);
+			// A ceiling of 1 runs the checks one at a time, so a failed check ends before another one starts
+			CommandResult paused = repository.core().start(target, 1);
 
 			requireThat(repository.sessions().requests(SessionRole.EVALUATOR).size(), "attempts").isEqualTo(3);
 			requireThat(repository.sessions().requests(SessionRole.TRIAL), "trials").isEmpty();
@@ -4140,8 +4141,10 @@ public final class OptimizerCoreTest
 			CommandResult retried = repository.core().decide(id, Choice.RETRY, 0, 0);
 
 			requireThat(authors.get(), "authors").isEqualTo(1);
-			SessionRequest resumed = repository.sessions().requests(SessionRole.EVALUATOR).get(3);
-			requireThat(examplePrompt(resumed), "resumedExample").isEqualTo(examplePrompt(first));
+			// The examples of a test run together, so the retry does not keep their order, but it runs each of them
+			List<String> resumed = repository.sessions().requests(SessionRole.EVALUATOR).stream().skip(3).
+				map(OptimizerCoreTest::examplePrompt).toList();
+			requireThat(resumed, "resumedExamples").contains(examplePrompt(first));
 			requireThat(proposalText(retried), "proposal").contains("Evaluator failed.").contains("## Guard pilot");
 		}
 	}
@@ -4528,7 +4531,8 @@ public final class OptimizerCoreTest
 				return new SessionResult.Failed("The evaluator fixture stopped.", List.of());
 			};
 
-			CommandResult first = repository.core().start(target);
+			// A ceiling of 1 runs the checks one at a time, so a failed check ends before another one starts
+			CommandResult first = repository.core().start(target, 1);
 			String id = first.status().campaignId();
 
 			requireThat(evaluators.get(), "admittedInSlice").isEqualTo(1);

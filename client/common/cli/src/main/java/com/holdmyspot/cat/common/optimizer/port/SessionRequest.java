@@ -290,6 +290,20 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 	}
 
 	/**
+	 * Returns this request with a follow-up that chooses the turns to send after its last listed turn.
+	 *
+	 * @param next chooses the turns to send after the last of the request's turns
+	 * @return the updated request
+	 * @throws NullPointerException if {@code next} is null
+	 */
+	public SessionRequest withFollowUp(FollowUp next)
+	{
+		requireThat(next, "next").isNotNull();
+		return new SessionRequest(role, part, source, turns, readOnly, timeLimit, profile, files, Optional.of(next),
+			controlSource, extraPermissions, turnObserver, evidencePrompt, pluginInputs);
+	}
+
+	/**
 	 * Returns this request with the profile selected for its role.
 	 *
 	 * @param selectedProfile the selected model and effort

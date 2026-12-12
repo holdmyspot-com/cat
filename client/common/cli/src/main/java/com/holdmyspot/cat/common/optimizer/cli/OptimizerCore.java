@@ -6644,7 +6644,7 @@ public final class OptimizerCore implements Core
 		EvaluatedAssertionChecks checks = new EvaluatedAssertionChecks(scope.json(), new EvaluatorPrompt(scope.json(),
 			directory), store, id, callback);
 		return new AssertionCheckRun(scope.json(), schema, checks, project, directory, campaign.incumbent().snapshot(),
-			assertionAttempts(campaign), tiers.profile(RoleAgent.ASSERTION_LINTER));
+			assertionAttempts(campaign), tiers.profile(RoleAgent.ASSERTION_LINTER), campaign.ceiling());
 	}
 
 	/**

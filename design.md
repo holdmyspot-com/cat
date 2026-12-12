@@ -1262,7 +1262,9 @@ trial), the session that writes altered texts and the session that rewrites an a
 session's output, it sends the refusal, word for word as it would raise it, as one more turn of the same session and
 asks for the complete corrected output only. Only if the corrected output is refused too does the selection fail, with
 the refusal of that output. A valid first output gets no extra turn and is recorded as it is; a session that took the
-turn is recorded with both outputs and replays as the corrected result. A prompt author session has up to two turns
+turn is recorded with both outputs and replays as the corrected result. The assertion review and the evaluated
+assertion-example checks of the assertion linter get the same one correction turn in the session that gave the
+invalid result ([§6.3](#63-prompt-tests-and-test-cases), step 2). A prompt author session has up to two turns
 after the brief. The prompt author's reply to the brief is one sentence that says its edits are finished. The first
 turn lists the changed hunks that CAT found in the session's edits, each under the id that CAT assigned to it with its
 removed and added lines, the `id` of each requirement of the contract and the report schema, and asks for the report,
@@ -3549,6 +3551,23 @@ mechanically wherever that suffices:
 		receives each evaluated assertion's `judge_reason`. An evaluated assertion that mixes a part that a built-in tool could decide with a part that needs meaning, where its text does not reveal that, such as an assertion that asks whether the agent called a tool and also whether its brief to a child agent was sufficient, is a warning (user ruling, 2026-12-08) that names the part that the tool could decide and the tool, so that the author or the user can decompose the assertion (test design rule 5, above); the review does not refuse it. The proposal lists each warning under "Evaluated assertions" beside the assertion, and the contract
 		author's revision brief repeats them.
 	- A test without an evaluated assertion starts no session.
+	- **One correction turn, then fresh attempts.** An assertion review or an assertion-example result that is invalid, because
+		it is not exactly one JSON object that matches the result schema or because its rows contradict the declarations
+		that were sent (an unknown or missing assertion, a duplicate problem type, a `no_finding` row beside another, a
+		scope that differs), gets one more turn in the same session. The turn quotes the problem verbatim and asks for the
+		complete corrected result alone, with the template of that job. Only the final response of the session is read, so
+		a corrected result is read as a first result is. A result that is still invalid ends that attempt, and CAT makes a
+		fresh session for the next attempt, up to the campaign's limit of three attempts per check
+		(`INFRASTRUCTURE_FAILURE_LIMIT`), after which the check is unavailable and the notice is as before. A valid first
+		result sends no extra turn, and a check that was decided is reused by its key as before.
+	- **Concurrent checks.** The checks are independent: the tests of a proposal, and the examples of a test, run
+		concurrently, and the review of a test runs after that test's examples. The sessions that run at once never exceed
+		the campaign's ceiling, the bound that the guard pilot and the lint trials take (default 8, at most 16); a check
+		holds a place for all its attempts and only while they run, so tests that wait on their examples cannot starve them
+		and a failed check ends before another one starts when the ceiling is 1. The recorded
+		results, the refusals in test and example order, the reuse keys and the notices equal those of a serial run. A
+		check that fails starts no further session, the checks that already run finish, and the first failure in time
+		reaches the caller as it occurred. A check that is running when another fails still spends its own attempts, so the number of sessions of a failing run depends on the ceiling and equals the serial run's only when the ceiling is 1. The held-out attempt count is kept per check key.
 3. **Refusal and correction.** A test that a mechanical check refuses gets no evaluated check until the author corrects it,
 	while CAT runs the evaluated checks of every other test in the same pass. The mechanical checks are part of validating
 	the proposal, and their problems reach the contract author in its one correction turn

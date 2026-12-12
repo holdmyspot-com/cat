@@ -27,6 +27,7 @@ import com.holdmyspot.cat.common.optimizer.execution.AssertionVerdict;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.EvaluatorPrompt;
 import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.port.FollowUp;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
@@ -47,6 +48,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.testng.annotations.DataProvider;
@@ -90,6 +92,7 @@ public final class EvaluatedAssertionChecksTest
 		{"reviews":[{"assertion_id":"clear_subject","problem_type":"response_depends_on_actions",
 		"rationale":"Project evidence is needed.","tool":null}]}
 		""";
+	private static final String EMPTY_REVIEW = "{\"reviews\":[]}";
 	private static final String NO_FINDING = """
 		{"reviews":[{"assertion_id":"clear_subject","problem_type":"no_finding","rationale":"The scope fits.","tool":null}]}
 		""";
@@ -311,6 +314,190 @@ public final class EvaluatedAssertionChecksTest
 					Path.of("effects"), Path.of("initial"), null, null, null, List.of(), "none", List.of(), 2, true,
 					Map.of())}
 			};
+	}
+
+	/**
+	 * Gives an invalid lint one correction turn in the same session, and keeps the corrected lint.
+	 *
+	 * @throws IOException if the lint cannot be read or written
+	 * @throws InterruptedException if the check is interrupted
+	 */
+	@Test
+	public void correctsAnInvalidReviewInTheSameSession() throws IOException, InterruptedException
+	{
+		// Requirement: R-L38
+		Path directory = Path.of("evaluator");
+		InMemoryCampaignStore store = new InMemoryCampaignStore();
+		AtomicInteger requests = new AtomicInteger();
+		List<String> corrections = new CopyOnWriteArrayList<>();
+		EvaluatedAssertionChecks checks = new EvaluatedAssertionChecks(json, new EvaluatorPrompt(json, directory), store,
+			CAMPAIGN, request ->
+			{
+				requests.incrementAndGet();
+				return answered(request, corrections, EMPTY_REVIEW, NO_FINDING);
+			});
+
+		requireThat(checks.lint(LINT_KEY, profile, test(List.of(RESPONSE)), REQUIREMENTS, directory), "findings").
+			isEqualTo(Optional.of(List.of()));
+		requireThat(requests.get(), "sessions").isEqualTo(1);
+		requireThat(corrections.size(), "correctionTurns").isEqualTo(1);
+		requireThat(corrections.getFirst(), "correction").contains("Assertion `clear_subject` has no row.").
+			doesNotContain("{{");
+		requireThat(store.readAssertionCheck(CAMPAIGN, LINT_KEY).isPresent(), "recorded").isTrue();
+	}
+
+	/**
+	 * Treats a lint that is still invalid after its correction turn as unfinished, so that the caller's fresh-session
+	 * attempts apply.
+	 *
+	 * @throws IOException if the lint cannot be read or written
+	 * @throws InterruptedException if the check is interrupted
+	 */
+	@Test
+	public void leavesAnUncorrectedReviewUnrecorded() throws IOException, InterruptedException
+	{
+		// Requirement: R-L38
+		Path directory = Path.of("evaluator");
+		InMemoryCampaignStore store = new InMemoryCampaignStore();
+		AtomicInteger requests = new AtomicInteger();
+		List<String> corrections = new CopyOnWriteArrayList<>();
+		EvaluatedAssertionChecks checks = new EvaluatedAssertionChecks(json, new EvaluatorPrompt(json, directory), store,
+			CAMPAIGN, request ->
+			{
+				requests.incrementAndGet();
+				return answered(request, corrections, EMPTY_REVIEW, EMPTY_REVIEW);
+			});
+
+		requireThat(checks.lint(LINT_KEY, profile, test(List.of(RESPONSE)), REQUIREMENTS, directory).isEmpty(),
+			"unfinished").isTrue();
+		requireThat(requests.get(), "sessions").isEqualTo(1);
+		requireThat(corrections.size(), "correctionTurns").isEqualTo(1);
+		requireThat(store.readAssertionCheck(CAMPAIGN, LINT_KEY).isEmpty(), "unrecorded").isTrue();
+	}
+
+	/**
+	 * Sends no correction turn after a valid lint.
+	 *
+	 * @throws IOException if the lint cannot be read or written
+	 * @throws InterruptedException if the check is interrupted
+	 */
+	@Test
+	public void sendsNoCorrectionAfterAValidReview() throws IOException, InterruptedException
+	{
+		// Requirement: R-L38
+		Path directory = Path.of("evaluator");
+		List<String> corrections = new CopyOnWriteArrayList<>();
+		EvaluatedAssertionChecks checks = new EvaluatedAssertionChecks(json, new EvaluatorPrompt(json, directory),
+			new InMemoryCampaignStore(), CAMPAIGN, request -> answered(request, corrections, NO_FINDING, NO_FINDING));
+
+		requireThat(checks.lint(LINT_KEY, profile, test(List.of(RESPONSE)), REQUIREMENTS, directory).isPresent(),
+			"finished").isTrue();
+		requireThat(corrections, "correctionTurns").isEmpty();
+	}
+
+	/**
+	 * Gives an invalid example verdict one correction turn in the same session, and keeps the corrected verdict.
+	 *
+	 * @throws IOException if the example cannot be prepared or read
+	 * @throws InterruptedException if the check is interrupted
+	 */
+	@Test
+	public void correctsAnInvalidExampleInTheSameSession() throws IOException, InterruptedException
+	{
+		// Requirement: R-L38
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("evaluated-assertion-checks"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path scratch = Files.createDirectory(root.resolve("scratch"));
+			PreparedExample prepared = prepare(test(List.of(RESPONSE)), project);
+			InMemoryCampaignStore store = new InMemoryCampaignStore();
+			AtomicInteger requests = new AtomicInteger();
+			List<String> corrections = new CopyOnWriteArrayList<>();
+			EvaluatedAssertionChecks checks = new EvaluatedAssertionChecks(json, new EvaluatorPrompt(json, root), store,
+				CAMPAIGN, request ->
+				{
+					requests.incrementAndGet();
+					return answered(request, corrections, "not JSON", PASS);
+				});
+
+			ExampleResult result = checks.example(EXAMPLE_KEY, profile, prepared, selected(prepared), project, scratch).
+				orElseThrow();
+			requireThat(result.verdict(), "verdict").isEqualTo(new AssertionVerdict(ASSERTION_ID, null, RATIONALE));
+			requireThat(requests.get(), "sessions").isEqualTo(1);
+			requireThat(corrections.size(), "correctionTurns").isEqualTo(1);
+			requireThat(corrections.getFirst(), "correction").contains("not exactly one JSON object").
+				doesNotContain("{{");
+			requireThat(store.readAssertionCheck(CAMPAIGN, EXAMPLE_KEY).isPresent(), "recorded").isTrue();
+		}
+	}
+
+	/**
+	 * Treats an example verdict that is still invalid after its correction turn as unfinished, and sends no correction
+	 * after a valid verdict.
+	 *
+	 * @throws IOException if the example cannot be prepared or read
+	 * @throws InterruptedException if the check is interrupted
+	 */
+	@Test
+	public void leavesAnUncorrectedExampleUnrecorded() throws IOException, InterruptedException
+	{
+		// Requirement: R-L38
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("evaluated-assertion-checks"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path scratch = Files.createDirectory(root.resolve("scratch"));
+			PreparedExample prepared = prepare(test(List.of(RESPONSE)), project);
+			InMemoryCampaignStore store = new InMemoryCampaignStore();
+			List<String> corrections = new CopyOnWriteArrayList<>();
+			AtomicInteger requests = new AtomicInteger();
+			EvaluatedAssertionChecks checks = new EvaluatedAssertionChecks(json, new EvaluatorPrompt(json, root), store,
+				CAMPAIGN, request ->
+				{
+					requests.incrementAndGet();
+					return answered(request, corrections, "not JSON", "{\"assertions\":[]}");
+				});
+
+			requireThat(checks.example(EXAMPLE_KEY, profile, prepared, selected(prepared), project, scratch).isEmpty(),
+				"unfinished").isTrue();
+			requireThat(requests.get(), "sessions").isEqualTo(1);
+			requireThat(corrections.size(), "correctionTurns").isEqualTo(1);
+			requireThat(store.readAssertionCheck(CAMPAIGN, EXAMPLE_KEY).isEmpty(), "unrecorded").isTrue();
+
+			List<String> none = new CopyOnWriteArrayList<>();
+			Path fresh = Files.createDirectory(root.resolve("fresh"));
+			EvaluatedAssertionChecks valid = new EvaluatedAssertionChecks(json, new EvaluatorPrompt(json, root),
+				new InMemoryCampaignStore(), CAMPAIGN, request -> answered(request, none, PASS, PASS));
+			requireThat(valid.example(EXAMPLE_KEY, profile, prepared, selected(prepared), project, fresh).isPresent(),
+				"finished").isTrue();
+			requireThat(none, "correctionTurns").isEmpty();
+		}
+	}
+
+	/**
+	 * Answers a request as a session does: it replies to the first turn, and then to the turn that the request's
+	 * follow-up chooses, if any.
+	 *
+	 * @param request the evaluator request
+	 * @param corrections receives each turn that the follow-up chose
+	 * @param first the reply to the request's turn
+	 * @param second the reply to the correction turn
+	 * @return the session's result
+	 */
+	private static SessionResult answered(SessionRequest request, List<String> corrections, String first,
+		String second)
+	{
+		SessionResult.Completed result = completed(first);
+		Optional<FollowUp> followUp = request.followUp();
+		if (followUp.isEmpty())
+			return result;
+		Optional<String> turn = followUp.get().next(result);
+		if (turn.isEmpty())
+			return result;
+		corrections.add(turn.get());
+		return new SessionResult.Completed(Path.of("transcript"), List.of(List.of(first), List.of(second)),
+			Path.of("effects"), Path.of("initial"), null, null, null, List.of(), "none", List.of());
 	}
 
 	/**

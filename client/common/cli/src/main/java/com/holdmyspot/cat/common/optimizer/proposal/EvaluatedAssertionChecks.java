@@ -20,6 +20,7 @@ import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.ProblemType;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionVerdict;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorProtocol;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.port.FollowUp;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
@@ -55,6 +56,10 @@ import tools.jackson.databind.node.ObjectNode;
 public final class EvaluatedAssertionChecks
 {
 	private static final int FORMAT_VERSION = 1;
+	private static final String LINT_CORRECTION_RESOURCE = "/optimizer/assertions/assertion-lint-correction.md";
+	private static final String EXAMPLE_CORRECTION_RESOURCE = "/optimizer/assertions/assertion-example-correction.md";
+	private static final String NOT_ONE_OBJECT = "The final response is not exactly one JSON object, bare or alone " +
+		"inside one Markdown code fence.";
 	private final JsonMapper json;
 	private final EvaluatorProtocol evaluator;
 	private final AssertionExampleEvidence examples;
@@ -62,6 +67,9 @@ public final class EvaluatedAssertionChecks
 	private final CampaignStore store;
 	private final String campaignId;
 	private final EvaluatorCallback callback;
+	private final JsonResponse responses;
+	private final PromptTemplate lintCorrection;
+	private final PromptTemplate exampleCorrection;
 
 	/**
 	 * Creates the proposal assertion checks.
@@ -89,6 +97,9 @@ public final class EvaluatedAssertionChecks
 		this.store = store;
 		this.campaignId = campaignId;
 		this.callback = callback;
+		this.responses = new JsonResponse(json);
+		this.lintCorrection = PromptTemplate.load(LINT_CORRECTION_RESOURCE);
+		this.exampleCorrection = PromptTemplate.load(EXAMPLE_CORRECTION_RESOURCE);
 	}
 
 	/**
@@ -130,15 +141,15 @@ public final class EvaluatedAssertionChecks
 			test.expandTurns(prepared.testCase()), test.expectedBehaviour(), "authored", DrawStream.Kind.FORMAL, 0, true);
 		boolean actions = selected.assertion().scope() == EvidenceScope.ACTIONS;
 		RecordedTrial rendered = prepared.render(json, project, actions, scratch);
-		SessionRequest request = examples.request(profile, testCase, rendered, selected.assertion(), scratch);
+		SessionRequest request = examples.request(profile, testCase, rendered, selected.assertion(), scratch).
+			withFollowUp(result -> exampleCorrection(result, selected));
 		SessionResult.Completed completed = run(request, profile, Use.EXAMPLE).orElse(null);
 		if (completed == null)
 			return Optional.empty();
 
-		List<AssertionVerdict> verdicts = evaluator.verdicts(completed, List.of(selected.assertion())).orElse(List.of());
-		if (verdicts.size() != 1 || !verdicts.getFirst().assertion().equals(selected.check().assertionId()))
+		AssertionVerdict verdict = verdict(completed, selected).orElse(null);
+		if (verdict == null)
 			return Optional.empty();
-		AssertionVerdict verdict = verdicts.getFirst();
 		ObjectNode record = json.createObjectNode();
 		record.set("identity", identity);
 		record.set("filled_example", filled(prepared, testCase, rendered, actions, scratch));
@@ -179,7 +190,8 @@ public final class EvaluatedAssertionChecks
 		if (stored != null)
 			return Optional.of(readLint(stored, identity));
 
-		Optional<List<Finding>> findings = run(request, profile, Use.LINT).flatMap(result ->
+		Optional<List<Finding>> findings = run(request.withFollowUp(result -> lintCorrection(result, test)), profile,
+			Use.LINT).flatMap(result ->
 			lints.findings(result, test.assertions()));
 		if (findings.isEmpty())
 			return Optional.empty();
@@ -197,7 +209,8 @@ public final class EvaluatedAssertionChecks
 	}
 
 	/**
-	 * Runs a held-out request and returns a completed result only if all its turns ran.
+	 * Runs a held-out request and returns a completed result only if all its turns ran, including the one turn that its
+	 * follow-up may add.
 	 *
 	 * @param request the evaluator request
 	 * @param profile the frozen evaluator profile
@@ -214,10 +227,64 @@ public final class EvaluatedAssertionChecks
 		requireThat(request.part(), "request.part()").isEqualTo(Part.HELD_OUT);
 		requireThat(request.profile(), "request.profile()").isEqualTo(profile.profile());
 		SessionResult result = callback.run(request, use, profile);
+		int listed = request.turns().size();
+		int allowed = listed + request.followUp().map(FollowUp::maxTurns).orElse(0);
 		if (result instanceof SessionResult.Completed completed && !completed.endedEarly() &&
-			completed.requestedTurns() == request.turns().size() && completed.responses().size() == request.turns().size())
+			completed.responses().size() >= listed && completed.responses().size() <= allowed &&
+			completed.requestedTurns() == completed.responses().size())
+		{
 			return Optional.of(completed);
+		}
 		return Optional.empty();
+	}
+
+	/**
+	 * Reads the verdict of an example's only assertion from the session's final response.
+	 *
+	 * @param completed the completed session
+	 * @param selected the only assertion being decided
+	 * @return the verdict, or empty if the final response does not decide exactly that assertion once
+	 */
+	private Optional<AssertionVerdict> verdict(SessionResult.Completed completed, EvaluatedExample selected)
+	{
+		List<AssertionVerdict> verdicts = evaluator.verdicts(completed, List.of(selected.assertion())).orElse(List.of());
+		if (verdicts.size() != 1 || !verdicts.getFirst().assertion().equals(selected.check().assertionId()))
+			return Optional.empty();
+		return Optional.of(verdicts.getFirst());
+	}
+
+	/**
+	 * Returns the turn that asks an example's session to correct its result.
+	 *
+	 * @param result the session's result after its latest turn
+	 * @param selected the only assertion being decided
+	 * @return the turn that gives the problem, or empty if the result decides the assertion
+	 */
+	private Optional<String> exampleCorrection(SessionResult.Completed result, EvaluatedExample selected)
+	{
+		if (verdict(result, selected).isPresent())
+			return Optional.empty();
+		String id = selected.check().assertionId();
+		String problem = NOT_ONE_OBJECT;
+		if (responses.parseFinalResponse(result).isPresent())
+		{
+			problem = "The result must decide exactly the assertion `" + id + "` once: its `assertions` array has one " +
+				"item whose `id` is `" + id + "`, whose `verdict` is `pass` with a null `behavior` or `fail` with one of " +
+				"the behaviors that the assertion admits, and whose `rationale` is not blank.";
+		}
+		return Optional.of(exampleCorrection.fill(Map.of("problem", problem)));
+	}
+
+	/**
+	 * Returns the turn that asks a lint's session to correct its review.
+	 *
+	 * @param result the session's result after its latest turn
+	 * @param test the test whose assertions the session reviews
+	 * @return the turn that gives the problem, or empty if the review is valid
+	 */
+	private Optional<String> lintCorrection(SessionResult.Completed result, PromptTest test)
+	{
+		return lints.problem(result, test.assertions()).map(problem -> lintCorrection.fill(Map.of("problem", problem)));
 	}
 
 	/**
