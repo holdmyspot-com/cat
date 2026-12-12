@@ -4195,13 +4195,20 @@ public final class OptimizerCore implements Core
 					if (choice == Choice.RETRY || choice == Choice.MORE_ROUNDS)
 						return resumeLint(root, loaded, paused, choice, lock, sliceStart);
 				}
+				CampaignEvent.Choose event = new CampaignEvent.Choose(choice, attempt, reviewPoint);
 				PendingDecision.AssertionCheckFailure checkRetry = null;
 				if (choice == Choice.RETRY && loaded.choices().contains(choice) &&
 					loaded.pending() instanceof PendingDecision.AssertionCheckFailure failed)
 				{
+					checkRetry = failed;
+				}
+				// A choice that leads to a run of a confirmed campaign is refused before any state changes
+				if (background || checkRetry != null)
+					requireSettingsAfterChoice(loaded, event);
+				if (checkRetry != null)
+				{
 					refuseUnlaunchable();
 					assertionAttempts(loaded).retry();
-					checkRetry = failed;
 				}
 				boolean retriesPilot = choice == Choice.RETRY && loaded.pending() instanceof PendingDecision.PilotFailure &&
 					loaded.choices().contains(choice);
@@ -4212,9 +4219,6 @@ public final class OptimizerCore implements Core
 					// Keep the pending choice until the renewed budget is durable. Repeating the reset is harmless.
 					file.write(GuardPilot.retryPaused(file.read()));
 				}
-				CampaignEvent.Choose event = new CampaignEvent.Choose(choice, attempt, reviewPoint);
-				if (background)
-					requireSettingsAfterChoice(loaded, event);
 				result = apply(root, loaded, List.of(event), lock);
 				Campaign chosen = require(scope.store(), campaign, true);
 				if (checkRetry != null && !checkRetry.feedback().isEmpty())

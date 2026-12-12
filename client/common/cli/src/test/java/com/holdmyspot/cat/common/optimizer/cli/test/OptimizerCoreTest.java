@@ -696,8 +696,8 @@ public final class OptimizerCoreTest
 	 * Returns the decisions that would run the slice runner for a campaign whose confirmed contract records no evaluator
 	 * setting.
 	 *
-	 * @return the decision's name, the campaign's lifecycle, what it waits for, the choice and whether the command
-	 *   runs in background mode
+	 * @return the decision's name, the campaign's lifecycle, what it waits for, the test revisions that it requested,
+	 *   the choice and whether the command runs in background mode
 	 */
 	@DataProvider
 	public Object[][] decisionsThatRunLegacyCampaign()
@@ -706,30 +706,37 @@ public final class OptimizerCoreTest
 			"The checks paused.", "");
 		PendingDecision lintStalled = new PendingDecision.LintPaused(PendingDecision.LintPaused.Kind.STALLED,
 			"Lint made no progress.", "");
+		PendingDecision checkFailed = new PendingDecision.AssertionCheckFailure("The check failed.", "");
+		PendingDecision pilotFailed = new PendingDecision.PilotFailure("A pilot trial failed.");
+		TestRevisions revision = new TestRevisions(List.of(new TestRevisionRequest("formatting",
+			TestRevisionRequest.Trigger.REVIEW_CHECKPOINT, List.of(), Map.of())), List.of(), List.of());
 		return new Object[][]
 		{
-			{"background-resume", Lifecycle.CANCELLED, null, Choice.RESUME, true},
-			{"retry-lint", Lifecycle.ACTIVE, checksPaused, Choice.RETRY, false},
-			{"background-retry-lint", Lifecycle.ACTIVE, checksPaused, Choice.RETRY, true},
-			{"more-lint-rounds", Lifecycle.ACTIVE, lintStalled, Choice.MORE_ROUNDS, false}
+			{"background-resume", Lifecycle.CANCELLED, null, TestRevisions.NONE, Choice.RESUME, true},
+			{"retry-lint", Lifecycle.ACTIVE, checksPaused, TestRevisions.NONE, Choice.RETRY, false},
+			{"background-retry-lint", Lifecycle.ACTIVE, checksPaused, TestRevisions.NONE, Choice.RETRY, true},
+			{"more-lint-rounds", Lifecycle.ACTIVE, lintStalled, TestRevisions.NONE, Choice.MORE_ROUNDS, false},
+			{"retry-assertion-checks", Lifecycle.ACTIVE, checkFailed, revision, Choice.RETRY, false},
+			{"background-retry-pilot", Lifecycle.ACTIVE, pilotFailed, TestRevisions.NONE, Choice.RETRY, true}
 		};
 	}
 
 	/**
 	 * Verifies that a decision that would run the slice runner for a campaign whose confirmed contract records no
 	 * evaluator setting is refused before it records the choice, with the message that tells the user to confirm the
-	 * contract again, and that no session starts.
+	 * contract again, that nothing is recorded or reset, and that no session starts.
 	 *
 	 * @param name the decision's name, which labels each check
 	 * @param lifecycle the campaign's lifecycle
 	 * @param pending what the campaign waits for, or {@code null}
+	 * @param revisions the test revisions that the campaign requested
 	 * @param choice the choice
 	 * @param background whether the command runs in background mode
 	 * @throws Exception if the repository cannot be written
 	 */
 	@Test(dataProvider = "decisionsThatRunLegacyCampaign")
 	public void decisionRefusesNoSettingsContract(String name, Lifecycle lifecycle, PendingDecision pending,
-		Choice choice, boolean background) throws Exception
+		TestRevisions revisions, Choice choice, boolean background) throws Exception
 	{
 		// Requirement: R-L25
 		try (TemporaryDirectories scope = new TemporaryDirectories())
@@ -741,7 +748,9 @@ public final class OptimizerCoreTest
 			if (pending != null)
 				builder = builder.pending(pending);
 			OptimizerCommandScopeSecrets.getOptimizerCommandScopeAccess().store(repository.scope()).
-				replaceSnapshot(builder.build());
+				replaceSnapshot(builder.testRevisions(revisions).build());
+			if (pending instanceof PendingDecision.PilotFailure)
+				pausePilot(repository.directory(id).resolve("held_out/pilot.json"));
 			int requests = repository.sessions().requests().size();
 			Map<String, String> before = contents(repository.root());
 			OptimizerCore core = repository.core();
@@ -757,6 +766,22 @@ public final class OptimizerCoreTest
 			requireThat(repository.sessions().requests().size(), name + "-requests").isEqualTo(requests);
 			requireThat(after, name + "-contents").isEqualTo(before);
 		}
+	}
+
+	/**
+	 * Marks the first test's guard pilot in a stored pilot file as paused, as it is when a pilot trial ended without an
+	 * outcome too often, so that a retry changes the file.
+	 *
+	 * @param file the pilot file
+	 * @throws IOException if the file cannot be read or written
+	 */
+	private static void pausePilot(Path file) throws IOException
+	{
+		ObjectNode stored = (ObjectNode) JSON.readTree(Files.readString(file));
+		ObjectNode first = (ObjectNode) stored.path("tests").get(0);
+		first.put("paused", true);
+		first.put("stop_reason", "A pilot trial failed.");
+		Files.writeString(file, stored.toString());
 	}
 
 	/**
@@ -859,7 +884,7 @@ public final class OptimizerCoreTest
 				EvaluatorSettingEntry none = new OptimizerCore(command).status(untriedProject.campaign()).status().
 					evaluators().settings().getFirst();
 
-				requireThat(none.statement(), "noTier").contains("no cheaper tier was tried");
+				requireThat(none.statement(), "noTier").contains("no cheaper tier was tried").doesNotContain("defines no");
 
 				command.evaluatorTiers().define(low).define(
 					new AssertionEvaluatorTierResolution("assertion-evaluator-medium", "medium-model", "medium")).
@@ -868,7 +893,8 @@ public final class OptimizerCoreTest
 				EvaluatorSettingEntry defined = new OptimizerCore(command).status(untriedProject.campaign()).status().
 					evaluators().settings().getFirst();
 
-				requireThat(defined.statement(), "definedTiers").contains("no cheaper tier was tried");
+				requireThat(defined.statement(), "definedTiers").contains("no cheaper tier was tried").
+					doesNotContain("defines no");
 			}
 			// A setting that records no such thing says what evaluator selection recorded, whatever the harness defines
 			try (TestOptimizerCommandScope<FakeSessionPort> command = xhighProject.scope(Harness.CLAUDE))
