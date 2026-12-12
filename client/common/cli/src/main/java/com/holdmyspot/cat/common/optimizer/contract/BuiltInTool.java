@@ -857,6 +857,13 @@ public sealed interface BuiltInTool
 		}
 
 		@Override
+		public void validate(Map<String, String> textByName)
+		{
+			for (String path : paths)
+				ToolSupport.fillAllowedPath(name(), path, textByName);
+		}
+
+		@Override
 		public Decision decide(TrialRecord record, Map<String, String> textByName) throws IOException
 		{
 			List<String> allowed = paths.stream().map(path -> Placeholders.fillScenario(path, textByName)).toList();

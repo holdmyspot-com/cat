@@ -239,6 +239,31 @@ final class ToolSupport
 	}
 
 	/**
+	 * Replaces the scenario placeholders of a path that may name a directory, which ends in {@code /}, and rejects the
+	 * result unless it is a normalized project-relative path.
+	 *
+	 * @param tool the tool's name
+	 * @param path the path
+	 * @param textByName the text of each placeholder
+	 * @return the filled path
+	 * @throws IllegalArgumentException if the filled path, without the {@code /} that ends a directory, is not a
+	 *                                  normalized project-relative path
+	 */
+	static String fillAllowedPath(String tool, String path, Map<String, String> textByName)
+	{
+		String filled = Placeholders.fillScenario(path, textByName);
+		String file = filled;
+		if (file.endsWith("/"))
+			file = file.substring(0, file.length() - 1);
+		if (!ProjectPaths.isNormalized(file))
+		{
+			throw new IllegalArgumentException(tool + "'s path '" + filled + "' must be a normalized path that is " +
+				"relative to the project and uses / as the separator");
+		}
+		return filled;
+	}
+
+	/**
 	 * Returns a stand-in value for every scenario placeholder of an argument.
 	 *
 	 * @param argument the argument

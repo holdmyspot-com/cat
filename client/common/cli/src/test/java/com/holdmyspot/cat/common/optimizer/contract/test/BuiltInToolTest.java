@@ -523,4 +523,39 @@ public final class BuiltInToolTest
 		requireThat(listed, "listed").isNotNegative();
 		requireThat(message.substring(listed), "listedTools").doesNotContain("check-program");
 	}
+
+	/**
+	 * Verifies that {@code changed-only} refuses a value that turns a listed path into a path outside the project,
+	 * as every other tool that names a path does, and accepts a directory that ends in {@code /}.
+	 */
+	@Test
+	public void changedOnlyRefusesAnEscapingValue()
+	{
+		// Requirement: R-C29
+		BuiltInTool builtInTool = BuiltInTool.parse("changed-only docs/{{guide}}/ notes.md");
+		builtInTool.validate(Map.of("guide", "intro"));
+		BuiltInTool.parse("changed-only docs/ notes.md").validate(Map.of());
+		for (String value : List.of("..", "a/../b", "", ".", "a\\b"))
+		{
+			IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () ->
+				builtInTool.validate(Map.of("guide", value)));
+			requireThat(e.getMessage(), "message").withContext(value, "value").contains("normalized");
+		}
+	}
+
+	/**
+	 * Verifies that a prompt test whose test case makes a {@code changed-only} path leave the project is refused.
+	 */
+	@Test
+	public void changedOnlyNeedsValidTestCaseValues()
+	{
+		// Requirement: R-C29
+		VariableDeclaration queue = new VariableDeclaration("queue", "The queue.");
+		MappedAssertion assertion = new MappedAssertion(new Assertion("queue_only", AssertionKind.EFFECT,
+			"changed-only queues/{{queue}}/", "The agent changed only the queue's files."), "r1");
+		promptTest(List.of(queue), Map.of("queue", "alpha"), assertion);
+		IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () ->
+			promptTest(List.of(queue), Map.of("queue", ".."), assertion));
+		requireThat(e.getMessage(), "message").contains("queue_only").contains("normalized");
+	}
 }
