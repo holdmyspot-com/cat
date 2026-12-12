@@ -1,13 +1,17 @@
 package com.holdmyspot.cat.common.optimizer.cli;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
 import com.holdmyspot.cat.common.optimizer.contract.TierMappingEntry;
 import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
 import com.holdmyspot.cat.common.optimizer.contract.TierRun;
+import com.holdmyspot.cat.common.optimizer.execution.FileTierJournal;
+import com.holdmyspot.cat.common.optimizer.execution.TierJournal;
 import com.holdmyspot.cat.common.optimizer.execution.TierMeasurement;
+import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -15,6 +19,7 @@ import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 import com.holdmyspot.cat.common.optimizer.store.BundledTierMapping;
 import com.holdmyspot.cat.common.optimizer.store.BundledTierMappingGenerator;
+import com.holdmyspot.cat.common.optimizer.store.TierMappingDigests;
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
 
 import java.io.IOException;
@@ -27,6 +32,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantLock;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -34,7 +41,8 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * The release command that measures the tier of each problem type of one harness on live sessions and writes that
  * harness's bundled tier mapping:
- * {@code generate-tier-mapping <harness> <output file> --confirm-live-calls [--keep-passed <report file>]}.
+ * {@code generate-tier-mapping <harness> <output file> --confirm-live-calls [--keep-passed <report file>]
+ * [--max-concurrency <n>]}.
  * <p>
  * The command makes live model calls, so it starts nothing without {@value #CONFIRMATION}. Its sessions, the contract
  * author's and each tier's, run through the harness's own runner on the login that the source home gives, and the
@@ -50,7 +58,18 @@ import tools.jackson.databind.node.ObjectNode;
  * evidence only for those. It cannot tell which agent definitions the earlier run measured, so its report says that
  * the kept tiers hold only if that report comes from the same release build ({@link TierMappingEarlierReport#CAVEAT}).
  * <p>
- * <b>Thread Safety:</b> This class is not thread-safe.
+ * {@value Commands#MAX_CONCURRENCY} sets how many sessions of one tier run at once, as it does for the campaigns, and
+ * its default is the campaigns' default. The sessions of the measurement run concurrently, so the command serializes
+ * the start of a session and counts under a lock, and its mapping, evidence and report are those of a run with one
+ * session at a time.
+ * <p>
+ * The command keeps a journal in {@code <output file name>.journal}, beside the output file, of each contract author
+ * answer and each tier's answer that a session finished. A run that stops after it has started repeats none of them
+ * when the same command runs again with the same agent definitions and prompts. The command deletes the journal once
+ * every problem type has been measured, whether or not a tier answered every case, and keeps it when a session fails
+ * or the command is interrupted.
+ * <p>
+ * <b>Thread Safety:</b> This class is not thread-safe, except that its sessions may run on several threads at once.
  */
 final class TierMappingRelease
 {
@@ -58,7 +77,8 @@ final class TierMappingRelease
 	static final String CONFIRMATION = "--confirm-live-calls";
 	static final String KEEP_PASSED = "--keep-passed";
 	private static final String USAGE = COMMAND + " <claude|codex> <output-file> " + CONFIRMATION + " [" + KEEP_PASSED +
-		" <report-file>]";
+		" <report-file>] [" + Commands.MAX_CONCURRENCY + " <1.." + Campaign.MAXIMUM_CEILING + ">]";
+	private static final String JOURNAL_SUFFIX = ".journal";
 	private static final String KEPT = "kept";
 	private static final String KEPT_CAVEAT = "kept_caveat";
 	private static final int MAXIMUM_ARGUMENT_LENGTH = 16_384;
@@ -72,9 +92,14 @@ final class TierMappingRelease
 	private final PrintStream out;
 	private final Path evidenceFile;
 	private final Optional<TierMappingEarlierReport> earlier;
+	private final int ceiling;
+	private final Path journalFolder;
+	private final Lock startLock = new ReentrantLock();
+	private final Lock countLock = new ReentrantLock();
 	private final List<TierMeasurement.Measured> measured = new ArrayList<>();
 	private boolean evidenceWritten;
 	private String evidenceFailure = "";
+	private String journalFailure = "";
 	private int sessions;
 	private int unreported;
 	private long input;
@@ -97,6 +122,7 @@ final class TierMappingRelease
 		JsonMapper json = scope.json();
 		List<String> operands = new ArrayList<>();
 		Optional<String> reportName = Optional.empty();
+		Optional<String> concurrency = Optional.empty();
 		for (int index = 1; index < args.size(); ++index)
 		{
 			String value = args.get(index);
@@ -115,6 +141,18 @@ final class TierMappingRelease
 				reportName = Optional.of(args.get(index));
 				continue;
 			}
+			if (value.equals(Commands.MAX_CONCURRENCY))
+			{
+				boolean hasValue = index + 1 < args.size() && !args.get(index + 1).startsWith("--");
+				if (concurrency.isPresent() || !hasValue)
+				{
+					return invalid(json, out, Commands.MAX_CONCURRENCY + " takes the number of sessions that run at once, " +
+						"once. Expected " + USAGE);
+				}
+				++index;
+				concurrency = Optional.of(args.get(index));
+				continue;
+			}
 			if (value.startsWith("--") && value.length() <= MAXIMUM_OPTION_LENGTH)
 			{
 				out.println(Commands.statusMessage(json, "invalid_input", "Unsupported option: " + value + ". Expected " +
@@ -131,6 +169,18 @@ final class TierMappingRelease
 		Optional<Harness> requested = Harness.fromCommandName(operands.getFirst());
 		if (requested.isEmpty())
 			return invalid(json, out, "Expected " + USAGE);
+		int ceiling;
+		try
+		{
+			String text = concurrency.orElse(null);
+			if (text != null && text.length() > MAXIMUM_OPTION_LENGTH)
+				text = text.substring(0, MAXIMUM_OPTION_LENGTH) + "...";
+			ceiling = Commands.ceiling(text);
+		}
+		catch (InvalidCommandException e)
+		{
+			return invalid(json, out, e.getMessage() + ". Expected " + USAGE);
+		}
 		Path output;
 		try
 		{
@@ -174,7 +224,7 @@ final class TierMappingRelease
 				return invalid(json, out, e.getMessage());
 			}
 		}
-		return new TierMappingRelease(scope, running, output, earlier, out).generate();
+		return new TierMappingRelease(scope, running, output, earlier, ceiling, out).generate();
 	}
 
 	/**
@@ -184,16 +234,19 @@ final class TierMappingRelease
 	 * @param harness the harness whose mapping the command generates
 	 * @param output  the file to write
 	 * @param earlier the report of an earlier run whose passed pairs are kept, or empty to measure every pair
+	 * @param ceiling the most sessions of one tier that run at once
 	 * @param out     receives the report
 	 */
 	private TierMappingRelease(AbstractOptimizerCommandScope scope, Harness harness, Path output,
-		Optional<TierMappingEarlierReport> earlier, PrintStream out)
+		Optional<TierMappingEarlierReport> earlier, int ceiling, PrintStream out)
 	{
 		this.scope = scope;
 		this.harness = harness;
 		this.output = output;
 		this.evidenceFile = TierMappingEvidence.fileFor(output);
 		this.earlier = earlier;
+		this.ceiling = ceiling;
+		this.journalFolder = output.resolveSibling(output.getFileName() + JOURNAL_SUFFIX);
 		this.out = out;
 	}
 
@@ -218,7 +271,8 @@ final class TierMappingRelease
 				return status("refused", refusal.get(), 1);
 			Optional<AuthenticationEvidence> authentication = scope.sessions().authentication();
 			Path work = cleanup.add(Files.createTempDirectory(scope.temporaryDirectory(), "tier-mapping-"));
-			TierMeasurement measurement = scope.tierMeasurement(this::runSession, work);
+			TierJournal journal = new FileTierJournal(scope.json(), scope.fileReplacer(), journalFolder, fingerprint());
+			TierMeasurement measurement = scope.tierMeasurement(this::runSession, work, journal, ceiling);
 			BundledTierMapping mapping;
 			try
 			{
@@ -232,10 +286,11 @@ final class TierMappingRelease
 			finally
 			{
 				writeEvidence();
+				deleteFinishedJournal();
 			}
 			BundledTierMappingGenerator.write(scope.json(), mapping, output);
 			ObjectNode report = report("generated", "Wrote the bundled tier mapping of " + harness.commandName() +
-				" to " + output + "." + keptNotice() + evidenceNotice());
+				" to " + output + "." + keptNotice() + evidenceNotice() + journalNotice());
 			authentication.ifPresent(evidence -> report.set("authentication", evidence.toJson(scope.json())));
 			out.println(scope.json().writeValueAsString(report));
 			return 0;
@@ -249,6 +304,61 @@ final class TierMappingRelease
 			Thread.currentThread().interrupt();
 			return failure("The measurement was interrupted, and no file was written.");
 		}
+	}
+
+	/**
+	 * Returns what identifies the agents and prompts that the sessions of the measurement run with, so that the journal
+	 * of a run is not read by a run of other ones.
+	 *
+	 * @return the harness and the digest of each agent definition and of each prompt
+	 * @throws IOException if a definition or a prompt cannot be read
+	 */
+	private String fingerprint() throws IOException
+	{
+		StringBuilder text = new StringBuilder(harness.commandName());
+		for (Map.Entry<String, Sha256> definition : TierMappingDigests.
+			definitionDigests(scope.agentsFolder(), extension()).entrySet())
+		{
+			text.append('\n').append(definition.getKey()).append('=').append(definition.getValue().hex());
+		}
+		for (Map.Entry<RoleAgent, Sha256> prompt : TierMappingDigests.promptDigests().entrySet())
+			text.append('\n').append(prompt.getKey().label()).append('=').append(prompt.getValue().hex());
+		return text.toString();
+	}
+
+	/**
+	 * Deletes the journal once every problem type has been measured, whether or not a tier answered each of its cases,
+	 * because the run that repeats a finished run measures from the start. A journal that cannot be deleted is kept, and
+	 * {@link #journalNotice()} says so.
+	 */
+	private void deleteFinishedJournal()
+	{
+		if (measured.size() + kept().size() < TierProblemType.values().length)
+			return;
+		try
+		{
+			TemporaryDirectories.deleteRecursively(journalFolder);
+		}
+		catch (IOException e)
+		{
+			journalFailure = " The journal " + journalFolder + " cannot be deleted: " + e;
+		}
+	}
+
+	/**
+	 * Returns the sentence that tells the reader where the journal is, if one is left.
+	 *
+	 * @return a sentence that starts with a space and says that the same command run again repeats none of the sessions
+	 *         that finished, or an empty string if there is no journal
+	 */
+	private String journalNotice()
+	{
+		if (!journalFailure.isEmpty())
+			return journalFailure;
+		if (!Files.isDirectory(journalFolder))
+			return "";
+		return " The sessions that finished are in the journal " + journalFolder + ", and running the same command " +
+			"again repeats none of them.";
 	}
 
 	/**
@@ -357,7 +467,16 @@ final class TierMappingRelease
 		throws IOException, InterruptedException
 	{
 		SessionPort port = scope.sessions();
-		SessionHandle handle = port.start(request);
+		SessionHandle handle;
+		startLock.lock();
+		try
+		{
+			handle = port.start(request);
+		}
+		finally
+		{
+			startLock.unlock();
+		}
 		SessionResult result;
 		try
 		{
@@ -389,16 +508,24 @@ final class TierMappingRelease
 	 */
 	private void count(TokenUsage usage)
 	{
-		++sessions;
-		if (usage == null)
+		countLock.lock();
+		try
 		{
-			++unreported;
-			return;
+			++sessions;
+			if (usage == null)
+			{
+				++unreported;
+				return;
+			}
+			input += usage.input();
+			cachedInput += usage.cachedInput();
+			outputTokens += usage.output();
+			reasoningOutput += usage.reasoningOutput();
 		}
-		input += usage.input();
-		cachedInput += usage.cachedInput();
-		outputTokens += usage.output();
-		reasoningOutput += usage.reasoningOutput();
+		finally
+		{
+			countLock.unlock();
+		}
 	}
 
 	/**
@@ -487,7 +614,7 @@ final class TierMappingRelease
 	 */
 	private int failure(String message)
 	{
-		out.println(scope.json().writeValueAsString(report("error", message + evidenceNotice())));
+		out.println(scope.json().writeValueAsString(report("error", message + evidenceNotice() + journalNotice())));
 		return 1;
 	}
 

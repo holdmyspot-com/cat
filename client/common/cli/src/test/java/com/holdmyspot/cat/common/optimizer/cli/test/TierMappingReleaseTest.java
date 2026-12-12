@@ -41,6 +41,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
@@ -57,6 +60,7 @@ public final class TierMappingReleaseTest
 	private static final String COMMAND = "generate-tier-mapping";
 	private static final String CONFIRMATION = "--confirm-live-calls";
 	private static final String KEEP_PASSED = "--keep-passed";
+	private static final String MAX_CONCURRENCY = "--max-concurrency";
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 	/**
 	 * The tokens that each session of a script reports.
@@ -1084,6 +1088,187 @@ public final class TierMappingReleaseTest
 	}
 
 	/**
+	 * The option that sets how many sessions run at once takes one integer from 1 through 16, and anything else, a
+	 * missing value or a second option is invalid input that names the option and starts no session.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void refusesInvalidConcurrency() throws IOException
+	{
+		// Requirement: R-E31
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("tier-release-"));
+			Path output = project.resolve("claude.json");
+			String[][] invalid =
+				{
+					{COMMAND, "claude", output.toString(), CONFIRMATION, MAX_CONCURRENCY},
+					{COMMAND, "claude", output.toString(), MAX_CONCURRENCY, CONFIRMATION},
+					{COMMAND, "claude", output.toString(), CONFIRMATION, MAX_CONCURRENCY, "0"},
+					{COMMAND, "claude", output.toString(), CONFIRMATION, MAX_CONCURRENCY, "17"},
+					{COMMAND, "claude", output.toString(), CONFIRMATION, MAX_CONCURRENCY, "-1"},
+					{COMMAND, "claude", output.toString(), CONFIRMATION, MAX_CONCURRENCY, "many"},
+					{COMMAND, "claude", output.toString(), CONFIRMATION, MAX_CONCURRENCY, "2", MAX_CONCURRENCY, "3"}
+				};
+			for (String[] arguments : invalid)
+			{
+				try (TestOptimizerCommandScope<FakeSessionPort> scope = TestOptimizerCommandScope.of(Harness.CLAUDE,
+					project))
+				{
+					FakeSessionPort sessions = scope.sessions();
+
+					Run run = run(scope, arguments);
+
+					requireThat(run.exit(), "exit").isEqualTo(2);
+					requireThat(run.report().path("status").asString(), "status").isEqualTo("invalid_input");
+					requireThat(run.report().path("message").asString(), "message").contains(MAX_CONCURRENCY).
+						doesNotContain("Unsupported");
+					requireThat(sessions.sessions(), "sessions").isEmpty();
+				}
+			}
+			requireThat(Files.exists(output), "outputExists").isFalse();
+		}
+	}
+
+	/**
+	 * With a limit above one, or none, sessions of the measurement run at once and never more than the limit, and the
+	 * mapping file, the evidence file and the report's pairs, sessions and tokens equal those of a run of the same
+	 * scripted sessions with a limit of one.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void measuresConcurrentlyWithIdenticalResults() throws IOException
+	{
+		// Requirement: R-E31
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("tier-release-"));
+			Path agents = cleanup.add(Files.createTempDirectory(project, "agents-"));
+			writeDefinitions(agents, "md");
+			Map<TierProblemType, AgentTier> passesAt = new EnumMap<>(TierProblemType.class);
+			for (TierProblemType problemType : TierProblemType.values())
+				passesAt.put(problemType, AgentTier.LOW);
+			passesAt.put(TierProblemType.BLOCKING, AgentTier.HIGH);
+			passesAt.put(TierProblemType.SELF_RECOVERING, AgentTier.MEDIUM);
+			Path serial = project.resolve("serial.json");
+			Path limited = project.resolve("limited.json");
+			Path unlimited = project.resolve("unlimited.json");
+			Overlap limitedOverlap = new Overlap();
+			Overlap defaultOverlap = new Overlap();
+
+			Outcome one = measure(project, agents, passesAt, serial, List.of(MAX_CONCURRENCY, "1"));
+			Outcome three = measure(project, agents, passesAt, limited, List.of(MAX_CONCURRENCY, "3"),
+				limitedOverlap.ending());
+			Outcome byDefault = measure(project, agents, passesAt, unlimited, List.of(), defaultOverlap.ending());
+
+			requireThat(one.run().exit(), "serialExit").isEqualTo(0);
+			requireThat(limitedOverlap.peak(), "limitedPeak").isBetween(2, true, 3, true);
+			requireThat(defaultOverlap.peak(), "defaultPeak").isBetween(2, true, 8, true);
+			for (Outcome other : List.of(three, byDefault))
+			{
+				requireThat(other.run().exit(), "exit").isEqualTo(0);
+				requireThat(other.sessionCount(), "sessionCount").isEqualTo(one.sessionCount());
+				requireThat(other.askedProblemTypes(), "askedProblemTypes").isEqualTo(one.askedProblemTypes());
+				requireThat(other.run().report().path("pairs"), "pairs").isEqualTo(one.run().report().path("pairs"));
+				requireThat(other.run().report().path("sessions"), "sessions").
+					isEqualTo(one.run().report().path("sessions"));
+				requireThat(other.run().report().path("tokens"), "tokens").isEqualTo(one.run().report().path("tokens"));
+			}
+			for (Path other : List.of(limited, unlimited))
+			{
+				requireThat(Files.readString(other), "mapping").isEqualTo(Files.readString(serial));
+				requireThat(Files.readString(evidenceFile(other)), "evidence").
+					isEqualTo(Files.readString(evidenceFile(serial)));
+			}
+		}
+	}
+
+	/**
+	 * A run that fails midway keeps the journal beside the output file and names it, and the run that repeats it with the
+	 * same arguments repeats none of the sessions that completed, writes the mapping that an uninterrupted run writes,
+	 * and deletes the journal.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void rerunRepeatsNoCompletedSession() throws IOException
+	{
+		// Requirement: R-E32
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("tier-release-"));
+			Path agents = cleanup.add(Files.createTempDirectory(project, "agents-"));
+			writeDefinitions(agents, "md");
+			Map<TierProblemType, AgentTier> passesAt = new EnumMap<>(TierProblemType.class);
+			for (TierProblemType problemType : TierProblemType.values())
+				passesAt.put(problemType, AgentTier.LOW);
+			Path reference = project.resolve("reference.json");
+			Path output = project.resolve("claude.json");
+			Path journal = output.resolveSibling("claude.json.journal");
+			TierProblemType failing = TierProblemType.values()[3];
+			Ending failure = (session, result) ->
+			{
+				String[] turn = session.request().turns().getFirst().split("\\|");
+				if (turn[0].equals(failing.label()) && turn[1].equals("case-4"))
+					session.end(new SessionResult.Failed("scripted failure", List.of()));
+				else
+					session.end(result);
+			};
+			Outcome uninterrupted = measure(project, agents, passesAt, reference, List.of());
+
+			Outcome interrupted = measure(project, agents, passesAt, output, List.of(MAX_CONCURRENCY, "3"), failure);
+
+			requireThat(uninterrupted.run().exit(), "uninterruptedExit").isEqualTo(0);
+			requireThat(interrupted.run().exit(), "interruptedExit").isEqualTo(1);
+			requireThat(Files.exists(output), "outputAfterFailure").isFalse();
+			requireThat(Files.isDirectory(journal), "journalAfterFailure").isTrue();
+			requireThat(interrupted.run().report().path("message").asString(), "message").contains(journal.toString());
+			requireThat(Files.exists(reference.resolveSibling("reference.json.journal")), "referenceJournal").isFalse();
+
+			Outcome rerun = measure(project, agents, passesAt, output, List.of(MAX_CONCURRENCY, "3"));
+
+			requireThat(rerun.run().exit(), "rerunExit").isEqualTo(0);
+			// The session that failed is the only one of the first run that did not complete
+			requireThat(interrupted.sessionCount() - 1 + rerun.sessionCount(), "sessionsOfBothRuns").
+				isEqualTo(uninterrupted.sessionCount());
+			requireThat(Files.readString(output), "mapping").isEqualTo(Files.readString(reference));
+			requireThat(Files.exists(journal), "journalAfterSuccess").isFalse();
+		}
+	}
+
+	/**
+	 * A run that finds no tier for a problem type has measured every problem type and finished, so it deletes the
+	 * journal, and the next run measures again.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void deletesTheJournalOfAFinishedRun() throws IOException
+	{
+		// Requirement: R-E32
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("tier-release-"));
+			Path agents = cleanup.add(Files.createTempDirectory(project, "agents-"));
+			writeDefinitions(agents, "md");
+			Map<TierProblemType, AgentTier> passesAt = new EnumMap<>(TierProblemType.class);
+			for (TierProblemType problemType : TierProblemType.values())
+				passesAt.put(problemType, AgentTier.LOW);
+			passesAt.remove(TierProblemType.SELF_RECOVERING);
+			Path output = project.resolve("claude.json");
+
+			Outcome first = measure(project, agents, passesAt, output, List.of());
+			Outcome second = measure(project, agents, passesAt, output, List.of());
+
+			requireThat(first.run().exit(), "firstExit").isEqualTo(1);
+			requireThat(Files.exists(output.resolveSibling("claude.json.journal")), "journal").isFalse();
+			requireThat(second.sessionCount(), "secondSessions").isEqualTo(first.sessionCount());
+		}
+	}
+
+	/**
 	 * The result of one run of the command that a test scripted.
 	 *
 	 * @param run                the exit code and the report
@@ -1108,10 +1293,28 @@ public final class TierMappingReleaseTest
 	private static Outcome measure(Path project, Path agents, Map<TierProblemType, AgentTier> passesAt, Path output,
 		List<String> options) throws IOException
 	{
+		return measure(project, agents, passesAt, output, options, Ending.IMMEDIATELY);
+	}
+
+	/**
+	 * Runs the command on Claude with sessions that answer as tiers of given strength would and end as scripted.
+	 *
+	 * @param project  the project folder
+	 * @param agents   the folder of the agent definitions
+	 * @param passesAt the lowest tier that answers every case of a problem type correctly, if there is one
+	 * @param output   the mapping file to write
+	 * @param options  the options to add after the confirmation
+	 * @param ending   ends each session
+	 * @return the run and what its sessions asked
+	 * @throws IOException if the agents cannot be defined
+	 */
+	private static Outcome measure(Path project, Path agents, Map<TierProblemType, AgentTier> passesAt, Path output,
+		List<String> options, Ending ending) throws IOException
+	{
 		try (TestOptimizerCommandScope<FakeSessionPort> scope = TestOptimizerCommandScope.of(Harness.CLAUDE, project))
 		{
 			FakeSessionPort sessions = scope.sessions();
-			script(scope, sessions, passesAt);
+			script(scope, sessions, passesAt, ending);
 			scope.agentsFolder(agents);
 			sessions.supplyAuthentication(new AuthenticationEvidence(project.toAbsolutePath(),
 				List.of("CLAUDE_CODE_OAUTH_TOKEN")));
@@ -1233,6 +1436,22 @@ public final class TierMappingReleaseTest
 	private static void script(TestOptimizerCommandScope<FakeSessionPort> scope, FakeSessionPort sessions,
 		Map<TierProblemType, AgentTier> passesAt) throws IOException
 	{
+		script(scope, sessions, passesAt, Ending.IMMEDIATELY);
+	}
+
+	/**
+	 * Makes the sessions of a scope answer problem type cases as {@link #script(TestOptimizerCommandScope,
+	 * FakeSessionPort, Map)} does, and end as a test scripted.
+	 *
+	 * @param scope    the scope
+	 * @param sessions the scope's session port
+	 * @param passesAt the lowest tier that answers every case of a problem type correctly, if there is one
+	 * @param ending   ends each session
+	 * @throws IOException if the agents cannot be defined
+	 */
+	private static void script(TestOptimizerCommandScope<FakeSessionPort> scope, FakeSessionPort sessions,
+		Map<TierProblemType, AgentTier> passesAt, Ending ending) throws IOException
+	{
 		for (RoleAgent role : RoleAgent.values())
 		{
 			if (role.defaultTier().isEmpty())
@@ -1243,8 +1462,8 @@ public final class TierMappingReleaseTest
 					"effort-" + tier.suffix()));
 			}
 		}
-		scope.tierMeasurements((tierSessions, _) -> new TierMeasurement(scope.roleAgents(), tierSessions,
-			new ScriptedAuthor(), ScriptedProbe::new));
+		scope.tierMeasurements((tierSessions, _, journal, limit) -> new TierMeasurement(scope.roleAgents(),
+			tierSessions, new ScriptedAuthor(), ScriptedProbe::new, journal, limit));
 		sessions.onStart(session ->
 		{
 			SessionRequest request = session.request();
@@ -1259,7 +1478,7 @@ public final class TierMappingReleaseTest
 			if (firstCase && (passing == null || tier.compareTo(passing) < 0))
 				answer = wrongAnswer(problemType, turn[1]);
 			Path none = Path.of("none");
-			session.end(new SessionResult.Completed(none, List.of(List.of(answer)), none, none,
+			ending.end(session, new SessionResult.Completed(none, List.of(List.of(answer)), none, none,
 				request.profile().model(), null, USAGE, List.of(), "none", List.of()));
 		});
 	}
@@ -1291,6 +1510,74 @@ public final class TierMappingReleaseTest
 		if (correctAnswer(problemType, caseId).equals(problemType.label()))
 			return problemType.otherAnswer();
 		return problemType.label();
+	}
+
+	/**
+	 * Ends a session that a script started.
+	 */
+	@FunctionalInterface
+	private interface Ending
+	{
+		/**
+		 * Ends each session at once with the result that the script gives it.
+		 */
+		Ending IMMEDIATELY = FakeSessionPort.FakeSession::end;
+
+		/**
+		 * Ends a session, now or later, with the given result or another one.
+		 *
+		 * @param session the session
+		 * @param result  the result that the script gives the session
+		 */
+		void end(FakeSessionPort.FakeSession session, SessionResult result);
+	}
+
+	/**
+	 * Ends each session from another thread once two sessions are running, and counts how many run at once, so that a
+	 * test can see that sessions overlap and how far.
+	 */
+	private static final class Overlap
+	{
+		private final AtomicInteger running = new AtomicInteger();
+		private final AtomicInteger peak = new AtomicInteger();
+		private final CountDownLatch two = new CountDownLatch(2);
+
+		/**
+		 * Returns what ends a session when another is running too, or after five seconds.
+		 *
+		 * @return the ending
+		 */
+		Ending ending()
+		{
+			return (session, result) ->
+			{
+				peak.accumulateAndGet(running.incrementAndGet(), Math::max);
+				Thread.startVirtualThread(() ->
+				{
+					two.countDown();
+					try
+					{
+						two.await(5, TimeUnit.SECONDS);
+					}
+					catch (InterruptedException _)
+					{
+						Thread.currentThread().interrupt();
+					}
+					running.decrementAndGet();
+					session.end(result);
+				});
+			};
+		}
+
+		/**
+		 * Returns the most sessions that ran at once.
+		 *
+		 * @return the number of sessions
+		 */
+		int peak()
+		{
+			return peak.get();
+		}
 	}
 
 	/**

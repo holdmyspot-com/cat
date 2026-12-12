@@ -7,8 +7,10 @@ import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCases;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
 import com.holdmyspot.cat.common.optimizer.contract.SchemaValidator;
+import com.holdmyspot.cat.common.optimizer.contract.TestWorkspace;
 import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
+import com.holdmyspot.cat.common.optimizer.port.FollowUp;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
@@ -23,6 +25,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import tools.jackson.core.JacksonException;
@@ -46,6 +49,7 @@ public final class ProblemTypeCasesProtocol
 	private final JsonMapper json;
 	private final PromptTemplate writePrompt;
 	private final PromptTemplate replacePrompt;
+	private final PromptTemplate correctionPrompt;
 	private final JsonResponse responses;
 
 	/**
@@ -61,6 +65,7 @@ public final class ProblemTypeCasesProtocol
 		this.json = json;
 		this.writePrompt = PromptTemplate.load(RESOURCES + "problem-type-cases.md");
 		this.replacePrompt = PromptTemplate.load(RESOURCES + "problem-type-case-replacements.md");
+		this.correctionPrompt = PromptTemplate.load(RESOURCES + "problem-type-cases-correction.md");
 		this.responses = new JsonResponse(json);
 	}
 
@@ -100,7 +105,9 @@ public final class ProblemTypeCasesProtocol
 	}
 
 	/**
-	 * Builds the request that asks for the problem type cases of a problem type.
+	 * Builds the request that asks for the problem type cases of a problem type. If the author's response is refused,
+	 * the session sends one more turn that gives the author the refusal's text and asks for the complete corrected
+	 * response.
 	 *
 	 * @param directory the existing, empty directory that the session works in
 	 * @param profile   the profile that the contract author's sessions run in
@@ -123,11 +130,13 @@ public final class ProblemTypeCasesProtocol
 			"maximum", String.valueOf(ProblemTypeCases.MAXIMUM),
 			"per_side", String.valueOf(ProblemTypeCases.MINIMUM_PER_SIDE),
 			"result_schema", resultSchema(problemType, ProblemTypeCases.MINIMUM, ProblemTypeCases.MAXIMUM)));
-		return request(directory, profile, turn);
+		return request(directory, profile, turn, result -> readCases(result, problemType));
 	}
 
 	/**
-	 * Builds the request that asks for a replacement of each voided case. The request holds no tier's answer.
+	 * Builds the request that asks for a replacement of each voided case. The request holds no tier's answer. If the
+	 * author's response is refused, the session sends one more turn that gives the author the refusal's text and asks for
+	 * the complete corrected response.
 	 *
 	 * @param directory the existing, empty directory that the session works in
 	 * @param profile   the profile that the contract author's sessions run in
@@ -161,7 +170,7 @@ public final class ProblemTypeCasesProtocol
 			"input_description", inputDescription(problemType),
 			"voided", json.writerWithDefaultPrettyPrinter().writeValueAsString(array),
 			"result_schema", resultSchema(problemType, voided.size(), voided.size())));
-		return request(directory, profile, turn);
+		return request(directory, profile, turn, result -> readReplacements(result, problemType, voided));
 	}
 
 	/**
@@ -230,17 +239,31 @@ public final class ProblemTypeCasesProtocol
 	}
 
 	/**
-	 * Builds a request for the contract author.
+	 * Builds a request for the contract author. The request's one correction turn gives the author the text of the
+	 * refusal that reading its response ends with, and sends nothing if the response is valid.
 	 *
 	 * @param directory the directory that the session works in
 	 * @param profile   the author's profile
 	 * @param turn      the prompt
+	 * @param reading   reads the author's response, and refuses it if it is not valid
 	 * @return the request
 	 */
-	private static SessionRequest request(Path directory, TrialProfile profile, String turn)
+	private SessionRequest request(Path directory, TrialProfile profile, String turn, Reading reading)
 	{
+		FollowUp correct = result ->
+		{
+			try
+			{
+				reading.read(result);
+				return Optional.empty();
+			}
+			catch (IOException e)
+			{
+				return Optional.of(correctionPrompt.fill(Map.of("refusal", e.getMessage())));
+			}
+		};
 		return new SessionRequest(SessionRole.EVALUATOR_TRIALS_AUTHOR, Part.DEVELOPMENT, directory, List.of(turn),
-			List.of(), TIME_LIMIT, profile);
+			List.of(), TIME_LIMIT, profile, TestWorkspace.NONE, List.of(), Optional.of(correct));
 	}
 
 	/**
@@ -396,5 +419,20 @@ public final class ProblemTypeCasesProtocol
 	{
 		JsonNode value = object.get(name);
 		return value != null && value.isString() && !value.asString().isBlank();
+	}
+
+	/**
+	 * Reads the author's response.
+	 */
+	@FunctionalInterface
+	private interface Reading
+	{
+		/**
+		 * Reads and checks a response.
+		 *
+		 * @param result the completed session
+		 * @throws IOException if the response is refused
+		 */
+		void read(SessionResult.Completed result) throws IOException;
 	}
 }

@@ -71,7 +71,7 @@ public final class Commands
 	 * choice was renamed.
 	 */
 	private static final String EARLIER_ACCEPT_WITHOUT = "accept_without_certification";
-	private static final String MAX_CONCURRENCY = "--max-concurrency";
+	static final String MAX_CONCURRENCY = "--max-concurrency";
 	private static final String GOAL = "--goal";
 	private static final String EXTRA_PERMISSIONS = ExtraPermissions.OPTION;
 	private static final String HARNESS = "--harness";
@@ -278,21 +278,7 @@ public final class Commands
 			}
 		}
 
-		int ceiling = Campaign.DEFAULT_CEILING;
-		String ceilingText = options.get(MAX_CONCURRENCY);
-		if (ceilingText != null)
-		{
-			try
-			{
-				ceiling = Integer.parseInt(ceilingText);
-				requireThat(ceiling, "ceiling").isBetween(1, true, Campaign.MAXIMUM_CEILING, true);
-			}
-			catch (IllegalArgumentException _)
-			{
-				throw new InvalidCommandException(MAX_CONCURRENCY + " must be an integer in 1.." +
-					Campaign.MAXIMUM_CEILING + ", got '" + ceilingText + "'");
-			}
-		}
+		int ceiling = ceiling(options.get(MAX_CONCURRENCY));
 		String goal = options.get(GOAL);
 		if (goal != null && goal.isBlank())
 			throw new InvalidCommandException("start: the " + GOAL + " text is blank.");
@@ -301,6 +287,30 @@ public final class Commands
 		if (extraPermissionsText != null)
 			extraPermissions = path("start", "the " + EXTRA_PERMISSIONS + " file", extraPermissionsText);
 		return new Command.Start(target, ceiling, goal, extraPermissions, evaluationHarnesses);
+	}
+
+	/**
+	 * Parses the value of {@value #MAX_CONCURRENCY}, which is the most sessions that a command runs at once.
+	 *
+	 * @param text the option's value, or {@code null} if the option was not given
+	 * @return the number of sessions, which is {@value Campaign#DEFAULT_CEILING} if {@code text} is null
+	 * @throws InvalidCommandException if {@code text} is not an integer in 1 through {@value Campaign#MAXIMUM_CEILING}
+	 */
+	static int ceiling(String text)
+	{
+		if (text == null)
+			return Campaign.DEFAULT_CEILING;
+		try
+		{
+			int ceiling = Integer.parseInt(text);
+			requireThat(ceiling, "ceiling").isBetween(1, true, Campaign.MAXIMUM_CEILING, true);
+			return ceiling;
+		}
+		catch (IllegalArgumentException _)
+		{
+			throw new InvalidCommandException(MAX_CONCURRENCY + " must be an integer in 1.." + Campaign.MAXIMUM_CEILING +
+				", got '" + text + "'");
+		}
 	}
 
 	/**

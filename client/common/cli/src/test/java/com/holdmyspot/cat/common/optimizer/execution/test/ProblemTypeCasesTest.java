@@ -313,6 +313,54 @@ public final class ProblemTypeCasesTest
 	}
 
 	/**
+	 * Each request that asks for problem type cases carries one correction turn: when the response is refused, the turn
+	 * repeats the refusal text to the author and asks for the complete corrected response, and when the response is
+	 * valid, there is no turn.
+	 *
+	 * @throws IOException if the test cannot build a response
+	 */
+	@Test
+	public void requestsCarryOneCorrectionTurn() throws IOException
+	{
+		// Requirement: R-E30
+		TierProblemType problemType = TierProblemType.DEGREE_WORD_WITHOUT_MEASURABLE_CONDITION;
+		ProblemTypeCases cases = TierRig.cases(problemType, 6, "");
+		List<ProblemTypeCase> voided = List.of(cases.cases().get(0), cases.cases().get(5));
+		SessionRequest write = protocol.writeRequest(Path.of("author"), AUTHOR, problemType);
+		SessionRequest replace = protocol.replaceRequest(Path.of("author"), AUTHOR, problemType, voided);
+		ObjectNode replacements = TierRig.JSON.createObjectNode();
+		ArrayNode array = replacements.putArray("cases");
+		for (ProblemTypeCase original : voided)
+			array.addObject().put("correct_answer", original.correctAnswer()).set("input", inputOf(problemType));
+
+		for (SessionRequest request : List.of(write, replace))
+		{
+			requireThat(request.followUp().isPresent(), "hasFollowUp").isTrue();
+			requireThat(request.followUp().orElseThrow().maxTurns(), "maxTurns").isEqualTo(1);
+		}
+		String refusal = refusal(write, completed("not json"));
+		requireThat(refusal, "writeCorrection").contains("The final response of the problem type cases session is not " +
+			"one JSON object").doesNotContain("{{");
+		requireThat(refusal(replace, completed(response(problemType, 6))), "replaceCorrection").
+			contains("The problem type cases do not satisfy the result schema: ").doesNotContain("{{");
+		requireThat(write.followUp().orElseThrow().next(completed(response(problemType, 6))).isEmpty(), "validWrite").
+			isTrue();
+		requireThat(replace.followUp().orElseThrow().next(completed(replacements)).isEmpty(), "validReplace").isTrue();
+	}
+
+	/**
+	 * Returns the correction turn that a request's follow-up sends after a response.
+	 *
+	 * @param request the request
+	 * @param result the response
+	 * @return the turn
+	 */
+	private static String refusal(SessionRequest request, SessionResult.Completed result)
+	{
+		return request.followUp().orElseThrow().next(result).orElseThrow();
+	}
+
+	/**
 	 * Requires a response to be refused.
 	 *
 	 * @param result the completed session

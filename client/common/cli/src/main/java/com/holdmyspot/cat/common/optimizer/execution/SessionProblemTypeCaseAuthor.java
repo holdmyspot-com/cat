@@ -18,7 +18,8 @@ import java.util.List;
 
 /**
  * Writes problem type cases with sessions of the contract author. Each job is one fresh session that runs under the
- * contract author's agent, and a response that the protocol refuses fails the job.
+ * contract author's agent. A response that the protocol refuses gets one correction turn in the same session, which
+ * carries the refusal's text, and only the corrected response counts: a second refusal fails the job.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe if the sessions are.
  */

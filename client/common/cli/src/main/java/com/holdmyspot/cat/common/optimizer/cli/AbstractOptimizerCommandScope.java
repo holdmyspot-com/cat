@@ -23,6 +23,7 @@ import com.holdmyspot.cat.common.optimizer.execution.ProblemTypeProbes;
 import com.holdmyspot.cat.common.optimizer.execution.SessionProblemTypeCaseAuthor;
 import com.holdmyspot.cat.common.optimizer.execution.SessionProblemTypeProbes;
 import com.holdmyspot.cat.common.optimizer.execution.SliceSettings;
+import com.holdmyspot.cat.common.optimizer.execution.TierJournal;
 import com.holdmyspot.cat.common.optimizer.execution.TierMeasurement;
 import com.holdmyspot.cat.common.optimizer.execution.TierSessions;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.TrialFailureClassifierPrompt;
@@ -812,20 +813,25 @@ public abstract class AbstractOptimizerCommandScope extends AbstractJvmScope imp
 	 * Returns what measures the tier of a problem type for the release command: the contract author that writes the
 	 * problem type cases and the probes that ask them, which run their sessions through {@code sessions}.
 	 *
-	 * @param sessions runs one session of the measurement and waits for its result
+	 * @param sessions runs one session of the measurement and waits for its result, and is called from as many threads
+	 *                 at once as {@code limit} allows
 	 * @param work     the folder that the sessions of the measurement work in, which is created if it is missing
+	 * @param journal  remembers the cases and answers that a measurement finished, so that a later run does not repeat
+	 *                 them
+	 * @param limit    the most sessions of one tier that run at once
 	 * @return the measurement
 	 * @throws IllegalStateException if this scope is closed
 	 * @throws IOException           if the role agents cannot be resolved
 	 */
-	protected TierMeasurement tierMeasurement(TierSessions sessions, Path work) throws IOException
+	protected TierMeasurement tierMeasurement(TierSessions sessions, Path work, TierJournal journal, int limit)
+		throws IOException
 	{
 		ensureOpen();
 		ProblemTypeCaseAuthor author = new SessionProblemTypeCaseAuthor(new ProblemTypeCasesProtocol(json()), sessions,
 			roleAgents(), work.resolve("author"));
 		ProblemTypeProbes probes = new SessionProblemTypeProbes(new AssertionLint(json()),
 			new TrialFailureClassifierPrompt(json(), work), work.resolve("probes"));
-		return new TierMeasurement(roleAgents(), sessions, author, probes);
+		return new TierMeasurement(roleAgents(), sessions, author, probes, journal, limit);
 	}
 
 	/**

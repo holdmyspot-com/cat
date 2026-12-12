@@ -26,6 +26,7 @@ import com.holdmyspot.cat.common.optimizer.cli.AbstractOptimizerCommandScope;
 import com.holdmyspot.cat.common.optimizer.cli.HarnessMetadata;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.optimizer.execution.CapCalibrator;
+import com.holdmyspot.cat.common.optimizer.execution.TierJournal;
 import com.holdmyspot.cat.common.optimizer.execution.TierMeasurement;
 import com.holdmyspot.cat.common.optimizer.execution.TierSessions;
 import com.holdmyspot.cat.common.optimizer.execution.test.FixedCalibrator;
@@ -139,10 +140,12 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 		 *
 		 * @param sessions runs one session of the measurement and waits for its result
 		 * @param work     the folder that the sessions work in
+		 * @param journal  remembers what the measurement finished
+		 * @param limit    the most sessions of one tier that run at once
 		 * @return the measurement
 		 * @throws IOException if the measurement cannot be created
 		 */
-		TierMeasurement create(TierSessions sessions, Path work) throws IOException;
+		TierMeasurement create(TierSessions sessions, Path work, TierJournal journal, int limit) throws IOException;
 	}
 	private String worktreeRefusal;
 	Consumer<String> backgroundNotice = _ ->
@@ -560,12 +563,13 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 	}
 
 	@Override
-	protected TierMeasurement tierMeasurement(TierSessions sessions, Path work) throws IOException
+	protected TierMeasurement tierMeasurement(TierSessions sessions, Path work, TierJournal journal, int limit)
+		throws IOException
 	{
 		ensureOpen();
 		if (tierMeasurements == null)
-			return super.tierMeasurement(sessions, work);
-		return tierMeasurements.create(sessions, work);
+			return super.tierMeasurement(sessions, work, journal, limit);
+		return tierMeasurements.create(sessions, work, journal, limit);
 	}
 
 	/**

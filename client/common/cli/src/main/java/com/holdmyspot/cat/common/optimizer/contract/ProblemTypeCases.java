@@ -142,6 +142,22 @@ public record ProblemTypeCases(TierProblemType problemType, List<ProblemTypeCase
 	 */
 	public String digest()
 	{
+		return digest(problemType, cases);
+	}
+
+	/**
+	 * Returns a digest of cases of a problem type, which changes when any case is added, removed or changed. The cases
+	 * need not satisfy the rules of a set of problem type cases.
+	 *
+	 * @param problemType the problem type
+	 * @param cases       the cases
+	 * @return the SHA-256 digest of the cases, in lower-case hexadecimal
+	 * @throws NullPointerException if any argument is null
+	 */
+	public static String digest(TierProblemType problemType, List<ProblemTypeCase> cases)
+	{
+		requireThat(problemType, "problemType").isNotNull();
+		requireThat(cases, "cases").isNotNull();
 		StringBuilder canonical = new StringBuilder(problemType.label()).append('\n');
 		for (ProblemTypeCase problemTypeCase : cases)
 		{

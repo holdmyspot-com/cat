@@ -145,6 +145,16 @@ generate the file again:
 	the case's text and its correct answer: a case that the correct answer does not fit is a defect of the case, not of
 	the tiers. It lies in the work folder, not in the bundled folder: copy only the mapping file, and commit no evidence file.
 
+	The command runs up to 8 sessions of a tier at once, as a campaign does; `--max-concurrency <n>` (1 to 16) changes the
+	number, and 1 runs them one at a time. The mapping, the evidence file and the report do not depend on it. The
+	command also keeps a journal, the folder `<output file name>.journal` beside the file (`claude.json.journal`), of
+	the cases that the contract author wrote and the answer of each session that finished. When a session fails or you
+	stop the command, the folder stays and the report names it: run the same command again with the same arguments, and
+	it repeats none of the sessions that finished and deletes the folder when every problem type has been measured, with
+	or without a tier for each. Delete the folder yourself to measure from the start, and after you change an agent
+	definition or a prompt the command ignores it, because it holds the digests of both. It holds no credential and no
+	session transcript, and you commit none of it.
+
 	When the command refuses the mapping because some problem types have no tier, the passing problem types of that run
 	need not be measured again. The command prints its report to standard output, so redirect it to a file in the work
 	folder when you run it, and keep that file. After a refusal, run the command again with the option `--keep-passed`
