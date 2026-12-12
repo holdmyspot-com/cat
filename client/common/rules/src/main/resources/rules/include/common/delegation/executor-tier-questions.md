@@ -43,7 +43,7 @@ Before each launch, check that the contract states every behavior that a user or
 `executor-xhigh` agent still implements a decided work item. When the contract leaves such a choice open, settle it
 yourself or have a planner draft it before you launch any executor agent.
 
-Before you answer them, split the task into segments as the agent-type rule directs: a segment is a separate contract
+Before you answer the tier questions below, split the task into segments as the agent-type rule directs: a segment is a separate contract
 when a check can accept its result without the other segments, such as an engine that a comparison script checks, rules
 that unit tests check, text that a checklist checks and a build or a leak scan. Do this each time you choose a tier,
 including when the delegation rule was read earlier in the session or its text was lost when your context was compacted.

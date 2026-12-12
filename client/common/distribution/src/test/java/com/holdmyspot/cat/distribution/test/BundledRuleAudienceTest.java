@@ -623,7 +623,8 @@ public final class BundledRuleAudienceTest
 
 			String executor = oneLine(Files.readString(include.resolve("delegation/executor-tier-questions.md")));
 			requireThat(executor, "executor").
-				contains("Before you answer them, split the task into segments as the agent-type rule directs: a " +
+				contains("Before you answer the tier questions below, split the task into segments as the " +
+					"agent-type rule directs: a " +
 					"segment is a separate contract when a check can accept its result without the other segments, " +
 					"such as an engine that a comparison script checks, rules that unit tests check, text that a " +
 					"checklist checks and a build or a leak scan.").
@@ -631,6 +632,19 @@ public final class BundledRuleAudienceTest
 					"others.").
 				doesNotContain("takes the tier that its hardest segment selects").
 				doesNotContain("A segment that depends on another waits for it");
+
+			String bridge = "Before you answer the tier questions below, split the task into segments as the " +
+				"agent-type rule directs";
+			String segmentWhole = "a segment that a check accepts separately counts as a whole self-contained task";
+			for (String name : List.of("reviewer", "planner", "research"))
+			{
+				String text = oneLine(Files.readString(include.resolve("delegation/" + name + "-tier-questions.md")));
+				requireThat(text, name).contains(bridge).contains("for each segment's brief alone").
+					contains(segmentWhole);
+			}
+			requireThat(oneLine(Files.readString(include.resolve("delegation/reviewer-tier-questions.md"))),
+				"reviewer").contains("by answering these questions about each segment's review brief, in order").
+				doesNotContain("about the whole review");
 		}
 	}
 

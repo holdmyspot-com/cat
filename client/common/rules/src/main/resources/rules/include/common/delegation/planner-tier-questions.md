@@ -19,7 +19,10 @@
 
 ## Guidance
 
-Choose the tier of each `planner-*` agent by answering these questions about its whole brief, in order. A document that
+Before you answer the tier questions below, split the task into segments as the agent-type rule directs and answer for
+each segment's brief alone: a segment that a check accepts separately counts as a whole self-contained task.
+
+Choose the tier of each `planner-*` agent by answering these questions about each segment's brief, in order. A document that
 the brief refers the planner to counts as content that the brief gives. Each answer is a fact about what the brief
 states. The subject of the text, its importance, an estimate of how hard it is, the tier of a previous attempt and the
 tier of another agent select nothing. The first question that you answer with yes selects its tier, and the last tier

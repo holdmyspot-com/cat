@@ -20,8 +20,11 @@
 
 ## Guidance
 
+Before you answer the tier questions below, split the task into segments as the agent-type rule directs and answer for
+each segment's brief alone: a segment that a check accepts separately counts as a whole self-contained task.
+
 Choose the tier of each `research-*` agent, in the lowest tier whose answer you can accept, by answering these
-questions about its whole brief, in order. A document that the brief refers the agent to counts as content that the
+questions about each segment's brief, in order. A document that the brief refers the agent to counts as content that the
 brief gives. Each answer is a fact about what the brief asks. The subject of the question, its importance, an estimate
 of how hard it is, the tier of a previous attempt and the tier of another agent select nothing. The questions apply
 alike to a question about the web and to a lookup in a local codebase. The first question that you answer with yes
