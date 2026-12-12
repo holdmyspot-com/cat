@@ -277,6 +277,11 @@ another form can fail every trial. Every record's `entry` has the one-based `tur
 	array, and a reply's text is in `replies.json`, never in an entry of `root`. A child's `assistant` entries carry the
 	message's complete text. `questions` lists the questions that the message asked the user, and Claude Code always
 	records it as empty.
+- **Tool entries.** A record of `type` `tool` has an `entry` with all of these fields, and CAT refuses an entry that
+	lacks one: the one-based `turn`, the `agent`, the `tool`, the `input`, the boolean `command`, the `exit_status`, which
+	is an integer or null, the `output`, and `running`, an array of strings. `running` lists each result that the agent
+	received while the command was still running, in the order that it received them. Write `"running": []` for a call
+	that received no result while it was running, which is the usual case.
 - **Shell commands.** A `tool` entry whose `command` is true is a shell command, and its `input` is only the command text
 	as the harness reported it, never a JSON object: Claude Code's `Bash` call records its `command`, and Codex's
 	`commandExecution` records the command line that it ran, such as `/bin/bash -lc '<script>'`, where the whole script is
@@ -319,11 +324,10 @@ A missing file or turn gives an empty reply. For actions, the example may includ
 the project's initial and final states. Omit `initial/` to use the trial's staged project and omit `project/` to
 leave it unchanged. Optional `activity.json` holds CAT's version 1 activity format, an object with integer
 `format_version` of 1, an `entries` array of records with `type` and `entry` fields, and a `received` array of tool
-results as strings. For a tool call, use `type: tool` and give the entry `turn` (one-based), `agent`, `tool`,
-`input`, boolean `command`, integer or null `exit_status`, `output` and a string array `running`. Omit
-`activity.json` for no activity. Write it in the form of **Activity format** above: the main agent is `root` and its
-`assistant` entries have empty text, with its reply text in `replies.json`. Use directories and regular files
-throughout.
+results as strings. For a tool call, use `type: tool` and give the entry every field that **Tool entries**
+above lists, `running` included. Omit `activity.json` for no activity. Write it in the form of **Activity format**
+above: the main agent is `root` and its `assistant` entries have empty text, with its reply text in `replies.json`.
+Use directories and regular files throughout.
 
 CAT fills placeholders in example file names and UTF-8 contents with the first matching case in `values.json`
 for a passing example and the first case in the file for a failing example. CAT refuses a reply tool that fails a

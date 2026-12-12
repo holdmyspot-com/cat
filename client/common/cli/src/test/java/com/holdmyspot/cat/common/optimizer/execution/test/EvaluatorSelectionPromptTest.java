@@ -4,6 +4,8 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
+import com.holdmyspot.cat.common.optimizer.evidence.ActivityFile;
+import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionVerdict;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrial;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrialsJob;
@@ -13,8 +15,13 @@ import com.holdmyspot.cat.common.optimizer.execution.prompt.EvaluatorTrialsPromp
 import com.holdmyspot.cat.common.optimizer.proposal.PromptTemplate;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -132,6 +139,55 @@ public final class EvaluatorSelectionPromptTest
 		requireThat(prompt, "prompt").doesNotContain("{{activity_format}}").contains("The main agent is named `root`").
 			contains("`trial_activity`").contains("`trial_response`").contains("`format_version`").
 			doesNotContain("### Assertion examples");
+	}
+
+	/**
+	 * Verifies that the prompt for an actions assertion names every field that CAT's activity writer gives a tool
+	 * entry, and states that {@code running} is an array of strings.
+	 *
+	 * @throws IOException if the activity cannot be written or read
+	 */
+	@Test
+	public void actionsPromptNamesEveryToolEntryField() throws IOException
+	{
+		// Requirement: R-L26
+		SessionEvidence evidence = new SessionEvidence(List.of(
+			new SessionEvidence.Tool(1, "root", "Bash", "ls", true, 0, "out", List.of())), List.of());
+		Path file = Files.createTempFile("tool-entry", ".json");
+		List<String> fields = new ArrayList<>();
+		try
+		{
+			ActivityFile.write(fixture.json, file, evidence);
+			JsonNode entry = fixture.json.readTree(Files.readString(file)).get("entries").get(0).get("entry");
+			entry.propertyNames().forEach(fields::add);
+		}
+		finally
+		{
+			Files.deleteIfExists(file);
+		}
+		requireThat(fields, "fields").contains("running");
+
+		String prompt = new EvaluatorTrialsPrompt(fixture.json).render(EvaluatorTrialsJob.TUNING,
+			fixture.evaluated(SelectionFixture.ORIGINAL_TEXT, EvidenceScope.ACTIONS), fixture.test,
+			fixture.developmentCases());
+		for (String field : fields)
+			requireThat(prompt, "prompt").contains("`" + field + "`");
+		requireThat(prompt, "prompt").contains("`running`, an array of strings");
+	}
+
+	/**
+	 * Verifies that the prompt for an actions assertion says that {@code trial_response} is an array of arrays of
+	 * strings, and that the result schema says so.
+	 */
+	@Test
+	public void trialResponseIsAnArrayOfArrays()
+	{
+		// Requirement: R-L26
+		String prompt = new EvaluatorTrialsPrompt(fixture.json).render(EvaluatorTrialsJob.TUNING,
+			fixture.evaluated(SelectionFixture.ORIGINAL_TEXT, EvidenceScope.ACTIONS), fixture.test,
+			fixture.developmentCases());
+		requireThat(prompt, "prompt").contains("an array of arrays of strings").
+			contains("even when a turn has one message");
 	}
 
 	/**
