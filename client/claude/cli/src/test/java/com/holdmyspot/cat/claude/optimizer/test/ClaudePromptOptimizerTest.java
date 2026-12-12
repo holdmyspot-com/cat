@@ -94,14 +94,14 @@ public final class ClaudePromptOptimizerTest
 
 	/**
 	 * Writes a stand-in for the artifact's {@code claude-runner} launcher, which resolves every agent to the same
-	 * model and effort.
+	 * model and effort, those that the stored campaign's evaluator settings record, so that no setting is stale.
 	 *
 	 * @param artifact the artifact
 	 * @throws IOException if the launcher cannot be written
 	 */
 	private static void writeLauncher(Path artifact) throws IOException
 	{
-		String output = "harness=claude\nowner=agent:assertion-evaluator-xhigh\nmodel=fable\neffort=high\n";
+		String output = "harness=claude\nowner=agent:assertion-evaluator-xhigh\nmodel=evaluator-model\neffort=high\n";
 		Path bin = Files.createDirectories(artifact.resolve("bin"));
 		if (Platform.current().isWindows())
 		{

@@ -173,14 +173,13 @@ public record EvaluatorReport(List<EvaluatorSettingEntry> settings, List<Evaluat
 		int agreed = Math.max(0, audited - disagreements);
 		Map<String, AssertionEvaluatorTierResolution> current = evidence.currentEvaluators().get(harness);
 		if (setting.isEmpty())
-			return new EvaluatorSettingEntry(harness, test, assertion, null, null, null, null, 0, 0, null, false);
+			return new EvaluatorSettingEntry(harness, test, assertion, null, null, null, null, 0, 0, null);
 		AssertionEvaluatorSetting recorded = setting.orElseThrow();
 		String stale = staleness(harness, recorded.resolution(), current);
 		if (stale != null)
-			return new EvaluatorSettingEntry(harness, test, assertion, null, null, null, null, 0, 0, stale, false);
+			return new EvaluatorSettingEntry(harness, test, assertion, null, null, null, null, 0, 0, stale);
 		return new EvaluatorSettingEntry(harness, test, assertion, recorded.resolution().agent(),
-			recorded.resolution().model(), recorded.resolution().effort(), recorded.reason(), pilot, agreed, null,
-			recorded.noTierTried());
+			recorded.resolution().model(), recorded.resolution().effort(), recorded.reason(), pilot, agreed, null);
 	}
 
 	/**

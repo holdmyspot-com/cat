@@ -18,7 +18,6 @@ import com.holdmyspot.cat.common.optimizer.execution.RecordedSelectionSessions;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionHarness;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionSessions;
 import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCache;
-import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -43,9 +42,8 @@ import java.util.Set;
  * that already ran. An assertion's selection and its tuned-assertion cache are stored when the assertion finishes. An
  * assertion that the campaign's store holds no cache for starts from the cache that the project delivered, if it
  * delivered one. An assertion whose selection cannot finish stays without a valid selection, so it is not evaluated
- * until a later run selects its evaluator, and the result says why. A harness that defines no assertion evaluator
- * agent cheaper than the xhigh agent has nothing to select among: its assertions record the xhigh evaluator with the
- * reason that selection exhausted its refinement, and start no session.
+ * until a later run selects its evaluator, and the result says why. A harness that lacks any of the four assertion
+ * evaluator agents fails the assertion's selection with a notice that names the agent, before any session starts.
  * <p>
  * <b>Thread Safety:</b> This class is not thread-safe.
  */
@@ -191,23 +189,9 @@ public final class SelectionRun
 				pending.assertionId())).findFirst().orElseThrow();
 			try
 			{
-				List<Harness> choosing = new ArrayList<>();
-				List<RecordedSelection> selected = new ArrayList<>();
-				String identity = SelectionPlan.identity(contract, test, assertion);
-				for (Harness harness : needed)
-				{
-					AssertionEvaluatorTiers harnessTiers = harnesses.get(harness).tiers();
-					if (harnessTiers.definesCheaperAgents())
-						choosing.add(harness);
-					else
-						selected.add(xhighOnly(harness, test, assertion, identity, harnessTiers));
-				}
-				if (!choosing.isEmpty())
-				{
-					if (staged == null)
-						staged = project.stage();
-					selected.addAll(select(contract, test, assertion, author, harnesses, choosing, staged));
-				}
+				if (staged == null)
+					staged = project.stage();
+				List<RecordedSelection> selected = select(contract, test, assertion, author, harnesses, needed, staged);
 				kept.removeIf(old -> old.testId().equals(test.id()) && old.assertionId().equals(assertion.id()) &&
 					needed.contains(old.harness()));
 				kept.addAll(selected);
@@ -221,28 +205,6 @@ public final class SelectionRun
 			}
 		}
 		return new Result(kept, notices);
-	}
-
-	/**
-	 * Records the xhigh evaluator for an assertion in a harness that defines no cheaper agent, with the text that the
-	 * user wrote, and that no tier was tried. The record keeps that fact when the harness later defines a cheaper
-	 * agent.
-	 *
-	 * @param harness   the harness
-	 * @param test      the assertion's prompt test
-	 * @param assertion the assertion
-	 * @param identity  the assertion's identity
-	 * @param tiers     the harness's agents
-	 * @return the harness's selection
-	 * @throws IOException          if the harness defines no xhigh agent
-	 * @throws InterruptedException if the thread is interrupted while the agent resolves
-	 */
-	private static RecordedSelection xhighOnly(Harness harness, PromptTest test, Assertion assertion, String identity,
-		AssertionEvaluatorTiers tiers) throws IOException, InterruptedException
-	{
-		return new RecordedSelection(harness, test.id(), assertion.id(), identity, assertion.statement(),
-			tiers.xhigh(), EvaluatorSelection.NO_CHEAPER_TIER_PASSED, assertion.statement(), List.of(), List.of(),
-			List.of(), List.of(), RecordedValidation.NONE, true);
 	}
 
 	/**

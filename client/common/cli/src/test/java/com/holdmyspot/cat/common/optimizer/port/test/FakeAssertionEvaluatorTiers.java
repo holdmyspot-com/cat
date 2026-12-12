@@ -15,8 +15,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 /**
  * An {@link AssertionEvaluatorTiers} that resolves the agents that a test defines.
  * <p>
- * A fresh fake defines only the xhigh agent, with the model and effort of {@link ContractFixtures#evaluator()}, so that
- * a harness that a test does not give cheaper agents has no cheaper tier to select among.
+ * A fresh fake defines only the xhigh agent, with the model and effort of {@link ContractFixtures#evaluator()}. A test
+ * that runs evaluator selection defines the other three agents too, because a harness that lacks any of the four fails
+ * evaluator selection.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */

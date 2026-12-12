@@ -38,23 +38,6 @@ public interface AssertionEvaluatorTiers
 	Optional<AssertionEvaluatorTierResolution> resolve(String agent) throws IOException, InterruptedException;
 
 	/**
-	 * Indicates whether the harness defines every agent that is cheaper than the xhigh-tier agent.
-	 *
-	 * @return {@code true} if every agent in {@link #CHEAPER_AGENTS} resolves
-	 * @throws IOException          if an agent cannot be resolved
-	 * @throws InterruptedException if the thread is interrupted while it waits
-	 */
-	default boolean definesCheaperAgents() throws IOException, InterruptedException
-	{
-		for (String agent : CHEAPER_AGENTS)
-		{
-			if (resolve(agent).isEmpty())
-				return false;
-		}
-		return true;
-	}
-
-	/**
 	 * Resolves the xhigh-tier agent, whose model and effort the contract's evaluator profile holds.
 	 *
 	 * @return the agent's resolution

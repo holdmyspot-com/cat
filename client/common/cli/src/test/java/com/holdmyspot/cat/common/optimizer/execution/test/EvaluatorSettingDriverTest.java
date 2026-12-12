@@ -368,8 +368,8 @@ public final class EvaluatorSettingDriverTest
 
 	/**
 	 * Verifies that a contract that records no setting for an assertion is not evaluated: the driver stops with an
-	 * error that names the test, the assertion and the harness and says that evaluator selection must run again, and
-	 * it starts no evaluator session.
+	 * error that names the test, the assertion and the harness and says that evaluator selection has not run for it, not
+	 * that it must run again, and it starts no evaluator session.
 	 *
 	 * @param scope the scope of the assertions
 	 * @throws IOException if the test directory cannot be used
@@ -383,7 +383,7 @@ public final class EvaluatorSettingDriverTest
 		Failure failure = runUntilItFails(contract, tiers -> tiers.define(XHIGH));
 
 		requireThat(failure.error().getMessage(), "message").contains(TEST).contains(FIRST).contains("claude").
-			contains("selection must run again");
+			contains("evaluator selection has not run for it").doesNotContain("again");
 		requireThat(failure.evaluatorSessions(), "evaluatorSessions").isEqualTo(0);
 	}
 

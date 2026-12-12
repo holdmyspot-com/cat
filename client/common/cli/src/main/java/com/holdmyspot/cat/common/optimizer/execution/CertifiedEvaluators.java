@@ -69,8 +69,8 @@ final class CertifiedEvaluators
 		if (setting.isEmpty())
 		{
 			throw new IOException("The contract records no evaluator for assertion " + assertionId + " of test " +
-				testId + " on the " + harness.commandName() + " harness. Evaluator selection must run again for it " +
-				"before the assertion can be evaluated.");
+				testId + " on the " + harness.commandName() + " harness, so evaluator selection has not run for it, and " +
+				"CAT does not evaluate an assertion that has no evaluator.");
 		}
 		AssertionEvaluatorTierResolution recorded = setting.get().resolution();
 		if (Applicability.evaluatorSettingStale(recorded, resolve(recorded.agent())))

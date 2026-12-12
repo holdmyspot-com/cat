@@ -993,22 +993,6 @@ public final class Builder
 	public static Contract withXhighSettings(Contract unrecorded, Set<Harness> harnesses,
 		AssertionEvaluatorTierResolution xhigh)
 	{
-		return withXhighSettings(unrecorded, harnesses, xhigh, false);
-	}
-
-	/**
-	 * Returns a contract that records the xhigh tier as the evaluator of every evaluated assertion on each harness.
-	 *
-	 * @param unrecorded the contract
-	 * @param harnesses the harnesses that evaluate the contract's trials
-	 * @param xhigh what the xhigh evaluator agent resolves to
-	 * @param noTierTried {@code true} to record that evaluator selection tried no tier below the xhigh tier, because the
-	 *   harness defined no cheaper agent
-	 * @return the contract with the settings
-	 */
-	public static Contract withXhighSettings(Contract unrecorded, Set<Harness> harnesses,
-		AssertionEvaluatorTierResolution xhigh, boolean noTierTried)
-	{
 		List<AssertionEvaluatorSetting> settings = new ArrayList<>();
 		for (Harness harness : harnesses)
 		{
@@ -1017,7 +1001,7 @@ public final class Builder
 				for (Assertion assertion : test.evaluatedAssertions())
 				{
 					settings.add(new AssertionEvaluatorSetting(harness, test.id(), assertion.id(), xhigh,
-						"no_cheaper_tier_passed", null, null, noTierTried));
+						"no_cheaper_tier_passed"));
 				}
 			}
 		}

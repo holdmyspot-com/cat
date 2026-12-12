@@ -1516,42 +1516,41 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Refuses a campaign whose confirmed contract records no evaluator setting for any assertion, as a contract that was
-	 * confirmed before evaluator selection existed. CAT does not evaluate an assertion without one, so no command runs or
-	 * reports such a campaign until the user confirms its contract again, which runs evaluator selection.
+	 * Refuses a campaign that is active, confirmed and not waiting for a revised contract, when an evaluated assertion
+	 * of a requested harness has no valid evaluator setting, because the contract records none for it or the setting is
+	 * stale. CAT does not evaluate such an assertion, so no command runs or reports the campaign until the user asks for
+	 * a revision, which runs evaluator selection for it, or stops the campaign. A new campaign never has this state,
+	 * because confirmation runs evaluator selection.
 	 *
 	 * @param campaign the campaign
-	 * @throws CommandRefusedException if the campaign is active, confirmed, not waiting for a revised contract, and its
-	 *   contract has evaluated assertions and no evaluator setting
+	 * @throws CommandRefusedException if the campaign is active, confirmed, not waiting for a revised contract, and an
+	 *   evaluated assertion of a requested harness has no valid evaluator setting
+	 * @throws IOException if the thread is interrupted while an evaluator agent is resolved
 	 */
-	private static void requireEvaluatorSettings(Campaign campaign) throws CommandRefusedException
+	private void requireEvaluatorSettings(Campaign campaign) throws CommandRefusedException, IOException
 	{
 		if (campaign.lifecycle() != Lifecycle.ACTIVE || !campaign.isConfirmed() || campaign.revisionRequested())
 			return;
-		Contract contract = campaign.contract();
-		if (!contract.evaluatorSettings().isEmpty())
-			return;
-		boolean evaluates = contract.tests().stream().anyMatch(test -> !test.evaluatedAssertions().isEmpty());
+		boolean evaluates = campaign.contract().tests().stream().anyMatch(test -> !test.evaluatedAssertions().isEmpty());
 		if (!evaluates)
 			return;
-		String id = campaign.header().id();
-		throw new CommandRefusedException("Campaign " + id + " has a contract that was confirmed before evaluator " +
-			"selection existed, so it records no evaluator for any assertion, and CAT does not evaluate an assertion " +
-			"that has no evaluator. The contract must be confirmed again, and confirming runs evaluator selection. " +
-			"Run `request-changes` with feedback to derive the contract again, then approve the new contract.");
+		Optional<String> refusal = EvaluatorSettingRefusal.message(campaign, currentEvaluators(campaign));
+		if (refusal.isPresent())
+			throw new CommandRefusedException(refusal.get());
 	}
 
 	/**
-	 * Refuses a choice that would let a background command run a confirmed campaign whose contract records no
+	 * Refuses a choice that would let a command run a confirmed campaign that has an evaluated assertion with no valid
 	 * evaluator setting, before the choice is recorded.
 	 *
 	 * @param campaign the campaign before the choice
 	 * @param choice the choice
 	 * @throws CommandRefusedException if the campaign after the choice is active, confirmed, not waiting for a revised
-	 *   contract, and its contract has evaluated assertions and no evaluator setting
+	 *   contract, and an evaluated assertion of a requested harness has no valid evaluator setting
+	 * @throws IOException if the thread is interrupted while an evaluator agent is resolved
 	 */
-	private static void requireSettingsAfterChoice(Campaign campaign, CampaignEvent.Choose choice)
-		throws CommandRefusedException
+	private void requireSettingsAfterChoice(Campaign campaign, CampaignEvent.Choose choice)
+		throws CommandRefusedException, IOException
 	{
 		Campaign chosen;
 		try
@@ -3592,7 +3591,7 @@ public final class OptimizerCore implements Core
 	 * @param root the project root
 	 * @param other the campaign and the session that started it
 	 * @return the result
-	 * @throws CommandRefusedException if the campaign's contract records no evaluator setting
+	 * @throws CommandRefusedException if an evaluated assertion of the campaign has no valid evaluator setting
 	 * @throws IOException if the campaign's fork cannot be read
 	 */
 	private CommandResult reportOtherSession(Path root, SessionCampaign other)
@@ -3609,7 +3608,7 @@ public final class OptimizerCore implements Core
 	 * @param root the project root
 	 * @param campaign the campaign snapshot
 	 * @return the status result
-	 * @throws CommandRefusedException if the campaign's contract records no evaluator setting
+	 * @throws CommandRefusedException if an evaluated assertion of the campaign has no valid evaluator setting
 	 * @throws IOException if the lint state, the pilot checkpoint or other status evidence cannot be read
 	 */
 	private CommandResult reportSavedStatus(Path root, Campaign campaign) throws CommandRefusedException, IOException
@@ -5841,7 +5840,7 @@ public final class OptimizerCore implements Core
 	/**
 	 * Selects the evaluator of each evaluated assertion of a proposal that has no valid selection. An assertion whose
 	 * selection cannot finish stays without one, so it is not evaluated until a later {@code start} selects its
-	 * evaluator, and its notice says why. A harness that defines no cheaper agent records the xhigh evaluator.
+	 * evaluator, and its notice says why. A harness that lacks any of the four evaluator agents fails the selection.
 	 * The sessions of a selection that stopped are recorded as they complete, so that running the command again
 	 * repeats none of them.
 	 *

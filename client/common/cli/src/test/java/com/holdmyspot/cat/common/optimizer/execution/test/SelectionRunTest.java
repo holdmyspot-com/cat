@@ -19,6 +19,7 @@ import com.holdmyspot.cat.common.optimizer.proposal.RecordedSelection;
 import com.holdmyspot.cat.common.optimizer.proposal.SelectionFile;
 import com.holdmyspot.cat.common.optimizer.proposal.SelectionRun;
 import com.holdmyspot.cat.common.optimizer.store.FileCampaignStore;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 import java.io.IOException;
@@ -233,53 +234,58 @@ public final class SelectionRunTest
 	}
 
 	/**
-	 * A harness that defines no assertion evaluator agent cheaper than the xhigh tier has nothing to select among: its
-	 * assertion gets a recorded setting that names the xhigh tier and the reason that no cheaper tier certified,
-	 * without a session or a tuned-assertion cache, and a second run starts no session.
+	 * The four assertion evaluator agents of a harness.
 	 *
+	 * @return one row for each agent
+	 */
+	@DataProvider
+	public Object[][] agents()
+	{
+		return new Object[][]
+			{
+				{"assertion-evaluator-low"},
+				{"assertion-evaluator-medium"},
+				{"assertion-evaluator-high"},
+				{"assertion-evaluator-xhigh"}
+			};
+	}
+
+	/**
+	 * A harness that lacks any of the four assertion evaluator agents fails evaluator selection with a notice that names
+	 * the missing agent, before any session starts, and records no selection, so no assertion is evaluated by the xhigh
+	 * tier alone.
+	 *
+	 * @param missing the agent that the harness does not define
 	 * @throws IOException          if a directory cannot be used
 	 * @throws InterruptedException if the test is interrupted
 	 */
-	@Test
-	public void harnessWithoutCheaperTiersRecordsXhigh() throws IOException, InterruptedException
+	@Test(dataProvider = "agents")
+	public void harnessMissingAnAgentFails(String missing) throws IOException, InterruptedException
 	{
-		// Requirement: R-L25
+		// Requirement: R-L32
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
 			SelectionScript script = new SelectionScript(fixture, _ -> "pass",
 				rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
-			AssertionEvaluatorTiers xhighOnly = agent ->
+			AssertionEvaluatorTiers lacking = agent ->
 			{
-				if (!agent.equals(AssertionEvaluatorTiers.XHIGH_AGENT))
+				if (agent.equals(missing))
 					return Optional.empty();
 				return fixture.tiers.resolve(agent);
 			};
-			Rig rig = new Rig(root, script, CAMPAIGN, xhighOnly);
+			Rig rig = new Rig(root, script, CAMPAIGN, lacking);
 
-			SelectionRun.Result first = rig.run(script);
+			SelectionRun.Result result = rig.run(script);
 
-			requireThat(first.notices(), "notices").isEmpty();
-			requireThat(first.selections().size(), "selections").isEqualTo(1);
-			RecordedSelection selection = first.selections().getFirst();
-			requireThat(selection.isXhigh(), "isXhigh").isTrue();
-			requireThat(selection.reason(), "reason").isEqualTo("no_cheaper_tier_passed");
-			requireThat(selection.setting().reason(), "settingReason").isEqualTo("no_cheaper_tier_passed");
-			requireThat(selection.noTierTried(), "noTierTried").isTrue();
-			requireThat(selection.setting().noTierTried(), "settingNoTierTried").isTrue();
-			requireThat(selection.setting().resolution(), "resolution").
-				isEqualTo(fixture.tiers.resolve(AssertionEvaluatorTiers.XHIGH_AGENT).orElseThrow());
-			requireThat(selection.tunedText(), "tunedText").isEqualTo(selection.originalText());
+			requireThat(result.selections(), "selections").isEmpty();
+			requireThat(result.notices().size(), "notices").isEqualTo(1);
+			requireThat(result.notices().getFirst(), "notice").contains(missing);
 			requireThat(script.everything, "sessions").isEmpty();
 			requireThat(rig.store.readTunedAssertionCaches(CAMPAIGN, fixture.test.id()).keySet(), "caches").
 				isEmpty();
 			requireThat(new SelectionFile(rig.directory, fixture.json, Yielding.fileReplacer()).read(),
-				"stored").isEqualTo(first.selections());
-
-			SelectionRun.Result second = rig.run(script);
-
-			requireThat(second.selections(), "secondSelections").isEqualTo(first.selections());
-			requireThat(script.everything, "sessionsAfterSecondRun").isEmpty();
+				"stored").isEmpty();
 		}
 	}
 

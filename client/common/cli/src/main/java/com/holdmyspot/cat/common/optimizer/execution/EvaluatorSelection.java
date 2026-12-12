@@ -140,8 +140,6 @@ public final class EvaluatorSelection
 	 * {@value #MAXIMUM_FAULTY_TRIALS} trials of the attempt that were faulty and replaced.
 	 */
 	public static final String TOO_MANY_FAULTY_TRIALS = "too_many_faulty_trials";
-	private static final List<String> TIERS = List.of("assertion-evaluator-low", "assertion-evaluator-medium",
-		"assertion-evaluator-high");
 	/**
 	 * The most validation attempts that one tier gets.
 	 */
@@ -212,7 +210,7 @@ public final class EvaluatorSelection
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException          if a session does not complete, the contract author's output or an evaluator's
 	 *                              verdict is invalid, an evaluator trial cannot be staged, or a harness defines no agent
-	 *                              for the cheapest, medium or high tier
+	 *                              for one of the four tiers
 	 * @throws InterruptedException if the operation is interrupted
 	 */
 	public EvaluatorSelectionResult select(PromptTest test, EvaluatedAssertion assertion, Path project,
@@ -309,28 +307,44 @@ public final class EvaluatorSelection
 	}
 
 	/**
-	 * Resolves the tiers that a harness tries before its xhigh tier, in order.
+	 * Resolves the tiers that a harness tries before its xhigh tier, in order. A harness must define all four assertion
+	 * evaluator agents, so the xhigh agent is checked here too, before any session starts.
 	 *
 	 * @param harness the harness
-	 * @return the resolutions
+	 * @return the resolutions of the tiers before the xhigh tier
 	 * @throws IOException          if the harness defines no agent for a tier, or an agent cannot be resolved
 	 * @throws InterruptedException if the operation is interrupted
 	 */
 	private static List<AssertionEvaluatorTierResolution> resolveTiers(SelectionHarness harness)
 		throws IOException, InterruptedException
 	{
-		List<AssertionEvaluatorTierResolution> ladder = new ArrayList<>(TIERS.size());
-		for (String agent : TIERS)
-		{
-			Optional<AssertionEvaluatorTierResolution> resolution = harness.tiers().resolve(agent);
-			if (resolution.isEmpty())
-			{
-				throw new IOException("The harness '" + harness.name() + "' defines no " + agent + " agent, and every " +
-					"tier before " + AssertionEvaluatorTiers.XHIGH_AGENT + " must be defined to select an evaluator");
-			}
-			ladder.add(resolution.get());
-		}
+		List<AssertionEvaluatorTierResolution> ladder = new ArrayList<>(AssertionEvaluatorTiers.CHEAPER_AGENTS.size());
+		for (String agent : AssertionEvaluatorTiers.CHEAPER_AGENTS)
+			ladder.add(resolveAgent(harness, agent));
+		resolveAgent(harness, AssertionEvaluatorTiers.XHIGH_AGENT);
 		return ladder;
+	}
+
+	/**
+	 * Resolves one assertion evaluator agent of a harness.
+	 *
+	 * @param harness the harness
+	 * @param agent   the agent's name
+	 * @return the agent's resolution
+	 * @throws IOException          if the harness defines no such agent, or the agent cannot be resolved
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	private static AssertionEvaluatorTierResolution resolveAgent(SelectionHarness harness, String agent)
+		throws IOException, InterruptedException
+	{
+		Optional<AssertionEvaluatorTierResolution> resolution = harness.tiers().resolve(agent);
+		if (resolution.isEmpty())
+		{
+			throw new IOException("The harness '" + harness.name() + "' defines no " + agent + " agent, and every " +
+				"assertion evaluator agent (" + String.join(", ", AssertionEvaluatorTiers.CHEAPER_AGENTS) + ", " +
+				AssertionEvaluatorTiers.XHIGH_AGENT + ") must be defined to select an evaluator");
+		}
+		return resolution.get();
 	}
 
 	/**

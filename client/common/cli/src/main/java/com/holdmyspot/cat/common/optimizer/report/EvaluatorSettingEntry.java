@@ -31,11 +31,9 @@ import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
  * @param stale why the assertion's evaluator setting is stale, which is that its agent no longer exists or now resolves
  *   to another model or effort, or {@code null} if the setting is not known to be stale or the contract records none.
  *   An assertion with a stale evaluator setting is not evaluated
- * @param noTierTried {@code true} if the xhigh-tier evaluator decides the assertion because the harness defined no
- *   assertion evaluator agent cheaper than the xhigh-tier agent when evaluator selection ran, so that it tried no tier
  */
 public record EvaluatorSettingEntry(Harness harness, String test, String assertion, String agent, String model,
-	String effort, String reason, int pilotTrials, int auditedAgreements, String stale, boolean noTierTried)
+	String effort, String reason, int pilotTrials, int auditedAgreements, String stale)
 {
 	private static final String AGENT_PREFIX = "assertion-evaluator-";
 
@@ -52,12 +50,10 @@ public record EvaluatorSettingEntry(Harness harness, String test, String asserti
 	 * @param pilotTrials the guard pilot trials on which the evaluator agreed with the xhigh-tier evaluator
 	 * @param auditedAgreements the audited trials on which the xhigh-tier evaluator agreed with the evaluator
 	 * @param stale why the assertion's evaluator setting is stale, or {@code null} if it is not known to be stale
-	 * @param noTierTried {@code true} if evaluator selection tried no tier below the xhigh tier
 	 * @throws NullPointerException if {@code harness}, {@code test} or {@code assertion} are null
 	 * @throws IllegalArgumentException if a text is blank, a count is negative, the agent, the model and the effort are
-	 *   not all given or all {@code null}, the assertion is not evaluated and has a reason, a count, or
-	 *   {@code noTierTried}, the evaluator setting is stale and the assertion is evaluated, or {@code noTierTried} is
-	 *   {@code true} and the agent is not the xhigh-tier evaluator's
+	 *   not all given or all {@code null}, the assertion is not evaluated and has a reason or a count, or
+	 *   the evaluator setting is stale and the assertion is evaluated
 	 */
 	public EvaluatorSettingEntry
 	{
@@ -71,7 +67,6 @@ public record EvaluatorSettingEntry(Harness harness, String test, String asserti
 			requireThat(reason, "reason").isNull();
 			requireThat(pilotTrials, "pilotTrials").isEqualTo(0);
 			requireThat(auditedAgreements, "auditedAgreements").isEqualTo(0);
-			requireThat(noTierTried, "noTierTried").isFalse();
 		}
 		else
 		{
@@ -81,8 +76,6 @@ public record EvaluatorSettingEntry(Harness harness, String test, String asserti
 			requireThat(stale, "stale").isNull();
 			requireThat(pilotTrials, "pilotTrials").isNotNegative();
 			requireThat(auditedAgreements, "auditedAgreements").isNotNegative();
-			if (noTierTried)
-				requireThat(agent, "agent").isEqualTo(AssertionEvaluatorTiers.XHIGH_AGENT);
 		}
 		if (reason != null)
 			requireThat(reason, "reason").isNotBlank();
@@ -155,11 +148,6 @@ public record EvaluatorSettingEntry(Harness harness, String test, String asserti
 		if (xhigh())
 		{
 			String statement = "evaluated by the xhigh-tier evaluator (" + model + " at " + effort + " effort)";
-			if (noTierTried)
-			{
-				return statement + ", because no cheaper tier was tried, as the harness defined no assertion " +
-					"evaluator agent cheaper than xhigh when evaluator selection ran";
-			}
 			if (reason == null)
 				return statement + "; no reason recorded";
 			return statement + ", because " + reason;
