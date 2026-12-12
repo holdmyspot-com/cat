@@ -1456,6 +1456,7 @@ public final class ProposalCheck
 			{
 				problems.add(display(scenarioFile) + ": the file is missing. Each prompt test's directory in the " +
 					"draft directory holds its " + PromptTestFiles.SCENARIO + ".");
+				problems.add(uncheckedExamples(id, PromptTestFiles.SCENARIO));
 				return null;
 			}
 			Path lintFile = testDirectory.resolve(LintRecordFile.NAME);
@@ -1479,11 +1480,13 @@ public final class ProposalCheck
 			catch (ScenarioFormatException e)
 			{
 				problems.add(e.getMessage());
+				problems.add(uncheckedExamples(id, PromptTestFiles.SCENARIO));
 				return null;
 			}
 			catch (CharacterCodingException _)
 			{
 				problems.add(display(scenarioFile) + ": the file is not UTF-8 text");
+				problems.add(uncheckedExamples(id, PromptTestFiles.SCENARIO));
 				return null;
 			}
 			catch (IOException e)
@@ -1491,12 +1494,12 @@ public final class ProposalCheck
 				throw new UncheckedIOException(e);
 			}
 			Scenario scenario = files.scenario();
-			if (scenario.expectedBehavior().isEmpty())
+			boolean behaviorMissing = scenario.expectedBehavior().isEmpty();
+			if (behaviorMissing)
 			{
 				problems.add(display(scenarioFile) + ": the scenario has no ## Expected Behavior section. Add one " +
 					"between ## Scenario and ## Assertions with a description of what a compliant reply does and its " +
 					"time_limit_seconds.");
-				return null;
 			}
 
 			List<TestCase> committedTestCases = new ArrayList<>();
@@ -1510,22 +1513,34 @@ public final class ProposalCheck
 			TestFiles filesOfTest = new TestFiles(display(testDirectory), display(scenarioFile),
 				display(testDirectory.resolve(ValuesFile.NAME)), new ArrayList<>(), new ArrayList<>());
 			List<DraftCase> order = new ArrayList<>();
-			ArrayNode testCases = testCases(testDirectory, committedTestCases, filesOfTest, order);
+			Set<String> readClasses = new HashSet<>();
+			ArrayNode testCases = testCases(testDirectory, committedTestCases, filesOfTest, order, readClasses);
 			boolean bareOutcomes = authoring && testCases != null && hasOnlyBareOutcomes(testCases, committedTestCases);
 			boolean requireEvaluatorReasons = authoring && recordedTest == null;
 			ArrayNode assertions = assertions(item, location, id, scenario, filesOfTest, requireEvaluatorReasons,
 				bareOutcomes);
-			if (testCases == null || assertions == null)
-				return null;
 			List<String> exampleProblems = List.of();
 			if (authoring)
 			{
-				Set<String> boundaryClasses = new HashSet<>();
-				for (JsonNode testCase : testCases)
-					boundaryClasses.add(testCase.get(ValuesFile.BOUNDARY_CLASS).asString());
+				// The examples that the scenario's assertions and the values file's boundary classes require do not depend
+				// on the rest of the test, so a test that fails elsewhere still reports them
+				Optional<Set<String>> boundaryClasses = Optional.empty();
+				if (testCases != null)
+				{
+					Set<String> classes = new HashSet<>();
+					for (JsonNode testCase : testCases)
+						classes.add(testCase.get(ValuesFile.BOUNDARY_CLASS).asString());
+					boundaryClasses = Optional.of(classes);
+				}
+				else if (!readClasses.isEmpty())
+					boundaryClasses = Optional.of(readClasses);
 				exampleProblems = ExampleChecks.layoutProblems(id, files, boundaryClasses);
 				exampleLayoutProblems.addAll(exampleProblems);
+				if (boundaryClasses.isEmpty())
+					exampleLayoutProblems.add(uncheckedExamples(id, ValuesFile.NAME));
 			}
+			if (testCases == null || assertions == null || behaviorMissing)
+				return null;
 			Optional<List<WorkspaceFile>> readWorkspaceFiles = contractWorkspaceFiles(files);
 			if (readWorkspaceFiles.isEmpty())
 				return null;
@@ -1713,6 +1728,19 @@ public final class ProposalCheck
 		}
 
 		/**
+		 * Returns the note that a prompt test's assertion examples cannot be checked until one of its files parses.
+		 *
+		 * @param id   the prompt test's identifier
+		 * @param file the name of the file that does not parse
+		 * @return the note
+		 */
+		private static String uncheckedExamples(String id, String file)
+		{
+			return "Prompt test `" + id + "` is not checked until its " + file + " parses: the assertion examples that " +
+				"it requires are not computed, and the examples are not run against the assertion tools.";
+		}
+
+		/**
 		 * Reads the test cases of a prompt test's {@value ValuesFile#NAME}, leaving out those that earlier campaigns
 		 * committed, which CAT adds, and checks the boundary classes of all of them.
 		 *
@@ -1721,9 +1749,12 @@ public final class ProposalCheck
 		 *                      takes the values file's boundary class
 		 * @param files         receives the line of each test case that the result holds
 		 * @param order         receives each draft case's position in its committed or new list
+		 * @param readClasses   receives the boundary class of each test case that the values file holds and that names one
+		 *                      correctly, even if the result is {@code null}; it stays empty if the file cannot be read
 		 * @return the test cases, or {@code null} if a problem was added
 		 */
-		private ArrayNode testCases(Path testDirectory, List<TestCase> committed, TestFiles files, List<DraftCase> order)
+		private ArrayNode testCases(Path testDirectory, List<TestCase> committed, TestFiles files, List<DraftCase> order,
+			Set<String> readClasses)
 		{
 			Path valuesFile = testDirectory.resolve(ValuesFile.NAME);
 			if (!Files.isRegularFile(valuesFile, LinkOption.NOFOLLOW_LINKS))
@@ -1774,6 +1805,8 @@ public final class ProposalCheck
 						"underscores, but it is \"" + boundaryClass + "\"");
 					continue;
 				}
+				if (!boundaryClass.isEmpty())
+					readClasses.add(boundaryClass);
 				entries.add(new BoundaryClassCheck.Entry(location, expectedOutcome, boundaryClass, index >= 0));
 				if (index >= 0 && !boundaryClass.isEmpty())
 					committed.set(index, committed.get(index).withBoundaryClass(boundaryClass));

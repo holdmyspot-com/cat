@@ -194,6 +194,66 @@ public final class PromptTemplateTest
 	}
 
 	/**
+	 * Verifies that the contract author is told that a behavior that the test's own user turn asks for is a guard and
+	 * that an effect assertion is a behavior that the turn does not ask for.
+	 */
+	@Test
+	public void authorIsToldUserAskedBehaviorIsGuard()
+	{
+		// Requirement: R-L15
+		String text = oneLine(PromptTemplate.load("/optimizer/proposal/prompt-tests.md").text());
+
+		requireThat(text, "prompt-tests.md").
+			contains("A behavior that the test's own user turn asks for is a guard").
+			contains("Label an assertion `effect` only for a behavior that the user's turn does not ask for");
+	}
+
+	/**
+	 * Verifies that the contract author is told to write the least that the rules require: no repeated expected
+	 * outcome in a class and one failing example for each assertion.
+	 */
+	@Test
+	public void authorIsToldToWriteTheLeastRequired()
+	{
+		// Requirement: R-L15
+		String text = oneLine(PromptTemplate.load("/optimizer/proposal/prompt-tests.md").text());
+
+		requireThat(text, "prompt-tests.md").
+			contains("Write the least that these rules require. Do not repeat an expected outcome across the test " +
+				"cases of a class unless a variable differs between them in a way that an assertion reads.").
+			contains("Write one failing example for each assertion, and another only where a rule above requires it.");
+	}
+
+	/**
+	 * Verifies that the contract author is told to use absolute paths, to keep its working directory and to give
+	 * {@code contract workspace} an output directory that does not exist.
+	 */
+	@Test
+	public void authorIsToldHowToRunTheCommands()
+	{
+		// Requirement: R-L15
+		String text = oneLine(section(PromptTemplate.load("/optimizer/proposal/prompt-tests.md").text(),
+			"### Checking your files"));
+
+		requireThat(text, "section").
+			contains("Use absolute paths in every command and do not change directory").
+			contains("Name an output directory that does not exist yet").
+			contains("refuses an existing one, even an empty one").
+			contains("what the check cannot compute until the test parses, it says");
+	}
+
+	/**
+	 * Replaces each run of whitespace, line breaks and indentation included, by one space.
+	 *
+	 * @param text the text
+	 * @return the text on one line
+	 */
+	private static String oneLine(String text)
+	{
+		return text.replaceAll("\\s+", " ");
+	}
+
+	/**
 	 * Returns the part of a document from a heading to the next heading of the same level.
 	 *
 	 * @param document the document

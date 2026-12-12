@@ -3763,11 +3763,14 @@ public final class ProposalTest
 		}
 		catch (InvalidProposalException e)
 		{
-			requireThat(e.problems().size(), "problems.size()").isEqualTo(1);
+			requireThat(e.problems().size(), "problems.size()").isEqualTo(2);
 			requireThat(e.problems().getFirst(), "problem").
 				startsWith(DraftDirectory.NAME + "/.cat/tests/CLAUDE/formatting/scenario.md: Line ").
 				contains("the assertion expected_outcome was removed").
 				contains("assertion of this test that names a requirement");
+			requireThat(e.problems().get(1), "note").
+				isEqualTo("Prompt test `formatting` is not checked until its scenario.md parses: the assertion " +
+					"examples that it requires are not computed, and the examples are not run against the assertion tools.");
 		}
 	}
 

@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import tools.jackson.databind.json.JsonMapper;
@@ -40,15 +41,16 @@ final class ExampleChecks
 	 *
 	 * @param testId the prompt test's identifier
 	 * @param files the prompt test's files
-	 * @param boundaryClasses the test's boundary classes
+	 * @param boundaryClasses the test's boundary classes, or empty if its values file cannot be read; the check then
+	 *                        accepts any {@code pass_<class>} example and does not require one
 	 * @return the problems, in deterministic order
 	 */
-	static List<String> layoutProblems(String testId, PromptTestFiles files, Set<String> boundaryClasses)
+	static List<String> layoutProblems(String testId, PromptTestFiles files, Optional<Set<String>> boundaryClasses)
 	{
 		Map<String, Set<String>> examples = exampleIds(files.exampleDirectories());
 		List<String> problems = new ArrayList<>();
 		Set<String> passIds = new TreeSet<>();
-		for (String boundaryClass : boundaryClasses)
+		for (String boundaryClass : boundaryClasses.orElse(Set.of()))
 			passIds.add("pass_" + boundaryClass);
 		for (Assertion assertion : files.scenario().assertions())
 		{

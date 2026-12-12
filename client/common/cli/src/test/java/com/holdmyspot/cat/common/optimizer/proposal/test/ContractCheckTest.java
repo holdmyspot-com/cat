@@ -21,12 +21,14 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.StringJoiner;
+import java.util.stream.Stream;
 
 import org.testng.annotations.AfterClass;
 import org.testng.annotations.Test;
@@ -96,6 +98,108 @@ public final class ContractCheckTest
 		requireThat(report.exitCode(), "exitCode").isEqualTo(1);
 		requireThat(report.output(), "output").contains("plain_list").contains("pass_").
 			doesNotContain("held-out").doesNotContain("development");
+	}
+
+	/**
+	 * Verifies that one run of {@code contract check} reports the parse error of a prompt test's values file together
+	 * with the examples that the same test and another test still need, and says what it cannot check until the values
+	 * file parses.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void reportsExamplesBesideParseError() throws IOException
+	{
+		// Requirement: R-L15
+		Path project = directories.add(Files.createTempDirectory("contract-check-parse-"));
+		Path context = ContractToolSessions.write(json, contractAuthor, PROFILES,
+			ContractToolSessions.derivation(json, proposal ->
+			{
+				ObjectNode assertion = (ObjectNode) proposal.at("/tests/1/assertions/0");
+				assertion.put("tool", "pattern \"{{expected_outcome}}\"");
+			}), project);
+		Path tests = project.resolve(DraftDirectory.name(ContractToolSessions.PROMPT_SYSTEM)).
+			resolve(".cat/tests/CLAUDE");
+		Files.writeString(tests.resolve("formatting/values.json"), "{", UTF_8);
+		deleteTree(tests.resolve("formatting/examples"));
+		deleteTree(tests.resolve("plain_list/examples/keeps_requested_tone/pass_item_kind"));
+
+		Report report = ContractToolSessions.check(json, context);
+
+		requireThat(report.exitCode(), "exitCode").isEqualTo(1);
+		requireThat(report.output(), "output").contains("formatting/values.json").
+			contains("Prompt test `formatting`, assertion `").contains("is missing a failing example").
+			contains("Prompt test `formatting` is not checked until its values.json parses").
+			contains("Prompt test `plain_list`, assertion `keeps_requested_tone` is missing example `pass_item_kind`");
+	}
+
+	/**
+	 * Verifies that {@code contract check} reports the boundary class problem of a prompt test together with the
+	 * examples that the test's known boundary classes require.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void reportsExamplesBesideClassProblem() throws IOException
+	{
+		// Requirement: R-L15
+		Path project = directories.add(Files.createTempDirectory("contract-check-class-"));
+		Path context = ContractToolSessions.write(json, contractAuthor, PROFILES,
+			ContractToolSessions.derivation(json, proposal ->
+			{
+				ArrayNode formatting = (ArrayNode) proposal.get("tests").get(0).get("test_cases");
+				((ObjectNode) formatting.get(0)).remove("boundary_class");
+			}), project);
+		Path tests = project.resolve(DraftDirectory.name(ContractToolSessions.PROMPT_SYSTEM)).
+			resolve(".cat/tests/CLAUDE");
+		deleteTree(tests.resolve("formatting/examples"));
+
+		Report report = ContractToolSessions.check(json, context);
+
+		requireThat(report.exitCode(), "exitCode").isEqualTo(1);
+		requireThat(report.output(), "output").contains(": test case 1: the test case has no boundary_class").
+			contains("Prompt test `formatting`, assertion `").contains("is missing example `pass_formal_tone`");
+	}
+
+	/**
+	 * Verifies that {@code contract check} says that a prompt test whose scenario does not parse has its examples
+	 * unchecked, instead of leaving them out of the report without a word.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void saysExamplesUncheckedWithoutScenario() throws IOException
+	{
+		// Requirement: R-L15
+		Path project = directories.add(Files.createTempDirectory("contract-check-scenario-"));
+		Path context = ContractToolSessions.write(json, contractAuthor, PROFILES,
+			ContractToolSessions.derivation(json, proposal ->
+			{
+			}), project);
+		Path tests = project.resolve(DraftDirectory.name(ContractToolSessions.PROMPT_SYSTEM)).
+			resolve(".cat/tests/CLAUDE");
+		Files.writeString(tests.resolve("formatting/scenario.md"), "not a scenario", UTF_8);
+
+		Report report = ContractToolSessions.check(json, context);
+
+		requireThat(report.exitCode(), "exitCode").isEqualTo(1);
+		requireThat(report.output(), "output").
+			contains("Prompt test `formatting` is not checked until its scenario.md parses");
+	}
+
+	/**
+	 * Deletes a file or a directory with everything below it.
+	 *
+	 * @param path the file or directory
+	 * @throws IOException if a file cannot be deleted
+	 */
+	private static void deleteTree(Path path) throws IOException
+	{
+		try (Stream<Path> paths = Files.walk(path))
+		{
+			for (Path entry : paths.sorted(Comparator.reverseOrder()).toList())
+				Files.delete(entry);
+		}
 	}
 
 	/**

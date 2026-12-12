@@ -119,6 +119,9 @@ outcome as its test case's own result, such as the day as well as the time, sinc
 a part. Every class then has an outcome in each part, so a test with at least 2 classes, or 4 distinct expected
 outcomes in its one class, has at least 2 in each part.
 
+Write the least that these rules require. Do not repeat an expected outcome across the test cases of a class unless a
+variable differs between them in a way that an assertion reads.
+
 ### Values
 
 A value is either text or a call to a value generator built into CAT, which writes bulk content that looks real, such
@@ -183,7 +186,8 @@ evaluator session. Each assertion holds these pairs:
 - `kind`: `guard` when an agent passes the assertion almost always even when the target prompt files are empty, such
 	as answering a search question correctly; it protects an operation that the prompts must not harm. `effect` when the
 	prompts exist to make the assertion true, such as reading a long file whole. Any assertion that is not a guard is an
-	effect;
+	effect. A behavior that the test's own user turn asks for is a guard, because an agent almost always does what a user
+	asks without the prompts. Label an assertion `effect` only for a behavior that the user's turn does not ask for;
 - `tool`, when a built-in tool decides the assertion: its name and arguments in one code span, such as
 	`` `read-in-full logs/service.log` ``. Leave the pair out when the evaluator decides the assertion;
 - `on_tool_failure`, only with `tool`: what a failure of the tool means: `fail` when the failure fails the assertion,
@@ -317,6 +321,7 @@ For each assertion decided by `exact-text`, `forbidden-text`, `pattern` or `coun
 can decide, write one passing example for each boundary class and at least one failing example. Each passing example
 meets the assertion's requirement and the expected outcome of its class's first test case. Each failing example
 misses the assertion. An action tool under `on_tool_failure: fail` needs no examples.
+Write one failing example for each assertion, and another only where a rule above requires it.
 
 Put each example in `examples/<assertion id>/<example id>/` in the test directory. Name passing examples
 `pass_<boundary class>` and failing examples `fail_<snake_case_name>`. Write `replies.json` as an array of arrays
@@ -337,16 +342,21 @@ passing example and any tool that passes a failing example, under either `on_too
 ### Checking your files
 
 The launcher {{launcher}} provides two commands. Run them from the current directory; neither changes the draft
-directory or the proposal file.
+directory or the proposal file. Use absolute paths in every command and do not change directory, because a changed
+working directory stays changed for every later command.
 
 - `{{launcher}} contract check {{context_file}}` checks the proposal file and the draft directory together, as CAT
 	does when the session ends, apart from the split of each test's expected outcomes between the parts, which CAT draws
 	only then. It prints every problem at once, each with the file and line or the JSON path of the proposal file that
-	it concerns, and exits with a non-zero status when there is one. It also prints, for each test, how many distinct
+	it concerns, and exits with a non-zero status when there is one. A test that does not parse still gets the examples
+	that its parsed parts require; what the check cannot compute until the test parses, it says. It also prints, for
+	each test, how many distinct
 	expected outcomes its test cases have.
 - `{{launcher}} contract workspace {{context_file}} <test directory> <test case number> <output directory>` writes the
 	workspace files of one test case, counted from 1 in `values.json`, into a new output directory outside the draft
-	directory, with its values inserted and its generator calls expanded. Give the test directory as the test's
+	directory, with its values inserted and its generator calls expanded. Name an output directory that does not exist
+	yet, such as a new name under `$TMPDIR`; the command refuses an existing one, even an empty one. Give the test
+	directory as the test's
 	`directory` in the proposal file, relative to the draft directory. For each file it prints the path, the size in
 	bytes, the number of lines and how the size compares with the tool-output limit of each trial profile, so that you
 	can size each workspace file by the rules above.
