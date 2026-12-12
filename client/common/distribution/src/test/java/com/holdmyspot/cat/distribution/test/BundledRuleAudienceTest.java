@@ -489,7 +489,9 @@ public final class BundledRuleAudienceTest
 
 			String delegation = oneLine(Files.readString(include.resolve("delegation.md")));
 			requireThat(delegation, "delegation").
-				contains("Before choosing the agent for a delegated task, lazy load " + agentTypesPath + ".").
+				contains("Before choosing the agent for a delegated task, including a relaunch that replaces a stopped " +
+					"agent, and before continuing an agent's work or sending it follow-up work, lazy load " +
+					agentTypesPath + ".").
 				doesNotContain("CAT ships these agent families").
 				doesNotContain("- `research-*`: researches").
 				doesNotContain("Launch each CAT agent with no model or effort setting of your own").
@@ -503,7 +505,8 @@ public final class BundledRuleAudienceTest
 				doesNotContain(FORMER_PREFIX + "executor").doesNotContain(FORMER_PREFIX + "builder").
 				doesNotContain(FORMER_PREFIX + "review");
 			requireThat(oneLine(Files.readString(include.resolve("rule-routing/workflows.md"))), "workflowIndex").
-				contains("Before launching a CAT agent, lazy load " + agentTypesPath + ".");
+				contains("Before launching a CAT agent, including a relaunch that replaces a stopped agent, and before " +
+					"continuing an agent's work or sending it follow-up work, lazy load " + agentTypesPath + ".");
 
 			Path agentTypesRule = include.resolve("delegation/agent-types.md");
 			requireThat(agentTypesRule, "agentTypesRule").isRegularFile();
@@ -538,12 +541,15 @@ public final class BundledRuleAudienceTest
 				doesNotContain(FORMER_PREFIX + "review");
 			String prefix = "`${CAT_PLUGIN_ROOT}/rules/include/common/delegation/";
 			List<String> routes = List.of(
-				"When you choose an `executor-*` agent, lazy load " + prefix + "executor-agents.md`.",
-				"When you choose a `requirements-*`, `architecture-*`, `business-*`, `deployment-*`, `design-*`, " +
-					"`legal-*`, `performance-*`, `security-*`, `testing-*` or `ux-*` agent, lazy load " + prefix +
-					"reviewer-agents.md`.",
-				"When you choose a `planner-*` agent, lazy load " + prefix + "planner-agents.md`.",
-				"When you choose a `research-*` agent, lazy load " + prefix + "research-agents.md`.");
+				"When you choose, relaunch, replace or continue an `executor-*` agent, lazy load " + prefix +
+					"executor-agents.md`.",
+				"When you choose, relaunch, replace or continue a `requirements-*`, `architecture-*`, `business-*`, " +
+					"`deployment-*`, `design-*`, `legal-*`, `performance-*`, `security-*`, `testing-*` or `ux-*` " +
+					"agent, lazy load " + prefix + "reviewer-agents.md`.",
+				"When you choose, relaunch, replace or continue a `planner-*` agent, lazy load " + prefix +
+					"planner-agents.md`.",
+				"When you choose, relaunch, replace or continue a `research-*` agent, lazy load " + prefix +
+					"research-agents.md`.");
 			// The tier rules that a route names differ by harness, so each harness's copy resolves the routes
 			for (String harness : List.of("claude", "codex"))
 			{
@@ -555,6 +561,76 @@ public final class BundledRuleAudienceTest
 				for (String route : routes)
 					requireThat(routed, harness + ".agentTypes").contains(route);
 			}
+		}
+	}
+
+	/**
+	 * Verifies that every launch of a CAT agent reaches the agent-type rule and that the rule has the parent split the
+	 * task before the launch. The two triggers, in the delegation rule and in the workflow index, name a relaunch that
+	 * replaces a stopped agent, continuing an agent's work and follow-up work, besides a first launch. The agent-type
+	 * rule has the parent split the task into segments that a check accepts apart, choose each segment's family and
+	 * tier from its own contract, launch each on its own agent, check a producing segment's output before a consuming
+	 * segment starts, sequence or combine segments that edit the same files, launch one agent for a task that no check
+	 * accepts in parts, and select no tier from the task's difficulty, size or importance, the tier of the agent that
+	 * the launch replaces or continues, or a tier that a plan names. Also verifies that the executor questions point to
+	 * that paragraph and do not repeat it.
+	 *
+	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void everyLaunchSplitsTheTaskFirst() throws IOException, URISyntaxException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-bundled-rules-"));
+			BundledRules.copy(plugin.resolve("rules"));
+			RuleArtifactRouter.route(plugin, scope.yaml());
+			Path include = plugin.resolve("rules/include/common");
+			String agentTypesPath = "`${CAT_PLUGIN_ROOT}/rules/include/common/delegation/agent-types.md`";
+
+			requireThat(oneLine(Files.readString(include.resolve("delegation.md"))), "delegation").
+				contains("Before choosing the agent for a delegated task, including a relaunch that replaces a " +
+					"stopped agent, and before continuing an agent's work or sending it follow-up work, lazy load " +
+					agentTypesPath + ".");
+			requireThat(oneLine(Files.readString(include.resolve("rule-routing/workflows.md"))), "workflowIndex").
+				contains("Before launching a CAT agent, including a relaunch that replaces a stopped agent, and " +
+					"before continuing an agent's work or sending it follow-up work, lazy load " + agentTypesPath + ".");
+
+			String agentTypes = oneLine(Files.readString(include.resolve("delegation/agent-types.md")));
+			String splitting = "Before each launch of a CAT agent, split the task into segments, each of which a " +
+				"test, a script, a gate or a checklist can accept apart from the others. Count a relaunch that " +
+				"replaces a stopped agent, and follow-up work that continues an agent's task, as a launch. Choose the " +
+				"family and the tier of each segment from that segment's own contract, and launch each segment on its " +
+				"own agent. A task that you do not split takes the tier that its hardest segment needs. A segment " +
+				"that needs the output of another segment starts after you have checked that output. When two " +
+				"segments would edit the same files at the same time, do not run them at once: run them in sequence " +
+				"or give both to one agent, and say which you chose. A task that no check accepts in parts, such as " +
+				"one small fix at a known place, is one segment: launch one agent and give the reason in one " +
+				"sentence.";
+			String tierSentence = "A tier follows what a segment's contract states and which checks accept the " +
+				"segment. The difficulty, size or importance of the task, the tier of an agent that this launch " +
+				"replaces or continues, and a tier that a plan names select nothing; the tier rule of the chosen " +
+				"family gives the tier.";
+			requireThat(agentTypes, "agentTypes").
+				contains("including a launch whose agent a note, plan or handoff already names. When you write a " +
+					"note, plan or handoff for a task that you will delegate, record what its contract leaves open, " +
+					"not a family or tier. " + splitting + " " + tierSentence + " Each family's tiers have their own " +
+					"rule:");
+			requireThat(agentTypes, "agentTypes").
+				contains("- Split the task before each launch of a CAT agent, including a relaunch that replaces a " +
+					"stopped agent, into segments that a check accepts apart,");
+
+			String executor = oneLine(Files.readString(include.resolve("delegation/executor-tier-questions.md")));
+			requireThat(executor, "executor").
+				contains("Before you answer them, split the task into segments as the agent-type rule directs: a " +
+					"segment is a separate contract when a check can accept its result without the other segments, " +
+					"such as an engine that a comparison script checks, rules that unit tests check, text that a " +
+					"checklist checks and a build or a leak scan.").
+				contains("the segment that the questions send to `executor-xhigh` does not raise the tier of the " +
+					"others.").
+				doesNotContain("takes the tier that its hardest segment selects").
+				doesNotContain("A segment that depends on another waits for it");
 		}
 	}
 
@@ -879,7 +955,7 @@ public final class BundledRuleAudienceTest
 	 */
 	private static Map<String, List<String>> routedFamilies(Path agentTypes) throws IOException
 	{
-		Pattern route = Pattern.compile("When you choose an? (.+?) agent, lazy load " +
+		Pattern route = Pattern.compile("When you choose, relaunch, replace or continue an? (.+?) agent, lazy load " +
 			"`\\$\\{CAT_PLUGIN_ROOT}/rules/include/common/delegation/([a-z]+-agents\\.md)`\\.");
 		Pattern family = Pattern.compile("`([a-z]+)-\\*`");
 		Map<String, List<String>> typeFamilies = new LinkedHashMap<>();
@@ -991,7 +1067,7 @@ public final class BundledRuleAudienceTest
 				RuleArtifactRouter.route(harnessPlugin, scope.yaml());
 				Path delegation = harnessPlugin.resolve("rules/include/common/delegation");
 				requireThat(oneLine(Files.readString(delegation.resolve("agent-types.md"))), harness + ".agentTypes").
-					contains("When you choose a `research-*` agent, lazy load " +
+					contains("When you choose, relaunch, replace or continue a `research-*` agent, lazy load " +
 						"`${CAT_PLUGIN_ROOT}/rules/include/common/delegation/research-agents.md`.");
 				Path researchRule = delegation.resolve("research-agents.md");
 				requireThat(oneLine(Files.readString(researchRule)), harness + ".research").

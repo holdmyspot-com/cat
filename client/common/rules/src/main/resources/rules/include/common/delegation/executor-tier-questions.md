@@ -43,13 +43,12 @@ Before each launch, check that the contract states every behavior that a user or
 `executor-xhigh` agent still implements a decided work item. When the contract leaves such a choice open, settle it
 yourself or have a planner draft it before you launch any executor agent.
 
-Before you answer them, split the task into segments that are separate contracts: a segment whose result a check can
-accept without the other segments, such as an engine that a comparison script checks, rules that unit tests check, text
-that a checklist checks and a build or a leak scan. Do this each time you choose a tier, including when the delegation
-rule was read earlier in the session or its text was lost when your context was compacted. Answer the questions below for
-each segment alone: the segment that the questions send to `executor-xhigh` does not raise the tier of the others, and a
-task that you do not split takes the tier that its hardest segment selects. A segment that depends on another waits for it
-and starts after the parent has checked it.
+Before you answer them, split the task into segments as the agent-type rule directs: a segment is a separate contract
+when a check can accept its result without the other segments, such as an engine that a comparison script checks, rules
+that unit tests check, text that a checklist checks and a build or a leak scan. Do this each time you choose a tier,
+including when the delegation rule was read earlier in the session or its text was lost when your context was compacted.
+Answer the questions below for each segment alone: the segment that the questions send to `executor-xhigh` does not
+raise the tier of the others.
 
 Then answer these questions about each segment's contract, in order. A document that the contract refers the agent to
 counts as content that the contract gives. Each answer is a fact about what the contract states. The subject of the

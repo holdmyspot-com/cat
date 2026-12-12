@@ -178,7 +178,8 @@ whose fix the documented intent allows. Take a fix that needs a change to that i
 and a recommendation. An `executor-*` agent that only diagnoses spends a clone and a long run to learn what a read-only
 check finds sooner.
 
-Before choosing the agent for a delegated task, lazy load `delegation/agent-types.md`.
+Before choosing the agent for a delegated task, including a relaunch that replaces a stopped agent, and before
+continuing an agent's work or sending it follow-up work, lazy load `delegation/agent-types.md`.
 
 Decompose and choose an agent this way for every piece of delegated work, including more work for a delegate that is
 running or has returned: that work is a new task, so split it and choose its agent as for a new launch. This covers

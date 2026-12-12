@@ -11,7 +11,13 @@
 - Run each CAT agent that a parent launches on the model and reasoning effort that its definition sets, so that a
 	setting given at launch does not change the cost of the agent that the parent chose.
 - Choose the agent family and tier again at each launch from that launch's task contract, so that a family or tier
-	named in a note, plan or handoff neither raises nor lowers the cost of this task.
+	named in a note, plan or handoff, the tier of the agent that this launch replaces or continues, and the difficulty,
+	size or importance of the task neither raise nor lower the cost of this task.
+<!-- A parent relaunched the stopped agent of a port of about a hundred files on the same highest tier as a single
+     job, and chose the tier for no part of it. -->
+- Split the task before each launch of a CAT agent, including a relaunch that replaces a stopped agent, into segments
+	that a check accepts apart, and choose each segment's family and tier from its own contract, so that the cost of
+	each part follows what that part needs, not what the hardest part needs or what an earlier agent ran on.
 - Give a parent the tier guidance of the agent family it chooses, and of that family only, when it chooses, so that
 	each family's tiers are read at the choice and the tiers of the other families are not.
 
@@ -43,10 +49,24 @@ Choose the agent family and its tier again before each launch of a CAT agent, in
 plan or handoff already names. When you write a note, plan or handoff for a task that you will delegate, record what
 its contract leaves open, not a family or tier.
 
+Before each launch of a CAT agent, split the task into segments, each of which a test, a script, a gate or a
+checklist can accept apart from the others. Count a relaunch that replaces a stopped agent, and follow-up work that
+continues an agent's task, as a launch. Choose the family and the tier of each segment from that segment's own
+contract, and launch each segment on its own agent. A task that you do not split takes the tier that its hardest
+segment needs. A segment that needs the output of another segment starts after you have checked that output. When two
+segments would edit the same files at the same time, do not run them at once: run them in sequence or give both to one
+agent, and say which you chose. A task that no check accepts in parts, such as one small fix at a known place, is one
+segment: launch one agent and give the reason in one sentence.
+
+A tier follows what a segment's contract states and which checks accept the segment. The difficulty, size or
+importance of the task, the tier of an agent that this launch replaces or continues, and a tier that a plan names
+select nothing; the tier rule of the chosen family gives the tier.
+
 Each family's tiers have their own rule:
 
-- When you choose an `executor-*` agent, lazy load `./executor-agents.md`.
-- When you choose a `requirements-*`, `architecture-*`, `business-*`, `deployment-*`, `design-*`, `legal-*`,
-	`performance-*`, `security-*`, `testing-*` or `ux-*` agent, lazy load `./reviewer-agents.md`.
-- When you choose a `planner-*` agent, lazy load `./planner-agents.md`.
-- When you choose a `research-*` agent, lazy load `./research-agents.md`.
+- When you choose, relaunch, replace or continue an `executor-*` agent, lazy load `./executor-agents.md`.
+- When you choose, relaunch, replace or continue a `requirements-*`, `architecture-*`, `business-*`,
+	`deployment-*`, `design-*`, `legal-*`, `performance-*`, `security-*`, `testing-*` or `ux-*` agent, lazy load
+	`./reviewer-agents.md`.
+- When you choose, relaunch, replace or continue a `planner-*` agent, lazy load `./planner-agents.md`.
+- When you choose, relaunch, replace or continue a `research-*` agent, lazy load `./research-agents.md`.
