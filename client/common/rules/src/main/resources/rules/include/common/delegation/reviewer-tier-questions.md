@@ -20,10 +20,11 @@
 
 ## Guidance
 
-Choose the tier of each CAT reviewer, a `requirements-*` agent or a stakeholder reviewer, from its review brief alone.
 Before you answer the tier questions below, split the task into segments as the agent-type rule directs and answer for
-each segment's brief alone: a segment that a check accepts separately counts as a whole self-contained task. Answer
-these questions about each segment's review brief, in order. This includes the requirements review of an `executor-*`
+each segment's brief alone: a segment that a check accepts separately counts as a whole self-contained task.
+
+Choose the tier of each CAT reviewer, a `requirements-*` agent or a stakeholder reviewer, from its review brief alone,
+by answering these questions about each segment's review brief, in order. This includes the requirements review of an `executor-*`
 agent's commits before you integrate them. A document that the brief refers the reviewer to counts as content that the
 brief gives. Each answer is a fact about what the brief states. The subject of the change, its size, its importance,
 the tier of a previous attempt and the tier of another agent, including the executor agent that wrote the change,
