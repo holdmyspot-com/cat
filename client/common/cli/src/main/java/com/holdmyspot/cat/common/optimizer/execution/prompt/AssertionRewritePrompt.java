@@ -76,7 +76,9 @@ public final class AssertionRewritePrompt
 			if (trial.activity() != null)
 			{
 				node.set("trial_activity", trial.activity());
-				node.set("project_changes", json.valueToTree(trial.projectChanges()));
+				ArrayNode changes = node.putArray("project_changes");
+				for (EvaluatorTrial.ProjectChange change : trial.projectChanges())
+					changes.addObject().put("path", change.path()).put("content", change.content());
 			}
 			ArrayNode verdicts = node.putArray("verdicts");
 			for (Map.Entry<String, List<AssertionVerdict>> harness : record.verdicts().entrySet())

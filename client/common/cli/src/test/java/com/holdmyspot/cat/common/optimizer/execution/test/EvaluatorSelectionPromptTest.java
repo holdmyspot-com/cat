@@ -13,6 +13,7 @@ import com.holdmyspot.cat.common.optimizer.execution.prompt.EvaluatorTrialsPromp
 import com.holdmyspot.cat.common.optimizer.proposal.PromptTemplate;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.util.List;
 import java.util.Map;
@@ -162,6 +163,31 @@ public final class EvaluatorSelectionPromptTest
 			prompt.indexOf("\"disagreeing_trial\""));
 		fixture.developmentCases().forEach(testCase -> requireThat(prompt, "prompt").
 			contains(testCase.expectedOutcome()));
+	}
+
+	/**
+	 * Verifies that the rewrite prompt holds the project changes of a trial of an assertion that reads the agent's
+	 * actions.
+	 */
+	@Test
+	public void rewritePromptHoldsProjectChanges()
+	{
+		// Requirement: R-L26
+		ObjectNode activity = fixture.json.createObjectNode().put("format_version", 1);
+		activity.putArray("entries");
+		activity.putArray("received").add("text");
+		EvaluatorTrial trial = new EvaluatorTrial("acting_trial", 1, "too_long", EvaluatorTrial.Kind.NEAR_BOUNDARY,
+			Verdict.PASS, "Edits a file.", List.of(List.of("Done.")), activity,
+			List.of(new EvaluatorTrial.ProjectChange("notes.md", "changed"), new EvaluatorTrial.ProjectChange("old.md",
+			null)));
+		List<TuningRecord> trials = List.of(new TuningRecord(trial,
+			Map.of("claude", List.of(verdict(null, "Fine one."), verdict("too_long", "Too long.")))));
+
+		String prompt = new AssertionRewritePrompt(fixture.json).render(fixture.evaluated("Edits only notes.md.",
+			EvidenceScope.ACTIONS), trials, fixture.test, fixture.developmentCases());
+
+		requireThat(prompt, "prompt").contains("\"project_changes\"").contains("\"path\" : \"notes.md\"").
+			contains("\"content\" : \"changed\"").contains("\"path\" : \"old.md\"");
 	}
 
 	/**
