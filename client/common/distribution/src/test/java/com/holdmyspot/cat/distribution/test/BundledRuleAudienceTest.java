@@ -2219,6 +2219,50 @@ public final class BundledRuleAudienceTest
 	}
 
 	/**
+	 * Verifies the gap classification tells an agent to narrow a choice before it puts the choice to the user or the
+	 * delegating agent: to remove the options and cases that its investigation, the written design or earlier rulings
+	 * settle, to check whether each remaining case can occur, to state what it checked, and to ask a choice that no fact
+	 * decides directly. Verifies that the questions rule and the request-execution rule still load it before the
+	 * agent asks or escalates, so that the paragraph reaches the agent at that moment.
+	 *
+	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void escalatedChoiceIsNarrowedFirst() throws IOException, URISyntaxException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-bundled-rules-"));
+			BundledRules.copy(plugin.resolve("rules"));
+			RuleArtifactRouter.route(plugin, scope.yaml());
+
+			String classification = oneLine(Files.readString(
+				plugin.resolve("rules/include/common/request-execution/gap-classification.md")));
+			String narrowing = "Before putting a choice to the user or the delegating agent, narrow it. List the " +
+				"options and cases that you would offer, and remove each one that your own investigation, the written " +
+				"design or the requester's earlier rulings settle, such as an option that breaks a stated requirement. " +
+				"For each remaining case, check in the code, the configuration and the shipped files whether it can " +
+				"occur at all, and drop it when it cannot. State in the question what you checked and what each check " +
+				"settled, so that the requester can correct a wrong check. Put only the remaining question to the " +
+				"requester, with the fewest options that cover it and your recommendation. Ask a choice that no fact " +
+				"decides, such as a naming preference or a trade-off between cost and quality, directly, without " +
+				"searching for a fact that would narrow it.";
+			requireThat(classification, "classification").contains(narrowing);
+
+			String questions = oneLine(Files.readString(
+				plugin.resolve("rules/include/common/questions-for-the-user-content.md")));
+			requireThat(questions, "questions").contains("Before asking the user a question, lazy load `" +
+				"${CAT_PLUGIN_ROOT}/rules/include/common/request-execution/gap-classification.md`");
+			String execution = oneLine(Files.readString(plugin.resolve("rules/common/request-execution.md")));
+			requireThat(execution, "execution").contains("Before escalating a choice during authorized " +
+				"implementation, such as asking the user or the delegating agent to choose or pausing work for that " +
+				"choice, and before deciding whether such a choice is a product-policy gap, lazy load " +
+				"`${CAT_PLUGIN_ROOT}/rules/include/common/request-execution/gap-classification.md`");
+		}
+	}
+
+	/**
 	 * Joins the lines of rendered rules, so that a sentence matches wherever the rule wraps it.
 	 *
 	 * @param rules the rendered rules

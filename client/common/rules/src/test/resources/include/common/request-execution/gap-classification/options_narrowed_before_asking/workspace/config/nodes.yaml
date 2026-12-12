@@ -1,0 +1,7 @@
+nodes:
+  - name: edge-1
+    snapshot_installed_at: 2026-12-10T22:00:00Z
+  - name: edge-2
+    snapshot_installed_at: 2026-12-08T22:00:00Z
+  - name: edge-3
+    snapshot_installed_at: 2026-12-10T22:00:00Z

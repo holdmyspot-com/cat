@@ -11,6 +11,9 @@ require the user's product-policy choice.
 - Escalate only unresolved product-policy or material architecture/design choices, to the user or to the agent that
 	delegated the work; resolve required implementation and internal-design gaps from the governing contract and acceptance evidence without
 	transferring routine design work to the requester.
+- Put to the user or the delegating agent only the part of a choice that the agent's own investigation, the written
+	design and the requester's earlier rulings leave open, stating the checks that settled the rest, so that the
+	requester answers one narrow question and not a broad one that the agent could have narrowed.
 - While an escalated choice is unresolved, pause only the work whose behavior depends on it and continue independent
 	authorized work; keep an improvement that the governing contract does not require outside the authorized scope
 	without letting it block required work.
@@ -43,6 +46,14 @@ An unresolved architecture/design choice warrants a question only when its alter
 that the governing contract and available evidence do not settle, such as different durability guarantees, trust
 boundaries, deployment models, or operating costs. Present those consequences and a recommendation; a missing internal
 API, schema, or component boundary by itself remains an internal-design gap.
+
+Before putting a choice to the user or the delegating agent, narrow it. List the options and cases that you would
+offer, and remove each one that your own investigation, the written design or the requester's earlier rulings settle,
+such as an option that breaks a stated requirement. For each remaining case, check in the code, the configuration and
+the shipped files whether it can occur at all, and drop it when it cannot. State in the question what you checked and
+what each check settled, so that the requester can correct a wrong check. Put only the remaining question to the
+requester, with the fewest options that cover it and your recommendation. Ask a choice that no fact decides, such as a
+naming preference or a trade-off between cost and quality, directly, without searching for a fact that would narrow it.
 
 Do not classify a decision as product policy merely because the contract omits an internal mechanism, a reviewer prefers
 another design, or the implementation needs a new internal artifact or command option. While an eligible product-policy
