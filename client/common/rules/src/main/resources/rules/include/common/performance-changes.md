@@ -9,10 +9,12 @@
 	change targets where the time goes and not an assumed cause.
 - A change that moves work out of what its metric times is judged on the whole workflow, so that a fix for a slow test
 	does not cost more elsewhere than it saves.
+- A change that repairs a failing gate, such as a test that times out, is not refused because it makes the gate slower
+	or costlier; the user sees the measured extra cost with the repair and can choose a cheaper one.
 - When the benchmark shows only a small improvement, the user decides whether the change proceeds, with the measured
 	numbers in front of them.
-- When the benchmark shows that performance degrades, the change is not made, and the user can see the measured numbers
-	that led to that outcome.
+- When the benchmark shows that performance degrades and the change repairs no failing gate, the change is not made, and
+	the user can see the measured numbers that led to that outcome.
 
 ## Guidance
 
@@ -58,7 +60,12 @@ When the change is meant to speed up a slow build or workflow, locate where its 
 	change to a cache, the baseline is a run on the same revision, and each version's numbers are its wall clock time, its
 	cache hit counts from the build's own summary and its cache size, from a cold run (empty cache) and a warm run.
 3. Decide from the two results, comparing the difference with that variation:
-	- If the changed version performs worse than the unchanged one by more than the variation, performance degrades.
+	- If the change is meant to repair a failing gate, such as a test that exceeds its time limit, do not discard it only
+		because the whole gate takes longer or costs more than the unchanged version. Judge it first on whether the gate
+		passes with it. When it does, make the change, and report the extra time and resource use that you measured with
+		it, so that the user can choose a cheaper way to repair the failure.
+	- If the change does not repair a failing gate, and the changed version performs worse than the unchanged one by more
+		than the variation, performance degrades.
 		Do not make the change. Discard it, and report the measured numbers of both versions.
 	- If the changed version performs better by more than the variation, and by enough to justify the cost of the
 		change, such as the code it adds, the complexity it brings, and the risk it carries, the improvement is

@@ -109,7 +109,9 @@ public final class FailureCauseRulesTest
 	/**
 	 * Verifies that the performance rule has an agent count the work that a change moves out of what its metric times,
 	 * with the whole workflow's wall clock time and its runner's resource use under the cache and parallelism that the
-	 * workflow really has, and that the routing reaches the rule for a slow test.
+	 * workflow really has, spare a fix that repairs a failing gate from refusal for the extra time or cost that it adds
+	 * while keeping the refusal for a change that does not repair one, and that the routing reaches the rule for a slow
+	 * test.
 	 *
 	 * @throws IOException if a rule cannot be read
 	 */
@@ -122,7 +124,16 @@ public final class FailureCauseRulesTest
 			contains("When the change moves work out of what that metric times, such as into a build step, a cache " +
 				"fill or a shard that runs in parallel, count that work in the metric: use the wall clock time of the " +
 				"whole workflow and the resource use of its runner, such as disk, measured with the cache state and " +
-				"parallelism that the workflow really has, not the time of the one test.");
+				"parallelism that the workflow really has, not the time of the one test.").
+			contains("If the change is meant to repair a failing gate, such as a test that exceeds its time limit, do " +
+				"not discard it only because the whole gate takes longer or costs more than the unchanged version. " +
+				"Judge it first on whether the gate passes with it. When it does, make the change, and report the " +
+				"extra time and resource use that you measured with it, so that the user can choose a cheaper way to " +
+				"repair the failure.").
+			contains("If the change does not repair a failing gate, and the changed version performs worse than the " +
+				"unchanged one by more than the variation, performance degrades.").
+			contains("A change that repairs a failing gate, such as a test that times out, is not refused because it " +
+				"makes the gate slower or costlier;");
 		String routing = bundled(RULE_ROUTING);
 		requireThat(routing, RULE_ROUTING).
 			contains("including a slow build, workflow, or test, lazy load " +
