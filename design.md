@@ -2810,6 +2810,19 @@ the work that every proposal needs before the session starts, and puts the resul
 
 Work on what the author is drafting is a contract tool, a command that the request names by its absolute path:
 
+- `contract init` creates the layout of one new prompt test in the draft directory, from the test's directory and the
+	workspace links that the author names with `--link <workspace path> <target>`: the test's directory, its empty
+	`workspace/` and `examples/` directories, and one symbolic link at each workspace path to its target. The target is
+	a path relative to the project, and the tool writes the link's text relative to the link's own directory, as the
+	workspace links above are read, so the author does not count the parent names of a link. The layout is the part of a
+	prompt test that follows from its directory and the project's files alone; writing it by hand made the author spend
+	output on directories and link texts before it wrote any content. The command refuses, creates nothing and prints
+	every problem at once for a directory that is not below a test root or is not a normalized relative path, for a
+	directory that already exists in the draft directory, so that it never overwrites a recorded prompt test or an
+	earlier file, for a link whose path or target is not a normalized relative path, for a link path that is given more
+	than once and for a link below another link. It prints what it created and what is left to write. It writes no
+	`scenario.md`, `values.json` or example file, because each is content that only the author can write, and it
+	does not check that a link's target exists, which `contract check` does when it reads the workspace.
 - `contract check` applies to the proposal file and the draft directory, as they stand, every validation that CAT
 	applies when the session ends, and prints every problem at once with its file and line or its JSON path. It also
 	prints each prompt test's number of distinct expected outcomes and each boundary class's number of test cases and
@@ -4473,7 +4486,7 @@ wants a prompt file improved until it is prompt certified. The host agent:
 
 A former name is refused and is not an alias: `prompt-optimizer run <campaign>` changes nothing, prints the
 `invalid_input` status object with a message that names `continue`, and exits with status 2, as any malformed command
-does. The contract tools `contract check` and `contract workspace` and the usage request `help` keep their names. The
+does. The contract tools `contract check`, `contract init` and `contract workspace` and the usage request `help` keep their names. The
 `stop` command and the `stop` choice both end the campaign: `stop <campaign>` ends an active campaign, and
 `decide <campaign> stop` answers a pending decision that offers `stop`. `stop <campaign>` on a cancelled campaign
 succeeds as a no-op: it changes nothing, starts no session and says that the campaign is already cancelled (user ruling,
@@ -4509,7 +4522,7 @@ of kilobytes inside a command's output was cut off by one harness and summarized
 whole, begins one message with its text exactly, with nothing before it, and ends that same message with its question.
 The skill never interprets
 statistics itself. The launcher also provides the contract tools,
-`contract check` and `contract workspace`, for contract author sessions ([§6.1](#61-derivation-and-confirmation)); the
+`contract check`, `contract init` and `contract workspace`, for contract author sessions ([§6.1](#61-derivation-and-confirmation)); the
 skill does not use them.
 
 Agents locate CAT's installed files without shell variables that the harness does not define. The session hooks

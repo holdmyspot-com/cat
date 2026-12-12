@@ -6,6 +6,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.Choice;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
+import com.holdmyspot.cat.common.optimizer.proposal.PromptTestInit;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -262,7 +263,7 @@ public sealed interface Command
 	 * A contract tool, which a contract author session runs while it writes the proposal file and the draft
 	 * directory. A contract tool needs no campaign and no harness.
 	 */
-	sealed interface ContractTool extends Command permits ContractCheck, ContractWorkspace
+	sealed interface ContractTool extends Command permits ContractCheck, ContractInit, ContractWorkspace
 	{
 	}
 
@@ -284,6 +285,35 @@ public sealed interface Command
 		public ContractCheck
 		{
 			requireThat(context, "context").isNotNull();
+		}
+	}
+
+	/**
+	 * Creates a new prompt test's directory and workspace links in a contract author session's draft directory.
+	 * <p>
+	 * <b>Thread Safety:</b> This class is thread-safe.
+	 *
+	 * @param context       the context file that CAT wrote into the session's project
+	 * @param testDirectory the new prompt test's directory, relative to the draft directory
+	 * @param links         the workspace links to create, in the order given
+	 */
+	record ContractInit(Path context, Path testDirectory, List<PromptTestInit.Link> links)
+		implements ContractTool
+	{
+		/**
+		 * Creates the command.
+		 *
+		 * @param context       the context file that CAT wrote into the session's project
+		 * @param testDirectory the new prompt test's directory, relative to the draft directory
+		 * @param links         the workspace links to create
+		 * @throws NullPointerException if any of the arguments are null
+		 */
+		public ContractInit
+		{
+			requireThat(context, "context").isNotNull();
+			requireThat(testDirectory, "testDirectory").isNotNull();
+			requireThat(links, "links").isNotNull();
+			links = List.copyOf(links);
 		}
 	}
 

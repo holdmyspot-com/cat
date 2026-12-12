@@ -34,6 +34,7 @@ import com.holdmyspot.cat.common.optimizer.execution.SliceSettings;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryChange;
 import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.proposal.PromptTestInit;
 import com.holdmyspot.cat.common.optimizer.report.PromptCertificationStatus;
 import com.holdmyspot.cat.common.optimizer.report.PromptCertifiedEnvironment;
 import com.holdmyspot.cat.common.optimizer.report.ReportEvidence;
@@ -461,7 +462,7 @@ public final class CommandsTest
 				listed.add(line.strip().split(" ")[0]);
 		}
 		requireThat(listed, "listed").isEqualTo(List.of("start", "continue", "status", "approve", "request-changes",
-			"decide", "stop", "contract", "contract"));
+			"decide", "stop", "contract", "contract", "contract"));
 		for (String former : List.of("run", "confirm", "revise", "choose", "cancel"))
 			requireThat(Commands.USAGE, "usage").doesNotContain(" " + former + " ");
 	}
@@ -1497,6 +1498,60 @@ public final class CommandsTest
 			requireThat(exit, "exit").isEqualTo(1);
 			requireThat(project.calls, "calls").isEmpty();
 			requireThat(output.toString(), "output").contains("missing-cat-contract.json");
+		}
+	}
+
+	/**
+	 * Verifies that the usage text lists {@code contract init} with its arguments.
+	 */
+	@Test
+	public void usageListsContractInit()
+	{
+		// Requirement: R-C27
+		requireThat(Commands.USAGE, "usage").contains("contract init <context file> <test directory> " +
+			"[--link <workspace path> <target>]...");
+	}
+
+	/**
+	 * Verifies that {@code contract init} is parsed with its test directory and each of its links in order, and that
+	 * a malformed form is refused.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void parsesContractInit() throws IOException
+	{
+		// Requirement: R-C27
+		// Requirement: R-I17
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Project project = Project.create(cleanup);
+			requireThat(project.parse(List.of("contract", "init", "cat-contract.json", ".cat/tests/CLAUDE/notes")),
+				"withoutLinks").isEqualTo(new Command.ContractInit(Path.of("cat-contract.json"),
+				Path.of(".cat/tests/CLAUDE/notes"), List.of()));
+			requireThat(project.parse(List.of("contract", "init", "cat-contract.json", ".cat/tests/CLAUDE/notes",
+				"--link", "notes.txt", "shared/notes.txt", "--link", "docs", "shared")), "withLinks").
+				isEqualTo(new Command.ContractInit(Path.of("cat-contract.json"), Path.of(".cat/tests/CLAUDE/notes"),
+					List.of(new PromptTestInit.Link(Path.of("notes.txt"), Path.of("shared/notes.txt")),
+						new PromptTestInit.Link(Path.of("docs"), Path.of("shared")))));
+			for (List<String> malformed : List.of(List.of("contract", "init"),
+				List.of("contract", "init", "cat-contract.json"),
+				List.of("contract", "init", "cat-contract.json", "notes", "--link"),
+				List.of("contract", "init", "cat-contract.json", "notes", "--link", "notes.txt"),
+				List.of("contract", "init", "cat-contract.json", "notes", "--link", "notes.txt", "a", "--link", "b"),
+				List.of("contract", "init", "cat-contract.json", "notes", "--links", "notes.txt", "a"),
+				List.of("contract", "init", "cat-contract.json", "notes", "extra")))
+			{
+				try
+				{
+					project.parse(malformed);
+					throw new AssertionError("Accepted " + malformed);
+				}
+				catch (InvalidCommandException _)
+				{
+					// Expected
+				}
+			}
 		}
 	}
 	/**

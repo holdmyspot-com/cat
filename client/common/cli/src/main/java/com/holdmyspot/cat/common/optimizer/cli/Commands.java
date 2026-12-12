@@ -13,6 +13,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.HistoryEntry;
 import com.holdmyspot.cat.common.optimizer.contract.PromptCertificationScope;
 import com.holdmyspot.cat.common.optimizer.proposal.ContractTools;
+import com.holdmyspot.cat.common.optimizer.proposal.PromptTestInit;
 import com.holdmyspot.cat.common.optimizer.report.PromptCertificationStatus;
 import com.holdmyspot.cat.common.optimizer.report.ChoiceItem;
 import com.holdmyspot.cat.common.optimizer.workspace.WorktreeRefusedException;
@@ -75,6 +76,10 @@ public final class Commands
 	private static final String EXTRA_PERMISSIONS = ExtraPermissions.OPTION;
 	private static final String HARNESS = "--harness";
 	/**
+	 * The option of {@code contract init} that names a workspace link.
+	 */
+	private static final String LINK = "--link";
+	/**
 	 * The arguments of {@code start}.
 	 */
 	private static final String START_FORM = "<target> [%s <text>] [%s <1..%d>] [%s <file>] [%s <harness>]...".
@@ -83,6 +88,10 @@ public final class Commands
 	 * The arguments of {@code contract workspace}.
 	 */
 	private static final String WORKSPACE_FORM = "<context file> <test directory> <test case number> <output directory>";
+	/**
+	 * The arguments of {@code contract init}.
+	 */
+	private static final String INIT_FORM = "<context file> <test directory> [--link <workspace path> <target>]...";
 	/**
 	 * The command that replaced each former command name. An agent or skill that learned a former name is refused and
 	 * told what to run instead.
@@ -107,12 +116,13 @@ public final class Commands
 		  decide <campaign> <choice> [--attempt N | --review-point N] [--background]
 		  stop <campaign>
 		  contract check <context file>
+		  contract init %s
 		  contract workspace %s
 
 		start prompts/example.md uses the current harness for a new campaign and the recorded harnesses on resume.
 		start prompts/example.md %s selects each named evaluation harness.
 		On resume, an explicit selection must match the recorded harnesses.""".formatted(START_FORM, scopeIds(),
-		WORKSPACE_FORM, evaluationHarnessOptions());
+		INIT_FORM, WORKSPACE_FORM, evaluationHarnessOptions());
 	private final Core core;
 	private final JsonMapper json;
 	private final ZoneId zone;
@@ -373,7 +383,7 @@ public final class Commands
 	}
 
 	/**
-	 * Parses a contract tool: {@code contract check} or {@code contract workspace}.
+	 * Parses a contract tool: {@code contract check}, {@code contract init} or {@code contract workspace}.
 	 *
 	 * @param rest the arguments after the command's name
 	 * @return the command
@@ -381,7 +391,7 @@ public final class Commands
 	 */
 	private static Command contract(List<String> rest)
 	{
-		String form = "check <context file> | workspace " + WORKSPACE_FORM;
+		String form = "check <context file> | init " + INIT_FORM + " | workspace " + WORKSPACE_FORM;
 		if (rest.isEmpty())
 			throw new InvalidCommandException("contract: expected " + form);
 		List<String> arguments = rest.subList(1, rest.size());
@@ -392,6 +402,7 @@ public final class Commands
 				expect("contract check", arguments, 1, "<context file>");
 				yield new Command.ContractCheck(path("contract check", "the context file", arguments.getFirst()));
 			}
+			case "init" -> contractInit(arguments);
 			case "workspace" ->
 			{
 				String command = "contract workspace";
@@ -404,6 +415,42 @@ public final class Commands
 			default -> throw new InvalidCommandException("contract: expected " + form + "; unknown tool '" +
 				rest.getFirst() + "'.");
 		};
+	}
+
+	/**
+	 * Parses the arguments of {@code contract init}: the context file, the test directory and any number of
+	 * {@code --link <workspace path> <target>} groups.
+	 *
+	 * @param arguments the arguments after {@code contract init}
+	 * @return the command
+	 * @throws InvalidCommandException if the arguments are not well-formed
+	 */
+	private static Command contractInit(List<String> arguments)
+	{
+		String command = "contract init";
+		if (arguments.size() < 2)
+		{
+			throw new InvalidCommandException(command + ": expected " + INIT_FORM + ", got " + arguments.size() +
+				" argument(s).");
+		}
+		List<PromptTestInit.Link> links = new ArrayList<>();
+		int index = 2;
+		while (index < arguments.size())
+		{
+			String option = arguments.get(index);
+			if (!option.equals(LINK))
+				throw new InvalidCommandException(command + ": expected " + INIT_FORM + "; unexpected '" + option + "'.");
+			if (index + 2 >= arguments.size())
+			{
+				throw new InvalidCommandException(command + ": " + LINK + " takes a workspace path and a target: " +
+					INIT_FORM + ".");
+			}
+			links.add(new PromptTestInit.Link(path(command, "the link's workspace path", arguments.get(index + 1)),
+				path(command, "the link's target", arguments.get(index + 2))));
+			index += 3;
+		}
+		return new Command.ContractInit(path(command, "the context file", arguments.get(0)),
+			path(command, "the test directory", arguments.get(1)), links);
 	}
 
 	/**
@@ -719,6 +766,7 @@ public final class Commands
 			return switch (tool)
 			{
 				case Command.ContractCheck check -> tools.check(check.context(), out);
+				case Command.ContractInit init -> tools.init(init.context(), init.testDirectory(), init.links(), out);
 				case Command.ContractWorkspace workspace -> tools.workspace(workspace.context(),
 					workspace.testDirectory(), workspace.testCase(), workspace.output(), out);
 			};

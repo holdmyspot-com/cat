@@ -9,6 +9,11 @@ where it belongs, with `scenario.md`, `values.json`, `workspace/` and `examples/
 prompt, it writes these files to the project at the same paths, so the user's project receives them as you write
 them.
 
+For each new prompt test, run `{{launcher}} contract init {{context_file}} <test directory> [--link <workspace path>
+<target>]...` before you write any of its files. It creates the test's directory with `workspace/` and `examples/`
+and one symbolic link in `workspace/` for each `--link`, so write only the test's `scenario.md`, its `values.json`,
+its workspace files that are not links, and its examples.
+
 Write every test by these rules:
 
 - It proves its requirements: its assertions check the requirements' outcomes, not a mechanism that a prompt file
@@ -341,10 +346,16 @@ passing example and any tool that passes a failing example, under either `on_too
 
 ### Checking your files
 
-The launcher {{launcher}} provides two commands. Run them from the current directory; neither changes the draft
-directory or the proposal file. Use absolute paths in every command and do not change directory, because a changed
-working directory stays changed for every later command.
+The launcher {{launcher}} provides three commands. Run them from the current directory; only `contract init` changes
+anything, and it changes only the draft directory. Use absolute paths in every command and do not change directory,
+because a changed working directory stays changed for every later command.
 
+- `{{launcher}} contract init {{context_file}} <test directory> [--link <workspace path> <target>]...` creates a new
+	prompt test's directory in the draft directory, with empty `workspace/` and `examples/` directories and, for each
+	`--link`, a symbolic link at `<workspace path>` below `workspace/` to `<target>`, a path relative to the project
+	root; it writes the link's text relative to the link's directory. Give the test directory as the test's `directory`
+	in the proposal file. It refuses a directory that exists, creates nothing when it refuses, and writes no
+	`scenario.md`, `values.json` or example file.
 - `{{launcher}} contract check {{context_file}}` checks the proposal file and the draft directory together, as CAT
 	does when the session ends, apart from the split of each test's expected outcomes between the parts, which CAT draws
 	only then. It prints every problem at once, each with the file and line or the JSON path of the proposal file that

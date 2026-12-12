@@ -49,12 +49,13 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * The contract tools that a contract author session runs through the launcher while it writes the proposal file and
- * the draft directory: {@code contract check} and {@code contract workspace}.
+ * the draft directory: {@code contract check}, {@code contract init} and {@code contract workspace}.
  * <p>
- * Both read the context file that CAT wrote into the session's project, the proposal file and the draft directory,
+ * Each reads the context file that CAT wrote into the session's project, the proposal file and the draft directory,
  * and nothing in the campaign's held-out directory. They validate with a salt of {@code 0}, so the seeds that they give
  * the generator calls that state none differ from the seeds that CAT gives those calls when the session ends. Only
- * {@code contract workspace} writes, and only below the output directory that it receives.
+ * {@code contract init}, below the draft directory, and {@code contract workspace}, below the output directory that
+ * it receives, write.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -221,6 +222,30 @@ public final class ContractTools
 		for (String path : new TreeSet<>(targets.values()))
 			out.println("- " + describe(target.resolve(path), path, byLimit.keySet()));
 		return 0;
+	}
+
+	/**
+	 * Creates a new prompt test's directory in the draft directory with its {@code workspace/} and {@code examples/}
+	 * directories and each requested workspace link, which the author would otherwise create by hand.
+	 *
+	 * @param contextFile   the context file that CAT wrote into the session's project
+	 * @param testDirectory the new prompt test's directory, relative to the draft directory, as the proposal file will
+	 *                      name it
+	 * @param links         the workspace links to create
+	 * @param out           receives the report
+	 * @return 0 if the directories and links were created, otherwise 1
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if the context file cannot be read or is not a context file, or a directory or link
+	 *                              cannot be created
+	 */
+	public int init(Path contextFile, Path testDirectory, List<PromptTestInit.Link> links, PrintStream out)
+		throws IOException
+	{
+		requireThat(testDirectory, "testDirectory").isNotNull();
+		requireThat(links, "links").isNotNull();
+		requireThat(out, "out").isNotNull();
+		Session session = open(contextFile);
+		return PromptTestInit.create(session.draft(), session.context().draft(), testDirectory, links, out);
 	}
 
 	/**
