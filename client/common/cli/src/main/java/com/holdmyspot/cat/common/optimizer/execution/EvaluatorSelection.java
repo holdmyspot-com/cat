@@ -239,6 +239,7 @@ public final class EvaluatorSelection
 		State state = new State(test, cases, project, scratch, assertion);
 		if (stored.isPresent() && stored.get().assertionId().equals(id) && stored.get().identity().equals(identity))
 		{
+			requireStoredTurns(test, stored.get());
 			state.live.addAll(stored.get().trials());
 			for (CacheEntry entry : stored.get().entries())
 			{
@@ -248,7 +249,7 @@ public final class EvaluatorSelection
 			state.authorSessions.set(highestSession(state.live));
 		}
 		if (state.live.isEmpty())
-			state.live.addAll(writeTrials(test, assertion, authorDirectory, cases, scratch));
+			state.live.addAll(writeTrials(state, assertion, authorDirectory));
 
 		List<EvaluatorSelectionResult.HarnessSelection> selections = new ArrayList<>(members.size());
 		for (Member member : members)
@@ -354,27 +355,57 @@ public final class EvaluatorSelection
 	}
 
 	/**
-	 * Runs the contract author's session that writes the assertion tuning trials.
+	 * Runs the contract author's session that writes the assertion tuning trials, and checks every trial before any
+	 * evaluator session reads one: the trial's turns, then its staging, in the order of the trials.
 	 *
-	 * @param test            the prompt test
+	 * @param state           the state of the selection
 	 * @param assertion       the evaluated assertion
 	 * @param authorDirectory the author's directory
-	 * @param cases           the development test cases
-	 * @param scratch         the scratch directory
 	 * @return the trials
-	 * @throws IOException          if the session does not complete or its output is invalid
+	 * @throws IOException          if the session does not complete, its output is invalid, or a trial cannot be staged
 	 * @throws InterruptedException if the operation is interrupted
 	 */
-	private List<EvaluatorTrial> writeTrials(PromptTest test, EvaluatedAssertion assertion, Path authorDirectory,
-		List<TestCase> cases, Path scratch) throws IOException, InterruptedException
+	private List<EvaluatorTrial> writeTrials(State state, EvaluatedAssertion assertion, Path authorDirectory)
+		throws IOException, InterruptedException
 	{
 		SessionRequest request = evaluatorTrials.request(authorDirectory, authoring, EvaluatorTrialsJob.TUNING, assertion,
-			test, cases);
+			state.test, state.cases);
 		SessionResult.Completed completed = authorSession(request, "The evaluator trials session");
-		List<EvaluatorTrial> trials = evaluatorTrials.read(completed, EvaluatorTrialsJob.TUNING, assertion, cases, scratch);
+		List<EvaluatorTrial> trials = evaluatorTrials.read(completed, EvaluatorTrialsJob.TUNING, assertion, state.cases,
+			state.scratch);
 		for (EvaluatorTrial trial : trials)
-			requireTurns(test, trial);
+			requireTurns(state.test, trial);
+		stageAll(state, trials);
 		return trials;
+	}
+
+	/**
+	 * Stages every trial of a set that a session of the contract author wrote, in order, so that a trial that cannot be
+	 * staged is refused before any evaluator session of the set starts. A trial that was staged is staged once, and each
+	 * evaluator session reads that staging.
+	 *
+	 * @param state  the state that holds the staged records
+	 * @param trials the trials
+	 * @throws IOException if a trial's activity is not in CAT's form or a project change leaves the project
+	 */
+	private void stageAll(State state, List<EvaluatorTrial> trials) throws IOException
+	{
+		for (EvaluatorTrial trial : trials)
+			state.recorded(trial);
+	}
+
+	/**
+	 * Requires each trial of a stored cache to answer every turn of the prompt test, as a trial that a session wrote
+	 * does.
+	 *
+	 * @param test   the prompt test
+	 * @param stored the cache of an earlier campaign
+	 * @throws IOException if a stored trial's turns of trial_response are not the test's turns
+	 */
+	private static void requireStoredTurns(PromptTest test, TunedAssertionCache stored) throws IOException
+	{
+		for (EvaluatorTrial trial : stored.trials())
+			requireTurns(test, trial);
 	}
 
 	/**
@@ -726,12 +757,17 @@ public final class EvaluatorSelection
 		int faulty = faultyTrials;
 		boolean capped = false;
 		List<EvaluatorTrial> seen = set.seen();
+		Map<String, AssertionVerdict> early = preflight(lane, member, tier, frozen, set.trials());
 		// A faulty trial's replacement is evaluated after the trials that are already waiting
 		Deque<EvaluatorTrial> waiting = new ArrayDeque<>(set.trials());
 		while (!waiting.isEmpty())
 		{
 			EvaluatorTrial trial = waiting.removeFirst();
-			AssertionVerdict given = evaluate(lane, member, tier, frozen, trial);
+			AssertionVerdict given;
+			if (early.containsKey(trial.id()))
+				given = early.get(trial.id());
+			else
+				given = evaluate(lane, member, tier, frozen, trial);
 			if (given.verdict() == trial.expectedVerdict())
 			{
 				evaluated.add(trial);
@@ -755,6 +791,63 @@ public final class EvaluatorSelection
 			mismatches.add(new EvaluatorSelectionResult.Mismatch(trial, given, check, replacement != null, replacement));
 		}
 		return capped;
+	}
+
+	/**
+	 * Returns the trials in the order in which their evaluator sessions start: the first trial of each class, in the
+	 * order in which the classes first appear, and then every other trial in its own order. A failure that every trial
+	 * of a class shares, such as a verdict that the next stage cannot read, then surfaces after the sessions of one trial
+	 * of each class and not after the sessions of every trial that comes before that class. The order decides only when
+	 * a session starts: the sessions are the same, and so is the place of each among the recorded sessions of the same
+	 * request.
+	 *
+	 * @param trials the trials
+	 * @return the same trials, in the order in which their sessions start
+	 */
+	private static List<EvaluatorTrial> preflightOrder(List<EvaluatorTrial> trials)
+	{
+		Set<String> classes = new HashSet<>();
+		List<EvaluatorTrial> ordered = new ArrayList<>(trials.size());
+		List<EvaluatorTrial> rest = new ArrayList<>(trials.size());
+		for (EvaluatorTrial trial : trials)
+		{
+			if (classes.add(trial.trialClass()))
+				ordered.add(trial);
+			else
+				rest.add(trial);
+		}
+		ordered.addAll(rest);
+		return ordered;
+	}
+
+	/**
+	 * Has a tier evaluate the first trial of each class of a set of trials of assertion certification before the set is
+	 * evaluated one trial at a time, and returns the verdicts. The set's evaluation uses these verdicts in place of
+	 * evaluating the same trials again, so no session is added and the set's mismatches, cross checks and replacement
+	 * sessions come in the order of the set.
+	 *
+	 * @param lane   the harness's own copy of the state
+	 * @param member the harness
+	 * @param tier   the tier
+	 * @param frozen the assertion with its frozen text
+	 * @param trials the set's trials, in order
+	 * @return the verdict of each trial that was evaluated, by trial id
+	 * @throws IOException          if a session does not complete or its verdict is invalid, or a trial cannot be staged
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	private Map<String, AssertionVerdict> preflight(State lane, Member member, AssertionEvaluatorTierResolution tier,
+		EvaluatedAssertion frozen, List<EvaluatorTrial> trials) throws IOException, InterruptedException
+	{
+		int classes = (int) trials.stream().map(EvaluatorTrial::trialClass).distinct().count();
+		List<EvaluatorTrial> first = preflightOrder(trials).subList(0, classes);
+		List<ParallelWindow.Work<AssertionVerdict>> work = new ArrayList<>(first.size());
+		for (EvaluatorTrial trial : first)
+			work.add(() -> evaluation(lane, member, tier, frozen, trial));
+		List<AssertionVerdict> decided = window.runAll(work);
+		Map<String, AssertionVerdict> verdicts = new HashMap<>();
+		for (int i = 0; i < first.size(); ++i)
+			verdicts.put(first.get(i).id(), decided.get(i));
+		return verdicts;
 	}
 
 	/**
@@ -809,6 +902,7 @@ public final class EvaluatorSelection
 			trials.add(named);
 			seen.add(named);
 		}
+		stageAll(lane, trials);
 		for (EvaluatorTrial repeat : written.repeats())
 			seen.add(named(repeat, session));
 		for (EvaluatorTrial repeat : written.repeats())
@@ -894,6 +988,7 @@ public final class EvaluatorSelection
 			requireTurns(lane.test, renamed);
 			named.add(renamed);
 		}
+		stageAll(lane, named);
 		lane.live.clear();
 		lane.live.addAll(named);
 		lane.cached.clear();
@@ -937,7 +1032,8 @@ public final class EvaluatorSelection
 	/**
 	 * Runs the wording sensitivity check: the harness's cheapest tier evaluates each trial once under each altered text.
 	 * The check passes if every altered text draws at least one verdict that differs from an expected verdict. A trial
-	 * that an earlier check of the same altered texts read is not evaluated again.
+	 * that an earlier check of the same altered texts read is not evaluated again. Under each altered text the sessions
+	 * start in the order of {@link #preflightOrder}.
 	 *
 	 * @param lane    the harness's own copy of the state, which this call changes
 	 * @param member  the harness
@@ -958,11 +1054,12 @@ public final class EvaluatorSelection
 		Set<String> read = new HashSet<>();
 		for (EvaluatorTrial trial : trials)
 			read.add(trial.id());
+		List<EvaluatorTrial> ordered = preflightOrder(trials);
 		List<ParallelWindow.Work<AssertionVerdict>> work = new ArrayList<>();
 		for (String text : texts)
 		{
 			EvaluatedAssertion altered = lane.current(text);
-			for (EvaluatorTrial trial : trials)
+			for (EvaluatorTrial trial : ordered)
 			{
 				if (!earlier.read().contains(trial.id()))
 					work.add(() -> evaluation(lane, member, cheapest, altered, trial));
@@ -973,7 +1070,7 @@ public final class EvaluatorSelection
 		for (String text : texts)
 		{
 			Set<String> moved = new HashSet<>();
-			for (EvaluatorTrial trial : trials)
+			for (EvaluatorTrial trial : ordered)
 			{
 				boolean differs;
 				if (earlier.read().contains(trial.id()))
@@ -1048,6 +1145,7 @@ public final class EvaluatorSelection
 					EnumNames.lowerCase(replaced.kind()));
 			}
 			requireTurns(lane.test, replacement);
+			lane.recorded(replacement);
 			seen.add(replacement);
 			return replacement;
 		}
@@ -1085,7 +1183,8 @@ public final class EvaluatorSelection
 	/**
 	 * Returns the two verdicts that a tier of a harness gives each assertion tuning trial under the current text. A
 	 * trial that the lane's cache holds verdicts for is not evaluated again; each other trial is evaluated twice, and the
-	 * evaluations of every such trial run side by side.
+	 * evaluations of every such trial run side by side. The sessions start in the order of {@link #preflightOrder}, and
+	 * the verdicts are returned in the order of {@code trials}.
 	 *
 	 * @param state      the state that the harness reads
 	 * @param member     the harness
@@ -1100,13 +1199,14 @@ public final class EvaluatorSelection
 		EvaluatedAssertion current, List<EvaluatorTrial> trials) throws IOException, InterruptedException
 	{
 		Map<String, List<AssertionVerdict>> cache = state.cache(member, resolution);
-		List<EvaluatorTrial> missing = new ArrayList<>();
+		List<EvaluatorTrial> absent = new ArrayList<>();
 		Set<String> ids = new HashSet<>();
 		for (EvaluatorTrial trial : trials)
 		{
 			if (!cache.containsKey(trial.id()) && ids.add(trial.id()))
-				missing.add(trial);
+				absent.add(trial);
 		}
+		List<EvaluatorTrial> missing = preflightOrder(absent);
 		List<ParallelWindow.Work<AssertionVerdict>> work = new ArrayList<>(missing.size() * SESSIONS_PER_TRIAL);
 		for (EvaluatorTrial trial : missing)
 		{

@@ -15,6 +15,7 @@ import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -25,6 +26,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
 /**
@@ -44,9 +46,24 @@ public final class ParallelSelectionTest
 	 * @param name      names the scenario
 	 * @param evaluator decides the verdict on a trial
 	 * @param altering  decides the verdict on an altered text, or {@code null} for the script's default
+	 * @param authoring changes the trials that the author writes, for the assertion tuning trials and for each set of
+	 *                  trials of assertion certification
 	 */
-	private record Scenario(String name, SelectionScript.Evaluator evaluator, SelectionScript.AlteredEvaluator altering)
+	private record Scenario(String name, SelectionScript.Evaluator evaluator, SelectionScript.AlteredEvaluator altering,
+		UnaryOperator<ObjectNode> authoring)
 	{
+		/**
+		 * Creates a scenario in which the author writes its trials in the order that the fixture gives them.
+		 *
+		 * @param name      names the scenario
+		 * @param evaluator decides the verdict on a trial
+		 * @param altering  decides the verdict on an altered text, or {@code null} for the script's default
+		 */
+		Scenario(String name, SelectionScript.Evaluator evaluator, SelectionScript.AlteredEvaluator altering)
+		{
+			this(name, evaluator, altering, UnaryOperator.identity());
+		}
+
 		@Override
 		public String toString()
 		{
@@ -99,7 +116,35 @@ public final class ParallelSelectionTest
 				}, null)},
 				{new Scenario("an altered text changes no verdict",
 					evaluation -> SelectionFixture.expectedOf(evaluation.trial()),
-					evaluation -> SelectionFixture.expectedOf(evaluation.trial()))}
+					evaluation -> SelectionFixture.expectedOf(evaluation.trial()))},
+				{byClass()}
+			};
+	}
+
+	/**
+	 * Returns the scenario in which every tier reads each trial as its expected verdict and the author writes the
+	 * trials class by class, so that the first trials of a set are all of one class.
+	 *
+	 * @return the scenario
+	 */
+	private Scenario byClass()
+	{
+		return new Scenario("the author writes the trials class by class",
+			evaluation -> SelectionFixture.expectedOf(evaluation.trial()), null, fixture::byClass);
+	}
+
+	/**
+	 * Returns the sizes of the window that a stopped selection resumes with.
+	 *
+	 * @return the sizes
+	 */
+	@DataProvider(name = "windowSizes")
+	public Object[][] windowSizes()
+	{
+		return new Object[][]
+			{
+				{1},
+				{WINDOW}
 			};
 	}
 
@@ -171,7 +216,7 @@ public final class ParallelSelectionTest
 	@Test(dataProvider = "scenarios")
 	public void parallelRunMatchesSerialRun(Scenario scenario) throws IOException, InterruptedException
 	{
-		// Requirement: R-L41
+		// Requirement: R-L41, R-L44
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Rig rig = new Rig(cleanup.add(Files.createTempDirectory("parallel-selection")));
@@ -219,17 +264,48 @@ public final class ParallelSelectionTest
 	public void stoppedRunResumesWithoutRepeats() throws IOException, InterruptedException
 	{
 		// Requirement: R-L41
+		resumeAfterStop(agreeing(), WINDOW, 60);
+	}
+
+	/**
+	 * A selection that stopped among its first sessions, which are those of one trial of each class, continues at the
+	 * first session that is not recorded: none of the sessions that completed runs again, none is recorded twice, and
+	 * the result and the record are those of a selection that was not stopped, as for trials that the author wrote class
+	 * by class.
+	 *
+	 * @param size the window's size
+	 * @throws IOException          if a session or a directory fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(dataProvider = "windowSizes")
+	public void runStoppedInItsFirstSessionsResumes(int size) throws IOException, InterruptedException
+	{
+		// Requirement: R-L44
+		resumeAfterStop(byClass(), size, 4);
+	}
+
+	/**
+	 * Runs a selection that stops after some sessions have completed, runs it again from its record, and requires that
+	 * the two runs together did what a selection that was not stopped does.
+	 *
+	 * @param scenario how the fake assertion evaluator reads the trials
+	 * @param size     the window's size
+	 * @param stopAt   the number of completed sessions after which every further session fails
+	 * @throws IOException          if a session or a directory fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	private void resumeAfterStop(Scenario scenario, int size, int stopAt) throws IOException, InterruptedException
+	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Rig rig = new Rig(cleanup.add(Files.createTempDirectory("parallel-selection")));
-			Scenario scenario = agreeing();
 			Outcome whole = rig.outcome(ParallelWindow.serial(), scenario);
 			rig.clear();
 			SelectionScript script = script(scenario);
 			AtomicInteger completed = new AtomicInteger();
 			SelectionSessions stopping = request ->
 			{
-				if (completed.get() >= 60)
+				if (completed.get() >= stopAt)
 					return new SessionResult.Failed("The driver was asked to stop.", List.of());
 				SessionResult result = script.run(request);
 				completed.incrementAndGet();
@@ -238,7 +314,7 @@ public final class ParallelSelectionTest
 			boolean stopped = false;
 			try
 			{
-				rig.select(new ParallelWindow(WINDOW), stopping);
+				rig.select(new ParallelWindow(size), stopping);
 			}
 			catch (IOException _)
 			{
@@ -249,7 +325,7 @@ public final class ParallelSelectionTest
 			requireThat(recorded, "recordedByTheStoppedRun").isEqualTo(script.everything.size());
 			requireThat(recorded < whole.journal().size(), "stoppedMidway").isTrue();
 
-			EvaluatorSelectionResult resumed = rig.select(new ParallelWindow(WINDOW), script);
+			EvaluatorSelectionResult resumed = rig.select(new ParallelWindow(size), script);
 
 			requireThat(script.everything.size(), "sessionsOfBothRuns").isEqualTo(whole.journal().size());
 			requireThat(rig.journal(), "journal").isEqualTo(whole.journal());
@@ -300,6 +376,8 @@ public final class ParallelSelectionTest
 			rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
 		if (scenario.altering() != null)
 			script.altering(scenario.altering());
+		script.authoring(scenario.authoring());
+		script.certifying(scenario.authoring());
 		return script;
 	}
 

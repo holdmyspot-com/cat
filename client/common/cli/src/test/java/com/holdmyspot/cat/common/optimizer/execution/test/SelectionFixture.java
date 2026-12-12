@@ -32,11 +32,13 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -348,6 +350,49 @@ final class SelectionFixture
 		trial.putNull("trial_activity");
 		trial.putNull("project_changes");
 		return trial;
+	}
+
+	/**
+	 * Gives each trial of an author's output the activity of an actions assertion's trial: a read of {@code notes.md}, a
+	 * changed {@code notes.md} and a deleted {@code old.md}.
+	 *
+	 * @param output the output
+	 * @return the output
+	 */
+	ObjectNode withActivity(ObjectNode output)
+	{
+		for (JsonNode node : output.get("trials"))
+		{
+			ObjectNode trial = (ObjectNode) node;
+			ObjectNode activity = json.createObjectNode().put("format_version", 1);
+			activity.putArray("entries").addObject().put("type", "tool").putObject("entry").put("turn", 1).
+				put("agent", "root").put("tool", "Read").put("input", "notes.md").put("command", false).
+				putNull("exit_status").put("output", "text").putArray("running");
+			activity.putArray("received").add("text");
+			trial.set("trial_activity", activity);
+			ArrayNode changes = trial.putArray("project_changes");
+			changes.addObject().put("path", "notes.md").put("content", "changed");
+			changes.addObject().put("path", "old.md").putNull("content");
+		}
+		return output;
+	}
+
+	/**
+	 * Orders the trials of an author's output by class, as an author that writes the trials class by class does.
+	 *
+	 * @param output the output
+	 * @return the output
+	 */
+	ObjectNode byClass(ObjectNode output)
+	{
+		List<String> classes = classes();
+		List<JsonNode> sorted = new ArrayList<>();
+		output.get("trials").forEach(sorted::add);
+		sorted.sort(Comparator.comparingInt(trial -> classes.indexOf(trial.get("class").asString())));
+		ArrayNode array = json.createArrayNode();
+		array.addAll(sorted);
+		output.set("trials", array);
+		return output;
 	}
 
 	/**

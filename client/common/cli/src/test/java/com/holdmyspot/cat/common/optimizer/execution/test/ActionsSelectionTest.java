@@ -10,9 +10,6 @@ import com.holdmyspot.cat.common.optimizer.execution.ParallelWindow;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import org.testng.annotations.Test;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.node.ArrayNode;
-import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -49,8 +46,8 @@ public final class ActionsSelectionTest
 		// Requirement: R-L26
 		SelectionScript script = new SelectionScript(fixture,
 			evaluation -> SelectionFixture.expectedOf(evaluation.trial()),
-			rewriting -> SelectionScript.rewriteAll(fixture, rewriting)).authoring(this::withActivity).
-			certifying(this::withActivity);
+			rewriting -> SelectionScript.rewriteAll(fixture, rewriting)).authoring(fixture::withActivity).
+			certifying(fixture::withActivity);
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("actions-selection"));
@@ -80,29 +77,5 @@ public final class ActionsSelectionTest
 			requireThat(Files.readString(project.resolve("notes.md")), "stagedNotes").isEqualTo("original");
 			requireThat(Files.exists(project.resolve("old.md")), "stagedOld").isTrue();
 		}
-	}
-
-	/**
-	 * Gives each trial an activity of the main agent, a changed file and a deleted file.
-	 *
-	 * @param output the output
-	 * @return the output
-	 */
-	private ObjectNode withActivity(ObjectNode output)
-	{
-		for (JsonNode node : output.get("trials"))
-		{
-			ObjectNode trial = (ObjectNode) node;
-			ObjectNode activity = fixture.json.createObjectNode().put("format_version", 1);
-			activity.putArray("entries").addObject().put("type", "tool").putObject("entry").put("turn", 1).
-				put("agent", "root").put("tool", "Read").put("input", "notes.md").put("command", false).
-				putNull("exit_status").put("output", "text").putArray("running");
-			activity.putArray("received").add("text");
-			trial.set("trial_activity", activity);
-			ArrayNode changes = trial.putArray("project_changes");
-			changes.addObject().put("path", "notes.md").put("content", "changed");
-			changes.addObject().put("path", "old.md").putNull("content");
-		}
-		return output;
 	}
 }
