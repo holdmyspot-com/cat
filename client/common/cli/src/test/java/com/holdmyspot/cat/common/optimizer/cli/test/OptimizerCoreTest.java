@@ -4543,7 +4543,12 @@ public final class OptimizerCoreTest
 
 			CommandResult second = repository.core().start(target);
 			requireThat(second.status().campaignId(), "sameCampaign").isEqualTo(id);
-			requireThat(evaluators.get(), "totalAttempts").isEqualTo(3);
+			// The examples of a test run in no fixed order, so the example that failed first may not run again at once.
+			// The failures that it recorded stay: no example gets more than the 3 attempts across both slices
+			Map<String, Long> attempts = new HashMap<>();
+			for (SessionRequest request : repository.sessions().requests(SessionRole.EVALUATOR))
+				attempts.merge(examplePrompt(request), 1L, Long::sum);
+			requireThat(Collections.max(attempts.values()), "mostAttemptsOfOneExample").isEqualTo(3L);
 			requireThat(repository.sessions().requests(SessionRole.CONTRACT_AUTHOR).size(), "authors").isEqualTo(1);
 			requireThat(repository.load(id).choices(), "pausedChoices").contains(Choice.RETRY).contains(Choice.STOP);
 			requireThat(repository.sessions().requests(SessionRole.TRIAL), "trials").isEmpty();

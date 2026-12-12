@@ -158,6 +158,42 @@ public final class ConcurrentChecksTest
 	}
 
 	/**
+	 * Starts no session of a check that was waiting for the one permit when the check that held it failed. The failure
+	 * is recorded before the permit is released, so the waiting check never sees a permit with no failure.
+	 *
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void startsNoWaitingSessionAfterAFailure() throws InterruptedException
+	{
+		// Requirement: R-L39
+		for (int round = 0; round < 300; ++round)
+		{
+			AtomicInteger started = new AtomicInteger();
+			Scope scope = new ConcurrentChecks(1).scope();
+			List<Check<Integer>> checks = new ArrayList<>();
+			for (int i = 0; i < 4; ++i)
+			{
+				checks.add(() -> scope.session(() ->
+				{
+					started.incrementAndGet();
+					throw new IOException("A check failed.");
+				}));
+			}
+			try
+			{
+				scope.all(checks);
+				throw new AssertionError("A failure must reach the caller");
+			}
+			catch (IOException _)
+			{
+				// Expected
+			}
+			requireThat(started.get(), "started").isEqualTo(1);
+		}
+	}
+
+	/**
 	 * Ends a check that asks to continue after another check failed.
 	 *
 	 * @throws InterruptedException if the test is interrupted

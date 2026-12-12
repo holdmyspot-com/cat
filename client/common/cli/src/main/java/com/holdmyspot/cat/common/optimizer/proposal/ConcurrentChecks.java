@@ -240,6 +240,12 @@ public final class ConcurrentChecks
 				checkpoint();
 				return work.run();
 			}
+			catch (Throwable e)
+			{
+				// Recorded before the permit is released, so that a check that waits for it sees the failure
+				failed(e);
+				throw e;
+			}
 			finally
 			{
 				sessions.release();
