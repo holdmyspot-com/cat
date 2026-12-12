@@ -10,7 +10,8 @@
 
 When adding, catching, translating, or reporting a failure, lazy load `../error-handling.md`.
 
-When diagnosing the cause of a failure or unexpected result, or choosing which cause to report, lazy load
+When diagnosing the cause of a failure or unexpected result, choosing which cause to report, judging whether a
+change fixed a failure, or proposing another change after a run that should have carried the change, lazy load
 `../distinguishing-causes.md`.
 
 Before classifying a failure or other behavior as an external or upstream defect, accepting it in a baseline, or

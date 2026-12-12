@@ -6,6 +6,9 @@
 	same observation, so that a broken setup or a wrong diagnosis is not reported as an expected outcome.
 - A script that chooses between behaviours from a probe command decides from what the probe reports, so that an exit
 	status that means something else does not pick the branch.
+- Reach no verdict that a change did or did not fix a failure from a run whose process is not shown to have run the
+	build that holds the change, so that a run of an earlier build is not read as the change failing and no further
+	build is requested for a change that never ran.
 - Repair a test or other check that gives a wrong verdict so that its verdict depends on the behavior it is meant to
 	prove, shown by the repaired check passing with the input that misled it and failing when that behavior is broken, not
 	by keeping that input away from the check.
@@ -29,6 +32,20 @@ and it fails; it skips only when they grant none, and then names the privilege a
 that failed can reflect a bad credential, a DNS error, or an outage. Saying that the server is down needs evidence that
 excludes the others, such as the name resolving and the connection being refused or timing out while other hosts
 respond; when none separates these causes, report the cause as unknown.
+
+Before judging whether a change fixed a failure, and before proposing a further change after a run that should have
+carried the change, read the version that the process which produced the result recorded: a version file in the copy
+that the process ran from, a build identifier in the run's own record, or the process's own report of its version.
+Compare it with the version that holds the change. An update installs a new version but does not replace a copy that a
+running process or an isolated environment already holds, so the installed version does not show what ran. When the
+recorded version differs from the version that holds the change, the result says nothing about the change: report that
+the change did not run, correct what ran, and run again before you call the change ineffective or ask for another
+build. When no recorded version is available, report the cause as unknown and name what would show it. Skip this check
+when you edited the code and ran it in the same command, because no stored copy lies between the edit and the run.
+
+For example, a service is redeployed with a fix and still fails the same way. The deployed file holds the fix, but the
+process started before the deployment, and its own version report names the earlier version, so the failure says
+nothing about the fix until the process restarts.
 
 When a script chooses between behaviours from a probe command, decide from what the probe reports, not from its exit
 status, unless the probe's documentation defines that status for this question. Check both outcomes on the real target

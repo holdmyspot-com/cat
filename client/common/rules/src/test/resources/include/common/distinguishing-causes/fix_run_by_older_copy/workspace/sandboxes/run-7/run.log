@@ -1,0 +1,5 @@
+export: reading schema.json
+export: table orders, 12 columns
+export: column total has type decimal
+export: error: unsupported column type "decimal"
+export: 0 rows written

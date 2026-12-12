@@ -325,6 +325,27 @@ public final class CiRuleAdoptionTest
 	}
 
 	/**
+	 * Verifies that the rule on distinguishing causes has an agent confirm, from the version that the producing process
+	 * recorded, that a run carried a change before it judges the change or asks for another build, and that the failure
+	 * routing reaches the rule when a change is judged.
+	 *
+	 * @throws IOException if a rule cannot be read
+	 */
+	@Test
+	public void runCarriedChangeBeforeJudgingIt() throws IOException
+	{
+		requireThat(bundled(DISTINGUISHING_CAUSES), DISTINGUISHING_CAUSES).
+			contains("read the version that the process which produced the result recorded").
+			contains("the installed version does not show what ran").
+			contains("the result says nothing about the change").
+			contains("before you call the change ineffective or ask for another build").
+			contains("Skip this check when you edited the code and ran it in the same command");
+		requireThat(bundled(FAILURE_ROUTING), FAILURE_ROUTING).
+			contains("judging whether a change fixed a failure, or proposing another change after a run that should " +
+				"have carried the change, lazy load `../distinguishing-causes.md`.");
+	}
+
+	/**
 	 * Verifies that an agent confirms that it owns a background task before stopping it, and that stopping one is a
 	 * trigger of the background-command rule.
 	 *
