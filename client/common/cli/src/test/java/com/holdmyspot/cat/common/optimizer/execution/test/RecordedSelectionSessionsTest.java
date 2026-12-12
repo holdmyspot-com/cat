@@ -1,12 +1,17 @@
 package com.holdmyspot.cat.common.optimizer.execution.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
+import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.ToolCall;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrial;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrialsJob;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrialsProtocol;
 import com.holdmyspot.cat.common.optimizer.execution.RecordedSelectionSessions;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -15,6 +20,7 @@ import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -134,6 +140,106 @@ public final class RecordedSelectionSessionsTest
 				});
 			requireThat(responses(third.run(request)), "replayed").isEqualTo(List.of(List.of("done")));
 		}
+	}
+
+	/**
+	 * A restarted command replays an author session that took a correction turn as the corrected result, runs no author
+	 * session again, and reads the same trials as the run that stopped.
+	 *
+	 * @throws IOException          if CAT refuses the corrected output or a directory cannot be created
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void restartReplaysTheCorrectedAuthorSession() throws IOException, InterruptedException
+	{
+		// Requirement: R-L37
+		SelectionFixture fixture = new SelectionFixture();
+		EvaluatorTrialsProtocol protocol = new EvaluatorTrialsProtocol(fixture.json);
+		List<TestCase> cases = fixture.developmentCases();
+		SessionRequest request = protocol.request(Path.of("author"), PROFILE, EvaluatorTrialsJob.TUNING,
+			fixture.evaluated(), fixture.test, cases);
+		String valid = fixture.json.writeValueAsString(fixture.trials(45, cases.size()));
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path journal = cleanup.add(Files.createTempDirectory("journal"));
+			Path scratch = cleanup.add(Files.createTempDirectory("scratch"));
+			AtomicInteger paid = new AtomicInteger();
+			RecordedSelectionSessions first = new RecordedSelectionSessions(json, Yielding.fileReplacer(), journal,
+				session ->
+				{
+					paid.incrementAndGet();
+					return ScriptedAuthor.run(session, List.of(flatTrialResponse(fixture, cases), valid)).result();
+				});
+			SessionResult.Completed stopped = (SessionResult.Completed) first.run(request);
+			List<EvaluatorTrial> expected = protocol.read(stopped, EvaluatorTrialsJob.TUNING, fixture.evaluated(),
+				cases, scratch);
+			RecordedSelectionSessions restarted = new RecordedSelectionSessions(json, Yielding.fileReplacer(),
+				journal, session ->
+				{
+					throw new AssertionError("A completed session ran again");
+				});
+
+			SessionResult.Completed replayed = (SessionResult.Completed) restarted.run(request);
+
+			requireThat(paid.get(), "paid").isEqualTo(1);
+			requireThat(replayed.responses().size(), "turns").isEqualTo(2);
+			requireThat(protocol.read(replayed, EvaluatorTrialsJob.TUNING, fixture.evaluated(), cases, scratch),
+				"replayedTrials").isEqualTo(expected);
+		}
+	}
+
+	/**
+	 * A restarted command replays an author session whose corrected output was refused too, runs no author session
+	 * again, and refuses it again with the refusal of the run that stopped instead of accepting it.
+	 *
+	 * @throws IOException          if a directory cannot be created
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void restartRefusesTwiceRefusedAgain() throws IOException, InterruptedException
+	{
+		// Requirement: R-L37
+		SelectionFixture fixture = new SelectionFixture();
+		EvaluatorTrialsProtocol protocol = new EvaluatorTrialsProtocol(fixture.json);
+		List<TestCase> cases = fixture.developmentCases();
+		SessionRequest request = protocol.request(Path.of("author"), PROFILE, EvaluatorTrialsJob.TUNING,
+			fixture.evaluated(), fixture.test, cases);
+		String refused = flatTrialResponse(fixture, cases);
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path journal = cleanup.add(Files.createTempDirectory("journal"));
+			Path scratch = cleanup.add(Files.createTempDirectory("scratch"));
+			RecordedSelectionSessions first = new RecordedSelectionSessions(json, Yielding.fileReplacer(), journal,
+				session -> ScriptedAuthor.run(session, List.of(refused, refused, refused)).result());
+			SessionResult.Completed stopped = (SessionResult.Completed) first.run(request);
+			IOException expected = expectThrows(IOException.class, () -> protocol.read(stopped,
+				EvaluatorTrialsJob.TUNING, fixture.evaluated(), cases, scratch));
+			RecordedSelectionSessions restarted = new RecordedSelectionSessions(json, Yielding.fileReplacer(),
+				journal, session ->
+				{
+					throw new AssertionError("A completed session ran again");
+				});
+
+			SessionResult.Completed replayed = (SessionResult.Completed) restarted.run(request);
+
+			IOException e = expectThrows(IOException.class, () -> protocol.read(replayed, EvaluatorTrialsJob.TUNING,
+				fixture.evaluated(), cases, scratch));
+			requireThat(e.getMessage(), "message").isEqualTo(expected.getMessage());
+		}
+	}
+
+	/**
+	 * Returns an output whose trial 20 writes its trial_response as a flat list of strings.
+	 *
+	 * @param fixture the fixture
+	 * @param cases   the development test cases
+	 * @return the output
+	 */
+	private String flatTrialResponse(SelectionFixture fixture, List<TestCase> cases)
+	{
+		ObjectNode output = fixture.trials(45, cases.size());
+		((ObjectNode) output.get("trials").get(19)).set("trial_response", json.createArrayNode().add("A reply."));
+		return json.writeValueAsString(output);
 	}
 
 	/**

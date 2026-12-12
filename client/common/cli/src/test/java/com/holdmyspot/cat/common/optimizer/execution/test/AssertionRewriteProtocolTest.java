@@ -9,12 +9,15 @@ import com.holdmyspot.cat.common.optimizer.execution.AssertionRewriteProtocol;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionVerdict;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrial;
 import com.holdmyspot.cat.common.optimizer.execution.TuningRecord;
+import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
+import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -148,6 +151,75 @@ public final class AssertionRewriteProtocolTest
 	}
 
 	/**
+	 * Verifies that an author whose first output CAT refuses receives that refusal, word for word, as one more turn of
+	 * the same session, and that the corrected output is the one that CAT reads.
+	 *
+	 * @throws IOException if CAT refuses the corrected output
+	 */
+	@Test
+	public void refusedOutputGetsOneCorrectionTurn() throws IOException
+	{
+		// Requirement: R-L37
+		String refused = "not json";
+		String refusal = expectThrows(IOException.class, () -> read(SelectionFixture.completed(refused))).getMessage();
+		String valid = fixture.json.writeValueAsString(valid());
+
+		ScriptedAuthor.Session session = ScriptedAuthor.run(request(), List.of(refused, valid));
+
+		requireThat(session.sent().size(), "sent").isEqualTo(1);
+		requireThat(session.sent().getFirst(), "turn").contains(refusal).contains("complete corrected output").
+			doesNotContain("{{");
+		requireThat(read(session.result()).assertionText(), "text").isEqualTo(NEW_TEXT);
+	}
+
+	/**
+	 * Verifies that an author whose corrected output CAT also refuses gets no second correction, and that the refusal
+	 * is the one that CAT raised for the output without a correction turn.
+	 */
+	@Test
+	public void refusedTwiceKeepsTheUsualRefusal()
+	{
+		// Requirement: R-L37
+		String refused = "not json";
+		String refusal = expectThrows(IOException.class, () -> read(SelectionFixture.completed(refused))).getMessage();
+
+		ScriptedAuthor.Session session = ScriptedAuthor.run(request(), List.of(refused, refused, refused));
+
+		requireThat(session.sent().size(), "sent").isEqualTo(1);
+		IOException e = expectThrows(IOException.class, () -> read(session.result()));
+		requireThat(e.getMessage(), "message").isEqualTo(refusal);
+	}
+
+	/**
+	 * Verifies that a valid first output gets no correction turn.
+	 *
+	 * @throws IOException if CAT refuses the output
+	 */
+	@Test
+	public void validOutputGetsNoCorrectionTurn() throws IOException
+	{
+		// Requirement: R-L37
+		String valid = fixture.json.writeValueAsString(valid());
+
+		ScriptedAuthor.Session session = ScriptedAuthor.run(request(), List.of(valid));
+
+		requireThat(session.sent(), "sent").isEmpty();
+		requireThat(session.result().responses().size(), "responses").isEqualTo(1);
+		requireThat(read(session.result()).assertionText(), "text").isEqualTo(NEW_TEXT);
+	}
+
+	/**
+	 * Returns the request of the session.
+	 *
+	 * @return the request
+	 */
+	private SessionRequest request()
+	{
+		return protocol.request(Path.of("author"), SelectionFixture.AUTHORING, fixture.evaluated(), trials,
+			fixture.test, fixture.developmentCases());
+	}
+
+	/**
 	 * Verifies that a change to a valid output is refused with a message that contains a fragment.
 	 *
 	 * @param change   changes the output
@@ -187,8 +259,19 @@ public final class AssertionRewriteProtocolTest
 	 */
 	private AssertionRewrite read(ObjectNode output) throws IOException
 	{
-		return protocol.read(SelectionFixture.completed(fixture.json.writeValueAsString(output)),
-			SelectionFixture.ORIGINAL_TEXT, trials);
+		return read(SelectionFixture.completed(fixture.json.writeValueAsString(output)));
+	}
+
+	/**
+	 * Reads a completed session.
+	 *
+	 * @param result the session
+	 * @return the rewrite
+	 * @throws IOException if CAT refuses the output
+	 */
+	private AssertionRewrite read(SessionResult.Completed result) throws IOException
+	{
+		return protocol.read(result, SelectionFixture.ORIGINAL_TEXT, trials);
 	}
 
 	/**

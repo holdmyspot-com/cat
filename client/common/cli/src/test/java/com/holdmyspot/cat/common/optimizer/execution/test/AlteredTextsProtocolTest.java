@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.execution.AlteredText;
 import com.holdmyspot.cat.common.optimizer.execution.AlteredTextsProtocol;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
+import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -132,6 +133,74 @@ public final class AlteredTextsProtocolTest
 	}
 
 	/**
+	 * Verifies that an author whose first output CAT refuses receives that refusal, word for word, as one more turn of
+	 * the same session, and that the corrected output is the one that CAT reads.
+	 *
+	 * @throws IOException if CAT refuses the corrected output
+	 */
+	@Test
+	public void refusedOutputGetsOneCorrectionTurn() throws IOException
+	{
+		// Requirement: R-L37
+		String refused = "Here are the altered texts.";
+		String refusal = expectThrows(IOException.class, () -> read(SelectionFixture.completed(refused))).getMessage();
+		String valid = fixture.json.writeValueAsString(valid());
+
+		ScriptedAuthor.Session session = ScriptedAuthor.run(request(), List.of(refused, valid));
+
+		requireThat(session.sent().size(), "sent").isEqualTo(1);
+		requireThat(session.sent().getFirst(), "turn").contains(refusal).contains("complete corrected output").
+			doesNotContain("{{");
+		requireThat(read(session.result()).size(), "texts").isEqualTo(2);
+	}
+
+	/**
+	 * Verifies that an author whose corrected output CAT also refuses gets no second correction, and that the refusal
+	 * is the one that CAT raised for the output without a correction turn.
+	 */
+	@Test
+	public void refusedTwiceKeepsTheUsualRefusal()
+	{
+		// Requirement: R-L37
+		String refused = "Here are the altered texts.";
+		String refusal = expectThrows(IOException.class, () -> read(SelectionFixture.completed(refused))).getMessage();
+
+		ScriptedAuthor.Session session = ScriptedAuthor.run(request(), List.of(refused, refused, refused));
+
+		requireThat(session.sent().size(), "sent").isEqualTo(1);
+		IOException e = expectThrows(IOException.class, () -> read(session.result()));
+		requireThat(e.getMessage(), "message").isEqualTo(refusal);
+	}
+
+	/**
+	 * Verifies that a valid first output gets no correction turn.
+	 *
+	 * @throws IOException if CAT refuses the output
+	 */
+	@Test
+	public void validOutputGetsNoCorrectionTurn() throws IOException
+	{
+		// Requirement: R-L37
+		String valid = fixture.json.writeValueAsString(valid());
+
+		ScriptedAuthor.Session session = ScriptedAuthor.run(request(), List.of(valid));
+
+		requireThat(session.sent(), "sent").isEmpty();
+		requireThat(session.result().responses().size(), "responses").isEqualTo(1);
+		requireThat(read(session.result()).size(), "texts").isEqualTo(2);
+	}
+
+	/**
+	 * Returns the request of the session.
+	 *
+	 * @return the request
+	 */
+	private SessionRequest request()
+	{
+		return protocol.request(Path.of("author"), SelectionFixture.AUTHORING, fixture.evaluated());
+	}
+
+	/**
 	 * Returns a valid output with two altered texts.
 	 *
 	 * @return the output
@@ -156,7 +225,18 @@ public final class AlteredTextsProtocolTest
 	 */
 	private List<AlteredText> read(ObjectNode output) throws IOException
 	{
-		return protocol.read(SelectionFixture.completed(fixture.json.writeValueAsString(output)),
-			SelectionFixture.ORIGINAL_TEXT);
+		return read(SelectionFixture.completed(fixture.json.writeValueAsString(output)));
+	}
+
+	/**
+	 * Reads a completed session for the fixture's assertion.
+	 *
+	 * @param result the session
+	 * @return the altered texts
+	 * @throws IOException if CAT refuses the output
+	 */
+	private List<AlteredText> read(SessionResult.Completed result) throws IOException
+	{
+		return protocol.read(result, SelectionFixture.ORIGINAL_TEXT);
 	}
 }

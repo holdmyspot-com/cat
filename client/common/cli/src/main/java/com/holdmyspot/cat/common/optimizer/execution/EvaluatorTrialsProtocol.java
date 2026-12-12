@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.execution;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionExamples;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
@@ -10,9 +11,11 @@ import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.SchemaValidator;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
+import com.holdmyspot.cat.common.optimizer.contract.TestWorkspace;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.evidence.ActivityFile;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.EvaluatorTrialsPrompt;
+import com.holdmyspot.cat.common.optimizer.port.FollowUp;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
@@ -34,6 +37,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 import tools.jackson.databind.JsonNode;
@@ -54,6 +58,7 @@ public final class EvaluatorTrialsProtocol
 	private final JsonMapper json;
 	private final EvaluatorTrialsPrompt prompt;
 	private final JsonResponse responses;
+	private final SelectionCorrection correction = new SelectionCorrection();
 
 	/**
 	 * Creates the protocol.
@@ -108,8 +113,7 @@ public final class EvaluatorTrialsProtocol
 		requireThat(directory, "directory").isNotNull();
 		requireThat(profile, "profile").isNotNull();
 		String turn = prompt.render(job, assertion, test, cases);
-		return new SessionRequest(SessionRole.EVALUATOR_TRIALS_AUTHOR, Part.DEVELOPMENT, directory, List.of(turn),
-			List.of(), TIME_LIMIT, profile);
+		return authorRequest(directory, profile, turn, job, assertion, cases);
 	}
 
 	/**
@@ -133,8 +137,7 @@ public final class EvaluatorTrialsProtocol
 		requireThat(directory, "directory").isNotNull();
 		requireThat(profile, "profile").isNotNull();
 		String turn = prompt.renderReplacementSet(job, assertion, test, cases, unmoved);
-		return new SessionRequest(SessionRole.EVALUATOR_TRIALS_AUTHOR, Part.DEVELOPMENT, directory, List.of(turn),
-			List.of(), TIME_LIMIT, profile);
+		return authorRequest(directory, profile, turn, job, assertion, cases);
 	}
 
 	/**
@@ -157,8 +160,58 @@ public final class EvaluatorTrialsProtocol
 		requireThat(directory, "directory").isNotNull();
 		requireThat(profile, "profile").isNotNull();
 		String turn = prompt.renderReplacement(assertion, test, cases, trialClass, kind);
+		return authorRequest(directory, profile, turn, EvaluatorTrialsJob.REPLACEMENT, assertion, cases);
+	}
+
+	/**
+	 * Builds the request of a session that writes evaluator trials. If CAT refuses the author's output, the request
+	 * sends the refusal as one more turn of the session. The refusal is the one that selection raises when it reads the
+	 * output, except that a trial of a job that sets repeated trials apart is never refused for repeating an earlier
+	 * trial, because the correction turn does not know the earlier trials.
+	 *
+	 * @param directory the existing, empty directory that the session works in
+	 * @param profile   the profile that the contract author's sessions run in
+	 * @param turn      the turn that asks for the trials
+	 * @param job       the job that the session does
+	 * @param assertion the evaluated assertion
+	 * @param cases     the development test cases
+	 * @return the request
+	 */
+	private SessionRequest authorRequest(Path directory, TrialProfile profile, String turn, EvaluatorTrialsJob job,
+		EvaluatedAssertion assertion, List<TestCase> cases)
+	{
+		FollowUp correct = correction.followUp(result -> checkTrials(result, job, assertion, cases));
 		return new SessionRequest(SessionRole.EVALUATOR_TRIALS_AUTHOR, Part.DEVELOPMENT, directory, List.of(turn),
-			List.of(), TIME_LIMIT, profile);
+			List.of(), TIME_LIMIT, profile, TestWorkspace.NONE, List.of(), Optional.of(correct));
+	}
+
+	/**
+	 * Reads the evaluator trials of a session the way that selection does, to find out whether CAT refuses them. A
+	 * tuning job refuses a trial that repeats another trial of the response, and the other jobs set it apart.
+	 *
+	 * @param result    the completed session
+	 * @param job       the job that the session did
+	 * @param assertion the evaluated assertion
+	 * @param cases     the development test cases
+	 * @throws IOException if CAT refuses the output
+	 * @throws UncheckedIOException if the scratch directory cannot be created
+	 */
+	private void checkTrials(SessionResult.Completed result, EvaluatorTrialsJob job, EvaluatedAssertion assertion,
+		List<TestCase> cases) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path scratch;
+			try
+			{
+				scratch = cleanup.add(Files.createTempDirectory("evaluator-trials-correction-"));
+			}
+			catch (IOException e)
+			{
+				throw new UncheckedIOException(e);
+			}
+			readTrials(result, job, assertion, cases, scratch, new HashMap<>(), job != EvaluatorTrialsJob.TUNING);
+		}
 	}
 
 	/**

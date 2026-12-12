@@ -1256,7 +1256,13 @@ decided, in every trial of every purpose (user ruling, 2026-11-16). Every
 trial runs as one invocation of the harness for its whole turn sequence.
 
 An evaluator or contract author output that does not match its schema is an infrastructure failure, after the contract
-author's one correction turn ([§6.1](#61-derivation-and-confirmation)). A prompt author session has up to two turns
+author's one correction turn ([§6.1](#61-derivation-and-confirmation)). Every contract author session of evaluator
+selection has that one turn: the sessions that write evaluator trials (tuning, a replacement set and a replacement
+trial), the session that writes altered texts and the session that rewrites an assertion. When CAT refuses such a
+session's output, it sends the refusal, word for word as it would raise it, as one more turn of the same session and
+asks for the complete corrected output only. Only if the corrected output is refused too does the selection fail, with
+the refusal of that output. A valid first output gets no extra turn and is recorded as it is; a session that took the
+turn is recorded with both outputs and replays as the corrected result. A prompt author session has up to two turns
 after the brief. The prompt author's reply to the brief is one sentence that says its edits are finished. The first
 turn lists the changed hunks that CAT found in the session's edits, each under the id that CAT assigned to it with its
 removed and added lines, the `id` of each requirement of the contract and the report schema, and asks for the report,

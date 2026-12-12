@@ -6,9 +6,11 @@ import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.SchemaValidator;
+import com.holdmyspot.cat.common.optimizer.contract.TestWorkspace;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.AssertionRewritePrompt;
+import com.holdmyspot.cat.common.optimizer.port.FollowUp;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
@@ -23,6 +25,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -41,6 +44,7 @@ public final class AssertionRewriteProtocol
 	private final AssertionRewritePrompt prompt;
 	private final JsonResponse responses;
 	private final SchemaValidator schema;
+	private final SelectionCorrection correction = new SelectionCorrection();
 
 	/**
 	 * Creates the protocol.
@@ -69,7 +73,8 @@ public final class AssertionRewriteProtocol
 	}
 
 	/**
-	 * Builds the request that asks the contract author to settle the disagreements.
+	 * Builds the request that asks the contract author to settle the disagreements. If CAT refuses the author's output,
+	 * the request sends the refusal as one more turn of the session.
 	 *
 	 * @param directory the existing, empty directory that the session works in
 	 * @param profile   the profile that the contract author's sessions run in
@@ -86,8 +91,9 @@ public final class AssertionRewriteProtocol
 		requireThat(directory, "directory").isNotNull();
 		requireThat(profile, "profile").isNotNull();
 		String turn = prompt.render(assertion, trials, test, cases);
+		FollowUp correct = correction.followUp(result -> read(result, assertion.assertion().statement(), trials));
 		return new SessionRequest(SessionRole.ASSERTION_REWRITER, Part.DEVELOPMENT, directory, List.of(turn),
-			List.of(), TIME_LIMIT, profile);
+			List.of(), TIME_LIMIT, profile, TestWorkspace.NONE, List.of(), Optional.of(correct));
 	}
 
 	/**

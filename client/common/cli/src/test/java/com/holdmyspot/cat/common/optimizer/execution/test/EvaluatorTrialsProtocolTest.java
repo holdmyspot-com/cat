@@ -9,6 +9,9 @@ import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrial;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrialsJob;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrialsProtocol;
+import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
+import com.holdmyspot.cat.common.optimizer.port.SessionResult;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -229,6 +232,123 @@ public final class EvaluatorTrialsProtocolTest
 	}
 
 	/**
+	 * Returns the requests of the three sessions that write evaluator trials, with the job that each one does and the
+	 * trials that a valid answer holds.
+	 *
+	 * @return each request's name, its request and the job
+	 */
+	@DataProvider
+	public Object[][] authorRequests()
+	{
+		EvaluatedAssertion assertion = fixture.evaluated();
+		Path directory = Path.of("author");
+		return new Object[][]
+			{
+				{"tuning", protocol.request(directory, SelectionFixture.AUTHORING, EvaluatorTrialsJob.TUNING, assertion,
+					fixture.test, cases), EvaluatorTrialsJob.TUNING, 45},
+				{"replacementSet", protocol.requestReplacementSet(directory, SelectionFixture.AUTHORING,
+					EvaluatorTrialsJob.ASSERTION_CERTIFICATION, assertion, fixture.test, cases, List.of("Altered text.")),
+					EvaluatorTrialsJob.ASSERTION_CERTIFICATION, 59},
+				{"replacement", protocol.requestReplacement(directory, SelectionFixture.AUTHORING, assertion, fixture.test,
+					cases, fixture.classes().getFirst(), EvaluatorTrial.Kind.CLEAR_PASS), EvaluatorTrialsJob.REPLACEMENT, 1}
+			};
+	}
+
+	/**
+	 * Verifies that an author whose first output CAT refuses receives that refusal, word for word, as one more turn of
+	 * the same session, and that the corrected output is the one that CAT reads.
+	 *
+	 * @param name    the request's name
+	 * @param request the request
+	 * @param job     the job that the request asks for
+	 * @param count   the number of trials that a valid answer holds
+	 * @throws IOException if a directory fails
+	 */
+	@Test(dataProvider = "authorRequests")
+	public void refusedOutputGetsOneCorrectionTurn(String name, SessionRequest request, EvaluatorTrialsJob job, int count)
+		throws IOException
+	{
+		// Requirement: R-L37
+		String refused = flatTrialResponse(count);
+		String refusal = expectThrows(IOException.class, () -> read(SelectionFixture.completed(refused), job)).
+			getMessage();
+		String valid = fixture.json.writeValueAsString(fixture.trials(count, cases.size()));
+
+		ScriptedAuthor.Session session = ScriptedAuthor.run(request, List.of(refused, valid));
+
+		requireThat(session.sent().size(), name).isEqualTo(1);
+		requireThat(session.sent().getFirst(), name).contains(refusal).contains("complete corrected output").
+			doesNotContain("{{");
+		requireThat(read(session.result(), job).size(), name).isEqualTo(count);
+	}
+
+	/**
+	 * Verifies that an author whose corrected output CAT also refuses gets no second correction, and that the refusal
+	 * is the one that CAT raised for the output without a correction turn.
+	 *
+	 * @param name    the request's name
+	 * @param request the request
+	 * @param job     the job that the request asks for
+	 * @param count   the number of trials that a valid answer holds
+	 */
+	@Test(dataProvider = "authorRequests")
+	public void refusedTwiceKeepsTheUsualRefusal(String name, SessionRequest request, EvaluatorTrialsJob job,
+		int count)
+	{
+		// Requirement: R-L37
+		String refused = flatTrialResponse(count);
+		String refusal = expectThrows(IOException.class, () -> read(SelectionFixture.completed(refused), job)).
+			getMessage();
+
+		ScriptedAuthor.Session session = ScriptedAuthor.run(request, List.of(refused, refused, refused));
+
+		requireThat(session.sent().size(), name).isEqualTo(1);
+		IOException e = expectThrows(IOException.class, () -> read(session.result(), job));
+		requireThat(e.getMessage(), name).isEqualTo(refusal);
+	}
+
+	/**
+	 * Verifies that a valid first output gets no correction turn.
+	 *
+	 * @param name    the request's name
+	 * @param request the request
+	 * @param job     the job that the request asks for
+	 * @param count   the number of trials that a valid answer holds
+	 * @throws IOException if a directory fails
+	 */
+	@Test(dataProvider = "authorRequests")
+	public void validOutputGetsNoCorrectionTurn(String name, SessionRequest request, EvaluatorTrialsJob job, int count)
+		throws IOException
+	{
+		// Requirement: R-L37
+		String valid = fixture.json.writeValueAsString(fixture.trials(count, cases.size()));
+
+		ScriptedAuthor.Session session = ScriptedAuthor.run(request, List.of(valid));
+
+		requireThat(session.sent(), name).isEmpty();
+		requireThat(session.result().responses().size(), name).isEqualTo(1);
+		requireThat(read(session.result(), job).size(), name).isEqualTo(count);
+	}
+
+	/**
+	 * Returns an output whose trial 20 writes its trial_response as a flat list of strings.
+	 *
+	 * @param count the number of trials
+	 * @return the output
+	 */
+	private String flatTrialResponse(int count)
+	{
+		ObjectNode output = fixture.trials(count, cases.size());
+		ArrayNode flat = fixture.json.createArrayNode();
+		flat.add("A reply.");
+		if (count > 19)
+			((ObjectNode) output.get("trials").get(19)).set("trial_response", flat);
+		else
+			((ObjectNode) output.get("trials").get(0)).set("trial_response", flat);
+		return fixture.json.writeValueAsString(output);
+	}
+
+	/**
 	 * Verifies that a change to the first trial is refused with a message that contains a fragment.
 	 *
 	 * @param change   changes the first trial
@@ -292,11 +412,42 @@ public final class EvaluatorTrialsProtocolTest
 	private List<EvaluatorTrial> read(ObjectNode output, EvaluatorTrialsJob job, EvaluatedAssertion assertion)
 		throws IOException
 	{
+		return read(SelectionFixture.completed(fixture.json.writeValueAsString(output)), job, assertion);
+	}
+
+	/**
+	 * Reads a completed session of the response assertion the way that selection reads it: a tuning job refuses a
+	 * trial that repeats another, and the other jobs set it apart.
+	 *
+	 * @param result the session
+	 * @param job    the job
+	 * @return the trials
+	 * @throws IOException if CAT refuses the output
+	 */
+	private List<EvaluatorTrial> read(SessionResult.Completed result, EvaluatorTrialsJob job) throws IOException
+	{
+		return read(result, job, fixture.evaluated());
+	}
+
+	/**
+	 * Reads a completed session the way that selection reads it: a tuning job refuses a trial that repeats another, and
+	 * the other jobs set it apart.
+	 *
+	 * @param result    the session
+	 * @param job       the job
+	 * @param assertion the assertion
+	 * @return the trials
+	 * @throws IOException if CAT refuses the output
+	 */
+	private List<EvaluatorTrial> read(SessionResult.Completed result, EvaluatorTrialsJob job,
+		EvaluatedAssertion assertion) throws IOException
+	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path scratch = cleanup.add(Files.createTempDirectory("evaluator-trials"));
-			return protocol.read(SelectionFixture.completed(fixture.json.writeValueAsString(output)), job, assertion,
-				cases, scratch);
+			if (job == EvaluatorTrialsJob.TUNING)
+				return protocol.read(result, job, assertion, cases, scratch);
+			return protocol.readRepeating(result, job, assertion, cases, scratch, List.of()).trials();
 		}
 	}
 }
