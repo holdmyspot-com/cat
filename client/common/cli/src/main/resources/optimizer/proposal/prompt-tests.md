@@ -232,7 +232,8 @@ mark, and no period followed by whitespace or ending the outcome.
 
 Write a built-in tool's name followed by its arguments, separated by spaces. Write an argument that contains a space or
 a double quote in double quotes, with `\"` for a quote and `\\` for a backslash. An argument may contain placeholders,
-and a regular expression matches an inserted value literally. A built-in tool that examines replies examines every
+and a regular expression matches an inserted value literally, so bound a value that can be part of a longer one,
+such as `\b{{queue}}\b`. A built-in tool that examines replies examines every
 assistant message of every turn, including interim messages, unless its first argument is `turn=<n>`, which examines
 only the reply to turn n, counted from 1.
 

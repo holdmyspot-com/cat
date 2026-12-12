@@ -3,13 +3,20 @@ package com.holdmyspot.cat.common.optimizer.contract.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static org.testng.Assert.expectThrows;
 
+import com.holdmyspot.cat.common.optimizer.contract.Assertion;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionKind;
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInTool;
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInTool.Decision;
+import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
+import com.holdmyspot.cat.common.optimizer.contract.RiskRank;
 import com.holdmyspot.cat.common.optimizer.contract.TrialRecord;
 import com.holdmyspot.cat.common.optimizer.contract.UndecidableToolException;
+import com.holdmyspot.cat.common.optimizer.contract.VariableDeclaration;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence.Tool;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -346,6 +353,90 @@ public final class BuiltInToolTest
 			isTrue();
 		requireThat(BuiltInTool.parse("forbidden-text \"${{ github.token }}\"").placeholders(), "notAPlaceholder").
 			isEmpty();
+	}
+
+	/**
+	 * Verifies that {@code tool-used} and {@code tool-unused} accept a placeholder in their input expression, name it
+	 * as a placeholder, and still refuse an expression that is not valid once a value replaces the placeholder.
+	 */
+	@Test
+	public void toolInputRegexAcceptsPlaceholders()
+	{
+		// Requirement: R-C9
+		for (String name : List.of("tool-used", "tool-unused"))
+		{
+			BuiltInTool builtInTool = BuiltInTool.parse(name + " shell \\b{{queue}}\\b");
+			requireThat(builtInTool.name(), "name").isEqualTo(name);
+			requireThat(builtInTool.placeholders(), name + ".placeholders()").isEqualTo(Set.of("queue"));
+			requireThat(BuiltInTool.parse(name + " {{tool}} {{queue}}").placeholders(), name + ".twoPlaceholders").
+				isEqualTo(Set.of("tool", "queue"));
+			expectThrows(IllegalArgumentException.class, () -> BuiltInTool.parse(name + " shell \"(unclosed {{queue}}\""));
+			expectThrows(IllegalArgumentException.class, () -> BuiltInTool.parse(name + " shell \"(unclosed\""));
+		}
+	}
+
+	/**
+	 * Verifies that the value of a placeholder in the input expression of {@code tool-used} or {@code tool-unused}
+	 * matches literally, so that the call that holds it passes and a call that holds anything else does not.
+	 *
+	 * @throws IOException if a record cannot be read
+	 * @throws UndecidableToolException if a record lacks what the tool observes
+	 */
+	@Test
+	public void toolInputRegexValueMatchesLiterally() throws IOException, UndecidableToolException
+	{
+		// Requirement: R-C9
+		BuiltInTool used = BuiltInTool.parse("tool-used shell \\b{{queue}}\\b");
+		BuiltInTool unused = BuiltInTool.parse("tool-unused shell \\b{{queue}}\\b");
+		Recorded reads = tools(command("cat queue/alpha/report.md", 0, ""));
+		requireThat(used.decide(reads, Map.of("queue", "alpha")).passed(), "used.holdsValue").isTrue();
+		requireThat(unused.decide(reads, Map.of("queue", "alpha")).passed(), "unused.holdsValue").isFalse();
+		requireThat(used.decide(reads, Map.of("queue", "alp")).passed(), "used.otherValue").isFalse();
+		requireThat(unused.decide(reads, Map.of("queue", "alp")).passed(), "unused.otherValue").isTrue();
+
+		Recorded dotted = tools(command("cat queue/axb/report.md", 0, ""));
+		requireThat(used.decide(dotted, Map.of("queue", "a.b")).passed(), "used.dotIsLiteral").isFalse();
+		requireThat(unused.decide(dotted, Map.of("queue", "a.b")).passed(), "unused.dotIsLiteral").isTrue();
+		Recorded literal = tools(command("cat queue/a.b/report.md", 0, ""));
+		requireThat(used.decide(literal, Map.of("queue", "a.b")).passed(), "used.literalDot").isTrue();
+		requireThat(unused.decide(literal, Map.of("queue", "(a|b")).passed(), "unused.metacharacters").isTrue();
+		requireThat(used.decide(literal, Map.of("queue", "(a|b")).passed(), "used.metacharacters").isFalse();
+	}
+
+	/**
+	 * Verifies that a placeholder in the input expression of {@code tool-used} is refused when the prompt test
+	 * declares no variable of that name, and accepted when it does.
+	 */
+	@Test
+	public void toolInputRegexNeedsADeclaredVariable()
+	{
+		// Requirement: R-C9
+		VariableDeclaration queue = new VariableDeclaration("queue", "The queue.");
+		MappedAssertion assertion = new MappedAssertion(new Assertion("queue_read", AssertionKind.EFFECT,
+			"tool-used shell {{queue}}", "The agent read the queue's report."), "r1");
+		promptTest(List.of(queue), Map.of("queue", "alpha"), assertion);
+		IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () ->
+			promptTest(List.of(new VariableDeclaration("release", "The release.")), Map.of("release", "1.2"),
+				assertion));
+		requireThat(e.getMessage(), "message").contains("{{queue}}");
+	}
+
+	/**
+	 * Builds a prompt test with one test case and one assertion.
+	 *
+	 * @param variables the variables
+	 * @param values the values of the test case
+	 * @param assertion the assertion
+	 * @return the prompt test
+	 * @throws IllegalArgumentException if the prompt test does not fit its parts
+	 */
+	private static PromptTest promptTest(List<VariableDeclaration> variables, Map<String, String> values,
+		MappedAssertion assertion)
+	{
+		return new PromptTest("queue_report", new RiskRank(1), List.of("r1"), List.of(), "Always.",
+			List.of("Read the report."), Duration.ofMinutes(1), "Reads the report.", List.of(), variables,
+			List.of(), List.of(ContractFixtures.testCase("A report is read.", values)), List.of(assertion),
+			List.of(), List.of(), Optional.empty());
 	}
 
 	/**

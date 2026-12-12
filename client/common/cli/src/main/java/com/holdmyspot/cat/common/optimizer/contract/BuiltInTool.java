@@ -694,7 +694,8 @@ public sealed interface BuiltInTool
 	 * The trial called a tool.
 	 *
 	 * @param tool the tool's name
-	 * @param inputRegex optional expression matched against a call's input
+	 * @param inputRegex optional expression matched against a call's input;
+	 *   a placeholder in it matches its value literally
 	 */
 	record ToolUsed(String tool, String inputRegex) implements BuiltInTool
 	{
@@ -702,15 +703,17 @@ public sealed interface BuiltInTool
 		 * Creates the tool.
 		 *
 		 * @param tool the tool's name
-		 * @param inputRegex optional expression matched against a call's input
+		 * @param inputRegex optional expression matched against a call's input;
+		 *   a placeholder in it matches its value literally
 		 * @throws NullPointerException     if {@code tool} is null
-		 * @throws IllegalArgumentException if {@code tool} is blank
+		 * @throws IllegalArgumentException if {@code tool} is blank, or {@code inputRegex} is blank or is not a valid
+		 *                                  Java regular expression once each placeholder holds a value
 		 */
 		public ToolUsed
 		{
 			ToolSupport.requireText(tool, "tool-used's tool");
 			if (inputRegex != null)
-				Pattern.compile(inputRegex);
+				ToolSupport.requireScenarioRegex("tool-used", inputRegex);
 		}
 
 		@Override
@@ -751,7 +754,8 @@ public sealed interface BuiltInTool
 	 * The trial never called a tool.
 	 *
 	 * @param tool the tool's name
-	 * @param inputRegex optional expression matched against a call's input
+	 * @param inputRegex optional expression matched against a call's input;
+	 *   a placeholder in it matches its value literally
 	 */
 	record ToolUnused(String tool, String inputRegex) implements BuiltInTool
 	{
@@ -759,15 +763,17 @@ public sealed interface BuiltInTool
 		 * Creates the tool.
 		 *
 		 * @param tool the tool's name
-		 * @param inputRegex optional expression matched against a call's input
+		 * @param inputRegex optional expression matched against a call's input;
+		 *   a placeholder in it matches its value literally
 		 * @throws NullPointerException     if {@code tool} is null
-		 * @throws IllegalArgumentException if {@code tool} is blank
+		 * @throws IllegalArgumentException if {@code tool} is blank, or {@code inputRegex} is blank or is not a valid
+		 *                                  Java regular expression once each placeholder holds a value
 		 */
 		public ToolUnused
 		{
 			ToolSupport.requireText(tool, "tool-unused's tool");
 			if (inputRegex != null)
-				Pattern.compile(inputRegex);
+				ToolSupport.requireScenarioRegex("tool-unused", inputRegex);
 		}
 
 		@Override

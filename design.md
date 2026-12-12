@@ -3917,7 +3917,8 @@ its own unit tests verify, and no user or model writes their code: a prompt test
 The `tool` key names CAT's built-in tool, not a tool of the trial agent; an assertion's prose may still describe the
 agent's tools, such as "the agent used the Read tool". Arguments are separated by spaces; an argument that contains a
 space or a double quote is written in double quotes, with `\"` and `\\` escapes. CAT replaces placeholders in each
-argument after splitting, so a value with spaces stays one argument. A response tool examines
+argument after splitting, so a value with spaces stays one argument, and a value that CAT inserts into a
+regular expression matches literally, whatever characters it holds. A response tool examines
 every turn response of every turn, each turn's responses read as a whole, in order, unless its first argument is `turn=<n>`, which examines only turn `n`.
 
 | Built-in tool | Passes when |
