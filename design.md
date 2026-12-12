@@ -2165,7 +2165,9 @@ configuration. A prompt test whose agent must search, read or build the project'
 searches. CAT reads every link's target when it checks the proposal and records it with the prompt test, so every trial
 of the prompt test receives the same copy. Every trial already receives its candidate's version of each prompt file, so
 confirmation refuses a link that would copy one in its place. The proposal lists each prompt test's workspace files and
-links for the user to review. Control trials and candidate trials of one prompt test receive the same workspace files,
+links for the user to review, giving the content of a file that the contract author wrote and, for a copy that a link
+reaches, only the project file that it is copied from and the link, so that no copy of a project file reads as authored
+content. Control trials and candidate trials of one prompt test receive the same workspace files,
 and each trial's baseline Git commit holds them (the initial project, below). A trial that needs a file its prompt
 test does not provide fails like any other trial, so the guard pilot shows the missing file before confirmation. The
 plugin copies and the prompt measurement read the base source, since no workspace file reaches a plugin or the prompt.

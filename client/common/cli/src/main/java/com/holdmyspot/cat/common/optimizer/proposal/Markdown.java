@@ -595,8 +595,9 @@ public final class Markdown
 
 	/**
 	 * Shows the files that a test writes into each trial's workspace: one that the contract author created with its
-	 * content, and one of a recorded prompt test by the file that it is copied from, whose changes the test's
-	 * difference from the recorded files shows.
+	 * content, one that a link of the test's workspace reaches by the project file and the link that it is copied
+	 * through, without content, and one of a recorded prompt test by the file that it is copied from, whose changes the
+	 * test's difference from the recorded files shows.
 	 *
 	 * @param test the prompt test
 	 */
@@ -616,6 +617,13 @@ public final class Markdown
 			{
 				text.append("  - `").append(workspaceFile.path()).append("`, a link to `").append(workspaceFile.content()).
 					append("`\n");
+				continue;
+			}
+			String linkPath = linkOf(test, workspaceFile);
+			if (linkPath != null)
+			{
+				text.append("  - `").append(workspaceFile.path()).append("`, copied from the project file `").
+					append(workspaceFile.source()).append("` through the link `").append(linkPath).append("`\n");
 				continue;
 			}
 			if (!workspaceFile.source().isEmpty() && !created)
@@ -639,6 +647,27 @@ public final class Markdown
 				text.append("    ").append(line).append('\n');
 			text.append("    ").append(fence).append("\n\n");
 		}
+	}
+
+	/**
+	 * Returns the link of a prompt test's {@code workspace} directory that a workspace file is a copy
+	 * through, so that the file is shown as a copy of a project file and not as content that the contract author wrote.
+	 *
+	 * @param test          the prompt test
+	 * @param workspaceFile one of the test's workspace files
+	 * @return the link's path below {@code workspace}, or {@code null} if the contract author wrote
+	 *   the file or the file is not a copy of a project file that a link reaches
+	 */
+	private static String linkOf(PromptTest test, WorkspaceFile workspaceFile)
+	{
+		if (workspaceFile.source().isEmpty() || test.draft().isEmpty())
+			return null;
+		for (String link : test.draft().get().copiedLinks().keySet())
+		{
+			if (workspaceFile.path().equals(link) || workspaceFile.path().startsWith(link + "/"))
+				return link;
+		}
+		return null;
 	}
 
 	/**

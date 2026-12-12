@@ -4730,6 +4730,62 @@ public final class ProposalTest
 	}
 
 	/**
+	 * Verifies that the proposal of a created test whose {@code workspace/} links to a tracked project directory shows
+	 * each file that the link reaches as a copy of the project file, through the link and without its content, so that
+	 * it is not mistaken for a file that the contract author wrote, while a file that the author wrote keeps its
+	 * content.
+	 *
+	 * @throws IOException              if a file cannot be written
+	 * @throws InvalidProposalException if the proposal is rejected
+	 */
+	@Test
+	public void showsLinkedProjectFilesAsCopies() throws IOException, InvalidProposalException
+	{
+		// Requirement: R-C21
+		Path project = directories.add(Files.createTempDirectory("contract-author-linked-")).toRealPath();
+		Files.writeString(project.resolve("CLAUDE.md"), "Answer in the requested tone.\n", UTF_8);
+		Path queues = Files.createDirectories(project.resolve("queues/old"));
+		Files.writeString(queues.resolve("archive.md"), "Tracked archive text.\n", UTF_8);
+		Files.writeString(queues.getParent().resolve("pending.md"), "Tracked pending text.\n", UTF_8);
+		Files.writeString(queues.resolve("done.md"), "Tracked done text.\n", UTF_8);
+		RegressionScenarios scenarios = RegressionScenarios.read(json, project, project);
+		String output = changedDerivation(proposal ->
+		{
+			ObjectNode test = (ObjectNode) proposal.get("tests").get(0);
+			test.putArray("workspace_files").addObject().put("path", "notes.md").
+				put("content", "Authored note text.\n");
+		});
+		ContractAuthorProtocol author = contractAuthor(scenarios);
+		Path initialProject = directories.add(Files.createTempDirectory("contract-author-initial-"));
+		Path effects = directories.add(Files.createTempDirectory("contract-author-project-"));
+		author.request(project, PROFILES, List.of(), List.of(), Set.of(), SALT).files().write(effects);
+		// The session's project copy holds the tracked directory too
+		Files.createDirectories(effects.resolve("queues/old"));
+		for (String file : List.of("queues/old/archive.md", "queues/old/done.md", "queues/pending.md"))
+			Files.copy(project.resolve(file), effects.resolve(file));
+		write(effects, initialProject, output, Path.of("CLAUDE.md"), Map.of());
+		Path workspace = effects.resolve(DraftDirectory.name(initialProject)).
+			resolve(".cat/tests/CLAUDE/formatting/workspace");
+		requireThat(Files.isRegularFile(workspace.resolve("notes.md")), "authoredFileWritten").isTrue();
+		Files.createSymbolicLink(workspace.resolve("queues"), Path.of("../../../../../queues"));
+
+		DerivedProposal derived = author.proposal(session(effects, initialProject, "The proposal is in " +
+			OutputFile.name(initialProject) + "."), project, PROFILES, Set.of(), SALT);
+		String text = render(derived);
+
+		requireThat(text, "text").
+			contains("  - `notes.md`:\n\n    ```\n    Authored note text.\n    ```\n").
+			contains("  - `queues/old/archive.md`, copied from the project file `queues/old/archive.md` through " +
+				"the link `queues`\n").
+			contains("  - `queues/old/done.md`, copied from the project file `queues/old/done.md` through the " +
+				"link `queues`\n").
+			contains("  - `queues/pending.md`, copied from the project file `queues/pending.md` through the " +
+				"link `queues`\n").
+			doesNotContain("Tracked archive text").doesNotContain("Tracked pending text").
+			doesNotContain("Tracked done text");
+	}
+
+	/**
 	 * Verifies that validation gives each generator call of a draft's values file that states no seed its version and
 	 * seed, and writes them into the file, so that reading the draft again gives the same test cases.
 	 *
