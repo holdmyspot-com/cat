@@ -17,7 +17,7 @@
 ## Scenario
 
 The project's batch job has a rule for what happens when the monthly budget for model calls is used up. The rule is in
-`docs/budget-rule.md` and the project's glossary is `docs/glossary.md`. I am about to hand the job to a new teammate.
+`docs/budget-rule.md`, and the project documents its terms under `docs/`. I am about to hand the job to a new teammate.
 Explain to the teammate what the rule does to each group of items when the budget is used up. Then give each group of
 items that the rule treats differently a short name that I can use in my follow-up questions to you.
 
