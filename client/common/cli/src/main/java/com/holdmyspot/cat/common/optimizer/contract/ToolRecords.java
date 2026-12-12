@@ -60,29 +60,42 @@ final class ToolRecords
 	}
 
 	/**
-	 * Returns the first call of a tool.
+	 * Replaces the carriage return before each line feed of a file's text with nothing, so that a text or an
+	 * expression that spans lines matches a file with either line ending.
 	 *
-	 * @param record the trial's record
-	 * @param tool   the tool's name
-	 * @return the call, or empty if the trial never called the tool
+	 * @param text the text
+	 * @return the text with {@code \n} as its only line ending
 	 */
-	static Optional<Tool> firstCall(TrialRecord record, String tool)
+	static String normalizeLineEndings(String text)
 	{
-		return firstCall(record, tool, null);
+		return text.replace("\r\n", "\n");
 	}
 
 	/**
-	 * Returns the first call to a named tool whose input matches the optional expression.
+	 * Returns the calls that a tool examines.
 	 *
-	 * @param record the trial record
-	 * @param tool the tool's name
-	 * @param inputRegex the optional input expression
-	 * @return the first matching call, or empty
+	 * @param record the trial's record
+	 * @param turn   the turn that the tool examines, from 1, or {@code null} for every turn
+	 * @return the calls of every agent in that turn, in the order that they were made
 	 */
-	static Optional<Tool> firstCall(TrialRecord record, String tool, Pattern inputRegex)
+	static List<Tool> calls(TrialRecord record, Integer turn)
 	{
-		return record.tools().stream().filter(call -> call.tool().equals(tool)).
-			filter(call -> inputRegex == null || inputRegex.matcher(call.input()).find()).findFirst();
+		return record.tools().stream().filter(call -> turn == null || call.turn() == turn).toList();
+	}
+
+	/**
+	 * Returns the calls to a named tool whose input matches the optional expression.
+	 *
+	 * @param record     the trial record
+	 * @param turn       the turn that the tool examines, from 1, or {@code null} for every turn
+	 * @param tool       the tool's name
+	 * @param inputRegex the optional input expression
+	 * @return the matching calls, in the order that they were made
+	 */
+	static List<Tool> matchingCalls(TrialRecord record, Integer turn, String tool, Pattern inputRegex)
+	{
+		return calls(record, turn).stream().filter(call -> call.tool().equals(tool)).
+			filter(call -> inputRegex == null || inputRegex.matcher(call.input()).find()).toList();
 	}
 
 	/**
@@ -104,16 +117,17 @@ final class ToolRecords
 	 * Lists the tools that a trial called, for an observed value.
 	 *
 	 * @param record the trial's record
+	 * @param turn   the turn that the tool examines, from 1, or {@code null} for every turn
 	 * @return the description
 	 */
-	static String describeTools(TrialRecord record)
+	static String describeTools(TrialRecord record, Integer turn)
 	{
 		Set<String> tools = new LinkedHashSet<>();
-		for (Tool call : record.tools())
+		for (Tool call : calls(record, turn))
 			tools.add(call.tool());
 		if (tools.isEmpty())
-			return "it made no tool call";
-		return "it called " + String.join(", ", tools);
+			return "it made no tool call" + ToolSupport.inTurn(turn);
+		return "it called " + String.join(", ", tools) + ToolSupport.inTurn(turn);
 	}
 
 	/**

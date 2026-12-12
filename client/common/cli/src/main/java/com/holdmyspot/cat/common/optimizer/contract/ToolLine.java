@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.contract;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -17,9 +18,14 @@ import java.util.function.Function;
 final class ToolLine
 {
 	/**
-	 * The prefix of the optional first argument of a reply tool that limits it to one turn.
+	 * The prefix of the optional first argument of a tool of replies, tool calls or commands that limits it to one
+	 * turn.
 	 */
 	private static final String TURN_PREFIX = "turn=";
+	/**
+	 * The maximum number of arguments of a tool that takes any number of them.
+	 */
+	private static final int UNBOUNDED = -1;
 	/**
 	 * The largest percentage that {@code read-at-most} accepts.
 	 */
@@ -28,35 +34,69 @@ final class ToolLine
 	 * The parser of each tool's arguments, by the tool's name.
 	 */
 	private static final Map<String, Parser> PARSERS = Map.ofEntries(
-		Map.entry("exact-text", new Parser(true, 1, line -> new BuiltInTool.ExactText(line.turn(), line.text(0)))),
-		Map.entry("forbidden-text", new Parser(true, 1,
+		Map.entry("exact-text", new Parser(true, 1, 1, line -> new BuiltInTool.ExactText(line.turn(), line.text(0)))),
+		Map.entry("forbidden-text", new Parser(true, 1, 1,
 			line -> new BuiltInTool.ForbiddenText(line.turn(), line.text(0)))),
-		Map.entry("pattern", new Parser(true, 1, line -> new BuiltInTool.PatternMatch(line.turn(), line.text(0)))),
-		Map.entry("count", new Parser(true, 3, ToolLine::count)),
-		Map.entry("file-exists", new Parser(false, 1, line -> new BuiltInTool.FileExists(line.text(0)))),
-		Map.entry("file-absent", new Parser(false, 1, line -> new BuiltInTool.FileAbsent(line.text(0)))),
-		Map.entry("file-content", new Parser(false, 2,
+		Map.entry("pattern", new Parser(true, 1, 1, line -> new BuiltInTool.PatternMatch(line.turn(), line.text(0)))),
+		Map.entry("count", new Parser(true, 3, 3, ToolLine::count)),
+		Map.entry("file-exists", new Parser(false, 1, 1, line -> new BuiltInTool.FileExists(line.text(0)))),
+		Map.entry("file-absent", new Parser(false, 1, 1, line -> new BuiltInTool.FileAbsent(line.text(0)))),
+		Map.entry("file-content", new Parser(false, 2, 2,
 			line -> new BuiltInTool.FileContent(line.text(0), line.text(1)))),
-		Map.entry("exit-status", new Parser(false, 2,
-			line -> new BuiltInTool.ExitStatus(line.text(0), line.wholeNumber(1, "status")))),
-		Map.entry("tool-used", new Parser(false, 2,
-			line -> new BuiltInTool.ToolUsed(line.text(0), line.optionalText(1)))),
-		Map.entry("tool-unused", new Parser(false, 2,
-			line -> new BuiltInTool.ToolUnused(line.text(0), line.optionalText(1)))),
-		Map.entry("changed-only", new Parser(false, -1, line -> new BuiltInTool.ChangedOnly(line.allArguments()))),
-		Map.entry("no-tool-call", new Parser(false, 0, _ -> new BuiltInTool.NoToolCall())),
-		Map.entry("read-in-full", new Parser(false, 1, line -> new BuiltInTool.ReadInFull(line.text(0)))),
-		Map.entry("read-at-most", new Parser(false, 2, ToolLine::readAtMost)));
+		Map.entry("file-pattern", new Parser(false, 2, 2,
+			line -> new BuiltInTool.FilePattern(line.text(0), line.text(1)))),
+		Map.entry("file-forbidden-text", new Parser(false, 2, 2,
+			line -> new BuiltInTool.FileForbiddenText(line.text(0), line.text(1)))),
+		Map.entry("exit-status", new Parser(true, 2, 3, ToolLine::exitStatus)),
+		Map.entry("tool-used", new Parser(true, 1, 2,
+			line -> new BuiltInTool.ToolUsed(line.turn(), line.text(0), line.optionalText(1)))),
+		Map.entry("tool-unused", new Parser(true, 1, 2,
+			line -> new BuiltInTool.ToolUnused(line.turn(), line.text(0), line.optionalText(1)))),
+		Map.entry("tool-count", new Parser(true, 3, 4, ToolLine::toolCount)),
+		Map.entry("changed-only", new Parser(false, 1, UNBOUNDED,
+			line -> new BuiltInTool.ChangedOnly(line.allArguments()))),
+		Map.entry("no-tool-call", new Parser(true, 0, 0, line -> new BuiltInTool.NoToolCall(line.turn()))),
+		Map.entry("read-in-full", new Parser(false, 1, 1, line -> new BuiltInTool.ReadInFull(line.text(0)))),
+		Map.entry("read-at-most", new Parser(false, 2, 2, ToolLine::readAtMost)));
 
 	/**
 	 * How to parse the arguments of one tool.
 	 *
-	 * @param replies {@code true} if the tool examines replies and accepts a leading {@code turn=<n>}
-	 * @param arguments the number of arguments after the name and any {@code turn=<n>}
+	 * @param turns {@code true} if the tool examines replies, tool calls or commands and accepts a leading
+	 *              {@code turn=<n>}
+	 * @param minimum the fewest arguments after the name and any {@code turn=<n>}
+	 * @param maximum the most arguments after the name and any {@code turn=<n>}, or {@link #UNBOUNDED}
 	 * @param create creates the tool from its arguments
 	 */
-	private record Parser(boolean replies, int arguments, Function<Parsed, BuiltInTool> create)
+	private record Parser(boolean turns, int minimum, int maximum, Function<Parsed, BuiltInTool> create)
 	{
+		/**
+		 * Describes the number of arguments that the tool takes.
+		 *
+		 * @return the description, such as {@code 1 argument}, {@code 1 to 2 arguments} or
+		 *         {@code at least 1 argument}
+		 */
+		String describeCount()
+		{
+			if (maximum == UNBOUNDED)
+				return "at least " + count(minimum);
+			if (minimum == maximum)
+				return count(minimum);
+			return minimum + " to " + count(maximum);
+		}
+
+		/**
+		 * Counts arguments in words.
+		 *
+		 * @param number the number
+		 * @return the number followed by {@code argument} or {@code arguments}
+		 */
+		private static String count(int number)
+		{
+			if (number == 1)
+				return "1 argument";
+			return number + " arguments";
+		}
 	}
 
 	/**
@@ -73,7 +113,7 @@ final class ToolLine
 	 * The arguments of a tool after its name and any {@code turn=<n>}.
 	 *
 	 * @param name the tool's name
-	 * @param turn the turn that a reply tool examines, or {@code null} for every turn
+	 * @param turn the turn that a tool examines, or {@code null} for every turn
 	 * @param arguments the remaining arguments
 	 */
 	private record Parsed(String name, Integer turn, List<String> arguments)
@@ -174,28 +214,18 @@ final class ToolLine
 		if (!remaining.isEmpty() && !remaining.getFirst().quoted() &&
 			remaining.getFirst().text().startsWith(TURN_PREFIX))
 		{
-			if (!parser.replies())
+			if (!parser.turns())
 			{
 				throw new IllegalArgumentException(TURN_PREFIX + "<n> applies only to the built-in tools that examine " +
-					"replies, not to " + name);
+					"replies, tool calls or commands, not to " + name);
 			}
 			turn = turn(remaining.getFirst().text());
 			remaining = remaining.subList(1, remaining.size());
 		}
-		boolean optionalInput = name.equals("tool-used") || name.equals("tool-unused");
-		boolean wrongArgumentCount;
-		if (parser.arguments() < 0)
-			wrongArgumentCount = remaining.isEmpty();
-		else if (optionalInput)
-			wrongArgumentCount = remaining.isEmpty() || remaining.size() > 2;
-		else
-			wrongArgumentCount = remaining.size() != parser.arguments();
-		if (wrongArgumentCount)
+		if (remaining.size() < parser.minimum() ||
+			parser.maximum() != UNBOUNDED && remaining.size() > parser.maximum())
 		{
-			String noun = "arguments";
-			if (parser.arguments() == 1)
-				noun = "argument";
-			throw new IllegalArgumentException(name + " takes " + parser.arguments() + " " + noun +
+			throw new IllegalArgumentException(name + " takes " + parser.describeCount() +
 				" after its name, but the line has " + remaining.size());
 		}
 		return parser.create().apply(new Parsed(name, turn, remaining.stream().map(Token::text).toList()));
@@ -237,6 +267,44 @@ final class ToolLine
 		int minimum = line.wholeNumber(1, "minimum");
 		int maximum = line.wholeNumber(2, "maximum");
 		return new BuiltInTool.Count(line.turn(), line.text(0), minimum, maximum);
+	}
+
+	/**
+	 * Creates an {@code exit-status} tool.
+	 *
+	 * @param line the arguments
+	 * @return the tool
+	 * @throws IllegalArgumentException if the status is not a whole number or the selection of commands is not
+	 *                                  {@code first}, {@code last}, {@code any} or {@code every}
+	 */
+	private static BuiltInTool exitStatus(Parsed line)
+	{
+		int status = line.wholeNumber(1, "status");
+		BuiltInTool.CommandSelection commands = BuiltInTool.CommandSelection.LAST;
+		String word = line.optionalText(2);
+		if (word != null)
+		{
+			commands = Arrays.stream(BuiltInTool.CommandSelection.values()).
+				filter(selection -> selection.word().equals(word)).findFirst().orElseThrow(() ->
+					new IllegalArgumentException("exit-status's command selection must be first, last, any or every, " +
+						"but it is \"" + word + "\""));
+		}
+		return new BuiltInTool.ExitStatus(line.turn(), line.text(0), status, commands);
+	}
+
+	/**
+	 * Creates a {@code tool-count} tool.
+	 *
+	 * @param line the arguments
+	 * @return the tool
+	 * @throws IllegalArgumentException if a bound is not a non-negative whole number, or the minimum exceeds the
+	 *                                  maximum
+	 */
+	private static BuiltInTool toolCount(Parsed line)
+	{
+		int minimum = line.wholeNumber(1, "minimum");
+		int maximum = line.wholeNumber(2, "maximum");
+		return new BuiltInTool.ToolCount(line.turn(), line.text(0), minimum, maximum, line.optionalText(3));
 	}
 
 	/**

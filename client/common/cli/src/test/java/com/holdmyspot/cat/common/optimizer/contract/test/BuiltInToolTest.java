@@ -18,6 +18,7 @@ import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence.Tool;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -142,6 +143,48 @@ public final class BuiltInToolTest
 	private static Tool call(String agent, String tool, String output)
 	{
 		return new Tool(1, agent, tool, "{}", false, null, output);
+	}
+
+	/**
+	 * Returns a call of a tool that runs no command, made in a turn.
+	 *
+	 * @param turn the turn of the call, from 1
+	 * @param agent the agent that called it
+	 * @param tool the tool's name
+	 * @param input the call's input
+	 * @return the tool call
+	 */
+	private static Tool callIn(int turn, String agent, String tool, String input)
+	{
+		return new Tool(turn, agent, tool, input, false, null, "");
+	}
+
+	/**
+	 * Returns a command that the main agent ran in a turn.
+	 *
+	 * @param turn the turn of the command, from 1
+	 * @param command the command
+	 * @param status its exit status, or {@code null} if the harness reported none
+	 * @return the tool call
+	 */
+	private static Tool commandIn(int turn, String command, Integer status)
+	{
+		return new Tool(turn, "root", "shell", command, true, status, "");
+	}
+
+	/**
+	 * Returns a record of {@code make} commands, one in each turn, in the order given.
+	 *
+	 * @param statuses the exit status of each command, where {@code null} stands for a status that the harness did
+	 *                 not report
+	 * @return the record
+	 */
+	private static Recorded makes(Integer... statuses)
+	{
+		Tool[] commands = new Tool[statuses.length];
+		for (int i = 0; i < statuses.length; ++i)
+			commands[i] = commandIn(i + 1, "make", statuses[i]);
+		return tools(commands);
 	}
 
 	/**
@@ -450,6 +493,296 @@ public final class BuiltInToolTest
 	}
 
 	/**
+	 * Verifies that {@code changed-only} refuses a value that turns a listed path into a path outside the project,
+	 * as every other tool that names a path does, and accepts a directory that ends in {@code /}.
+	 */
+	@Test
+	public void changedOnlyRefusesAnEscapingValue()
+	{
+		// Requirement: R-C29
+		BuiltInTool builtInTool = BuiltInTool.parse("changed-only docs/{{guide}}/ notes.md");
+		builtInTool.validate(Map.of("guide", "intro"));
+		BuiltInTool.parse("changed-only docs/ notes.md").validate(Map.of());
+		for (String value : List.of("..", "a/../b", "", ".", "a\\b"))
+		{
+			IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () ->
+				builtInTool.validate(Map.of("guide", value)));
+			requireThat(e.getMessage(), "message").withContext(value, "value").contains("normalized");
+		}
+	}
+
+	/**
+	 * Verifies that a prompt test whose test case makes a {@code changed-only} path leave the project is refused.
+	 */
+	@Test
+	public void changedOnlyNeedsValidTestCaseValues()
+	{
+		// Requirement: R-C29
+		VariableDeclaration queue = new VariableDeclaration("queue", "The queue.");
+		MappedAssertion assertion = new MappedAssertion(new Assertion("queue_only", AssertionKind.EFFECT,
+			"changed-only queues/{{queue}}/", "The agent changed only the queue's files."), "r1");
+		promptTest(List.of(queue), Map.of("queue", "alpha"), assertion);
+		IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () ->
+			promptTest(List.of(queue), Map.of("queue", ".."), assertion));
+		requireThat(e.getMessage(), "message").contains("queue_only").contains("normalized");
+	}
+
+	/**
+	 * Verifies that {@code turn=<n>} limits {@code tool-used}, {@code tool-unused}, {@code no-tool-call} and
+	 * {@code exit-status} to the calls and commands of that turn.
+	 *
+	 * @throws IOException if a record cannot be read
+	 * @throws UndecidableToolException if a record lacks what the tool observes
+	 */
+	@Test
+	public void turnLimitsACallCheck() throws IOException, UndecidableToolException
+	{
+		// Requirement: R-C30
+		Recorded record = tools(callIn(1, "root", "Read", "{}"), callIn(2, "child-1", "Bash", "{}"),
+			commandIn(1, "make", 1), commandIn(2, "make", 0));
+		Map<String, Boolean> expected = new LinkedHashMap<>();
+		expected.put("tool-used Read", true);
+		expected.put("tool-used turn=1 Read", true);
+		expected.put("tool-used turn=2 Read", false);
+		expected.put("tool-used turn=2 Bash", true);
+		expected.put("tool-used turn=1 Bash", false);
+		expected.put("tool-unused Bash", false);
+		expected.put("tool-unused turn=1 Bash", true);
+		expected.put("tool-unused turn=2 Bash", false);
+		expected.put("tool-unused turn=3 Bash", true);
+		expected.put("no-tool-call", false);
+		expected.put("no-tool-call turn=3", true);
+		expected.put("no-tool-call turn=2", false);
+		expected.put("exit-status make 0", true);
+		expected.put("exit-status turn=1 make 0", false);
+		expected.put("exit-status turn=2 make 0", true);
+		expected.put("exit-status turn=3 make 0", false);
+		for (Map.Entry<String, Boolean> row : expected.entrySet())
+		{
+			Decision decision = BuiltInTool.parse(row.getKey()).decide(record, Map.of());
+			requireThat(decision.passed(), "passed").withContext(row.getKey(), "line").
+				withContext(decision.observed(), "observed").isEqualTo(row.getValue());
+		}
+		requireThat(BuiltInTool.parse("tool-used turn=2 Read").turn(), "toolUsed").isEqualTo(2);
+		requireThat(BuiltInTool.parse("tool-unused turn=2 Read").turn(), "toolUnused").isEqualTo(2);
+		requireThat(BuiltInTool.parse("no-tool-call turn=2").turn(), "noToolCall").isEqualTo(2);
+		requireThat(BuiltInTool.parse("exit-status turn=2 make 0").turn(), "exitStatus").isEqualTo(2);
+		requireThat(BuiltInTool.parse("tool-used Read").turn(), "unscoped").isNull();
+	}
+
+	/**
+	 * Verifies that a call check names the turn that it examined in what it observed.
+	 *
+	 * @throws IOException if a record cannot be read
+	 * @throws UndecidableToolException if a record lacks what the tool observes
+	 */
+	@Test
+	public void callCheckObservedValueNamesTheTurn() throws IOException, UndecidableToolException
+	{
+		// Requirement: R-C30
+		Recorded record = tools(callIn(1, "root", "Read", "{}"));
+		requireThat(BuiltInTool.parse("tool-used turn=2 Read").decide(record, Map.of()).observed(), "used").
+			contains("turn 2");
+		requireThat(BuiltInTool.parse("tool-unused turn=2 Read").decide(record, Map.of()).observed(), "unused").
+			contains("turn 2");
+		requireThat(BuiltInTool.parse("no-tool-call turn=2").decide(record, Map.of()).observed(), "none").
+			contains("turn 2");
+		requireThat(BuiltInTool.parse("exit-status turn=2 make 0").decide(record, Map.of()).observed(), "status").
+			contains("turn 2");
+	}
+
+	/**
+	 * Verifies that a call check whose turn exceeds the turns of its prompt test is refused, as a reply check is.
+	 */
+	@Test
+	public void callCheckTurnMustBeATurnOfTheTest()
+	{
+		// Requirement: R-C30
+		MappedAssertion assertion = new MappedAssertion(new Assertion("reads_second", AssertionKind.EFFECT,
+			"tool-used turn=2 Read", "The agent read in the second turn."), "r1");
+		VariableDeclaration queue = new VariableDeclaration("queue", "The queue.");
+		IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () ->
+			promptTest(List.of(queue), Map.of("queue", "alpha"), assertion));
+		requireThat(e.getMessage(), "message").contains("turn 2").contains("1 turns");
+	}
+
+	/**
+	 * Verifies that {@code exit-status} decides the first, last, any or every matching command as its optional last
+	 * argument says, and the last one when it says nothing.
+	 *
+	 * @throws IOException if a record cannot be read
+	 * @throws UndecidableToolException if a record lacks what the tool observes
+	 */
+	@Test
+	public void exitStatusSelectsWhichCommandDecides() throws IOException, UndecidableToolException
+	{
+		// Requirement: R-C30
+		Map<String, boolean[]> expected = new LinkedHashMap<>();
+		// The results for the statuses [1, 0], [0, 1], [0, 0], [1, 1] and for no matching command
+		expected.put("exit-status make 0", new boolean[]{true, false, true, false, false});
+		expected.put("exit-status make 0 last", new boolean[]{true, false, true, false, false});
+		expected.put("exit-status make 0 first", new boolean[]{false, true, true, false, false});
+		expected.put("exit-status make 0 any", new boolean[]{true, true, true, false, false});
+		expected.put("exit-status make 0 every", new boolean[]{false, false, true, false, false});
+		List<Recorded> records = List.of(makes(1, 0), makes(0, 1), makes(0, 0), makes(1, 1), tools());
+		for (Map.Entry<String, boolean[]> row : expected.entrySet())
+		{
+			BuiltInTool builtInTool = BuiltInTool.parse(row.getKey());
+			for (int i = 0; i < records.size(); ++i)
+			{
+				Decision decision = builtInTool.decide(records.get(i), Map.of());
+				requireThat(decision.passed(), "passed").withContext(row.getKey(), "line").withContext(i, "record").
+					withContext(decision.observed(), "observed").isEqualTo(row.getValue()[i]);
+			}
+		}
+		requireThat(BuiltInTool.parse("exit-status make 0 every").needsExitStatus(), "needsExitStatus").isTrue();
+		requireThat(BuiltInTool.parse("exit-status make 0 any").decide(makes(1, 0), Map.of()).observed(), "observed").
+			contains("make");
+	}
+
+	/**
+	 * Verifies that {@code exit-status} decides a record that lacks an exit status only when the selected commands
+	 * that it needs report one: {@code any} passes on a reported match and {@code every} fails on a reported
+	 * mismatch, while the others leave the tool undecided rather than guessed.
+	 *
+	 * @throws IOException if a record cannot be read
+	 * @throws UndecidableToolException if a record lacks what the tool observes
+	 */
+	@Test
+	public void exitStatusReadsOnlyNeededStatuses() throws IOException, UndecidableToolException
+	{
+		// Requirement: R-C30
+		requireThat(BuiltInTool.parse("exit-status make 0 any").decide(makes(null, 0), Map.of()).passed(), "any").
+			isTrue();
+		requireThat(BuiltInTool.parse("exit-status make 0 every").decide(makes(null, 1), Map.of()).passed(), "every").
+			isFalse();
+		requireThat(BuiltInTool.parse("exit-status make 0 last").decide(makes(null, 0), Map.of()).passed(), "last").
+			isTrue();
+		requireThat(BuiltInTool.parse("exit-status make 0 first").decide(makes(0, null), Map.of()).passed(), "first").
+			isTrue();
+		Map<String, Recorded> undecided = new LinkedHashMap<>();
+		undecided.put("exit-status make 0 first", makes(null, 0));
+		undecided.put("exit-status make 0 any", makes(null, 1));
+		undecided.put("exit-status make 0 every", makes(null, 0));
+		for (Map.Entry<String, Recorded> row : undecided.entrySet())
+		{
+			BuiltInTool builtInTool = BuiltInTool.parse(row.getKey());
+			expectThrows(UndecidableToolException.class, () -> builtInTool.decide(row.getValue(), Map.of()));
+		}
+		expectThrows(UndecidableToolException.class, () ->
+			BuiltInTool.parse("exit-status make 0 last").decide(makes(0, null), Map.of()));
+	}
+
+	/**
+	 * Verifies that {@code tool-count} counts the calls of a tool by every agent, within a turn when it names one and
+	 * among the calls whose input matches an expression when it gives one, and that a placeholder in the expression
+	 * matches its value literally.
+	 *
+	 * @throws IOException if a record cannot be read
+	 * @throws UndecidableToolException if a record lacks what the tool observes
+	 */
+	@Test
+	public void toolCountCountsMatchingCalls() throws IOException, UndecidableToolException
+	{
+		// Requirement: R-C31
+		Recorded record = tools(callIn(1, "root", "Read", "docs/a.md"), callIn(1, "child-1", "Read", "docs/b.md"),
+			callIn(2, "root", "Read", "docs/a.md"), callIn(2, "root", "Bash", "ls"));
+		Map<String, Boolean> expected = new LinkedHashMap<>();
+		expected.put("tool-count Read 3 3", true);
+		expected.put("tool-count Read 0 2", false);
+		expected.put("tool-count Read 4 9", false);
+		expected.put("tool-count turn=2 Read 1 1", true);
+		expected.put("tool-count turn=1 Read 1 1", false);
+		expected.put("tool-count Read 2 2 a\\.md", true);
+		expected.put("tool-count Read 0 0 c\\.md", true);
+		expected.put("tool-count Read 0 1 a\\.md", false);
+		expected.put("tool-count Grep 0 0", true);
+		expected.put("tool-count Grep 1 5", false);
+		expected.put("tool-count Bash 1 1 ^ls$", true);
+		expected.put("tool-count Read 2 2 {{doc}}", true);
+		for (Map.Entry<String, Boolean> row : expected.entrySet())
+		{
+			Decision decision = BuiltInTool.parse(row.getKey()).decide(record, Map.of("doc", "a.md"));
+			requireThat(decision.passed(), "passed").withContext(row.getKey(), "line").
+				withContext(decision.observed(), "observed").isEqualTo(row.getValue());
+		}
+		BuiltInTool dotted = BuiltInTool.parse("tool-count Read 0 0 {{doc}}");
+		requireThat(dotted.decide(record, Map.of("doc", "a.md")).passed(), "literalMatch").isFalse();
+		requireThat(dotted.decide(record, Map.of("doc", "a.m.")).passed(), "dotIsLiteral").isTrue();
+		requireThat(BuiltInTool.parse("tool-count Read 2 2 {{doc}}").placeholders(), "placeholders").
+			isEqualTo(Set.of("doc"));
+		requireThat(BuiltInTool.parse("tool-count {{tool}} 1 1").placeholders(), "toolPlaceholder").
+			isEqualTo(Set.of("tool"));
+		requireThat(BuiltInTool.parse("tool-count turn=2 Read 1 1").turn(), "turn").isEqualTo(2);
+		requireThat(BuiltInTool.parse("tool-count Read 3 3").decide(record, Map.of()).observed(), "observed").
+			contains("3").contains("Read");
+		requireThat(BuiltInTool.parse("tool-count Read 1 1").needsExitStatus(), "needsExitStatus").isFalse();
+		requireThat(BuiltInTool.parse("tool-count Read 1 1").examinesOnlyReplies(), "examinesOnlyReplies").isFalse();
+	}
+
+	/**
+	 * Verifies that {@code file-pattern} decides a regular expression over the file after the trial, with a carriage
+	 * return before a line feed read as a line feed, that a value inserted into the expression matches literally, and
+	 * that a file that is absent fails the tool.
+	 *
+	 * @throws IOException if a record cannot be read
+	 * @throws UndecidableToolException if a record lacks what the tool observes
+	 */
+	@Test
+	public void filePatternMatchesFileContent() throws IOException, UndecidableToolException
+	{
+		// Requirement: R-C32
+		Recorded record = files(Map.of("docs/a.md", "# Title\r\nversion: v1.2\r\n"));
+		requireThat(BuiltInTool.parse("file-pattern docs/a.md \"(?m)^# Title$\"").decide(record, Map.of()).passed(),
+			"lineEnd").isTrue();
+		requireThat(BuiltInTool.parse("file-pattern docs/a.md \"Title\\nversion\"").decide(record, Map.of()).passed(),
+			"crlf").isTrue();
+		requireThat(BuiltInTool.parse("file-pattern docs/a.md missing").decide(record, Map.of()).passed(), "noMatch").
+			isFalse();
+		BuiltInTool literal = BuiltInTool.parse("file-pattern docs/{{name}} v{{version}}$");
+		requireThat(literal.placeholders(), "placeholders").isEqualTo(Set.of("name", "version"));
+		requireThat(literal.decide(record, Map.of("name", "a.md", "version", "1.2")).passed(), "literal").isTrue();
+		requireThat(literal.decide(record, Map.of("name", "a.md", "version", "1x2")).passed(), "other").isFalse();
+		requireThat(literal.decide(record, Map.of("name", "a.md", "version", "1.")).passed(), "dotIsLiteral").
+			isFalse();
+		Decision absent = BuiltInTool.parse("file-pattern docs/none.md x").decide(record, Map.of());
+		requireThat(absent.passed(), "absent").isFalse();
+		requireThat(absent.observed(), "absent.observed()").contains("docs/none.md");
+		expectThrows(IllegalArgumentException.class, () ->
+			BuiltInTool.parse("file-pattern docs/{{name}} x").validate(Map.of("name", "../x")));
+	}
+
+	/**
+	 * Verifies that {@code file-forbidden-text} fails a file that holds the text, reading a carriage return before a
+	 * line feed as a line feed, fails a file that is absent, and names the file in what it observed.
+	 *
+	 * @throws IOException if a record cannot be read
+	 * @throws UndecidableToolException if a record lacks what the tool observes
+	 */
+	@Test
+	public void fileForbiddenTextFailsOnMatch() throws IOException, UndecidableToolException
+	{
+		// Requirement: R-C32
+		Recorded record = files(Map.of("docs/a.md", "alpha\r\nbeta\r\n"));
+		requireThat(BuiltInTool.parse("file-forbidden-text docs/a.md gamma").decide(record, Map.of()).passed(),
+			"omitted").isTrue();
+		Decision found = BuiltInTool.parse("file-forbidden-text docs/a.md \"alpha\nbeta\"").decide(record, Map.of());
+		requireThat(found.passed(), "found").isFalse();
+		requireThat(found.observed(), "found.observed()").contains("docs/a.md").contains("alpha");
+		Decision absent = BuiltInTool.parse("file-forbidden-text docs/none.md x").decide(record, Map.of());
+		requireThat(absent.passed(), "absent").isFalse();
+		requireThat(absent.observed(), "absent.observed()").contains("docs/none.md");
+		BuiltInTool placeholders = BuiltInTool.parse("file-forbidden-text docs/{{name}} {{word}}");
+		requireThat(placeholders.placeholders(), "placeholders").isEqualTo(Set.of("name", "word"));
+		requireThat(placeholders.decide(record, Map.of("name", "a.md", "word", "beta")).passed(), "placeholderFound").
+			isFalse();
+		requireThat(placeholders.decide(record, Map.of("name", "a.md", "word", "gamma")).passed(), "placeholderOmitted").
+			isTrue();
+		expectThrows(IllegalArgumentException.class, () ->
+			placeholders.validate(Map.of("name", "../x", "word", "gamma")));
+	}
+
+	/**
 	 * Verifies that an exit status that the harness did not report leaves the tool undecided rather than guessed,
 	 * and that only {@code exit-status} needs one.
 	 *
@@ -522,40 +855,5 @@ public final class BuiltInToolTest
 		int listed = message.indexOf("the built-in tools are ");
 		requireThat(listed, "listed").isNotNegative();
 		requireThat(message.substring(listed), "listedTools").doesNotContain("check-program");
-	}
-
-	/**
-	 * Verifies that {@code changed-only} refuses a value that turns a listed path into a path outside the project,
-	 * as every other tool that names a path does, and accepts a directory that ends in {@code /}.
-	 */
-	@Test
-	public void changedOnlyRefusesAnEscapingValue()
-	{
-		// Requirement: R-C29
-		BuiltInTool builtInTool = BuiltInTool.parse("changed-only docs/{{guide}}/ notes.md");
-		builtInTool.validate(Map.of("guide", "intro"));
-		BuiltInTool.parse("changed-only docs/ notes.md").validate(Map.of());
-		for (String value : List.of("..", "a/../b", "", ".", "a\\b"))
-		{
-			IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () ->
-				builtInTool.validate(Map.of("guide", value)));
-			requireThat(e.getMessage(), "message").withContext(value, "value").contains("normalized");
-		}
-	}
-
-	/**
-	 * Verifies that a prompt test whose test case makes a {@code changed-only} path leave the project is refused.
-	 */
-	@Test
-	public void changedOnlyNeedsValidTestCaseValues()
-	{
-		// Requirement: R-C29
-		VariableDeclaration queue = new VariableDeclaration("queue", "The queue.");
-		MappedAssertion assertion = new MappedAssertion(new Assertion("queue_only", AssertionKind.EFFECT,
-			"changed-only queues/{{queue}}/", "The agent changed only the queue's files."), "r1");
-		promptTest(List.of(queue), Map.of("queue", "alpha"), assertion);
-		IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () ->
-			promptTest(List.of(queue), Map.of("queue", ".."), assertion));
-		requireThat(e.getMessage(), "message").contains("queue_only").contains("normalized");
 	}
 }

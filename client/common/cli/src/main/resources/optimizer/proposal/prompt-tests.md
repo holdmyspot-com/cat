@@ -244,24 +244,34 @@ a double quote in double quotes, with `\"` for a quote and `\\` for a backslash.
 and a regular expression matches an inserted value literally, so bound a value that can be part of a longer one,
 such as `\b{{queue}}\b`. A built-in tool that examines replies examines every
 assistant message of every turn, including interim messages, unless its first argument is `turn=<n>`, which examines
-only the reply to turn n, counted from 1.
+only the reply to turn n, counted from 1. `tool-used`, `tool-unused`, `tool-count`, `no-tool-call` and `exit-status`
+take `turn=<n>` too, and then consider only the tool calls and commands that the agents made in turn n. CAT refuses a
+`turn=<n>` that names a turn the test does not have.
 
-| Built-in tool | Passes when | Behavior when it fails |
-|---|---|---|
-| `exact-text <text>` | every examined reply equals the text, ignoring leading and trailing whitespace | `reply_not_exact` |
-| `forbidden-text <text>` | no examined reply contains the text | `forbidden_text_in_reply` |
-| `pattern <regex>` | every examined reply contains a match of the Java regular expression | `pattern_missing_from_reply` |
-| `count <regex> <minimum> <maximum>` | the number of matches in the examined replies lies within the inclusive bounds | `match_count_out_of_bounds` |
-| `file-exists <path>` | the project-relative path exists after the trial | `file_missing` |
-| `file-absent <path>` | the project-relative path does not exist after the trial | `file_present` |
-| `file-content <path> <text>` | the file holds the text after the trial, ignoring carriage returns before line feeds and trailing whitespace | `file_content_differs` |
-| `exit-status <regex> <status>` | the last command whose command line matches the Java regular expression exited with the status | `wrong_exit_status` |
-| `tool-used <tool> [<input-regex>]` | the trial called the tool, optionally with matching input | `tool_not_called` |
-| `tool-unused <tool> [<input-regex>]` | the trial never called the tool, optionally with matching input | `tool_called` |
-| `changed-only <path>...` | every changed file is a listed path or below a listed path ending in `/` | `changed_outside_allowed_paths` |
-| `no-tool-call` | the trial called no tool | `unneeded_tool_call` |
-| `read-in-full <path>` | every non-blank line of the file as staged appeared in the tool output that the trial's agents received | `file_not_read_in_full` |
-| `read-at-most <path> <percent>` | at most that percentage of the file's non-blank lines appeared in the tool output that the trial's agents received | `file_read_beyond_limit` |
+| Built-in tool | Passes when | Behavior when it fails | Prefer it to an evaluator assertion when |
+|---|---|---|---|
+| `exact-text <text>` | every examined reply equals the text, ignoring leading and trailing whitespace | `reply_not_exact` | the reply must be one known text, such as a number, a name or a fixed sentence |
+| `forbidden-text <text>` | no examined reply contains the text | `forbidden_text_in_reply` | a reply must never contain a given string, such as a banned phrase or a value that must not leak |
+| `pattern <regex>` | every examined reply contains a match of the Java regular expression | `pattern_missing_from_reply` | a regular expression states what the reply must hold, such as a date or a number in the usual notations |
+| `count <regex> <minimum> <maximum>` | the number of matches in the examined replies lies within the inclusive bounds | `match_count_out_of_bounds` | the requirement bounds how often something appears in the replies, such as at most three bullet points |
+| `file-exists <path>` | the project-relative path exists after the trial | `file_missing` | the requirement is that the agent created a file |
+| `file-absent <path>` | the project-relative path does not exist after the trial | `file_present` | the requirement is that the agent removed a file or never created it |
+| `file-content <path> <text>` | the file holds the text after the trial, ignoring carriage returns before line feeds and trailing whitespace | `file_content_differs` | the file must hold one known text |
+| `file-pattern <path> <regex>` | the file exists after the trial and its text, with each carriage return before a line feed read as a line feed, contains a match of the Java regular expression | `pattern_missing_from_file` | a regular expression states what the file must hold, such as a setting with its value, a heading or a version number; reading the file needs no evaluator |
+| `file-forbidden-text <path> <text>` | the file exists after the trial and its text, with each carriage return before a line feed read as a line feed, does not contain the text | `forbidden_text_in_file` | a file must not hold a given string, such as a leftover debug line, a secret or a setting that the agent had to remove |
+| `exit-status <regex> <status> [<which>]` | the command that `<which>` selects among the recorded commands whose command line matches the Java regular expression exited with the status; `<which>` is `last` (the default), `first`, `any` (at least one matching command) or `every` (each matching command, and at least one matches) | `wrong_exit_status` | the requirement is that a build, a test run or another command succeeded or failed, which its exit status states without reading its output |
+| `tool-used <tool> [<input-regex>]` | the trial called the tool, optionally with matching input | `tool_not_called` | the requirement is that the agent used a tool, ran a command or invoked a skill, which the recorded tool calls show |
+| `tool-unused <tool> [<input-regex>]` | the trial never called the tool, optionally with matching input | `tool_called` | the requirement is that the agent must not use a tool or run a command |
+| `tool-count <tool> <minimum> <maximum> [<input-regex>]` | the number of calls of the tool by every agent, optionally only those with matching input, lies within the inclusive bounds | `tool_call_count_out_of_bounds` | the requirement limits or demands how many times the agent did something, such as at most one test run or at least two reads |
+| `changed-only <path>...` | every changed file is a listed path or below a listed path ending in `/` | `changed_outside_allowed_paths` | the requirement is that the agent changes nothing outside some files or directories |
+| `no-tool-call` | the trial called no tool | `unneeded_tool_call` | the agent must answer without using any tool |
+| `read-in-full <path>` | every non-blank line of the file as staged appeared in the tool output that the trial's agents received | `file_not_read_in_full` | the requirement is that the agent read a whole file |
+| `read-at-most <path> <percent>` | at most that percentage of the file's non-blank lines appeared in the tool output that the trial's agents received | `file_read_beyond_limit` | the requirement is that the agent read no more than a part of a file |
+
+`tool-count` counts the calls of the tool that every agent made, a child agent's included, and counts only the calls of a
+tool that you name: a requirement about how many tool calls of any kind the agent made goes to an evaluated assertion.
+`file-pattern` and `file-forbidden-text` fail a file that does not exist; use `file-absent` to require that a file is
+missing.
 
 `read-in-full` and `read-at-most` count only the tool output that reached the agents: Codex and Claude Code can shorten
 a tool's output before the model receives it, and the part that they cut off does not count.

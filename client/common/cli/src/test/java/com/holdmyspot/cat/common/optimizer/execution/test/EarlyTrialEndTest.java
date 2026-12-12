@@ -51,8 +51,8 @@ public final class EarlyTrialEndTest
 	@Test
 	public void effectChecksSettleOnFixedEvidence()
 	{
-		BuiltInTool used = new BuiltInTool.ToolUsed("Bash", null);
-		BuiltInTool unused = new BuiltInTool.ToolUnused("Bash", null);
+		BuiltInTool used = new BuiltInTool.ToolUsed(null, "Bash", null);
+		BuiltInTool unused = new BuiltInTool.ToolUnused(null, "Bash", null);
 		BuiltInTool readFull = new BuiltInTool.ReadInFull("notes.md");
 		BuiltInTool readAtMost = new BuiltInTool.ReadAtMost("notes.md",
 			new java.math.BigDecimal("50"));

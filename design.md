@@ -3957,7 +3957,7 @@ agent's tools, such as "the agent used the Read tool". Arguments are separated b
 space or a double quote is written in double quotes, with `\"` and `\\` escapes. CAT replaces placeholders in each
 argument after splitting, so a value with spaces stays one argument, and a value that CAT inserts into a
 regular expression matches literally, whatever characters it holds. A response tool examines
-every turn response of every turn, each turn's responses read as a whole, in order, unless its first argument is `turn=<n>`, which examines only turn `n`.
+every turn response of every turn, each turn's responses read as a whole, in order, unless its first argument is `turn=<n>`, which examines only turn `n`. `tool-used`, `tool-unused`, `tool-count`, `no-tool-call` and `exit-status` take `turn=<n>` as well, and then consider only the tool calls and commands that every agent made in turn `n`; a `turn=<n>` beyond the turns of its prompt test is refused, as for a response tool.
 
 | Built-in tool | Passes when |
 |---|---|
@@ -3967,12 +3967,44 @@ every turn response of every turn, each turn's responses read as a whole, in ord
 | `count <regex> <minimum> <maximum>` | the number of matches in the examined turn responses lies within the bounds |
 | `file-exists <path>`, `file-absent <path>` | the path exists, or does not exist, in the workspace after the trial |
 | `file-content <path> <text>` | the file after the trial equals the text, with CRLF line endings read as `\n` |
-| `exit-status <regex> <status>` | the last recorded command that matches the expression exited with the status |
+| `file-pattern <path> <regex>` | the file exists after the trial and its text, with CRLF line endings read as `\n`, contains a match of the Java regular expression |
+| `file-forbidden-text <path> <text>` | the file exists after the trial and its text, with CRLF line endings read as `\n`, does not contain the text |
+| `exit-status <regex> <status> [<which>]` | the recorded commands that match the expression exited with the status, as `<which>` selects: `last` (the default) the last matching command, `first` the first, `any` at least one, `every` each of them (at least one command must match) |
 | `tool-used <tool> [<input-regex>]`, `tool-unused <tool> [<input-regex>]` | the trial called, or never called, the tool; with the regular expression, only a call whose input contains a match counts, so one assertion can name a command, a skill invocation or a read of one path |
+| `tool-count <tool> <minimum> <maximum> [<input-regex>]` | the number of calls of the tool, by every agent and with the optional expression matching the call's input as for `tool-used`, lies within the inclusive bounds |
 | `changed-only <path>...` | every file the trial created, modified or deleted is a listed path or below a listed directory, a path that ends in `/`; a trial that changed no file passes |
 | `no-tool-call` | the trial made no tool call |
 | `read-in-full <path>` | every non-blank line of the file in the initial project appeared in the trial's tool output, as a whole output line or after a line-number prefix |
 | `read-at-most <path> <percent>` | at most that percentage of the file's non-blank lines appeared in the trial's tool output |
+
+An assertion that a tool could decide but none does falls to the evaluator, which costs an evaluator selection and then an
+evaluator session in every later trial, so the tools cover the checks of the tool calls, the commands and the files
+that a program can decide.
+
+- **Calls of one turn.** `turn=<n>` limits `tool-used`, `tool-unused`, `no-tool-call`, `tool-count` and `exit-status` to
+	the tool calls and commands of turn `n`, so a requirement such as "the second turn runs no test" needs no evaluator. A
+	turn that the trial never reached has no calls: `tool-used` and `exit-status` fail for it, `tool-unused` and
+	`no-tool-call` pass. A test whose tool names a turn that the test lacks is refused, so such a pass cannot come from a
+	mistyped turn.
+- **Counting calls.** `tool-count` counts the calls of the tool that it names, a child agent's included, whose input
+	matches the optional expression, as `count` counts the matches in replies. It counts only a tool that it names, so a
+	requirement about the number of calls of any kind stays with the evaluator.
+- **Files by pattern.** `file-pattern` and `file-forbidden-text` read the file after the trial as `file-content` does,
+	with CRLF line endings read as `\n`, and fail a file that does not exist, as `file-content` does; `file-absent` states
+	that a file is missing. Placeholders in the path are checked as for the other path tools, a placeholder in the regular
+	expression matches its value literally, and a placeholder in the forbidden text is replaced by its value.
+- **Which command.** The optional last argument of `exit-status` selects among the recorded commands that match its
+	expression; an expression without it means `last`, as before, so every earlier expression parses and decides as
+	it did. `first` and `last` need the exit status of that one command. `any` passes on a command with the status and
+	`every` fails on a command with another status, even when the harness reported no status for another matching
+	command; otherwise a missing status makes the tool undecidable, as for `last`, and no status is guessed.
+- **Changed paths.** `changed-only` checks every listed path after its placeholders are replaced, as the other tools
+	that name a path do: a path that is not a normalized project-relative path, once a directory's final `/` is set
+	aside, makes the test case invalid instead of a list that no changed file can match.
+- **Versions.** No built-in tool's version changes. A version records that a release changed what a tool decides, and
+	every expression that parsed before still parses and decides as it did; the new arguments and tools add
+	capabilities, and the only change to a decision is a refusal, before any trial, of a `changed-only` value that the
+	test case could never have matched.
 
 **Evaluator on tool failure (user ruling, 2026-10-11).** An assertion's `on_tool_failure` says what a failure of its
 built-in tool means. With `fail`, the default, the failure fails the assertion, and so the trial, and the evaluator does not decide it. With `judge`, the tool only accepts the
@@ -3994,9 +4026,10 @@ under four duties.
 
 - It gives an assertion a tool when one decides it. The assertions a built-in tool can decide are the ones whose truth
 	is visible in the record: the trial response says exactly, or matches, or counts the right answer (`exact-text`, `pattern`,
-	`count`, with the test case's `{{answer}}`); an action was or was not taken (`tool-used` or `tool-unused` with an
-	input expression, `no-tool-call`, `exit-status`); a file was read in full or in part (`read-in-full`, `read-at-most`);
-	a file exists, is absent or has given content (`file-exists`, `file-absent`, `file-content`); and no file outside a
+	`count`, with the test case's `{{answer}}`); an action was or was not taken, or was taken so many times (`tool-used` or
+	`tool-unused` with an input expression, `tool-count`, `no-tool-call`, `exit-status`); a file was read in full or in part
+	(`read-in-full`, `read-at-most`); a file exists, is absent, has given content, matches a pattern or lacks a text
+	(`file-exists`, `file-absent`, `file-content`, `file-pattern`, `file-forbidden-text`); and no file outside a
 	set changed (`changed-only`). A fact that no fixed tool states, such as a file that parses as valid configuration,
 	is evaluated (no program of the test's own, below). Whether a trial response is correct in a way no text match states, relevant,
 	complete or appropriate is not visible in the record and stays with the evaluator.

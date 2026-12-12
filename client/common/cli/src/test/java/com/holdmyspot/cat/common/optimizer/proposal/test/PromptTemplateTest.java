@@ -2,10 +2,12 @@ package com.holdmyspot.cat.common.optimizer.proposal.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.optimizer.contract.BuiltInTool;
 import com.holdmyspot.cat.common.optimizer.proposal.PromptTemplate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.testng.annotations.Test;
@@ -177,6 +179,52 @@ public final class PromptTemplateTest
 			contains("a Git worktree created from that commit, such as a child agent's, holds the workspace files too").
 			contains("A file that a `.gitignore` among the trial's files ignores stays out of the commit").
 			contains("No turn needs to commit a workspace file");
+	}
+
+	/**
+	 * Verifies that the shared prompt test rules list every built-in tool that CAT accepts, each in a table row that
+	 * gives the tool's pass condition, the behavior of its failure and when to prefer it to an evaluator assertion,
+	 * so that an author does not reach for an evaluator for a check that a tool decides.
+	 */
+	@Test
+	public void authorRulesDescribeEveryTool()
+	{
+		// Requirement: R-C9
+		String rules = PromptTemplate.load("/optimizer/proposal/prompt-tests.md").text();
+		String refusal = refusalOfUnknownTool();
+		String marker = "the built-in tools are ";
+		List<String> names = List.of(refusal.substring(refusal.indexOf(marker) + marker.length()).split(", "));
+		requireThat(names, "names").size().isGreaterThanOrEqualTo(14);
+		requireThat(rules, "rules").contains("| Built-in tool | Passes when | Behavior when it fails | " +
+			"Prefer it to an evaluator assertion when |");
+		for (String name : names)
+		{
+			Pattern row = Pattern.compile("(?m)^\\| `" + Pattern.quote(name) + "[ `][^\\n]*$");
+			Matcher matcher = row.matcher(rules);
+			requireThat(matcher.find(), "described").withContext(name, "tool").withContext(names, "names").isTrue();
+			String[] cells = matcher.group().split("\\|");
+			requireThat(cells.length, "cells").withContext(matcher.group(), "row").isEqualTo(5);
+			for (int i = 1; i < cells.length; ++i)
+				requireThat(cells[i].isBlank(), "blankCell").withContext(name, "tool").isFalse();
+		}
+	}
+
+	/**
+	 * Returns the refusal that CAT gives for a tool name that it does not know, which lists the built-in tools.
+	 *
+	 * @return the refusal
+	 */
+	private static String refusalOfUnknownTool()
+	{
+		try
+		{
+			BuiltInTool.parse("no-such-tool");
+		}
+		catch (IllegalArgumentException e)
+		{
+			return e.getMessage();
+		}
+		throw new AssertionError("An unknown tool was accepted");
 	}
 
 	/**

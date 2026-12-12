@@ -89,6 +89,19 @@ final class ToolSupport
 	}
 
 	/**
+	 * Returns the words that restrict an observed value about calls and commands to a turn.
+	 *
+	 * @param turn the turn that the tool examines, or {@code null} for every turn
+	 * @return an empty text for every turn, otherwise {@code " in turn <n>"}
+	 */
+	static String inTurn(Integer turn)
+	{
+		if (turn == null)
+			return "";
+		return " in turn " + turn;
+	}
+
+	/**
 	 * Quotes evidence for an observed value. If it exceeds {@value #QUOTE_LIMIT} characters, quotes that prefix and
 	 * appends the number of omitted characters.
 	 *

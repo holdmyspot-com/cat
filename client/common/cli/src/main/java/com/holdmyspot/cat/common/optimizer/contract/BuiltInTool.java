@@ -116,9 +116,10 @@ public sealed interface BuiltInTool
 	}
 
 	/**
-	 * Returns the turn whose reply the tool examines.
+	 * Returns the turn that the tool examines: the turn whose reply a reply tool reads, or the turn whose tool calls
+	 * and commands a tool of calls reads.
 	 *
-	 * @return the turn, counted from 1, or {@code null} if the tool examines every turn or no reply
+	 * @return the turn, counted from 1, or {@code null} if the tool examines every turn or examines no turn
 	 */
 	default Integer turn()
 	{
@@ -620,24 +621,209 @@ public sealed interface BuiltInTool
 	}
 
 	/**
-	 * The last recorded command that matches a regular expression exited with a status.
+	 * A file of the project holds a match of a regular expression after the trial. A carriage return before a line
+	 * feed is read as a line feed.
 	 *
-	 * @param regex  the Java regular expression that the command must contain a match of
-	 * @param status the expected exit status
+	 * @param path  the normalized project-relative path, which uses {@code /} as the separator
+	 * @param regex the Java regular expression
 	 */
-	record ExitStatus(String regex, int status) implements BuiltInTool
+	record FilePattern(String path, String regex) implements BuiltInTool
 	{
 		/**
 		 * Creates the tool.
 		 *
-		 * @param regex  the Java regular expression that the command must contain a match of
-		 * @param status the expected exit status
-		 * @throws NullPointerException     if {@code regex} is null
-		 * @throws IllegalArgumentException if {@code regex} is blank or not a valid Java regular expression
+		 * @param path  the normalized project-relative path, which uses {@code /} as the separator
+		 * @param regex the Java regular expression
+		 * @throws NullPointerException     if any of the arguments are null
+		 * @throws IllegalArgumentException if {@code path} is blank or not a normalized project-relative path, or
+		 *                                  {@code regex} is blank or not a valid Java regular expression
+		 */
+		public FilePattern
+		{
+			ToolSupport.requireScenarioPath("file-pattern", path);
+			ToolSupport.requireScenarioRegex("file-pattern", regex);
+		}
+
+		@Override
+		public String name()
+		{
+			return "file-pattern";
+		}
+
+		@Override
+		public String behavior()
+		{
+			return "pattern_missing_from_file";
+		}
+
+		@Override
+		public List<String> templates()
+		{
+			return List.of(path, regex);
+		}
+
+		@Override
+		public void validate(Map<String, String> textByName)
+		{
+			ToolSupport.fillPath(name(), path, textByName);
+		}
+
+		@Override
+		public Decision decide(TrialRecord record, Map<String, String> textByName)
+			throws IOException, UndecidableToolException
+		{
+			String filled = ToolRecords.path(this, path, textByName);
+			Optional<String> content = record.content(filled);
+			if (content.isEmpty())
+				return new Decision(false, "`" + filled + "` is not a file after the trial");
+			Pattern compiled = ToolSupport.compile(name(), regex, textByName);
+			String actual = ToolRecords.normalizeLineEndings(content.get());
+			if (compiled.matcher(actual).find())
+				return new Decision(true, "`" + filled + "` has a match");
+			return new Decision(false, "`" + filled + "` has no match: " + ToolSupport.quote(actual));
+		}
+	}
+
+	/**
+	 * A file of the project does not contain a text after the trial. A carriage return before a line feed is read as a
+	 * line feed.
+	 *
+	 * @param path the normalized project-relative path, which uses {@code /} as the separator
+	 * @param text the forbidden text
+	 */
+	record FileForbiddenText(String path, String text) implements BuiltInTool
+	{
+		/**
+		 * Creates the tool.
+		 *
+		 * @param path the normalized project-relative path, which uses {@code /} as the separator
+		 * @param text the forbidden text
+		 * @throws NullPointerException     if any of the arguments are null
+		 * @throws IllegalArgumentException if {@code path} is blank or not a normalized project-relative path, or
+		 *                                  {@code text} is blank
+		 */
+		public FileForbiddenText
+		{
+			ToolSupport.requireScenarioPath("file-forbidden-text", path);
+			ToolSupport.requireText(text, "file-forbidden-text's text");
+		}
+
+		@Override
+		public String name()
+		{
+			return "file-forbidden-text";
+		}
+
+		@Override
+		public String behavior()
+		{
+			return "forbidden_text_in_file";
+		}
+
+		@Override
+		public List<String> templates()
+		{
+			return List.of(path, text);
+		}
+
+		@Override
+		public void validate(Map<String, String> textByName)
+		{
+			ToolSupport.fillPath(name(), path, textByName);
+		}
+
+		@Override
+		public Decision decide(TrialRecord record, Map<String, String> textByName)
+			throws IOException, UndecidableToolException
+		{
+			String filled = ToolRecords.path(this, path, textByName);
+			Optional<String> content = record.content(filled);
+			if (content.isEmpty())
+				return new Decision(false, "`" + filled + "` is not a file after the trial");
+			String forbidden = ToolRecords.normalizeLineEndings(Placeholders.fillScenario(text, textByName));
+			String actual = ToolRecords.normalizeLineEndings(content.get());
+			if (actual.contains(forbidden))
+				return new Decision(false, "`" + filled + "` contains " + ToolSupport.quote(forbidden) + ": " +
+					ToolSupport.quote(actual));
+			return new Decision(true, "`" + filled + "` omits " + ToolSupport.quote(forbidden));
+		}
+	}
+
+	/**
+	 * Which of the recorded commands that match a regular expression an {@link ExitStatus} decides from.
+	 */
+	enum CommandSelection
+	{
+		/**
+		 * The first matching command.
+		 */
+		FIRST("first"),
+		/**
+		 * The last matching command.
+		 */
+		LAST("last"),
+		/**
+		 * At least one matching command.
+		 */
+		ANY("any"),
+		/**
+		 * Every matching command.
+		 */
+		EVERY("every");
+
+		/**
+		 * The word that a {@code tool} value writes for the selection.
+		 */
+		private final String word;
+
+		/**
+		 * Creates a selection.
+		 *
+		 * @param word the word that a {@code tool} value writes for it
+		 */
+		CommandSelection(String word)
+		{
+			this.word = word;
+		}
+
+		/**
+		 * Returns the word that a {@code tool} value writes for the selection.
+		 *
+		 * @return the word
+		 */
+		public String word()
+		{
+			return word;
+		}
+	}
+
+	/**
+	 * The recorded commands that match a regular expression exited with a status, as a selection of them decides: the
+	 * last one by default.
+	 *
+	 * @param turn     the turn whose commands the tool examines, from 1, or {@code null} for every turn
+	 * @param regex    the Java regular expression that the command must contain a match of
+	 * @param status   the expected exit status
+	 * @param commands which of the matching commands decide
+	 */
+	record ExitStatus(Integer turn, String regex, int status, CommandSelection commands) implements BuiltInTool
+	{
+		/**
+		 * Creates the tool.
+		 *
+		 * @param turn     the turn whose commands the tool examines, from 1, or {@code null} for every turn
+		 * @param regex    the Java regular expression that the command must contain a match of
+		 * @param status   the expected exit status
+		 * @param commands which of the matching commands decide
+		 * @throws NullPointerException     if {@code regex} or {@code commands} are null
+		 * @throws IllegalArgumentException if {@code turn} is less than 1, or {@code regex} is blank or not a valid
+		 *                                  Java regular expression
 		 */
 		public ExitStatus
 		{
+			ToolSupport.requireTurn(turn);
 			ToolSupport.requireScenarioRegex("exit-status", regex);
+			requireThat(commands, "commands").isNotNull();
 		}
 
 		@Override
@@ -668,49 +854,148 @@ public sealed interface BuiltInTool
 		public Decision decide(TrialRecord record, Map<String, String> textByName) throws UndecidableToolException
 		{
 			Pattern compiled = ToolSupport.compile(name(), regex, textByName);
-			Tool last = null;
-			for (Tool tool : record.tools())
-			{
-				if (tool.command() && compiled.matcher(tool.input()).find())
-					last = tool;
-			}
-			if (last == null)
+			List<Tool> matching = ToolRecords.calls(record, turn).stream().
+				filter(tool -> tool.command() && compiled.matcher(tool.input()).find()).toList();
+			if (matching.isEmpty())
 			{
 				return new Decision(false, "no recorded command matches " +
-					ToolSupport.quote(Placeholders.fillScenario(regex, textByName)));
+					ToolSupport.quote(Placeholders.fillScenario(regex, textByName)) + ToolSupport.inTurn(turn));
 			}
-			if (last.exitStatus() == null)
+			return switch (commands)
+			{
+				case FIRST -> decideOne(matching.getFirst(), "the first matching command");
+				case LAST -> decideOne(matching.getLast(), "the last matching command");
+				case ANY -> decideAny(matching);
+				case EVERY -> decideEvery(matching);
+			};
+		}
+
+		/**
+		 * Decides from one command.
+		 *
+		 * @param command     the command
+		 * @param description the words that name the command in what the decision observed
+		 * @return the decision
+		 * @throws UndecidableToolException if the harness reported no exit status for the command
+		 */
+		private Decision decideOne(Tool command, String description) throws UndecidableToolException
+		{
+			requireReported(command);
+			return new Decision(command.exitStatus() == status, description + ", " +
+				ToolSupport.quote(command.input()) + ", exited with " + command.exitStatus());
+		}
+
+		/**
+		 * Decides that at least one command exited with the status.
+		 *
+		 * @param matching the matching commands
+		 * @return the decision
+		 * @throws UndecidableToolException if no command is known to have exited with the status and the harness
+		 *                                  reported no exit status for another
+		 */
+		private Decision decideAny(List<Tool> matching) throws UndecidableToolException
+		{
+			Tool unreported = null;
+			for (Tool command : matching)
+			{
+				if (command.exitStatus() == null)
+				{
+					if (unreported == null)
+						unreported = command;
+				}
+				else if (command.exitStatus() == status)
+				{
+					return new Decision(true, "a matching command, " + ToolSupport.quote(command.input()) +
+						", exited with " + status);
+				}
+			}
+			if (unreported != null)
+				requireReported(unreported);
+			return new Decision(false, "none of the " + matching.size() + " matching commands exited with " +
+				status + ": " + statuses(matching));
+		}
+
+		/**
+		 * Decides that every command exited with the status.
+		 *
+		 * @param matching the matching commands
+		 * @return the decision
+		 * @throws UndecidableToolException if no command is known to have exited with another status and the
+		 *                                  harness reported no exit status for one
+		 */
+		private Decision decideEvery(List<Tool> matching) throws UndecidableToolException
+		{
+			Tool unreported = null;
+			for (Tool command : matching)
+			{
+				if (command.exitStatus() == null)
+				{
+					if (unreported == null)
+						unreported = command;
+				}
+				else if (command.exitStatus() != status)
+				{
+					return new Decision(false, "a matching command, " + ToolSupport.quote(command.input()) +
+						", exited with " + command.exitStatus() + ", not " + status);
+				}
+			}
+			if (unreported != null)
+				requireReported(unreported);
+			return new Decision(true, "all " + matching.size() + " matching commands exited with " + status);
+		}
+
+		/**
+		 * Lists the exit statuses of commands.
+		 *
+		 * @param commands the commands
+		 * @return the statuses, in the order of the commands
+		 */
+		private static String statuses(List<Tool> commands)
+		{
+			return commands.stream().map(command -> String.valueOf(command.exitStatus())).toList().toString();
+		}
+
+		/**
+		 * Requires that the harness reported the exit status of a command.
+		 *
+		 * @param command the command
+		 * @throws UndecidableToolException if it reported none
+		 */
+		private static void requireReported(Tool command) throws UndecidableToolException
+		{
+			if (command.exitStatus() == null)
 			{
 				throw new UndecidableToolException("The harness reported no exit status for the command " +
-					ToolSupport.quote(last.input()));
+					ToolSupport.quote(command.input()));
 			}
-			String observed = "the last matching command, " + ToolSupport.quote(last.input()) + ", exited with " +
-				last.exitStatus();
-			return new Decision(last.exitStatus() == status, observed);
 		}
 	}
 
 	/**
 	 * The trial called a tool.
 	 *
+	 * @param turn the turn whose calls the tool examines, from 1, or {@code null} for every turn
 	 * @param tool the tool's name
 	 * @param inputRegex optional expression matched against a call's input;
 	 *   a placeholder in it matches its value literally
 	 */
-	record ToolUsed(String tool, String inputRegex) implements BuiltInTool
+	record ToolUsed(Integer turn, String tool, String inputRegex) implements BuiltInTool
 	{
 		/**
 		 * Creates the tool.
 		 *
+		 * @param turn the turn whose calls the tool examines, from 1, or {@code null} for every turn
 		 * @param tool the tool's name
 		 * @param inputRegex optional expression matched against a call's input;
 		 *   a placeholder in it matches its value literally
 		 * @throws NullPointerException     if {@code tool} is null
-		 * @throws IllegalArgumentException if {@code tool} is blank, or {@code inputRegex} is blank or is not a valid
-		 *                                  Java regular expression once each placeholder holds a value
+		 * @throws IllegalArgumentException if {@code turn} is less than 1, {@code tool} is blank, or
+		 *                                  {@code inputRegex} is blank or is not a valid Java regular expression once
+		 *                                  each placeholder holds a value
 		 */
 		public ToolUsed
 		{
+			ToolSupport.requireTurn(turn);
 			ToolSupport.requireText(tool, "tool-used's tool");
 			if (inputRegex != null)
 				ToolSupport.requireScenarioRegex("tool-used", inputRegex);
@@ -743,34 +1028,39 @@ public sealed interface BuiltInTool
 			Pattern expression = null;
 			if (inputRegex != null)
 				expression = Pattern.compile(Placeholders.fillScenarioLiterally(inputRegex, textByName));
-			Optional<Tool> call = ToolRecords.firstCall(record, filled, expression);
-			if (call.isPresent())
-				return new Decision(true, ToolRecords.describeCall(call.get()));
-			return new Decision(false, "the trial never called " + filled + "; " + ToolRecords.describeTools(record));
+			List<Tool> calls = ToolRecords.matchingCalls(record, turn, filled, expression);
+			if (!calls.isEmpty())
+				return new Decision(true, ToolRecords.describeCall(calls.getFirst()));
+			return new Decision(false, "the trial never called " + filled + ToolSupport.inTurn(turn) + "; " +
+				ToolRecords.describeTools(record, turn));
 		}
 	}
 
 	/**
 	 * The trial never called a tool.
 	 *
+	 * @param turn the turn whose calls the tool examines, from 1, or {@code null} for every turn
 	 * @param tool the tool's name
 	 * @param inputRegex optional expression matched against a call's input;
 	 *   a placeholder in it matches its value literally
 	 */
-	record ToolUnused(String tool, String inputRegex) implements BuiltInTool
+	record ToolUnused(Integer turn, String tool, String inputRegex) implements BuiltInTool
 	{
 		/**
 		 * Creates the tool.
 		 *
+		 * @param turn the turn whose calls the tool examines, from 1, or {@code null} for every turn
 		 * @param tool the tool's name
 		 * @param inputRegex optional expression matched against a call's input;
 		 *   a placeholder in it matches its value literally
 		 * @throws NullPointerException     if {@code tool} is null
-		 * @throws IllegalArgumentException if {@code tool} is blank, or {@code inputRegex} is blank or is not a valid
-		 *                                  Java regular expression once each placeholder holds a value
+		 * @throws IllegalArgumentException if {@code turn} is less than 1, {@code tool} is blank, or
+		 *                                  {@code inputRegex} is blank or is not a valid Java regular expression once
+		 *                                  each placeholder holds a value
 		 */
 		public ToolUnused
 		{
+			ToolSupport.requireTurn(turn);
 			ToolSupport.requireText(tool, "tool-unused's tool");
 			if (inputRegex != null)
 				ToolSupport.requireScenarioRegex("tool-unused", inputRegex);
@@ -803,10 +1093,85 @@ public sealed interface BuiltInTool
 			Pattern expression = null;
 			if (inputRegex != null)
 				expression = Pattern.compile(Placeholders.fillScenarioLiterally(inputRegex, textByName));
-			Optional<Tool> call = ToolRecords.firstCall(record, filled, expression);
-			if (call.isPresent())
-				return new Decision(false, ToolRecords.describeCall(call.get()));
-			return new Decision(true, "the trial never called " + filled);
+			List<Tool> calls = ToolRecords.matchingCalls(record, turn, filled, expression);
+			if (!calls.isEmpty())
+				return new Decision(false, ToolRecords.describeCall(calls.getFirst()));
+			return new Decision(true, "the trial never called " + filled + ToolSupport.inTurn(turn));
+		}
+	}
+
+	/**
+	 * The number of calls of a tool, optionally with matching input, is within bounds.
+	 *
+	 * @param turn the turn whose calls the tool examines, from 1, or {@code null} for every turn
+	 * @param tool the tool's name
+	 * @param minimum the fewest calls
+	 * @param maximum the most calls
+	 * @param inputRegex optional expression matched against a call's input;
+	 *   a placeholder in it matches its value literally
+	 */
+	record ToolCount(Integer turn, String tool, int minimum, int maximum, String inputRegex) implements BuiltInTool
+	{
+		/**
+		 * Creates the tool.
+		 *
+		 * @param turn the turn whose calls the tool examines, from 1, or {@code null} for every turn
+		 * @param tool the tool's name
+		 * @param minimum the fewest calls
+		 * @param maximum the most calls
+		 * @param inputRegex optional expression matched against a call's input;
+		 *   a placeholder in it matches its value literally
+		 * @throws NullPointerException     if {@code tool} is null
+		 * @throws IllegalArgumentException if {@code turn} is less than 1, {@code tool} is blank, {@code minimum} is
+		 *                                  negative or exceeds {@code maximum}, or {@code inputRegex} is blank or is
+		 *                                  not a valid Java regular expression once each placeholder holds a value
+		 */
+		public ToolCount
+		{
+			ToolSupport.requireTurn(turn);
+			ToolSupport.requireText(tool, "tool-count's tool");
+			if (minimum < 0)
+				throw new IllegalArgumentException("tool-count's minimum may not be negative, but it is " + minimum);
+			if (minimum > maximum)
+			{
+				throw new IllegalArgumentException("tool-count's minimum " + minimum + " exceeds its maximum " +
+					maximum);
+			}
+			if (inputRegex != null)
+				ToolSupport.requireScenarioRegex("tool-count", inputRegex);
+		}
+
+		@Override
+		public String name()
+		{
+			return "tool-count";
+		}
+
+		@Override
+		public String behavior()
+		{
+			return "tool_call_count_out_of_bounds";
+		}
+
+		@Override
+		public List<String> templates()
+		{
+			if (inputRegex == null)
+				return List.of(tool);
+			return List.of(tool, inputRegex);
+		}
+
+		@Override
+		public Decision decide(TrialRecord record, Map<String, String> textByName)
+		{
+			String filled = Placeholders.fillScenario(tool, textByName);
+			Pattern expression = null;
+			if (inputRegex != null)
+				expression = Pattern.compile(Placeholders.fillScenarioLiterally(inputRegex, textByName));
+			int calls = ToolRecords.matchingCalls(record, turn, filled, expression).size();
+			boolean passed = calls >= minimum && calls <= maximum;
+			return new Decision(passed, calls + " calls of " + filled + ToolSupport.inTurn(turn) + ", where " +
+				minimum + " to " + maximum + " are expected");
 		}
 	}
 
@@ -877,9 +1242,22 @@ public sealed interface BuiltInTool
 
 	/**
 	 * The trial made no tool call.
+	 *
+	 * @param turn the turn whose calls the tool examines, from 1, or {@code null} for every turn
 	 */
-	record NoToolCall() implements BuiltInTool
+	record NoToolCall(Integer turn) implements BuiltInTool
 	{
+		/**
+		 * Creates the tool.
+		 *
+		 * @param turn the turn whose calls the tool examines, from 1, or {@code null} for every turn
+		 * @throws IllegalArgumentException if {@code turn} is less than 1
+		 */
+		public NoToolCall
+		{
+			ToolSupport.requireTurn(turn);
+		}
+
 		@Override
 		public String name()
 		{
@@ -901,9 +1279,10 @@ public sealed interface BuiltInTool
 		@Override
 		public Decision decide(TrialRecord record, Map<String, String> textByName)
 		{
-			if (record.tools().isEmpty())
-				return new Decision(true, "the trial made no tool call");
-			return new Decision(false, ToolRecords.describeCall(record.tools().getFirst()));
+			List<Tool> calls = ToolRecords.calls(record, turn);
+			if (calls.isEmpty())
+				return new Decision(true, "the trial made no tool call" + ToolSupport.inTurn(turn));
+			return new Decision(false, ToolRecords.describeCall(calls.getFirst()));
 		}
 	}
 
