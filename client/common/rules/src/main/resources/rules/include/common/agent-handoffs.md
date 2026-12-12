@@ -24,6 +24,15 @@ child's work, and that the report must carry what only a child that did the work
 -->
 - Let a parent rely on a child's claim without repeating the child's work, because the report carries content that the
 	child could supply only by having done the work that proves the claim.
+<!--
+Evaluator trials that a contract author wrote were validated only after 984 evaluator sessions had run on an earlier
+record, and eight of the nine records could have been refused within seconds.
+-->
+- Start work that depends on a model's output only after the whole output passes the checker that its consumer uses, so
+	that a defect in the output costs one check and not the work built on it.
+- Give a refused model output one correction turn that carries the checker's refusal text word for word, and show the
+	user that text itself, so that a defect the writer can repair does not end the work and a refusal that does end it
+	reaches the user as the checker wrote it.
 
 ## Guidance
 
@@ -49,6 +58,20 @@ the data-transfer procedure above for each consumer.
 
 Send that message or path through the tool that delivers to the recipient agent, such as a collaboration or messaging
 tool; a tool that asks the user for input never reaches another agent.
+
+When a session writes something that later sessions or jobs consume, such as a plan, a schema, test data, a set of test
+cases or a brief, run the checker that the consumer uses over the whole output before you start any work that depends
+on it. Check every record, not one record or a sample, and use the consumer's own checker or code that calls its
+parser, not a model's reading of the output. Work that starts on an earlier record spends its cost before the defect of
+a later record is found, and a refusal found afterwards discards that work.
+
+When the checker refuses the output, send the refusal text, word for word, to the session that wrote it as one
+correction turn, and run the checker over the corrected output. Do not paraphrase, shorten or reorder the refusal text.
+When the second output is refused too, fail the step and start no work that depends on it. When the writing session can
+no longer receive a message, start a new session with its brief, the refused output and the refusal text, and count
+that session's output as the corrected output. Whenever you tell the user that the checker refused an output, include
+its refusal text itself, not a paraphrase. Before you choose a retry, resume or continue that a tool offers after a
+failed step, lazy load `./failure-prevention.md`.
 
 When revising an artifact in response to feedback, change only the parts the feedback concerns. If you cannot write the
 artifact, send new revision instructions or use a readable file for the replacement text. Do not regenerate the

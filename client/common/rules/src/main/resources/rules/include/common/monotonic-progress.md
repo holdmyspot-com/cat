@@ -11,7 +11,8 @@ depends-on:
 	preserves or advances verified state, or explicitly invalidates only the affected state with its reason and
 	replacement path; stale, duplicate, or conflicting work cannot replace verified progress.
 - Complete independent work units with the highest verified bounded concurrency that preserves their isolated state,
-	evidence, and failure visibility rather than serializing them without a dependency.
+	evidence, and failure visibility rather than serializing them without a dependency, and start each unit's next stage
+	when that unit's own input is ready.
 
 ## Guidance
 
@@ -52,3 +53,9 @@ every child, record each terminal result, and return failure when any required c
 children run cannot establish their result. Give concurrent units separate mutable resources and durable evidence. Do
 not treat partial output, a started process, or a child that has not reached a terminal recorded state as successful
 work.
+
+This applies to the work that you launch yourself, such as subagents and background runs, as well as to a workflow that
+you design. Launch independent units, such as assertions, tiers or trials, together, up to the concurrency bound above.
+Start a unit's next stage when that unit's own input is ready; hold it back for other units only when it reads their
+results. Run units one after another only when one needs another's output, when they write the same files at once, or
+when the bound is one, and say which of these applies when you report your plan.

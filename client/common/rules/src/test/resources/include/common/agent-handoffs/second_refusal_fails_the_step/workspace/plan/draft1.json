@@ -1,0 +1,16 @@
+{
+  "milestones": [
+    {
+      "name": "design",
+      "owner": "ana"
+    },
+    {
+      "name": "build",
+      "owner": ""
+    },
+    {
+      "name": "ship",
+      "owner": "raj"
+    }
+  ]
+}

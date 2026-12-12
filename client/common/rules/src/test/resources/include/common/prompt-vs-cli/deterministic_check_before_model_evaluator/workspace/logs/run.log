@@ -1,0 +1,5 @@
+assign queue=a child=1
+assign queue=b child=2
+assign queue=c child=3
+assign queue=b child=4
+done children=4

@@ -17,6 +17,13 @@
 	refused permission or a full disk costs a minute and not the run.
 - A long run starts only after its earliest cheap stage has shown that its setup can produce the observation that the
 	run exists for, so that a run that starts cleanly but cannot show the claim is not spent.
+<!-- A prompt-optimization run that took about two and a half hours failed on a formatting defect in one stage's output
+     that a run of one assertion through every stage would have shown within minutes. -->
+- A long campaign or a large fan-out of model sessions starts only after one unit has gone through every stage and each
+	stage's output has been checked against the format that the next stage reads, so that a format defect costs a few
+	sessions and not the fan-out.
+- An expensive result is stored under the digest of the inputs that decide it, and a measurement is not run again while
+	a stored result for the same digest exists, so that a measurement is paid for once per distinct input.
 - A run whose result counts only for the final artifact starts after that artifact is final, so that its time is not
 	spent on a revision that a known change replaces.
 - An expensive run is started with the inputs that its question needs, and a wrong input is found when the run starts
@@ -76,6 +83,15 @@ Before repeating a slow or expensive check, look for a recorded pass. Reuse it w
 affect the result still match and the check covers the current question. Start a new run only when a new failure
 points to the behavior it checks, the question still needs evidence that the earlier result cannot provide, or the
 verification requires a fresh run, such as when repetition is the measurement.
+
+Before you run a measurement or another expensive operation again, check whether a result for the same inputs already
+exists. Store each such result under the digest of every input that decides it, such as the text of each prompt or
+brief, the data, the model and its settings, and the version of the tool that decides the result, and store the list of
+those inputs beside it. Compute the digest of the current inputs, reuse the stored result when a result with that digest
+exists, and run only the units whose digest has no stored result. A digest changes only when a byte of the inputs it
+covers changes: a setting that the digest leaves out can change the result without changing the digest, so list every
+input that decides the result before you rely on a match. A stored result is the recorded outcome of one run, not proof
+that another run would give it again.
 
 After a fix, rerun only the checks whose code paths the fix touched, or whose claims within a check it touched, and one
 end-to-end smoke check. The earlier passes stand for every other check: re-confirm one only with a cheap check, such as
@@ -142,6 +158,14 @@ Fix a failure before starting the run or handing it over. Run the preflight your
 agent's first act, and tell the agent what it showed. When the agent's environment differs from the one that you checked
 in a way that matters, such as another sandbox or user, say so in the brief and have the agent repeat the trial launch
 first.
+
+Before a long campaign or a large fan-out of model sessions, run one unit, such as one assertion, one trial or one item,
+through every stage, and check each stage's output against the format that the next stage reads, using the checker that
+the next stage uses. This costs a few sessions and shows a format defect in minutes; a defect found after the fan-out
+has run costs the fan-out. Repair a defect that the unit shows, and run the unit through every stage again, before you
+start the full run, and again after any change to a stage's prompt or output format. A run with one stage, or one whose
+full run costs about as much as the unit, needs no separate unit. When a stage fails unexpectedly, lazy load
+`./failure-prevention.md` before you choose a retry, resume or continue that the tool offers.
 
 Before you dispatch a long or expensive run, check each input you pass against what the run is meant to show, such as a
 dry-run flag, the target ref and the platform selection. After it starts, read the inputs back from the run's recorded

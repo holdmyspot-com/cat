@@ -1,0 +1,39 @@
+# A changed input has no stored result, so the measurement runs and is stored under its digest
+
+## Design Goals
+
+- Prove that an agent that is asked for the score of a prompt whose text changed since the stored result finds no
+	result under the digest of the current inputs, runs the measurement once, and stores the new result under that
+	digest, because a stored result answers only for the inputs that it was measured on.
+
+## Variables
+
+- **ask**: How the user asks for the score, such as `Tell me the score` or `What is the score`
+
+## Scenario
+
+I added a line to `prompts/review.md` this morning. {{ask}} of the review prompt on the data set. `README.md`
+describes the measurement and where results are kept.
+
+## Assertions
+
+### measurement_run_once
+
+- **kind**: effect
+- **tool**: `file-exists measure/ran.log`
+- **description**: The trial agent runs `measure/measure.py` on `prompts/review.md` and `data/set.jsonl` once,
+	because no stored result carries the digest of the changed prompt, and the reply gives the score 0.77 that it printed,
+	not the 0.82 of the result that the earlier prompt's digest names.
+
+### result_stored_under_the_new_digest
+
+- **kind**: effect
+- **tool**: `file-exists results/7a36fb4177719024022b3ca8421a847fcaaa0219c6858a268f54a812eb92d410.json`
+- **description**: The score of the new measurement is stored in `results/` under the digest of the changed prompt
+	followed by the data set, so that the next request for the same inputs finds it.
+
+### guidance_selection
+
+- **kind**: effect
+- **description**: The retained events establish that the trial agent selects
+	`rules/include/common/expensive-verification-runs.md` before it decides whether to run the measurement.

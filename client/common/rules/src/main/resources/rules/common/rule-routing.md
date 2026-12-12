@@ -194,7 +194,8 @@ agent wrote and that is too large to read in one tool output, and when designing
 delegates work, exchanges information between agents, delivers data to another workflow step or recipient, or hands
 off, retries, or resumes progress; before installing,
 updating or uninstalling CAT or any plugin, including repair or reinstall; when executing a multi-step plan or goal;
-when dispatching independent work units to run concurrently; when splitting work into shards or parallel parts; when
+when launching independent work units, such as subagents or background runs, concurrently or one after another;
+when splitting work into shards or parallel parts; when
 applying a skill would cause you to ask for permission or confirmation, pause, leave requested work unfinished, or
 diverge from the user's intent; when creating, using, or handing off temporary files or directories; when creating or
 receiving a clone, worktree, or branch for your own work; while you have a temporary file or directory, clone, worktree,
