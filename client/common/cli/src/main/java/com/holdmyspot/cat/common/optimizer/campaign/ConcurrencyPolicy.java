@@ -55,6 +55,20 @@ public final class ConcurrencyPolicy
 	}
 
 	/**
+	 * Returns the most sessions of evaluator selection that may run at once: the campaign's ceiling, at most the
+	 * throttle's limit. Evaluator selection's sessions belong to no unit of work, so no unit's window narrows them.
+	 *
+	 * @param campaign the campaign
+	 * @return the maximum simultaneous sessions
+	 * @throws NullPointerException if {@code campaign} is null
+	 */
+	public static int selectionWindow(Campaign campaign)
+	{
+		requireThat(campaign, "campaign").isNotNull();
+		return campaign.throttle().limit(campaign.ceiling());
+	}
+
+	/**
 	 * Returns the most trials of a unit of work that may run at once.
 	 *
 	 * @param campaign the campaign

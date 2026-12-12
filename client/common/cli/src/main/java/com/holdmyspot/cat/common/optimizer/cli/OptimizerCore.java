@@ -27,6 +27,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.CellTier;
 import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationHistory;
 import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.Choice;
+import com.holdmyspot.cat.common.optimizer.campaign.ConcurrencyPolicy;
 import com.holdmyspot.cat.common.optimizer.campaign.DeliveryRequest;
 import com.holdmyspot.cat.common.optimizer.campaign.Failure;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
@@ -5958,7 +5959,7 @@ public final class OptimizerCore implements Core
 			(testId, location) -> directories.put(testId, location.directory()));
 		SelectionRun run = new SelectionRun(scope.json(), scope.fileReplacer(), scope.clock(), store, id,
 			campaignDirectory(id), DeliveredCalibration.ofProject(scope.json(), campaign.header().root(),
-			directories));
+			directories), ConcurrencyPolicy.selectionWindow(campaign));
 		return run.run(contract, author, selecting, () -> fork.workspace().stage(incumbent, Set.of()),
 			this::currentTier).notices();
 	}

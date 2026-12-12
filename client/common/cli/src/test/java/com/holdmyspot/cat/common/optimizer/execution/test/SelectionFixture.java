@@ -61,6 +61,7 @@ final class SelectionFixture
 	final Requirement requirement = new Requirement("explain_briefly", "Explain the topic briefly.", "prompt.md", null,
 		List.of("too_long", "off_topic"));
 	final PromptTest test;
+	private final List<TestCase> cases;
 	final Split split = new Split(7);
 	final AssertionEvaluatorTiers tiers = agent ->
 		Optional.of(new AssertionEvaluatorTierResolution(agent, TIER_MODELS.get(agent), "high"));
@@ -108,10 +109,23 @@ final class SelectionFixture
 			cases.add(new TestCase(Map.of("topic", new TestValue.Text(subject)), "Explains " + subject,
 				BOUNDARY_CLASSES.get(i % BOUNDARY_CLASSES.size())));
 		}
-		this.test = new PromptTest("brief_answer", new RiskRank(1), List.of(requirement.id()), List.of(),
+		this.cases = List.copyOf(cases);
+		this.test = test("brief_answer", ORIGINAL_TEXT);
+	}
+
+	/**
+	 * Returns a prompt test that has the fixture's requirement and test cases and one evaluated assertion.
+	 *
+	 * @param id   the prompt test's identifier
+	 * @param text the text of the prompt test's assertion, whose identifier is {@link #ASSERTION_ID}
+	 * @return the prompt test
+	 */
+	PromptTest test(String id, String text)
+	{
+		return new PromptTest(id, new RiskRank(1), List.of(requirement.id()), List.of(),
 			"Applies whenever the user asks for an explanation.", List.of("Explain {{topic}}."), Duration.ofMinutes(5),
 			"Explains the topic in a few sentences.", List.of(), List.of(new VariableDeclaration("topic", "The topic")),
-			List.of(), cases, List.of(new MappedAssertion(assertion(ORIGINAL_TEXT, EvidenceScope.RESPONSE),
+			List.of(), cases, List.of(new MappedAssertion(assertion(text, EvidenceScope.RESPONSE),
 				requirement.id())), List.of(), List.of());
 	}
 

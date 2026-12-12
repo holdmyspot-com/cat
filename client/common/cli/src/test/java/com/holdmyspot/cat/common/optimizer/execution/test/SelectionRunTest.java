@@ -6,6 +6,7 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
+import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionHarness;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionSessions;
@@ -25,6 +26,8 @@ import org.testng.annotations.Test;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -290,6 +293,115 @@ public final class SelectionRunTest
 	}
 
 	/**
+	 * The selections of different assertions run side by side: the probe holds the first two sessions of the contract
+	 * author that write evaluator trials until both have started, which sessions of one assertion at a time cannot do.
+	 * Each assertion's selection and cache are stored.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void assertionsAreSelectedSideBySide() throws IOException, InterruptedException
+	{
+		// Requirement: R-L40
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript script = new SelectionScript(fixture, _ -> "pass",
+				rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
+			Rig rig = new Rig(root, script, assertionTests(), 2);
+			ConcurrencyProbe probe = new ConcurrencyProbe(script, SessionRole.EVALUATOR_TRIALS_AUTHOR, 2,
+				Duration.ofSeconds(5));
+
+			SelectionRun.Result result = rig.run(probe);
+
+			requireThat(result.notices(), "notices").isEmpty();
+			requireThat(result.selections().size(), "selections").isEqualTo(3);
+			requireThat(probe.highest(), "highest").isEqualTo(2);
+			for (PromptTest test : assertionTests())
+			{
+				requireThat(rig.store.readTunedAssertionCaches(CAMPAIGN, test.id()).keySet(), test.id()).
+					isEqualTo(Set.of(SelectionFixture.ASSERTION_ID));
+			}
+			requireThat(new SelectionFile(rig.directory, fixture.json, Yielding.fileReplacer()).read(),
+				"stored").isEqualTo(result.selections());
+		}
+	}
+
+	/**
+	 * Assertions whose selections run side by side end with the selections, the notices and the stored file that they
+	 * end with when the assertions run one after another, in the order of the plan, whichever assertion finishes first.
+	 * The first and the third assertion cannot finish, and the second one can.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void parallelRunEndsWithSerialSelections() throws IOException, InterruptedException
+	{
+		// Requirement: R-L41
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			List<String> serial = outcomeOf(cleanup.add(Files.createTempDirectory("selection-run")), 1);
+			List<String> parallel = outcomeOf(cleanup.add(Files.createTempDirectory("selection-run")), 4);
+
+			requireThat(parallel, "parallel").isEqualTo(serial);
+			requireThat(serial.size(), "lines").isEqualTo(3);
+			requireThat(serial.getFirst(), "selected").contains("selected");
+		}
+	}
+
+	/**
+	 * Runs selection for three assertions, of which the first and the third cannot finish.
+	 *
+	 * @param root   an existing directory that holds the campaign
+	 * @param window the most sessions that run at once
+	 * @return the selected assertions in order, then each notice in order, then the stored selections, as text
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	private List<String> outcomeOf(Path root, int window) throws IOException, InterruptedException
+	{
+		SelectionScript script = new SelectionScript(fixture, _ -> "pass",
+			rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
+		List<PromptTest> tests = assertionTests();
+		Rig rig = new Rig(root, script, tests, window);
+		SelectionSessions failing = request ->
+		{
+			if (request.role() == SessionRole.EVALUATOR && !request.turns().getFirst().contains(
+				tests.get(1).evaluatedAssertions().getFirst().statement(Map.of())))
+			{
+				return new SessionResult.Failed("The provider is unavailable.", List.of());
+			}
+			return script.run(request);
+		};
+
+		SelectionRun.Result result = rig.run(failing);
+
+		List<String> lines = new ArrayList<>();
+		lines.add("selected " + result.selections().stream().map(selection -> selection.testId() + "/" +
+			selection.assertionId() + "/" + selection.harness() + "/" + selection.resolution().model()).
+			toList());
+		lines.add("notices " + result.notices().stream().map(notice -> notice.replaceAll("'t[0-9]+'", "'t'")).
+			toList());
+		lines.add("stored " + new SelectionFile(rig.directory, fixture.json, Yielding.fileReplacer()).read().equals(
+			result.selections()));
+		return lines;
+	}
+
+	/**
+	 * Returns three prompt tests that differ in their identifiers and in the text of their assertion.
+	 *
+	 * @return the prompt tests
+	 */
+	private List<PromptTest> assertionTests()
+	{
+		return List.of(fixture.test("brief_answer_first", "The first answer is short."),
+			fixture.test("brief_answer_second", "The second answer is brief."),
+			fixture.test("brief_answer_third", "The third answer is concise."));
+	}
+
+	/**
 	 * The harnesses, store and directories of one campaign.
 	 */
 	private final class Rig
@@ -301,6 +413,7 @@ public final class SelectionRunTest
 		private final Contract contract;
 		private final SelectionHarness harness;
 		private final AssertionEvaluatorTiers tiers;
+		private final int window;
 
 		/**
 		 * Creates the rig.
@@ -316,6 +429,20 @@ public final class SelectionRunTest
 		}
 
 		/**
+		 * Creates the rig for a contract of several prompt tests.
+		 *
+		 * @param root     an existing directory that holds the campaign
+		 * @param script   the sessions of the harness's evaluator
+		 * @param tests    the contract's prompt tests
+		 * @param window   the most sessions that run at once
+		 * @throws IOException if a directory cannot be created
+		 */
+		Rig(Path root, SelectionScript script, List<PromptTest> tests, int window) throws IOException
+		{
+			this(root, script, CAMPAIGN, fixture.tiers, tests, window);
+		}
+
+		/**
 		 * Creates the rig.
 		 *
 		 * @param root     an existing directory that holds the campaign
@@ -326,14 +453,32 @@ public final class SelectionRunTest
 		 */
 		Rig(Path root, SelectionScript script, String campaign, AssertionEvaluatorTiers tiers) throws IOException
 		{
+			this(root, script, campaign, tiers, List.of(fixture.test), 1);
+		}
+
+		/**
+		 * Creates the rig.
+		 *
+		 * @param root     an existing directory that holds the campaign
+		 * @param script   the sessions of the harness's evaluator
+		 * @param campaign the campaign's identifier
+		 * @param tiers    resolves the harness's assertion evaluator agents
+		 * @param tests    the contract's prompt tests
+		 * @param window   the most sessions that run at once
+		 * @throws IOException if a directory cannot be created
+		 */
+		Rig(Path root, SelectionScript script, String campaign, AssertionEvaluatorTiers tiers, List<PromptTest> tests,
+			int window) throws IOException
+		{
 			this.campaign = campaign;
 			this.tiers = tiers;
+			this.window = window;
 			Path campaigns = Files.createDirectory(root.resolve("campaigns"));
 			this.directory = Files.createDirectory(campaigns.resolve(campaign));
 			this.project = Files.createDirectory(root.resolve("project"));
 			this.store = new FileCampaignStore(campaigns, fixture.json, Yielding.fileReplacer());
-			this.contract = new Contract(List.of(fixture.requirement), List.of(fixture.test),
-				ContractFixtures.profiles(List.of(fixture.requirement), List.of(fixture.test)), fixture.evaluator,
+			this.contract = new Contract(List.of(fixture.requirement), tests,
+				ContractFixtures.profiles(List.of(fixture.requirement), tests), fixture.evaluator,
 				List.of(), Contract.DEFAULT_MINIMUM_PASS_RATE, 7);
 			this.harness = fixture.harness("claude", tiers, script, root);
 		}
@@ -367,7 +512,7 @@ public final class SelectionRunTest
 			harnesses.put(Harness.CLAUDE, new SelectionHarness(harness.name(), harness.protocol(), harness.evaluator(),
 				harness.tiers(), sessions));
 			return new SelectionRun(fixture.json, Yielding.fileReplacer(), fixture.clock, store, campaign, directory,
-				delivered).
+				delivered, window).
 				run(contract, sessions, harnesses, () -> project, (_, agent) ->
 			{
 				try

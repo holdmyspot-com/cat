@@ -13,6 +13,7 @@ import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrial;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrialsJob;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrialsProtocol;
 import com.holdmyspot.cat.common.optimizer.execution.RecordedSelectionSessions;
+import com.holdmyspot.cat.common.optimizer.execution.SelectionSessions;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
@@ -27,9 +28,17 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.BrokenBarrierException;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Tests that a restarted evaluator selection repeats no session that already completed.
@@ -240,6 +249,103 @@ public final class RecordedSelectionSessionsTest
 		ObjectNode output = fixture.trials(45, cases.size());
 		((ObjectNode) output.get("trials").get(19)).set("trial_response", json.createArrayNode().add("A reply."));
 		return json.writeValueAsString(output);
+	}
+
+
+	/**
+	 * A session's place among identical requests is decided when it is reserved, so sessions that are reserved in one
+	 * order and run in another are recorded, and replayed, in the order that they were reserved.
+	 *
+	 * @throws IOException          if the test directory cannot be created
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void reservedSessionsKeepTheirPlace() throws IOException, InterruptedException
+	{
+		// Requirement: R-L41
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path journal = cleanup.add(Files.createTempDirectory("journal"));
+			AtomicInteger count = new AtomicInteger();
+			RecordedSelectionSessions first = new RecordedSelectionSessions(json, Yielding.fileReplacer(), journal,
+				request -> completed("ran " + count.incrementAndGet()));
+			SessionRequest request = request("Decide the assertion.");
+			SelectionSessions.Reserved reservedFirst = first.reserve(request);
+			SelectionSessions.Reserved reservedSecond = first.reserve(request);
+
+			// The session that was reserved second runs first
+			reservedSecond.run();
+			reservedFirst.run();
+
+			RecordedSelectionSessions restarted = new RecordedSelectionSessions(json, Yielding.fileReplacer(),
+				journal, session ->
+				{
+					throw new AssertionError("A completed session ran again");
+				});
+			requireThat(responses(restarted.run(request)), "reservedFirst").isEqualTo(List.of(List.of("ran 2")));
+			requireThat(responses(restarted.run(request)), "reservedSecond").isEqualTo(List.of(List.of("ran 1")));
+		}
+	}
+
+	/**
+	 * Sessions that identical requests start on several threads at once are each recorded once, none of them takes
+	 * another's place, and a restart replays every one of them.
+	 *
+	 * @throws IOException          if the test directory cannot be created
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void identicalRequestsOnThreadsRecordOnceEach() throws IOException, InterruptedException
+	{
+		// Requirement: R-L41
+		int threads = 16;
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path journal = cleanup.add(Files.createTempDirectory("journal"));
+			AtomicInteger count = new AtomicInteger();
+			RecordedSelectionSessions recorder = new RecordedSelectionSessions(json, Yielding.fileReplacer(), journal,
+				request -> completed("ran " + count.incrementAndGet()));
+			SessionRequest request = request("Decide the assertion.");
+			CyclicBarrier together = new CyclicBarrier(threads);
+			List<Thread> started = new ArrayList<>();
+			List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
+			for (int i = 0; i < threads; ++i)
+			{
+				Thread thread = Thread.ofPlatform().start(() ->
+				{
+					try
+					{
+						together.await();
+						recorder.run(request);
+					}
+					catch (IOException | InterruptedException | BrokenBarrierException | RuntimeException e)
+					{
+						failures.add(e);
+					}
+				});
+				started.add(thread);
+			}
+			for (Thread thread : started)
+				thread.join();
+
+			requireThat(failures, "failures").isEmpty();
+			requireThat(count.get(), "sessions").isEqualTo(threads);
+			Set<String> files;
+			try (Stream<Path> listed = Files.list(journal))
+			{
+				files = listed.map(file -> file.getFileName().toString()).collect(Collectors.toSet());
+			}
+			requireThat(files.size(), "files").isEqualTo(threads);
+			RecordedSelectionSessions restarted = new RecordedSelectionSessions(json, Yielding.fileReplacer(),
+				journal, session ->
+				{
+					throw new AssertionError("A completed session ran again");
+				});
+			Set<List<List<String>>> replayed = new HashSet<>();
+			for (int i = 0; i < threads; ++i)
+				replayed.add(responses(restarted.run(request)));
+			requireThat(replayed.size(), "replayed").isEqualTo(threads);
+		}
 	}
 
 	/**

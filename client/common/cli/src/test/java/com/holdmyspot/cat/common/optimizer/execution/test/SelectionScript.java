@@ -17,7 +17,9 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Fake sessions of evaluator selection: a contract author that writes evaluator trials and settles disagreements, and
- * an assertion evaluator whose verdict a test decides for each tier, trial and text.
+ * an assertion evaluator whose verdict a test decides for each tier, trial and text. The script answers one session at
+ * a time, so sessions that run side by side take turns, and a test reads {@link #requests}, {@link #checks} and
+ * {@link #everything} only after the sessions it started have ended.
  */
 final class SelectionScript implements SelectionSessions
 {
@@ -123,6 +125,7 @@ final class SelectionScript implements SelectionSessions
 	 * Every request, in order.
 	 */
 	final List<SessionRequest> everything = new ArrayList<>();
+	private final Object lock = new Object();
 	private final Evaluator evaluator;
 	private final Rewriter rewriter;
 	private final Map<String, Integer> evaluations = new HashMap<>();
@@ -235,6 +238,20 @@ final class SelectionScript implements SelectionSessions
 
 	@Override
 	public SessionResult run(SessionRequest request)
+	{
+		synchronized (lock)
+		{
+			return answer(request);
+		}
+	}
+
+	/**
+	 * Answers one session. The caller holds {@link #lock}.
+	 *
+	 * @param request the request
+	 * @return the result
+	 */
+	private SessionResult answer(SessionRequest request)
 	{
 		String turn = request.turns().getFirst();
 		everything.add(request);

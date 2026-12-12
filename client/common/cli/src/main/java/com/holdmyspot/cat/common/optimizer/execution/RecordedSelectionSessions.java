@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Records each completed session of evaluator selection as soon as it ends, so that a command that runs again after it
@@ -35,7 +36,10 @@ import java.util.UUID;
  * sessions. Only a completed session is recorded: a session that was refused, rate limited, interrupted or failed has
  * no result worth keeping, so it runs again.
  * <p>
- * <b>Thread Safety:</b> This class is not thread-safe.
+ * {@link #reserve(SessionRequest) Reserving} a session places it among the identical requests at that call, so a
+ * caller that reserves sessions in a fixed order finds the same session for each place however fast they run.
+ * <p>
+ * <b>Thread Safety:</b> This class is thread-safe.
  */
 public final class RecordedSelectionSessions implements SelectionSessions
 {
@@ -44,7 +48,7 @@ public final class RecordedSelectionSessions implements SelectionSessions
 	private final FileReplacer replacer;
 	private final Path directory;
 	private final SelectionSessions delegate;
-	private final Map<String, Integer> occurrences = new HashMap<>();
+	private final Map<String, Integer> occurrences = new ConcurrentHashMap<>();
 
 	/**
 	 * Creates the recorder.
@@ -71,16 +75,25 @@ public final class RecordedSelectionSessions implements SelectionSessions
 	@Override
 	public SessionResult run(SessionRequest request) throws IOException, InterruptedException
 	{
+		return reserve(request).run();
+	}
+
+	@Override
+	public Reserved reserve(SessionRequest request) throws IOException
+	{
 		requireThat(request, "request").isNotNull();
 		String key = key(request);
 		int occurrence = occurrences.merge(key, 1, Integer::sum) - 1;
 		Path file = directory.resolve(key + "-" + occurrence + ".json");
-		if (Files.isRegularFile(file))
-			return read(file);
-		SessionResult result = delegate.run(request);
-		if (result instanceof SessionResult.Completed completed)
-			write(file, completed);
-		return result;
+		return () ->
+		{
+			if (Files.isRegularFile(file))
+				return read(file);
+			SessionResult result = delegate.run(request);
+			if (result instanceof SessionResult.Completed completed)
+				write(file, completed);
+			return result;
+		};
 	}
 
 	/**

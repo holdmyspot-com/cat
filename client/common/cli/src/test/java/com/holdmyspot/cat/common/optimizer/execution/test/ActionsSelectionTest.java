@@ -6,6 +6,7 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelection;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult;
+import com.holdmyspot.cat.common.optimizer.execution.ParallelWindow;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import org.testng.annotations.Test;
@@ -60,7 +61,8 @@ public final class ActionsSelectionTest
 			Path authorDirectory = Files.createDirectory(root.resolve("author"));
 			Path scratch = Files.createDirectory(root.resolve("scratch"));
 			EvaluatorSelection selection = new EvaluatorSelection(fixture.json, SelectionFixture.AUTHORING, fixture.split,
-				script, List.of(fixture.harness("claude", fixture.tiers, script, root)), fixture.clock);
+				script, List.of(fixture.harness("claude", fixture.tiers, script, root)), fixture.clock,
+				ParallelWindow.serial());
 			EvaluatorSelectionResult result = selection.select(fixture.test, fixture.evaluated(
 				SelectionFixture.ORIGINAL_TEXT, EvidenceScope.ACTIONS), project, authorDirectory, scratch,
 				Optional.empty());

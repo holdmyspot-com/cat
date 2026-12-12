@@ -152,6 +152,7 @@ public final class EvaluatorSelection
 	private final SelectionSessions sessions;
 	private final List<SelectionHarness> harnesses;
 	private final Clock clock;
+	private final ParallelWindow window;
 	private final EvaluatorTrialsProtocol evaluatorTrials;
 	private final AssertionRewriteProtocol rewriting;
 	private final AlteredTextsProtocol altering;
@@ -165,11 +166,14 @@ public final class EvaluatorSelection
 	 * @param sessions  runs the contract author's sessions
 	 * @param harnesses the requested harnesses, each with what runs its assertion evaluator sessions
 	 * @param clock     the clock that stamps each use of a cache entry
+	 * @param window    the sessions of this selection that run at once. When it admits more than one, the
+	 *                  {@code sessions} and the harnesses' sessions and protocols are called from several threads at the
+	 *                  same time
 	 * @throws NullPointerException     if any argument is null
 	 * @throws IllegalArgumentException if {@code harnesses} is empty or two harnesses share a name
 	 */
 	public EvaluatorSelection(JsonMapper json, TrialProfile authoring, Split split, SelectionSessions sessions,
-		List<SelectionHarness> harnesses, Clock clock)
+		List<SelectionHarness> harnesses, Clock clock, ParallelWindow window)
 	{
 		requireThat(json, "json").isNotNull();
 		requireThat(authoring, "authoring").isNotNull();
@@ -177,6 +181,7 @@ public final class EvaluatorSelection
 		requireThat(sessions, "sessions").isNotNull();
 		requireThat(harnesses, "harnesses").isNotEmpty();
 		requireThat(clock, "clock").isNotNull();
+		requireThat(window, "window").isNotNull();
 		Set<String> names = new HashSet<>();
 		for (SelectionHarness harness : harnesses)
 		{
@@ -189,6 +194,7 @@ public final class EvaluatorSelection
 		this.sessions = sessions;
 		this.harnesses = List.copyOf(harnesses);
 		this.clock = clock;
+		this.window = window;
 		this.evaluatorTrials = new EvaluatorTrialsProtocol(json);
 		this.rewriting = new AssertionRewriteProtocol(json);
 		this.altering = new AlteredTextsProtocol(json);
@@ -364,7 +370,7 @@ public final class EvaluatorSelection
 	{
 		SessionRequest request = evaluatorTrials.request(authorDirectory, authoring, EvaluatorTrialsJob.TUNING, assertion,
 			test, cases);
-		SessionResult.Completed completed = completed(sessions.run(request), "The evaluator trials session");
+		SessionResult.Completed completed = authorSession(request, "The evaluator trials session");
 		List<EvaluatorTrial> trials = evaluatorTrials.read(completed, EvaluatorTrialsJob.TUNING, assertion, cases, scratch);
 		for (EvaluatorTrial trial : trials)
 			requireTurns(test, trial);
@@ -413,11 +419,11 @@ public final class EvaluatorSelection
 		{
 			EvaluatedAssertion current = lane.current();
 			List<TuningRecord> records = new ArrayList<>(lane.live.size());
-			for (EvaluatorTrial trial : lane.live)
+			List<List<AssertionVerdict>> verdicts = verdicts(lane, member, tier, current, lane.live);
+			for (int i = 0; i < lane.live.size(); ++i)
 			{
-				Map<String, List<AssertionVerdict>> given = Map.of(member.harness().name(),
-					verdicts(lane, member, tier, current, trial));
-				records.add(new TuningRecord(trial, given));
+				Map<String, List<AssertionVerdict>> given = Map.of(member.harness().name(), verdicts.get(i));
+				records.add(new TuningRecord(lane.live.get(i), given));
 			}
 			int disagreements = disagreeing(records).size();
 			if (firstRound < 0)
@@ -432,7 +438,7 @@ public final class EvaluatorSelection
 			if (counted)
 				++lane.counted;
 			SessionRequest request = rewriting.request(directory, authoring, current, records, lane.test, lane.cases);
-			SessionResult.Completed completed = completed(sessions.run(request), "The rewrite session");
+			SessionResult.Completed completed = authorSession(request, "The rewrite session");
 			AssertionRewrite rewrite = rewriting.read(completed, lane.text, records);
 			lane.apply(tier.agent(), rewrite);
 		}
@@ -568,10 +574,10 @@ public final class EvaluatorSelection
 	{
 		EvaluatedAssertion current = lane.current();
 		List<TuningRecord> remaining = new ArrayList<>();
-		for (EvaluatorTrial trial : lane.live)
+		List<List<AssertionVerdict>> verdicts = verdicts(lane, member, tier, current, lane.live);
+		for (int i = 0; i < lane.live.size(); ++i)
 		{
-			List<AssertionVerdict> given = verdicts(lane, member, tier, current, trial);
-			TuningRecord own = new TuningRecord(trial, Map.of(member.harness().name(), given));
+			TuningRecord own = new TuningRecord(lane.live.get(i), Map.of(member.harness().name(), verdicts.get(i)));
 			if (own.disagrees())
 				remaining.add(own);
 		}
@@ -789,7 +795,7 @@ public final class EvaluatorSelection
 				lane.test, lane.cases, unmoved);
 		}
 		int session = lane.authorSessions.incrementAndGet();
-		SessionResult.Completed completed = completed(sessions.run(request),
+		SessionResult.Completed completed = authorSession(request,
 			"The evaluator trials session of assertion certification");
 		EvaluatorTrialsProtocol.Written written = evaluatorTrials.readRepeating(completed,
 			EvaluatorTrialsJob.ASSERTION_CERTIFICATION,
@@ -878,7 +884,7 @@ public final class EvaluatorSelection
 		SessionRequest request = evaluatorTrials.requestReplacementSet(directory, authoring, EvaluatorTrialsJob.TUNING,
 			lane.declared, lane.test, lane.cases, unmoved);
 		int session = lane.authorSessions.incrementAndGet();
-		SessionResult.Completed completed = completed(sessions.run(request), "The evaluator trials session");
+		SessionResult.Completed completed = authorSession(request, "The evaluator trials session");
 		List<EvaluatorTrial> trials = evaluatorTrials.read(completed, EvaluatorTrialsJob.TUNING, lane.declared, lane.cases,
 			lane.scratch);
 		List<EvaluatorTrial> named = new ArrayList<>(trials.size());
@@ -906,7 +912,7 @@ public final class EvaluatorSelection
 	private List<String> writeAlteredTexts(State lane, Path directory) throws IOException, InterruptedException
 	{
 		SessionRequest request = altering.request(directory, authoring, lane.current());
-		SessionResult.Completed completed = completed(sessions.run(request), "The altered texts session");
+		SessionResult.Completed completed = authorSession(request, "The altered texts session");
 		return altering.read(completed, lane.text).stream().map(AlteredText::text).toList();
 	}
 
@@ -952,9 +958,20 @@ public final class EvaluatorSelection
 		Set<String> read = new HashSet<>();
 		for (EvaluatorTrial trial : trials)
 			read.add(trial.id());
+		List<ParallelWindow.Work<AssertionVerdict>> work = new ArrayList<>();
 		for (String text : texts)
 		{
 			EvaluatedAssertion altered = lane.current(text);
+			for (EvaluatorTrial trial : trials)
+			{
+				if (!earlier.read().contains(trial.id()))
+					work.add(() -> evaluation(lane, member, cheapest, altered, trial));
+			}
+		}
+		List<AssertionVerdict> decided = window.runAll(work);
+		int next = 0;
+		for (String text : texts)
+		{
 			Set<String> moved = new HashSet<>();
 			for (EvaluatorTrial trial : trials)
 			{
@@ -962,7 +979,10 @@ public final class EvaluatorSelection
 				if (earlier.read().contains(trial.id()))
 					differs = earlier.differing().getOrDefault(text, Set.of()).contains(trial.id());
 				else
-					differs = evaluate(lane, member, cheapest, altered, trial).verdict() != trial.expectedVerdict();
+				{
+					differs = decided.get(next).verdict() != trial.expectedVerdict();
+					++next;
+				}
 				if (differs)
 					moved.add(trial.id());
 			}
@@ -1011,7 +1031,7 @@ public final class EvaluatorSelection
 			SessionRequest request = evaluatorTrials.requestReplacement(directory, authoring, frozen, lane.test, lane.cases,
 				replaced.trialClass(), replaced.kind());
 			int session = lane.authorSessions.incrementAndGet();
-			SessionResult.Completed completed = completed(sessions.run(request), "The replacement session");
+			SessionResult.Completed completed = authorSession(request, "The replacement session");
 			EvaluatorTrialsProtocol.Written written = evaluatorTrials.readRepeating(completed, EvaluatorTrialsJob.REPLACEMENT,
 				frozen, lane.cases, lane.scratch, seen);
 			if (written.trials().isEmpty())
@@ -1063,29 +1083,45 @@ public final class EvaluatorSelection
 	}
 
 	/**
-	 * Returns the two verdicts that a tier of a harness gives an assertion tuning trial under the current text,
-	 * evaluating the trial twice unless the lane's cache holds its verdicts.
+	 * Returns the two verdicts that a tier of a harness gives each assertion tuning trial under the current text. A
+	 * trial that the lane's cache holds verdicts for is not evaluated again; each other trial is evaluated twice, and the
+	 * evaluations of every such trial run side by side.
 	 *
 	 * @param state      the state that the harness reads
 	 * @param member     the harness
 	 * @param resolution the tier's agent, model and effort
 	 * @param current    the assertion with its current text
-	 * @param trial      the trial
-	 * @return the two verdicts
+	 * @param trials     the trials
+	 * @return the two verdicts of each trial, in the order of {@code trials}
 	 * @throws IOException          if a session does not complete or its verdict is invalid
 	 * @throws InterruptedException if the operation is interrupted
 	 */
-	private List<AssertionVerdict> verdicts(State state, Member member, AssertionEvaluatorTierResolution resolution,
-		EvaluatedAssertion current, EvaluatorTrial trial) throws IOException, InterruptedException
+	private List<List<AssertionVerdict>> verdicts(State state, Member member, AssertionEvaluatorTierResolution resolution,
+		EvaluatedAssertion current, List<EvaluatorTrial> trials) throws IOException, InterruptedException
 	{
 		Map<String, List<AssertionVerdict>> cache = state.cache(member, resolution);
-		List<AssertionVerdict> given = cache.get(trial.id());
-		if (given != null)
-			return given;
-		given = new ArrayList<>(SESSIONS_PER_TRIAL);
-		for (int i = 0; i < SESSIONS_PER_TRIAL; ++i)
-			given.add(evaluate(state, member, resolution, current, trial));
-		cache.put(trial.id(), given);
+		List<EvaluatorTrial> missing = new ArrayList<>();
+		Set<String> ids = new HashSet<>();
+		for (EvaluatorTrial trial : trials)
+		{
+			if (!cache.containsKey(trial.id()) && ids.add(trial.id()))
+				missing.add(trial);
+		}
+		List<ParallelWindow.Work<AssertionVerdict>> work = new ArrayList<>(missing.size() * SESSIONS_PER_TRIAL);
+		for (EvaluatorTrial trial : missing)
+		{
+			for (int i = 0; i < SESSIONS_PER_TRIAL; ++i)
+				work.add(() -> evaluation(state, member, resolution, current, trial));
+		}
+		List<AssertionVerdict> decided = window.runAll(work);
+		for (int i = 0; i < missing.size(); ++i)
+		{
+			int first = i * SESSIONS_PER_TRIAL;
+			cache.put(missing.get(i).id(), new ArrayList<>(decided.subList(first, first + SESSIONS_PER_TRIAL)));
+		}
+		List<List<AssertionVerdict>> given = new ArrayList<>(trials.size());
+		for (EvaluatorTrial trial : trials)
+			given.add(cache.get(trial.id()));
 		return given;
 	}
 
@@ -1104,6 +1140,26 @@ public final class EvaluatorSelection
 	private AssertionVerdict evaluate(State state, Member member, AssertionEvaluatorTierResolution resolution,
 		EvaluatedAssertion current, EvaluatorTrial trial) throws IOException, InterruptedException
 	{
+		return window.run(evaluation(state, member, resolution, current, trial));
+	}
+
+	/**
+	 * Prepares the evaluation of a trial in a fresh session of a tier of a harness, without its expected verdict. The
+	 * preparation stages the trial, builds the request and decides the session's place among the sessions of the same
+	 * request, so the caller prepares evaluations in the order that it wants them recorded. The prepared work reads
+	 * nothing from {@code state}.
+	 *
+	 * @param state      the state that holds the trial's record
+	 * @param member     the harness
+	 * @param resolution the tier's agent, model and effort
+	 * @param current    the assertion with the text to evaluate
+	 * @param trial      the trial
+	 * @return the evaluation that remains to run
+	 * @throws IOException if the trial cannot be staged or the request cannot be built
+	 */
+	private ParallelWindow.Prepared<AssertionVerdict> evaluation(State state, Member member,
+		AssertionEvaluatorTierResolution resolution, EvaluatedAssertion current, EvaluatorTrial trial) throws IOException
+	{
 		AssertionEvaluatorProfile profile = member.harness().evaluator().withResolution(resolution);
 		RecordedTrial recorded = state.recorded(trial);
 		TestCase testCase = state.cases.get(trial.testCase() - 1);
@@ -1111,7 +1167,24 @@ public final class EvaluatorSelection
 			state.test.expandTurns(testCase), state.test.expectedBehaviour(), "evaluator-trial", DrawStream.Kind.DEVELOPMENT,
 			0, true);
 		SessionRequest request = member.evidence().request(profile, drawn, recorded, current, state.scratch);
-		SessionResult.Completed completed = completed(member.harness().sessions().run(request),
+		SelectionSessions.Reserved reserved = member.harness().sessions().reserve(request);
+		return () -> decided(reserved.run(), member, current, trial);
+	}
+
+	/**
+	 * Reads the verdict of an assertion evaluator session.
+	 *
+	 * @param result  the session's result
+	 * @param member  the harness that ran the session
+	 * @param current the assertion with the text that the session evaluated
+	 * @param trial   the trial that the session evaluated
+	 * @return the verdict
+	 * @throws IOException if the session did not complete or its verdict is invalid
+	 */
+	private static AssertionVerdict decided(SessionResult result, Member member, EvaluatedAssertion current,
+		EvaluatorTrial trial) throws IOException
+	{
+		SessionResult.Completed completed = completed(result,
 			"The assertion evaluator session of the harness '" + member.harness().name() + "' for the evaluator trial '" +
 			trial.id() + "'");
 		Optional<List<AssertionVerdict>> decided = member.harness().protocol().verdicts(completed, List.of(current));
@@ -1122,6 +1195,21 @@ public final class EvaluatorSelection
 				"' exactly once");
 		}
 		return decided.get().getFirst();
+	}
+
+	/**
+	 * Runs a session of the contract author.
+	 *
+	 * @param request the session's request
+	 * @param name    names the session
+	 * @return the completed session
+	 * @throws IOException          if the session does not complete
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	private SessionResult.Completed authorSession(SessionRequest request, String name)
+		throws IOException, InterruptedException
+	{
+		return window.run(() -> completed(sessions.run(request), name));
 	}
 
 	/**

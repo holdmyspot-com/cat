@@ -14,6 +14,7 @@ import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelection;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult.HarnessSelection;
+import com.holdmyspot.cat.common.optimizer.execution.ParallelWindow;
 import com.holdmyspot.cat.common.optimizer.execution.RecordedSelectionSessions;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionHarness;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionSessions;
@@ -32,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 
 /**
  * Runs evaluator selection for the evaluated assertions of a campaign's contract that have no valid recorded selection.
@@ -45,7 +47,14 @@ import java.util.Set;
  * until a later run selects its evaluator, and the result says why. A harness that lacks any of the four assertion
  * evaluator agents fails the assertion's selection with a notice that names the agent, before any session starts.
  * <p>
- * <b>Thread Safety:</b> This class is not thread-safe.
+ * The sessions that do not depend on one another run side by side, at most the run's window of them at once across
+ * every assertion: the assertions' selections, the two verdicts of each trial, the verdicts of different trials and
+ * the verdicts on each altered text. The steps of one assertion's selection that need an earlier step's result still
+ * run in order. The selections, the notices and the recorded sessions are the ones that running one assertion and one
+ * session at a time records.
+ * <p>
+ * <b>Thread Safety:</b> This class is not thread-safe: one thread runs it at a time, and that run uses threads of its
+ * own.
  */
 public final class SelectionRun
 {
@@ -57,6 +66,7 @@ public final class SelectionRun
 	private final String campaignId;
 	private final Path directory;
 	private final DeliveredCalibration delivered;
+	private final int window;
 
 	/**
 	 * What a run recorded.
@@ -106,29 +116,14 @@ public final class SelectionRun
 	 * @param store      stores the tuned-assertion caches
 	 * @param campaignId the campaign's identifier
 	 * @param directory  the campaign's directory, which holds its recorded selections and the staging of each assertion
-	 * @throws NullPointerException if any argument is null
-	 */
-	public SelectionRun(JsonMapper json, FileReplacer replacer, Clock clock, CampaignStore store, String campaignId,
-		Path directory)
-	{
-		this(json, replacer, clock, store, campaignId, directory, DeliveredCalibration.none());
-	}
-
-	/**
-	 * Creates the run.
-	 *
-	 * @param json       the JSON mapper
-	 * @param replacer   replaces a file with its new version
-	 * @param clock      stamps each use of a cache entry
-	 * @param store      stores the tuned-assertion caches
-	 * @param campaignId the campaign's identifier
-	 * @param directory  the campaign's directory, which holds its recorded selections and the staging of each assertion
 	 * @param delivered  the caches that the project delivered, which an assertion starts from when the campaign's
 	 *                   store holds none for it
-	 * @throws NullPointerException if any argument is null
+	 * @param window     the most sessions that run at once, across every assertion
+	 * @throws NullPointerException     if any argument is null
+	 * @throws IllegalArgumentException if {@code window} is not positive
 	 */
 	public SelectionRun(JsonMapper json, FileReplacer replacer, Clock clock, CampaignStore store, String campaignId,
-		Path directory, DeliveredCalibration delivered)
+		Path directory, DeliveredCalibration delivered, int window)
 	{
 		requireThat(json, "json").isNotNull();
 		requireThat(replacer, "replacer").isNotNull();
@@ -137,6 +132,7 @@ public final class SelectionRun
 		requireThat(campaignId, "campaignId").isNotBlank();
 		requireThat(directory, "directory").isNotNull();
 		requireThat(delivered, "delivered").isNotNull();
+		requireThat(window, "window").isPositive();
 		this.json = json;
 		this.replacer = replacer;
 		this.clock = clock;
@@ -144,6 +140,7 @@ public final class SelectionRun
 		this.campaignId = campaignId;
 		this.directory = directory;
 		this.delivered = delivered;
+		this.window = window;
 	}
 
 	/**
@@ -172,11 +169,29 @@ public final class SelectionRun
 		SelectionFile file = new SelectionFile(directory, json, replacer);
 		List<RecordedSelection> recorded = file.read();
 		SelectionPlan plan = SelectionPlan.of(contract, harnesses.keySet(), recorded, tiers);
-		// A selection that is stale stays recorded until a new one replaces it, so that it still says why it is stale
-		List<RecordedSelection> kept = new ArrayList<>(recorded);
-		List<String> notices = new ArrayList<>();
+		List<Target> targets = targets(contract, plan);
+		Pass pass = new Pass(contract, author, harnesses, project, file, recorded, new ParallelWindow(window));
+		List<ParallelWindow.Work<Optional<String>>> work = new ArrayList<>(targets.size());
+		for (int i = 0; i < targets.size(); ++i)
+		{
+			int index = i;
+			work.add(() -> () -> pass.select(index, targets.get(index)));
+		}
+		List<String> notices = new ParallelWindow(window).runAll(work).stream().flatMap(Optional::stream).toList();
+		return new Result(pass.kept(), notices);
+	}
+
+	/**
+	 * Lists the assertions that need selection, in the order that the plan first needs each of them.
+	 *
+	 * @param contract the proposed contract
+	 * @param plan     the plan
+	 * @return the assertions, each with the harnesses whose selection is not valid
+	 */
+	private static List<Target> targets(Contract contract, SelectionPlan plan)
+	{
+		List<Target> targets = new ArrayList<>();
 		Set<String> done = new LinkedHashSet<>();
-		Path staged = null;
 		for (SelectionPlan.Pending pending : plan.pending())
 		{
 			if (!done.add(pending.testId() + "/" + pending.assertionId()))
@@ -187,81 +202,203 @@ public final class SelectionRun
 			PromptTest test = contract.findTest(pending.testId()).orElseThrow();
 			Assertion assertion = test.evaluatedAssertions().stream().filter(candidate -> candidate.id().equals(
 				pending.assertionId())).findFirst().orElseThrow();
+			targets.add(new Target(test, assertion, needed));
+		}
+		return targets;
+	}
+
+	/**
+	 * An assertion whose selection is pending.
+	 *
+	 * @param test      the assertion's prompt test
+	 * @param assertion the assertion
+	 * @param needed    the harnesses whose selection is not valid
+	 */
+	private record Target(PromptTest test, Assertion assertion, List<Harness> needed)
+	{
+	}
+
+	/**
+	 * The selection of an assertion that finished.
+	 *
+	 * @param target   the assertion
+	 * @param selected the selection of each of the assertion's harnesses that needed one
+	 */
+	private record Finished(Target target, List<RecordedSelection> selected)
+	{
+	}
+
+	/**
+	 * One run's state, which the threads that select different assertions share.
+	 */
+	private final class Pass
+	{
+		private final Contract contract;
+		private final SelectionSessions author;
+		private final Map<Harness, SelectionHarness> harnesses;
+		private final Staging project;
+		private final SelectionFile file;
+		private final List<RecordedSelection> recorded;
+		private final ParallelWindow sessions;
+		/**
+		 * Guards {@code staged}, {@code finished}, the selection file and the store.
+		 */
+		private final Object lock = new Object();
+		private Path staged;
+		private final Map<Integer, Finished> finished = new TreeMap<>();
+
+		/**
+		 * Creates the state.
+		 *
+		 * @param contract  the proposed contract
+		 * @param author    runs the contract author's sessions
+		 * @param harnesses what runs each requested harness's evaluator sessions
+		 * @param project   stages the project that the evaluator trials of an actions assertion change
+		 * @param file      the recorded selections
+		 * @param recorded  the selections that the file held when the run started
+		 * @param sessions  limits the sessions that run at once
+		 */
+		private Pass(Contract contract, SelectionSessions author, Map<Harness, SelectionHarness> harnesses,
+			Staging project, SelectionFile file, List<RecordedSelection> recorded, ParallelWindow sessions)
+		{
+			this.contract = contract;
+			this.author = author;
+			this.harnesses = harnesses;
+			this.project = project;
+			this.file = file;
+			this.recorded = recorded;
+			this.sessions = sessions;
+		}
+
+		/**
+		 * Returns every selection that the campaign has recorded: the selections that the run started with, with those
+		 * of the assertions that finished replacing them, in the order of the plan. A selection that is stale stays
+		 * recorded until a new one replaces it, so that it still says why it is stale.
+		 *
+		 * @return the selections
+		 */
+		private List<RecordedSelection> kept()
+		{
+			synchronized (lock)
+			{
+				List<RecordedSelection> kept = new ArrayList<>(recorded);
+				for (Finished done : finished.values())
+				{
+					Target target = done.target();
+					kept.removeIf(old -> old.testId().equals(target.test().id()) &&
+						old.assertionId().equals(target.assertion().id()) && target.needed().contains(old.harness()));
+					kept.addAll(done.selected());
+				}
+				return kept;
+			}
+		}
+
+		/**
+		 * Selects the evaluator of one assertion and records the selection.
+		 *
+		 * @param index  the assertion's place in the plan
+		 * @param target the assertion
+		 * @return the notice that says why the selection could not finish, or empty if it finished
+		 * @throws InterruptedException if the operation is interrupted
+		 */
+		private Optional<String> select(int index, Target target) throws InterruptedException
+		{
+			PromptTest test = target.test();
+			Assertion assertion = target.assertion();
 			try
 			{
-				if (staged == null)
-					staged = project.stage();
-				List<RecordedSelection> selected = select(contract, test, assertion, author, harnesses, needed, staged);
-				kept.removeIf(old -> old.testId().equals(test.id()) && old.assertionId().equals(assertion.id()) &&
-					needed.contains(old.harness()));
-				kept.addAll(selected);
-				file.write(kept);
+				Path stagedProject = staged();
+				List<RecordedSelection> selected = select(test, assertion, target.needed(), stagedProject);
+				synchronized (lock)
+				{
+					finished.put(index, new Finished(target, selected));
+					file.write(kept());
+				}
+				return Optional.empty();
 			}
 			catch (IOException e)
 			{
-				notices.add("Evaluator selection for `" + test.id() + "` / `" + assertion.id() + "` could not " +
+				return Optional.of("Evaluator selection for `" + test.id() + "` / `" + assertion.id() + "` could not " +
 					"finish: " + e.getMessage() + " The assertion is not evaluated until a later `start` selects " +
 					"its evaluator; the sessions that already completed are kept, so that run repeats none of them.");
 			}
 		}
-		return new Result(kept, notices);
-	}
 
-	/**
-	 * Selects the evaluator of one assertion in the harnesses that need it, and stores the selection and the
-	 * assertion's cache.
-	 *
-	 * @param contract  the proposed contract
-	 * @param test      the assertion's prompt test
-	 * @param assertion the assertion
-	 * @param author    runs the contract author's sessions
-	 * @param harnesses what runs each requested harness's evaluator sessions
-	 * @param needed    the harnesses whose selection is not valid
-	 * @param project   the staged project
-	 * @return the selection of each harness in {@code needed}
-	 * @throws IOException          if a session does not complete or the staging or the cache cannot be used
-	 * @throws InterruptedException if the operation is interrupted
-	 */
-	private List<RecordedSelection> select(Contract contract, PromptTest test, Assertion assertion,
-		SelectionSessions author, Map<Harness, SelectionHarness> harnesses, List<Harness> needed, Path project)
-		throws IOException, InterruptedException
-	{
-		Path staging = directory.resolve(STAGING).resolve(test.id()).resolve(assertion.id());
-		Path authorDirectory = recreate(staging.resolve("author"));
-		Path scratch = recreate(staging.resolve("scratch"));
-		Path journal = staging.resolve("sessions");
-		List<SelectionHarness> requested = new ArrayList<>();
-		Map<String, Harness> byName = new LinkedHashMap<>();
-		for (Harness harness : needed)
+		/**
+		 * Stages the project, once, when the first assertion needs it. A failure to stage is tried again by the next
+		 * assertion that needs the project.
+		 *
+		 * @return the staged project
+		 * @throws IOException if the project cannot be staged
+		 */
+		private Path staged() throws IOException
 		{
-			SelectionHarness raw = harnesses.get(harness);
-			requested.add(new SelectionHarness(raw.name(), raw.protocol(), raw.evaluator(), raw.tiers(),
-				new RecordedSelectionSessions(json, replacer, journal.resolve(raw.name()), raw.sessions())));
-			byName.put(raw.name(), harness);
+			synchronized (lock)
+			{
+				if (staged == null)
+					staged = project.stage();
+				return staged;
+			}
 		}
-		String requirementId = test.requirementId(assertion.id());
-		Requirement requirement = contract.requirements().stream().filter(candidate -> candidate.id().equals(
-			requirementId)).findFirst().orElseThrow();
-		TrialProfile authoring = contract.evaluator().profile();
-		EvaluatorSelection selection = new EvaluatorSelection(json, authoring, contract.split(),
-			new RecordedSelectionSessions(json, replacer, journal.resolve("author"), author), requested, clock);
-		Optional<TunedAssertionCache> stored = Optional.ofNullable(
-			store.readTunedAssertionCaches(campaignId, test.id()).get(assertion.id()));
-		if (stored.isEmpty())
-			stored = delivered.read(test.id(), assertion.id());
-		EvaluatorSelectionResult result = selection.select(test, new EvaluatedAssertion(assertion, requirement),
-			project, authorDirectory, scratch, stored);
-		String identity = SelectionPlan.identity(contract, test, assertion);
-		List<RecordedSelection> selected = new ArrayList<>();
-		for (HarnessSelection harnessSelection : result.harnesses())
+
+		/**
+		 * Selects the evaluator of one assertion in the harnesses that need it, and stores the assertion's cache.
+		 *
+		 * @param test      the assertion's prompt test
+		 * @param assertion the assertion
+		 * @param needed    the harnesses whose selection is not valid
+		 * @param project   the staged project
+		 * @return the selection of each harness in {@code needed}
+		 * @throws IOException          if a session does not complete or the staging or the cache cannot be used
+		 * @throws InterruptedException if the operation is interrupted
+		 */
+		private List<RecordedSelection> select(PromptTest test, Assertion assertion, List<Harness> needed, Path project)
+			throws IOException, InterruptedException
 		{
-			selected.add(RecordedSelection.of(test.id(), assertion.id(), identity, assertion.statement(),
-				harnessSelection, List.of()));
+			Path staging = directory.resolve(STAGING).resolve(test.id()).resolve(assertion.id());
+			Path authorDirectory = recreate(staging.resolve("author"));
+			Path scratch = recreate(staging.resolve("scratch"));
+			Path journal = staging.resolve("sessions");
+			List<SelectionHarness> requested = new ArrayList<>();
+			Map<String, Harness> byName = new LinkedHashMap<>();
+			for (Harness harness : needed)
+			{
+				SelectionHarness raw = harnesses.get(harness);
+				requested.add(new SelectionHarness(raw.name(), raw.protocol(), raw.evaluator(), raw.tiers(),
+					new RecordedSelectionSessions(json, replacer, journal.resolve(raw.name()), raw.sessions())));
+				byName.put(raw.name(), harness);
+			}
+			String requirementId = test.requirementId(assertion.id());
+			Requirement requirement = contract.requirements().stream().filter(candidate -> candidate.id().equals(
+				requirementId)).findFirst().orElseThrow();
+			TrialProfile authoring = contract.evaluator().profile();
+			EvaluatorSelection selection = new EvaluatorSelection(json, authoring, contract.split(),
+				new RecordedSelectionSessions(json, replacer, journal.resolve("author"), author), requested, clock,
+				sessions);
+			Optional<TunedAssertionCache> stored;
+			synchronized (lock)
+			{
+				stored = Optional.ofNullable(store.readTunedAssertionCaches(campaignId, test.id()).get(assertion.id()));
+			}
+			if (stored.isEmpty())
+				stored = delivered.read(test.id(), assertion.id());
+			EvaluatorSelectionResult result = selection.select(test, new EvaluatedAssertion(assertion, requirement),
+				project, authorDirectory, scratch, stored);
+			String identity = SelectionPlan.identity(contract, test, assertion);
+			List<RecordedSelection> selected = new ArrayList<>();
+			for (HarnessSelection harnessSelection : result.harnesses())
+			{
+				selected.add(RecordedSelection.of(test.id(), assertion.id(), identity, assertion.statement(),
+					harnessSelection, List.of()));
+			}
+			synchronized (lock)
+			{
+				store.writeTunedAssertionCache(campaignId, test.id(), result.cache());
+			}
+			// The selection is complete, so a later run for a changed assertion must not replay these sessions
+			TemporaryDirectories.deleteRecursively(staging);
+			return selected;
 		}
-		store.writeTunedAssertionCache(campaignId, test.id(), result.cache());
-		// The selection is complete, so a later run for a changed assertion must not replay these sessions
-		TemporaryDirectories.deleteRecursively(staging);
-		return selected;
 	}
 
 	/**
