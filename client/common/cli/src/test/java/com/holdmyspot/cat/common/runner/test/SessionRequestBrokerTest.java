@@ -445,6 +445,65 @@ public final class SessionRequestBrokerTest
 	}
 
 	/**
+	 * Verifies that the runner states its own build in the limits, when its broker starts and after it accepts a request,
+	 * so that a command that runs from another copy of CAT can tell that it is not the build that serves it, and that
+	 * the field is left out when the runner's artifact states no version.
+	 *
+	 * @throws IOException if fixture or broker I/O fails
+	 */
+	@Test(timeOut = 30_000)
+	public void statesRunnerVersion() throws IOException
+	{
+		// Requirement: R-I125
+		try (Fixture fixture = new Fixture("--session-requests", "1");
+			SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager, fixture.options,
+				(_, _, _) ->
+			{
+				throw new AssertionError("The nested session requests no session");
+			}))
+		{
+			Path file = fixture.responses.resolve(SessionRequestAccess.LIMITS_FILE);
+			Files.createDirectories(fixture.root.resolve("bin"));
+			Files.writeString(fixture.root.resolve("bin/VERSION"), "1.0+b0123456789ab\n");
+			broker.start(_ -> () ->
+			{
+			});
+			requireThat(fixture.json.readTree(file.toFile()), "started").isEqualTo(fixture.json.readTree(
+				"{\"format_version\":1,\"requests_allowed\":1,\"requests_used\":0,\"depth_remaining\":0," +
+					"\"runner_version\":\"1.0+b0123456789ab\"}"));
+			requireThat(SessionRequestAccess.runnerVersion(fixture.requests), "runnerVersion").
+				isEqualTo(Optional.of("1.0+b0123456789ab"));
+		}
+	}
+
+	/**
+	 * Verifies that the limits state no runner build when the runner's artifact states no version, and that a reader
+	 * then learns no build.
+	 *
+	 * @throws IOException if fixture or broker I/O fails
+	 */
+	@Test(timeOut = 30_000)
+	public void statesNoRunnerVersionWithoutOne() throws IOException
+	{
+		// Requirement: R-I125
+		try (Fixture fixture = new Fixture("--session-requests", "1");
+			SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager, fixture.options,
+				(_, _, _) ->
+			{
+				throw new AssertionError("The nested session requests no session");
+			}))
+		{
+			broker.start(_ -> () ->
+			{
+			});
+			requireThat(fixture.json.readTree(fixture.responses.resolve(SessionRequestAccess.LIMITS_FILE).toFile()),
+				"limits").isEqualTo(fixture.json.readTree(
+				"{\"format_version\":1,\"requests_allowed\":1,\"requests_used\":0,\"depth_remaining\":0}"));
+			requireThat(SessionRequestAccess.runnerVersion(fixture.requests), "runnerVersion").isEmpty();
+		}
+	}
+
+	/**
 	 * Verifies that a request installs CAT in the requested session's home only when it asks for it, so that the
 	 * requested session has CAT's rules and launchers, such as the runner launchers through which it requests sessions in
 	 * turn.

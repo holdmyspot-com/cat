@@ -442,6 +442,22 @@ public abstract class AbstractOptimizerCommandScope extends AbstractJvmScope imp
 	protected abstract Optional<String> nestedSessionRefusal();
 
 	/**
+	 * Returns why a command that starts sessions must not run from this copy of CAT inside a nested session: the nested
+	 * session's runner states a build that differs from the build of the copy that runs the command. A copy that a
+	 * resumed nested session kept from its start does not change when the runner is updated, so what it runs is not
+	 * what the runner serves.
+	 *
+	 * @return the refusal, which names both builds and the action, or empty if the command does not run inside a
+	 *   nested session, its runner states no build, either build cannot be read or the builds are equal
+	 * @throws IllegalStateException if this scope is closed
+	 */
+	protected Optional<String> runnerBuildRefusal()
+	{
+		ensureOpen();
+		return Optional.empty();
+	}
+
+	/**
 	 * Checks if an ordinary run can reach a recoverable trial. This reads campaign evidence and asks the broker for
 	 * status before the command acquires a campaign lock or resumes cleanup. The driver rechecks before it claims.
 	 *

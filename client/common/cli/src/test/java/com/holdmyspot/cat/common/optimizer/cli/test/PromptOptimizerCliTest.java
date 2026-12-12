@@ -771,6 +771,81 @@ public final class PromptOptimizerCliTest
 	}
 
 	/**
+	 * A run from a copy of CAT whose build differs from its nested session's runner is refused before anything changes,
+	 * also when the nested session still allows sessions and also for a continuation that could resume a retained trial,
+	 * and the refusal names the build and not the allowance. A command that starts no session is not refused.
+	 *
+	 * @param preflight the local trial state and broker answer
+	 * @throws IOException if the test filesystem cannot be used
+	 * @throws CommandRefusedException if the test store cannot be opened
+	 */
+	@Test(dataProvider = "retainedPreflights")
+	public void runFromOtherBuildThanRunner(Preflight preflight) throws IOException, CommandRefusedException
+	{
+		// Requirement: R-I125
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("prompt-optimizer-cli-"));
+			Files.createDirectory(project.resolve(".git"));
+			ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+			try (TestOptimizerCommandScope<?> scope = TestOptimizerCommandScope.of(Harness.CLAUDE, project);
+				PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8))
+			{
+				UUID original = UUID.fromString("d031fc97-6965-4106-ab81-1ea2a0588ba1");
+				String campaign = "campaign-1";
+				if (preflight != Preflight.MISSING)
+					storeRunningTrial(scope, project, campaign, original, preflight != Preflight.LEGACY);
+				scope.buildRefusal = SessionRequestAccess.buildRefusalMessage("The prompt optimizer",
+					"1.0+b111111111111", "1.0+b222222222222");
+				scope.sandboxRefusal = "The next command guard was reached.";
+				if (preflight != Preflight.NO_LOOKUP)
+					scope.retainedTrialLookup = requestId -> preflightResponse(preflight, original);
+				String[] args = switch (preflight)
+				{
+					case BACKGROUND_READY -> new String[]{"continue", campaign, "--background"};
+					case APPROVE -> new String[]{"approve", campaign};
+					default -> new String[]{"continue", campaign};
+				};
+				Map<String, String> before = contents(project);
+				int exit = PromptOptimizerCli.run(args, _ -> scope, ZoneOffset.UTC, out);
+
+				requireThat(exit, "exit").isEqualTo(2);
+				JsonNode result = JsonMapper.builder().build().readTree(bytes.toString(StandardCharsets.UTF_8));
+				requireThat(result.get("status").asString(), "status").isEqualTo("refused");
+				requireThat(result.get("message").asString(), "message").isEqualTo(scope.buildRefusal);
+				requireThat(contents(project), "contents").isEqualTo(before);
+			}
+		}
+	}
+
+	/**
+	 * A command that starts no session is not refused for the build of its copy of CAT, since it changes no session.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void statusFromOtherBuildThanRunner() throws IOException
+	{
+		// Requirement: R-I125
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("prompt-optimizer-cli-"));
+			Files.createDirectory(project.resolve(".git"));
+			ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+			try (TestOptimizerCommandScope<?> scope = TestOptimizerCommandScope.of(Harness.CLAUDE, project);
+				PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8))
+			{
+				scope.buildRefusal = SessionRequestAccess.buildRefusalMessage("The prompt optimizer",
+					"1.0+b111111111111", "1.0+b222222222222");
+
+				PromptOptimizerCli.run(new String[]{"status", "campaign-1"}, _ -> scope, ZoneOffset.UTC, out);
+
+				requireThat(bytes.toString(StandardCharsets.UTF_8), "output").doesNotContain(scope.buildRefusal);
+			}
+		}
+	}
+
+	/**
 	 * Stores a running development trial and, when requested, its original launch binding.
 	 *
 	 * @param scope the command scope

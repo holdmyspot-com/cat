@@ -3269,7 +3269,8 @@ public final class SessionRequestBroker implements Closeable
 		/**
 		 * Records in the nested session's manifest how many requests the nested session has accepted, then atomically
 		 * states, in the nested session's {@link SessionRequestAccess#LIMITS_FILE}, how many sessions the nested session
-		 * allows, how many it has accepted and how many levels below its requested sessions may request sessions in turn.
+		 * allows, how many it has accepted, how many levels below its requested sessions may request sessions in turn
+		 * and the build of the runner's artifact, when the artifact states one.
 		 *
 		 * @param json     writes the file
 		 * @param accepted how many requests the nested session has accepted
@@ -3282,6 +3283,13 @@ public final class SessionRequestBroker implements Closeable
 			ObjectNode limits = json.createObjectNode().put("format_version", 1).
 				put("requests_allowed", options.sessionRequests()).put("requests_used", accepted).
 				put("depth_remaining", options.requestDepth());
+			// The runner validated its artifact against its own build, so the artifact's version is the runner's
+			Path version = options.artifact().resolve(PluginDirectory.VERSION);
+			if (Files.isRegularFile(version))
+			{
+				limits.put(SessionRequestAccess.RUNNER_VERSION_FIELD,
+					HarnessArtifact.version(options.artifact()).toString());
+			}
 			SessionRequestCli.write(json, responses().resolve(SessionRequestAccess.LIMITS_FILE), limits);
 		}
 

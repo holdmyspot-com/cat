@@ -545,6 +545,81 @@ public final class ClaudePromptOptimizerTest
 	}
 
 	/**
+	 * Returns every command that may start sessions with the build of the copy of CAT that runs it, the build that its
+	 * nested session's runner states and whether the command is refused.
+	 *
+	 * @return the command, its build, the runner's build or null if the runner states none, and whether it is refused
+	 */
+	@DataProvider
+	public static Object[][] buildsOfRunner()
+	{
+		List<Object[]> cases = new ArrayList<>();
+		for (Object[] command : sessionCommands())
+		{
+			cases.add(new Object[]{command[0], "1.0+b2280209e2eb1", "1.0+bbe2ab904e23e", true});
+			cases.add(new Object[]{command[0], "1.0+bbe2ab904e23e", "1.0+bbe2ab904e23e", false});
+			cases.add(new Object[]{command[0], "1.0+b2280209e2eb1", null, false});
+		}
+		return cases.toArray(Object[][]::new);
+	}
+
+	/**
+	 * Verifies that each command that starts sessions, run in a nested session whose runner states another build than
+	 * the copy of CAT that runs the command, is refused with exit code 2 before it changes or starts anything, with the
+	 * message that names both builds, although the nested session allows more sessions, and that it is not refused for
+	 * its build when the builds are equal or the runner states none.
+	 *
+	 * @param command     the command and its arguments
+	 * @param ownBuild    the build of the copy of CAT that runs the command
+	 * @param runnerBuild the build that the nested session's runner states, or null if it states none
+	 * @param refused     indicates whether the command is refused
+	 * @throws IOException if a file cannot be read or written
+	 */
+	@Test(dataProvider = "buildsOfRunner", timeOut = 30_000)
+	public void nestedCommandRefusedOnOtherBuild(List<String> command, String ownBuild, String runnerBuild,
+		boolean refused) throws IOException
+	{
+		// Requirement: R-I125
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Setup setup = setup(scope);
+			Files.writeString(setup.home().resolve("artifact/bin/VERSION"), ownBuild + "\n");
+			Path results = scope.add(Files.createTempDirectory("claude-optimizer-results")).toRealPath();
+			Path parentRoot = results.resolve("parent");
+			if (runnerBuild != null)
+			{
+				Files.createDirectories(parentRoot.resolve("bin"));
+				Files.writeString(parentRoot.resolve("bin/VERSION"), runnerBuild + "\n");
+			}
+			try (RequestingNestedSession parent = new RequestingNestedSession(parentRoot, new FileLocks(), 5))
+			{
+				Map<String, String> environment = new HashMap<>(Map.of("CLAUDE_CODE_SESSION_ID", SESSION_ID, "CLAUDECODE",
+					"1", "CAT_NESTED_SESSION", "1"));
+				environment.put(SessionRequestAccess.REQUESTS_VARIABLE, parent.requests().toString());
+				environment.put(Platform.current().homeVariable(), setup.home().toString());
+				List<String> before = tree(setup.root());
+				StringBuilder output = new StringBuilder();
+
+				int exit = run(setup, environment, command, output);
+
+				String message = SessionRequestAccess.buildRefusalMessage(RunnerSessions.COMMAND, ownBuild,
+					String.valueOf(runnerBuild));
+				if (refused)
+				{
+					requireThat(exit, "exit").isEqualTo(2);
+					JsonNode json = JsonMapper.builder().build().readTree(output.toString());
+					requireThat(json.get("status").asString(), "status").isEqualTo("refused");
+					requireThat(json.get("message").asString(), "message").isEqualTo(message);
+					requireThat(tree(setup.root()), "tree").isEqualTo(before);
+				}
+				else
+					requireThat(output.toString(), "output").doesNotContain(" refuses to run: it runs from CAT build ");
+				requireThat(parent.launches().size(), "launches").isEqualTo(0);
+			}
+		}
+	}
+
+	/**
 	 * Returns every command that may start sessions.
 	 *
 	 * @return the commands and their arguments

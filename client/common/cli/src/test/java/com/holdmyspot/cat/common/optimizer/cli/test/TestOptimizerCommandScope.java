@@ -106,6 +106,7 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 	private String userLoaderSettings;
 	private String launchRefusal;
 	String nestedQuotaRefusal;
+	String buildRefusal;
 	String sandboxRefusal;
 	Optional<List<String>> nativeUnapprovedHooks = Optional.empty();
 	TrialStatusResponder retainedTrialLookup;
@@ -647,6 +648,13 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 	{
 		ensureOpen();
 		return Optional.ofNullable(nestedQuotaRefusal);
+	}
+
+	@Override
+	protected Optional<String> runnerBuildRefusal()
+	{
+		ensureOpen();
+		return Optional.ofNullable(buildRefusal);
 	}
 
 	@Override

@@ -172,7 +172,8 @@ public final class PromptOptimizerCli
 	}
 
 	/**
-	 * Applies the nested launch preflight. An existing trial with a verified retained prefix can continue through a
+	 * Applies the nested launch preflight. A command that runs from another build of CAT than its nested session's runner
+	 * is refused before anything else. An existing trial with a verified retained prefix can continue through a
 	 * guarded resume after the nested session spends its allowance.
 	 *
 	 * @param scope the command's scope
@@ -184,6 +185,10 @@ public final class PromptOptimizerCli
 		Optional<Command> parsed = Commands.sessionStartingCommand(args);
 		if (parsed.isEmpty())
 			return Optional.empty();
+		// A copy of CAT that is not the runner's build is refused first, also for a continuation that could resume a trial
+		Optional<String> buildRefusal = scope.runnerBuildRefusal();
+		if (buildRefusal.isPresent())
+			return buildRefusal;
 		Optional<String> refusal = scope.nestedSessionRefusal();
 		if (refusal.isEmpty())
 			return refusal;

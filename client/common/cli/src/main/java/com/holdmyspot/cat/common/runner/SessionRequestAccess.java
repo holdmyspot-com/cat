@@ -88,9 +88,10 @@ public record SessionRequestAccess(Path requests, Path responses, Path requested
 	/**
 	 * The file in a nested session's responses directory in which the runner states how many sessions the nested session
 	 * allows, how many it has accepted and how many levels below its requested sessions may request sessions in turn:
-	 * {@code {"format_version": 1, "requests_allowed": <n>, "requests_used": <n>, "depth_remaining": <n>}}. The runner
-	 * rewrites it whenever it accepts a request, so that a command can tell, before it changes anything, whether the
-	 * nested session allows any further session.
+	 * {@code {"format_version": 1, "requests_allowed": <n>, "requests_used": <n>, "depth_remaining": <n>,
+	 * "runner_version": "<build>"}}. The runner rewrites it whenever it accepts a request, so that a command can tell,
+	 * before it changes anything, whether the nested session allows any further session. It leaves out
+	 * {@code runner_version} when its artifact states no build.
 	 */
 	public static final String LIMITS_FILE = "limits.json";
 	/**
@@ -109,6 +110,10 @@ public record SessionRequestAccess(Path requests, Path responses, Path requested
 	 * harness sends the model.
 	 */
 	static final String REQUESTED_SLOTS = "slots";
+	/**
+	 * The field of a {@link #LIMITS_FILE} in which the runner states its build.
+	 */
+	public static final String RUNNER_VERSION_FIELD = "runner_version";
 	/**
 	 * The most bytes of a {@link #LIMITS_FILE} that a reader reads.
 	 */
@@ -144,6 +149,27 @@ public record SessionRequestAccess(Path requests, Path responses, Path requested
 	}
 
 	/**
+	 * Returns the message with which a CAT command that starts sessions refuses to run inside a nested session whose
+	 * runner is on another build than the copy of CAT that runs the command.
+	 *
+	 * @param command       names the command, such as {@code "The prompt optimizer"}
+	 * @param ownVersion    the full plugin version of the copy of CAT that runs the command
+	 * @param runnerVersion the full plugin version that the nested session's runner states
+	 * @return the message, which names both builds and the action that lets the command run
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public static String buildRefusalMessage(String command, String ownVersion, String runnerVersion)
+	{
+		requireThat(command, "command").isNotNull();
+		requireThat(ownVersion, "ownVersion").isNotNull();
+		requireThat(runnerVersion, "runnerVersion").isNotNull();
+		return command + " refuses to run: it runs from CAT build " + ownVersion + ", but the runner that serves " +
+			"this nested session runs CAT build " + runnerVersion + ". A nested session that a runner resumes keeps " +
+			"the copy of CAT that its start installed, which an update does not replace. Start a new nested session, " +
+			"which installs the runner's build, and run the command there. Nothing was started or changed.";
+	}
+
+	/**
 	 * Indicates whether a runner refused a request because its nested session allows no further session.
 	 *
 	 * @param reason the runner's reason
@@ -169,6 +195,27 @@ public record SessionRequestAccess(Path requests, Path responses, Path requested
 	public static Optional<String> furtherRequestRefusal(Path requests) throws IOException
 	{
 		requireThat(requests, "requests").isNotNull();
+		Optional<JsonNode> read = readLimits(requests);
+		if (read.isEmpty())
+			return Optional.empty();
+		JsonNode limits = read.get();
+		int allowed = limits.path("requests_allowed").intValue();
+		if (allowed == 0)
+			return Optional.of(NO_REQUESTS_REASON);
+		if (limits.path("requests_used").intValue() >= allowed)
+			return Optional.of(limitReason(allowed));
+		return Optional.empty();
+	}
+
+	/**
+	 * Reads the {@link #LIMITS_FILE} of the nested session whose requests directory a session's environment names.
+	 *
+	 * @param requests the nested session's requests directory
+	 * @return the file's content, or empty if the runner has not stated its limits
+	 * @throws IOException if the limits cannot be read or are malformed
+	 */
+	private static Optional<JsonNode> readLimits(Path requests) throws IOException
+	{
 		Path file = requests.toAbsolutePath().getParent().resolve("responses").resolve(LIMITS_FILE);
 		JsonNode limits;
 		try
@@ -187,12 +234,24 @@ public record SessionRequestAccess(Path requests, Path responses, Path requested
 		if (limits.path("format_version").asInt(0) != 1 || !limits.path("requests_allowed").isInt() ||
 			!limits.path("requests_used").isInt())
 			throw new IOException("The nested session's session request limits are malformed: " + file);
-		int allowed = limits.path("requests_allowed").intValue();
-		if (allowed == 0)
-			return Optional.of(NO_REQUESTS_REASON);
-		if (limits.path("requests_used").intValue() >= allowed)
-			return Optional.of(limitReason(allowed));
-		return Optional.empty();
+		return Optional.of(limits);
+	}
+
+	/**
+	 * Returns the build of the runner that serves the nested session whose requests directory a session's environment
+	 * names, as the runner's {@link #LIMITS_FILE} states it.
+	 *
+	 * @param requests the nested session's requests directory
+	 * @return the full plugin version that the runner's artifact states, or empty if the runner has not stated its limits
+	 *   or states no build
+	 * @throws NullPointerException if {@code requests} is null
+	 * @throws IOException          if the limits cannot be read or are malformed
+	 */
+	public static Optional<String> runnerVersion(Path requests) throws IOException
+	{
+		requireThat(requests, "requests").isNotNull();
+		return readLimits(requests).map(limits -> limits.path(RUNNER_VERSION_FIELD)).
+			filter(JsonNode::isString).map(JsonNode::stringValue);
 	}
 
 	/**

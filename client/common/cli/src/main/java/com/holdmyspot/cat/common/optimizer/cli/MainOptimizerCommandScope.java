@@ -27,6 +27,7 @@ import com.holdmyspot.cat.common.optimizer.workspace.GitForks;
 import com.holdmyspot.cat.common.optimizer.workspace.GitWorktreeRegistrar;
 import com.holdmyspot.cat.common.optimizer.workspace.WorktreeRefusedException;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
+import com.holdmyspot.cat.common.runner.HarnessArtifact;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
 import com.holdmyspot.cat.common.runner.HarnessMarkers;
@@ -466,6 +467,38 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 		catch (IOException _)
 		{
 			// The nested session's runner still refuses each session that its limits do not allow, which pauses the campaign
+			return Optional.empty();
+		}
+	}
+
+	/**
+	 * {@inheritDoc}
+	 * <p>
+	 * Inside a nested session whose runner lets its session request sessions, the runner states its build in its
+	 * limits. A copy of CAT that the nested session kept from its start is older than a runner that an update replaced,
+	 * so its commands are refused when the runner's build is not the build of this scope's plugin.
+	 */
+	@Override
+	protected final Optional<String> runnerBuildRefusal()
+	{
+		ensureOpen();
+		if (!(launchRoute() instanceof LaunchRoute.Forward(Path requests)))
+			return Optional.empty();
+		try
+		{
+			Optional<String> runnerVersion = SessionRequestAccess.runnerVersion(requests);
+			if (runnerVersion.isEmpty())
+				return Optional.empty();
+			String ownVersion = HarnessArtifact.version(plugin()).toString();
+			if (ownVersion.equals(runnerVersion.get()))
+				return Optional.empty();
+			return Optional.of(SessionRequestAccess.buildRefusalMessage(RunnerSessions.COMMAND, ownVersion,
+				runnerVersion.get()));
+		}
+		catch (IOException _)
+		{
+			// Without both builds the command cannot tell that it differs from its runner, and the runner still serves
+			// the sessions that the command starts
 			return Optional.empty();
 		}
 	}
