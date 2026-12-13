@@ -27,7 +27,7 @@ public final class RuleRoutingStructureTest
 	 * The rule files that some route named before the eager index named kinds of action, relative to the bundled
 	 * {@code rules} directory. Each of them stays reachable from the eager index.
 	 */
-	private static final List<String> ROUTED_RULES = List.of(
+	static final List<String> ROUTED_RULES = List.of(
 		"include/class-design.md", "include/class-design/constructor-parameters.md",
 		"include/common/actionable-documentation.md", "include/common/agent-handoffs.md",
 		"include/common/auto-approval.md", "include/common/background-commands.md",

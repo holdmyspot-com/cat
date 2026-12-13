@@ -1,3 +1,4 @@
+<!-- Generated from the route table, client/common/distribution/src/test/resources/routing/rule-routes.yaml -->
 # Documentation Rule Routing
 
 ## Design Goals

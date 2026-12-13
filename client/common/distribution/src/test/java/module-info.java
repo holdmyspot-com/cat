@@ -13,6 +13,7 @@ module com.holdmyspot.cat.distribution.test
 	requires org.apache.commons.compress;
 	requires org.testng;
 	requires tools.jackson.databind;
+	requires tools.jackson.dataformat.yaml;
 
 	uses com.holdmyspot.cat.common.installer.activation.HarnessIntegration;
 	uses com.holdmyspot.cat.common.installer.activation.PluginActivation;

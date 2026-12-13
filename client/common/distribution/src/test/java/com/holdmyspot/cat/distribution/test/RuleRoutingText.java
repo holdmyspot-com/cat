@@ -38,7 +38,7 @@ final class RuleRoutingText
 	/**
 	 * Matches a rule file that a route names, relative to the file that holds the route.
 	 */
-	private static final Pattern TARGET = Pattern.compile("`(\\.\\./[^`\\s]+\\.md)`");
+	static final Pattern TARGET = Pattern.compile("`(\\.\\./[^`\\s]+\\.md)`");
 	/**
 	 * Matches an HTML comment.
 	 */

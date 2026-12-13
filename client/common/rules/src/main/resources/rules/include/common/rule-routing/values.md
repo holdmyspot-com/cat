@@ -1,3 +1,4 @@
+<!-- Generated from the route table, client/common/distribution/src/test/resources/routing/rule-routes.yaml -->
 # Value Representation Rule Routing
 
 ## Design Goals
