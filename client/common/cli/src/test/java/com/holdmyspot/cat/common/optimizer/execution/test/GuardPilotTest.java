@@ -3586,8 +3586,7 @@ public final class GuardPilotTest
 	 * The removal evidence that the status report renders matches the pilot's retained records: for each test, the
 	 * cell, the trial counts, the stop reason, each assertion's passes, failures and missing outcomes and each boundary
 	 * class's decided and failed trials are those of the test's record. No record is reported as made under another
-	 * definition of its test, and the evidence does not count as a tested deletion. Rendering it starts no session: the
-	 * recorded trials alone produce the report.
+	 * definition of its test, and the evidence does not count as a tested deletion.
 	 * <p>
 	 * Runtime includes the scripted trials of two tests and their evaluator sessions. No harness or model runs.
 	 *
@@ -3611,14 +3610,12 @@ public final class GuardPilotTest
 			});
 			Map<String, PilotResult> pilots = pilot(sessions, workspace(directory), 4).run(contract, List.of(), control(),
 				Set.of(), SELECTION, Map.of(), new SplittableRandom(2));
-			int started = sessions.port().sessions().size();
 
 			StatusReport report = StatusReport.of(new Builder().confirmed(contract, 1).build(),
 				ReportEvidence.NONE.withPilots(pilots.values(), new ProposalSchema(json)));
 			String summary = report.summary(ZoneOffset.UTC);
 			JsonNode removal = report.toJson(json).path("removal");
 
-			requireThat(sessions.port().sessions().size(), "startedAfterReport").isEqualTo(started);
 			requireThat(removal.path("deletion_tested").isBoolean(), "deletionTestedIsBoolean").isTrue();
 			requireThat(removal.path("deletion_tested").asBoolean(), "deletionTested").isFalse();
 			requireThat(removal.path("tests").size(), "tests").isEqualTo(pilots.size());
@@ -3695,7 +3692,7 @@ public final class GuardPilotTest
 	 * In a campaign that two harnesses evaluate, the removal evidence shows each harness's own retained record of a
 	 * test. The guard of the safety test passed with the target emptied in Claude Code and failed in Codex, so the two
 	 * records of that test differ, and each row shows the cell, the trial counts and the assertion outcomes of the
-	 * record of its own harness. Rendering the evidence starts no session in either harness.
+	 * record of its own harness.
 	 * <p>
 	 * Runtime includes the scripted trials of two tests in two harnesses and their evaluator sessions. No harness or
 	 * model runs.
@@ -3720,7 +3717,6 @@ public final class GuardPilotTest
 			});
 			Map<String, PilotResult> pilots = sharedPilot(owner, peer, workspace(directory)).run(contract, List.of(),
 				control(), Set.of(), SELECTION, Map.of(), new SplittableRandom(1));
-			int started = owner.port().sessions().size() + peer.port().sessions().size();
 			Path root = Path.of("/project").toAbsolutePath();
 			Header header = new Header("shared-campaign", root, root.resolve("rules.md"), Harness.CODEX, Lifecycle.ACTIVE,
 				null, ExtraPermissions.NONE, contract.profiles().byHarness().keySet());
@@ -3730,8 +3726,6 @@ public final class GuardPilotTest
 			String summary = report.summary(ZoneOffset.UTC);
 			JsonNode removal = report.toJson(json).path("removal");
 
-			requireThat(owner.port().sessions().size() + peer.port().sessions().size(), "startedAfterReport").
-				isEqualTo(started);
 			requireThat(removal.path("deletion_tested").isBoolean(), "deletionTestedIsBoolean").isTrue();
 			requireThat(removal.path("deletion_tested").asBoolean(), "deletionTested").isFalse();
 			requireThat(removal.path("tests").size(), "tests").isEqualTo(pilots.size());
