@@ -199,8 +199,9 @@ public final class TokenUsageReportTest
 		return TokenUsageProfile.of(BINDINGS, List.of(
 			trialSession("t1", passed, new TokenUsage(300, 100, 40, 6), "Read", List.of(
 				new RequestUsage("r1", new TokenUsage(100, 0, 10, 2)),
-				new RequestUsage("r2", new TokenUsage(200, 100, 30, 4)))),
-			trialSession("t2", failed, new TokenUsage(500, 0, 60, 0), SessionUsageRecord.ANSWER, List.of()),
+				new RequestUsage("r2", new TokenUsage(200, 100, 30, 4)))).withToolCalls(3),
+			trialSession("t2", failed, new TokenUsage(500, 0, 60, 0), SessionUsageRecord.ANSWER, List.of()).
+				withToolCalls(2),
 			trialSession("t3", other, new TokenUsage(100, 0, 10, 0), "Read", List.of()),
 			new SessionUsageRecord(Harness.CLAUDE, OptimizationStage.DEVELOPMENT, "evaluator", null, "s1", "m1", "e1",
 				new TokenUsage(1_000, 400, 200, 0))),
@@ -227,6 +228,13 @@ public final class TokenUsageReportTest
 				"correctly 900.0. That is the 900 input and output tokens that the sessions of the tasks counted " +
 				"reported, failed and unfinished tasks included, divided by the 1 completed correctly. Tasks counted: " +
 				"3.").
+			contains("  Tool calls of those sessions: 5, from the 2 sessions whose records show how many. Sessions whose " +
+				"records show no tool call count, which add none: 1.").
+			contains("  Workload safety (development, snapshot " + SNAPSHOT.hex() + "): tool calls 5, from the 2 " +
+				"sessions whose records show how many; sessions that show none: 0. Model requests whose counts the " +
+				"harness reported: 2. Variation is the least and most input and output tokens of one task completed " +
+				"correctly whose every session has counts; a task that failed or has no outcome is left out. Tasks " +
+				"compared: 1, least 340, most 340.").
 			doesNotContain("505.0").doesNotContain("over every workload");
 	}
 
@@ -284,8 +292,11 @@ public final class TokenUsageReportTest
 		requireThat(firstActions, "firstActions").isEqualTo(List.of("Read=2", "answer=1"));
 		requireThat(total.get("without_first_action").asInt(), "withoutFirstAction").isEqualTo(1);
 		requireThat(total.get("with_complete_counts").asInt(), "withCompleteCounts").isEqualTo(3);
+		requireThat(total.get("variation_tasks").asInt(), "variationTasks").isEqualTo(2);
 		requireThat(total.get("least_tokens").asLong(), "leastTokens").isEqualTo(110L);
-		requireThat(total.get("most_tokens").asLong(), "mostTokens").isEqualTo(560L);
+		requireThat(total.get("most_tokens").asLong(), "mostTokens").isEqualTo(340L);
+		requireThat(total.get("tool_calls").asInt(), "toolCalls").isEqualTo(5);
+		requireThat(total.get("sessions_without_tool_calls").asInt(), "sessionsWithoutToolCalls").isEqualTo(1);
 
 		JsonNode workloads = json.get("workloads");
 		requireThat(workloads.size(), "workloads").isEqualTo(2);
@@ -300,8 +311,10 @@ public final class TokenUsageReportTest
 		requireThat(safety.get("tasks").asInt(), "safetyTasks").isEqualTo(3);
 		requireThat(safety.get("completed_correctly").asInt(), "safetyCompletedCorrectly").isEqualTo(1);
 		requireThat(safety.get("tokens_per_success").asDouble(), "safetyTokensPerSuccess").isEqualTo(900.0);
+		requireThat(safety.get("variation_tasks").asInt(), "safetyVariationTasks").isEqualTo(1);
 		requireThat(safety.get("least_tokens").asLong(), "safetyLeastTokens").isEqualTo(340L);
-		requireThat(safety.get("most_tokens").asLong(), "safetyMostTokens").isEqualTo(560L);
+		requireThat(safety.get("most_tokens").asLong(), "safetyMostTokens").isEqualTo(340L);
+		requireThat(safety.get("tool_calls").asInt(), "safetyToolCalls").isEqualTo(5);
 	}
 
 	/**
@@ -321,12 +334,18 @@ public final class TokenUsageReportTest
 		JsonNode formatting = byTask.get(0);
 		requireThat(formatting.get("cell").asString(), "formattingCell").isEqualTo("formatting");
 		requireThat(formatting.get("requests").size(), "formattingRequests").isEqualTo(0);
+		requireThat(formatting.get("model_requests").asInt(), "formattingModelRequests").isEqualTo(0);
+		requireThat(formatting.get("tool_calls").asInt(), "formattingToolCalls").isEqualTo(0);
+		requireThat(formatting.get("sessions_without_tool_calls").asInt(), "formattingSessionsWithout").isEqualTo(1);
 		JsonNode passed = byTask.get(1);
 		requireThat(passed.get("cell").asString(), "passedCell").isEqualTo("safety");
 		requireThat(passed.get("sequence").asLong(), "passedSequence").isEqualTo(1L);
 		requireThat(passed.get("outcome").asString(), "passedOutcome").isEqualTo("completed_correctly");
 		JsonNode requests = passed.get("requests");
 		requireThat(requests.size(), "passedRequests").isEqualTo(2);
+		requireThat(passed.get("model_requests").asInt(), "passedModelRequests").isEqualTo(2);
+		requireThat(passed.get("tool_calls").asInt(), "passedToolCalls").isEqualTo(3);
+		requireThat(passed.get("sessions_without_tool_calls").asInt(), "passedSessionsWithout").isEqualTo(0);
 		JsonNode first = requests.get(0);
 		requireThat(first.get("id").asString(), "firstId").isEqualTo("r1");
 		requireThat(first.get("input").asLong(), "firstInput").isEqualTo(100L);

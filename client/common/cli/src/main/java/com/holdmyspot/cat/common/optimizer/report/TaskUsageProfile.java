@@ -163,6 +163,50 @@ public record TaskUsageProfile(List<TaskUsage> tasks, int sessionsWithoutTask, S
 		}
 
 		/**
+		 * Returns the number of sessions of the task whose records do not show how many tool calls the session made.
+		 *
+		 * @return the number of sessions that had not ended or whose result does not show what they did
+		 */
+		public int sessionsWithoutToolCalls()
+		{
+			int count = 0;
+			for (SessionUsageRecord session : sessions)
+			{
+				if (session.toolCalls() == null)
+					++count;
+			}
+			return count;
+		}
+
+		/**
+		 * Returns the tool calls that the task's sessions made, added up over the sessions whose records show how many.
+		 * A session that two records describe counts once, and a session that no record counts adds none, which
+		 * {@link #sessionsWithoutToolCalls()} makes visible.
+		 *
+		 * @return the number of tool calls
+		 */
+		public int toolCalls()
+		{
+			int count = 0;
+			for (SessionUsageRecord session : sessions)
+			{
+				if (session.toolCalls() != null)
+					count += session.toolCalls();
+			}
+			return count;
+		}
+
+		/**
+		 * Returns the number of model requests of the task whose counts the harness reported.
+		 *
+		 * @return the number of requests, each once
+		 */
+		public int modelRequests()
+		{
+			return requests.size();
+		}
+
+		/**
 		 * Returns the counts that the task's sessions reported, added up over the sessions that have counts.
 		 *
 		 * @return the sum, or {@code null} if no session of the task has counts
@@ -370,6 +414,32 @@ public record TaskUsageProfile(List<TaskUsage> tasks, int sessionsWithoutTask, S
 		}
 
 		/**
+		 * Returns the number of sessions of the tasks whose records do not show how many tool calls they made.
+		 *
+		 * @return the number of sessions
+		 */
+		public int sessionsWithoutToolCalls()
+		{
+			int count = 0;
+			for (TaskUsage task : tasks)
+				count += task.sessionsWithoutToolCalls();
+			return count;
+		}
+
+		/**
+		 * Returns the tool calls that the tasks' sessions made, over the sessions whose records show how many.
+		 *
+		 * @return the number of tool calls
+		 */
+		public int toolCalls()
+		{
+			int count = 0;
+			for (TaskUsage task : tasks)
+				count += task.toolCalls();
+			return count;
+		}
+
+		/**
 		 * Returns the counts that the tasks' sessions reported, added up over the sessions that have counts. The sum
 		 * includes the sessions of failed tasks and of tasks without an outcome.
 		 *
@@ -494,8 +564,7 @@ public record TaskUsageProfile(List<TaskUsage> tasks, int sessionsWithoutTask, S
 		}
 
 		/**
-		 * Returns the number of tasks whose every known session has token counts, which are the tasks that
-		 * {@link #leastTokens()} and {@link #mostTokens()} compare.
+		 * Returns the number of tasks whose every known session has token counts.
 		 *
 		 * @return the number of tasks
 		 */
@@ -505,31 +574,54 @@ public record TaskUsageProfile(List<TaskUsage> tasks, int sessionsWithoutTask, S
 		}
 
 		/**
-		 * Returns the fewest input and output tokens that one task used, among the tasks whose every known session has
-		 * counts.
+		 * Returns the number of tasks that {@link #leastTokens()} and {@link #mostTokens()} compare: the tasks that
+		 * completed correctly and whose every known session has token counts. A task that failed or has no outcome is
+		 * not compared, however many tokens it used.
+		 *
+		 * @return the number of tasks
+		 */
+		public int variationTasks()
+		{
+			return count(TaskGroup::inVariation);
+		}
+
+		/**
+		 * Returns the fewest input and output tokens that one task completed correctly used, among the tasks that
+		 * {@link #variationTasks()} counts.
 		 *
 		 * @return the tokens, or empty if there is no such task
 		 */
 		public OptionalLong leastTokens()
 		{
 			return tasks.stream().
-				filter(TaskUsage::hasCompleteCounts).
+				filter(TaskGroup::inVariation).
 				mapToLong(task -> tokens(task.reported())).
 				min();
 		}
 
 		/**
-		 * Returns the most input and output tokens that one task used, among the tasks whose every known session has
-		 * counts.
+		 * Returns the most input and output tokens that one task completed correctly used, among the tasks that
+		 * {@link #variationTasks()} counts.
 		 *
 		 * @return the tokens, or empty if there is no such task
 		 */
 		public OptionalLong mostTokens()
 		{
 			return tasks.stream().
-				filter(TaskUsage::hasCompleteCounts).
+				filter(TaskGroup::inVariation).
 				mapToLong(task -> tokens(task.reported())).
 				max();
+		}
+
+		/**
+		 * Indicates whether a task takes part in the variation between tasks.
+		 *
+		 * @param task the task
+		 * @return {@code true} if the task completed correctly and every known session of it has token counts
+		 */
+		private static boolean inVariation(TaskUsage task)
+		{
+			return task.outcome() == TaskOutcome.COMPLETED_CORRECTLY && task.hasCompleteCounts();
 		}
 
 		/**
@@ -702,12 +794,18 @@ public record TaskUsageProfile(List<TaskUsage> tasks, int sessionsWithoutTask, S
 			lines.add("  Requests whose own counts the harnesses reported: " + total.requests() + ", with " +
 				describe(observed) + ".");
 		}
+		lines.add("  Tool calls of those sessions: " + total.toolCalls() + ", from the " +
+			(total.sessions() - total.sessionsWithoutToolCalls()) + " sessions whose records show how many. Sessions " +
+			"whose records show no tool call count, which add none: " + total.sessionsWithoutToolCalls() + ".");
 		lines.add("  Tasks whose requests add up to their sessions' counts: " + total.count(Reconciliation.EQUAL) +
 			". Whose requests add up to other counts: " + total.count(Reconciliation.DIFFERENT) +
 			". With session counts and no request counts: " + total.count(Reconciliation.NO_REQUESTS) +
 			". Without session counts: " + total.count(Reconciliation.NO_COUNTS) + ".");
 		for (Map.Entry<SequenceGroup, TaskGroup> workload : workloads().entrySet())
+		{
 			lines.add(describeCost(workload.getKey(), workload.getValue()));
+			lines.add(describeWork(workload.getKey(), workload.getValue()));
+		}
 		lines.add("  Cache at the first request of each task's first session: cold start " +
 			total.count(CacheCondition.COLD_START) + ", reused cached prefix " +
 			total.count(CacheCondition.REUSED_PREFIX) + ", unknown " + total.count(CacheCondition.UNKNOWN) + ".");
@@ -716,17 +814,38 @@ public record TaskUsageProfile(List<TaskUsage> tasks, int sessionsWithoutTask, S
 			actions.add(action.getKey() + " " + action.getValue());
 		actions.add("unknown " + total.withoutFirstAction());
 		lines.add("  First action of each task's first session, by number of tasks: " + actions + ".");
-		if (total.withCompleteCounts() == 0)
-			lines.add("  No task has token counts for every session, so the tokens of single tasks are not compared.");
-		else
-		{
-			lines.add("  Input and output tokens of one task, among the " + total.withCompleteCounts() +
-				" tasks whose every session has counts: least " + total.leastTokens().orElseThrow() + ", most " +
-				total.mostTokens().orElseThrow() + ".");
-		}
 		lines.add("  Workloads: " + workloads().size() + ". A workload is the tasks that share a cell (prompt test and " +
 			"trial profile), a purpose and a snapshot. The JSON status holds these numbers for each workload.");
 		return lines;
+	}
+
+	/**
+	 * Describes what the tasks of a workload did and how far the tokens of one task completed correctly vary.
+	 *
+	 * @param workload the workload
+	 * @param group    the workload's tasks
+	 * @return the number of tool calls and of model requests, the sessions whose tool calls are not known, and the
+	 *   least and most tokens among the tasks completed correctly, which leaves out the tasks that failed or have no
+	 *   outcome
+	 */
+	private static String describeWork(SequenceGroup workload, TaskGroup group)
+	{
+		String name = "  Workload " + workload.cell() + " (" + EnumNames.lowerCase(workload.purpose()) + ", snapshot " +
+			workload.snapshot().hex() + "): ";
+		String compared;
+		if (group.variationTasks() == 0)
+			compared = "No task qualifies, so no variation is computed.";
+		else
+		{
+			compared = "Tasks compared: " + group.variationTasks() + ", least " + group.leastTokens().orElseThrow() +
+				", most " + group.mostTokens().orElseThrow() + ".";
+		}
+		String variation = "Variation is the least and most input and output tokens of one task completed " +
+			"correctly whose every session has counts; a task that failed or has no outcome is left out. " + compared;
+		return name + "tool calls " + group.toolCalls() + ", from the " +
+			(group.sessions() - group.sessionsWithoutToolCalls()) + " sessions whose records show how many; sessions " +
+			"that show none: " + group.sessionsWithoutToolCalls() + ". Model requests whose counts the harness " +
+			"reported: " + group.requests() + ". " + variation;
 	}
 
 	/**

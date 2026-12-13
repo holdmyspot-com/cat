@@ -428,7 +428,8 @@ public abstract class CampaignStoreContract
 				"trial", null, "session-1", "model-a", "effort-a", new TokenUsage(1_000, 400, 200, 50)).
 				withTask(trial).
 				withObserved("shell", List.of(new RequestUsage("request-1", new TokenUsage(600, 0, 150, 50)),
-					new RequestUsage("request-2", new TokenUsage(400, 400, 50, 0))));
+					new RequestUsage("request-2", new TokenUsage(400, 400, 50, 0)))).
+				withToolCalls(4);
 			SessionUsageRecord evaluator = new SessionUsageRecord(Harness.CODEX, OptimizationStage.DEVELOPMENT,
 				"evaluator", "assertion-evaluator-high", "session-2", "model-a", "effort-a", null);
 			store.appendSessionUsage(id, trialSession);
@@ -439,7 +440,9 @@ public abstract class CampaignStoreContract
 			requireThat(reloaded.getFirst().task(), "task").isEqualTo(trial);
 			requireThat(reloaded.getFirst().firstAction(), "firstAction").isEqualTo("shell");
 			requireThat(reloaded.getFirst().requests().size(), "requests").isEqualTo(2);
+			requireThat(reloaded.getFirst().toolCalls(), "toolCalls").isEqualTo(4);
 			requireThat(reloaded.getLast().task(), "evaluatorTask").isNull();
+			requireThat(reloaded.getLast().toolCalls(), "evaluatorToolCalls").isNull();
 		}
 	}
 

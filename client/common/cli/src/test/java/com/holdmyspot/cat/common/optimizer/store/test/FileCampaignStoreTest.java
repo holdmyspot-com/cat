@@ -3345,10 +3345,10 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 	}
 
 	/**
-	 * Verifies that a usage record names its task, its first action and its model requests in the current format, that
-	 * a record in the format that held none of them loads as a record without them, so that a campaign that started
-	 * under that format still reports its sessions, and that a record in the current format that lacks one of the
-	 * fields is rejected.
+	 * Verifies that a usage record names its task, its first action, its model requests and its tool call count in the
+	 * current format, that a record in a format that held none of them, or none of the tool call count, loads as a
+	 * record without them, so that a campaign that started under that format still reports its sessions, and that a
+	 * record in the current format that lacks one of the fields is rejected.
 	 *
 	 * @throws IOException if a record cannot be stored or loaded
 	 */
@@ -3365,13 +3365,32 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			store.appendSessionUsage(ID, record);
 			Path file = list(campaignDirectory(campaigns).resolve("session_usage")).getFirst();
 			ObjectNode current = (ObjectNode) JSON.readTree(Files.readString(file, UTF_8));
-			requireThat(current.get("format_version").asInt(), "formatVersion").isEqualTo(2);
+			requireThat(current.get("format_version").asInt(), "formatVersion").isEqualTo(3);
+			requireThat(current.get("tool_calls").isNull(), "toolCallsIsNull").isTrue();
 			requireThat(current.get("task").isNull(), "taskIsNull").isTrue();
 			requireThat(current.get("first_action").isNull(), "firstActionIsNull").isTrue();
 			requireThat(current.get("requests").isEmpty(), "requestsIsEmpty").isTrue();
 
+			ObjectNode withoutToolCalls = current.deepCopy();
+			withoutToolCalls.remove("tool_calls");
+			Files.writeString(file, JSON.writeValueAsString(withoutToolCalls), UTF_8);
+			boolean toolCallsRequired = true;
+			try
+			{
+				store.readSessionUsage(ID);
+				toolCallsRequired = false;
+			}
+			catch (IOException _)
+			{
+				// Expected: the current format requires the tool call count
+			}
+			requireThat(toolCallsRequired, "currentFormatWithoutToolCallsRejected").isTrue();
+			withoutToolCalls.put("format_version", 2);
+			Files.writeString(file, JSON.writeValueAsString(withoutToolCalls), UTF_8);
+			requireThat(store.readSessionUsage(ID), "loadedWithoutToolCalls").isEqualTo(List.of(record));
+
 			ObjectNode withoutTask = current.deepCopy();
-			withoutTask.remove(List.of("task", "first_action", "requests"));
+			withoutTask.remove(List.of("task", "first_action", "requests", "tool_calls"));
 			Files.writeString(file, JSON.writeValueAsString(withoutTask), UTF_8);
 			boolean rejected = true;
 			try

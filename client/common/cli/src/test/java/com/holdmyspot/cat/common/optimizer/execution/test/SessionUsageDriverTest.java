@@ -508,6 +508,9 @@ public final class SessionUsageDriverTest
 				requireThat(retriedTask.requests(), "retriedRequests").isEqualTo(requests);
 				requireThat(retriedTask.observed(), "retriedObserved").isEqualTo(TRIAL_USAGE);
 				requireThat(retriedTask.reported(), "retriedReported").isEqualTo(new TokenUsage(200, 80, 40, 10));
+				// The interrupted session's result shows no tool calls, which stays unknown instead of counting as none
+				requireThat(retriedTask.sessionsWithoutToolCalls(), "retriedSessionsWithoutToolCalls").isEqualTo(1);
+				requireThat(retriedTask.modelRequests(), "retriedModelRequests").isEqualTo(2);
 			}
 		}
 	}

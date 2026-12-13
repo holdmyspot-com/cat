@@ -28,18 +28,22 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * Reads and writes the file that holds one session usage record.
  * <p>
- * A file in the format that held no task, first action or model requests loads as a record without them, so that a
- * campaign that started under that format still reports its sessions.
+ * A file in a format that held no task, first action or model requests, or no number of tool calls, loads as a record
+ * without them, so that a campaign that started under that format still reports its sessions.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
 final class SessionUsageRecordJson
 {
-	private static final int FORMAT_VERSION = 2;
+	private static final int FORMAT_VERSION = 3;
 	/**
 	 * The format that held no task, first action or model requests.
 	 */
 	private static final int FORMAT_WITHOUT_TASK = 1;
+	/**
+	 * The format that held no number of tool calls.
+	 */
+	private static final int FORMAT_WITHOUT_TOOL_CALLS = 2;
 	/**
 	 * The name that earlier versions stored for the assertion evaluator's session role.
 	 */
@@ -92,6 +96,10 @@ final class SessionUsageRecordJson
 			node.put("id", request.id());
 			writeCounts(node, request.usage());
 		}
+		if (record.toolCalls() == null)
+			root.putNull("tool_calls");
+		else
+			root.put("tool_calls", record.toolCalls().intValue());
 		return root;
 	}
 
@@ -120,10 +128,10 @@ final class SessionUsageRecordJson
 	{
 		requireObject(root, "$");
 		int version = integer(root, VERSION);
-		if (version != FORMAT_VERSION && version != FORMAT_WITHOUT_TASK)
+		if (version != FORMAT_VERSION && version != FORMAT_WITHOUT_TOOL_CALLS && version != FORMAT_WITHOUT_TASK)
 		{
 			throw new IllegalArgumentException(VERSION + " is " + version + ", but this version of CAT reads " +
-				FORMAT_WITHOUT_TASK + " and " + FORMAT_VERSION);
+				FORMAT_WITHOUT_TASK + ", " + FORMAT_WITHOUT_TOOL_CALLS + " and " + FORMAT_VERSION);
 		}
 		String harnessName = text(root, "harness");
 		Harness harness = Harness.fromCommandName(harnessName).orElseThrow(() ->
@@ -136,6 +144,7 @@ final class SessionUsageRecordJson
 		TrialKey task = null;
 		String firstAction = null;
 		List<RequestUsage> requests = new ArrayList<>();
+		Integer toolCalls = null;
 		if (version != FORMAT_WITHOUT_TASK)
 		{
 			JsonNode taskNode = nullable(root, "task");
@@ -145,10 +154,30 @@ final class SessionUsageRecordJson
 			for (JsonNode request : elements(root, "requests"))
 				requests.add(new RequestUsage(text(request, "id"), readCounts(request)));
 		}
+		if (version == FORMAT_VERSION)
+		{
+			JsonNode toolCallsNode = nullable(root, "tool_calls");
+			if (toolCallsNode != null)
+				toolCalls = toolCalls(toolCallsNode);
+		}
 		return new SessionUsageRecord(harness, stage, currentRole(optionalText(root, "role")),
 			optionalText(root, "agent"),
 			optionalText(root, "session_id"), optionalText(root, "model"), optionalText(root, "effort"), usage, task,
-			firstAction, requests);
+			firstAction, requests, toolCalls);
+	}
+
+	/**
+	 * Reads the number of tool calls.
+	 *
+	 * @param node the field's value
+	 * @return the number
+	 * @throws IllegalArgumentException if the value is not a non-negative integer
+	 */
+	private static int toolCalls(JsonNode node)
+	{
+		if (!node.isIntegralNumber() || !node.canConvertToInt() || node.asInt() < 0)
+			throw new IllegalArgumentException("tool_calls: must be a non-negative integer");
+		return node.asInt();
 	}
 
 	/**

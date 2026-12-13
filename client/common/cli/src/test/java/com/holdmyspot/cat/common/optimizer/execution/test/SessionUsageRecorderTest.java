@@ -290,6 +290,7 @@ public final class SessionUsageRecorderTest
 		SessionUsageRecord record = merged.getFirst();
 		requireThat(record.task(), "task").isEqualTo(task());
 		requireThat(record.firstAction(), "firstAction").isEqualTo("Read");
+		requireThat(record.toolCalls(), "toolCalls").isEqualTo(2);
 		requireThat(record.requests(), "requests").isEqualTo(requests);
 		requireThat(record.usage(), "usage").isEqualTo(USAGE);
 		recorder.check();
@@ -314,6 +315,7 @@ public final class SessionUsageRecorderTest
 		List<SessionUsageRecord> merged = merged(store);
 		requireThat(merged.size(), "sessions").isEqualTo(1);
 		requireThat(merged.getFirst().firstAction(), "firstAction").isEqualTo(SessionUsageRecord.ANSWER);
+		requireThat(merged.getFirst().toolCalls(), "toolCalls").isEqualTo(0);
 		requireThat(merged.getFirst().requests(), "requests").isEmpty();
 		recorder.check();
 	}
@@ -337,6 +339,7 @@ public final class SessionUsageRecorderTest
 		List<SessionUsageRecord> merged = merged(store);
 		requireThat(merged.size(), "sessions").isEqualTo(1);
 		requireThat(merged.getFirst().firstAction(), "firstAction").isNull();
+		requireThat(merged.getFirst().toolCalls(), "toolCalls").isNull();
 		recorder.check();
 	}
 
@@ -365,6 +368,7 @@ public final class SessionUsageRecorderTest
 		requireThat(record.task(), "task").isEqualTo(task());
 		requireThat(record.requests(), "requests").isEqualTo(requests);
 		requireThat(record.firstAction(), "firstAction").isNull();
+		requireThat(record.toolCalls(), "toolCalls").isNull();
 		requireThat(record.usage(), "usage").isNull();
 		recorder.check();
 	}

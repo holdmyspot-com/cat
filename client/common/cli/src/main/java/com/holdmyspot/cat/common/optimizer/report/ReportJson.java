@@ -729,8 +729,9 @@ final class ReportJson
 	}
 
 	/**
-	 * Adds one task: the trial, how it ended, and the model requests whose own counts the harness reported, each with
-	 * its counts. A task whose harness reported no request has an empty list, and its reconciliation says so.
+	 * Adds one task: the trial, how it ended, the number of its tool calls and model requests, and the model requests
+	 * whose own counts the harness reported, each with its counts. A task whose harness reported no request has an
+	 * empty list, and its reconciliation says so.
 	 *
 	 * @param node the node
 	 * @param task the task
@@ -746,6 +747,9 @@ final class ReportJson
 		node.put("outcome", EnumNames.lowerCase(task.outcome()));
 		node.put("sessions", task.sessions().size());
 		node.put("reconciliation", EnumNames.lowerCase(task.reconciliation()));
+		node.put("tool_calls", task.toolCalls());
+		node.put("sessions_without_tool_calls", task.sessionsWithoutToolCalls());
+		node.put("model_requests", task.modelRequests());
 		ArrayNode requests = node.putArray("requests");
 		for (RequestUsage request : task.requests())
 		{
@@ -776,6 +780,8 @@ final class ReportJson
 		node.put("sessions_without_counts", group.sessionsWithoutCounts());
 		tokenCounts(node, "reported", group.reported());
 		node.put("requests", group.requests());
+		node.put("tool_calls", group.toolCalls());
+		node.put("sessions_without_tool_calls", group.sessionsWithoutToolCalls());
 		tokenCounts(node, "observed", group.observed());
 		ObjectNode reconciliation = node.putObject("reconciliation");
 		for (TaskUsageProfile.Reconciliation value : TaskUsageProfile.Reconciliation.values())
@@ -798,6 +804,7 @@ final class ReportJson
 		}
 		node.put("without_first_action", group.withoutFirstAction());
 		node.put("with_complete_counts", group.withCompleteCounts());
+		node.put("variation_tasks", group.variationTasks());
 		OptionalLong leastTokens = group.leastTokens();
 		if (leastTokens.isPresent())
 			node.put("least_tokens", leastTokens.getAsLong());

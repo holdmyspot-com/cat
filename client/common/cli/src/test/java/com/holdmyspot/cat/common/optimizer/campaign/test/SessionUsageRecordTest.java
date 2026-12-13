@@ -231,4 +231,39 @@ public final class SessionUsageRecordTest
 		requireThat(merged.usage(), "usage").isEqualTo(new TokenUsage(360, 220, 24, 3));
 		requireThat(merged.requests(), "requests").isEqualTo(List.of(first, secondAgain, third));
 	}
+
+	/**
+	 * Verifies that the records of one harness session, which a resumed trial writes again, hold the tool call count of
+	 * the latest record that shows one: a later count replaces an earlier one, and a record that shows none, such as
+	 * that of an interrupted session, does not erase one that an earlier record showed.
+	 */
+	@Test
+	public void resumedSessionKeepsLatestToolCallCount()
+	{
+		SessionUsageRecord started = new SessionUsageRecord(Harness.CLAUDE, OptimizationStage.DEVELOPMENT, "trial",
+			null, "session-1", "model-a", "effort-a", null);
+		requireThat(started.toolCalls(), "startedToolCalls").isNull();
+		SessionUsageRecord first = started.withToolCalls(3);
+		SessionUsageRecord interrupted = started.withUsage(new TokenUsage(10, 0, 5, 0));
+		SessionUsageRecord resumed = started.withToolCalls(7);
+
+		SessionUsageRecord replaced = SessionUsageLog.EMPTY.with(started).with(first).with(resumed).records().
+			getFirst();
+		requireThat(replaced.toolCalls(), "replaced").isEqualTo(7);
+		SessionUsageRecord kept = SessionUsageLog.EMPTY.with(started).with(first).with(interrupted).records().
+			getFirst();
+		requireThat(kept.toolCalls(), "kept").isEqualTo(3);
+		requireThat(SessionUsageLog.EMPTY.with(started).with(interrupted).records().getFirst().toolCalls(),
+			"neverShown").isNull();
+	}
+
+	/**
+	 * Verifies that a negative tool call count is rejected.
+	 */
+	@Test(expectedExceptions = IllegalArgumentException.class)
+	public void negativeToolCallCountIsRejected()
+	{
+		new SessionUsageRecord(Harness.CLAUDE, OptimizationStage.DEVELOPMENT, "trial", null, "session-1", "model-a",
+			"effort-a", null).withToolCalls(-1);
+	}
 }

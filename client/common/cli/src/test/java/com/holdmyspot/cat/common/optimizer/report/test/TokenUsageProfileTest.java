@@ -734,13 +734,84 @@ public final class TokenUsageProfileTest
 		requireThat(safety.tasks().size(), "safetyTasks").isEqualTo(2);
 		requireThat(safety.tokensPerSuccess().orElseThrow(), "safetyTokensPerSuccess").isEqualTo(900.0);
 		requireThat(safety.withCompleteCounts(), "safetyWithCompleteCounts").isEqualTo(2);
+		requireThat(safety.variationTasks(), "safetyVariationTasks").isEqualTo(1);
 		requireThat(safety.leastTokens().orElseThrow(), "safetyLeastTokens").isEqualTo(340L);
-		requireThat(safety.mostTokens().orElseThrow(), "safetyMostTokens").isEqualTo(560L);
+		requireThat(safety.mostTokens().orElseThrow(), "safetyMostTokens").isEqualTo(340L);
 		TaskGroup other = workloads.get(formattingWorkload);
 		requireThat(other.tokensPerSuccess().orElseThrow(), "formattingTokensPerSuccess").isEqualTo(110.0);
 		requireThat(other.leastTokens().orElseThrow(), "formattingLeastTokens").isEqualTo(110L);
 		requireThat(other.mostTokens().orElseThrow(), "formattingMostTokens").isEqualTo(110L);
 		requireThat(tasks.total().tokensPerSuccess().orElseThrow(), "tokensPerSuccess").isEqualTo(505.0);
+	}
+
+	/**
+	 * Verifies that a task records the tool calls of its sessions and its model requests: the tool calls of a
+	 * session that two records describe count once, a retry adds its own, and a session whose records show no count
+	 * adds none and is counted apart instead of being counted as no tool call.
+	 */
+	@Test
+	public void taskRecordsToolCallsAndRequests()
+	{
+		TrialKey retried = task("safety", 1);
+		TrialKey unobserved = task("safety", 2);
+		List<SessionUsageRecord> records = List.of(
+			trialSession("t1", retried, null, null, List.of()),
+			trialSession("t1", retried, new TokenUsage(300, 100, 40, 6), "Read",
+				List.of(request("r1", 100, 0, 10, 2), request("r2", 200, 100, 30, 4))).withToolCalls(3),
+			trialSession("t2", retried, new TokenUsage(100, 0, 10, 0), "Bash", List.of(request("r3", 100, 0, 10, 0))).
+				withToolCalls(2),
+			trialSession("t3", unobserved, new TokenUsage(50, 0, 5, 0), null, List.of()));
+		TaskUsageProfile tasks = tasks(records, Map.of());
+
+		TaskUsage first = tasks.tasks().get(0);
+		requireThat(first.toolCalls(), "toolCalls").isEqualTo(5);
+		requireThat(first.sessionsWithoutToolCalls(), "sessionsWithoutToolCalls").isEqualTo(0);
+		requireThat(first.modelRequests(), "modelRequests").isEqualTo(3);
+		TaskUsage second = tasks.tasks().get(1);
+		requireThat(second.toolCalls(), "unobservedToolCalls").isEqualTo(0);
+		requireThat(second.sessionsWithoutToolCalls(), "unobservedSessions").isEqualTo(1);
+		requireThat(second.modelRequests(), "unobservedRequests").isEqualTo(0);
+		TaskGroup total = tasks.total();
+		requireThat(total.toolCalls(), "totalToolCalls").isEqualTo(5);
+		requireThat(total.sessionsWithoutToolCalls(), "totalSessionsWithout").isEqualTo(1);
+		requireThat(total.requests(), "totalRequests").isEqualTo(3);
+	}
+
+	/**
+	 * Verifies that variation is the least and most tokens among the tasks of a workload that completed correctly:
+	 * a task that failed or has no outcome is left out however many tokens it used, and so is a completed task with a
+	 * session without counts.
+	 */
+	@Test
+	public void variationIsAmongTasksCompletedCorrectly()
+	{
+		TrialKey cheap = task("safety", 1);
+		TrialKey dear = task("safety", 2);
+		TrialKey failed = task("safety", 3);
+		TrialKey unfinished = task("safety", 4);
+		TrialKey partial = task("safety", 5);
+		List<SessionUsageRecord> records = List.of(
+			trialSession("t1", cheap, new TokenUsage(100, 0, 10, 0), "Read", List.of()),
+			trialSession("t2", dear, new TokenUsage(300, 0, 40, 0), "Read", List.of()),
+			trialSession("t3", failed, new TokenUsage(5_000, 0, 600, 0), "Read", List.of()),
+			trialSession("t4", unfinished, new TokenUsage(9_000, 0, 900, 0), "Read", List.of()),
+			trialSession("t5", partial, null, null, List.of()));
+		TaskUsageProfile tasks = tasks(records, Map.of(cheap, TaskProgress.of(Verdict.PASS, 1),
+			dear, TaskProgress.of(Verdict.PASS, 1), failed, TaskProgress.of(Verdict.FAIL, 1),
+			unfinished, TaskProgress.of(null, 1), partial, TaskProgress.of(Verdict.PASS, 1)));
+
+		TaskGroup safety = tasks.workloads().values().iterator().next();
+		requireThat(safety.variationTasks(), "variationTasks").isEqualTo(2);
+		requireThat(safety.leastTokens().orElseThrow(), "least").isEqualTo(110L);
+		requireThat(safety.mostTokens().orElseThrow(), "most").isEqualTo(340L);
+		requireThat(safety.withCompleteCounts(), "withCompleteCounts").isEqualTo(4);
+
+		List<SessionUsageRecord> onlyFailed = List.of(
+			trialSession("t3", failed, new TokenUsage(5_000, 0, 600, 0), "Read", List.of()));
+		TaskGroup none = tasks(onlyFailed, Map.of(failed, TaskProgress.of(Verdict.FAIL, 1))).total();
+		requireThat(none.variationTasks(), "noneVariationTasks").isEqualTo(0);
+		requireThat(none.leastTokens().isPresent(), "noneLeastPresent").isFalse();
+		requireThat(none.mostTokens().isPresent(), "noneMostPresent").isFalse();
 	}
 
 	/**
@@ -799,7 +870,7 @@ public final class TokenUsageProfileTest
 		TrialKey unrecorded = task("safety", 3);
 		List<SessionUsageRecord> records = List.of(
 			trialSession("t1", passed, new TokenUsage(300, 100, 40, 6), "Read",
-				List.of(request("r1", 100, 0, 10, 2), request("r2", 200, 100, 30, 4))),
+				List.of(request("r1", 100, 0, 10, 2), request("r2", 200, 100, 30, 4))).withToolCalls(3),
 			trialSession("t2", failed, new TokenUsage(500, 0, 60, 0), SessionUsageRecord.ANSWER, List.of()));
 		TokenUsageProfile profile = TokenUsageProfile.of(BINDINGS, records, Map.of(),
 			Map.of(passed, TaskProgress.of(Verdict.PASS, 1), failed, TaskProgress.of(Verdict.FAIL, 1),
@@ -814,6 +885,8 @@ public final class TokenUsageProfileTest
 			"  Tokens that those sessions reported: input 800 (cached 100, uncached 700), output 100 (reasoning 6).",
 			"  Requests whose own counts the harnesses reported: 2, with input 300 (cached 100, uncached 200), " +
 				"output 40 (reasoning 6).",
+			"  Tool calls of those sessions: 3, from the 1 sessions whose records show how many. Sessions whose " +
+				"records show no tool call count, which add none: 1.",
 			"  Tasks whose requests add up to their sessions' counts: 1. Whose requests add up to other counts: 0. " +
 				"With session counts and no request counts: 1. Without session counts: 1.",
 			"  Workload safety (development, snapshot " + SNAPSHOT.hex() + "): tokens per task completed correctly " +
@@ -821,11 +894,14 @@ public final class TokenUsageProfileTest
 				"failed and unfinished tasks included, divided by the 1 completed correctly. Tasks counted: 3. A " +
 				"session without counts and a task without a usage record add no tokens. Tasks left out of that " +
 				"ratio because their requests add up to other counts than their sessions reported: 0.",
+			"  Workload safety (development, snapshot " + SNAPSHOT.hex() + "): tool calls 3, from the 1 sessions " +
+				"whose records show how many; sessions that show none: 1. Model requests whose counts the harness " +
+				"reported: 2. Variation is the least and most input and output tokens of one task completed " +
+				"correctly whose every session has counts; a task that failed or has no outcome is left out. Tasks " +
+				"compared: 1, least 340, most 340.",
 			"  Cache at the first request of each task's first session: cold start 1, reused cached prefix 0, " +
 				"unknown 2.",
 			"  First action of each task's first session, by number of tasks: Read 1, answer 1, unknown 1.",
-			"  Input and output tokens of one task, among the 2 tasks whose every session has counts: least 340, " +
-				"most 560.",
 			"  Workloads: 1. A workload is the tasks that share a cell (prompt test and trial profile), a purpose and " +
 				"a snapshot. The JSON status holds these numbers for each workload."));
 
