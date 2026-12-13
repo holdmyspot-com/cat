@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.common.optimizer.execution;
 
+import com.holdmyspot.cat.common.PortablePaths;
 import com.holdmyspot.cat.common.optimizer.campaign.AttemptResult;
 import com.holdmyspot.cat.common.optimizer.campaign.PromptAuthorApproach;
 import com.holdmyspot.cat.common.optimizer.campaign.PromptAuthorDiagnosis;
@@ -8,6 +9,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.CellCounts;
 import com.holdmyspot.cat.common.optimizer.campaign.PromptCertificationAttempt;
 import com.holdmyspot.cat.common.optimizer.campaign.DecisionTable;
 import com.holdmyspot.cat.common.optimizer.campaign.Development;
+import com.holdmyspot.cat.common.optimizer.campaign.FailedAssertion;
 import com.holdmyspot.cat.common.optimizer.campaign.Failure;
 import com.holdmyspot.cat.common.optimizer.campaign.FailureSummary;
 import com.holdmyspot.cat.common.optimizer.campaign.Outcome;
@@ -17,6 +19,12 @@ import com.holdmyspot.cat.common.optimizer.campaign.Reference;
 import com.holdmyspot.cat.common.optimizer.campaign.Round;
 import com.holdmyspot.cat.common.optimizer.campaign.SoundTest;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
+import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.Part;
+import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
+import com.holdmyspot.cat.common.optimizer.contract.RecordedTrial;
+import com.holdmyspot.cat.common.optimizer.contract.Requirement;
+import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry;
 import com.holdmyspot.cat.common.optimizer.inventory.FileInventory;
@@ -24,6 +32,7 @@ import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.statistics.PairedComparison;
 import com.holdmyspot.cat.common.optimizer.statistics.SignificanceLevel;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -32,6 +41,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
@@ -189,6 +199,88 @@ public record PromptAuthorBrief(String cell, PromptAuthorApproach approach, Cont
 		// The occurrence keeps repeated failures of one drawn test case distinct
 		return Sha256.of(("development\n" + occurrence + "\n" +
 			PromptAuthorManifest.drawnTestCaseId(failure.testCase())). getBytes(StandardCharsets.UTF_8)).hex();
+	}
+
+	/**
+	 * Returns the decisions that a supplied development failure concerns: one for each requirement that the failure's
+	 * failed assertions check, or for each requirement of the failure's test if it names no failed assertion that the
+	 * test still has.
+	 * <p>
+	 * Each decision is the main agent's, and its instruction is the file that states the requirement. A requirement
+	 * that the goal states, not a file, has no decision. The instruction
+	 * {@linkplain Instruction#requiresRead() requires a read} if the contract lists the file among those that the
+	 * target prompt file refers to without a loader loading them; the harness may deliver any other file without a
+	 * tool call.
+	 *
+	 * @param failureId the failure's {@linkplain #developmentId(int) citation identifier}
+	 * @return the decisions, in the order of the contract's requirements; empty if the contract no longer has the
+	 *   failure's test
+	 * @throws NullPointerException     if {@code failureId} is null
+	 * @throws IllegalArgumentException if {@code failureId} identifies no supplied failure, or the failure's test case
+	 *                                  belongs to the held-out part, whose trials no session that shapes a candidate
+	 *                                  may learn from
+	 */
+	public List<AgentDecision> decisions(String failureId)
+	{
+		requireThat(failureId, "failureId").isNotNull();
+		Failure failure = failuresById().get(failureId);
+		if (failure == null)
+			throw new IllegalArgumentException("failureId identifies no supplied failure: " + failureId);
+		if (failure.testCase().streamKind().part() != Part.DEVELOPMENT)
+		{
+			throw new IllegalArgumentException("failureId identifies a failure whose test case belongs to the " +
+				"held-out part: " + failureId + ". Only the trial of a development failure may be diagnosed.");
+		}
+		Optional<PromptTest> test = contract.findTest(failure.testCase().testId());
+		if (test.isEmpty())
+			return List.of();
+
+		Set<String> failedAssertions = new HashSet<>();
+		for (FailedAssertion failed : failure.failedAssertions())
+			failedAssertions.add(failed.assertionId());
+		Set<String> requirementIds = new HashSet<>();
+		for (MappedAssertion mapped : test.get().assertions())
+		{
+			if (failedAssertions.contains(mapped.assertion().id()))
+				requirementIds.add(mapped.requirementId());
+		}
+		if (requirementIds.isEmpty())
+			requirementIds.addAll(test.get().requirementIds());
+		Set<String> referencedFiles = new HashSet<>();
+		for (Path file : contract.referencedFiles())
+			referencedFiles.add(PortablePaths.text(file));
+
+		List<AgentDecision> decisions = new ArrayList<>();
+		for (Requirement requirement : contract.requirements())
+		{
+			String source = requirement.source();
+			if (!requirementIds.contains(requirement.id()) || source.equals(Requirement.GOAL))
+				continue;
+			Instruction instruction = new Instruction(source, referencedFiles.contains(source));
+			decisions.add(new AgentDecision(requirement.id(), SessionEvidence.ROOT_AGENT, List.of(instruction), false));
+		}
+		return decisions;
+	}
+
+	/**
+	 * Locates where the recorded events of a supplied development failure's trial first show the main agent acting on
+	 * one of the {@linkplain #decisions(String) decisions that the failure concerns}.
+	 *
+	 * @param failureId the failure's {@linkplain #developmentId(int) citation identifier}
+	 * @param trial     the record of the failure's trial
+	 * @return the first departure whose events support an explanation, the earliest by its first affected action; if
+	 *   the events support no explanation for any decision, the first departure whose cause stays unknown; empty if
+	 *   the failure concerns no decision
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code failureId} identifies no supplied failure, or the failure's test case
+	 *                                  belongs to the held-out part
+	 * @throws IOException              if the trial's project cannot be read
+	 */
+	public Optional<FirstDeparture> firstDeparture(String failureId, RecordedTrial trial) throws IOException
+	{
+		requireThat(failureId, "failureId").isNotNull();
+		requireThat(trial, "trial").isNotNull();
+		return FirstDeparture.locate(trial, decisions(failureId)).stream().findFirst();
 	}
 
 	/**

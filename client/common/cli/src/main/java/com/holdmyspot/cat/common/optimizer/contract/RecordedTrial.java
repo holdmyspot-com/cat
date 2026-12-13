@@ -123,6 +123,24 @@ public class RecordedTrial implements TrialRecord
 		return activity.received();
 	}
 
+	/**
+	 * Returns the lines of one tool call's output that the trial's agents received, without trailing whitespace. A
+	 * line that starts with a line number, as file-reading tools and commands such as {@code cat -n} write it, is
+	 * returned both as written and without that number.
+	 * <p>
+	 * The record does not tie a received result to the call that produced it, so a line of this output that an agent
+	 * received only from another call counts as well.
+	 *
+	 * @param output the complete output that the harness recorded for the call
+	 * @return the lines
+	 * @throws NullPointerException if {@code output} is null
+	 */
+	public final Set<String> receivedLines(String output)
+	{
+		requireThat(output, "output").isNotNull();
+		return ToolRecords.receivedLines(this, output);
+	}
+
 	@Override
 	public final List<String> changedPaths() throws IOException
 	{

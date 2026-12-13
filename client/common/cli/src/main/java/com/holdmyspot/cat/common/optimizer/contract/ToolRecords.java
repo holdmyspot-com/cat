@@ -177,6 +177,37 @@ final class ToolRecords
 	}
 
 	/**
+	 * Returns the lines of one tool call's output that the trial's agents received, without trailing whitespace, both
+	 * as written and without a line-number prefix.
+	 * <p>
+	 * A trial's record does not tie a received result to the call that produced it, so a line of this output that an
+	 * agent received only from another call counts as well.
+	 *
+	 * @param record the trial's record
+	 * @param output the complete output that the harness recorded for the call
+	 * @return the lines
+	 */
+	static Set<String> receivedLines(TrialRecord record, String output)
+	{
+		Set<String> received = new HashSet<>();
+		for (String result : record.received())
+		{
+			for (String line : result.split("\n", -1))
+				received.add(line.stripTrailing());
+		}
+		Set<String> lines = new HashSet<>();
+		for (String line : output.split("\n", -1))
+		{
+			String stripped = line.stripTrailing();
+			if (!received.contains(stripped))
+				continue;
+			lines.add(stripped);
+			lines.add(LINE_NUMBER.matcher(stripped).replaceFirst(""));
+		}
+		return lines;
+	}
+
+	/**
 	 * Prevents instantiation.
 	 */
 	private ToolRecords()
