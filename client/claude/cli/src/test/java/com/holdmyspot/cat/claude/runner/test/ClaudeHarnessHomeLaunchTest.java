@@ -196,11 +196,12 @@ public final class ClaudeHarnessHomeLaunchTest
 			Files.writeString(recorded.resolve("launch.json"), json.writeValueAsString(Map.of("schema_version", 1,
 				"arguments", List.of("--project", project.toString(), "--harness-home", gone.toString()))));
 			Map<String, Object> boundPolicy = new LinkedHashMap<>();
-			boundPolicy.put("format_version", 2);
+			boundPolicy.put("format_version", 3);
 			boundPolicy.put("sandboxed", false);
 			boundPolicy.put("write_roots", List.of(root.toString()));
 			boundPolicy.put("write_denials", List.of());
 			boundPolicy.put("read_denials", List.of());
+			boundPolicy.put("parent_read_denials", List.of());
 			boundPolicy.put("read_reallowances", List.of());
 			boundPolicy.put("hosts", List.of());
 			boundPolicy.put("allow_local_binding", false);

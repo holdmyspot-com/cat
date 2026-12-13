@@ -23,8 +23,9 @@ import tools.jackson.databind.json.JsonMapper;
 public final class PolicyBoundFileTest
 {
 	private static final String VALID = """
-		{"format_version":2,"sandboxed":true,"write_roots":["/session"],"write_denials":[],"read_denials":["/secret"],\
-		"read_reallowances":[],"hosts":["model.example"],"allow_local_binding":false,"sandbox_selection":{}}""";
+		{"format_version":3,"sandboxed":true,"write_roots":["/session"],"write_denials":[],"read_denials":["/secret"],\
+		"parent_read_denials":["/secret"],"read_reallowances":[],"hosts":["model.example"],\
+		"allow_local_binding":false,"sandbox_selection":{}}""";
 	private final JsonMapper json = JsonMapper.builder().build();
 
 	/**
@@ -100,7 +101,7 @@ public final class PolicyBoundFileTest
 			{
 				{"[]", "object"},
 				{"{", "JSON"},
-				{VALID.replace("\"format_version\":2", "\"format_version\":1"), "format_version"},
+				{VALID.replace("\"format_version\":3", "\"format_version\":1"), "format_version"},
 				{VALID.replace("\"sandboxed\":true,", ""), "sandboxed"},
 				{VALID.replace("\"sandboxed\":true", "\"sandboxed\":\"yes\""), "sandboxed"},
 				{VALID.replace("\"sandbox_selection\":{}", "\"sandbox_selection\":{\"windows.sandbox\":1}"),

@@ -25,10 +25,12 @@ import tools.jackson.databind.node.ObjectNode;
  * the runner renders into the child harness's sandbox settings and which bounds every session that the child requests
  * in turn. The server writes it and the runner reads it. It is a JSON object whose {@code format_version} is
  * {@value #VERSION}, whose {@code sandboxed} is a boolean that says whether the parent, and so the child, has a
- * sandbox, whose {@code write_roots}, {@code write_denials}, {@code read_denials} and {@code read_reallowances} are
- * arrays of absolute paths, whose {@code hosts} is an array of host names in ascending order, whose
- * {@code allow_local_binding} is a boolean, and whose {@code sandbox_selection} is an object of string values, the
- * parent's settings that select its harness's sandbox implementation. It has no other field.
+ * sandbox, whose {@code write_roots}, {@code write_denials}, {@code read_denials}, {@code parent_read_denials} and
+ * {@code read_reallowances} are arrays of absolute paths, whose {@code hosts} is an array of host names in ascending
+ * order, whose {@code allow_local_binding} is a boolean, and whose {@code sandbox_selection} is an object of string
+ * values, the parent's settings that select its harness's sandbox implementation. {@code parent_read_denials} lists
+ * the part of {@code read_denials} that the parent's own policy sets, as {@link ChildPolicy#parentReadDenials()}
+ * says. It has no other field.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -45,13 +47,14 @@ public final class PolicyBoundFile
 	/**
 	 * The version of the file's format.
 	 */
-	public static final int VERSION = 2;
+	public static final int VERSION = 3;
 	/**
 	 * The size of the largest file that is read.
 	 */
 	public static final int MAXIMUM_BYTES = 1_048_576;
 	private static final Set<String> FIELDS = Set.of("format_version", "sandboxed", "write_roots",
-		"write_denials", "read_denials", "read_reallowances", "hosts", "allow_local_binding", "sandbox_selection");
+		"write_denials", "read_denials", "parent_read_denials", "read_reallowances", "hosts", "allow_local_binding",
+		"sandbox_selection");
 
 	/**
 	 * Prevents construction.
@@ -79,6 +82,7 @@ public final class PolicyBoundFile
 		putPaths(document, "write_roots", policy.writeRoots());
 		putPaths(document, "write_denials", policy.writeDenials());
 		putPaths(document, "read_denials", policy.readDenials());
+		putPaths(document, "parent_read_denials", policy.parentReadDenials());
 		putPaths(document, "read_reallowances", policy.readReallowances());
 		ArrayNode hosts = document.putArray("hosts");
 		for (String host : new TreeSet<>(policy.hosts()))
@@ -150,7 +154,8 @@ public final class PolicyBoundFile
 			return new ChildPolicy(document.path("sandboxed").booleanValue(), paths(document, "write_roots", source),
 				paths(document, "write_denials", source), paths(document, "read_denials", source),
 				paths(document, "read_reallowances", source), new LinkedHashSet<>(strings(document, "hosts", source)),
-				document.path("allow_local_binding").booleanValue(), selection);
+				document.path("allow_local_binding").booleanValue(), selection,
+				paths(document, "parent_read_denials", source));
 		}
 		catch (IllegalArgumentException e)
 		{

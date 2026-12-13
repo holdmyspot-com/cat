@@ -396,9 +396,9 @@ public final class CodexHarnessHomeLaunchTest
 		int run(List<String> options, StringWriter errors) throws IOException
 		{
 			Path bound = Files.writeString(root.resolve("bound.json"), """
-				{"format_version": 2, "sandboxed": false, "write_roots": ["%s"], "write_denials": [],
-				 "read_denials": [], "read_reallowances": [], "hosts": [], "allow_local_binding": false,
-				 "sandbox_selection": {}}
+				{"format_version": 3, "sandboxed": false, "write_roots": ["%s"], "write_denials": [],
+				 "read_denials": [], "parent_read_denials": [], "read_reallowances": [], "hosts": [],
+				 "allow_local_binding": false, "sandbox_selection": {}}
 				""".formatted(root));
 			boolean resumes = options.contains("--resume-slot");
 			List<String> arguments = new ArrayList<>(List.of("serve"));

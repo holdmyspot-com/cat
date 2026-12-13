@@ -818,9 +818,9 @@ public final class ClaudeRunnerCliTest
 	private static Path policyBound(Path root) throws IOException
 	{
 		return Files.writeString(root.resolve("policy-bound.json"), """
-			{"format_version": 2, "sandboxed": true, "write_roots": [%s], "write_denials": [], "read_denials": [],
-			 "read_reallowances": [], "hosts": ["api.anthropic.com"], "allow_local_binding": false,
-			 "sandbox_selection": {}}
+			{"format_version": 3, "sandboxed": true, "write_roots": [%s], "write_denials": [], "read_denials": [],
+			 "parent_read_denials": [], "read_reallowances": [], "hosts": ["api.anthropic.com"],
+			 "allow_local_binding": false, "sandbox_selection": {}}
 			""".formatted(JsonMapper.builder().build().writeValueAsString(root.toAbsolutePath().toString())));
 	}
 
@@ -1822,23 +1822,47 @@ public final class ClaudeRunnerCliTest
 	 * @param options     the launch's options beyond its project, results folder, profile and bound
 	 * @param environment the runner's environment
 	 * @param errors      receives why the launch was refused
-	 * @param readDenials the files and folders that the bound denies the session reading
+	 * @param readDenials the files and folders that the requesting session's own policy denies the session reading
 	 * @return the exit status
 	 * @throws IOException if the launch fails without being refused
 	 */
 	private static int launchWithAuthentication(Path root, List<String> options, Map<String, String> environment,
 		StringWriter errors, List<Path> readDenials) throws IOException
 	{
+		return launchWithAuthentication(root, options, environment, errors, readDenials, List.of());
+	}
+
+	/**
+	 * Runs a launch in this process, as CAT's own starter starts it with a bound and a capacity slot that the starter
+	 * holds, and returns its exit status.
+	 *
+	 * @param root          the test's directory, which holds the project and the results folder
+	 * @param options       the launch's options beyond its project, results folder, profile and bound
+	 * @param environment   the runner's environment
+	 * @param errors        receives why the launch was refused
+	 * @param parentDenials the files and folders that the requesting session's own policy denies the session reading
+	 * @param launchDenials the files and folders that the launch itself denies the session reading, with
+	 *                      {@code --deny-read}
+	 * @return the exit status
+	 * @throws IOException if the launch fails without being refused
+	 */
+	private static int launchWithAuthentication(Path root, List<String> options, Map<String, String> environment,
+		StringWriter errors, List<Path> parentDenials, List<Path> launchDenials) throws IOException
+	{
 		Path project = Files.createDirectories(root.resolve("project"));
 		JsonMapper json = JsonMapper.builder().build();
-		List<String> denials = new ArrayList<>();
-		for (Path denial : readDenials)
+		List<String> parent = new ArrayList<>();
+		for (Path denial : parentDenials)
+			parent.add(json.writeValueAsString(denial.toString()));
+		List<String> denials = new ArrayList<>(parent);
+		for (Path denial : launchDenials)
 			denials.add(json.writeValueAsString(denial.toString()));
 		Path bound = Files.writeString(root.resolve("authentication-bound.json"), """
-			{"format_version": 2, "sandboxed": true, "write_roots": [%s], "write_denials": [], "read_denials": [%s],
-			 "read_reallowances": [], "hosts": ["api.anthropic.com", "gateway.example"], "allow_local_binding": false,
-			 "sandbox_selection": {}}
-			""".formatted(json.writeValueAsString(root.toString()), String.join(", ", denials)));
+			{"format_version": 3, "sandboxed": true, "write_roots": [%s], "write_denials": [], "read_denials": [%s],
+			 "parent_read_denials": [%s], "read_reallowances": [], "hosts": ["api.anthropic.com", "gateway.example"],
+			 "allow_local_binding": false, "sandbox_selection": {}}
+			""".formatted(json.writeValueAsString(root.toString()), String.join(", ", denials),
+			String.join(", ", parent)));
 		List<String> args = new ArrayList<>(List.of("--project", project.toString(), "--results",
 			root.resolve("results").toString(), "--model", "sonnet", "--effort", "low",
 			PolicyBoundFile.OPTION, bound.toString()));
