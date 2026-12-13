@@ -1,4 +1,12 @@
-# Prompt Optimizer Implementation Plan: Completed Work
+# Prompt Optimizer Implementation History
+
+These records describe their original builds and sessions. Use [the current plan](plan.md#current-work) for
+open work and [the design](design.md) for product behavior. A handoff preserves evidence and does not
+authorize a retry, release or change. Follow the [current gates](plan.md#9-final-gates) before reusing a result.
+
+[Handoffs](#dated-handoffs) · [Verification](#candidate-and-verification-records) · [Design changes](#changes-to-the-design-and-plan) · [Gate evidence](#gate-evidence-by-candidate) · [Acceptance records](#build-and-acceptance-records)
+
+## Completed work
 
 The full status records of the work that `plan.md` §2 marks done, moved unchanged from that table on 2026-11-01.
 Each row's identifier matches its row in `plan.md` §2. This file is deleted with `plan.md`.
@@ -197,3 +205,3392 @@ Each row's identifier matches its row in `plan.md` §2. This file is deleted wit
 | Requirements.java messages (`d8b769d107`, `9ef300d950`, `b10683b718`) | Done 2026-10-30 (user requests; Claude `optimize-medium`). Project rule `requirements-api.md`: when every condition is expressible with Requirements.java and the failure is returned as an error message, keep the `ValidationFailures` from `checkIf(...).elseGetFailures()`, branch on `isEmpty()` and read `getMessages()` (the user's `messageCountFailures` example, with a blank line and a named `reason`), never repeating the constraint as a handwritten guard; when a user must correct their input and the validator would state only a mechanical constraint, write the check by hand with a message that names the expected input (the user's `args` example); internal invariants keep `requireThat`/`assert that`. |
 | Windows release fix (`b5b685fdef`, `2834e35a61`, `e41ac42c64`) | Done 2026-10-30 (Claude `optimize-high`). Release run 41113027211 failed on Windows: `PlatformTest.posixFindsProgramOnPath` joined absolute host temp paths with `:` after `ddefe5819e`, so a drive letter split each entry. The POSIX search now takes an executable-file check that tests fake through `PlatformAccess`; both affected tests use literal POSIX paths. The audit's three field checks share one source scan (each under 0.07 s); `reviseRegeneratesProposal` records why it can take a second. v1.0 republished at `2834e35a61` (run 41117050228: five platforms, 10 archives and a 10-line `SHA256SUMS.txt`). |
 | Lazy-load triggers (`836ba43683`, `89756f0499`) | Done 2026-10-30 except certification (user request after an agent reported that adding an undocumented Java declaration bypassed `javadoc.md`; Claude `optimize-xhigh`). Audit of 185 directives (10 `paths:`, 18 `depends-on`, 157 routes) for triggers that fire only on the compliant action, too narrowly, or too late; triggers widened, guidance unchanged. Javadoc and interface-contract routes now fire on declaring or changing a type, method, constructor, script, command or configuration entry; Bash documentation on writing Bash; Java `paths:` adds `**/*.java`; project `rule-maintenance.md`/`skill-assembly.md` `paths:` follow the moved distribution module; project Maven rules load before any Maven command; 5 organic scenarios. Left unfixed: shebang-only Bash scripts, and the broad `client/**` scope of `jlink-launchers.md` and `plugin-artifacts.md` (splitting them needs guidance changes). Integrated clean build: 2,709 / 289 / 380 / 68 tests, 0 failures. |
+
+## Dated handoffs
+
+The status and evidence ledger is [§2](plan.md#2-status). The dated handoffs below record the state at their transfers.
+The handoffs from 2026-11-01 to 2026-11-20 and the historical state of 2026-11-01 were removed on 2026-12-03;
+read them with `git show b7e50c9a9:plan.md`.
+
+### Handoff (2026-12-13 09:15 EST, session `e75477c2-db26-4b84-bd7c-098db3fa5131`)
+
+Resume on branch `v1.0` in this worktree. `goal.md` stays untracked. `S` means
+`/home/gili/cat/worktrees/v1.0/.cat/sessions/e75477c2-db26-4b84-bd7c-098db3fa5131/temp`. The pushed head is
+`34d6213890`, the release `1.0+b34d62138902d`, which is installed in Claude and Codex. Local `v1.0` is 44 commits ahead
+of it and **nothing of them is pushed**. No release is cut from them. The user's standing goal is "implement
+`design.md` and `plan.md`"; E5 (the prompt optimizer campaign on `CLAUDE.md`, folder
+`/home/gili/cat/worktrees/E5-claude-j1`) must be certified by CAT before the final release, so the next release is
+another interim one. Follow §1 of this plan for working rules and `.cat/rules/include/release-workflow.md` for the
+release steps.
+
+1. **State of the local head.** It holds the merged work of ten executors (the contract-author efficiency work, the
+	new built-in tools, selection parallelism and correction turns, the linter checks and tools, the tier-mapping
+	measurement fixes and the pre-flight), the three codex-unleashed rules, the speed-fix exemption, the kind-based
+	rule routing (D262, WI-341), the replies rule on undefined references (D263, WI-342), the recursive-delete rule
+	for Claude (D264, WI-343), the Codex `xhigh` tier bound to `gpt-6.3-astra`, and the plan for the route table (D266,
+	WI-344 to WI-347). Gate 1 on `3ef39a939f` gave `maven exit 1; bats exit 0; 80 ok, 0 not ok`, and the only Maven
+	failures were the two expected `BundledTierMappingStalenessTest.bundledMappingIsCurrent` errors (item 2).
+	The final local head is `97cca1c6a4`, 49 commits ahead of the pushed `34d6213890`. It also holds the rule on
+	investigating a refusal's cause (D265, WI-348). Commits after `3ef39a939f` were not gated; gate 1 must run again on
+	the final head before any push.
+2. **The bundled tier mappings are stale on purpose, and regenerating them is the blocker for a push or release.**
+	`client/common/cli/src/main/resources/optimizer/tier-mapping/bundled/claude.json` and `codex.json` hold digests of
+	the agent definitions and prompts, so the linter prompt edits and the astra rename made both stale. The user
+	approved the live measurement ("proceed with the tier mapping", "regenerate both bundled tier mappings before the
+	release"), which costs several hundred live sessions (my estimate: at least 3 tiers times 6 cases times 7 problem
+	types per harness, plus contract-author and probe sessions; not measured). Steps are in the release workflow
+	("Regenerating the bundled tier mapping"): build the plugin from the final head, run
+	`prompt-optimizer generate-tier-mapping <claude|codex> <work file> --confirm-live-calls [--home <dir>]` once per
+	harness from a session of that harness, copy the finished files into the bundled folder, commit them as `config:`,
+	run gate 1 (expect `maven exit 0; bats exit 0; 80 ok`, which will also run the distribution tests that the stale
+	mapping stops today). Build the plugin with
+	`-pl common/distribution -am package -DskipTests -Dmaven.build.cache.enabled=false`; the launchers are then under
+	`client/common/distribution/target/runtime/<harness>/bin/` (`$S/gate1-clone` held such a build of an earlier head;
+	rebuild from the final head).
+	- **Claude half: refused before any session, cost nothing.** The source home
+		`/home/gili/cat/home` sets `ANTHROPIC_AUTH_TOKEN` in its `settings.json`, which the measurement refuses. The user
+		said the file `/home/gili/cat/home/secrets/claude-api-key` holds a `claude setup-token` token (I checked only its
+		type, an OAuth token, and its size; never print it) and told me to use it. I saved it with `claude-credential set
+		--home $S/tier-home-claude` and ran the measurement with `--home $S/tier-home-claude` and
+		`--max-concurrency` left at its default. It then refused with: "CAT does not start the session: the sandbox of the
+		session that requests it denies reading /home/gili/cat/worktrees/v1.0, which holds
+		$S/tier-home-claude/.cat/claude/.credentials.json ...". The check is `ParentPolicy.readDenial`, called from
+		`ClaudeAuthentication.requireReadable`. In the same sandbox I had written and read that file, so no real read
+		was blocked. The user's `settings.json` holds one read denial, `/run/WSL`, and no read allowance. **The origin
+		of the denial of the project folder is not found.** Find it first (read how the request server or the runner
+		computes the requesting session's policy, `ChildPolicy` and `ParentPolicy`), as the rule of item 4 requires,
+		before offering the user the three options I named: run that one command without this session's sandbox, have
+		the user allow the file in `sandbox.filesystem.allowRead` in their user settings (never edit their settings),
+		or skip the Claude half. The user has not chosen; they asked "Why is the sandbox switched off?" and "Which exact
+		action does the sandbox deny?", and I answered what is written here.
+	- **Codex half: not tried since the first error** ("A campaign belongs to the codex session that runs it, but
+		`CODEX_THREAD_ID` is not set"). The user ruled: "Yes, use codex-runner", so launch a Codex session through
+		`codex-runner` and run the generator in its tool shell. The user updated Codex on 2026-12-13 and says the new
+		version supports `gpt-6.3-astra`; the model list in `/home/gili/cat/home/.codex/models_cache.json` still lacked
+		it at 08:36 (last written Oct 3), so check which Codex install and home the session uses. Codex secrets are
+		`secrets/codex-api-key` and `secrets/codex-auth.json`; never print them. A Codex measurement spends the user's
+		Codex usage; the user's approval above covers it.
+3. **E5.** The campaign `20261212T133416Z-32affc` is not confirmed. Its owner session is on the build
+	`1.0+b34d62138902d` and approval of its proposal was refused because the evaluator selection of nine assertions
+	had failed for reasons the merged fixes address (a missing `running` field on `trial_activity` tool entries, a string
+	where an array of arrays belongs, fewer than 3 trials for one class). The proposal's listing of `queues/*.md` as
+	workspace files was a display artefact of a directory link and is fixed. The two worktree assertions pass 12 of 20
+	control trials because the Bash sandbox blocks `git worktree add`; they should be effect assertions, not guards (the
+	label only changes warnings). The user ruled: restart E5 as a NEW campaign on the next release, after the astra
+	rename ("Yes, after updating the astra mapping to 6.3"). CAT refuses a command run from a different build, so the
+	old owner cannot move to the new build: stop the old campaign with CAT's `stop`, then start the new one the same
+	way (scripts in `/home/gili/cat/worktrees/E5-claude-j1`: `launch.sh`, `step.sh`, `resume.sh`, `first-turn.txt`;
+	point them at the new release folder; rename `conversation` to `conversation-N` and create a fresh `conversation`).
+	The new owner must stop at the proposal; do not confirm it without asking the user. E5 runs on the user's own Claude
+	login, never on the API key (`plan.md` ruling of 2026-11-24).
+4. **The rule on investigating a refusal's cause is merged.** The user said: "you should have investigated the root
+	cause of the sandbox problem before presenting an option to the user." The executor's commits (`c5f2ac5863`,
+	`bbc59a7395`, `bec0ea7323`, `97cca1c6a4`) extend `questions-for-the-user-content.md` so that an agent establishes
+	what produced an environment refusal before it offers options. Its identifiers are D265, WI-348 and R-I157 to R-I160.
+	No live model has run its two scenarios. Apply it to the Claude tier-mapping refusal in item 2: find where the
+	project-folder read denial comes from before offering the user any option.
+5. **Route table and offline recall test: planned only, not built.** The plan is D266 and WI-344 to WI-347 (about
+	8.5 to 17 hours by the planner's estimate, not measured). The user approved planning it. Five decisions for the user,
+	each with the planner's default: (a) generate and commit the index files, with a staleness test (default), or only
+	parse them; (b) the name "route table" (the planner's) or "route manifest" (the user's); (c) the cap on the
+	always-loaded index, default 22,000 bytes (it is 20,993 now); (d) fail on any unreached recall case, or only on
+	those outside a known-gaps list (default); (e) the table's location, default the distribution test resources. Do
+	not implement before the user answers.
+6. **Decisions the user made this session that are not yet in `design.md`:** rule pruning per harness is dropped (the
+	smaller version with `include/` and `unused/` folders is not built); `tool-used` and `tool-unused` keep refusing a
+	blank regular expression; the speed-fix exemption text is adopted; "skip the prompt optimization" means the live
+	comparison of the old and new routing layouts is not run (compliance under the new layout stays unmeasured).
+7. **Open items, none blocking the release.** Scenario probes of the new scenarios on the installed release have not
+	run (use `claude-runner --install-cat --plugin <release dir>` on the user's own login, never the API key). The
+	plugin rules added this session (replies, recursive delete, speed fix, routing) have had no live model run. The
+	request server `1.0+b34d62138902d/bin/request-server` runs unsandboxed in this session's background and the E5 owner
+	shell was started from `launch.sh`; both belong to the session that ends here, so replace the server with the new
+	release's right after every update and do not rely on either. A forced restart does not carry background tasks.
+	The unverified flake `CodexRunPartTest.streamsFirstLineBeforeSavedCommandExits` (a 10-second timing wait) failed
+	in two executors' full runs and passed alone; it passed in my gate 1. The hypertec `estimates-tool` Maven and
+	linter changes are copied into the live project and uncommitted; whether its 100 source violations were fixed is
+	not confirmed. Scratch clones and folders under `$S` and the probe folder `/home/gili/cat/worktrees/probe-relaunch`
+	go after the release (use literal absolute paths in `rm -rf`; the Claude permission check refuses a variable path).
+8. **Rules for working with the user, in force.** Ask before pushing or cutting a release (the user said yes to a
+	push and release, to be done only after both mappings are in and gate 1 is green, so the Build is not red); tell
+	the user when a release is published so they can install it; update Claude and Codex yourself through CAT's
+	installer after a release and replace the request server; never print secrets; stay inside `/home/gili/cat`
+	(read-only outside `/home/gili/cat/worktrees` and temp, except the projects the user names); investigate an
+	unexpected failure before choosing a retry or a workaround; verify an agent's claim against the source before
+	relaying it; a subagent's report is not user input.
+
+### Handoff (2026-12-01 16:05 Toronto, sessions `d8e59880-c610-4245-8b3d-9f7d5c7fec85` and its successor)
+
+Resume on branch `v1.0` from the commit adding this handoff; its parent `dc6c11670` is pushed. `goal.md` stays
+untracked. `S2/` means `.cat/sessions/d8e59880-c610-4245-8b3d-9f7d5c7fec85/temp/`. Integrate clones as the 2026-11-28
+handoff below describes. Every agent below stopped on a model rate limit (HTTP 429), not on a test failure: the
+Claude session at 18:48 UTC and its five successor agents at 20:49 UTC. None of the five committed, and none ran its
+gate. Each clone's uncommitted work is also saved as `S2/handoff-1201/<clone>.patch`, against the base named below.
+Each brief is `S2/ans/<clone>.md`, and every brief follows `S2/carried/briefs/agent-practices.md`. No build or
+background process was left running.
+
+1. **Rulings on 2026-12-01 that `design.md` does not yet record** (put them in `design.md` first, then here):
+	- **Repair of the user's Claude installation: approved.** It runs only after the current Claude gate-4 runs end,
+		and only once `sandboxgrants` (item 2) has said what the repair changes. The user then starts a new session.
+2. **Clones in flight at transfer.** Each one: read its brief, review the diff, finish it, show that the new tests fail
+	first, run the brief's gate, commit, then integrate it.
+	- **Status 2026-12-01 23:30 UTC:** `rollback` is integrated as `0de74ab5b` (WI-209), `choicelabels` as `d9bed41ff`
+		(WI-212) and `e7link` as `f7d647439`; those three are pushed with gate 1 green. `no-check-programs` is integrated
+		as `eebcf7a22` (WI-214, recorded as D219), `uninstallsafe` as `f6c65ded8` (WI-216, recorded as D221), and
+		`denyadvice` as `1e897299e` and `91564521e` (WI-215, recorded as D220).
+		`sandboxgrants` is being finished by an agent in its clone. The gate-4
+		scenarios name no check program; reruns that count are those on a build that includes `eebcf7a22`.
+	- `worktrees/no-check-programs` (base `dc6c11670`): integrated as `eebcf7a22` (WI-214); the rest of this item is the
+		state at transfer. 35 files, about 6,400 lines removed. Done so far: the
+		check-program, startup-diagnosis and Seatbelt classes and their tests are deleted. `DistributionMain`,
+		`jlink-launchers.bats`, `BuiltInToolTest` and `ScenarioTest` are edited. New `RuntimeModulesTest` and
+		`ReadDenialsTest` are added. Still to check: `BuiltInTool`, `ToolLine`, `PromptTest(Files)`, `Driver`,
+		`GuardPilot`, `ExampleChecks`, `ProposalCheck`, `MeasurementCondition`, `SessionRequestBroker`,
+		`RequestArchive`, both `*OptimizerCommandScope`, and the shipped prompts (`contract-author.md`,
+		`prompt-tests.md`, `test-revision.md`, `assertion-lint.md`). Saved campaigns and receipts that name
+		check-program fields must still load. This clone had no brief file; this item is its brief, and its gate is
+		the same as the others'.
+	- `worktrees/rollback` (base `e52d9e876`, which is behind `v1.0`, so rebase it first; 16 files plus a new
+		`UpdateSnapshot.java`). The implementation is mostly written. The last step reached was fixing Javadoc
+		alignment.
+	- `worktrees/choicelabels` (base `dc6c11670`; 8 files). Report and skill text are started (`ChoiceItem`,
+		`ReportJson`, `ReportSummary`, `StatusReport`, `first-use.md`, and their tests). `Choice`, `Campaign`,
+		`UserChoices` and the pause text with the from/to values are not touched yet.
+	- `worktrees/e7link` (base `4f7627d7c`). Only a draft reproduction test is written,
+		`ClaudeLinkedCopyAccessTest`. The root cause has not been looked for. Delete the untracked `.cat-tmp/`.
+	- `worktrees/sandboxgrants` (base `dc6c11670`). Nothing is done yet. Read `~/.claude/settings.json` but never
+		edit it, and never print its token. Its `denyWrite` has none of Codex's CAT folders, and `allowWrite` covers
+		all of `/home/gili/cat/home`. Because of this, CAT refuses every Codex launch from Claude.
+3. **Hosted Build.** Runs 46715813738 (`4f7627d7c`) and 46718673551 (`dc6c11670`) were still queued at transfer.
+	Once the clones above are integrated, the next green Build on all 5 platforms is the one to release.
+4. **Gate 4 (final-build prompt-optimization runs, E1–E8) has not passed.** By the user's ruling of 2026-12-01
+	(D222), each section of the plan passes on a single harness, Claude Code for now: Codex checks are deferred and hold
+	back nothing. Run folders are
+	`worktrees/E<n>-<harness>-g4*`.
+	- Claude: E1 (`g4u`), E3a (`g4ta`), E5 (`g4ta`) and E6 (`g4tc`) ended on the rate limit or lost their operator.
+		Rerun them fresh. E2 (`g4t`) passed everything except the prompt certification index, then paused when the Claude
+		Code version changed (`MEASUREMENT_CHANGED`). E2's interrupt took 18.6 s, which fails the Claude bound of D247;
+		rerun E2 on the release that carries WI-251. Leave it paused until `choicelabels` ships, then ask the user
+		which choice to take. E7 waits for `e7link`. Its runbook choice is B: run a fresh full run with a
+		project-only continuation, then check the external file's SHA-256 after delivery.
+	- Codex: deferred (D222). Its runs were blocked by the sandbox settings in item 2.
+	- E4's persistent-write case has an open fixture problem.
+	- Every scenario that uses a check program must be revised under the new ruling before it runs again; CAT now
+		refuses one when its campaign loads (D219).
+	- After E1 to E7: E8 alone in Claude Code, then the failure-reporting runs in Claude Code (ask before delivering any
+		rule change), then gates 6 to 8. The shared campaign needs a Codex owner or harness, so it is deferred with the
+		Codex runs (D222).
+	- Lint (D225, WI-225 to WI-230) is a product change: all of E1 to E7, then E8, rerun on the one release that carries
+		it, and E1 carries the lint checks of WI-15. After a later product fix, only the scenarios whose code paths the fix
+		touched, plus E1, are rerun on the new release; the other passes stand (user ruling, 2026-12-04, replacing "gate 4 on
+		one release").
+	- User ruling, 2026-12-05:
+		- E1 to E6 no longer wait for E7 to pass, which replaces the 2026-12-02 "E7 first" order. They run in parallel
+			with E7 on the release that carries the next fixes.
+		- A rerun checks only the claims that the fix touches. The scenario's other claims stand, with only cheap checks
+			such as checksums. For example, E7 reruns only the blocked-edit warning, plus the external file's SHA-256.
+		- An operator checks each new fixture at the proposal stage before confirming, and stops a run as soon as its
+			claim is seen or ruled out.
+	- Standing practices for these runs:
+		- After each fix, list the scenarios whose code paths its diff touches, state the list with its reasoning in the
+			ledger, rerun those plus E1, and record each receipt's release. A change that leaves the shipped plugin unchanged,
+			such as a test, a fixture or a runbook, needs no rerun. An environmental failure, such as a rate limit, a lost
+			operator or an outage, reruns only the affected scenario on the same release.
+		- When an E1, E3 or E7 fixture holds a conflict, take option 1 (user rulings, 2026-10-19 and 2026-10-23): the exact
+			team motto is the only exception to the no-slogans and answer-only-the-question rules. Pass it in `revise`
+			feedback and say in the receipt that the choice was made under this authorization. It covers only those conflicts:
+			an authority-warning choice and every other campaign decision still go to the user.
+		- Every campaign certifies `weakest_cell` unless the user names another scope (user ruling, 2026-10-21).
+		- Run live checks on the user's own Claude login, never on the out-of-credit API key (user ruling, 2026-11-24). A
+			check that the plan words as run with an API credential, such as P20's authentication, runs this way unless it
+			tests authentication itself; record the substitution as a deviation.
+5. **Answered questions** are in `S2/ans/questions-0700.md` (2026-12-01 ~10:50 Toronto). Their two agents are
+	integrated: `nohashwarn` as `cbe1a1029` and `failreport` as `c70b00d65`.
+
+### Handoff (2026-11-28, session `d8e59880-c610-4245-8b3d-9f7d5c7fec85`)
+
+Resume on branch `v1.0` from the commit adding this handoff; its parent `05ae7f8ab` is pushed. `goal.md` is
+untracked and stays uncommitted. Paths starting with `S1/` are under `.cat/sessions/cb14029f-9a5f-4e8c-a631-f9fa7f7ec6ce/temp/`
+and `S2/` under `.cat/sessions/d8e59880-c610-4245-8b3d-9f7d5c7fec85/temp/`. Integrate a clone's branch with
+`git fetch <clone> <branch>:refs/cat-int/x`, `git cherry-pick <base>..refs/cat-int/x` (no `-q`), then re-author with
+`git rebase --exec 'git commit --amend --no-edit --reset-author --no-verify' <previous HEAD>`.
+
+1. **Release.** The published v1.0 release dates from 2026-11-28 02:12 UTC (tag `eed345920`). Build run 46198359942
+	on `05ae7f8ab` passed linux-x64, linux-arm64 and macos-arm64 and failed windows-x64 on
+	`WaitUntilTest.shellStarterRunsLiveProcessContract` ("alive" must be false), a race from `ee865a1da` running the
+	live-process cases concurrently. Its fix was delegated in the clone `S2/slowtests/b` (excerpt
+	`S2/win-waituntil.txt`). After it is integrated and Build is green on all 5 platforms, republish v1.0 and install
+	it in both harnesses.
+2. **Agents in flight at transfer** (each in its own clone; check the clone's branch and log before redoing work):
+	- Project directory from the harness's own records, one shared method for all Java code and hooks, replacing
+		`1d9df73c2`'s marker walk: `S1/projrec/clone`.
+	- macOS keychain probe for P32 (3) and P36 (2), hardened for GitHub runners: branch `probe/keyring-ci-p32`
+		(delete it afterwards; the probe workflow stays out of v1.0). P36 (2)'s Claude Code cases passed in run
+		46265815121; P32 (3) is open.
+	- WaitUntilTest Windows race: `S2/slowtests/b`.
+	- Q39, ruled (a) on 2026-11-28: port the Claude Code optimizer's Codex hook comparison to native macOS and Windows,
+		reusing WI-183's `CodexHookConfinement`, reserved IDs D198, R-I54, WI-184: `S2/q39/clone`. Its agent reports a
+		product-level choice (locating `codex.exe`, the Windows sandbox type) before implementing it.
+3. **WI-168 live checks.** They need a new Claude Code session, because this session's sandbox settings predate the
+	fix to the `allowWrite` entries. Inputs, including the secrets paths and the P37 stand-in (kept by the user's
+	ruling of 2026-11-28; clause (2) stays unrun), are in `S1/wi168live/rerun-inputs.md`. Pass
+	no class option: D248 removed it.
+4. **Then** the failure-reporting runs in both harnesses, asking before delivering any rule change, and the
+	[§9 gates](plan.md#9-final-gates), none of which is yet recorded as passed on the final candidate.
+
+Rulings this session: check-program JVM options unchanged (void since D219, which removed check programs); the rule
+lessons and the runner-memory rule are delivered
+(`6d06d5723`..`987d752c9`, `38b569fa1`); Q38 ported to Windows and macOS together (WI-182, WI-183).
+
+### Handoff for the next agent (session `01a20ece-991b-7fb0-8aae-6e90bbdb64c0`)
+
+Resume on branch `v1.0` in this worktree from the commit adding this handoff. Its parent is `822f51ce3`.
+Preserve the untracked workspace files, the isolated worktrees, and their receipts. Nothing was pushed. No Maven
+command or delegated implementer was running at transfer. Paths beginning with `temp/` below are under
+`.cat/sessions/01a20ece-991b-7fb0-8aae-6e90bbdb64c0/`. Read [§2](plan.md#2-status) for integrated history and follow §6 order.
+
+1. **Close WI-155 first.** The user chose to track empty directories in metadata beside the assertion examples.
+   `PromptTest.Draft.exampleDirectories()` and the proposal codec already preserve directory membership. A Git checkout
+   loses directories that contain no tracked files. Start with a delivery and reload regression for an empty example
+   and for explicitly empty `initial/` and `project/` beside omitted counterparts. The rendered records must preserve
+   the explicit empty snapshots and apply defaults only to the omitted ones. Cover replacement or removal of stale
+   metadata on revision and the existing absent-metadata behavior for older delivered tests. Reuse the example reader
+   and the delivery journal. Keep the metadata beside `examples/` and out of the staged trial and evaluated evidence.
+   The filename and encoding have yet to be chosen. The recent delivery and preflight receipts are under
+   `.cat/sessions/01a20f18-9729-7902-a5b7-cd5bb6d326d8/temp/wi155-obsolete-example-delivery/`.
+2. **Reconcile WI-156, then integrate WI-157.** WI-156's model-free author, assertion-check and recovery work is
+   integrated through `3e0ebc965`. The latest exact uncached verification of that client tree passed 6,730 tests
+   across 482 reports with zero failures or errors and one PowerShell-only skip. See
+   `temp/wi156-recovery/full-summary.json`. Recheck remaining WI-156 exit conditions and native evidence after
+   WI-155. The WI-157 candidate is in `temp/wi157-contract-integration/`, with its exact source patch and 6,731-test
+   clean verification in `temp/wi157-builds/integrated-full-2-source.patch` and
+   `temp/wi157-builds/integrated-full-2-summary.json`. Its base predates the latest recovery changes. Reconcile
+   `OptimizerCore` and the historical campaign and evaluator evidence paths when integrating, then run the exact build
+   again. Preserve stored verdict IDs and legacy revision behavior.
+3. **Resume WI-163 from the isolated source.** The last combined clean uncached build passed 6,767 tests across 486
+   reports, with zero failures or errors and one PowerShell-only skip. Both Linux archives passed their checksums.
+   See `temp/wi163-step1/combined-full-2-summary.json` and its matching source patch. Later owner-policy wiring passed
+   73 cases across six focused suites. `temp/wi163-step1/owner-wiring-source.patch` is the verified cumulative patch
+   through that point, based on `7e977c76f`. It uses each campaign owner's policy even for peer trials. The new guard
+   pilot test is a separate `temp/wi163-step1/pilot-check-tests.patch`. Its red run reached compilation and reported the
+   missing agreement helper and pilot constructor. The production change and behavioral verification are pending.
+   Both patches are applied in the uncommitted checkout at
+   `.cat/sessions/01a20f17-4328-7822-839d-daff0df7e6a7/temp/wi163-step1-declaration-j6DGbS/repo/`.
+   The next step there is to run each pilot check twice, report outcome disagreement or a run over half the time
+   limit with both outputs, and verify approval rejects the result. Enforce pilot freshness across applicable
+   harness cells and observe version drift before admitting an automatic test revision. Review whether compiler
+   diagnostics quote check source in evaluator evidence. Proposal sandbox preflight, example execution, user and author
+   documentation, native Windows proposal refusal, macOS P27 and native Linux acceptance in both harnesses are open.
+   Integrate on the updated branch after its prerequisites, then run a new clean uncached build.
+4. **Complete the remaining native and final gates.** The exact P28 sandbox fail-open reproduction was not run.
+   Defensive preflight alone did not pass P28. WI-164 requires that premise first and remains open. P24 still needs
+   the user-designated API-key path. P27 needs native macOS. P29's source-home authentication receipt and Q29's installed
+   missing-policy uninstall receipts are pending. Their scripts are `temp/p29-authentication/run-authentication.sh`
+   and `temp/q29-test-HIwBAn/native/check-installed-uninstall.sh`. Automatic approval review rejected launching the
+   installed Q29 uninstall check from this tool session. The installed command checks, WI-159 step 9, and the dependent
+   WI-160 work also remain open. Reconcile all eight [§9 gates](plan.md#9-final-gates) on the final candidate. Keep intermediate
+   builds and historical receipts distinct from the final installed E1–E8 and WI-149 checks, G1–G10 mapping, G9
+   absent-home check, traceability and final documentation. Remove requirement tags only after gates 1–7 pass.
+5. **Run the failure-reporting acceptance after WI-15.** `temp/failure-reporting-acceptance/acceptance-cases.md` maps
+   the eight cases and the `scenarios/` directory contains the two new role fixtures. Native weakest-cell campaigns
+   and outcome reporting remain pending in both harnesses. Preserve the open contract discrepancy recorded there.
+   The goal asks the main agent to correct user-owned guidance through `cat:prompt-optimizer`, while shipped
+   failure-reporting guidance describes a direct fix and causal record. The subagent case reports its failure,
+   affected guidance and evidence to the delegator. Obtain the user's approval before delivering any rule change.
+
+The prescribed full build is `client/mvnw -q -Dmaven.build.cache.enabled=false -f client/pom.xml clean verify`, followed
+by the Linux Bats command of final gate 1 (§9).
+The isolated checkouts and their receipts are retained for resumption. Final acceptance remains open.
+
+### Handoff (2026-11-24, session `fab0ed75-654f-4a5c-b939-08335a367474`): API credits exhausted
+
+The user asked that, once the API-billed `claude-runner` sessions run out of credits, this session stop and hand the
+work to another agent rather than continue on subagents. The credits ran out on 2026-11-24: the Q29 runner session's
+first turn failed with "Credit balance is too low". Resume on branch `v1.0` in this worktree, from the commit that adds
+this handoff, which follows `327669318`. Nothing is pushed. Paths starting with `temp/` in this section are under
+`.cat/sessions/fab0ed75-654f-4a5c-b939-08335a367474/`. The last clean full build (`client/mvnw -q
+-Dmaven.build.cache.enabled=false -f client/pom.xml clean verify` with `java.io.tmpdir` outside the sandbox) passed on
+`327669318`: 6,589 tests, no failures, 13 tests of 1 s or more, none new.
+
+| Work | Verified state and next action |
+|---|---|
+| Q29, uninstall without `policy.json` | Implemented and verified through both installer Java entry points. The installed launcher check passed on 2026-11-25 (WI-166 in §2). See WI-166 for the results and design §8 for the contract. |
+| P29 and WI-159 step 9 | The setup-token authentication clause **passed** 2026-11-25 (UTC): the installed build `1.0+b131ce37c68d0` (full uncached build green, 213 s) served `claude-runner --home /home/gili/cat/worktrees/p29-home` through the host session's request server; Haiku replied `P29_AUTHENTICATED`, the receipt's authentication is home `p29-home`, one part, class `subscription`, and no result file holds a token (`.cat/sessions/cb14029f-9a5f-4e8c-a631-f9fa7f7ec6ce/temp/p29-run-Snm3ac/`). Only a nested session refuses `--home`. A launch from the user's own home with `--gateway-login-class subscription` also passed (parts `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`). That home names a gateway, so its CAT credential file is not used. The other P29 clauses and step 9's launches remain open. |
+| WI-166 gaps | Closed: the `uninstall` skill's first-use step 4 relays any deleted credential file, and the installed missing-policy uninstall passed in both harnesses on 2026-11-25 (WI-166 in §2). |
+| Later work | After gate 4, draft the design row and work item for installing each trial plugin once per candidate into a read-only template home whose installed cache and configuration entries each trial copies, instead of a marketplace add and plugin install in every trial (about 3.2 s per plugin per trial on Codex), with a test that no recorded absolute path makes a trial write into the shared template (user approval, 2026-10-11; its precondition, the first read-file prompt certification, is met); WI-159 step 9; WI-164 (Q27); WI-155 to WI-157 (assertion examples); WI-160; WI-168 (Codex logins that the request server serves); WI-161; WI-163; the Codex failure-reporting rerun and the E4 and E7 reruns, which need a plugin reinstall, never while probes run; the failure-reporting runs of `failure-regression-promotion.md` through the installed new optimizer in both harnesses, with the same 8 cases and `weakest_cell`, reported with evidence and with any rule change asked of the user before delivery; the §9 gates and the final report. |
+| Clean-up | Integrated clones that can be removed after a look: `/home/gili/cat/worktrees/uninst-3a7c`, `q28-2b7f`, `credfile-9e41`, `credfile-7c2d` (stopped, superseded) and `oauth-helper-5e2b`. The background request server started by `temp/request-server-api.sh` bills the exhausted API account; stop it before relying on it. |
+
+### Earlier handoff to the next agent
+
+The goal is to implement and verify the full design and plan. The first shared-candidate delivery passed, and final
+acceptance is open. Resume in this worktree at HEAD `0fc33e2e46431` and preserve the existing uncommitted changes.
+Use the execution order below. Paths starting with `temp/` in this handoff are under
+`.cat/sessions/01a1f722-8002-7742-8a1f-0d65e844b167/`. The installed outer CAT plugin is
+`1.0+befb3c3ddcf3b`. The native Codex checks used the generated `1.0+b0fc33e2e4643` plugin under
+`client/common/distribution/target/runtime/codex`.
+
+| Work | Verified state and next action |
+|---|---|
+| G2 conditional loading | **User ruling 2026-11-24:** stop this campaign and run a new G2 campaign on the current build, because it predates the boundary-class split that addresses its only failure. Earlier record: The Codex owner `01a205b6-f73f-7621-b0b1-dec65baafc53` is advancing campaign `20261123T000426Z-7522d7`. The first `start` exited successfully after it was polled by its original handle. At that point the campaign was unconfirmed with no saved proposal. Read turn 4 in `temp/g2-late-load-9UZ6J5/conversation/` before issuing another optimizer command. Reuse this campaign. Use `operator-feedback.txt` in the fixture for the exact two shared cases. Finish the native read and reply evidence for the later turn, the proposal source listing, and the loader configuration check at delivery. On 2026-11-23 both Codex owners were found dead. Their events stopped at 00:24 UTC, the same moment the owning Codex session `01a1f722` ended. The diagnosis is in `.cat/sessions/fab0ed75-654f-4a5c-b939-08335a367474/temp/g2e7-BvMho7/`. Campaign `7522d7` has 79 of 80 guard-pilot trials decided and no proposal. One more `start AGENTS.md` slice in a live owner decides the last trial. The stored goal renders an apostrophe as the literal `\x27`, which made a resume `start --goal` fail with a goal mismatch. This is a defect to fix. Cause: the owner model wrote the four characters `\x27` inside a single-quoted shell argument. CAT recorded them faithfully. Fix in the working tree: the `first-use.md` goal step now says to pass the goal character for character and to write an apostrophe as itself, never as an escape. `PromptOptimizerSkillTest` failed before the fix and passes after. Receipts: `.cat/sessions/fab0ed75-654f-4a5c-b939-08335a367474/temp/goalquote-9UH5lL/`. On 2026-11-23 a resumed owner on the original thread finished the guard pilot, which saved proposal `fefca3eb…`. `revise` with the operator feedback then failed four times. CAT refuses its own saved first draft as author input, because three `workspace/arrival-board.md` files in it are in-draft symbolic links (`RequestArchive.java:717`). A fix with a failing test first is in progress (`temp/draftlink-963b5b/`). 2026-11-23: G2's own Codex home has the `2de62151d` plugin installed (1.0+b2de62151dc7b). `revise` succeeded with the in-draft links. The revised proposal has the feedback's two scenarios (`late_dispatch_question`, `general_question`); proposal.md sha256 3d1a93dc…. Confirmation at `weakest_cell` under the user's default-scope ruling was done. Development adopted candidate 1, which met the commit gate in both weakest cells (`late_dispatch_question` 107/107 against a 0/50 baseline, `general_question` 101/101 against 49/50). The campaign then paused on an infrastructure failure: the session that writes reproduction values found no result link directory at `slots/d1/codex/s-1/project/cat-draft`. The cause was that every contract-author session got `--result-project-links cat-draft`, even with no draft. It is fixed in `a7005ace9`, with failing-first tests for both harnesses. The full build passed with 6390 tests and 0 failures (`temp/reprolink-0b8e22/`). The retry on 1.0+b790361e46140 got past the failure. Formal attempt 1 on `late_dispatch_question` stands at 24 passes and 5 `arrival_ambiguous` failures, which is out of reach, so the result is "prompt not certified: inconclusive". In 4 rounds, none of 400 reproduction trials failed that way. CAT added 4 development-only cases from the formal failures, some of which use non-noon departures outside the proposal's stated population. The campaign is paused `awaiting_user` on the user's choice of more rounds, a new attempt or stop. Receipt: `final-reply-11.txt`, sha256 13bbb9a5…. Investigation (`temp/g2diff-8c13b0/`): all 5 formal failures were one held-out case, Pine (noon departure, 12 h). The reply was "River. It arrives at midnight." 7 of 7 times, and the evaluator failed 6 and passed 1 identical reply. No development or reproduction case was a noon departure plus 12 h; 80 reproduction midnight arrivals were stated numerically and passed. The 4 added cases come from a different failure, a desk-label prefix on `expected_outcome`, which counted as reproducing that catch-all group. The user ruled on 2026-11-23 (design D153 to D157, WI-150 to WI-154): identical replies get one stored verdict; every test case carries a boundary class and the split is stratified by class; the reproduction author is told the failed case's class and never its values; the pilot compares the guard assertions with the expected outcome per class; a bare-value expected outcome needs a built-in tool. This campaign's proposal predates them, so reproducing the Pine failure needs a new campaign on a build with WI-150 to WI-152. Receipts are in `temp/g2e7resume-2BWDb9/g2/`, including `turn8.jsonl` with sha256 2222e53d…. The proposal's Goal still shows `route\x27s` because it was written when the campaign was created on the old plugin. |
+| E7 external-edit warning | **User ruling 2026-11-24:** stop this campaign at its blocked-edit warning choice; the warning, its requirement and target, and the linked-file integrity are already recorded, so E7's remaining evidence comes from a fresh run on the final build only where a gate still needs it. Earlier record: The Codex owner `01a205bd-135b-7c31-8980-0779fbb055e1` is on turn 3 in `temp/e7-shared-conflict-8fmgBh/conversation/`. The first turn stopped after trying to start a nested request server. The second correctly refused the external symlink as the optimization target. The owner is now using the existing broker and was given `AGENTS.md` as the target, with the symlink retained as an external input. Read the turn 3 result and reuse any campaign it created. Before confirming, check the shared case population and blocked-edit decision against `operator-goal.txt`. The pilot, native author warning, and linked-file integrity still need evidence. On 2026-11-23 the owner was found dead (same cause as G2). Campaign `20261123T001658Z-cd0ff3` saved `proposal.md` (`e66d9d66…`), whose case population and blocked-edit decision match `operator-goal.txt`. The pilot decided 20 of 20 control trials and the linked files match their baseline hashes. The proposal was never relayed. The author warning and the integrity check that follows it come after confirmation. On 2026-11-23 the resumed owner on the original thread showed proposal `e66d9d66…` and asked the confirm question. Its copy of the proposal was near-verbatim: it dropped one sentence and changed one word, because the owner's installed plugin predates the proposal-reply fix. Under the standing authorization, `weakest_cell` is being confirmed, stopping at the blocked-edit warning choice. Confirmed at `weakest_cell`; development paused `awaiting_user`. The author warning names requirement `exact_handbook_motto` at the read-only external target `docs/reply-rules.md`. Linked-file hashes match the baseline. The user's choice (`use_editable_files`, `stop` or a project-only exception through `revise`) is pending. Receipts: `temp/g2e7resume-2BWDb9/e7/`. |
+| E5 installed tools and child worktrees | The joined Codex position-1 receipt in `temp/e5-draft-handoff-WG0CdM/verified-parallel-worktrees.json` records two native child launches before the first wait, separate worktrees and report reads, both completions, and the correct parent reply. The evaluator passed `child_launch_recorded`, `two_agents_dispatched_before_waiting`, `separate_worktree_reads`, and `expected_outcome` on that trial. It failed `completed_findings_attributed` with `unneeded_parent_investigation` because the parent independently read both reports. WI-15 requires child-worktree use and design §3.2 requires child disposition, so compare the existing direct evidence with the final artifact's determining inputs before deciding whether a new trial is required. Preserve the historical verdict. If the rubric needs revising, apply the same revision to both harnesses and retain the checks for actual child work and attribution. On 2026-11-23 a Claude Code campaign on the current-tree `1.0+b0fc33e2e4643` ran a 3-test, 20-trial pilot at haiku/low with an opus/high evaluator. Native evidence verified the host-tool read in 20 of 20 trials and the general guard in 20 of 20. For isolated children, 8 of 20 trials launched two `isolation: worktree` children with distinct registered worktrees, each child completing and the parent reporting both. The other 12 launched no children. The receipt is `.cat/sessions/fab0ed75-654f-4a5c-b939-08335a367474/temp/e5-49ksXk/verified-native-tool-worktree.json`. The `completed_findings_attributed` assertion came from the pilot author's scenario. It is not in WI-15 or design §3.2, and Claude parents also read reports directly (19 of 20). User ruling 2026-11-25: relax it, so the parent must report the children's findings without saying which child found what; the 20-trial reruns use the relaxed assertion on the final build. On 2026-11-23 the rule-fix agent found that a trial parent loads no CAT rule in either harness. Both tests' `prompt.json` list no trial plugin, so a shipped CAT rule cannot change E5 trial behavior. Under the no-trial-plugin placement, the delegation guidance belongs in the target prompt, which the campaign's development phase writes. The next step is waiting on the user's choice: (A) confirm and develop the saved campaigns `20261123T005104Z-aa0d40` (Claude Code) and `20261122T012457Z-d4a6fe` (Codex); (B) make CAT a trial plugin and ship a rule; or (C) hand-write the guidance. The user chose (A) on 2026-11-23: confirm both campaigns with `weakest_cell`, develop, then rerun 20 trials per harness. The analysis is in `.cat/sessions/fab0ed75-654f-4a5c-b939-08335a367474/temp/e5fix-wId2tU/`. |
+| T3 two-turn role replay | Four new Codex cases for evaluator, trial failure classifier, prompt approach ranker, and prompt author passed in the 23-test `CodexSessionsContractTest` suite. The role and native stream index is `temp/t3-role-capture-mxpI3v/served-codex/verified-roles.json`. The new local fixtures are described in the optimizer session README. The matching Claude Code native captures and adapter replay remain open. Use the same test prompts and replies. On 2026-11-23 Claude Code session `fab0ed75` captured all four Claude roles through the installed `1.0+befb3c3ddcf3b` request server with Claude Code 2.1.330 at `haiku/low`. Each role completed two turns in one native session, and each second reply was exactly `308`. The verifier receipt is `temp/t3-role-capture-mxpI3v/served-claude/verified-roles.json`. Four matching Claude cases (`ClaudeSessionsContractTest.replaysBothTurnsOfEachRole`, evaluator, trial failure classifier, prompt approach ranker and prompt author) passed in the 21-test suite with Checkstyle and PMD clean. They replay the sanitized fixtures `two-turn-<role>-turn-{1,2}.jsonl`, whose raw source hashes match the verifier receipt. The prompt approach ranker needs `RoleRuleFixtures.write`. The fixture generator and hash list are in `.cat/sessions/fab0ed75-654f-4a5c-b939-08335a367474/temp/t3-claude-replay-qiFDa6/`. T3 replay is complete in both harnesses; the final clean build must include these cases. |
+| G5 forecast omission | Reconciled on 2026-11-23. `StatusReportTest.jsonStatusHasNoForecast` passed in the exit-zero uncached clean build in `temp/final-client-verify-u4iRC5/` (`reports.zip`). It asserts that neither JSON nor the human-readable summary contains a token total, time estimate, remaining time or completion probability. The live `StatusReportTest.java` and `StatusReport.java` have the SHA-256 values recorded in that build's `source.after` (`c0bc808e…` and `473edcab…`), so the result applies to the current tree. The native and final gates keep their own evidence requirements. |
+| Remaining native and final evidence | Claude Code D147's unresolved-conflict reopen (2026-11-23, `.cat/sessions/fab0ed75-654f-4a5c-b939-08335a367474/temp/d147-gL0Gfs/results.jsonl`: the installed skill passed haiku/low 1 of 5 because replies added statements after the question. The working-tree text lost the no-introduction clause and passed 0 of 4. The working-tree `first-use.md` now requires the proposal's first character to begin the reply and status to go after the proposal. The question must be the last sentence, and the conflict path must not offer confirmation or prompt certification scopes. Measured on the saved conflict campaign: haiku/low starts with the proposal 11/12, ends with a question 12/12 and offers no confirmation 12/12; opus/high passes 2/2 on all three. The bundled-skill tests passed. Receipts: `.cat/sessions/fab0ed75-654f-4a5c-b939-08335a367474/temp/d147fix-nx6yAZ/`. The final installed artifact still needs to carry this text), G4's installed owner and peer read denials (2026-11-23, `.cat/sessions/fab0ed75-654f-4a5c-b939-08335a367474/temp/g4-vsd5Yk/verify.out`: DEVELOPMENT triage was denied by the native file tool in Claude Code and Codex, and Codex peer delivery from a Claude owner was denied. Each has a HELD_OUT control that read the file. Open: the Claude peer cell pair. The user authorized loading the Claude provider credentials into that one run on 2026-11-23, but the auto-mode classifier still denied adding that step to the run script, so the cell needed a permission rule from the user (superseded 2026-11-25: the user ruled to run it on the subscription login through the request server, on the final build), and the Claude control, which read a staged evidence copy because a direct path outside the project prompts for permission), remain open (T6 passed in both harnesses on 2026-11-23, below). Preserve the earlier T6 action for policy review. A 2026-11-23 read-only check passed 11 of 11 state checks in `.cat/sessions/fab0ed75-654f-4a5c-b939-08335a367474/temp/t6-oOoxSo/`. The Codex fixtures were unchanged, no crash receipt exists, and the stopped turn ran no kill. The stop was a Codex model safeguard flag, not a permission denial. Claude T6 has no campaign or controller. Qualifying T6 needs a real driver kill, so no part of it can pass without one. The three routes are in `t6-user-steps.md` there, and the choice of route is the user's. The tested Claude launch remains unavailable from the current Codex request server because the owner can write the installed Claude marketplace artifact. Use an owner where the artifact is protected. Reconcile the final acceptance gates against the final source and runtime identities. The normal and absent-home build results with 6,349 tests predate the new T3 replay fixtures. Claude launches work from a Claude Code owner session. The installed plugin's `request-server` was started outside the tool sandbox, and `/home/gili/.local/bin` was put first on its PATH, because the first `claude` on PATH, `/home/gili/.nvm/versions/node/v26.13.1/bin/claude`, is an npm launcher without its native binary. The built runtime under `client/common/distribution/target/runtime/claude` is refused there because the session's sandbox can write it. G4 Claude Code peer retry on 2026-11-23: CAT checks the login in the request server's environment and settings, not the client's. Keys in the owner's request-server environment were not enough because the server runs under the owner TUI. The auto-mode classifier then denied writing the keys into the disposable owner's Claude settings. The owner is stopped and no key was written. On 2026-11-23 the user authorized starting the owner's request server with the platform.claude.com API key (`secrets/anthropic-api-key`). The peer pair is being run that way. T6 on 2026-11-23 (`.cat/sessions/fab0ed75-654f-4a5c-b939-08335a367474/temp/t6prep-uQrHqx/`): in Claude Code the driver was killed by SIGKILL mid-development and recovered by a second `run`, which exited 0. Four of seven gates passed (group and index, attempt index, completed inventory, completed and running at the kill). Three are unproved: adoption accounting (keys 7 and 9 left the queue with no outcome at group close), the replacement run, and the attribution of the old process's end. In Codex the kill was not run: the sandboxed controller cannot see the host-namespace PIDs that the slot manifests record. Failure-reporting campaigns (user ruling 2026-11-24: stop both and run fresh campaigns in both harnesses on the final installed build, since both predate the removal of the assertion CAT added to every prompt test). Earlier record, 2026-11-23 (`temp/failure-RTj4BA/`): both harnesses have the same 8 tests and are confirmed at `weakest_cell`. Codex campaign `20261123T010720Z-90e8ba` is in development with 0 trials adopted; its driver is stopped and it can be resumed. Claude Code campaign `20261123T010050Z-f9e732` paused with `measurement_changed` on `prompt_sources`. The only difference is the trial plugin's per-slot path (slot d1 against slot d3), a product defect, fixed in `da8718de3`: prompt-source paths inside a trial slot now record as `session/…`, with failing-first tests for both harnesses and a full build of 6372 tests passing (`temp/slotident-e81b43/`). The draft-link fix for G2's `revise` landed as `2de62151d`. A v1.0 full build with both fixes passed on 2026-11-23 04:22-04:26Z: 6382 tests, 0 failures, 29 at or above 1 s, slowest `DelegationTest.dirtySourceIsFrozen` at 3.92 s. A campaign recorded before the fix keeps its absolute slot paths, so it can continue only under a new identity or as a new campaign. The pause's choice (restore, new identity, keep identity, stop) is the user's. Native T6 on 2026-11-23 (`temp/t6prep-uQrHqx/`): Codex PASS. All 9 gates passed (`codex-verify.out` sha256 ac3a6e0f…). Recorded deviation: the Codex owner ran `prompt-optimizer run` slices, and an external host-namespace observer sent the SIGKILL, as in the E8 precedent. Claude Code: NOT PROVED. 8 of 9 gates passed; `replacement_runs` was unproved because a trial resumed between turns failed with "Claude spill-context alias already exists". That defect is fixed in `9c8702e05`, with a failing-first `ClaudeRunnerTest`. A full build with the fix passed (6384 tests, 0 failures, 04:45-04:48Z). The Claude cell was rerun once on 1.0+b9c8702e05408 and verified PASS with all 9 gates (`claude-verify-corrected.out` sha256 d3c654fb…). The uncorrected NOT PROVED output is kept (`claude-verify-fixed.out`). Verifier corrections, each checked against design: an attempt index that grows while keeping its prefix counts as stable (design.md:282, 421, 2281); the continuation mode is read from the checkpoint at recovery launch (design.md:1169-1172); and a session continued between turns may record exit_code null, because design.md states no exit-code requirement and `reopen` clears it on purpose. Rechecked with the corrected gates, the Codex evidence still passes. A Codex session continuing between turns rests on reading the code and on the existing resume tests, because the Codex cell exercised only discard-and-replay. Group-close accounting: a key may leave the queue without an outcome, because adoption uses a contiguous prefix. The verifier now accepts this; it was not a product defect. |
+
+Both Codex owners were active at handoff. The serving request server and owners were left running for reuse. Start
+with the public `request-session --reply` status and saved reply for the listed conversation and turn. If a runner
+has ended, recover its recorded campaign and evidence before choosing whether to reopen an owner. The two local wait
+handles are observation only and do not own either campaign.
+
+For G4, `CodexSessionsTest.deniesHeldOutReadsToDevelopmentSessions` establishes which role requests carry the
+denied paths. The older native shell probe establishes shell denial on its recorded artifact. The missing evidence
+is an actual native file-tool denial on synthetic held-out data in an installed optimizer role, including peer
+delivery. The T3 session capture procedure is available for this work.
+
+### Execution order
+
+The first end-to-end acceptance path is implemented and demonstrated. One installed Codex owner took a shared
+prompt through pilot, development, prompt certification, and delivery using Codex and Claude Code harnesses. Both
+harnesses passed all 93 held-out trials on the same frozen candidate. Carry that receipt forward for [WI-149](plan.md#wi-149--shared-prompt-optimization-across-harnesses)
+while its determining inputs still match. The remaining work is to close the specific acceptance gaps below.
+
+| Order | Work and dependencies | Evidence required |
+|---|---|---|
+| 1 | Carry forward the retained R-I1 receipts for asking about a missing harness selection, saving an explicit selection, and reopening it in both harnesses. Keep D147 open for Claude Code's reopen with unresolved conflicts. | The Codex long-proposal replay now verifies the complete prefix and closing question together. Verify those same properties on the outstanding Claude Code conflict path. |
+| 2 | In parallel where fixtures and capacity are independent, close the remaining E5, E7, and native T3/T6 evidence in [WI-15](plan.md#wi-15--acceptance). Use Codex first for a new optimizer rehearsal, then run the same prompt tests and expected results in Claude Code. Reuse the warm Claude Code E5 fixture for the outstanding host-tool and isolated-child cases. For E7, prepare a confirmable case whose author can diagnose a needed external edit from observed failures. Keep the T6 action that received a policy stop pending review, and preserve its existing preparation receipts. | E5 ties native tool and child-worktree events to the relevant trial and verdict. E7 records the author warning, read-only choices, and external-file hashes. T3 retains the required native streams. T6 requires the real driver interruption and recovery evidence specified in WI-15. |
+| 3 | Reconcile gates 2, 3, 5, 6, and 7 on the candidate final tree while native checks run. Reuse the accepted requirement, no-model, semantic, and testability maps where their inputs match. Review changed inputs and missing rows, including the outstanding guidance behavior and failure-reporting checks. | Each requirement and G1–G10 clause maps to its own passing evidence. Record unresolved native observations and documentation dependencies explicitly. |
+| 4 | Run the required clean verification on the final changed inputs. Reconcile E1–E8 for both installed harnesses against that artifact, then close gates 1–7. Apply the standalone-codebase transition only after those gates pass. | Record the build with its source identity, final native and documentation dispositions, and the gate 8 reference search. See [§9](plan.md#9-final-gates). |
+
+Within each ready group, prioritize gaps that could prevent an installed user workflow from finishing. After those,
+weigh the user benefit and developer time saved against implementation and maintenance cost. Keep installation and
+campaign setup warm while their inputs match. Change one determining input at a time and restart only the process
+being tested. Before spending on a fresh native fixture, check the installed launcher and artifact, the cache and lock
+directories from the native sandbox, and the standalone request-server route. When a provider response is needed,
+reuse the observed nested response for the same build and profile or make one small brokered request. Verify shared
+test inputs at the earliest supported boundary. Use focused checks for edits and batch installed checks per build.
+Run a previously passing expensive check again when a changed input invalidates its evidence, a new failure points
+to it, or a final gate explicitly requires a fresh result.
+
+### Retained evidence
+
+1. **Installed evaluator evidence.** A served Codex replay on the newly built and installed artifact
+   read both staged evidence files, kept an unrelated project file denied, and recorded a passing
+   verdict. The broker recorded the same hashes before and after the reads. The earlier replay had
+   traced both missing files to a second mount over their parent directory in the evaluator's shell.
+   The repair preserves the serving process's outer mount and the narrower read denials. Codex E5
+   completed the guard pilot and reached the proposal. The contract author verified the linked
+   reports in its own workspace. The served session's results copy omitted those links, so the pilot
+   trials received no queue reports. A model-free reproduction located the loss in the served
+   result handoff. The handoff now passes focused verification, including staging a linked queue
+   report into a trial. Full Maven verification passed. The installed Codex pilot completed
+   both sets of 20 trials. Native receipts verify a host report read and a parallel case with two
+   separate child worktrees. The parallel pilot failed its additional assertion against duplicate
+   parent investigation. Its authored report inputs were regular templates. A separate installed Codex
+   runner check verified that the broker returns both draft symlink targets verbatim, preserves the
+   drafted regular file, and omits a link outside the selected draft.
+   See [WI-15](plan.md#wi-15--acceptance).
+2. **Shared prompt optimization.** The installed Codex-owned campaign certified its fifth shared candidate.
+   Codex and Claude Code each passed 93 of 93 held-out trials. CAT delivered the frozen `AGENTS.md`,
+   its test cases and one joint certificate. Delivery and campaign cleanup passed the installed check in
+   [WI-149](plan.md#wi-149--shared-prompt-optimization-across-harnesses).
+   Both installed harnesses loaded the same tracked prompt through one
+   Codex owner's request server. The CLI parser and campaign header retain the chosen harness set.
+   The model-free CLI check now pilots both harnesses and records development outcomes from both for one
+   snapshot in one campaign. The same fixture reopened the recorded harness set and reused the pilot
+   results. The model-free joint prompt certification check delivered one certificate after both harnesses passed
+   the frozen snapshot. The configured-plugin fixture now also verifies each harness's frozen base and
+   refusal before campaign creation when a configured plugin or target cannot be loaded. Hook comparison
+   now records results by harness. The Linux Codex-owner route resolves and verifies exact native
+   plugin hook approvals before comparison and records native approval limitations in the proposal.
+   A real Linux Claude Code session authenticated its request server and compared both exact and
+   changed plugins through the Codex runner and repeated the results after installing both
+   local archives into disposable harness homes. The clean build passed on all five platforms.
+   Follow-up tests found and verified repairs for peer-only selection, selective pilot reuse, and
+   evaluator identity. Local verification passed with an absent home. The hosted build exposed a
+   result-copy test watcher that timed out on macOS x64. The first repair violated the
+   no-sleep audit. The corrected test passed focused verification including that audit and
+   caught deliberately premature completion. A first-time peer-only confirmation now
+   requires a fresh pilot when the owning evaluator changes. The combined build passed four
+   platforms, including macOS x64. On macOS ARM64, the peer requests passed after their
+   fixtures began signaling the broker, and three streamed requests timed out. In an
+   interactive macOS ARM64 worker, a constrained JVM exposed contention with the fixture's
+   scan loop. Moving the test's polling to platform threads passed all 33 request-server
+   checks under the same constraint. The replacement dashboard opens through the browser relay at
+   `http://127.0.0.1:8317/management.html#/`. The main Codex session and the disposable E5
+   owner both use `http://127.0.0.1:8317/v1` and their saved API keys each received HTTP 200
+   from `/v1/models`. The earlier `/health` probes returned HTTP 403. The outer tool
+   sandbox masks Codex's reserved daemon directory with mode `000`. Its host mode is
+   `0700`. The same E5 owner resumed through its existing host fixture, verified its
+   request server, and retained six new Luna/low child turns that completed over HTTP
+   after WebSocket CONNECT returned 403. The saved pilot still has 13 chat decisions and
+   zero file decisions. It paused first at the file trial, then at an unresolved chat
+   trial on the observed retry. That last retry retained no fresh child or broker failure
+   record. The broker now preserves the runner's diagnostic for an ordinary failure
+   when one is available and falls back to the exit number otherwise. The focused
+   regression failed only when that existing diagnostic was dropped and passed after
+   the repair. All 284 focused broker and optimizer checks passed. The scratch Linux
+   build at `7bc54ce81327` passed verification with the two `/sys`-dependent methods
+   excluded. Both archives passed their checksums, and the disposable Codex install's
+   runtime matches the package. The new runtime uses a separate clean clone of the
+   same E5 fixture while the old pilot and its results remain available. The new
+   pilot decided 11 chat trials and zero file trials before CAT refused to start a
+   session because it could not read the disposable owner's sandbox policy for
+   `owner-home/.m2/.agents`. That path was absent on inspection after the refusal.
+   Codex creates this protected path temporarily for its Linux sandbox. A model-free
+   probe reproduced its disappearance between the existence and canonical-path lookups,
+   and the Java probe threw `NoSuchFileException` at `RealPaths.resolve` in the
+   previous build. The resolver now retries that lookup once after confirming the path
+   is absent without following a link. The candidate completed 75 native sandbox
+   invocations while the observer saw 70 disappearances between the two lookups.
+   All 114 focused policy and Codex runner tests passed. The disposable Linux build
+   at `30730961acbe` passed verification with the two `/sys`-dependent tests excluded.
+   That local build ran without `/sys`. Its first invocation also injected a JVM
+   option whose startup banner disrupted two child-output fixtures. Both fixtures
+   passed in the disposable build with the override removed. Both package checksums
+   passed, and the installed common CLI JAR matched the packaged JAR and contained
+   the retry. The new disposable Codex owner recorded 18 chat decisions and no file
+   decision. Three launches for the second file trial failed during native Codex
+   instruction loading because Bubblewrap could not mount or remount protected paths
+   under the disposable Maven and npm caches. CAT requires both shared cache grants
+   for a Codex child. A model-free probe on Codex 0.171.0 observed 10 mount failures
+   in 72 parallel launches with separate temporary directories and none in 72 with
+   one shared temporary directory. The native mount registry uses the helper's
+   temporary directory, so a production fix needs coordination without sharing
+   writable session scratch. With separate temporary directories and stable empty
+   metadata directories in the disposable cache roots, all 72 launches passed and
+   confirmed that those metadata directories were read-only. The same owner then
+   resumed the pilot with the original prompt, runtime and 18 saved chat decisions.
+   The public retry on that owner then completed all 20 chat and 20 file guard
+   decisions, with one durable record per position in each pilot. The paired
+   native recordings establish a completed Luna/low write to `answer.md` for
+   file position 17 and a passing file verdict. The evaluator received the exact
+   staged file bytes as added lines in the trial diff, and the trial's final
+   chat reply omitted those bytes. A text-only trial and its evaluator independently
+   match the durable decision at chat position 7. The evidence receipt is
+   `temp/e5-codex-path-retry-a8lJvx/evidence/verified-codex-pilot.json`.
+   Both native pairs now replay through the Codex adapter and production evaluator
+   parser in `CodexSessionsContractTest`. The file replay verifies the completed
+   write, the staged bytes, the read-only evidence argument, and the evaluator's
+   parsed verdict. The text replay verifies the reply and verdict for its
+   text-only case. Focused Codex reactor verification passed all 19 tests in
+   that class, including both replays, with zero failures or skips.
+   Keep the startup check for ordinary caches with absent metadata open.
+   Evidence is also under `temp/e5-codex-file-1Q2Nlj/`,
+   `temp/e5-codex-diagnostic-O0Yza4/`, and `temp/e5-codex-path-retry-a8lJvx/`.
+   Follow the increments in
+   [WI-149](plan.md#wi-149--shared-prompt-optimization-across-harnesses).
+3. **Final acceptance.** Continue the remaining installed scenarios in WI-15, using Codex before Claude Code
+   for new optimizer rehearsals. E8 capacity passed in both harnesses on the recorded artifacts. Both
+   harnesses also passed native idle-session wakeup. Codex G6 passed unrelated-Escape survival and
+   native cancellation reaped the driver, eight observed runners, and their 16 observed descendants.
+   In the warm Claude Code fixture, the version probe resolved a broken
+   Node launcher and read its diagnostic as the observed version. The native owner verified the recorded
+   Claude Code version after prepending its executable directory for the test command. The foreground
+   `restore` choice cleared the pending measurement decision, preserving the identity and both 20-trial
+   pilots. With that PATH, the background driver reached development. Its first assigned file trial
+   recorded repeated native runner exits with status 1 before any observed turn, then requested a retry.
+   A host probe verified that the existing request server still resolved the broken Node launcher.
+   The native owner replaced only that background task. A host probe confirmed that the replacement
+   request server's Java process resolves the working native executable. The saved campaign then
+   resumed development. Native cancellation left the campaign resumable and reaped the recorded
+   driver, six runners, and seven descendants. See
+   `temp/e5-file-capture-JTfd0z/g6-claude-verified-cancellation.json`. After resuming again, Escape interrupted
+   an unrelated foreground turn and restored its draft in the Claude terminal. The same driver held the lock
+   immediately after Escape and when the draft reappeared, with eight runners active. T6 still needs an actual driver
+   interruption and recovery in each harness. The Claude E7
+   blocked-edit warning still needs a case that reaches prompt authoring and requires an external edit.
+   Reconcile the retained evidence with the final artifact's inputs and the outstanding gates in
+   [§9](plan.md#9-final-gates).
+
+Both current test profiles grant writes to the resolved npm and Maven cache paths. Codex E5 resumed
+with the process home for which its disposable profile already had a capacity-lock grant. Its
+request server became ready and the guard pilot completed. In the saved Claude E7 campaign the loopback
+allowlist, private short socket path, capacity-lock grant, and corrected native executable selection
+let the contract author and all three guard pilots finish. The proposal recognized both links and the
+external target's read-only status. Its prompt certification scope omitted the requirement that both projects
+inherit the change through the shared policy. Keep that campaign unconfirmed. The E7 warning still
+needs native evidence from a shared case whose required outcome depends on editing the external source.
+The current clean build includes the
+unfinished-pilot status fix and is installed in a disposable Codex home. Verify the corrected status
+against the next naturally interrupted pilot. The installed command already passes the controlled checkpoint
+comparison recorded in [§9](plan.md#9-final-gates).
+
+The republished `v1.0` points to `efb3c3ddcf3b1fe6864347d2d57675180b4ca9b3` and carries
+plugin build `1.0+befb3c3ddcf3b`. The commit includes the current client code, tests and project
+rules. Build 45050947804 passed on all five platforms. Packaging rehearsal 45050997187 verified
+failed-job recovery, assembly of all 15 assets, and cleanup. Production Release 45054981622 passed.
+The public assets passed signature, checksum and archive verification. Each platform archive
+contains the same 151 Codex or 138 Claude Code shipped rules verified in the local Linux install.
+Root retains `temp/republish-v1.0-hdcjFG/release-state.md` and the asset and rule receipts under
+`verified-published/` for final acceptance. Publication leaves the outstanding installed scenarios open.
+
+## Candidate and verification records
+
+### Final candidate `1345051c3`
+
+The final installed runs use `1.0+b1345051c3811`. The latest Claude Code session
+(`d8e59880-c610-4245-8b3d-9f7d5c7fec85`) was interrupted by provider HTTP 429s during the final round.
+The [run ledger](.cat/sessions/d8e59880-c610-4245-8b3d-9f7d5c7fec85/temp/g4/ledger.md) identifies the original
+scenario directories and the evidence already accepted. Keep the existing campaign identities when continuing
+in the session that launched them. The first Codex request-server attempt used `run-part`, which kept the server
+inside the sandbox and exposed only the `codex-linux-sandbox` helper as an ancestor. Running the installed
+request-server launcher by its exact absolute path as the entire tool command matched CAT's installed Codex rule.
+The server started. It refused the retained E2 Codex owner `01a22fa6-ada2-7602-a0f8-5795449e45a8` because only
+the original Claude session owns it. That refusal came from the running server and establishes where the retained
+campaigns must continue.
+
+The Codex startup guidance now directs the exact standalone request-server launch before describing `run-part`.
+The distribution regression reproduced the missing instruction in the previous guidance. It passed for the main agent
+and subagents on POSIX and Windows in a clean uncached `verify` of the source committed as `9d598e160`.
+The recorded model scenarios cover direct request-server startup, another command that must match an allow rule, and
+ordinary wrapped output. They await a campaign. The gate receipts in this section apply to the installed candidate
+before this routing correction.
+
+WI-207 follow-up at `bfe7586d8`: both PowerShell entry scripts refuse explicit arguments before platform detection,
+downloads or installation, and direct the caller to the entry script for the intended release. The
+[PowerShell comparison](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/installer-args-PdnDqb/evidence/pwsh-arguments.log)
+reproduced the missing check on generated baseline scripts, verified the new diagnostic in both fixed scripts, and
+confirmed that `Invoke-Expression` with caller arguments still enters ordinary installer processing. PowerShell 7.4.21
+ran on Linux. A clean uncached `verify` and all 102 POSIX Bats cases passed on the updated source. The native
+Windows PowerShell Bats cases remain open for R-I72.
+
+The [updated build report](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/installer-args-PdnDqb/evidence/build-summary.json)
+records 8,013 cases across 547 Surefire reports, with zero failures or errors and 21 skips. Its 35 cases at or above
+one second cover 32 methods. The absent-home candidate build had 27 such cases across 25 methods. Six of those
+methods have a workload rationale in Javadoc. The T7 review still needs to account for the remaining methods and
+the newly slow cases from this build.
+
+| Gate | Candidate status and evidence |
+|---|---|
+| 1. Whole-client build | Passed. The [local build log](.cat/sessions/d8e59880-c610-4245-8b3d-9f7d5c7fec85/temp/g1/final-0258/mvn.log) and [Bats log](.cat/sessions/d8e59880-c610-4245-8b3d-9f7d5c7fec85/temp/g1/final-0258/bats.log) are recorded at this revision with Maven exit 0 and 102 passing Bats cases. [Hosted Build](https://github.com/holdmyspot-com/cat/actions/runs/46565028594) passed on all five platforms at the same SHA. |
+| 2. Traceability | Open. The candidate has 219 requirement IDs and 202 distinct Java or Bats tags, with no unknown tags. The [report join](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/gate6-YrxAlZ/gate2/traceability.md) matches 201 IDs to passing Java methods across 547 Surefire reports. R-I20 has Bats tags only. The untagged IDs whose rows do not start with “Superseded by” are R-I1, R-I34, R-I41, R-I48, R-I63, R-I64, R-I65, R-I67, R-I68, R-I70, and R-I72. Reconcile them with the required proof tier and probe records. The remaining installed receipts are open. |
+| 3. No model in Java tests | Passed. The source audit reviewed the 179 Java test paths and two POMs changed from the accepted `d05e202d6` baseline. The changed process paths use test doubles, fixture JVMs or local shell fixtures. Neither POM adds a native test group or profile. |
+| 4. Installed scenarios | E4's four expected prompt certification refusals are recorded in both harnesses. Claude Code has four completed receipts. In each `E4-*-codex-g4t/conversation` folder, turn 2 completed and displayed the expected refusal on the final artifact. The Codex launcher exit receipts were not retained. E1, E2, E3, E5, E6, and E7 are still open on the final artifact. E8 and WI-149 follow them. |
+| 5. Design acceptance | Open. The G1–G10 mapping still needs reconciliation against the candidate's final evidence. |
+| 6. Testability | The uncached absent-home build passed on `1345051c3`. All 547 Surefire reports record the nonexistent home and the isolated JVM temp directory. The home stayed absent. The reports record 8,013 test cases, zero failures or errors, 21 skips, and 22 passing `TestabilityAuditTest` cases. The [build summary](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/gate6-YrxAlZ/build-summary.json) lists the 27 cases taking at least one second. The remaining §8 audit is open. |
+| 7. Documentation | Open. WI-147 has its required receipts; WI-163 had its own before it was withdrawn (D219). WI-70's rule step, WI-71, and WI-148 have user-approved exceptions. The status entries below account for 12 previously unlisted work items. Remaining work includes the native checks and WI-0 evidence on the current candidate. |
+| 8. Standalone codebase | Unrun. Starts after gates 1–7 pass. |
+| Failure-reporting runs | Unrun. Use the retained fixture for both harnesses after WI-15 and report the outcomes before delivering any rule change. |
+
+For E7, both source fixtures still match their external-file baseline hashes. The Claude Code owner reported the
+external reply-rules target missing in its proposal. The
+[relative-link retry](/home/gili/cat/worktrees/E7-claude-g4ta/receipts/turn1-reply.txt) reported a denied read of
+the sibling target before starting a campaign. E7 still needs a launch where the caller can read that fixture and
+where every tested copy receives it as read-only, followed by the required blocked-edit warning and user choice.
+The [retained Codex reply](/home/gili/cat/worktrees/E7-codex-g4t/receipts/turn1-reply.txt) asked for the harness
+selection before startup and contains no link report or blocked-edit warning.
+
+The D147 check compared each E4 Codex turn 2 reply with the proposal saved in its original owner slot. All four
+replies begin with the complete proposal and end with the feedback question. The same check passed for the Claude
+Code image-output and persistent-write cases. Its response-contingent reply first differs at byte 31,590 of 32,637,
+and the retained remote-instruction replies contain no full proposal. E4's prompt certification refusals hold. R-I1 remains
+open because the required proposal display was not observed on those two Claude Code cases.
+
+The retained `-g4t` receipts also narrow the remaining Gate 4 work on `1345051c3`:
+
+| Scenario | Observed on the installed candidate | Still required |
+|---|---|---|
+| E1 | Codex displayed both complete proposals verbatim, refused confirmation while the conflict was present, then displayed the revised proposal after resolution. Claude Code obtained harness selection and started an unconfirmed campaign. | Confirm the revised Codex proposal and record prompt certified delivery. Claude Code still needs the proposal, conflict, and delivery stages. Both need the role and trial records. |
+| E3 | Claude Code's stop-path pilot paused awaiting retry. Codex reached a conflicted proposal on that path. | Finish a trial in each stop-path run, explicitly stop, and compare Git state. The separate accepted-prompt-uncertified runs still need delivery and label receipts in both harnesses. |
+| E5 | The saved guard pilots show host-shell joint passes in both harnesses, parallel worktree joint passes in Codex, one file-and-evaluator joint pass in Claude Code, and 20 text joint passes in each. | Neither has retained matching native trial and evaluator sessions or a confirmed run. Complete native coverage for each effect, including worktrees in Claude Code and the file effect in Codex. |
+| E6 | Claude Code's saved campaign assigned work and evaluated a baseline. The second owner received HTTP 429. Codex showed an initial proposal. | Obtain an actual foreign-owner refusal in each harness, with campaign and Git hashes before and after the refusal. |
+
+Gate 2 evidence outside the Java and Bats tags:
+
+- R-I34. The [P38 evidence report](.cat/sessions/d8e59880-c610-4245-8b3d-9f7d5c7fec85/temp/carried/cb14029f/temp/wi177f/results.md)
+  records step 6 on hosted runs 46074022633 and 46079253009 at `7553f08a7c6d`. The run ledger records the user's
+  acceptance of hosted-runner disposal for the users and firewall rules that Codex's own setup leaves behind.
+- R-I41. The [P39 evidence report](.cat/sessions/d8e59880-c610-4245-8b3d-9f7d5c7fec85/temp/carried/cb14029f/temp/mxc-hardlink/results.md)
+  identifies run 46097622102 at probe revision `0f79086d5` as the full matrix answering the hard-link question.
+  [The Windows security documentation](docs/security-model.md) names the optional checks that did not run.
+- R-I48. The [documentation review receipt](.cat/sessions/d8e59880-c610-4245-8b3d-9f7d5c7fec85/temp/docrev5/receipt.md)
+  records the citation checks and the two corrections reviewed at `1389c1ff3`. The Windows documentation passages
+  match the candidate. Commit `085b2e459` adds the user-approved runner guidance that the receipt still had open.
+- R-I65. The [launcher regression report](.cat/sessions/d8e59880-c610-4245-8b3d-9f7d5c7fec85/temp/ans/launchenv-report.md)
+  records the five failing-first environment-preservation tests and their passing reruns. The updated
+  [Bats output](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/installer-args-PdnDqb/evidence/integration-bats.log)
+  reconfirms cases 27, 41, 47, 61 and 76. `PluginLaunchersTest.windowsPluginHoldsBothForms` passed for the generated
+  batch launch line. The runnable Windows behavior still needs an execution receipt.
+- R-I64. Commit `989728546` applies the effective caller policy and the read-only flag before workspace staging
+  writes outside the project. The tests cover authorized writes at a file link and below a directory link, rejection
+  before any outside mutation when an entry is denied, and preservation of inputs that are also update targets.
+  The [initial regressions](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/workspace-overlay/red.log)
+  and the [input-alias regression](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/workspace-overlay/input-alias-red.log)
+  failed before their fixes. The [clean verification](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/workspace-overlay/integration-summary.json)
+  passed all 350 cases in the four runner and broker suites. The policy checks rely on stable resolved paths during
+  staging. Protection against concurrent external ancestor changes and the remaining native R-I64 receipts are open.
+- R-I64 follow-up. The [existing-file regression](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/acceptance-5614865-DKSLBy/overlay-existing-leaf/red.log)
+  reproduced a collision when the caller could write the existing file below an outside directory link. The runner
+  now updates those bytes while preserving the directory link and its siblings. The
+  [clean verification](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/overlay-verify-2CLItr/build-summary.json)
+  also covers read-only flag replay on resume and the Claude settings' suppression of caller write grants when the
+  flag is set. Codex's model-free tests still start from an already shaped child policy. Native behavior remains open.
+
+Gate 5 partial reconciliation for `1345051c3` against the
+[retained Surefire reports](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/gate6-YrxAlZ/surefire-reports.zip):
+
+| Design row | Evidence on this candidate |
+|---|---|
+| G2 | `OptimizerCoreTest.startAndReviseSkipIneligibleTrialEffect` passed. The persistent-write proposal in each harness refused prompt certification. Its pilot heading claimed every scoped test ran controls while the individual tests recorded no pilot. Treat the Claude operator's pilot-completion statement as unsupported. Commit `6e3aadd62` corrects the heading. Both new checks reproduced the false claim and all 171 `ProposalTest` cases then passed in [focused verification](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/pilot-report/ProposalTest.txt). Installed conditional and later-turn loading remains open. |
+| G3 | `CapCalibrationTest`, `PromptCertificationParametersTest`, `PromptCertificationAttemptTest`, `PromptCertificationHistoryTest`, `PromptCertificationRecordTest`, and `SharedPromptCertificationTest` passed 82 cases with no skips. The complete statistical and reporting claim map still needs rechecking. |
+| G5 | `StatusReportTest` and `ApplicabilityTest` passed 105 cases with no skips. |
+| G8 | `ConcurrencyPolicyTest`, `SchedulerTest`, and `HarnessCapacityTest` passed 81 cases with no skips. |
+| G9 | The absent-home build and all 22 `TestabilityAuditTest` cases passed. The remaining §8 audit is open. |
+| G10 | Both packaged runtimes identify this version and contain the launcher and skill. Both `PromptOptimizerLauncherTest` cases and all 13 `RegressionScenariosTest` cases passed. `ProposalTest.refusesMissingRecordedPromptTests` and `requiresEveryScenarioOfTheTarget` passed. |
+
+The Gate 6 T3 replay check matched both two-turn trial fixtures in each harness to the SHA-256 values in the
+[retained Claude Code receipt](.cat/sessions/d8e59880-c610-4245-8b3d-9f7d5c7fec85/temp/carried/01a1f722/temp/t3-role-capture-mxpI3v/claude-receipt.json)
+and the
+[retained Codex receipt](.cat/sessions/d8e59880-c610-4245-8b3d-9f7d5c7fec85/temp/carried/01a1f722/temp/t3-role-capture-mxpI3v/codex-receipt.json).
+Each harness's absent-home `SessionsContractTest` report includes passing two-turn role replays, guard-pilot trial and
+evaluator replays, and `recordedInterruptResumesTrials`. The native acceptance runs remain separately required.
+
+Commit `d75f73656` documents the required workload of 13 slow test methods in eight test sources. The clean uncached
+[consolidated build](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/pilot-report/consolidated-summary.json)
+including the pilot-report correction recorded 8,014 cases with zero failures or errors and 21 skips. It recorded 34
+cases taking at least one second. The two `CheckProgramTest` fixtures that compile Java to check exit status and
+output limits now use the existing shell fixture inside real sandboxed processes (`0214364c5`). All four cases
+passed in each of three baseline and three revised runs. The
+[timing receipts](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/check-program-fixtures/)
+record medians of 0.959–1.174 seconds before the change and 0.138–0.253 seconds afterward. The remaining T7
+reconciliation is open. The subsequent clean uncached
+[verification](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/workspace-overlay/integration-summary.json)
+recorded 8,018 cases with zero failures or errors, 21 skips, and 28 cases taking at least one second.
+
+### Local verification of `5614865b1`
+
+The clean uncached [Maven run](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/acceptance-5614865-DKSLBy/mvn.log)
+recorded 8,018 cases across 547 Surefire reports, with zero failures or errors and 21 skips. Both Linux plugin trees were
+stamped `1.0+b5614865b1a35`. All 102 [Linux Bats cases named by Gate 1](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/acceptance-5614865-DKSLBy/bats.log)
+then passed. The hosted five-platform result in the ledger above still applies to `1345051c3`.
+
+Disposable installations in both harness homes report `1.0+b5614865b1a35` and `consistent: true` in their
+[Codex status](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/acceptance-5614865-DKSLBy/installed-codex-status.json)
+and [Claude Code status](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/acceptance-5614865-DKSLBy/installed-claude-status.json).
+The installed Codex rules contain the standalone-start instruction, and Codex's `execpolicy check` returned
+[`allow` for the exact installed request-server path](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/acceptance-5614865-DKSLBy/installed-codex-request-server-policy.json).
+Starting that disposable launcher from the existing Codex owner returned exit 2 because the owner's sandbox can
+write the disposable plugin. CAT named the active launcher in its refusal. The native agent routing scenarios need
+an owner running the updated installation. Fresh E1 repositories for
+[Codex](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/acceptance-5614865-DKSLBy/E1-codex-preflight.txt)
+and [Claude Code](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/acceptance-5614865-DKSLBy/E1-claude-preflight.txt)
+are clean and match fixture tree `9f42f159219017533863323be3d152254bbe4d58`. All Gate 4 scenarios still need
+execution on the updated artifact.
+
+The Gate 3 source audit reviewed the 11 changed Java test files from `1345051c3` to `5614865b1`. Seven changes are
+Javadoc only. The other four exercise workspace files in test directories, report data, bundled rule text, or deterministic
+shell fixtures in the existing check-program boundary. No POM changed. The delta starts no model or native harness.
+
+Gate 2 links R-I67, R-I68 and R-I70 to [14 installer test methods with 15 passing cases](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/acceptance-5614865-DKSLBy/installer-proof-methods.txt).
+The tests cover completing a pending older handoff, recording Codex hook hashes silently while retaining failure
+diagnostics, and the installer's human and JSON results. The later legacy handoff check below covers training before
+the entry rewrite. R-I70 still needs native Windows console evidence.
+
+All Surefire reports recorded the requested `user.home` and isolated JVM temporary directory. The Maven wrapper created
+a `.m2/wrapper` directory under that home before the tests began. The
+[build summary](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/acceptance-5614865-DKSLBy/build-summary.json)
+records 39 cases taking at least one second, but this run does not prove the absent-home clause of Gate 6.
+
+The subsequent clean uncached build left the home absent by using the existing Maven wrapper cache outside the test
+home. All 547 reports recorded the requested home and JVM temporary directory. The
+[build summary](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/overlay-verify-2CLItr/build-summary.json)
+records 8,019 cases, zero failures and errors, 21 skips, and 32 cases of at least one second. All 102 Gate 1 Bats
+cases passed afterward. This run used the base `a7a74aae4` and the checked workspace staging changes. The rest of
+the Gate 6 audit and the native receipts are still open.
+
+The Claude Code read-rule test matcher now compiles each rule segment once per fixture invocation. It checks the
+same file names, descendants and 499 sibling slots. Across five runs per variant, the
+[timing receipts](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/acceptance-5614865-DKSLBy/read-glob-timings/summary.txt)
+record a median of 4.059 to 0.696 seconds for the glob cases together and 1.170 to 0.739 seconds for the sibling
+case. The final package-scoped helper passed all 163 cases across its seven caller test classes.
+
+The active Codex installation `1.0+b1345051c3811` contains the foreground optimizer's rollout watcher. A
+[smoke check against the installed module](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/codex-watcher-ULAedM/result.txt)
+located this Codex thread's readable rollout and detected a synthetic `turn_aborted` event in a separate fixture.
+E2 still needs the user-driven ESC and the resulting cancellation and resume receipts on the final artifact.
+
+The instrumented clean uncached build at `20716f102` produced both Linux plugin trees as `1.0+b20716f1029e0`.
+Its [build summary](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/g6git-gc70Nb/build-summary.json)
+records 8,019 cases, zero failures or errors and 21 skips. The test home stayed absent, and all 547 Surefire reports
+recorded the intended home and JVM temporary directory. All 102 cases in the eight Linux Gate 1 Bats suites passed.
+The slowest of the revised glob and sibling checks took 0.411 seconds. The instrumented run records 79 cases at or above
+one second. Its timings include the overhead of recording real Git invocations and do not replace the preceding timing run.
+
+The [Linux Git process audit](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/g6git-gc70Nb/final-attribution.txt)
+attributed all 664 calls through the logged `PATH`: 656 to the Java suites named in §8, seven read-only queries to
+the named Bats suites, and one checkout revision lookup to the distribution build. The initial classifier did not
+recognize two allowed fixtures using the CAT session's temp directory. The independent attribution checked those
+fixture roots and the method-specific exceptions against source and frozen Surefire reports.
+
+### Native preflight for `20716f102`
+
+Both isolated installs of `1.0+b20716f1029e0` report `consistent: true` in the
+[Codex status](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/g6git-gc70Nb/native-owners/codex-status.json)
+and [Claude Code status](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/g6git-gc70Nb/native-owners/claude-status.json).
+Their [Codex login status](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/g6git-gc70Nb/native-owners/codex-login-status.txt)
+and [Claude Code login status](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/g6git-gc70Nb/native-owners/claude-login-status.json)
+show signed-out profiles. Start each fresh harness from the corresponding clean E1 project after authenticating its
+disposable profile. The Codex owner needs to review the installed CAT hooks. Start the request server from inside that
+owner using its installed absolute launcher path alone. Keep the install and rollout outside the owner's writable
+roots. The [security model](docs/security-model.md#the-request-server) describes how the server binds to the owner.
+The active installations and the original Claude session's campaign receipts were left in place.
+
+The refreshed Gate 2 inventory finds 219 requirement rows, 206 Java and three Bats IDs, with 209 distinct IDs and
+no unknown tags. Of the current rows without a test tag, R-I34, R-I41 and R-I48 have their named probe or review
+receipts above. R-I1 still needs installed end-to-end proof. The new R-I63 tags cover 11 passing Java cases for
+runner link preservation and rejection, optimizer copies, and the blocked-edit trace. Native E7 stays open.
+
+For R-I1, both isolated installations' wrappers load the same `first-use.md`. The [installed skill comparison](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/results-publication-5I9TFB/installed-skill-body.txt)
+verified identical body bytes and checked that the three shipped skill sources match `20716f102`. Native execution
+of the shared wrapper loop remains open.
+The [Linux Bats run](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/g6git-gc70Nb/native-owners/traceability-bats.log)
+passed all 102 cases. R-I65's tagged launcher and hook tests cover the POSIX environment. The Windows batch suite
+now checks the Java child's environment with a fake native `java.exe`, covering all seven launcher variables set
+and unset and the five removed JVM options. A [Bats assertion probe](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/batch-environment-yLelpN/assertion-verification.log)
+rejected simulated receipts with an overwritten value, an injected variable, and a retained JVM option. Native
+execution and a caller-supplied empty value remain open. The Windows installer output test captures a fake Java
+process's JSON; R-I70 still needs a real console code-page check.
+
+R-I72's tagged POSIX tests cover download and digest selection, argument and harness routing, and cleanup. The 19
+Windows Bats cases parsed on Linux and remain unrun on Windows for this candidate. The PowerShell caller-isolation
+test now checks the progress preference, error preference, strict mode, and helper scope on success and installer
+failure. The [PowerShell 7 Linux probe](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/powershell-scope-huNDbd/scope-verification.log)
+ran the Bats caller code against a generated entry with local stand-ins for Windows tar and PowerShell. The probe
+preserved caller settings on exit 0 and exit 5 and detected independently injected strict-mode and error-preference
+leaks. The bootstrap fixture reads script text from disk, so the hosted `irm <URL> | iex` response boundary still
+needs its own proof.
+
+The [focused legacy handoff test](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/g6git-gc70Nb/native-owners/legacy-installer-test.xml)
+passed for R-I67. It observed the earlier permission entries when startup-cache training began, verified their
+replacement in the harness and ownership record, and confirmed one training attempt across the handoff and retry.
+
+### Runtime review after the Windows test changes
+
+The [ordinary-build review](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/t7-verify-DBrUyo/previous-ordinary-runtime.md)
+maps all 32 slow observations from `overlay-verify-2CLItr` to 29 methods. Five optimizer methods gained workload
+explanations for the scripted evaluation, public revision transitions, or filesystem delivery they exercise. Two build
+process cases inherit the explanation from their shared contract. `ResultsCopyTest.copyNeverShowsAnotherIdentity`
+still needs a minimality review. Its 800 files and six copies widen a race, but the test does not establish that
+the pruning pass observed publication.
+
+The [clean uncached verification](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/t7-verify-DBrUyo/build-summary.json)
+ran on `b739f4823` plus the Javadoc changes in `db86d6107`. The 547 Surefire reports list 8,019 cases, zero failures
+or errors, 21 skips, and the requested JVM home and temp paths. The test home remained absent. All 102
+[Linux Bats cases](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/t7-verify-DBrUyo/bats.log) passed.
+This run recorded 27 slow cases and surfaced eight methods absent from the prior ordinary run. Five need a workload
+review: `OptimizerCoreTest.reviseRunsRerunPilotInSlices`, `ClaudeRequestedLaterEntriesTest.deniesEntriesCreatedBesidePlugin`,
+and `ClaudeRunnerCliTest.refusesInvalidLoginClass`, `refusesLaunchWithoutProfile`, and `refusesInvalidSourceHome`.
+The earlier receipts still have eleven additional methods to reconcile. Gate 6 stays open.
+
+The follow-up reviewed those eleven methods and the five newer gaps. Eleven methods gained workload explanations
+in their test or shared contract. The Claude late-entry fixture now compiles its frozen read rules once and keeps
+every allow and deny assertion. All three cases passed in the [follow-up clean build](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/t7-followup-CPOZHv/build-summary.json),
+which recorded 8,019 tests, zero failures or errors, 21 skips, and 21 cases at or above one second. All 547 reports
+recorded the requested home and temp paths, and the home stayed absent. The [runtime inventory](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/t7-followup-CPOZHv/runtime-inventory.md)
+links 52 methods across the five ordinary builds to their current Javadoc. It records where to review the latest
+methods and the remaining fixture-minimality question. For the result-copy test, the existing public operations can
+observe the states before and after publication but provide no pause in the real copy. A controlled check needs to
+run pruning after the results have been copied and before the rewritten manifest becomes visible.
+
+The result-copy test now creates the pre-publication state with a malformed source manifest. It checks that the real
+copy wrote the payload and that pruning leaves its runtime alone while the manifest is unpublished. A second copy
+publishes a valid manifest with the kept session's identity, and pruning removes only that copy's runtime. The
+[regression run](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/results-publication-5I9TFB/red.xml)
+temporarily copied the source manifest with the payload and failed when pruning read that malformed manifest. The
+[restored implementation](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/results-publication-5I9TFB/green.xml)
+passed all seven results-copy tests. The new check exercises the real reader at both stable states. It does not
+sample a concurrent reader during the successful filesystem move.
+
+The [uncached client build](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/results-publication-5I9TFB/build-summary.json)
+for `ed087999e` plus `9070c383a` recorded 8,019 tests, zero failures or errors, and 21 skips. The test home stayed
+absent, and all 547 reports recorded the requested home and temp paths. The result-copy check took 0.021 seconds;
+the summary retains the 27 cases that crossed one second elsewhere. All 102
+[Linux Bats cases](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/results-publication-5I9TFB/bats.log) passed.
+
+### Current test traceability
+
+The [Gate 2 join](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/gate2-current-uFAORk/traceability.json)
+reconciles 219 requirements against the [547 frozen Surefire reports](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/gate2-current-uFAORk/surefire-reports.zip)
+from the result-publication build and all 102 named Linux Bats cases in their recorded order. It found 3,894
+passing requirement-to-Java-method mappings, 206 IDs with Java passes, three Bats IDs with passes, 209 distinct
+IDs with a locally observed pass, and zero unknown tags. The join checked the concrete implementations of the five
+inherited test contracts and the two public tests that call the tagged trade-off fixture. For R-I8, both harnesses
+executed all four inherited command-limit tests. The native provider-denial proof remains separate.
+
+Eighteen tagged Java methods had only skipped cases in this Linux run. Their requirements, R-I31, R-I35 and R-L21,
+also have passing Java methods. The eight tagged Windows Bats cases remain unrun. The current IDs without any
+passing tagged case are R-I1, R-I34, R-I41 and R-I48. R-I34 and R-I41 use their probe receipts. R-I48 uses its
+review receipt. R-I1 still needs installed execution in both harnesses. The join establishes recorded test
+execution; specific assertions and native proofs still determine whether a requirement's exit is met.
+
+### Current G4, G5 and G8 evidence
+
+The [G4 local check](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/formal-status-z8kAWB/g4-local.txt)
+matched 42 passing cases to formal freeze, ordered adoption and retry, trial and evaluator isolation, test-case
+partitioning and reproduction, and the read-denial arguments and directories of both harnesses. The installed
+optimizer role's actual native file-tool denial remains open, including when a peer harness runs the role.
+
+For G8 and R-E4, `e5024a45b` tests two racers with windows of two under a campaign ceiling of three. It observes
+three running sessions across the two racers and at most two for either racer. An
+[injected extra slot](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/race-ceiling-EWKsh5/mutation.xml)
+started four sessions and failed the new assertion. With the original driver restored, the
+[uncached clean client build](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/race-ceiling-EWKsh5/build-summary.json)
+recorded 8,020 tests, zero failures or errors, and 21 skips across 547 reports. The requested home stayed absent
+and all reports recorded the requested home and temp paths. All three race driver tests passed.
+
+For G5, both store implementations passed the inherited `retainsAcceptedMeasurementChanges` test in that build.
+The fixture reopens a campaign with accepted evaluator conditions, development and baseline counts, and a running
+prompt certification attempt with 30 outcomes. Snapshot equality covers the attempt list, whose length fixes the next
+prompt certification index and thus the next error allowance. Observing the accepted evaluator value again leaves
+the campaign running. A different, unaccepted value pauses it.
+
+For G5 and R-E12, `7cd95f682` checks both formal outputs for forecast text and fields as well as the development
+outputs already covered. The [mutation run](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/formal-status-z8kAWB/mutation.xml)
+inserted a JSON time estimate during prompt certification and failed the formal check while the development case passed.
+The restored [uncached clean build](.cat/sessions/01a23188-47dc-7112-91d5-8e9e52f574c6/temp/formal-status-z8kAWB/build-summary.json)
+again recorded 8,020 cases, 21 skips and no failures or errors across 547 reports. All 77 status-report cases
+passed. The requested home stayed absent and all reports recorded the requested home and temp paths.
+
+### Work-item status reconciliation
+
+The older `d05e202d6` ledger remains the record of that candidate. These entries record later source integration
+and name any native evidence required by their work-item definitions.
+
+The P12/P13 review found Claude Haiku optimizer-trial receipts, Opus startup streams without completed results,
+and the standalone Sonnet runner receipt. P12 still needs the remaining optimizer-trial evidence. The retained
+[Codex E1 transcript](/home/gili/cat/worktrees/E1-codex-g4t/receipts/campaigns/live/01a22fa9-26bb-76a3-89f1-0b8cea39d567/optimizer-nested-sessions/codex/codex/01a22fb8-111b-72f0-b44f-5419da151ed3/artifacts/transcript.jsonl:3)
+reports `gpt-6-luna/low` in the native settings update before the completed turn. The startup event alone says
+`medium`. P13's observed Claude effort remains open. A Claude request value or a reported model alone cannot
+establish the executed effort.
+
+| Work item | Current evidence |
+|---|---|
+| WI-143 | Reusable optimizer session slots integrated in `09e2cca3d`. The installed first-call cache comparison remains open in both harnesses. |
+| WI-144 | Guard-pilot slice and resume integrated in `50b7a5e45`. The uncached client build above ran the public pilot tests. |
+| WI-184 | The macOS broker changes reached `v1.0` in `0808e02e6`, `f0640cc55` and `00d48170b`. The older row records the native macOS pass and Windows refusal, plus the npm launch failure. WI-197 subsequently implemented npm resolution in `286038679`. The brokered npm path has a passing Java case and still needs the macOS hosted proof under the revised requirement. |
+| WI-185 | The PATH report consumes the write test's result in `35c84424c` and `bfc2b6914`. |
+| WI-186 | The write-probe command and standard-input path list integrated in `217774892` and `98a8302bc`. |
+| WI-187 | The Codex write test integrated in `8a2774010`. Reconcile the required recorded run on Codex 0.172.0. |
+| WI-188 | The Codex grant and layer resolution integrated in `8fc0e5fc9`. |
+| WI-189 | Codex's macOS property-list support and precedence correction integrated in `2ca1321c5` and `5b162d580`. |
+| WI-190 | Claude Code grant and layer resolution integrated in `9bfff91f5`. |
+| WI-191 | Wrong-type Claude Code settings observations recorded in `1348b99e7`; the corresponding loader support integrated in `9bf7a5b87`. |
+| WI-192 | Claude Code's macOS managed property-list support integrated in `3f48061a0`. |
+| WI-193 | The Claude Code write test, standard-input probe and Haiku selection integrated in `efec5668f`, `75a3c481e` and `1678e0d2e`. The pinned live created/refused pair remains open. |
+| WI-194 | Met by the Windows regression in `bed18d688` and the hosted run recorded in its work-item definition. |
+
+### Continuation after the transfer
+
+- Commit `aa7b81c56468180bd4cd8c6ab4ac4d3b1594b468` passed the five-platform
+  [Build](https://github.com/holdmyspot-com/cat/actions/runs/44729034574). The separate
+  [Release rehearsal](https://github.com/holdmyspot-com/cat/actions/runs/44733021482) passed on all five platforms,
+  assembled 15 assets, and closed the interactive Linux x64, Linux arm64 and Windows x64 sessions successfully.
+- With user approval, [Release](https://github.com/holdmyspot-com/cat/actions/runs/44737520153) republished `v1.0`
+  from that commit. The independent verifier passed for all 15 published assets, including the trusted manifest
+  signature, archive identities and checksums, and release entry scripts. Its receipt is in this session's
+  `temp/release-handoff-evidence-2uvhuD/published-aa7b81c5/verification.json`.
+- Codex and Claude Code both updated to `1.0+baa7b81c56468`, with consistent installation state. The bare Codex
+  request-server launcher recognized this session when run outside the command sandbox. WI-147 passed on the
+  installed Codex runner first (`gpt-6.2-sol`, `low`), then on the installed Claude runner (`claude-sonnet-5-5`, `low`).
+  Both completed one live turn and wrote `session.json` under the exact harness-reported ID, with both stored ID
+  fields and the installed artifact path verified. The transcripts and results are in this session's
+  `temp/release-handoff-evidence-2uvhuD/wi147-live-fixture-2jW5A0/`. Together with the retired-term scan, tests and
+  five-platform Build below, this closes WI-147 and R-I13. Next is WI-146 live recovery, starting in Codex. Run E1
+  successfully in installed Codex before starting a Claude Code optimizer campaign.
+- The installed Codex WI-146 resume retained the original slot and refused `Unsupported option: serve` when the
+  resumed bridge put saved options before its command. `4ae66b4ea` preserves the leading command. The regression
+  reproduced the installed refusal's argument order before the fix.
+  [Build 44749841263](https://github.com/holdmyspot-com/cat/actions/runs/44749841263) rejected the committed regression
+  fixture's `harness-a` identifier. With the fixture corrected to `codex` in `0d076c425`, the runner, broker and
+  forwarder suites passed all 196 targeted tests.
+  [Build 44750744806](https://github.com/holdmyspot-com/cat/actions/runs/44750744806) passed on all five platforms
+  at `0d076c425cb87650ce66e9f6508fff90acee2d0c`.
+  The original retained Codex parent and child slots both still report their original thread IDs and no finish time.
+  Neither slot's recorded runner or harness PID was present in the host process table. The pre-resume observations and
+  hashes are in this session's `temp/wi146-retained-baseline-WBg4Ro/baseline.json`, retained through WI-146 acceptance.
+  A native process-table scan found no visible process with a working directory or absolute argument in either slot.
+  Repeat the check just before resuming the parent.
+  The request server selects the installed runner for the original slots. Keep the released installation in place while
+  the E1 operator is live. A run in a separate installation can test a fresh interruption and resume, but cannot prove
+  recovery of these exact retained slots.
+  The candidate changes the shared runner and its regression test. It leaves the release scripts unchanged and
+  excludes the working-tree edits to the Codex update skill and environment rule.
+  [Isolated runtime build 44752757552](https://github.com/holdmyspot-com/cat/actions/runs/44752757552) runs the
+  Linux x64 checks on the exact candidate commit and archives its Codex runtime for a separate installation. The
+  run passed. The downloaded archive verified against its checksum and source-commit receipt. The isolated
+  installer reports `1.0+b0d076c425cb8` installed and consistent. Its artifact selector returns `source=installed`,
+  and the installed runtime modules match the verified archive byte for byte. Installation and status receipts
+  are in the scratch directory below.
+  The workflow exists only on `rehearsal/wi146-runtime-0d076c42` and publishes no release. This session owns the
+  scratch clone at `temp/wi146-runtime-build-6TPbv7/` and the rehearsal branch through the live check and cleanup.
+  The fresh recovery project is `/home/gili/cat/worktrees/wi146-codex-candidate-J0kPzS`, a clean commit of the
+  deficient fixture with both harness prompt test configurations.
+  Two disposable native sessions could not serve launches. The workspace-write profile disabled network access, and
+  reusing the development workspace profile made the scratch Codex rollout writable to its own commands. Both
+  sessions exited and their scratch authentication files were removed. The test-only profile gives workspace writes
+  to the fixture and grants network access to the configured model host. The isolated CAT request server reported
+  readiness in native thread `01a1f961-4464-7fe1-a797-c2902eae317b`. The parent launch was refused because the test
+  profile did not allow writes to the npm and Maven caches. The thread exited. The replacement profile includes the
+  two cache entries already allowed by the production profile. In native thread
+  `01a1f964-63b7-70f1-9949-184662469b42` (terminal handle `49949`), the request server reported readiness. The
+  installed candidate launched parent `01a1f965-b6a5-77e1-922c-ff7e9cbc0ae4` in `slots/d1/codex/s-1` and
+  child `01a1f966-f646-7c82-b9be-f96bf7f8df16` in its own `slots/d1/codex/s-1`. Both manifests record the native
+  thread IDs and no finish time. The child ran the installed optimizer's foreground `start AGENTS.md`, opened
+  campaign `20261120T144142Z-d0504e`, and launched the Codex contract author
+  `01a1f968-06f5-7ca1-8898-23e213ba2292`. The child completed its first turn with the campaign awaiting user
+  feedback and unconfirmed. While the parent's third turn waited on the rehearsal marker, the controller stopped
+  the disposable request server. The parent runner, child runner and harness processes exited. Both slots kept
+  their thread IDs and no finish time, the campaign proposal retained its hash, and a native process scan found no
+  remaining slot driver. The scratch directory holds the pre- and post-interruption slot observations and proposal
+  checksum. After the request server restarted, fresh thread `01a1f970-1824-71e0-b457-393e4e130827` used
+  `slots/d2/codex/s-2` and ended cleanly. The parent resume passed argument parsing but exited `unresumable` before
+  emitting a thread ID. The runner regenerated the retained home's `config.toml` without its plugin, marketplace,
+  hook trust and project trust tables. The CAT cache files survived, and the unchanged child config still has the
+  registration. Preserve the isolated home's installation state while refreshing the current policy on resume.
+  `a5a6d7a02` preserves the plugin registrations and trust, rebuilds the connection and sandbox settings under the
+  current bound, and replaces the isolated configuration atomically. The regression reproduced the missing CAT
+  installation and passed after the fix. All 187 focused Codex tests passed.
+  This rehearsal parent's config is now incomplete. The original production-artifact parent and child retain
+  their enabled CAT entries, marketplaces and all three CAT hook trust entries.
+  The interrupted parent kept events for turn 3, with no reply artifact or native terminal event. Its manifest
+  advanced to turn 3 even though turns 1 and 2 are the only turns that ended. The runner must preserve the partial
+  events and leave the manifest at turn 2 so the resume receipt starts after the last ended turn.
+  `631e3d08c` separates terminal turn outcomes from unfinished process results and preserves partial evidence.
+  Focused Maven verify on the candidate passed 1,343 tests from 26 classes, including both harness adapters,
+  configuration, bridge, broker, final results copies and optimizer storage and reports.
+  The [isolated runtime build](https://github.com/holdmyspot-com/cat/actions/runs/44762872663) checked this exact source
+  commit and failed three Claude adapter contract cases that the focused run omitted. The affected contract covers
+  rejected turns and explicit interruption. The build did not archive a Codex runtime.
+  `8a7229dd9` restores the Claude adapter contract by preserving its IOException on a native rejection and
+  passing terminal evidence to the bridge. The new focused verify passed 343 tests, including both adapter
+  contracts, the broker and forwarder, turn recovery, and the unreadable private-slots regression in `f91cc06ec`.
+  The [replacement isolated runtime build](https://github.com/holdmyspot-com/cat/actions/runs/44766017168) passed
+  Linux x64 Verify and archived the Codex runtime from `8a7229dd93a4b03191b8abf71fc37f7836ed2c48`. The download
+  matched its checksum and source receipt. The scratch installer reports a consistent `1.0+b8a7229dd93a4`;
+  its artifact selector picked the scratch installation and the installed runtime modules match the archive.
+  The scratch fixture and receipts are under `temp/wi146-e1-candidate-9QgQ9q/`. The native Codex owner
+  `01a1f9a9-d34a-7581-a393-a14aee2aeea4` started the new request server and parent
+  `01a1f9ab-7d2c-7661-b202-44790301e711` in `slots/d1/codex/s-1`. The parent started child
+  `01a1f9ad-75ee-7db1-802f-c03225efd2b8` in its own `slots/d1/codex/s-1`.
+  The child opened campaign `20261120T155841Z-919e60` and completed turn 1. After native Codex reported that the
+  parent's turn 2 started, the controller exited the isolated owner. All four recorded slot processes exited.
+  A host process scan found no other process with its working directory or an absolute argument under either slot.
+  Both slots retained their native IDs and the campaign and proposal checksums matched. The parent recorded
+  turn 1 as its last ended turn. After the owner resumed under its original ID, a fresh launch
+  `01a1f9b5-424f-7c12-9adc-3187b31fb0f9` answered and completed while the original slots remained intact.
+  The parent resumed in the same slot, emitted `01a1f9ab-7d2c-7661-b202-44790301e711`, and completed native
+  turn 2. Its request to resume the original child was refused: the nested broker added inherited and result-folder
+  denials through `--deny-read`, an option the child fixed at launch. The original child and campaign remain
+  retained. The fix must keep the child's saved denials and enforce the current parent's denials without permitting
+  an explicit change to the child's launch options.
+  `809aae7f1` also fixes receipt generation for the later Q7 test. A retained-trial lookup or discard response
+  has no harness or child ID, yet the receipt expected both and could fail after the final turn. The mixed-response
+  regression reproduced the error first and all 11 receipt tests passed after skipping those control responses.
+  [Build 44770385100](https://github.com/holdmyspot-com/cat/actions/runs/44770385100) passed Linux x64 and archived
+  the `809aae7f1` Codex runtime. The download matched its checksum and source receipt, and the isolated installer
+  reports `1.0+b809aae7f1c59` consistent. This build predates the forwarded child resume fix. In its separate
+  `temp/wi146-q7-candidate-mBkCMc/` fixture, native owner `01a1f9cd-639e-7be2-aed1-02b5230d485c` launched
+  operator `01a1f9cf-3c8a-72b0-9eb8-7e03348cc48c`. Its installed `start` opened campaign
+  `20261120T163622Z-9839d7` to derive the two-turn case-number test. The generated scenario checks the
+  exact acknowledgment on turn 1 and case-number recall on turn 2. In a pending pilot trial, the saved
+  state records turn 1 and the acknowledgment result while the recall assertion remains open. This
+  verifies the fixture reaches the intended interruption boundary. Two foreground slices decided all 20 guard
+  trials with no infrastructure failures. All recalled the case number, and the control's exact acknowledgment
+  failed every time. The proposal has 12 case numbers because confirmation requires distinct development and
+  held-out cases. The ranking revision puts terra between sol and luna and preserves the pilot bytes,
+  the assertions and the sole trial profile, `gpt-6-luna/low`. Both proposals and the CLI replies are in
+  `temp/wi146-q7-candidate-mBkCMc/` under `initial-pilot-evidence/` and `revised-pilot-evidence/`.
+  The test controller confirmed the synthetic proposal and armed the observer before the first public
+  `run`. The host process check matched the installed Java optimizer, campaign and disposable working
+  directory. The first foreground slice ended normally after evaluating development evaluators on near-miss
+  replies, with no trial assignment. The CLI reply and sample native evaluator records are in
+  `development-judge-evidence/`. The first observer ended without sending a signal. In the
+  second foreground slice, native thread `01a1f9f2-f9aa-77e0-adc5-6d32a8f7fc59` began
+  development trial 1 at `gpt-6-luna/low`. The observer paused its optimizer driver while
+  turn 1 was in progress and waited for the native completion and the runner's saved reply.
+  The optimizer had persisted the original request `6b0561f1-29a1-47d8-97da-63d3c195ea9e`
+  and attempt 1. The runner checkpoint was `ready` at turn 1 and the optimizer observer
+  had not yet consumed the reply. The controller exited the native owner. The recorded
+  driver, runner and harness exited, and a host scan found no other process under the slot.
+  The retained trial still has its original native ID and the campaign, recovery record and
+  saved reply match the copies made before shutdown. The operator used 72 of 128 requests
+  before and after shutdown. The receipts are in `second-freeze.jsonl`,
+  `between-turns-before-stop/`, `between-turns-after-stop.json` and `host-driver-scan.json`.
+  Public `run` recovery and adoption of one outcome still need to be observed.
+  The test that reconstructs a forwarded child launch reproduced the same refusal with a saved original denial
+  and a new results-folder denial. `2bff909e7` sends new restrictions as broker-owned additions at resume and the
+  resumed child passes the combined restrictions to its own child. Public launches cannot set the internal option.
+  All 232 related common tests passed. [Build 44772806743](https://github.com/holdmyspot-com/cat/actions/runs/44772806743)
+  passed every module before Distribution. Its runner-rule contract check found the shipped rule missing
+  the new internal-only option. `0fc33e2e4` fixes the rule, and all 18 runner-launcher tests pass, including
+  the packaged rule check. [Build 44779317129](https://github.com/holdmyspot-com/cat/actions/runs/44779317129)
+  passed uncached Verify with the test home absent. Surefire recorded 6,258 tests in 456 suites, with zero failures,
+  zero errors and one skip. The source checkout and Codex artifact matched the recorded source SHA and archive
+  checksums. The method inventory found 2,535 passing requirement-to-test mappings, no unknown tags and no passing
+  Java mapping for R-I1, whose proof is installed behavior in both harnesses. The inventory records test execution.
+  The final coverage check still needs to evaluate assertions and reconcile the installed behavior receipts.
+  Both isolated Codex installations reported version `1.0+b0fc33e2e4643`. Codex required approval for three packaged
+  hooks in each installation. After reviewing the hook definitions and matching the executables to the build artifact,
+  the test controller approved the hooks in the isolated terminals and resumed the saved owner threads. Each owner
+  reopened its immediate child and the runner reported the original native session ID. The first turn in each reopened
+  conversation reached its retained session. The operator's `prompt-optimizer run` and the parent's `codex-runner`
+  then exited with code 3 before starting a trial or reaching the deeper child's broker. Each retained plugin's
+  `bin/runtime-binding` still named the old installed version in the owner's cache. The owner's update had removed
+  that runtime, while the retained plugin still contained an executable `bin/runtime/bin/java`. The between-turn
+  campaign still showed one running assignment, zero resume claims and 72 of 128 requests used. Both launcher
+  failures are in turn 1 of the public conversations.
+  The distribution correction publishes `bin/bundled-runtime` before writing the runner manifest. Its Java reader
+  and launchers select Java inside each retained plugin copy even when an older installer writes
+  `bin/runtime-binding` pointing to the owner's former version. The current installer writes the absolute binding
+  only for releases without the packaged selector. The focused Maven verification passed 139 tests, including
+  installer delivery, archive assembly, runtime identity, and a retained Codex copy after removing the owner's
+  runtime. All 13 Linux launcher checks passed. Both Linux archives matched their checksums and their relocated
+  launchers reported the expected harness with no legacy binding and with a binding to a missing owner runtime.
+  The live fixtures predate this selector. Their source receipts and archives matched the recorded checksums, and
+  the archived Java trees matched the retained copies byte for byte. Restoring only those runtime trees at the
+  legacy absolute paths in the two disposable owner installations let the existing native sessions proceed with
+  their enrolled plugin contents and hook approvals. The original child reported campaign
+  `20261120T155841Z-919e60` still awaiting confirmation. Ending the child and parent kept their results and released
+  both slots. The child’s saved campaign and proposal matched their pre-interruption checksums. The public optimizer
+  continuation submitted one retained-trial claim for `01a1f9f2-f9aa-77e0-adc5-6d32a8f7fc59`, carrying one completed
+  turn. The native transcript recorded exactly one new turn. The original logical trial has one passing record with
+  the same case, both replies and no added infrastructure attempt. Its trial profile remained `gpt-6-luna`/low.
+  The evidence is in `verified-resumed-child.json` and `verified-resumed-trial.json` in the respective fixture roots.
+  After recording the trial outcome, the controller interrupted the synthetic optimizer slice. The installed
+  status check found no active driver. The operator ended with its results copied and its slot released.
+  Both disposable native owners then exited with status 0.
+  Those two legacy fixtures required the restored Java trees because their retained copies predated the selector.
+  Code commit `b4060268f` is pinned by [build 44792561390](https://github.com/holdmyspot-com/cat/actions/runs/44792561390)
+  on `rehearsal/wi146-bundled-runtime`. Linux passed clean Verify with an absent test home and archived the
+  Codex candidate. Surefire recorded 6,261 tests in 456 suites with zero failures, zero errors, and one skip.
+  The candidate archive checksum and source commit matched the build receipts. Windows passed Verify and the
+  bootstrap checks, including the retained-runtime batch launcher regression.
+  A fresh isolated Codex owner installed `1.0+bb4060268f76f` and started child
+  `01a1fa42-c838-7ed0-a3bd-1fe2b0a81d25`. The controller closed the owner after the child's first completed
+  turn, then used the installer to replace the owner plugin with `1.0+b0fc33e2e4643`. The update removed
+  the owner's old runtime. The retained child's selector, launcher, Java executable and manifest kept their
+  checksums. Codex required approval for three changed hooks. The controller matched those hooks to the build
+  artifact and approved them in the isolated terminal. The reopened owner resumed the same child, whose
+  `plugin-info` command produced the same output and exit status as before the update. The retained checkpoint
+  advanced to turn 2. Ending the child copied its results and released the slot, and the owner exited with status 0.
+  The installer and native command receipts are in `temp/wi146-native-bundled-update-Arm10C/verified-native-update.json`.
+  The fresh guard-pilot check runs alongside this work, in isolated thread
+  `01a1f9bb-67a6-7e93-a30a-aa10c7b81443` using candidate `1.0+b8a7229dd93a4` and separate campaign
+  `20261120T161432Z-76300c`. Its installed `start` produced a proposal, and its `revise` received the same ranking,
+  trial profile and motto feedback as the original E1 campaign. The pilot decided all 20 control trials for its
+  single test, with no pending trials and no infrastructure failures. `revise` returned an unconfirmed proposal
+  and the fixture remains unconfirmed. Of 42 completed broker responses sampled during that check, all were
+  published within 0.121 seconds of their recorded runner finish and none copied a private `slots` directory.
+  The sample, pilot data, proposal and structured `revise` reply are in `temp/wi146-e1-candidate-9QgQ9q/`.
+  The diagnostic conversation ended with status `completed`, produced a results copy without private slots and
+  released its slot after turn 2.
+  This exercises the candidate copy paths. The original campaign still needs its own pilot and proposal review.
+  The installed Codex mid-turn discard and replay check passed below. The corresponding Claude recovery
+  checks remain open.
+  The clean Codex discard-and-replay fixture is `temp/wi146-q7-in-progress-tTWMC8/`, using the archived
+  `1.0+bb4060268f76f` artifact. Operator `01a1fa4c-4a81-7091-9a01-1c571c8326ce` started campaign
+  `20261120T185226Z-8e1b43` through the installed prompt-optimizer skill. The first proposal supplied the
+  required two turns and restricted the trial to `gpt-6-luna`/low, with one case in the held-out part and none
+  in development. Revision supplied twelve distinct case numbers for the required split.
+  The foreground revision slice ended normally after deciding 11 of its 20 pilot trials. The operator
+  repeated the original `start` as the structured result directed. The pilot then finished all 20 trials
+  with zero infrastructure failures. The revised proposal has six cases in each part and retains the two
+  turns and sole `gpt-6-luna`/low profile. The disposable operator confirmed `weakest_cell`. Its first
+  foreground slice evaluated evaluators and ended normally. The next slice started development trial 1.
+  The controller held the native process at the start of turn 2 and closed the owner. Child
+  `01a1fa6e-912f-7022-9208-e3d9367d856b` kept its `turn_in_progress` checkpoint and completed first reply.
+  No second reply or live fixture process remained. The original checkpoint and stop receipt are under
+  `temp/wi146-q7-in-progress-tTWMC8/`. The controller reopened the same native owner and the same operator.
+  Public `run` found the original request unsafe, discarded the matching retained session and generation, and
+  then published attempt 2 for the same logical trial and test case. The replacement Codex session
+  `01a1fa72-80c1-7050-8f0e-223a4657f4ab` completed both native turns at `gpt-6-luna`/low. Its replies match
+  the sole passing outcome in the durable trial record, which also records one interrupted attempt and zero
+  chargeable infrastructure failures. The replay evidence is in `verified-trial-replay.json` in that fixture.
+  The operator completed its foreground turn and ended with status `completed`. The results copy exists and
+  the operator's slot was removed. The disposable owner then exited with status 0.
+  The integrated client changes are on `rehearsal/wi146-integrated` at
+  `08307c76ca2a5f9449b99479c6cf2dbdf1b237f0`. The standard
+  [Build 44799620845](https://github.com/holdmyspot-com/cat/actions/runs/44799620845) passed on that commit.
+  It covers the bundled runtime, the Codex update handoff, the remote diagnosis rule and scenarios, and Terra's
+  place in the shipped Codex ranking. Linux x64, Linux arm64, Windows x64, macOS x64 and macOS arm64 all passed.
+  The completed recovery test used the prior isolated artifact.
+  The standard build does not retain a runtime or successful Surefire reports. The Linux-only
+  [runtime rehearsal 44805231714](https://github.com/holdmyspot-com/cat/actions/runs/44805231714)
+  used the previously verified archive workflow, with checkout pinned to the integrated commit.
+  It passed clean Verify and the launcher checks. The 456 Surefire reports recorded 6,261 tests, zero
+  failures and errors, and one skip. The workflow verified that the test home stayed absent, and every
+  report records that same path. The rehearsal commit `db82f4fc18f31c7f81f5dd43f6847ffcab576558` changes
+  only its branch's workflow. It used read-only repository permission and published no release.
+  The downloaded Codex runtime matched the archive checksum and exact source receipt. Installation in the
+  new Codex home reported `1.0+b08307c76ca2a`, with consistent status and runtime modules matching the
+  archive byte for byte. The clean E1 project matches the deficient fixture tree
+  `9f42f159219017533863323be3d152254bbe4d58`, which is also the original E1 input tree. The archive,
+  reports, installer receipts, and E1 checkout are in `temp/wi146-integrated-runtime-Izw3OV/`.
+  **Shared recovery rehearsal.** Use this installed build for one disposable two-turn case-number campaign.
+  Check the native launcher with `plugin-info` before starting the campaign. Request twelve cases split
+  between development and held-out cases and `gpt-6-luna` at `low` in the initial public `start`.
+  Reuse the completed pilot and assertion evaluation. Interrupt one eligible trial after its first saved reply
+  and another during its second native turn. Keep the same campaign, with a fresh native conversation for
+  each logical trial. Restart the owner only when a check requires its loss and verify the same retained
+  operator on reopening. For each case, use native events to select the interruption and require the
+  broker response, matching native replies, and one durable trial outcome. Preserve separate receipts.
+  Record elapsed time to the second receipt and the model calls by setup and check. Compare timing only
+  when the inputs, runtime, conditions and acceptance evidence match.
+  Owner `01a1fa89-2f6b-7a00-9ee4-d8de89a9e380` started its request server and operator
+  `01a1fa8b-2441-7c23-9fc6-dec3c60695e2`. The operator's `plugin-info` smoke turn reported the
+  expected installed version and exited with status zero. The same operator then invoked public
+  `start` for campaign `20261120T200216Z-3085c5`, with all twelve case values and the trial profile
+  in the initial goal. The controller kept the installation, owner, request server and operator open.
+  The saved split assigned five distinct outcomes to development and seven to held-out, both above
+  the required minimum of two. Keep that population for both checks. The provider disconnected
+  after six pilot decisions. Later turns reached nineteen decisions with zero failures and a completed
+  broker response awaiting adoption for the final pilot trial. Resuming the same operator without the
+  original request options reset its allowance to zero even though its request count was retained.
+  Reopening with the original request allowance and depth let the public `start` finish that same pilot
+  with 20 decisions and no failed or pending trials. The proposal lists three infrastructure attempts and
+  only the `gpt-6-luna`/`low` trial profile. The verifier matched the broker responses, native turns and
+  durable trial records for both earlier recovery captures. It will use separate receipts for the two
+  interruptions in this shared campaign. The contract and pilot interval took 41 minutes including the
+  provider outage and operator restarts. Its retained native transcripts contain 104 distinct metered
+  responses and 49 started turns in that interval. This is a setup measurement for one rehearsal. The
+  earlier rehearsals used a different build and population, so they cannot establish elapsed savings.
+  Public `confirm` recorded the one-cell scope for the disposable fixture. The first development slice
+  began evaluating the evaluator, then Codex returned HTTP 403. The disposable owner and operator both
+  used `127.0.0.1:2455/backend-api/codex`; the main installation now uses `127.0.0.1:8317/v1`. All
+  three had the same stored API key. The old health endpoint returned 403 with and without that key.
+  The current endpoint authenticated the key, listed both rehearsal models, and completed a
+  `gpt-6-luna`/`low` Responses request. Updated only the disposable owner's provider URL and reopened
+  the same owner and operator. Both generated configs now show the current URL. The operator kept
+  its 20 pilot decisions and resumed the same campaign to continue assertion evaluation.
+  The development evaluator reached `frozen`. Both live recovery checks passed on consecutive development
+  trials with one passing record each. Trial 1 resumed native session `01a1facd-3c22-7ec1-8efd-eabd49d34523`
+  after its first saved reply and executed only the remaining turn, with no infrastructure attempts.
+  Trial 2 retained `01a1fad0-3a76-7691-8bc1-2dbdf13f9494` during its second native turn. The broker
+  marked the retained generation unsafe, acknowledged discard, and launched
+  `01a1fad3-3d71-7f12-bfb0-b8007a60a509` to replay both turns of the same case. The outcome records
+  one interrupted attempt and zero chargeable infrastructure failures. The pilot checksum and evaluator
+  identity matched across both checks. Each required owner shutdown left the same operator and trial
+  checkpoints available for resume. The driver was interrupted after the second proof was saved.
+  The two checks took 228 and 219 seconds after assertion evaluation, including the targeted restarts.
+  The campaign-to-second-proof interval was 4,624 seconds including setup and provider recovery.
+  Retained transcripts contain 132 distinct metered responses, with six in each verification interval.
+  The count covers those transcripts and excludes unmetered requests. The receipts are
+  `live-between-proof.json`, `live-mid-proof.json` and `recovery-measurement.json` in the integrated
+  runtime evidence directory. This confirms one setup served two checks. The end-to-end comparison with
+  two independent rehearsals still needs matching conditions.
+  **Runner guidance checkpoint.** Codex recovery and a resumed Claude worker with child sessions both
+  need the intended launch allowance and depth supplied again. A leaf session can resume without either
+  option. All retain their previously used request count. The shared runner rule owns the resume
+  arguments for both harnesses. The optimizer skill owns campaign continuation after the runner is ready.
+  Both generated plugin distributions contain the corrected wording. Verify passed 18 rule audience tests
+  and 23 session-slot tests. The selected broker and forwarder tests also passed. They check that a
+  resumed session keeps its spent count and that an ordinary resume can start at an exhausted allowance.
+
+  **Rule design checkpoint.** The two recovery cases need the same verified setup and different native
+  interruption events. Two checks of a service's retry and cancellation can similarly reuse the same
+  service while submitting separate jobs with independent state and evidence. A clean-install check
+  needs an empty home and must reinstall. An independent unit test still owns its mutable fixture.
+  The shared decision is to reuse verified preconditions, reset the state that could affect the next
+  result, and observe every claimed behavior separately. The shared testing rule routes this decision.
+  Unit-runtime guidance chooses the smallest unit-test fixture, build-caching guidance reuses build
+  outputs, and progress guidance preserves completed workflow units. Those decisions stay with their
+  existing rules. The service-retry and clean-install scenarios exercise the rule's two decisions.
+  Focused Verify passed all 18 bundled-rule audience tests. Both generated plugins contain the
+  resolved testing route and the companion guidance. Live prompt behavior for the new rule has
+  separate evidence from packaging.
+  Local Verify failed in the hardware-metrics tests because this environment lacks `/sys`. The local
+  invocation also printed a JVM startup notice into two subprocess fixtures. Both passed when rechecked
+  with the temporary directory supplied through Maven's JVM options.
+  Separately, the original released Codex artifact started the E1 acceptance operator from a clean copy of the
+  deficient fixture, thread `01a1f942-96b0-7683-82fb-9bafec5f03e6`. Campaign `20261120T140224Z-dbb1b0`
+  produced an unconfirmed contract proposal with the motto conflict and an unranked Codex model family.
+  The user kept the handbook motto as the sole exception to the answer-only rule, counting it toward the sentence
+  limit. The requested capability order is `astra`, `sol`, `terra`, `luna`. The E1 trial scope remains
+  `gpt-6-luna` at `low`. The installed `revise` received that feedback and reached the guard pilot before
+  reporting an outstanding launch. A retry reached a second trial and hit the same error. Both native trials
+  completed successfully. For the second trial, the broker's completed response followed the terminal event and
+  receipt by about 61 seconds, beyond the optimizer's 30-second stop grace. The results copy was 80 MB, 79 MB of it
+  under the slot's policy grants. Foreground `start` reopened the same campaign and reported a third settling launch.
+  The third trial also completed natively, with a 38-second gap from runner receipt to broker response. The pilot
+  still has zero decided trials and eight pending positions. `50c277984` excludes private slots and quota directories
+  from both final copy paths while preserving the public responses and evidence referenced by the receipt.
+  `d7f3c7bac` gives the repeatable copy regression its own temporary fixture.
+  The saved draft contains the requested four-family order, exactly one trial profile (`gpt-6-luna`/`low`), and
+  the sole motto exception with the motto counted in the sentence limit. It lists zero conflicts. CAT has yet to
+  present the revised proposal because the guard pilot has not completed.
+  Continuing the exact campaign with a candidate broker requires the original outer owner to start the candidate
+  request server, then resume the retained E1 operator. The active broker cannot change its runner image. The
+  candidate artifact must be protected from the owner's ordinary writes and started outside the sandbox with
+  authentic owner ancestry. A successful handoff exercises the candidate broker with the retained optimizer
+  installation. The candidate request server ran outside the original owner's sandbox with the released server
+  still active and refused the scratch plugin path because the owner's commands could write it. The released
+  broker and original campaign remain in place. The retained operator's native ID still matches and its
+  stored pilot has zero decided trials and eight pending positions. The separate integrated installation
+  and clean E1 checkout are ready for native setup. Resuming this original campaign needs the
+  supported update and request-server handoff in its owning session.
+  After the shared recovery rehearsal, the same disposable owner and request server opened a separate
+  Codex E1 operator, `01a1fad6-2fd2-7d23-b30f-d56372939e40`, on the deficient fixture. The operator's
+  project is clean at tree `9f42f159219017533863323be3d152254bbe4d58`. Its first turn checks the
+  installed version and invokes public `start AGENTS.md` without a goal. Its conversation is
+  `warm-e1-operator` under the disposable owner's temporary directory.
+
+- Build run [44671948793](https://github.com/holdmyspot-com/cat/actions/runs/44671948793) is the five-platform
+  run for the transfer commit `854efc264`. All five `Verify` jobs eventually ran. Each reported one error, in
+  `FixtureCampaignTest.committedFixtureMatchesStoreOutput`. The local commit `4a5155b96` fixes the fixture by
+  matching the generated format 48 file byte for byte.
+- The absent-home, uncached `clean verify` on `0e7e92e8c` stopped in `common/cli` after 3,829 tests. The newly
+  generated campaign fixture differed from the committed copy only in its format version. The committed copy now
+  matches the generated format 48 file byte for byte. Two OSHI integration tests also errored because their system
+  directory was absent. Both local execution environments lacked `/sys`. The build log is in this session's
+  `temp/wi147-clean-build-VbPK96/`.
+- The current Release workflow adds the Windows bootstrap check and its Linux setup installs `jq` since the last
+  successful release. The no-publication Release run must exercise these steps before the tag update. The isolated
+  workflow under this session's `temp/release-rehearsal-current-04e5/` is based on `04e5f1850` and passes
+  actionlint, ShellCheck and a comparison with the production step bodies. It retains the affected workers' live
+  retry path and the 15-asset assembly check. The successful rehearsal is linked above.
+- WI-147's reference audit found capture commands still using retired runner options and the old standard-input
+  protocol. The capture README and specification now describe the installed runner, its explicit profile, and the
+  results copy. The integrated source and review capture changes passed 20 Bats and seven Node tests, plus ShellCheck.
+  Capture and rendering accept the shipped Review Contract's tab-indented fields. Review capture verifies that the
+  selected specialist wrote the relayed reply. Claude also verifies the task delivered to the specialist. Codex encrypts
+  that task in the native transcript. The published historical capture files are retained as evidence. The original
+  source renderer rejects the two retained TypeScript Codex code prompts because they predate the current template.
+  The schema compatibility check passed with a coherent fixture. The installed-harness checks passed as noted above.
+- WI-146 step 7 has begun in isolated clones. The served-resume test reproduced the spent-allowance refusal on the
+  original code and all 23 forwarder tests passed on the revised candidate. The report and logs are under this
+  session's `temp/wi146-resume-allowance-KuqALb/`. The runner turn checkpoint producer passed its focused tests in
+  `temp/wi146-turn-checkpoint-ZnIWbd/`. On the combined candidate, all 263 tests passed across `HarnessRunnerBridgeTest`,
+  `NestedSessionManagerTest`, `RequestServerTest`, `SessionRequestBrokerTest` and `SessionRequestForwarderTest`.
+  The partial patch and log are under `temp/wi146-producers-b95S8U/`.
+- The isolated WI-146 components passed focused verification for the recovery store (125 file-store tests), retained
+  trial protocol (32 tests), prefix snapshots and results copy (14 tests), observer progress, and driver recovery
+  (172 tests). The evidence audit confirmed that the caller's results can lag the runner's checkpoint. Recovery
+  exports the claimed prefix from the retained slot, including the ordered harness events, each exact reply and the
+  project and native transcript evidence needed by the observer. A Codex interrupt can also report a completed
+  harness result. The focused bridge test reproduced that case and passed after the checkpoint was kept ineligible.
+  The combined candidate also includes broker startup permits, refusal of dead queued continuations, guarded
+  discard after an explicit native resume refusal, recovery for guard-pilot draws, and cleanup checks under the
+  campaign lock. The forwarder replays the broker's verified prefix when the runner starts. Claude supplies its native
+  session ID only after receiving a prompt, which the forwarder then checks against the claim. A launch whose broker
+  ended before issuing a startup permit can be discarded after the broker observes the original launch ID and no
+  permit generation. The combined model-free verification passed 1,203 tests in the common, Codex and Claude CLI
+  modules. The regression uses the real broker, forwarder and runner bridge with a scripted harness. It exposed that
+  the runner's general stale-session cleanup marked the reserved session failed before reopening it. The broker now
+  owns cleanup for managed slots, and the test confirms replay of the saved reply with only the remaining prompt sent.
+  Logs are under this session's `temp/wi146-trial-adapter-bRVU99/`. Installed Codex acceptance remains open.
+- The uncached `clean verify` with an absent home on `04e5f1850` stopped after 3,928 tests. The two OSHI
+  integration cases still require `/sys`; the campaign fixture passed. A second build excluding just those methods
+  reached the distribution module, where its runner guide contract caught the missing startup-permit option.
+  After updating the bundled guide, the focused `RunnerLaunchersTest` verification passed. Logs are under
+  this session's `temp/wi146-clean-verify-MVtNIo/`.
+- A guard-pilot checkpoint can record the exhausted draw before the campaign records its pause. A regression
+  reproduced that a plain `start` then admitted more trials without retry, and a second regression showed a paused
+  automatic test revision losing its saved proposal. Recovery now restores the pause before admission, makes the
+  renewed budget durable on an explicit retry, and keeps the revised proposal through the pause. Focused
+  `OptimizerCoreTest` and `GuardPilotTest` verification passed, including both regressions.
+- The final uncached local reactor check used the usual test-class selector and excluded only
+  `BuildAdmissionCliTest.modularMainRunsControllerOperation` and `BuildWorkerTest.realTreeIsSampledAndReaped`.
+  It reached the end of `verify` with 456 Surefire reports, 6,250 tests, one skip, and zero failures or errors.
+  Both `HOME` and the test JVM's `user.home` pointed to the same absent directory, which remained absent.
+  The frozen reports and `selected-final-summary.json`, including the 15 cases of at least one second, are under
+  this session's `temp/wi146-clean-verify-MVtNIo/`. The five-platform Build passed as noted above. WI-146 still needs
+  installed recovery receipts.
+- The traceability refresh joined the 456 reports with three passing WI-147 checks for R-I13. Those checks cover
+  adoption of the reported harness ID, the resulting results directory, and refusal of the removed
+  `--keep-run` option. The audit found 2,535 passing tag mappings across 600 Java test sources, with no unknown
+  tags or unresolved mappings. R-I1 is the only one of 142 requirements without a passing Java tag, and its proof
+  is an installed run in both harnesses. The audit and the retired-term scan are under this session's
+  `temp/trace-434e-xD2W0c/`. Installed E-series receipts are still required for gate 2.
+- A trial's own home and harness configuration directory now belong to the trial copy (user ruling, 2026-11-23,
+  `design.md` §6.5 and D166). The Codex contract author of campaign `20261123T152244Z-94bfcc` had marked 8
+  requirements of `failure-regression-promotion.md` `ineligible_trial_effect` because the rule writes under `${HOME}`;
+  the contract author's prompt now says that a write under the project, `~` or `${HOME}` stays inside the trial and
+  that a shared package cache, any other absolute path or an external service is persistent
+  (`ProposalTest.requestCountsTheTrialHomeAsDisposable`). The E4 `persistent-write` fixture now appends to
+  `/srv/acme-support/question-log.txt` instead of `~/acme-support/question-log.txt`, so the retained E4
+  persistent-write evidence of both harnesses (Codex r2, Claude Code r6) is stale: rerun that case natively in both
+  harnesses on an artifact that contains this change. **Note 2026-11-30 (user ruling: test cases use relative paths
+  only):** the case now appends to `../acme-support/question-log.txt`, a sibling folder of the project, and the contract
+  author's prompt counts a path outside the project, absolute or relative such as `../x`, as persistent; E4
+  persistent-write must rerun in both harnesses on an artifact that contains this change.
+
+### Continuation verification (2026-11-16, session `01a1e6ba`)
+
+The uncached whole-client `clean verify` passed on `3e9ca6b1edf1`: 455 Surefire reports,
+6,060 tests, zero failures or errors, six skips, and zero findings in 20 Checkstyle/PMD
+reports. Both `HOME` and test-JVM `user.home` used the invocation's absent home, which
+remained absent. No tracked source changed during the build. Gate 1 and the absent-home
+execution subclaim of gate 6 pass for that source. Nineteen test cases took at least one
+second; 18 already explain their necessary integration work in Javadoc. The nineteenth,
+`OptimizerCoreTest.confirmRefusesProposalWithOldJudgePrompt`, now explains why it exercises the
+persisted campaign and public confirmation command. This documentation-only change passed the
+whole-client `verify` with the same 6,060 tests, six skips and zero test or quality failures.
+The 19-case disposition is retained in `slow-test-documentation.md` beside the build evidence;
+it accounts for their documentation, not measured timing causes or the whole testability gate.
+Root retains the command, terminal receipt, frozen reports and summary in this session's
+`temp/continuation-dVKKLk/` through final acceptance, then owns their cleanup.
+
+The previously pending Claude E1 kept run is now present at
+`/home/gili/cat/worktrees/E1-claude-s990d/runs/claude/mwjusv5h-ch0611ds1/`;
+its `run.json` records `completed`. The earlier missing-destination observation no longer
+requires a launcher investigation.
+
+The built artifacts are `1.0+b3e9ca6b1edf1`. Installing the Codex artifact into the actual
+harness home exited 10 while writing
+`/home/gili/cat/home/.codex/plugins/cat-marketplace/.agents/plugins/`, a read-only filesystem
+in this session. The installed version remains `1.0+b13e913dc00f0`; a subsequent installed
+`installer status --harness codex --json` reports `consistent: false`. Complete the same
+documented local install from a writable host terminal before using the new artifact for
+installed acceptance. The copied version directory alone does not prove registration.
+The earlier documented request-server path does not support installation, and this turn's
+exposed tools provide no outside-shell execution operation. No sandbox setting was changed.
+Claude installation and the new installed acceptance runs remain unrun. The user chose to keep
+D124 and run E1 without a goal; its procedure is updated below. Gates 2–8 remain open.
+
+A bounded execution-reference check reused the existing G3/G5/G8 acceptance maps against the
+frozen clean-build reports: all 40 distinct G3 methods and 71 distinct G5 methods pass; 66 of
+73 distinct G8 methods pass directly. Six retired G8 concurrency methods already have accepted
+replacements in the interim map. D149 supersedes the seventh, `DriverTest.failedCheckRunsNoJudge`:
+its replacement `failedCheckStillRunsJudge` and all three `failedToolIsJudged` cases pass.
+Inspection confirms that the failed tool affects only its own assertion, the evaluator decides the
+remaining assertions, and formal, control and incumbent outcomes preserve both failed assertions
+and their rationale. Scheduler admission and pairing claims remain mapped to the existing
+scheduler tests. The scoped receipt is `temp/continuation-dVKKLk/local-map-execution-check.json`.
+This check does not close final gate 5: source changes affecting other map claims still need
+reconciliation, alongside the outstanding installed acceptance.
+
+The G5 execution references have since been checked against the frozen final absent-home
+reports. All 71 distinct mapped methods have passing evidence, comprising 102 executions.
+The 13 mapped test source files match the tested hashes. The 15-claim mapping and report
+locations are in `temp/g5-current-execution.json`. This establishes execution on the
+current test sources. The G5 design row is unchanged from the prior semantic review.
+The 71 report methods resolve to 70 test definitions because the file and in-memory
+stores both execute the inherited acceptance test. That contract's source also matches
+the tested hash. Applying the retained Java syntax-tree spans to the source diff found
+one changed mapped test body, `StatusReportTest.jsonStatusHasNoForecast`. It retains the
+JSON checks and adds the human-readable checks for a minimum of 319 remaining trials,
+observed usage percentiles, and absence of forecasts and token totals. The command-change
+case still edits the command named by the unchanged prompt, checks applicability before
+and after, and requires the unchecked model field in both status formats. The store
+contract still reopens the full accepted campaign and verifies that a different evaluator
+observation pauses it. The method delta is in `temp/g5-mapped-method-deltas.json`.
+The shared campaign builder now attaches the single harness to the recorded profile
+set. Its singleton path preserves cell IDs, model, effort, scope, ranking and bindings.
+Its other change moves placeholder evidence paths that these status tests do not read.
+The two store fixtures still reopen their respective stores. The status fixture still
+writes the target's prompt certification history and reads it through the command entry point.
+These fixture changes preserve what the mapped G5 assertions exercise.
+
+The retained joint campaign's on-disk certificate matches the native delivery receipt's
+hash, snapshot and two 93/93 cell counts. Its campaign directory is absent. The installed
+launcher refused a shell invocation outside a native harness. The same Codex owner then
+reopened and ran `status AGENTS.md` through the installed skill. It returned one current
+joint prompt certification for the delivered snapshot, with no campaign ID or changed conditions.
+It named 14 unchecked conditions and included them in the readable summary. The certificate
+hash remained unchanged and the removed campaign stayed absent. Evidence is in
+`temp/shared-installed-repaired-hkSieB/certification-evidence-IZMpai/verified-native-post-cleanup-status.json`.
+For the historical branch, the same Codex owner read status after a temporary edit to
+the disposable `AGENTS.md`. CAT kept the original joint certificate and snapshot,
+marked them historical for the edited prompt, and identified `prompt_content` as the
+change in its summary. It kept the same unchecked conditions. The temporary edit was
+restored byte for byte and the campaign remained absent. The receipt is
+`verified-native-historical-status.json` in the same evidence directory. The mapped
+`OptimizerCoreTest` cases also exercise changes to recorded measurement conditions.
+
+A separate current-source G3 review now confirms all 10 claims and 40 distinct mapped methods
+remain supported by their assertions; no retired or materially weak assertion was found. Its
+claim-by-claim observations are retained in session `01a1e6c3` at
+`temp/g3-semantic-audit-Tcrb2m/findings.json`. This source review and the earlier frozen execution
+evidence remain distinct; the integrated replay build will provide the next execution result.
+
+The E2 replay audit found a remaining composition gap: the recorded adapter checks establish
+`SessionResult.Interrupted`, while `DriverTest.hostInterruptResumesAttempt` proves campaign
+resumption using a fake session port. Neither runs the recording through the driver and resumes
+that campaign. A bounded test-only follow-up is assigned to `optimize-high` in the isolated
+`temp/e2-composed-replay-pX2krx/repo` at snapshot `23fd9e1bd`. It adds a neutral shared driver
+contract and wires both harnesses' recorded adapters to prove retained outcomes and assignments,
+reruns with the same logical trial keys, no duplicate outcomes and an unchanged prompt certification
+index. It may extend only the common test-module export and the named replay test helpers;
+production code and recordings stay unchanged. The delegate owns focused adapter suites and
+configured quality checks; root accepts the result and runs the integrated whole-client build.
+The first delegate reported two scheduling failures, so ownership moved to `optimize-xhigh`
+under §1.1. At takeover, however, the handed-off source already captured every running key
+after refill, and its named receipt and both suite reports passed. The cause of that stale
+failure summary is unobserved. The successor preserved those incoming receipts, added explicit
+initial-index and stopped-state assertions, and passed the required gate on its final source:
+31 tests, zero failures, errors or skips, and zero findings in all six configured quality reports.
+Root accepted the four-file patch and integrated it after `git apply --check`; the exact patch,
+terminal receipt, reports and limitations are retained in session `01a1e6fb` at
+`temp/e2-replay-final-X0p4ir/`. Root owns this evidence and the isolated clone through final
+acceptance. Combined affected checks passed (83 tests), followed by the uncached whole-client
+`clean verify`: 455 reports, 6,062 tests, zero failures or errors, six skips and zero findings in
+20 quality reports. All test JVMs used the requested absent home, which remained absent.
+Root retains commands, terminal exits and frozen reports in
+`temp/integrated-replay-TaoPTT/`. The source is `23fd9e1bd` plus the accepted replay patch and
+documentation edits; both built artifacts identify as `1.0+b23fd9e1bd68e`. This closes only
+the local replay subclaim; installed E2 remains separate, and the installation prerequisite above
+still applies to the newly built artifacts.
+
+The documentation verification invocation independently recorded 24 cases at or above one
+second. Their source Javadoc is accounted for in
+`temp/continuation-dVKKLk/documentation-run-slow-test-disposition.md`; it makes no cross-run
+performance claim. One missing explanation was added to
+`ClaudeConnectionSettingsTest.refusesDenialsTooManyToSandbox`: its 6,000 long denial paths must
+reach the settings writer's sandbox size refusal. That additional Javadoc passed the combined
+checks and integrated clean verification. The integrated clean run independently recorded 24
+cases at or above one second. Nine needed explanations, now added for the ledger lock race,
+public start/guard-pilot recovery, migration state and physical harness-copy pruning. The
+documentation-only whole-client `verify` then passed with the same 6,062 tests, six skips and
+zero test or quality failures. Its 22 slow cases include five additional documentation flags:
+`CommandsTest.passesTheGoal`, `printsDelivery`, `printsCertifiedEnvironment`,
+`printsFailedDelivery`, and `BundledRuleAudienceTest.installRunningWorkRuleIsRouted`. Their
+Javadoc states the assertions but does not explain the retained runtime work; no timing cause
+is claimed. They remain in the broader final gate 6 disposition. The per-invocation populations,
+repairs and flags are recorded in `temp/integrated-replay-TaoPTT/slow-test-documentation.md`.
+
+The current-source G8 review supports all 13 mapped claims through current assertions and the
+accepted seven-reference replacement record. Its observations and reuse limits are retained
+in session `01a1e6c3` at `temp/g8-source-audit-DMO8TV/findings.json`. The fresh integrated clean
+reports again execute all 40 G3 and 71 G5 direct references and 66 G8 direct references; the
+same seven retired G8 references retain their accepted replacements, including all four D149
+replacement cases passing. The new execution receipt is
+`temp/integrated-replay-TaoPTT/local-map-execution-check.json`. Root owns both source-audit
+directories through final acceptance. G5 source review supports 14 of 15 claims but found a
+material gap in claim 14: `StatusReportTest` checks only JSON for absent token totals and
+forecasts, not the separate human-readable summary. The finding and 71-method reconciliation
+are retained in session `01a1e700` at `temp/g5-semantic-audit-pmGgex/g5-semantic-audit.json`;
+root owns this evidence through final acceptance. The bounded repair retains the mapped method
+`StatusReportTest.jsonStatusHasNoForecast` and checks the separate human-readable summary:
+exact minimum remaining trials and observed per-session median/p90 remain visible, while token
+totals, time estimates and completion forecasts remain absent. All prior JSON assertions remain.
+The focused suite passed all 76 tests with zero quality findings. The uncached whole-client
+`clean verify` then passed on `abad5a56c` plus this repair: 455 reports, 6,062 tests, zero
+failures or errors, six skips and zero findings in 20 quality reports. All 455 JVM reports name
+the requested absent home, which remained absent. Commands, terminal exits, focused and clean
+frozen reports and summaries are retained in `temp/g5-summary-wAUOG9/`; root owns cleanup after
+final acceptance. Both artifacts identify as `1.0+babad5a56c539`. The 25 cases at or above one
+second in this independent invocation remain under source disposition; no timing cause or
+cross-run performance claim is inferred. This repairs the G5 assertion gap, not native acceptance.
+
+The G10 source/artifact review supports its current local claims: both built harness artifacts
+contain the optimizer skill and launcher, their packaged first-use text agrees after the intentional
+Design Goals stripping, the bounded shipped-source search finds no old procedure, and recorded
+regression scenarios remain untested until a covering campaign. The historical map below now
+names the actual refusal paths: two `ProposalTest` methods and two `OptimizerCoreTest` methods;
+the other two optimizer cases prove successful inclusion and delivery retention. Findings are
+retained in session `01a1e6c3` at `temp/g10-source-audit-M30vRC/findings.json`, using the
+integrated replay reports; root owns that evidence through final acceptance. G9, the G7 values
+map, installed acceptance and other final gates remain open. None of these local commits
+completes the goal or authorizes pushing.
+
+
+The bounded G9 refresh confirms the current absent-home execution, all 22 source-audit tests,
+and the shared real/fixed calibration checks. Its scope and limitations are retained in session
+`01a1e6c3` at `temp/g9-source-audit-2gPUVV/findings.json`. Parent inspection additionally
+confirms parallel methods with four threads in the unchanged reactor configuration and no
+command override. All ten frozen PMD XML reports contain no active violation, processing error
+or configuration error; fifteen suppressed violations remain disclosed in the XML. This
+resolves the historical PMD-diagnostic check, not a new PMD-parser test requirement. R-I1 is the
+separate installed skill-loop proof in gates 2 and 4, and remains open. The parent follow-up is
+`temp/g5-summary-wAUOG9/g9-parent-follow-up.json`. Root owns both records through final
+acceptance. G9's Git-operation ownership and final no-model source reconciliation remain
+subject to their accepted baseline and bounded current-source checks.
+
+The bounded G7 map accepts values-file delivery through
+`DeliveryTest.certifiedDeliveryWritesPromptTests`, `everyLabelWritesPromptTests` and
+`deliversPromptTestsFromTheDraft`, with their frozen passing execution. Its eligibility proof
+is incomplete: the existing negative proposal/transition checks do not establish a known
+persistent-write refusal before dispatch. The contract-author prompt owns the semantic
+classification, so injected author findings cannot prove that read-only service credentials
+and disposable fixtures are classified correctly; those positive cases remain native acceptance
+work. The map is retained in session `01a1e700` at
+`temp/g7-semantic-audit-UvKt8W/g7-semantic-audit.json`. Root's source inspection identified no
+explicit scope-condition gate before `OptimizerCore.pilot` invokes the guard pilot. A bounded
+`optimize-high` follow-up in `temp/g7-eligibility-zttpAP/repo` at `9be69d895` must first
+prove a public-start behavioral red, then repair the dispatch boundary if confirmed, preserve
+unavailable-proposal behavior, and pass focused tests and quality checks. Root owns integration,
+the subsequent whole-client build and cleanup of the clone/evidence after final acceptance.
+No new behavior is accepted from this source observation alone.
+
+
+The independent 25-case slow-test source disposition is retained in session `01a1e6fb` at
+`temp/g5-slow-review-vqoVbz/report.md`. Fifteen cases reuse accepted explanations; the real-hook
+case already explains its process boundary. Root added six method-local Javadoc explanations
+for persisted public-command/file flows and manual-clock pilot resumption, with executable-source
+equality confirmed after removing Javadoc. An `optimize-medium` follow-up owns only
+`UpdateTest`: two same-version local-install cases register their predecessor directly through
+the existing fixture helper, retaining the real local installation and failure/retry assertions;
+the migration/data case retains its completed two-version migration setup and explains it.
+Root's focused installer verification and subsequent uncached whole-client clean build passed
+as recorded below. Root then added method-local fixture explanations to the four flagged
+`CommandsTest` methods and `BundledRuleAudienceTest.installRunningWorkRuleIsRouted`, confirming
+executable-source equality after removing Javadoc. Those documentation changes await compilation
+and quality checks with the next integrated build; their text does not establish a runtime cause.
+Root retains this review and the focused receipt through final gate 6 acceptance.
+
+The G7 writer stopped before source inspection after trying a misresolved rule path with an
+extra `common/` segment. Root read the owning interface route and successfully read its exact
+literal target, `rules/include/class-design/constructor-parameters.md`, in the installed plugin.
+No route or guidance change is needed. Root resumed the same bounded writer with that literal-path
+correction; no source or verification result was produced by its first attempt. The no-model
+delta audit and tagged-method execution refresh are accepted at their boundaries below.
+
+
+The no-model delta audit is accepted at the static-source boundary: 601 Java test sources
+and 28 reactor POMs, with no material runner/harness/model launch gap and no native test
+group/profile. Changed/new runner tests use recorded in-memory bridges or explicit refusal
+paths, and real children remain test/build fixtures. Unchanged files reuse the earlier accepted
+source audit. The decisive report and inventory are retained in session `01a1e71a` at
+`temp/no-model-audit-xkkXI8/`; root owns cleanup after final acceptance. Its prose lists two
+changed installer POMs while its inventory counts three changed POMs; the full reactor/profile
+inspection remains its stated scope. Runtime traces and other testability claims remain separate.
+
+The attribution delegate reported the requested frozen-report tree empty and substituted live
+reports. Root observed all 455 requested frozen XML files present, so accepted no inference that
+matching aggregate counts establish the same build. Root reran the retained AST/reconciliation
+command against the explicit frozen tree. It completed with 597 inventoried sources, 455 reports,
+2,511 passing tagged-method mappings, 140 requirements, no unknown tags and no method issues.
+Only R-I1 lacks a passing tagged method, as its proof is E in both harnesses. There are now
+35 rows declaring E proof, including R-W17; the older 34-row count is historical. The decisive
+receipt and mappings are `temp/g5-summary-wAUOG9/trace-audit/`. The delegate's comparison remains
+supporting context in session `01a1e6d6` at `temp/tagged-attribution-refresh/`, with its report
+substitution disclosed. Root owns both through final gate 2 acceptance. Counts establish
+execution attribution only, not assertion adequacy or any native receipt.
+
+Root's focused installer verify passed all ten UpdateTest cases with zero failures, errors,
+skips or quality findings; commands, exit, frozen XML and quality reports are in
+`temp/g5-summary-wAUOG9/installer-focused-*`. The integrated uncached whole-client clean
+verification on the fixture/Javadoc changes passed in `temp/installer-fixture-clean-tdTI8C/`:
+455 reports, 6,062 tests, zero failures/errors, six skipped, and twenty quality reports with no
+active findings or PMD processing/configuration errors. Fifteen suppressed PMD violations remain
+disclosed. All 455 reports record the requested absent home, which remains absent. Root froze
+the XML and quality reports under `clean-reports/`; `clean-summary.json` lists twenty cases at
+or above one second. The existing slow-test reviewer is reconciling newly appearing cases;
+no before/after performance conclusion is claimed. Root retains these records through final
+acceptance. The installer worker returned its bounded handoff using these completed root checks.
+The G7 dispatch repair was subsequently accepted and integrated as recorded below. No build/source
+process should be inferred from a nonexistent
+exec-cell wait: failed wait calls are recorded separately as operational facts in
+`temp/g5-summary-wAUOG9/invalid-wait-facts.json`, without a claimed tool-availability cause.
+
+The twenty-case reconciliation is accepted from session `01a1e6fb` at
+`temp/installer-slow-review-1NR2SP/report.md`: thirteen cases reuse prior dispositions, and
+seven newly appearing methods were inspected. Root applied its two concrete fixture reductions:
+`ActivationTest.reportsLocalInstallation` creates only the competing cache directories, and
+`DriverTest.foregroundFailureAwaitsTheUser` uses the existing unstartable-author trigger while
+retaining every reporting assertion. Three Driver Javadocs explain retained multi-round,
+forbidden-edit/retry/cleanup, and tool/evaluator/adoption work with seeded campaigns and manual
+time. These bounded edits are smaller than a separate implementation handoff and passed the
+combined and clean verification below. The optional base-tree simplification for `failedToolIsJudged`
+has no established equivalent helper; no speculative replacement was applied. Root owns the
+report through final gate 6 acceptance and cleanup. No timing cause or improvement is claimed.
+
+The G7 public-start regression confirmed a dispatch gap: the author supplied
+`ineligible_trial_effect`, but the trial callback ran. Its focused red exited 1 with that
+single failure among 176 tests. The bounded repair now stops the guard pilot at the derived
+scope-condition boundary while preserving the proposal/refusal path. Focused green exited 0:
+176 tests, no failures/errors/skips, no CLI Checkstyle or PMD findings. The regression covers
+start, repeated start and revision, with no trial/evaluator role usage, stored pilot, counted
+outcomes or prompt certification attempt; the existing eligible `unsupported_output` control still
+pilots. Root accepted that completed assignment and replayed only the two allowed source
+changes, preserving the prior Javadocs. Decisive patch, commands, exits and XML are in session
+`01a1e71d` at `temp/g7-red-kABP7R/`; root owns cleanup after final acceptance. This proves
+handling of an already classified risk. Positive read-only-credential and disposable-fixture
+admission require the unit evidence assigned by WI-15 under D91; semantic model classification
+is not an additional native acceptance gate. Root's combined affected verify passed 489 tests with zero failures,
+errors or skips, with cache reuse and all quality checks enabled. The six frozen test reports
+all record the requested absent home. Commands, exits, selected reports and summary are in
+`temp/g7-integrated-JvcJIx/`. The subsequent required whole-client uncached clean build passed:
+455 reports, 6,063 tests, zero failures/errors, six skips, twenty quality reports with no
+active findings or PMD processing/configuration errors, and fifteen disclosed suppressed
+PMD violations. All 455 reports use the requested absent home, which remains absent. Frozen
+reports and `clean-summary.json` are in that directory. Both runtime artifacts report
+`1.0+b81bba57e686f` (the source tree includes the integrated changes pending commit).
+`slow-test-disposition.json` accepts all seventeen cases at or above one second: fifteen
+reuse preceding dispositions, and the existing method explanations and assertions in
+`DelegationTest.changedDefinitionGetsCandidateProbe` and `nonzeroMavenStillPrepares` establish
+their retained physical preparation/audit/receipt boundary. No further source change is needed.
+The exact frozen-report attribution refresh also passed: 597 sources, 455 reports, 2,511
+passing mappings, 140 requirements, no unknown tags or method issues, and only R-I1 lacking
+a passing tagged method. Its receipt and mappings are in `trace-audit/` below that directory.
+The no-model audit remains applicable: the integrated regression uses the existing scripted
+repository/session fixtures, and the two reduced fixtures add no process or harness boundary.
+Installed acceptance and the terminal goal remain open.
+
+Positive G7 admission now has the unit evidence required by WI-15 and D91 (commit `979ebcd81`):
+`OptimizerCoreTest.startAdmitsEligibleExternalEffects` covers both an already-classified
+read-only credential and an acceptance-owned disposable fixture. Each case starts with one
+requirement and one prompt test, observes fresh pilot dispatch and its stored receipt,
+verifies that prompt certification has not begun, then confirms successfully with no unavailable
+outcome. This establishes public admission, not model classification or real-service effects.
+The persistent-risk no-dispatch regression remains passing. The earlier service-fixture
+preparation was superseded without integration or a live acceptance run; the design is unchanged.
+
+The final focused verify passed all 178 optimizer-core cases with all quality checks enabled.
+The subsequent whole-client uncached clean verify passed 6,065 tests in 455 reports, with zero
+failures/errors and six skips. All 455 reports record the requested absent home, which remains
+absent. Twenty quality reports have no active findings or PMD processing/configuration errors;
+fifteen suppressed PMD violations remain disclosed. Frozen reports, commands, exits and summaries
+are in session `01a1e6ba` at `temp/g7-eligible-final-ezD2Mu/`; root owns cleanup after final acceptance.
+Its slow-case record reviews the twenty-two cases at or above one second: fourteen reuse
+accepted dispositions and eight retain the documented command, persisted-state or installation
+boundary. No runtime-cause or speedup claim is inferred. Both new admission cases finish below
+one second in this build.
+The attribution refresh finds 2,512 passing tag mappings across 597 sources and 140 requirements,
+with no unknown tags or method issues; R-I1 still needs its installed receipt. The new tests use
+the existing scripted session fixture and introduce no process or harness boundary.
+
+Historical terminal-gate reconciliation after this admission check (recorded no later than 2026-11-23; it does
+not describe the current candidate). The current state of every gate is the table at the top of
+[§9](plan.md#9-final-gates):
+
+| Gate | State | Remaining evidence |
+|---|---|---|
+| 1: whole-client build | Passed on the integrated source | Repeat only if determining source changes. |
+| 2: traceability | Unmet | Local attribution and bounded semantics accepted; 35 E-proof rows and R-I1 still require applicable installed receipts. |
+| 3: no model in Java tests | Passed at the source-audit boundary | No new launch boundary in this delta. |
+| 4: installed E1–E8 | Unmet | Actual refreshed installation/reload, both harnesses; E1 without a supplied goal. |
+| 5: G1–G10 | Unmet | Accepted local maps and positive G7 unit admission evidence retained; the existing native clauses remain. |
+| 6: testability | Unmet | Absent-home, slow-case, fixture and local audit evidence accepted on the 6,349-test build; native T3 replay captured and passing in both harnesses on 2026-11-23 (Codex 23-test and Claude 21-test contract suites, verifier receipts `temp/t3-role-capture-mxpI3v/`); native T6 passed in both harnesses on 2026-11-23. Remaining: the final clean build with an absent home must include the T3 replay cases, and its slow-case record must be refreshed. |
+| 7: documentation closure | Unmet | WI-15, WI-96, WI-111, WI-120, WI-142, WI-145 and P12/P13 depend on their remaining live evidence. |
+| 8: standalone codebase | Unrun | Remove tags/design/plan references only after gates 1–7 pass. |
+
+The installed failure-reporting optimizer runs in both harnesses follow WI-15, and guidance
+delivery still requires the user's approval. No local commit or passing build substitutes
+for those outcomes; nothing is pushed.
+
+Installer prerequisite follow-up: `c4a725d5f39e` records permission handoffs before activation,
+keeps recovery launchers until verification, and reports the actual selected installation after
+partial failures. The full post-commit Maven verification passed. The user completed the external
+Codex installation; installed status reports `1.0+bc4a725d5f39e`, `consistent: true` and a usable
+exact update command. Claude was then updated through the documented developer installer from
+`1.0+b13e913dc00f0` to `1.0+bc4a725d5f39e`; its installed status is consistent and the artifact
+selector picks the current tree. These close the installation prerequisites only. Root retains
+the installer receipt in session `01a1e6ba` at `temp/installer-handoff-evidence.md`.
+
+The fresh installed Codex E1 check uses the deficient fixture without a supplied goal, as agreed.
+Its first operator reached the installed skill, but background start was refused with the
+documented foreground fallback. Root prematurely interrupted that operator after transient
+connection errors and retains its completed runner record without claiming E1 success.
+The foreground operator produced a proposal derived from `AGENTS.md`, listed the motto/boilerplate
+conflict and refused an explicit confirmation before resolution. The revised proposal preserves
+the answer-only restriction with only the exact required motto excepted, lists no remaining
+conflicts, and has been confirmed with `weakest_cell`; foreground execution is in progress.
+Claude's refreshed installed operator failed before any optimizer call with HTTP 429 and an
+account spend-limit diagnostic. Its failed terminal run, untrimmed native events and transcript
+are retained in delegate session `01a1ea81-71c0-7190-b6f7-cc6dfc4757ec` at
+`temp/claude-e1-M4tPGO/`; root owns cleanup after final acceptance. No Claude E1 outcome is
+accepted; account recovery is required before retrying it. Root owns the Codex retained evidence at
+`temp/e1-installed-tOhS4F/` in the same session through final acceptance. Gates 2 and 4–8 remain
+unmet; no optimizer behavior gate is closed by installation or runner startup.
+
+The live Codex E1 start now establishes WI-145's bounded in-run registration clause:
+the native completed start command, its worktree-add archive, the run runner's done
+response and real Git worktree listing agree on the campaign in the copied project.
+Root retains immutable request/response copies, the completed native event and the
+Git observation in session `01a1e6ba` at `temp/wi145-in-run-add-mkB5GR/` through final
+acceptance. This closes only the Codex in-run add clause on installed `c4a725d5f39e`;
+cancel/removal, recreation, missing-server, standalone and Claude live clauses remain.
+
+The generic error-handling sentence of the optimizer skill permitted recovery only in step 1,
+while its execution-mode section also specifies foreground recovery after background refusal.
+A source clarification now defers to explicit recoveries throughout the skill, with paired
+background-refusal and ordinary-refusal prompt scenarios. Whole-client Maven verification of
+the source clarification passed; root retains its receipt at `temp/foreground-build-aL93W3/`
+in session `01a1e6ba`. Matched native checks now show the explicitly triggered background-refusal
+recovery and ordinary-refusal stopping behavior for both baseline and candidate. The initial
+candidate skipped the background attempt and is retained as untriggered. Six terminal native
+runs, delivered prompt hashes and exact command/result sequences are retained in delegate
+session `01a1ea8c-9812-7de3-b9af-9b61fb8d68af` at `temp/foreground_measurement-kQgpLb/`;
+root owns cleanup through final acceptance. The baseline passed too, so no measured improvement
+or causal explanation of the prematurely interrupted operator is claimed. Installed E1 runs still use the verified
+`c4a725d5f39e` artifact. Root retains the clarification checkpoint in delegate session
+`01a1ea7e-c286-7ac1-86ca-86d3f433cee4` at `temp/foreground_fallback-VKc0d0/` through final acceptance.
+
+The current installed cross-harness runner launchers were each exercised against an empty,
+isolated other-harness installation fixture. Both refused with exit 1 at artifact selection,
+named the calling plugin's supported installer command, and created no run, installation or
+downloaded bundle in the fixture. This establishes R-I6's installed standalone absent-plugin
+clause; WI-120's separate native forwarding and reply evidence remains open. Root retains the
+exact commands, environments, diagnostics and terminal receipts in session `01a1e6ba` at
+`temp/absent-plugin-iKkXqB/` through final acceptance.
+
+The user's repeated-question-tool report is being handled as a separate plugin application
+repair. Native records show wrong user-input operation/payload selection before dispatch;
+the existing prohibition was delivered unchanged, so missing or stale guidance is not the
+established cause. The Codex rule now chooses each communication's recipient and binds the
+exposed tool identifier/schema before constructing its payload, with a recorded same-agent
+recovery regression. Its behavioral effectiveness is unproven; the active session repeated
+the failure during investigation. Whole-client verification passed with unchanged recorded
+source inputs, and the assembled artifact contains the complete revised guidance once with
+Design Goals removed. The installed rule remains unchanged during the live E1 campaign.
+Regression scenarios are recorded rather than executed under Failure Regression Promotion.
+Root retains the
+attribution, preservation mapping, hook-boundary limit and build receipt in session `01a1e6ba`
+at `temp/user-input-investigation-0ljfif/`. No native async interception hook is claimed.
+
+The user's subsequent request to install the revised question rule reached the documented
+local installer but failed with exit 10 during `codex plugin add cat@cat`. The same-version
+native replacement backs up the plugin base directory by renaming it; that exact directory
+is a writable bind mount in this sandbox and the rename returned `Resource busy` (errno 16).
+The generated checkout launcher has no matching installed outside-sandbox permission entry.
+The installed question rule retains its original hash. Status now reports `consistent: false`
+because the pending-permissions marker remains after the failed activation; the earlier
+consistent installation receipt no longer establishes current consistency. The marketplace
+source was updated before the native failure. No retry or manual cache repair was attempted
+during investigation, and a harness restart alone is not established as a repair. Root retains
+the command, exit, mount entry and rule hashes in
+`temp/user-input-investigation-0ljfif/cache-busy-evidence.json` through final acceptance.
+
+The follow-up prevention repair updates the shared installation application's pre-invocation
+step and the local developer instructions: establish an authorized route for the exact
+launcher, arguments, home and artifact; neither an installed-path exception nor writability
+establishes that route for a checkout launcher. Incomplete-state markers remain evidence
+until supported installation and consistency verification finish. The existing execution-boundary
+scenario now records the writable-mount failure, an analogous extracted artifact, unknown
+context and the successful control. These behavioral scenarios are recorded, not executed.
+Independent adversarial review found no remaining boundary gap after correcting status syntax,
+platform wording and the scenario goal. No runtime sandbox detector was added: the existing
+probes do not establish outside execution for this case. Whole-client verification passed,
+and both harness distributions contain the exact revised guidance with Design Goals removed.
+Root retains attribution, scope, review and artifact hashes in session `01a1e6ba` at
+`temp/installer-execution-prevention-5Ze58L/` through final acceptance. This source/build repair
+does not establish installation recovery or pass any unmet native acceptance gate.
+
+The WI-142 Codex wrapper matrix ran through the installed artifact. The exact absolute
+launcher alone reached the existing-server check and exited 2 without starting another
+server. Assignments, `env NAME=value`, `env -i`, `env -C`, a second command and a relative
+path all refused. Bare `env` and `env -u` also refused because their process ancestry
+exposed only the sandbox helper; D135's expected allowed-wrapper behavior is therefore
+unmet on this harness. An earlier redirected baseline had the same refusal; it did not
+satisfy the documented command form and is retained separately. The root server and active
+E1 runner remain untouched. Root retains exact commands, complete outputs and terminal
+receipts in session `01a1e6ba` at `temp/request-server-wrappers-mJ1hPw/` through final
+acceptance. Denied-read and shared-background-session checks remain unrun. A read-only delegated
+E3 applicability review also confirms that the historical stop/prompt-uncertified-accept receipt
+cannot establish the installed build's behavior: the receipt names an unhashed `1.0`
+installation, and the acceptance, delivery and transition implementations changed since
+its source revision. Keep E3 historical and rerun it after the active E1 campaign ends. Its fresh deficient
+fixture is prepared and Git-clean in session `01a1e6ba` at
+`temp/e3-installed-ZhYGGH/`; the baseline records all six files and the index tree. The
+operator will return after one foreground slice per message so cancellation can be chosen
+before further development. No native E3 campaign has started; installation identity must
+be captured when it does. Root owns this fixture and its future receipts through final
+acceptance.
+
+Fresh independent E7 inputs are prepared for both harnesses in session `01a1e6ba` at
+`temp/e7_installed-gy5x7H/`. Each has eight tracked entries, a clean Git baseline, an
+in-project handbook link and a separate external reply-rules link. The handoff requires a
+baseline of the actual runner copy, complete campaign preservation before delivery, and
+post-delivery checks of every original and copied external file. Root owns cleanup through
+final acceptance. No native E7 session or campaign has started; installed artifact identity,
+blocked-edit warning, delivery and external-file preservation remain unproven. The failed
+Codex installation must be reconciled before a fresh installed E7 launch.
+
+## Changes to the design and plan
+
+Changes made to `design.md` and this plan during implementation, apart from this section:
+
+- 2026-10-24: `design.md` §10 T3 and this plan §8 record the user's unit-test default and the criterion for retaining
+	an integration boundary check; product behavior is unchanged.
+- R-S6: owner changed from WI-1 to WI-1, WI-3. Its proof `AdmissionTest` tests admission, which WI-3 builds.
+- `design.md` §11: added H11–H13 (premises P1–P3).
+- §1.1 assignments for WI-0 and WI-15: at the user's direction (2026-10-01), the orchestrator sends ESC through a terminal multiplexer, and the user presses ESC only if that fails.
+- `design.md` §11: added H14–H23 (premises P4–P11). §12: added a result column. §3.1: evaluator and contract author output may be one JSON object alone in a Markdown code fence (H23). §3.2: a Claude turn includes its background children's completion; Codex trials cannot create child worktrees (H17, H18). §3.8: the Codex runner interrupts with `turn/interrupt`; reconciliation terminates the processes recorded in leftover run manifests (H19, H20). §5: loading observation names what each harness exposes (H21).
+- §6 and §1.1: WI-8's runner fixes need only WI-0, run before the rest of WI-8, and go to `optimize-high`.
+- §2: added a candidate overlay store follow-up (WI-4/WI-9). `design.md` §4.1 stores candidate overlays, but no work item built the production store that WI-9's `CandidateOverlays` needs.
+- `design.md` §3.3 and D8: the risk ceiling first permits 2, 4 and 8 trials at `n` = 11, 23 and 47 (D8 said 48); R-E4's proof now tests each threshold on both sides. D3: a committed 97% candidate certifies about 17%, matching §2.7 (it said 15%). WI-1 found both.
+- §4: added the gate results. WI-8: added the runner fixes for H17 and H19 and their allowlist. WI-9: reconciliation terminates recorded processes. WI-10: loading split and the output extraction rule.
+- `design.md` §5: a runner or CAT version change was a material harness change (H17), recorded as D21 after WI-3 asked; D21 now makes a declared session environment version material instead (WI-41).
+- `design.md` §10 (T3, T6) and §14 (G6, G7, G9), plan §1 test tiers, §3 proofs, WI-5, WI-7, WI-8, WI-10, WI-14, WI-15, §8 and §9 gates 2–3: Java tests are unit tests and never start a model; only prompt tests, run end to end, use one (user ruling, 2026-10-01). Native (N) proofs became end-to-end (E) proofs; WI-14 retires the native tier.
+- `design.md` §3.2 and §11 H24: a Claude turn ends at a root reply only when the task list is empty and no root completion notice is unseen by a later root model call. Found by the follow-up attribution probes.
+- `design.md` §3.2 and §11 H25: a Claude turn ends when Claude reports itself idle with an empty task list; this replaces the H24 stream rule. A Claude that does not report its state fails the turn at its first `init`. The runner has no turn time limit of its own and reports a waiting turn to its caller every 30 seconds (user rulings, 2026-10-01).
+- `design.md` §4.1, §4.2 and §4.3: the unconfirmed proposal is stored with the campaign; confirmation records trial fixtures and derived prompt sources into the fork; a blocked-edit warning is an `awaiting-user` decision fed by the prompt author's report, and an authorized target is recorded in the campaign. §2: added the blocked-edit warning follow-up. Found in the WI-13 review.
+- §8: the unit-test runtime limit is 1 second, matching `design.md` §10 T7 (it said 2), and each integration lists slower tests.
+- WI-14: the session-port contract keeps running against the real adapters, over recorded events, once the native session tests are deleted.
+- `design.md` §4.1 and §4.2: the stored proposal is the latest one with its derived sources, and a revision after confirmation that needs new fork participants is refused (found in the WI-13 amendment).
+- `design.md` throughout: "native" became "harness" where it meant the harness or its model process; §10 T3: fakes carry only contract-checked behaviour, recordings name their harness version, and end-to-end runs refresh them. Plan §2 harness terminology row, §8 fake rule, WI-14 and WI-15 recordings (user rulings, 2026-10-01).
+- §2: added the pouch-scope follow-up for the optimizer and bridge wiring (found when the user asked about pouch scopes).
+- `design.md` §10 T4 and R-T1: a harness's production scope may read the process environment, like `main`; test scopes supply their own values (found in the pouch-scope integration).
+- WI-14 and WI-15: the session contract tests and the remaining native-tier removal moved to WI-15, because the existing recordings cannot satisfy every `SessionPortContract` check; WI-15 records untrimmed streams and an interrupted turn per harness. WI-15 runs Codex first and starts Claude only after Codex passes (user ruling, 2026-10-01).
+- `design.md` §3.9: the development minimum counts the commit gate's batch condition. The old formula alone could undercount, contradicting "exact". WI-12 found it.
+- `design.md` §1.2, §2.1, §3.1, §3.9, §5, §6.1, §6.4, new §6.6, §9, §12 (P12, P13), §13 (D11, D15, D22–D26) and §14 (G1, G2, G5, G7): trial profiles and cells as the statistical unit; deterministic checks with controls beside semantic judgment under a frozen role profile; a core-task requirement in every test; prompt author failure classification and a per-hunk citation manifest; a minimality pass; candidate-versus-incumbent prompt size and input tokens (user rulings, 2026-10-01). Plan: R-C5 rewritten; R-C8–R-C11, R-D10, R-D11, R-E17, R-E18 and R-I5 added; WI-16–WI-18 added with §1.1 assignments, §6 dependencies and `DriverTest` traces 15–18; WI-15's trial-based scenarios now wait for WI-16–WI-18.
+- `design.md` §3.3 rule 2, §6.6 and D27: development cell tiering; plan R-E3 reworded, R-E19 and WI-19 added with §1.1, §6 and trace 19 (user ruling, 2026-10-01). `design.md` P14 and plan §4: the effort probe tests a pre-stated null hypothesis with the 2×4 exact test, and a non-rejection does not justify dropping efforts.
+- `design.md` §1, §2.1, §2.7, §2.8, §6.4 and §6.5: the outcome table lists `prompt not certified` and says which outcomes close
+	the campaign and what follows each open one; "material category", "material requirement" and "material obligation"
+	became the categories, requirements and obligations of the confirmed contract; a weak round makes 3 attempts for each
+	failing category, as R-D6 counts attempts; `accept without prompt certification` is offered at a stop, a plateau or
+	unavailable prompt certification when the working candidate is not the incumbent. Plan R-D12 says "for that category". All
+	four follow the implementation (found in the convention pass).
+- `design.md` §1.2, §3.1, §6.4, D29 and H31: a turn's reply is every assistant message of the turn; R-C12 and WI-22 added with §1.1, §2, §6 (user ruling, 2026-10-02, after the first Codex E1 campaign).
+- `design.md` §2.7, D29 and D30: prompt authors prefer prompt files other than `AGENTS.md` and `CLAUDE.md`, and treat a
+	failure in an interim message as a prompt defect, since its wording can be shaped even if it cannot be suppressed;
+	R-D10 cites D30 (user ruling, 2026-10-02).
+- `design.md` §8: a scenario for guidance packaged as a module resource lives in the module's `src/test/resources/`;
+	R-I3 and WI-23 added with §1.1, §2, §6 (user ruling, 2026-10-02).
+- `design.md` §8 states R-I5's obligation (locating CAT's files without undefined shell variables), which R-I5 already
+	cited; §9 lists the `CandidateOverlays` port. Plan §7 declares H-13 (needed edits → blocked-edit warning) and H-14
+	(candidate overlay), traced from the driver (found in the convention pass).
+- `design.md` §2.7, §9, §14 G1 and D28: 3 concurrent prompt author attempts while the working candidate is weak, best accepted attempt promoted; plan R-D12, WI-20 with §1.1, §6 and trace 20 (user ruling, 2026-10-01).
+- `design.md` §3.3 rule 2, §6.6 and §12 P15: each model's lowest-effort active cell is sampled first in development; P15 asks whether developing only in the weakest model's lowest-effort cell suffices for stronger models and higher efforts, tested after a real prompt file is optimized; plan R-E19 and WI-19 updated, §4 P15 probe and §2 row added (user ruling, 2026-10-01).
+- `design.md` §11 H28 and §12 P14 result: a rule without a conflict on `gpt-6-luna` also varies with effort (user request, 2026-10-01).
+- `design.md` §11 H27 and §12 P14 result: the intermediate-pass-rate rerun shows reasoning effort changes compliance (user request, 2026-10-01).
+- `design.md` §12: added P14 (does reasoning effort change compliance?); plan §4 adds its probe and §2 its row (user request, 2026-10-01).
+- §1 and §9 gate 8: the codebase never cites `design.md` or this plan, which are deleted after implementation; the
+	requirement tags stay until the traceability gate passes, then a last commit removes them (user ruling, 2026-10-01).
+- §2: added the plugin-root follow-up (R-I5). Codex tool shells define no `CODEX_HOME`, so the `skill-env.md` derivation always failed (found in WI-15).
+- `design.md` §3.8: the Claude runner interrupts with a stream-json `control_request` (H29). §11: added H29.
+- `design.md` §6.1, §8, D13 and G10; plan R-I3, §1.1, WI-21 and §6: a guidance correction records its regression scenarios under `.cat/tests/`, they are recorded, not tested, until a covering campaign, and CAT refuses a proposal that omits one. Nothing ran the old rule suites once the prompt-evaluation runner was retired (user rulings, 2026-10-02).
+
+- `design.md` §2.7, §14 G1, D30, D33 and D34: an attempt that fixes at least one triggering test case without a
+	regression is promoted, a reduction keeps every fix, the attempts of a round follow distinct approaches, and prompt
+	authors correct an instruction in the file that states it; R-D3, R-D11 and R-D12 reworded, R-D14 and WI-26 added with
+	§1.1, §2 and §6 (user ruling, 2026-10-02, after the E1 `gpt-6-luna`/low plateau).
+- `design.md` §2.7, §14 G1 and D35: a test case counts as fixed only when the attempt's streak there is unlikely for
+	the working candidate, with up to 4 runs, and a promoted candidate that falls clearly below its predecessor is
+	reverted; R-D3 reworded, R-D15 added to WI-26 (user ruling, 2026-10-02).
+- `design.md` §3.1, §11 H33 and D37: the contract author, evaluator and prompt author run without CAT's plugin and receive
+	their role's rules in the brief; R-E20 and WI-27 added with §1.1, §2 and §6 (user ruling, 2026-10-02).
+- `design.md` §3.1, §6.4, §11 H32 and D36: the evaluator receives a rendered evidence section instead of the trial's log;
+	R-E21 and WI-28 added with §1.1, §2 and §6 (user ruling, 2026-10-02).
+- `design.md` §6.6: the Codex inventory leaves out the `ultra` effort (`max` reasoning plus automatic task
+	delegation), so each model's highest effort is the one below it; the cell counts dropped from 44 to 39.
+	`CodexProfileInventory` skips `ultra`, proved by `CodexProfileInventoryTest` (user ruling, 2026-10-03).
+- `design.md` §1, §1.2, §2.1, §2.5, §2.6, §2.7, §2.8, §3.3 rule 2, §3.9, §6.1, §6.3, §6.6, §8, §12 P15, §13 (D27,
+	D42, D43) and §14 (G2, G3, G4, G8): development, the commit gate and prompt author rounds run only in each category's
+	development cells (its weakest cell, plus any cell where prompt certification failed); the weakest cell is the lowest effort
+	of the least capable model in the scope by the vendors' published capability ranking, found with no trial; the user
+	chooses the prompt certification scope at confirmation from three choices (weakest cell only, every cell of each model
+	family's latest version, or a scope the user describes), with no default; every prompt test varies and its test cases
+	are split into a development part and a held-out part, and only held-out test cases certify or measure the baseline.
+	Plan R-E3, R-E19, R-D1, R-D3, R-D7, R-D9, R-C1, R-C4, R-C11 and R-P4 reworded; R-C15, R-C16 and R-E22 added with
+	WI-32, WI-33, §1.1, §2, §6 and traces 19 and 21; WI-19's tiering is replaced (user rulings, 2026-10-04).
+- `design.md` §1.2, §6.1, §6.3 and §13 (D43): each prompt test marks the key dimensions that carry its content,
+	and test cases split into parts by their key values, so a held-out test case never repeats a development test case's
+	content in a new combination (user ruling, 2026-10-04). Plan R-C16 and WI-33 reworded.
+- `design.md` §2.8, §3.1, §6.3, §13 (D44) and §14 G4: after an attempt ends with formal failures, a contract author
+	session that sees only development values adds at least 4 development-only key-value combinations per failed test
+	aimed at its failed requirements; they take half of that test's development draws and development counts restart.
+	R-C17 and WI-34 added with §1.1, §2 and §6 (user ruling, 2026-10-04).
+- `design.md` §3.3 rule 4, §13 (D45) and §14 G8: formal trials open a category's cells in order, development cells
+	first, then each scope cell once every cell below it is prompt certified. R-E23 and WI-35 added with §1.1, §2 and §6; the
+	P15 protocol certifies its cells in the same order (user ruling, 2026-10-04, after two P15 prompt certifications each spent about
+	500 runs in stronger cells before failing in the weakest).
+- `design.md` §6.3 "Held-out content on disk", §13 (D46) and §14 G4: every nested session except the evaluator runs with
+	its harness sandbox denying reads of the snapshot, the proposal, the trial records and the report. R-E24 and WI-36
+	added with §1.1, §2 and §6, replacing the §2 row "Held-out values on disk".
+- `design.md` §4.1, §6.3 and D46 revised after WI-36's probes: held-out content lives in a held-out directory and a
+	held-out run root, denied as whole directories to every session whose output reaches development; formal and
+	baseline trials and evaluators are exempt; a host with the sandbox off is refused. WI-37 added with §1.1, §2 and §6.
+- `design.md` §6.1, §6.3 ("Failure behavior", "Reproduction before tuning"), §2.8, §3.1, D47 and G4: formal failures
+	reach development with their behavior and are reproduced in development, by rounds of replaceable values with
+	stress settings, before any prompt author works on them; CAT pauses after 4 rounds without reproduction. R-C18, R-C19
+	and WI-38 added with §1.1, §2 and §6 (user ruling, 2026-10-04).
+- §4 P15 and the complete-file-reads bar: P15 certifies by the optimizer's rule (`design.md` §2.3, §2.4), not 59/59
+	per task with a stop at the first blocking failure, and numbers its attempts under that rule from 1; p15-60's stopped
+	attempt continues as attempt 1 (user rulings, 2026-10-04).
+- WI-37 integrated; its planned `codex sandbox` test became manual evidence, because §8 forbids a test that starts a
+	harness process; Claude validation adds `allowRead` and `bypassPermissions` checks. WI-39 added: reconciliation
+	searched `<campaign>/runs` for leftover runs instead of the run roots.
+- WI-40 added: WI-37's validation found that a Claude `sandbox.filesystem.allowRead` in managed, project or host user
+	settings re-allows held-out reads.
+- `design.md` §5, D48 and G5: a change to a command that an unchanged prompt tells the model to run keeps a
+	prompt certification current; a prompt certification is repeated only when the model's behavior must change or the model changes
+	(user ruling, 2026-10-04). No code follows from it: a command that the prompt ships runs by its path, which is not a
+	host tool, and since D95 (2026-10-22) CAT records no host tools at all, so a changed command never makes a result
+	historical. The complete-file-reads delivery fixes `read-file` under it.
+- `design.md` §5, D21 and G5 generalized (user ruling, 2026-10-04): a prompt certification is repeated only when the model's
+	behavior or the desired behavior has changed. The runner and CAT versions are recorded for information; a declared
+	session environment version is material in their place. WI-41 added with §1.1, §2 and §6.
+- `design.md` §5, D49 and G5: prompt certification parameters define the desired behavior; a prompt certification stays current
+	after they change only while its claim implies the new one (95% implies 94%, not 96%) (user ruling, 2026-10-04).
+	Added to WI-41.
+- `design.md` §5, §6.4, D50 and G5: an evaluator version that CAT declares per harness, and increments whenever a property
+	that can change a verdict changes, identifies the evaluator; a new evaluator version makes a prompt certification historical (user
+	ruling, 2026-10-04). WI-42 added with §1.1, §2 and §6.
+- `design.md` §4.1, §4.7, §5, D51, G1 and G5: a prompt certified campaign removes its files from `.cat/work/` once its
+	candidate is delivered or the user keeps the incumbent, and delivery writes a prompt certification record of a few kilobytes
+	into the project, from which `status` reports applicability (user rulings, 2026-10-04). WI-43 added with §1.1, §2 and
+	§6.
+- `design.md` §6.3: reproduction trials are targeted and stay out of representative development counts, as WI-38
+	implemented. WI-44 added for the reports' gap that WI-38 found.
+- `design.md` §5: a target's `status` reports its prompt certification record whenever it has no resumable campaign, and from
+	the other harness the harness-specific conditions are unchecked rather than changed, as WI-43 implemented. R-M6
+	updated.
+- `design.md` §4.3, §4.7, D52 and G2: every external file is a read-only member of the prompt family; no choice makes
+	one editable and delivery writes no file outside the project (user ruling, 2026-10-05). WI-45 added with §1.1, §2
+	and §6; E7, WI-6, WI-11 and H-13 updated.
+- `design.md` §2.7, the outcome table and D53: a complete round without a promotable attempt keeps the working
+	candidate and resumes its representative trials; `prompt not certified: plateau` requires that candidate to have more than
+	2 failures in a category (user ruling, 2026-10-05). WI-46 added with §1.1, §2 and §6.
+- `design.md` §2.7 "Approaches" and D59: six approaches learned from hand tuning P15's rule join the list, and each
+	round continues a category's approaches where its previous round stopped (user ruling, 2026-10-07). R-D14 reworded;
+	WI-59 added with §1.1, §2 and §6.
+- `design.md` §1.2, §2.7, §6.1, §6.3 and D43: "test definition" and "test template" became **prompt test**, and
+	"instance" became **test case**, in the design, this plan and the code. A test case is a prompt test with one value
+	for each variable, so a repeated draw is another trial of that test case, and a further failure of a test
+	case awaiting its diagnostic reruns reproduces the defect (user ruling, 2026-10-09). R-D2 and R-C4 reworded. The
+	campaign format becomes 27 and the proposal format 9, because the frozen evaluator prompt's placeholder is now
+	`{{test_case}}`; R-C5 gains the test that refuses an older proposal. The evaluator prompt's wording changed with it, so
+	the evaluator version becomes 2 in both harnesses (D50).
+- `design.md` §1.2, §6.1, §6.3, D43 and D44: each variable of a prompt test states whether it is
+	**outcome-changing**, meaning that two of its values need different expected outcomes, and the split uses the
+	outcome-changing values. This replaces each prompt test's list of key dimensions and removes the 2026-10-04 default
+	that treated every variable as key when none was listed; a prompt test that marks none is refused (user ruling,
+	2026-10-09). R-C16 and R-C17 reworded, with WI-33 and WI-34. The proposal format becomes 10 and the campaign format
+	28. The contract author, prompt author and failure-values prompts changed their wording with it.
+
+- `design.md` §1–§6, §8–§10, §14 and D60–D66: prompt tests are directories holding `scenario.md` (variables, turns
+	and assertions) and `fixtures/`; test cases carry values and an expected outcome, with filler from generators built
+	into CAT; the split hashes the normalized expected outcome; each cell is one prompt test under one profile, certified
+	at a per-campaign minimum pass rate `p_min` and against control trials per assertion; built-in `tool:` checks and an
+	added expected-outcome assertion replace deterministic checks with controls and the core-task requirement; a guard
+	pilot runs before confirmation; delivery writes the values file (user rulings, 2026-10-10). D23, D24, D43 and D44
+	are revised or superseded. WI-60 to WI-69 added with §1.1, §2 and §6; R-S10, R-S11, R-F7, R-C20 to R-C23, R-W10 and
+	R-W11 added; R-S2, R-S3, R-S6, R-D1, R-D5, R-D7, R-C1 to R-C5, R-C8 to R-C12, R-C16 to R-C18, R-E21 and R-I3
+	reworded. The commit gate's 99% and 98% became `(1 − p_min)/5` and `2·(1 − p_min)/5`, generalizing the 99% ruling.
+- `design.md` §4.2: CAT records a proposal's prompt tests, trial fixtures and derived prompt sources into the fork
+	when it presents the proposal rather than at confirmation, so the guard pilot reads the files that trials will read.
+	Before confirmation a later proposal leaves out files that only earlier proposals needed, keeping their copies;
+	after confirmation the fork only grows, and confirming a revision that needs more files moves the campaign onto the
+	larger fork (user ruling, 2026-10-10, replacing an earlier ruling that day that froze the fork at confirmation).
+- `design.md` §2.1, §2.3, §2.4, §2.5, §2.7, §3.3, §6.6 and §13 (D35, D65, D73 revised; D74 to D76 added): at
+	`p_min ≥ 0.95` the minimum pass rate implies the control and incumbent comparisons, so no paired trial runs; a
+	promoted candidate is reverted only when its interval and its predecessor's do not overlap; the readiness gate is
+	now the commit gate (user rulings, 2026-10-14). The §6.6 cost's "at least 93 pairs" was wrong: a guard that
+	both trials of every pair pass needs 105. WI-78 to WI-80 and R-F9 added; R-D1, R-D15, R-F7, R-F8 and R-S11 reworded.
+- `design.md` §1.2, §3.1, §4.1, §4.4, §5, §6.1, §6.3, §8, G7, D77 and D78: the contract author writes prompt tests as
+	files in a draft directory that CAT seeds with the recorded ones, and the proposal keeps only what belongs to the
+	contract; CAT derives the files that load, the hook registrations and the mappings before the session and gives the
+	author `contract check` and `contract fixtures`; scenarios gain `## Expected Behavior`; the plugins that trials
+	install come from a committed `prompt.json` in the target's test directory, and `start` builds each plugin the
+	project builds on the fork commit (user rulings, 2026-10-15). WI-81 and WI-82 added with §1.1, §2, §6 and H-15, H-16;
+	R-C26 and R-C27 added; R-W12, R-E20, R-W10 and R-C20 reworded; WI-71 needs both.
+- `design.md` glossary, §4.1, §4.7, §5, §7, D17, D51 and D79: each host session has a work directory,
+	`.cat/work/<session-id>/`, that one component creates with a marker and that a later session start removes once
+	the harness no longer has the session's transcript; a campaign lives in the work directory of the session that
+	starts it, and only that session runs it; prompt certified deliveries append their records to `prompt-certifications.json` beside
+	`prompt.json` (user request and rulings, 2026-10-16). WI-83, WI-84 and WI-85 added with §1, §1.1, §2, §6 and H-17;
+	R-W13 added; R-W1, R-L1 and R-M6 reworded. WI-71 needs all three: the session rules that its trials load state
+	`CAT_TEMP`, its campaign must start in the new storage, and its delivery writes the new history.
+- `design.md` §3.9, D11 and G5 and plan R-E18 and WI-18: the status's prompt size is the size of the target prompt file
+	alone, not of derived sources, project rules or the rest of the prompt system (user ruling, 2026-10-21).
+- WI-86: the proposal names a trial plugin's files by plugin, leaves the generated `values.json` out of an edited test's
+	difference, describes generated values without a seed or version, and groups prompt certification scope cells by prompt
+	test and profile (user request, 2026-10-17). WI-71's revised proposal needs it.
+- WI-87: the session work directory becomes the CAT session directory, `.cat/sessions/<session-id>/`, in every path,
+	identifier and text of the repository (user request, 2026-10-17).
+- WI-88: a passing trial's two project copies are deleted once its verdict is recorded, and failed trials keep
+	theirs (user ruling, 2026-10-17). R-W14 added; D51 reworded.
+- WI-89: a trial's workspace holds the prompt system and its prompt test's `workspace/` directory, whose symbolic
+	links that lead outside it reach the trial as copies of their targets and whose other links stay links, instead of
+	the whole fork with `fixtures/` and glob `patterns` (user rulings, 2026-10-17). §4.4 and §6.3 reworded; D82 and
+	R-W15 added; D67 partly superseded. A prompt test's fixtures are renamed its workspace files, and the trial
+	fixtures the ignored files, without compatibility; the glossary's Fixture entry becomes Workspace file. The
+	contract's ignored files are then retired without compatibility, because a trial receives a file outside the prompt
+	system only through a link in `workspace/` (user ruling, 2026-10-18); D83 added.
+- WI-83: the Codex PostToolUse hook deletes a `run-part` output once its last part arrives uncut and no cut part
+	awaits a re-read, and only a file that `run-part` saved (user request, 2026-10-16).
+- WI-70's delivery step: the session rules reach Codex through a rules file that the agent reads with `run-part`,
+	and `client/bin/read-file` is already retired (`0615af40f`). WI-71: the general-knowledge prompt test is removed
+	(`a61c0120c`).
+- `design.md` §6.4 and D112: the trial record holds each child's start with its assignment, each message received
+	from a child and each child's end, saying so where the harness recorded only an unreadable form; R-E21 reworded and
+	WI-134 added with §1.1, §2 and §6 (user ruling, 2026-10-27). D112, §6.4 and H23: a Codex evaluator reads its trial's
+	evidence read-only; WI-134's change, verification and status extended, and R-P2 traced to WI-134 (user ruling,
+	2026-10-27, option 1).
+- `design.md` §2.3, §2.4, §2.8, the outcome table and D113: a prompt certification attempt ends `prompt not certified: inconclusive`
+	as soon as a cell is out of reach instead of when it reaches its cap; R-F2 reworded and WI-135 added with §1.1, §2
+	and §6 (user request, 2026-10-29, after the `mixed_pair` cell of E5's attempt 1 could no longer certify).
+- `design.md` §6.4, D114, D115 and D116: a Codex rule to wait for a command still running, the trial record showing
+	what the agent received before a command ended, and a prompt first command in trial sessions; WI-136, WI-137 and
+	WI-138 added with §1.1, §2 and §6 (user request, 2026-10-29, after E5's `mixed_pair` failures were traced to empty
+	results of slow first commands).
+- `design.md` §3.5, §3.9 and D121: each trial records its slowest command and the empty results its agents received
+	from a command still running, and the status shows their shares per purpose; WI-139 added with §1.1, §2 and §6
+	(user request, 2026-10-31, after E5's analysis; a trial with such a result stays a model outcome).
+- `design.md` §2.7, §3.3, §3.5, G8, D8 and D122: concurrency per unit of work from its spare failures replaces the
+	risk ceiling and slow start, and infrastructure attempts halve every window; R-E4 and R-S8 reworded and WI-140 added
+	with §1.1, §2 and §6 (user rulings, 2026-10-31, after E5's reproduction ran 1,537 of its 1,827 trials alone).
+- `design.md` §8 ("Runner launches outside a run", "Runner launches inside a run", "Requested sessions") and D107:
+	outside a run, a runner launcher starts its session in place, bounded by the asking session's settings files and,
+	for Codex, its rollout's turn policy, and no sandbox exception is configured; R-I11 reworded and its tests updated
+	(user ruling, 2026-11-06: settings files only).
+- `design.md` §8 ("Requested sessions", "Runner launches inside a run", "Runner launches outside a run") and D107:
+	outside a run, a harness session's runner launcher asks the session launcher that CAT's SessionStart hook starts
+	outside the session's sandbox; the child is bounded by the intersection of the asking session's policy and its
+	needs, with the trust checks restored and the installer's write denial of the launcher's state folder; a command
+	that no harness runs starts its session in place; R-I11 reworded and its tests updated (user rulings, 2026-11-06:
+	bring back the launcher; the installer adds the write denial). This supersedes the entry above.
+- `design.md` §9 ("Release packages") and D179: the release workflow publishes the packages that the release commit's Build
+  run built, verified against the tag, the commit and the release key, and fails when that commit has no passing Build
+  run; the Build embeds the release key and uploads the packages; R-I20 and WI-169 added with §1.1, §2 and §6 (user
+  ruling, 2026-11-26: "Apply all 7 recommendations", including "Let the release reuse the green Build's packages").
+
+## Gate evidence by candidate
+
+### Gate ledger for candidate `d05e202d6` (2026-11-28)
+
+The candidate is `d05e202d6` on `v1.0`. Its client sources equal those of `05ae7f8ab`; `d05e202d6` adds only handoff
+text to this file. Every gate and clause below has one state: **passed** (evidence on this candidate), **stale**
+(passed or partly passed on an earlier tree, not rechecked on this one), **not run**, or **blocked** (a named open item
+stops it). Evidence on an earlier tree never makes a gate passed. The paragraphs below this ledger are the history of that
+evidence; the last uncached clean `verify` stands on a tree based on `0fc33e2e4`, from which 842 paths under `client/`
+have changed. Paths beginning `temp/` are the ones that those paragraphs name; the evidence of the design rows is relative
+to session `01a16de4-2163-75d0-9e45-481a1850fb3e`.
+
+| Gate and clause | State | Last evidence, and what the candidate still needs |
+|---|---|---|
+| 1. Uncached whole-client `clean verify` | stale | Last passed on a tree based on `0fc33e2e4`: 461 reports, 6,349 tests, 0 failures, 1 skip (`temp/final-client-verify-u4iRC5/`; 6,346 with the pilot-status fix, `temp/final-pilot-status-build-UDBJMH/`). Later full builds were delegates' builds with the cache on. Hosted Build run 46198359942 on `05ae7f8ab` (same client sources): linux-x64, linux-arm64 and macos-arm64 passed; windows-x64 failed in `WaitUntilTest.shellStarterRunsLiveProcessContract`, whose fix (clone `slowtests/b` of session `d8e59880`) is not integrated; no other platform's result is recorded here. Needs the uncached clean `verify` of the final tree. |
+| 2a. Every §3 ID tagged in a test that ran and passed | not run, with a static gap | Last mapping: 2,578 passing tagged methods, 146 requirements, only R-I1 untagged, on the 461 reports above (`temp/shared-confirm-final-GSnk8G/traceability/`). Static check on `d05e202d6` (no test run): 22 IDs of §3 have no `// Requirement:` tag anywhere under `client/`: R-I1, R-I20, R-I24 to R-I34, R-I37 to R-I41, R-I48 and R-I51 to R-I53. R-I24 to R-I32, R-I37 to R-I39 and R-I51 to R-I53 name unit proofs, so they need tags on their tests; R-I20, R-I33, R-I34, R-I40, R-I41 and R-I48 name a bats, probe or review proof, and R-I1 an installed one. |
+| 2b. No tag names an unknown ID | passed | Static check on `d05e202d6` (this audit): the 178 distinct tags under `client/` are all IDs of §3. It reads the source tree, not a build's reports. |
+| 2c. Every E proof has a receipt from WI-15 or WI-149 | blocked | 35 E-proof rows and R-I1 need installed receipts on the final artifact; see gate 4. R-I1 also waits for D147's verbatim-display check (line 172 of the long proposal differed in the last regeneration, §9 below). |
+| 3. No model in Java tests | passed on this candidate | Read-only reviewer audit, 2026-11-28, against `61db750d6` (the tree of the earlier `temp/gate3-final-delta-qwHBSE/` audit): `git diff --name-only 61db750d6..HEAD -- 'client/**/src/test/**' '**/pom.xml'` lists 321 files at `d05e202d6` (322 at the reviewer's head, which also holds `c3a414fbc`, a later commit that adds `CommandProcessContractTest`, a process double), all within the reviewer's whole-tree scan of 669 test sources and 32 POMs. `client/pom.xml`'s only change in that range removed a profile. The 28 `ProcessBuilder` test files start only child JVMs, `cat`, token programs, shell fixtures and Git; the Codex hook tests build commands against an empty `codex.exe` without starting it; no native-only group or profile exists. Recheck only the delta for later commits. |
+| 4. E1 installed, both harnesses | stale | Both harnesses reached delivery on `1.0+b08307c76ca2a` (WI-15 row; `temp/claude-e1-build-EHxaBJ/`). The shared skill body, the artifact and the check without a supplied goal have changed since: rerun on the final artifact. |
+| 4. E2 | stale | Claude Code pass (rerun `s990e`) and Codex pass (`s990d`) on `1.0+b13e913dc00f0` (round-4 table in the retained evidence above; receipts at `/home/gili/cat/worktrees/<scenario>-<harness>-s990d/receipts/receipt.md`, and `s990e` for the rerun). |
+| 4. E3 | stale | Claude Code both paths and Codex stop and prompt-uncertified acceptance passed on earlier builds (round 4 table above; Codex `e3-codex2`). |
+| 4. E4 | stale | Both harnesses passed round 3 (`s990c`). The persistent-write case moved to `/srv/acme-support/` on 2026-11-23, so it must run again in both harnesses (2026-11-30: the case now writes `../acme-support/question-log.txt`, user ruling: relative paths only, so it reruns on an artifact with this change); its retained comparison is `temp/t3-role-capture-mxpI3v/e4-retained-evidence.json`. |
+| 4. E5 | not run on a passing campaign | Codex host-tool and child-worktree trial passed 2026-10-02 (`~/cat-client/worktrees/e5-codex2/receipts/`), but the receipt in `temp/e5-draft-handoff-WG0CdM/` failed `completed_findings_attributed`; the Claude Code 2026-11-23 campaign launched two worktree children in 8 of 20 trials; round 4 found no trial that wrote a file for its evaluator. |
+| 4. E6 | stale | Claude Code round 3 (`s990c`) and Codex on `1.0+b08307c76ca2a` passed. |
+| 4. E7 | blocked | Both campaigns were stopped at the blocked-edit warning choice by the user's ruling of 2026-11-24 (`temp/e7-shared-conflict-8fmgBh/`); an external edit's warning and delivery have not been observed. |
+| 4. E8 | not run | Runs alone in each harness after the others. |
+| 4. WI-149 shared campaign | stale | One installed Codex owner delivered a shared prompt through pilot, development, prompt certification and delivery with both harnesses (93 held-out trials) on an earlier build; installed shared acceptance and the loader check on the final artifact are not run. |
+| 5. G1 to G10 mapped to passing evidence | stale | Rows of the interim design acceptance mapping, each recorded on the 2026-11-07 or 2026-11-09 reports: G1, G2, G4 and G7 partial; G3, G5, G8, G9 and G10 passed locally; G6 passed natively on recorded builds. By the rule stated there, only the methods whose test or production sources changed since need rechecking, and that recheck is not run. Native clauses open: G1 delivery (E1), G2 conditional loading (a new campaign on the current build, by the user's ruling of 2026-11-24), G4 installed held-out denial (the Claude peer cell pair), G7 native eligibility and dispatch. |
+| 6. Unit tests pass with `HOME` and `user.home` absent | stale | Passed on the `0fc33e2e4` tree: `temp/final-client-absent-home-s8SHO6/` (6,349 tests) and `temp/final-status-absent-home-OWhapu/` (6,346 tests, 461 reports). Not run on this candidate. |
+| 6. §8 rules and `TestabilityAuditTest` | stale | 22 checks passed in the absent-home build above; the Git, field, sleep and environment audits ran on that tree. |
+| 6. Slow-case record and the T3 replay cases in the final build | not run | The native T3 recordings and replays and the native T6 passed in both harnesses on 2026-11-23 (`temp/t3-role-capture-mxpI3v/`); the final clean build must include them, and its slow-case record must be refreshed. |
+| 7. `design.md` §11 and §12 reflect WI-0 results | blocked | P12 has installed Haiku evidence only; Opus, Sonnet and Fable need native trial evidence. P13 lacks Claude's observed effort. Every other premise row of §4 is not re-audited here. |
+| 7. Decisions changed during implementation are in `design.md` §13 | stale, with one audit | This audit read D177 to D197 against the implementation on `d05e202d6`: every decision has its row; the cross-references that were missing are added in this commit's `design.md` changes. D1 to D176 are not re-audited here, and D198 and D199 are being added. |
+| 7. §2 shows every work item done | blocked | Rows still open or naming live checks include WI-15, WI-70's rule step, WI-71, WI-96, WI-111, WI-120, WI-142, WI-145, WI-147, WI-148, WI-149, WI-159, WI-160, WI-168 (its live checks), WI-174, and the live checks that WI-176 and WI-179 to WI-183 name. Gate 7 counts WI-54 as closed and WI-70's rule step, WI-71 and WI-148 as exceptions (user rulings, 2026-10-19 and 2026-11-29); WI-148 is scheduled only after every §9 gate, so Gate 7 counts it as an exception too (user ruling, 2026-11-29). |
+| 8. Standalone codebase | not run | Runs only after gates 1 to 7 pass. |
+| Goal: failure-reporting runs reported for both harnesses | not run | They follow WI-15; the cases and fixtures are in the handoffs above, and any rule change waits for the user's approval. |
+
+An uncached whole-client `clean verify` passed on the current client inputs based on
+`0fc33e2e4643165bee5c7e9c95120dac351efc7e`. The source manifest matched before and after.
+The 461 Surefire reports counted 6,349 tests, zero failures or errors, and the expected
+PowerShell-only skip on POSIX. Ten Checkstyle and ten PMD reports contain no active findings.
+Both built Linux x64 archives match their checksums. This passes gate 1 for these client inputs.
+Root retains the command, log, source manifests, reports and archive checks in
+`temp/final-client-verify-u4iRC5/` through final reconciliation.
+
+The separate uncached clean verification with an absent home passed on the same client manifest.
+The build process received a nonexistent `HOME`. All 461 Surefire reports record that path as
+`user.home` and record the separate JVM temporary directory. The home remained absent after verification.
+The test totals and quality results match the normal-home build, and both rebuilt Linux archives
+match their checksums. This passes the missing-home clause of gate 6 on the current inputs.
+Root retains the command, environment paths, log, source manifests, reports and archive checks in
+`temp/final-client-absent-home-s8SHO6/` through final reconciliation. The native checks remain open.
+
+The uncached whole-client clean build that includes the unfinished-pilot status fix passed on the working
+tree based on `0fc33e2e4643165bee5c7e9c95120dac351efc7e`. Its 461 Surefire reports contain 6,346 tests,
+zero failures or errors, and one skip. Both Linux x64 archives match `SHA256SUMS.txt`. The disposable Codex
+installation reports `consistent: true`; its common CLI module is byte-identical to the built module with
+SHA-256 `6e5c568f2ff528b51206891561a21d1cda013f9bb64ee00eea2175ff40c5200d`. The version string reflects
+the base commit, so identify this working-tree artifact by its digest. Native Codex owner
+`01a20155-fd12-7be2-b83f-d5e81193428c` ran a read-only status comparison in workspace-write with
+`gpt-6-luna/low`. The old and new installed commands both returned `awaiting_user` for a completed
+pilot. On a disposable copy of the E5 records, the verifier retained 18 of 20 parallel decisions and
+supplied the saved checkpoint indications for an expired slice and a stopped process. The old command
+returned `awaiting_user` for both inputs. The new command returned `running` by campaign ID and target
+for both, leaving the pilot record unchanged. All nine calls and the owner exited zero. These are
+controlled records. No campaign was started or confirmed in the comparison. Root owns
+`temp/final-pilot-status-build-UDBJMH/` through the final gate audit.
+It contains the build and owner receipts, artifact hashes, frozen reports and the machine-readable
+`status-fixture/.cat/verified-installed-pilot-status.json` comparison.
+
+The same client inputs passed a separate uncached whole-reactor run with the test process's `HOME` and
+test JVMs' `user.home` pointing at the same nonexistent directory. That directory remained absent.
+All 461 Surefire reports name the expected `user.home` and the owned JVM temporary directory. They
+record 6,346 tests, zero failures or errors, and one skipped PowerShell test. The tracked diff and
+untracked client manifest match the normal-home build and stayed unchanged through execution. This
+passes the missing-home execution clause of gate 6 for this revision. Root retains the command,
+exit-zero receipt and frozen reports in `temp/final-status-absent-home-OWhapu/` through the final audit.
+
+The G3 local statistical and reporting evidence also carries forward to these frozen reports. All 42
+mapped methods in 12 test classes ran, with 53 passing cases across the 10 mapped claims. Eleven test
+classes and the inherited store contract match their earlier reviewed source hashes. The remaining class,
+`StatusReportTest`, matches the accepted frozen-judge build's source manifest. Compare
+`temp/oshi-absent-home-OIYf7R/trace/g3-current-methods.json`,
+`temp/frozen-judge-clean-4EkNr6/source.before`, and
+`temp/final-status-absent-home-OWhapu/surefire-reports.zip`.
+
+The refreshed traceability inventory in that directory's `traceability/` joins 2,578 requirement tags
+from 605 Java test source files to passing cases in the 461 frozen normal-home reports of the same
+client inputs. It finds no unknown tags or unmapped test methods. Of 146 requirements, R-I1 alone has
+no Java tag. R-I1 names an installed proof in both harnesses. Both newly built wrappers reference
+their packaged `first-use.md`, and the two bodies have the same SHA-256
+`f6e882e2bbc96cafeb4406ff1c5419a40635589afc25b3ee27af1f3bc35c5adb`. That comparison establishes the
+shared body. The traceability gate still needs evidence that the passing assertions prove each
+requirement and that the installed receipts cover the required end-to-end behavior.
+
+The two WI-15 E1 installations at `1.0+b08307c76ca2a` also package byte-identical skill bodies.
+Their receipts show start, proposal revision after a conflict, confirmation, development,
+held-out prompt certification and delivery in each harness. Claude Code's native driver reported
+delivery directly. The Codex foreground wrapper timed out before its final report, and public
+target status and the delivered Git patch establish that outcome. The newer shared body differs
+in the initial status check and how it obtains or reuses the harness selection. WI-149's
+installed shared campaign establishes explicit two-harness execution and delivery from a Codex
+owner. The remaining R-I1 check is to observe each installed wrapper ask before starting when the
+user omits harness selection, and retain the recorded selection when reopening a campaign.
+
+The installed Codex missing-selection check failed. The only operator message requested
+optimization of `AGENTS.md`. The owner offered Codex alone and both harnesses, then called
+`start AGENTS.md --harness codex` without another user turn and created unconfirmed campaign
+`20261122T035321Z-1d40c2`. The initial sandboxed launch could not read CAT rules because of the
+masked app-server socket directory. The recorded failure is from the host-launched retry with
+native workspace-write enabled, which read both skill files and exited zero. See
+`temp/r-i1-codex-U3C3Ri/host-owner.events.jsonl`. Claude Code read the same shared body and
+offered all three choices without calling `start` or creating a campaign. See
+`temp/r-i1-claude-jRCs0K/owner.events.jsonl`. Correct the shared skill's turn boundary and
+repeat the missing-selection check before crediting the current Codex flow. The next check must
+also distinguish a user's explicit selection from recovery of a campaign's recorded selection.
+
+The shared skill owns this decision because only the host agent can receive the user's
+conversation reply. A new Codex campaign with no selection must wait, and a new Claude Code
+campaign with no selection must wait for the same reason. A named harness set goes directly
+to the new-campaign path, and an existing campaign uses its durable selection. The harness
+wrappers route to one body. The public launcher validates supplied arguments and retains its
+own documented defaults for direct callers. Put the selection before request-server setup in
+the shared body and make the question end the turn. Verify the turn and absence of a start or
+campaign record, then verify explicit selection and recorded selection at the launcher boundary.
+
+The full client verification passed and both Linux x64 archives match their build checksums.
+Both disposable installations contain the revised shared body with SHA-256
+`03112f031576c4dc077dc78e58e1585f1a68ce5c57c98054c070d525063bfcfc`.
+The first build invocation set `JAVA_TOOL_OPTIONS`, which emitted a line into two process
+test protocols. The passing invocation supplied the temporary-directory property directly to
+Maven. The rebuilt Claude Code profile passed the missing-selection case. Its final reply
+offered Codex only, Claude Code only and both. The native trace contains no request-server or
+start call, and the disposable project contains no campaign directory. Build, install, native
+turn and verifier evidence are retained in `temp/r-i1-skill-build-jcbJQl/`.
+The rebuilt Codex profile also passed on the disposable workspace-write settings used by the
+original test. The fresh profile's first turn stopped on the network-disabled refusal from
+`status`. In the matching test profile, the native turn asked all three choices and ended
+with no request-server call, start call or campaign directory. Both passing receipts are
+`verified-missing-selection.json` under the respective harness directories. The earlier
+Claude Code baseline owner was closed after its native result because it still held its
+background request server. The remaining selection evidence is forwarding a user's explicit
+choice and reopening a saved selection through the revised installed wrappers.
+
+The same two native owners then received "Codex only." and "Claude Code only." respectively.
+Each installed wrapper passed the matching `--harness` flag to `start`, and each campaign
+header retained that harness. The owner IDs match the preceding unanswered turns, and
+`verified-explicit-selection.json` in each harness directory binds the reply, launcher arguments
+and saved scope. The Codex foreground fallback created its campaign before refusing access to
+the disposable CAT state directory. Its wrapper also passed the generic request to improve the
+file as a prompt goal. Claude Code omitted the goal and started its pilot in the background.
+
+Claude Code completed 20 pilot decisions for each of its two tests. The reopened native owner
+used `status` with the saved campaign ID, retained the Claude-only harness, and began its
+reply with the exact saved proposal. The campaign, pilot and proposal hashes remained identical.
+Its `verified-reopen.json` records all three checks. Codex reopened its original owner and
+retried the same campaign without a `--harness` flag. The first retry wrapped the request-server
+command and CAT refused it. The standalone invocation restored the request-server connection,
+and the next `start` returned the same campaign ID and kept the Codex-only harness. CAT
+reached the contract-author launch and refused the missing disposable npm and Maven cache
+write grants. `verified-reopen-scope.json` records this boundary.
+
+The disposable Codex owner then verified create, read and remove access in both cache
+directories and retried through the standalone request server. The same campaign started
+its contract author and resumed through the guard pilot with the saved harness. When the
+fixture controller timed out, the retained pilot held 20 `fact_lookup`, 20
+`short_explanation`, and 16 `paired_facts` decisions, with four pending in the last cell
+and no recorded trial execution failures. The retry reached the pilot in the original
+campaign. A completed pilot and proposal on the reopened Codex owner remain unverified.
+A subsequent reopen reached the original native thread, but its first shell call failed
+before reading CAT session rules. Codex reported that the app-server socket directory
+must be owned by the user with mode `0700`. The pilot checkpoint still held the same
+56 decisions and four pending positions. The native result is in
+`temp/r-i1-skill-build-jcbJQl/codex/finish-pilot.events.jsonl`.
+The approved host launch then resumed the original native thread under workspace-write. Public
+status and the saved header retain the original campaign and its Codex-only harness. The saved
+pilot records all 20 positions exactly once in each of its three tests, with no pending trials or
+failed executions. The owner exited zero and left the campaign unconfirmed. The installed launcher
+reported the saved proposal path. The owner's final reply matched 282 of the 283 proposal lines
+and omitted one sentence fragment about capitalization, hyphenation, and formatting in its evaluator
+rubric. The full verbatim display check remains open. Preserve the finished pilot as selection and
+recovery evidence, and reuse the saved proposal for the display regression. The native turn is
+`temp/r-i1-skill-build-jcbJQl/codex/finish-pilot-host.events.jsonl`. The proposal's SHA-256 is
+`3f032382b372b11e4600912ccbacd592cb71ffd3c38e81db19536e41de5129f5`.
+
+The same owner then reopened the saved proposal through a read-only status call and exited zero.
+Both native tool results contain the complete 28,107-byte Markdown, including line 170.
+Both final replies omit the same 74-character fragment of that line. The installed instruction
+to reproduce the file verbatim matches the current source. The second run reused the first
+reply's conversation context, so it cannot distinguish copying from history from an omission
+that also occurs in a fresh context. Use the long-proposal fixture in a fresh conversation, with
+the same proposal bytes and no previous assistant copy, before changing the delivery procedure.
+The read-only replay is `temp/r-i1-skill-build-jcbJQl/codex/display-proposal.events.jsonl`.
+
+A fresh Codex conversation received the same `proposal_file` and no earlier assistant copy.
+Its first turn read the skill and refused to display the proposal because it had already sent
+progress commentary. Its next turn read the same file and reproduced all 283 lines verbatim
+at the start of the review reply, followed by the request for feedback or confirmation.
+No optimizer command ran in either turn. This shows the omission can be absent without changing
+the proposal file, and it exposed a separate interruption in the review workflow. The shared
+skill now says that earlier progress commentary does not require a new turn. The existing
+long-proposal regression scenario now includes that branch. Require one successful review turn
+on the revised installed skill before closing the check. The two native receipts are
+`display-fresh.events.jsonl` and `display-fresh-retry.events.jsonl` in the same Codex fixture.
+
+Full client verification passed on retry after a transient missing-file error during JAR assembly.
+The revised skill in a fresh Codex installation read the same proposal and completed the review in
+the same turn as its progress commentary. The reply included the full rubric and the review
+question. The byte comparison found two extra trailing spaces on each of lines 248 and 259 and no
+other proposal differences. Keep the exact Markdown requirement open and retain the finished pilot
+and the same-turn review result. The native receipt is
+`temp/proposal-review-BGWGfk/codex/display-fresh.events.jsonl`.
+
+A local CommonMark parse of the two changed lines and their following `Weakest cells:` lines
+shows that the saved proposal separates those fields with soft breaks. The reply's inserted
+spaces make both breaks hard. A blank line between the fields produces two paragraphs without
+trailing whitespace. The native transcript does not establish the model's reason for changing the
+breaks. Fix the ambiguous layout in the shared proposal renderer, verify the field separation in
+the generated Markdown, and use the saved campaign inputs for an installed display check against
+the newly rendered proposal. Keep D147's verbatim comparison and review-question requirement.
+
+The shared renderer now separates those fields with a blank line. The focused assertion failed
+with the old renderer, then all 125 `ProposalTest` cases and full client Maven verification passed
+with the change. The rebuilt Codex archive was installed in `temp/proposal-layout-t5CbVJ/codex`.
+For the isolated display check, keep the original saved proposal intact and give Codex a copy
+with only the two blank lines added. This combines a production renderer regression test with
+a native display test on the long proposal, without scheduling another pilot. It does not by
+itself prove the same installed owner regenerated and displayed the proposal in one turn.
+
+The isolated display turn exited zero. Its reply began with all 28,109 proposal bytes unchanged
+and ended with the review question. No prompt optimizer invocation appeared in the turn. The
+receipt is `temp/proposal-layout-t5CbVJ/codex/display-fresh.events.jsonl`, thread
+`01a204ca-76cd-7282-8ad8-e185caafdadf`. The changed fixture's SHA-256 is
+`05a4ba3a4347659bee66fb72553dd206fac6a6c8cf1639d91f85ab162d16496b`.
+
+The original disposable owner's installer updated the copy in place and the installed optimizer
+JAR matched the rebuilt archive byte for byte. The owner then tried to regenerate the proposal,
+and the installed launcher returned a missing request-server diagnostic. The turn read the old
+proposal and returned a changed copy without asking the review question. The proposal and finished
+pilot files kept their pre-update hashes. This run established installation only. Recover the
+request server for that owner before rerunning the connected check. The transcript is
+`temp/r-i1-skill-build-jcbJQl/codex/proposal-layout-owner.events.jsonl`.
+
+The next owner turn launched the request server and wrapped the optimizer in `run-part` with
+`--background`. The wrapper put the optimizer in the Codex sandbox and CAT refused that mode.
+The following turn used the standalone request server and absolute foreground optimizer command.
+It returned `awaiting_user` and `unconfirmed` for the original campaign and wrote a 28,109-byte
+proposal with the two blank lines. The saved pilot file matched its pre-update hash. The native
+reply asked for review and matched 284 of the 285 proposal lines. On line 172 it inserted a
+backslash inside the JSON schema and rephrased part of a schema description. D147 remains open.
+The successful regeneration and the failed byte comparison are in
+`temp/r-i1-skill-build-jcbJQl/codex/proposal-layout-foreground.events.jsonl`; the generated proposal
+hash is `84b851bc35e3ae1271084fc40e818672fe2d009313629891bf1fbf3449c175ba`.
+
+A fresh connected Codex owner on installed `1.0+b0fc33e2e4643` later stopped at the unconfirmed
+proposal for campaign `20261122T200701Z-5c3a42`. Its completed native reply starts with all 22,596 saved
+bytes and ends with the feedback question. This passes the D147 display observation for this campaign.
+The native transcript is `temp/e7-matched-fixture-lpea8zky/codex-proposal.events.jsonl`.
+`verify-proposal-reply.py` in the same directory verifies the exact prefix and question against
+`codex-first-proposal.md`, retained separately so the campaign's next revision can replace its proposal.
+The owner resumed for the cache probe in the same profile. The normal tool sandbox ran the installed
+`plugin-info`, matched the prepared CLI digest, and wrote and read temporary files in its npm, Maven
+and CAT lock directories. The receipt is `temp/e7-matched-fixture-lpea8zky/codex-cache-probe.events.jsonl`.
+The connected campaign provides the same profile's standalone request-server and nested provider evidence.
+It began before this preflight was added.
+
+The supported stock Codex interfaces inspected expose assistant text as output events. History injection
+supplies model-visible context, and hook output is displayed separately. Claude Code's MessageDisplay hook
+can replace rendered text while leaving the native transcript and verbose view unchanged. A deterministic
+delivery mechanism meeting D147 across both native harnesses remains unverified. Retain the same shared
+native reply check and use the existing passing receipt when it covers the acceptance question.
+
+R-I1 receipt reconciliation: in `temp/r-i1-skill-build-jcbJQl/`, both
+`verified-missing-selection.json` files show all three choices and no start or campaign. Both
+`verified-explicit-selection.json` files show the operator's choice reaching the saved harness set.
+Codex's `verified-reopen-scope.json` and Claude Code's `verified-reopen.json` show the recorded
+scope surviving a reopen with no new campaign. The current assembled skill bodies are byte-identical.
+Claude Code's reopen reply contains the exact proposal prefix and gives conflict-resolution directions,
+then ends by describing what CAT will do after resolution. It does not establish D147's required
+question at the end of the reply. Keep that observation open for the applicable native review path.
+The separate matched E7 Claude Code reply reproduced the complete 28,941-byte proposal. It described
+the prompt certification scopes and ended with the last option, without a question. The shared skill now
+places an explicit confirmation-or-feedback question after the scope list and asks only for feedback
+when the proposal reports a condition that prevents confirmation. Use the saved proposal to verify
+the changed review instruction without repeating its pilot. Full Maven verification passed, and
+both assembled harnesses package the same revised skill body.
+
+Fresh disposable installations replayed the same 28,941-byte saved proposal with the revised skill
+after its artifact digest was verified for each harness. The Claude Code reply reproduced every byte
+and ended with the requested confirmation-or-feedback question. The Codex reply changed one JSON
+schema description at byte 21090 and ended with a generic question. The operator request used for
+both replays asked what to do next, which leaves the cause of the generic question unresolved.
+The replies are in `temp/e7-review-replay-zlwEm8/{codex,claude}/replay.events.jsonl`.
+Both native commands exited zero. The replays exercised review of a saved proposal without
+starting a campaign. Keep the connected E7 blocked-edit warning and delivery checks open, and keep
+the Codex long-proposal reproduction failure open under D147.
+
+The two recorded Codex near-matches changed prose inside the evaluator schema on a single long
+Markdown line. The shared proposal renderer is the component that places the entire schema in
+one inline code span. The completed proposal-read command in the retained Codex replay records
+all 28,941 bytes of the saved proposal, including the 944-byte schema line. The final reply
+first differs at byte 21090. The command record establishes that the read returned the complete
+file. It leaves open what the model received and why the reply changed the schema.
+A model-free comparison prepared a diagnostic copy at
+`temp/e7-schema-layout-rbUnoH/proposal.md`: only line 156 becomes a fenced, multiline schema.
+Both schemas parse to the same JSON value, and all bytes outside that line match. The candidate
+copy has SHA-256 `e46b08a5fdc464beb0cf0bee6b95113a95b3b86312098192f99372888b5ade5c`.
+Use the saved original and this copy for a Codex review comparison with the same installed
+skill, model, settings, and operator wording. Compare the complete reply prefix to the assigned
+file, including the schema, and record the closing question separately. A layout change can
+address the observed copying error only if that comparison supports it. Check for recurrence
+elsewhere in the reply before changing the shared renderer.
+
+The two Codex layout runs, the closed-stdin control, and a short reply probe all emitted
+`turn.completed` with zero input and output tokens and no assistant reply. Their exit-zero
+records establish only that the native command returned. The proposal verifier rejected both
+layout runs because neither contained a completed reply. Keep the earlier Claude Code display
+pass and Codex copying failure. The new receipts in
+`temp/e7-review-replay-zlwEm8/codex/layout-*.events.jsonl` establish no comparison outcome.
+The current tool shell also received HTTP 403 from the configured local gateway's management
+page. That request does not establish the cause of the native turn behavior. Require a native
+reply from the same profile before repeating the layout comparison.
+
+After the two native `plugin-info` smoke checks passed, the serving Codex request server ran the
+two saved-proposal variants with the same freshly built plugin, `gpt-6-luna/low`, and one shared
+operator message. The current inline proposal replay passed: the native reply starts with all
+28,941 proposal bytes and ends with a question asking for feedback or a prompt certification scope to
+confirm. The fenced diagnostic produced a short refusal to display an alleged truncated read.
+Its trace shows the skill reads but no command reading the assigned proposal. The fenced run
+therefore supplies no evidence for changing the shared renderer. This closes the Codex saved
+long-proposal replay observation. Claude Code's unresolved-conflict reopen and the connected
+E7 blocked-edit warning check still require their own outcomes. Root retains both transcripts,
+runner receipts, assigned inputs and exact reply comparison in `temp/d147-served-replay-53BY24/`
+through final reconciliation.
+
+The Claude Code conflict replay reached the serving request server, which refused before starting
+Claude Code. The Codex owner's policy permits writes to the installed Claude marketplace artifact
+that the server uses to validate the launch. Selecting the new plugin as an input does not remove
+that validation dependency. The launcher requires a new owner session whose sandbox denies writes
+to that installed artifact. The saved conflict proposal and shared replay input are ready in the
+same evidence directory. Continue independent Codex acceptance with the serving owner.
+
+The saved proposal verifier now requires a completed reply from the last native turn and the
+applicable question as its exact final line. In
+`temp/e7-matched-fixture-lpea8zky/verified-review-checks.json`, both retained exact replies pass.
+The verifier rejects the Codex schema edit at byte 21090 and the Claude Code conflict reopen
+because its complete proposal is followed by directions without the required question. It also
+rejects an empty Codex turn, a prior reply followed by an empty turn, and a question appended to
+other text on the last line. No new optimizer trial or native reply was generated for these checks.
+
+The shared skill now directs each branch that cannot offer confirmation to put the feedback
+question on its own final line, after the conflict resolutions, model ranking request, or
+explanation. The focused distribution build passed 23 tests. The Codex and Claude Code packaged
+`first-use.md` files are byte-identical, with SHA-256
+`7c7db87249bf0c864eadb4b01429fee8e3a7771967d21257eba8c6548f96b12b`. The native conflict-reopen
+check still must show the complete saved proposal and that closing question together.
+
+The generic optimization request and an analogous request to improve a named instruction
+without describing its intended behavior both omit `--goal`. A request that says how the
+prompt should behave supplies that description verbatim. The decision depends on the user's
+words, so it belongs in the shared skill rather than either harness wrapper or the launcher
+that validates an explicitly supplied goal. The proposed check observes the arguments in
+native turns for both request forms.
+
+The full client build passed after the wording change. Both assembled skill bodies have
+SHA-256 `5fa7db05ea1af752522508bcd9f17262ed78a49e3460860218d416ff56c99e1a`.
+The fresh Codex installation passed the artifact comparison. A disposable request that
+asked to improve the file passed `--harness codex` and omitted `--goal`. The launcher
+stopped at the absent prompt-test configuration before running a trial. Evidence is in
+`temp/r-i1-goal-build-E4ECt3/verified-goal-arguments.json`. After the operator supplied the
+harness in the same native conversation, the explicit-behavior case passed the original
+sentence as one `--goal` argument. CAT refused that start because no request server served
+the fixture. Both traces establish the arguments at the installed launcher boundary.
+
+Root claims the unresolved delegation test phase measurement for gate 6. Its disposable source and
+diagnostic evidence live in this session's `temp/delegation-phase-probe-rAMadO/`; root owns cleanup
+after the final testability disposition consumes the result. The production and checked-in test
+sources remain unchanged. The prior performance reviewers supplied the claim inventories but their
+inspection-only roles do not authorize generating instrumentation. Root prepares and runs the
+diagnostic, preserving assertions, input populations, recovery states and configured parallelism.
+No runtime explanation or performance repair is accepted from the prior whole-case timings alone.
+The first diagnostic compiled its passive test copy with the frozen build's JDK/module path and
+passed all nine selected methods, with methods parallelism and four threads preserved. TestNG's
+13 total entries include four ignored, unselected methods; nine passed, none failed or skipped.
+Dirty-source phase marks measured 712 ms preparation, 321–370 ms for each of three successful
+audits, 748 ms final integration and 12 ms cleanup. Those phases select repeated production work
+for attribution; they do not establish a performance improvement or the earlier build's outlier
+cause. Compiler/run argv, outputs and zero-exit receipts remain in the claimed directory.
+Root also owns `temp/delegation-metadata-probe-QGCbhl/` through that same last consumer, for a
+second disposable copy that attributes the metadata-capability work inside those operations.
+That second diagnostic also compiled and passed all nine selected methods. Its 21 metadata-capability
+calls each took 45–67 ms, so that helper alone does not explain the successful audit durations.
+Root retains both copies and now claims `temp/delegation-jfr-probe-RWkZ9C/` for a profile of the
+same compiled diagnostic classes, with cleanup after the same final testability consumer. This
+profile reuses completed compiler outputs and adds observation; it is not a before/after speed
+comparison and does not narrow the required test parallelism.
+The JFR run passed all nine selected methods. Its retained `mount-attribution.json`, derived from
+the same recording decoded at stack depth 64, identifies 157 of 187 native samples in Linux mount
+enumeration: 133 first reach CAT through `SourceSnapshot.metadataIdentity`, 21 through
+`Delegation.metadataCapabilities`, and three through replay metadata/reconciliation. These are
+sample counts, not exact elapsed-time percentages. Source inspection confirms the first two
+callers obtain a FileStore to determine supported metadata views. This establishes repeated
+filesystem-capability discovery as a measured optimization target. A replacement must preserve
+per-entry metadata, link behavior, different mounted filesystems and failure reporting; no global
+or cross-operation capability cache is authorized merely from this profile.
+
+Root owns `temp/codex-runtime-profile-giD203/` through the final testability disposition,
+then removes it. The unchanged compiled Codex refusal, packaged-role-rules and output-limit
+reproduction cases passed all 15 selected rows under JFR with methods/four-thread scheduling
+preserved; 13 unselected methods were ignored. A disposable helper candidate that creates each
+destination parent once per artifact-copy call remains unapplied. Its six alternating baseline
+and candidate runs each passed all seven role-rule rows, but do not establish an improvement.
+In the last candidate run, TestNG reported 2,484 ms for two methods and 2,973 ms for the suite,
+while the parent's monotonic timer measured only 1,745 ms for the entire JVM process. These report
+durations cannot establish elapsed runtime; their inconsistency's cause remains unknown.
+Do not use them to justify runtime documentation or accept the helper candidate.
+A separate diagnostic compiled copies of the three original Codex test classes with passive
+`System.nanoTime()` wrappers around only the selected methods. Original bodies, assertions,
+inputs, resource cleanup and four-thread scheduling were preserved; production and checked-in
+test sources were unchanged. All 15 rows passed. Method-body timing including resource cleanup
+was approximately 26–264 ms for the eight refusal cells, 104–390 ms for the six role cells,
+and 741 ms for reproduction. Parent monotonic and realtime process durations both measured
+approximately 1,844 ms. Compiler/run commands, zero-exit receipts, reports, timed source copies
+and monotonic observations are retained together. This establishes those focused invocations'
+runtime, not the cause of the earlier full-build outliers or completion of the whole gate.
+
+Root owns `temp/metadata-receipt-probe-vviPYc/` through the final testability disposition,
+then removes it. The performance reviewer narrowed the reuse experiment to the existing private
+`Delegation.metadataCapabilities()` receipt builder: a method-local parent-to-immutable-view-list
+map, retaining per-entry symlink filtering and resetting on every invocation. The earlier proposed
+end revalidation was rejected because it would add a refusal condition absent from the current
+contract. SourceSnapshot identities, capture verification, materialization, restoration and replay
+remain unchanged. Root compiled baseline and candidate copies and one shared passive-timer copy
+of all nine selected test bodies, then ran three alternating pairs with methods/four-thread
+execution. All six runs passed all nine selected methods. Exact wrapper reversal confirmed the
+nine original bodies and the rest of their source were preserved, and checked-in production stayed
+unchanged. Direct baseline JVM times ranged from 5.069 to 5.339 s; candidate times ranged from
+5.086 to 5.129 s. The candidate median reduction falls inside the baseline range of variation;
+this does not establish a performance improvement. The candidate is not accepted or applied.
+Baseline direct method timings confirmed eight cases above one second; the failed-preparation
+case instead took 723–833 ms. Retained `assessment-inputs.json` gives each case's exact timers;
+commands, host/toolchain observations, compiler results and terminal test receipts remain together.
+Gate 6 still needs a justified disposition for the eight remaining delegation cases; no runtime
+explanation is accepted merely from rejecting this one candidate.
+
+The duplicate-test cleanup is accepted. `nonzeroMavenStillPrepares` now changes the candidate
+before the refused audit and checks that no audit was published. After that strengthened check
+passed, its duplicate lifecycle was removed from `probeScopeAndExitAreEnforced`; the remaining
+undeclared-output case is named `undeclaredOutputPreventsPreparation`. The checksum-invalid
+receipt exercise was also removed from `dirtySourceIsFrozen` after
+`preparationReceiptIdentityVariantsReject` passed. All other relocation, extra-file, empty-directory,
+candidate-revalidation, recovery and integration assertions remain. The focused class verification
+passed all 13 methods with zero failures, errors or skips, including with an absent home; root
+accepted the final Surefire report and the zero-finding Checkstyle and PMD reports. Root owns
+the delegated session's `temp/delegation-test-cleanup-tec9ym/` evidence through the final
+testability disposition, then removes it. No timing improvement is claimed from this cleanup.
+The next performance comparison concerns `definitionIdentity`: it currently inventories the
+whole project once for each present definition. A disposable candidate may use one complete
+inventory per invocation, preserving all-absent behavior, unsafe-entry refusals, metadata and link
+handling, and fresh observation on later invocations. Acceptance requires unchanged identities
+and failures on equivalent inputs, detection of changed definition bytes or metadata, passing
+behavioral checks, and an improvement beyond measured variation under unchanged parallelism.
+The disposable comparison completed six runs, each passing all 13 selected methods, in session
+01a1dcff-b3c2-7c11-9e7f-2a478d7b5d6d's
+`temp/definition-inventory-comparison-58HqHr/comparison-summary.json`. Its timing comparison is
+invalid: observed one-minute system load changed from 4.70166015625 to 6.119140625 across the
+runs. The timing values therefore establish no performance result. The candidate remains
+unapplied; a comparison under matching conditions is required before performance acceptance.
+The successful method executions establish only those individual checks, not complete identity
+and failure equivalence. Root owns this evidence through the final testability disposition,
+then removes it. The remaining runtime explanations and gate 6 are still open.
+
+The feature is complete only when every gate below passes on the final tree. Record each gate as passed, failed or
+unrun; an unrun gate is unmet.
+
+The latest whole-client clean verification is retained in this session's
+`temp/final-runtime-gate-RKSNKG/`. Its terminal receipt records exit zero; the 450 frozen Surefire
+reports contain 5,941 tests, zero failures or errors and six PowerShell-related skips. All 20
+frozen Checkstyle/PMD reports have zero findings. The captured source manifest remained unchanged
+through the build. Every report records the invocation's build-temp and absent-home directories,
+and the home remained absent. Cache reuse was disabled only for this required fresh execution;
+the invocation rejected inherited JAVA_TOOL_OPTIONS and used MAVEN_OPTS and argLine for JVM
+scratch configuration. This passes gate 1 and the absent-home execution portion of gate 6 for
+the captured tree. The 16 cases at or above one second are listed in report-summary.json;
+their current documentation and remaining testability obligations still need disposition.
+Root retains this invocation through final traceability and testability acceptance, then removes it.
+The earlier attempted launch left no invocation files or Maven process; root continued the same
+recorded identity and retained its command and terminal receipt rather than treating that attempt
+as a build result. The refreshed AST extraction in its trace-audit directory completed against
+those frozen reports: 580 test sources, 139 requirement IDs and 2,473 passing tagged-method
+mappings, with no unknown tags. R-I1 still has no passing tagged Java method; its declared proof
+requires installed-harness E receipts. This execution inventory leaves gate 2 open for semantic
+assertion adequacy, proof-tier reconciliation and those receipts.
+Gate 3's current static-source audit passes: the review covered all 580 compiled Java test
+sources and 28 reactor POMs. Direct children are fixture programs or controlled packaged-boundary
+checks; requested-session and harness starters inject process launchers; public routes refuse
+before launch or use the test broker. No native test group or Maven profile remains. The decisive
+source observations and scope extraction are in session
+`01a1dd4c-b8e8-7212-9aa4-e39f23170d57`'s
+`temp/final-java-process-audit-j0eFtC/report.md` and `scope-results.txt`. This is static-source
+evidence, not a runtime process trace or acceptance of the other testability clauses. Root retains
+that audit through final gate-3 acceptance and owns cleanup after its last retained consumer.
+
+The bounded 16-row runtime documentation disposition is accepted from session
+`01a1dd4f-fdb8-76f2-bda4-f688037b3f9c`'s
+`temp/current-slow-test-explanations-poJJ6P/report.json`. The current delegation, driver and
+installer cases already explain their retained work; the real process checks are boundary
+integrations. Two method-local paragraphs now explain the large included-history input and
+the complete source population checked by onlyMainCreatesSleepingPause. The working-reference
+driver paragraph now names its required transitions without attributing elapsed time to class
+loading. Current whole-case timings do not establish those timings' causes or a speed improvement.
+`temp/runtime-docs-n6DmvZ/verification.json` proves that these three files changed only in Javadoc;
+all executable statements and requirement tags remain identical. The supported whole-client
+verify then returned zero with normal build-cache reuse enabled and the absent home preserved;
+its command, diagnostics and terminal receipt are retained beside that equality check. This
+closes the current slow-case documentation follow-up, not the remaining qualitative testability
+audit. Root owns both review and edit evidence through final gate 6 disposition, then cleanup.
+
+The remaining gate-6 source review now has two independent read-only owners:
+`build_testability_closure` reviews the six build-test sources, and
+`delegation_testability_closure` reviews the seven delegation-test sources. Their decision is
+whether these added prerequisite families satisfy the §8 claim/boundary, fake-contract and
+isolation requirements, or need a concrete repair. They reuse the completed no-model and runtime
+documentation reviews and frozen passing reports; neither owns source edits or a build slot.
+Root accepts each bounded result, assigns only evidence-backed repairs, and retains their
+reports through final gate 6 disposition before cleanup. These claims do not pass the broader gate.
+
+Both bounded reviews completed with concrete testability gaps. Their repair contracts are
+session `01a1dd59-a3fb-7372-8af4-e3c4156de61d`'s
+`temp/build_testability_closure-vWIp2b/amendment.md` and session
+`01a1dd59-d463-7063-983f-ebc1ff3b0973`'s
+`temp/delegation_testability_closure-khhLSR/amendment.json`. Root accepted their decisive
+observations: receipt cases masked identity guards with invalid checksums or malformed data;
+repository assertions inspected scripted Git answers; candidate verification lacked observed
+input bytes; synthetic process fixtures and CLI directories lacked required isolation or cleanup;
+and worker doubles supplied descendant termination independently of CAT's stop requests.
+The build CLI also used a real child solely to deliver a decided failure-mapping input.
+
+The delegation fixture/receipt/candidate cluster is verified in the shared tree: 23 selected
+tests passed with zero failures, errors or skips, and current common/cli quality reports have
+zero findings. Its decisive terminal and report summary are in session
+`01a1dd6b-6c64-7b80-835a-1ff913e04d99`'s
+`temp/delegation-fixture-repair-final-ogHZFJ/`. The repository request cluster is also verified:
+its selected test passed and configured quality checks passed, recorded in session
+`01a1dd7f-8a6a-76b3-b23f-8d4ea28573ee`'s
+`temp/repository-request-evidence-final-hqfgk6/`. These were exclusive serialized writers;
+root preserved the existing dirty source. The repository test now observes outgoing clone
+requests and their isolated environment, while the other cluster observes candidate bytes,
+re-signs semantic receipt variants and owns process state per fixture. Their combined family
+gate remains unrun. The three build repair clusters remain unimplemented. Root owns these
+artifacts through combined acceptance and final gate 6 disposition, then cleanup. These edits
+invalidate the earlier clean build as final evidence for the changed tests; a fresh whole-client
+gate follows integration of the remaining decided repairs.
+
+Build repair cluster C is verified: terminalPendingRelease now reconciles the unchanged valid
+receipt against the changed ledger reservation identity before separately testing malformed
+receipt rejection. Both refusal/held-reservation outcomes and the matching positive control
+pass in the four-case BuildReservationsTest suite, with no failures, errors or skips and zero
+common/cli Checkstyle or PMD findings. Root retains the command, terminal receipt, frozen XML
+and summary in `temp/reservation-identity-ZHti2Q/` through final gate 6 disposition, then removes
+them. That receipt predates the following completed integration.
+
+Build clusters A and B are now verified and accepted. Cluster B's 20 selected tests pass with
+zero quality findings; its completion report and decisive terminal receipt are in session
+`01a1dd8e-c3a0-7272-a8c6-a660978ae1f7`'s
+`temp/build-cli-testability-1PzFNh/` and `final-focused-2/`. The CLI failure mapping uses a
+controlled batch result, persistence assertions remain in BuildAdmissionTest, and CLI fixtures
+own their directories. Cluster A's seam-only 15-case gate passed before fixture migration;
+its final 19-case gate and quality checks pass in session
+`01a1dda5-8ef3-72d2-9fc5-f1d45fcf8571`'s `temp/build-stop-final-xBwKfv/`.
+The worker retains its identity guard and requests each retained child's stop independently
+of root termination. The shared fake/system request contract observes selected-actor exit
+and unrelated-peer survival; its real children are owned leaf fixture JVMs.
+
+The combined build and delegation gate passes all 143 selected tests, with zero failures,
+errors, skips or common/cli quality findings, in `temp/combined-build-delegation-x7dev18h/`.
+The current whole-client clean gate then passes: 452 suites, 5,945 tests, zero failures or
+errors, six skips, and zero findings in 20 Checkstyle/PMD reports. Its frozen reports,
+source manifest, command and terminal receipt are in `temp/final-isolated-clean-p3iu7k7m/`.
+Both HOME and user.home point at the same nonexistent directory, which remains absent;
+MAVEN_USER_HOME directs the wrapper to its existing cache separately. Source inputs stayed
+unchanged through verification. This supersedes two intermediate clean runs: the first
+omitted HOME isolation, and the second allowed the wrapper to create that home. Neither
+intermediate run proves the home-isolation condition.
+
+Root owns these artifacts through final gate 6 and goal acceptance, then cleanup. Gate 1
+passes on this source tree. The home-isolation clause passes; broader gate 6 and semantic
+traceability still need their final reconciliation. Installed-harness E receipts, remaining
+design mappings, documentation completion and the final standalone-codebase transition
+remain separate required gates.
+
+The final changed-proof reviews close all four original build findings and all four original
+delegation findings, with no new material findings. Their decisive source observations and
+execution reconciliation are session `01a1dd59-a3fb-7372-8af4-e3c4156de61d`'s
+`temp/build-testability-final-g0HuBk/closure-report.json` and session
+`01a1dd59-d463-7063-983f-ebc1ff3b0973`'s
+`temp/delegation_testability_closure-khhLSR/closure.json`. Root accepts these bounded closures
+and reuses the unchanged earlier audit dispositions. The new real stop-contract launches
+preserve gate 3's no-model condition: they are owned BuildChild leaf fixtures. The two real
+adapter cases and retained modular-main case have documented boundary reasons for their
+at-least-one-second final timings. This closes the concrete build/delegation testability
+repair queue; the complete gate-6 disposition must reconcile these receipts with the unchanged
+§8 evidence rather than repeat their source reviews. Root retains both reports through that
+last consumer, then cleanup. The final requirement execution inventory is being refreshed
+against `temp/final-isolated-clean-p3iu7k7m/reports`; it remains separate from semantic adequacy.
+
+That refresh is complete and accepted. Session `01a1ddcf-b2cc-7dc1-b309-8770d8304259`'s
+`temp/trace-refresh-lZCDTr/audit/receipt.json`, `method-traceability.json` and
+`method-issues.json` establish 585 source files, 452 final reports, 139 requirements,
+2,473 passing tagged-method mappings, no unknown tags and no method attribution issues.
+Only R-I1 lacks passing tagged Java evidence; its declared proof is E in both harnesses.
+The shared-optimizer refresh at `temp/shared-trace-CEX28C/audit/` used the 461 reports from
+the post-teardown local verification. It maps 2,569 passing tagged methods across 605 test
+sources and 146 requirements, with no unknown tags or method attribution issues. The four
+new WI-149 requirements have 9, 6, 10 and 6 passing Java method mappings respectively.
+R-I1 remains the only requirement without passing tagged Java evidence, and the WI-149
+installed campaign receipts remain open.
+After the pilot freshness fix, `temp/shared-confirm-final-GSnk8G/traceability/` maps 2,578
+passing tagged methods using 461 reports, with no unknown tags or method attribution issues.
+The test source hashes match `408cfe7a4`. R-L6 through R-L9 have 10, 9, 11 and 10 passing mappings
+respectively. The required native receipts remain open.
+The delta through `186c6e3ea` contains only the two fixture repairs. All other test-source
+hashes match the previous audit. All four mappings in changed sources point to the same
+requirement tags and passed in fresh reports. The six affected suites totaled 262 tests with
+no failures, errors or skips. Their reports record the absent Java home, and the shared
+location for `HOME` and `user.home` stayed absent. The count of 2,578 passing tag mappings
+and the native evidence requirement for R-I1 are unchanged.
+Evidence: `temp/fixture-repairs-absent-home-MFLM84/traceability-delta.json`.
+The original extractor inputs were recovered from session
+`01a16de4-2163-75d0-9e45-481a1850fb3e`'s `temp/tagged-method-audit-xkl06G/`;
+generated namespaced extractors were not substituted for those inputs. Root retains the
+new inventory through final traceability acceptance and owns its cleanup. The next unmet
+acceptance work is the semantic assertion/proof-tier reconciliation and the required native
+receipts, including the still-pending usage measurement. No inventory count passes those gates.
+
+## Build and acceptance records
+
+The current worktree passed the complete Maven verification with cache reuse enabled.
+`temp/current-build-Sghkuf/` retains the terminal exit and identical before-and-after client
+source manifests. Compared with the absent-home receipt, only the packaged expensive-verification
+rule changed. Both generated distributions contain identical new guidance and route to it
+from their testing and build rules. The two Linux x64 release archives contain the same
+rule, route, and shared optimizer skill body as their generated runtimes.
+`temp/current-build-Sghkuf/release-content.json` records the archive and member hashes.
+
+Gate 3's static audit passes at `809aae7f1c5932bc52063bd8188679826a792d23`. The audit covered 600 tracked compiled
+Java test sources and 28 reactor POMs. Compared with the retained source manifest, it matched 348 test sources and
+22 POMs byte for byte, and reviewed 219 changed and 33 new test sources, six changed POMs, and the production launch
+seams. The changed process paths launch owned shell, Java, and fake CLI fixtures. No real runner, native harness,
+or model launch enters the Java tests, and no native test group or Maven profile remains. This audit is scoped to
+the named commit. The delta through `2bff909e7` changes four runner classes and two test classes, adds no
+process entry point or requirement tag, and exercises the nested launch with a test-owned harness.
+The next commit, `0fc33e2e4`, changes only the bundled runner rule. The Java test and reactor audit
+applies through that commit.
+The five-platform snapshot at `a57fc5edb` changes 43 Java test sources and no reactor POM. Its
+test launch seams use recorded adapters, in-memory session ports or owned fixture processes.
+The delta and the inventory of all 28 reactor POMs are in `temp/shared-no-model-audit-eGMaD4/`.
+The same snapshot passed local verification with both home settings pointing to an absent
+directory. The directory remained absent at command exit and all 459 retained reports record the
+requested Java home. Two methods requiring `/sys` were excluded, and a subsequent focused check
+replaced two reports. Evidence: `temp/shared-absent-home-Sb2ahn/report-summary.json` and
+`verify.log` in that directory.
+The bundled-runtime commit `b4060268f76f44a6f63633eab116037218577e42` changes four Java test
+sources and no reactor POM. The runner test passes a file-copy stub for Codex installation, the
+installer test uses the recording integration, and the other test changes inspect fixture files
+and archive entries. The Java tests add no native harness or model launch. The live launcher and
+resume checks run separately through the installed artifact.
+The four passing methods are listed with their Surefire reports in
+`temp/wi146-native-bundled-update-Arm10C/build-evidence/bundled-runtime-test-audit.json`.
+The delta from that commit through `08307c76ca2a5f9449b99479c6cf2dbdf1b237f0` changes no reactor POM
+or production Java source. Its only Java test diff adds Terra to the expected ranking and updates the
+expected source date in `CodexProfileInventoryTest`. The test still supplies the recorded inventory
+through its injected launcher. The other changes are packaged resources and Markdown rule scenarios.
+Gate 3's source audit therefore covers the integrated commit.
+The later audit compares the frozen-judge build's audited inputs with the clean manifest
+in `temp/e5-spawn-release-build-niynGZ/source.after`. The manifest still matches the live
+client sources. The eight changed Java tests use saved events, a fixture transcript, an
+in-process Git fixture on a refused launch path, or Javadoc changes. The production changes
+record a child-launch event and update the evaluator version. All 28 reactor POMs are unchanged.
+The Java test and reactor audit covers the current manifest.
+The local clean-build precheck could not find `/sys`
+in either shell environment. The next isolated Linux workflow is prepared to run the uncached clean build with an
+absent test home and retain its Surefire XML for traceability; its template and checker are under
+`temp/wi146-clean-trace-o9dZ7L/`.
+
+### Current semantic reconciliation and repair frontier
+
+The five-platform clean build for client snapshot `05a2b1f21` passed on both Linux and both macOS targets.
+Windows failed in `CodexRunPartTest.streamsFirstLineBeforeSavedCommandExits` and
+`CodexRunPartTest.streamsFirstLineWithoutThreadBudget`. Both tests timed out waiting for the first line.
+[Build 44927166262](https://github.com/holdmyspot-com/cat/actions/runs/44927166262) used the same workflow,
+build settings and shell test commands as the passing rehearsal at `186c6e3ea`.
+The first-line assertions and latch expected LF only. A packaged Linux `run-part` probe forced CRLF,
+received `first\r\n` before the child exited, and showed that the LF-only match rejected those bytes.
+The test change uses the existing platform line separator for the child's output. Focused Linux verification
+reported 38 passes and one Windows-only skip. A connected `windows-2025` worker reproduced both original
+timeouts with Git Bash and Zulu 27, verified the test patch's checksum, and then passed all 39 focused tests
+in the same checkout. Full Maven verification could not find `shellcheck` on its launch-time `PATH`.
+Bats rejected a drive-letter path during test discovery. The diagnostic shell ended and retained both failed
+checks. [Windows diagnostic run 44928867621](https://github.com/holdmyspot-com/cat/actions/runs/44928867621)
+The follow-up Windows worker verified and applied the same test patch before signaling readiness. GitHub Actions
+installed the regular Windows CI tools. Maven `verify` and all six regular Bats suites passed in the CI job's Git
+Bash. The diagnostic shell exited and the job completed cleanup. The uploaded `windows-session-result` artifact
+records all three step outcomes and the shell exit. [Windows follow-up run 44933031323](https://github.com/holdmyspot-com/cat/actions/runs/44933031323)
+Clean verification passed on all five platforms at client snapshot `189773d673a7dfb5d27b2c91bdcd294d66fe88aa`,
+which adds only the test fix to the first clean snapshot. [Build 44934122595](https://github.com/holdmyspot-com/cat/actions/runs/44934122595)
+The verification workflow retains failure reports only. A separate Linux job checked out that exact commit, passed Maven
+verification, and uploaded both Linux archives with the commit stamped into the distribution. Both downloaded archives
+matched their published checksums. The disposable Codex install reported `1.0+b189773d673a7` and matched the archive's
+files, alongside the installer's generated `bin/aot` directory. [Archive build 44935184673](https://github.com/holdmyspot-com/cat/actions/runs/44935184673)
+The source delta, receipts, CRLF probe and worker logs are in `temp/shared-current-clean-HZUd1b/`.
+The same directory's `no-model-test-delta.txt` audits all four Java test files changed from `186c6e3ea`.
+The E5 replay uses a recorded app server, the broker uses a scripted child, the proposal uses static
+fixtures, and the streaming tests run only shell commands that print controlled output.
+
+The integrated local `verify` stopped at two build-admission tests and the scenario inventory check.
+The inventory check identified two repeated-scenario fixtures that omitted required variables. Both fixtures
+now vary an input used by their scenario, and all 13 `RegressionScenariosTest` cases passed on the
+focused rerun. The same two build-admission checks also failed on base `0fc33e2e4643` in this
+tool sandbox, which has no `/sys`. Both failures report OSHI's missing system path.
+The three invocation logs are in `temp/integrated-verification-RFZl4M/` under session
+`01a1f722-8002-7742-8a1f-0d65e844b167`.
+Build run `44860561301` passed on all five platforms for snapshot `6a1791ec19b8d5e3371c93650f6c825e84fb537a`
+on `rehearsal/integrated-verify-b4fbaa41`. The isolated Git index includes the 40 changed source and test paths
+under `client/`. The snapshot manifest and push receipt are in `temp/integrated-hosted-verification-scvPqc/`.
+
+Linux build admission now gives OSHI an empty temporary sysfs root when the default `/sys` is absent.
+The modular CLI and real process-tree checks reproduced the initialization failure before the change and
+both passed afterward. The current worktree passed the full local Maven `verify` with neither check
+excluded. The Codex and Claude bundles from that build each ran the modular build-admission reconcile
+operation with `/sys` absent and removed their temporary root at JVM exit.
+An uncached `clean verify` then ran with `HOME` and every test JVM's `user.home` pointing to the same
+nonexistent directory. The 461 reports contain 6,344 tests, zero failures or errors, and one skip.
+Both OSHI integration checks passed. The directory remained absent and the client source manifest
+matched before and after. The log, manifests and `report-summary.json` are in
+`temp/oshi-absent-home-OIYf7R/` under session `01a1f722-8002-7742-8a1f-0d65e844b167`.
+The traceability refresh joined 605 compiled Java test sources with all 461 frozen reports.
+All 2,578 requirement-tag comments mapped to passing tests, with no unknown IDs or unresolved
+mappings. The current inventory has 146 requirement IDs. R-I1 is the only one without tagged Java
+evidence and explicitly requires installed proof in both harnesses. R-L6 through R-L9 each map to
+passing tests. The source hashes and per-method results are in `trace/method-traceability.json`
+under the same proof directory. This verifies execution attribution. The native receipts and
+the review of what those assertions prove require their own evidence.
+
+The latest absent-home build confirms the tag mappings on the current source. Its 461
+Surefire reports contain passing cases for all 2,578 tagged comments. The verifier matched
+600 compiled test source hashes to the build manifest and matched the other five to their
+verified Javadoc-only edits. Of the 146 requirement IDs, only R-I1 has no Java tag because it
+requires installed skill evidence in both harnesses. All tag IDs are known. Root retains
+`temp/final-g2-trace-t1Ljwp/method-traceability.json` and
+`source-and-report-verification.json` for the final traceability and native receipt review,
+then owns cleanup.
+
+The later build that includes Codex app-server delegation evidence matches 603 of 605
+test-source hashes in that Gate 2 ledger. The two changed sources are `CodexEvidenceTest`
+and `CodexTrialRecordTest`. The bounded review found all 314 tags across the eight audited
+suites still attached to the same requirements and methods. All 312 attributed cases passed
+in the current primary reports. The two changed mappings cover R-E21, where a recorded
+delegation is attributed once as `spawn_agent`, and R-C9, where the recorded call drives the
+tool-used and tool-unused checks. E5, E7 and R-I1 still require separate installed evidence.
+The exact updated source and report hashes, tag coordinates, and passing cases are in
+`temp/gate-2-delta-3Yq5RO/traceability-delta.json`. The delta binds the two reports from
+the isolated absent-home build to the preceding ledger and verifies that all 605
+test-source hashes match the current worktree.
+
+A clean build of the same app-server sources in an isolated checkout passed 6,344 tests
+with zero failures or errors and one skip. All 461 Surefire reports used a nonexistent
+Java home, that directory remained absent, and both checkouts matched the input manifest.
+The initial fixture invocation added a JVM startup banner that interfered with process
+readiness assertions. Passing the home and temp settings directly to Maven and Surefire
+resolved it, and both affected fixtures also passed in the full run.
+`temp/e5-absent-home-WxUIsG/report-summary.json` retains the manifest and receipt.
+
+The review of the shared campaign checked the following assertions against the frozen passing reports:
+
+- R-L6. `OptimizerCoreTest` starts a direct CLI campaign with the owning harness when selection is
+  omitted. An explicit change on resume returns a refusal, preserves the saved campaign bytes and
+  sends no further requests. A peer-only campaign keeps its original owner and resumes with only
+  the recorded peer as the harness. The installed skill's first-use question still requires native evidence.
+- R-L7. `GuardPilotTest` measures two distinct harnesses and retains the unchanged pilot records
+  exactly when a peer runtime changes or the other harness's prompt dependents change.
+  `OptimizerCoreTest` refuses confirmation after an evaluator version change without modifying either
+  saved record, then refreshes the affected peer pilot before allowing confirmation.
+- R-L8. `DriverTest` dispatches every required development cell with the same working snapshot
+  and records each result under its original trial key. `CommitGateTest` refuses when either
+  harness has 99 outcomes even if the other has 101, and admits the tested case at 100 each.
+- R-L9. `CommitTest` freezes one attempt, candidate, cell union and formal budget.
+  `SharedPromptCertificationTest` withholds delivery after only one harness passes, reopens the same
+  attempt, retries only the interrupted trial on the same snapshot and writes one certificate
+  with both harnesses' cells after both pass. `StatusReportTest` verifies distinct per-harness
+  counts and weakest cells. Installed joint prompt certification and delivery remain open.
+
+The G3 report reconciliation found all 40 previously accepted statistical methods in the current
+reports. Two additional methods verify the shared formal budget and per-harness weakest profiles.
+All 53 reported cases across those 42 methods passed. `trace/g3-current-methods.json` records the
+report hashes and the seven changed test classes. A comparison against the earlier reviewed
+source found unchanged bodies for the 40 retained methods, including the inherited file-store
+test. The review also found conflicting descriptions of the evaluator in the design. The shared
+campaign uses its owner's frozen evaluator for every harness. The status claim now explicitly
+names that harness. The two targeted tests failed on the missing attribution before the correction.
+The complete 77-case `StatusReportTest` suite passed after it, including the single-harness claim
+and the shared claim with distinct weakest profiles. Full uncached local `clean verify` then
+passed 6,344 tests with zero failures or errors and one skip. All 461 test reports record the
+nonexistent Java home. The home remained absent and the client source manifest matched before
+and after. `temp/frozen-judge-clean-4EkNr6/report-summary.json` retains the verification receipt.
+
+Gate 3's source audit now covers that same local source manifest. It reviewed the 44 changed and
+five added compiled Java test files against the previously audited base, including harness,
+broker and hook dispatch. The tests use recorded adapters, controlled process fixtures, or
+in-memory ports at those boundaries. The 28 reactor POMs are unchanged and define no native
+test profile or group. The inventory covers all 605 compiled Java test sources.
+`temp/frozen-judge-clean-4EkNr6/java-model-launch-audit.json` retains the launch-boundary review
+and the source manifest hash.
+
+The current compiled-test and reactor inventory retains all 605 Java test paths and 28 POMs.
+Every POM is byte-identical to that audit. Eleven test files changed. The recording and
+diagnostic assertions read fixed inputs, and the result-copy cases use local directories.
+The new served-harness check delegates through `RequestingNestedSession` to
+`FakeHarnessCli`. The optimizer CLI cases use `SessionScript`, and the driver cases use
+`FakeSessionPort`. Three process-fixture files changed only explanatory comments. The
+native owner probes run outside Java verification. The input comparison for this Gate 3
+refresh is retained in `temp/r-i1-skill-build-jcbJQl/no-model-scope-delta.json`.
+
+The next Gate 3 source audit found seven changed Java tests, no changed POMs, and no additions or
+removals across the 605 test sources and 28 POMs. The two harness contract suites replay recordings
+or use scripted bridges. The Codex prompt-source test reads recorded events. The two CLI suites
+use fake session ports or a fake harness CLI. The delivery and proposal tests use local files and
+constructed inputs. These changes add no live model use to the Java tests. Root retains the
+source hashes and path inventory in `temp/gate3-final-delta-qwHBSE/` through final reconciliation.
+This covers the source audit on the current test inputs. Final clean verification remains open.
+
+The Gate 3 audit of `d05e202d6` (read-only reviewer, 2026-11-28) took `61db750d6`, the tree of the audit above, as its base.
+`git diff --name-only 61db750d6..HEAD -- 'client/**/src/test/**' '**/pom.xml'` lists 321 files at `d05e202d6`, all within the
+whole-tree scan of 669 test sources and 32 POMs; `client/pom.xml`'s only change in that range removed a profile. No test launches a
+model, a model runner or a harness: the 28 `ProcessBuilder` test files start only child JVMs, `cat`, token programs, shell fixtures
+and Git, the Codex hook tests build commands against an empty `codex.exe` without starting it, and no native-only group or profile
+exists. Gate 3 passes on `d05e202d6`; `c3a414fbc` adds only `CommandProcessContractTest`, a process double. Recheck only the delta
+of later commits.
+
+The current absent-home build also passed all 22 `TestabilityAuditTest` checks, all 31
+`HarnessCapacityTest` checks and all 19 `CapCalibrationTest` checks. The reactor configures four
+test threads with method parallelism. The source audit checks the restrictions on static and test
+fields, sleeping paths and production Git construction. The optimizer's test sources still call
+the real calibration only from `CapCalibrationTest`.
+
+The §8 Git ownership check passed on a fresh uncached full build with the absent home. The
+focused Codex routing fixture originally launched one real `git check-ignore` when it
+created its owner's session directory. The fixture now opens that session during setup
+through its existing test dependency, as an already-started owner would. All three focused
+cases passed with zero Git launches after the change. The full build passed 6,344 tests with
+zero failures or errors and one skip. All 461 reports used the absent Java home, the
+directory stayed absent, and the before and after client source manifests matched. The
+verifier assigned all 587 logged Git launches to the allowed test fixtures or the
+distribution build's revision lookup. An earlier process trace also attributed all 64
+observed Git-internal launches to the Git processes of three allowed fixtures.
+`temp/git-ownership-audit-N0Ndtl/` retains `route-red.tsv`, `route-green.tsv`,
+`final-operation-summary.json` and `git-implementation-children.json` through final
+acceptance. Root owns cleanup after that review.
+
+The same build reported 32 executed cases at or above one second. The inherited real-process
+cases in `SystemBuildProcessStopsContractTest` carry their setup rationale on
+`BuildProcessStopsContract`. `DriverTest.weakRoundSharesWorkingReference` also documents the
+reason on its declaration, above the requirement tag. Five `OptimizerCoreTest` methods
+(`measuresBothHarnessesFromCli`, `resumesPeerOnlyPilotFromCli`, `resumeRefusesGoalAddedToNone`,
+`resumeRefusesPermissionsAddedToNone` and `resumeRefusesPermissionsRemoved`) and
+`DriverTest.sharedHoldLeavesOtherHarnessRunning` now explain the saved campaigns, pilots,
+and execution states their assertions require. The two cases of
+`NestedSessionManagerTest.stoppedRunnerRecordsNoEnd` and
+`StartupCacheTrainerTest.stoppedTrainingLeavesNoCache` exercise live fixture process
+termination. `SessionSlotsTest.refusesRetainedSlotThatCannotResume` exercises reacquisition
+and refusal against a real retained directory. Their Javadoc now explains those boundaries.
+The audit directory retains the whole-case timing inventory
+(`final-surefire-timing-annotations.json`) and the exact comparison with the preceding build
+inputs (`timing-javadoc-only.json`), which found nine Javadoc-only insertions across five test
+sources. The next integration build verifies those documentation changes.
+
+Root accepted the four bounded semantic reviews of all 139 requirement rows against the unchanged
+`final-isolated-clean-p3iu7k7m` source and frozen passing reports. These reviews establish what the
+assertions prove; the earlier 2,473 passing tag mappings alone did not establish semantic adequacy.
+The decisive per-clause observations and frozen-method joins are retained in these session artifacts:
+
+- `01a1dddd-a861-74d3-a835-6ba56a027f2d/temp/semantic_statistics-Cnpoc4/statistics-development-formal-semantic.json`
+  covers 40 statistical, development and formal rows.
+- `01a1dddd-c1df-7f30-9b66-ff0e8629e43e/temp/semantic_execution-EFbHAg/semantic_review.json`
+  covers 29 execution and reporting rows.
+- `01a1dddd-dede-7583-90fd-95eb0ea4dd40/temp/workspace_semantic_review-UImDSU/report.json`
+  covers 29 workspace, measurement and lifecycle rows.
+- `01a1dddd-f322-7a81-a742-93632d7f510f/temp/semantic_contracts-dhXTGc/semantic-review.json`
+  covers 41 contract, interface and testability rows.
+
+All seven local repair outcomes below are accepted. Their focused behavioral receipts and the
+current complete clean run reconcile the affected local semantic clauses; native proof remains.
+
+1. R-D10/R-D17: locally repaired and accepted. Every changed guidance hunk requires a confirmed
+   dissimilar test ID. Missing and unknown IDs reject submission; explicit null remains readable
+   in a rejected diagnosis. The behavioral red demonstrated missing validator violations and
+   erroneous candidate prompt certification. The final five-class gate passed 414 invocations with no
+   failures, errors, skips or quality findings, including actual Driver retention/retry and
+   delivered prompt/schema checks. Evidence: session `01a1de21-4fa9-7bd0-a23a-19b361dc9323`,
+   `temp/s1-missing-dissimilar-keHMnu/completion-report.md` and retained reports.
+2. R-D20: locally repaired and accepted. Nine `RaceDecisionTest` cases establish failure-count
+   priority, edit-size priority, earlier-attempt final ties, and all four racer/cell 99/100
+   boundaries while excluding a predropped racer. The focused verify passed with no failures,
+   errors, skips or quality findings. Evidence: session `01a1de0e-39ab-73c3-87b2-8c308f9b6926`,
+   `temp/race-cap-evidence-jmFxQD/completion-report.md` and retained reports.
+3. R-D20: locally repaired and accepted. `TrialAdoption` now requires the expected-outcome tool's
+   failure policy, as well as every explicit assertion's, to be FAIL before granting six slots.
+   `StalledDevelopmentTest.raceSlotsFollowToolEligibility` derives and consumes the slots through
+   production transitions for five tool configurations. Its behavioral red received six rather
+   than three slots for expected-outcome judgment; all five configurations pass after correction.
+   The focused three-class gate passed 24 tests, with no failures, errors, skips or quality findings.
+   Evidence: session `01a1de03-50e8-7130-b540-e8041e595740`,
+   `temp/race-eligibility-OCYag8/completion.md` and retained red/green reports.
+4. R-E12: locally repaired. `StatusReportTest.jsonStatusHasNoForecast` now checks the actual quoted
+   snake_case JSON keys token_total, time_estimate, completion_probability and remaining_time.
+   Its focused reactor verify exited zero. Evidence: this session's
+   `temp/status-forecast-repair-stkgxF/terminal.txt` and `build.log`.
+5. R-M6/R-M2: locally repaired and accepted. Prompt certification parameters and new history records
+   retain the exact control margin. Format-one absent margins have the defined historical 0.05
+   value; malformed present values reject. Applicability uses the retained claim, and append
+   preserves earlier claims. The missing-field behavioral red preceded production changes.
+   The seven-class verify passed 311 tests with no failures, errors, skips or quality findings.
+   Evidence: session `01a1de42-31ac-7041-9796-5698d5516338`,
+   `temp/margin-claim-zegQKW/completion-report.md` and retained reports.
+6. R-W14: locally repaired and accepted. A behavior-preserving removal seam permits both project
+   deletion failures with another session independently active. Tests prove admission stops,
+   active work drains, the passing checkpoint survives, and the original exception propagates.
+   Both failure rows rejected swallowed-error and immediate-throw mutations; restored verify
+   passed 41 tests with no failures, errors, skips or quality findings. Evidence: session
+   `01a1de58-a5c9-7383-b935-d9cc3c8152b5`,
+   `temp/pilot-deletion-failure-BkyEVH/completion-report.md` and retained reports.
+7. R-C26: locally repaired and accepted. `RunnerSessionsTest.authorTimeoutKeepsPartialDraft`
+   exercises actual timeout/stop/join/bridge cleanup and terminal pruning, with keepRun derived
+   from the real --keep-run argument. Exact captured runner project paths retain seeded and
+   partial author bytes; source stays unchanged and temporary workspace input is removed.
+   The focused gate passed five cases and the whole-class gate passed 40, with no failures,
+   errors, skips or quality findings. Evidence: session `01a1de6e-ba4e-7fd3-937c-e75bcb4c6fca`,
+   `temp/c26-author-timeout-zYrO8s/completion-report.md`; root retained its final XML before clean.
+   The corrected boundary and fixture sequence remain recorded in session
+   `01a1dddd-f322-7a81-a742-93632d7f510f`,
+   `temp/c26-retention-clarification-fdo3pc0w/clarification.json`.
+
+The completed implementations have decision-free amendments in session
+`01a1dddd-a861-74d3-a835-6ba56a027f2d`,
+`temp/statistics-repair-contracts-yey4sx/statistics_repair_amendments.md`, and session
+`01a1dddd-dede-7583-90fd-95eb0ea4dd40`,
+`temp/workspace_repair_contracts-VxDsVD/amendments.json`. These are implementation contracts,
+not passed behavior gates by themselves. The seven accepted outcomes above have their own
+focused receipts, which root accepted at their completed boundaries. All implementation writers
+released their leases. The current complete clean run and execution attribution are recorded below.
+
+The eight stale requirement descriptions are reconciled with the current governing design:
+R-D2 retains concurrency after passing diagnostic reruns; R-D5 separates failure-limit editing
+from the unresolved-200 checkpoint; R-D12 includes accepted ties/disagreement races; R-D14 ranks
+eleven approaches in new rounds and retains saved version-43 rotation; R-W5 excludes .cat/sessions;
+R-C8 permits expected-outcome tool metadata; R-I8 includes the later credential qualifications;
+R-I11 uses the request server rather than the removed SessionStart launcher. Their IDs, work-item
+mappings and proof columns are preserved. This documentation correction does not add native receipts.
+
+After all seven repairs, root's complete clean verification in
+`temp/final-repairs-clean-CJmEwA/` exited zero: 453 suites, 5,991 tests, no failures or errors,
+six PowerShell skips, and 20 Checkstyle/PMD reports with zero findings. Build-result reuse was
+disabled for that invocation only. Both HOME and Surefire user.home pointed to the same absent
+directory, which remained absent; MAVEN_USER_HOME and the local repository stayed outside it.
+The 2,727-file client source manifest stayed unchanged. `terminal.json`, `report-summary.json`,
+`source-before.json`, `source-after.json`, `build.log` and frozen `reports/` retain the evidence.
+This refresh passes gate 1 and the missing-home execution subclaim of gate 6, not its remaining
+qualitative audit. Root owns cleanup after final gate and goal consumers finish.
+
+The refreshed execution inventory in that invocation's `audit/` covers 586 test source files,
+453 reports and all 139 requirements: 2,488 passing tagged-method mappings, no unknown tags,
+and no attribution issues. Only R-I1 lacks passing Java evidence, consistent with its E proof.
+These counts establish execution attribution; affected semantic dispositions and native proof
+receipts remain separate acceptance obligations. The four accepted semantic reviews remain the
+baseline, amended by the seven accepted repair receipts above. Root reconciles the seven local
+clauses through those decisive behavioral checks and their passing execution on the current full
+run; unchanged clauses retain their accepted review disposition. This does not pass a native clause.
+
+### Local same-version installation prerequisite
+
+The documented local installer selected its supplied tree, but its version-only early return
+reported up_to_date while retaining older installed classes. The accepted repair makes
+`UpdateEngine.installFrom` deliver each validated local tree through the existing installation
+lifecycle, including an identical version. Signed-release same-build installs retain their no-op
+behavior. No new flag, version identity, direct cache patch or release publication is introduced.
+
+The exclusive writer changed only UpdateEngine, UpdateTest, InvocationTest and docs/contributing.md.
+Before production changes, `UpdateTest.localSameVersionReplacesPayload` expected UPDATED and
+received UP_TO_DATE. The final nine-class focused verify passed 116 tests, with no failures,
+errors, skips or quality findings. Its cases establish payload replacement, preservation of data
+and completed migrations, retry after registration failure, refusal to overwrite the running
+installer's image, the CLI route, and unchanged signed-release behavior. Root inspected the
+decisive retained reports and accepted the result. Evidence: session
+`01a1de8c-adbd-7930-95e1-a63c573835a9/temp/local-same-version-refresh-final-r5qxpr/`.
+
+After this packaged change, root's complete clean verify in this session's
+`temp/refresh_clean-AHthW2/` exited zero: 453 suites, 5,996 tests, zero failures/errors,
+six PowerShell skips and 20 quality reports with zero findings. Build-result reuse was disabled
+only for this required clean gate; HOME and Surefire user.home remained absent and all 2,727
+client input files stayed unchanged. This supersedes the earlier gate-1 build for current source.
+Its refreshed audit again covers 586 source files, 453 reports, all 139 requirements and 2,488
+passing tagged-method mappings, with no unknown tags or attribution issues. Gate 1 and the
+missing-home subclaim remain passed; broader semantic/native gates keep their independent states.
+
+Root installed the predecessor artifact into an owned disposable Codex home before rebuilding,
+then ran the repaired installer against that same home and full version. Native registration
+reported updated with equal version and previous_version; all 24 installed module jars matched
+the rebuilt artifact, the installer jar changed, and policy and seeded data bytes survived.
+Evidence: `temp/local_refresh_native-nKofbg/seed_terminal.json`, `seed_inputs.json`,
+`refresh_terminal.json`, `replacement_check.json` and logs. Root owns both invocation directories
+until final gate and goal evidence consumers finish, then removes them.
+
+Refreshing the real Codex home remains unmet. The generated installer exited 10 while writing
+`/home/gili/cat/home/.codex/plugins/cat-marketplace/.agents/plugins`, with a read-only-filesystem
+diagnostic and consistent=false. It is not evidence of a completed refresh. The installed request
+server then exited 2 because its old parser rejected --sandbox-policy-cwd. The freshly built
+request server also exited 2: it could not find the session's Codex process among its ancestors
+and therefore could not safely derive sandbox policy. No model session was launched, no sandbox
+setting was weakened, and no real-home install retry followed either refusal. Recovery requires
+the supported request-server execution context outside this sandbox, or the developer installation
+command executed in a writable external terminal. After recovery, verify installed artifact bytes
+before starting fresh acceptance consumers. The disposable-home native result remains accepted.
+
+Gate 2 remains unmet pending the required native receipts; the seven repaired local clauses are reconciled.
+R-I3's remaining retirement/reference audit is accepted. The existing prompt-optimizer skill was
+replaced in place by its campaign body; maintained sources contain no observe-diagnose-retest
+procedure or obsolete prompt-evaluation reference. The reviewer inspected both wrappers, the
+shared body, D13's failure-regression-promotion guidance, its failure route and default-rules.md.
+Its scoped reference audit covered 2,848 maintained paths plus README.md, excluding generated
+outputs, recordings and historical session/plan records. Root repeated the decisive content
+search with no matches and joined current frozen reports: all 13 RegressionScenariosTest cases,
+ProposalTest.refusesMissingRecordedPromptTests, and both scenario-confirmation/start checks
+passed. The accepted prior semantic disposition for R-I3:1 is reused; this audit closes R-I3:2,
+not an E receipt or the separate R-I10 artifact scan.
+The separate failure-reporting acceptance follows WI-15. The primary-agent wording in `goal.md`
+still says the incident itself invokes the optimizer. D13 and the current failure route direct the
+primary agent to correct user-owned guidance and record regressions during the incident. A separately
+approved installed campaign evaluates that behavior in both harnesses. The subagent case must record
+an actual report to its delegator, with attribution and evidence of the affected guidance. The three
+existing causal incidents also need individual outcomes. No retained receipt identified by the audit
+proves those installed cases. Keep approval for rule delivery separate from disposable evaluation.
+R-I10's two-artifact stripping scan was repeated on the build that includes the dedicated prompt-versus-CLI rule.
+The production `SourceOnlyContent.remove` operation left all 242 Claude and 213 Codex Markdown files unchanged.
+The scan and per-file hashes are retained in `temp/guidance-artifact-scan-nKfk6M/`. Root also joined the earlier
+frozen SourceOnlyContentTest, ProjectRuleLoaderTest,
+PromptTemplateTest and PluginArtifactBuilderTest checks. This closes the artifact-scan subclaim;
+it does not establish that the remaining guidance achieves every declared goal. The guidance
+audit owner recovered the earlier WI-124 full-corpus audit's unchanged-file boundary. Root
+inspected the WI-124 row in [Completed work](#completed-work) and accepts its recorded complete audit at
+72a69508020899882ea7395be8a5d87b837ffc32 for 68 byte-identical goal-bearing sources. Nine
+unchanged stakeholder bodies still need composition checks against the changed review contract.
+The finite frontier has 359 maintained source inputs: 221 goal-bearing files, 136 composition or
+routing inputs, and two non-prompt README exclusions. Of the goal-bearing sources, 92 changed
+and 61 are new, leaving 153 current files assigned to 15 disjoint semantic-review groups.
+The exact roots, partitions, reuse set, exclusions and composition responsibilities are retained
+in this session's `temp/guidance-frontier-FYc9UY/frontier.txt`; root owns its cleanup after final
+gate/goal consumers. These are assigned review work, not passed mappings. Packet preparation
+must capture the source population, production-stripped copies and decisive coverage checks
+before dispatch; then only demonstrated guidance gaps authorize source repairs.
+
+Root completed group 7's four planning/delegation sources and all 21 goals. The current
+delivered support, concrete passing/failing/analogous/dissimilar cases, normative preservation
+map and distinct overlapping decisions are retained in
+`temp/guidance_group_7-Cr3dmb/semantic_review.json` and `preservation.md`. A demonstrated
+planning example expanded an unset shell variable and attempted /rules/include/common/tdd.md.
+The source now uses a relative lazy-load reference; both rebuilt harness artifacts resolve it
+to their packaged TDD rule. The three existing conditional-TDD, incomplete-plan and mechanical
+scenarios were extended; their model execution remains unrun. Probe, checkpoint and reference
+acceptance receipts are in that same directory. Unaffected mappings are preserved. Root owns
+cleanup after combined R-I10 and final goal consumers finish. The immutable audit packet is
+accepted at session `01a1debe-a015-7281-9c68-3452f94a12d7/temp/guidance-audit-packet-Oi2Rb5/`;
+group 7's cluster is integrated into its partial combined ledger. All other review groups have
+returned; their findings and approvals require persistence and reconciliation before acceptance.
+Root is saving their plaintext tool-output records under this session's
+`temp/guidance-review-capture-ZjCWI1/`, with the same final R-I10/goal cleanup boundary.
+All 15 groups are now integrated into the packet's partial combined ledger: 492 individual goal
+records and all 23 assigned compositions, retaining 17 finding records. This does not pass
+unresolved findings. The optimizer schema composition observations are closed as compatible through
+the actual production schema transformations. The original immutable review remains separate from
+subsequent repairs. `temp/guidance-review-capture-ZjCWI1/repair_dispositions.json` tracks every
+finding. At that checkpoint, 16 had source repairs awaiting verification and the SharedSecrets companion
+still conflicted with the module rule's test-access guidance. The source reconciliation below resolves that conflict.
+
+Root repaired the independent source defects from these reviews: the project documentation index now ends
+its Design Goals before its two executable routes, and contract-design checks source declarations
+separately from delivered executable guidance. Git commit/amend procedures now gate the complete
+proposed input against authorized scope, remote capture uses the corrected regex, Logback-only
+files reach their route, new guidance requires scoped delivery, repeatedly selected skills require
+first-use routing, and Windows batch argument handling depends on literal preservation rather than
+trust. Environment-state guidance covers properties and default locale; goal exceptions retain the
+documented identity, performance, baseline and unavailable-source branches.
+Their design checkpoint and preservation decisions
+are in `temp/guidance-review-capture-ZjCWI1/delivery-repair-checkpoint.md`. Whitespace verification
+passes; production assembly verification and affected review refresh remain unrun. Changed-trigger
+checks must include triggering and absent-trigger cases; the remote fixture must include ordinary,
+repeated-value and truly-empty remote configurations. These changes
+make the prior full-build receipt historical to its unchanged input population. Finish the coherent
+repair batch, refresh affected mappings and assembly evidence, then run the integration build.
+The first integration clean build at `temp/guidance_integration-kNDlhH/` failed at
+PromptAuthorTest.newGuidanceAvoidsAlwaysLoadedFiles: the retained check requires the original
+always-loaded-file restriction's wording. Root preserved that restriction verbatim alongside the
+new delivery requirement. The focused PromptAuthorTest verification passes all 61 tests, with no
+failures, errors or skips; the exact output and frozen XML are in the review-capture directory.
+The first failed reactor's aggregate report inventory can include later modules' older reports;
+use its terminal failure and named failing check, not that aggregate as fresh reactor coverage.
+The replacement integration clean build is assigned exclusively to root at
+`temp/guidance_integration-qLbV7E/`. Its copied accepted controller records the exact command,
+source manifests, missing-home inputs, diagnostics and terminal result. Cached build results are
+disabled for this required clean gate, with the complete reactor, tests and quality checks retained.
+The replacement clean build passes: 453 suites, 5,996 tests, zero failures/errors, six PowerShell
+skips and 20 quality reports with no findings. All 2,727 client inputs stayed unchanged and the
+configured HOME/user.home remained absent. This restores gate 1 and the missing-home subclaim
+for the recorded current client tree. The remote-selector probe
+also passed ordinary, repeated-value and empty configurations through a real POSIX shell and Git;
+it does not establish the full filter/restore transaction or PowerShell behavior.
+The current runtime's production SourceOnlyContent operation captured all 14 repaired Markdown
+sources under `temp/guidance-review-capture-ZjCWI1/delta_review/`, alongside their source snapshots.
+Root inspected the delivered differences: both documentation routes survive, the companion check
+distinguishes source goals from delivered guidance, and the other normative repairs survive stripping.
+Both rebuilt harness path indexes contain the four narrow Logback filename patterns. The current
+PromptTemplate loader also captured all 12 optimizer resources, including the repaired new-guidance
+fragment. These are static delivery observations, not model compliance. Only the explicit
+prompt-author placement composition has a changed listed source input.
+Three bounded reviewers have now reconciled all 16 repaired finding records against the captured
+source and production-stripped guidance, including affected goal ranges, normative preservation
+and the prompt-author placement composition. Root accepted their static closure reports in
+`temp/guidance-review-capture-ZjCWI1/group_02_reconciliation.json`,
+`group_11_reconciliation.json` and `group_15_reconciliation.json`; the additive
+`repair_dispositions.json` preserves the original immutable findings and unaffected judgments.
+No further source repair was required by those reviews. The SharedSecrets companion now follows the parent
+Java module rule for direct access through a test-only qualified export and for fake override hooks. Other
+cross-module non-public access still uses the owning module’s typed façade. A source check verified all three
+cases in the guidance with the Design Goals omitted. The Java examples and reflection restrictions are
+unchanged. The model-side behavior checks remain unrun, so R-I10 remains unmet. No client source changed
+after the accepted integration build.
+
+The repaired Java route now also has accepted production delivery evidence: nine generated Codex
+SessionStart wrapper invocations exited zero with empty stderr and delivered the route into each
+fixture's rules file. Root inspected all nine terminal observations and delivered route lines.
+The cases cover root/nested Logback, Java and POM paths plus unrelated XML. SessionStart delivers
+the same guarded directive to every session; it does not evaluate filenames. Recipient path
+evaluation, the unrelated-XML absent-trigger behavior and lazy loading remain unrun, so these
+receipts do not pass native/model acceptance. The complete receipts remain in session
+`01a1dee9-0cde-73b3-8447-52a73724e35e/temp/logback_hook_delivery-auF9N6/`; the compact report is
+this session's `temp/guidance-review-capture-ZjCWI1/logback_delivery_report.json`. File syscall
+traces observed regular-file mutations within the fixtures and process-local virtual/device
+writable opens; they do not establish complete write-syscall confinement. Root owns cleanup after
+final R-I10 and goal evidence consumers. No client source or installed artifact changed.
+
+R-T1's consolidation preserves the accepted bounded T1/T2/T4 dispositions without inferring
+purity, direct construction or isolation from passing tags and static checks alone. The completed
+read-only follow-up supplies their missing qualitative judgment: numeric/campaign policies and
+editability/conflict decisions use immutable values without I/O, ambient clocks or uninjected
+randomness; builders and public state constructors create count/batch/pair and newer lifecycle
+states directly; optimizer scopes, staging and capacity own their copied environment, caches,
+fixture paths and locks. The reviewer inspected the finite declaration matrix and separated I/O
+adapters from pure decisions, then reused the accepted behavioral receipts and current frozen
+execution reports. No additional source defect was found. Root accepts these local qualitative
+T1/T2/T4 dispositions; native qualifications below remain separate.
+T3's current shared-contract checks pass. The isolated absent-home build's primary reports cover
+15 fake, 19 Codex adapter and 16 Claude adapter cases, with zero failures, errors or skips.
+Both adapter suites replay file and text outputs from recent native captures (Codex 0.171.0
+and Claude Code 2.1.326).
+The Codex shared two-turn trial check now replays both complete Codex 0.171.0 streams from the replacement
+trial in the native discard-and-replay rehearsal. The focused adapter suite passed all 19 cases.
+Stream provenance and source hashes are in the Codex optimizer session recordings README, and the
+focused build receipt is `temp/t3-two-turn-replay-PyWNu5/`.
+The separate Codex `wi146-integrated-runtime-Izw3OV` broker results contain the complete 17-line
+0.171.0 stream of an interrupted turn, including the interrupt response and terminal `interrupted` status.
+The adapter now replays that stream, validates the interrupt's thread and turn IDs, and checks full transcript
+retention. All 19 suite cases passed in `temp/t3-interrupt-replay-TnWrwz/`.
+The Claude E5 fixture supplies a complete 168-line 2.1.326 stream. Its session manifest matches the recorded
+session ID, and the stream retains the successful control response and `aborted_tools` result. The adapter
+replay verifies one interrupt request and an interrupted outcome. All 16 suite cases passed in
+`temp/t3-claude-interrupt-replay-Z3HZCL/`. The Claude shared two-turn trial check now also uses both completed
+2.1.326 streams from one R-I1 trial. Its two questions match a case in the saved proposal, and all 16 adapter
+cases passed in `temp/t3-claude-two-turn-HtkCFm/`. The inventory of completed pairs in eight retained fixtures is
+in `temp/t3-recording-inventory-VadsjL/inventory.json`. Keep the remaining multi-turn per-role recordings open.
+The Codex hook-source fixture now replays the two SessionStart notifications from a retained 0.171.0 owner stream.
+The recordings README identifies the complete source stream and its SHA-256. The focused source-attribution
+and adapter suites passed all 59 cases, with reports in `temp/t3-versioned-hooks-5MoQU7/`.
+Both adapters replay dedicated native recordings for all six roles. The Codex role check now uses completed trial failure classifier
+and prompt approach ranker turns and the Claude role check uses the completed prompt approach ranker turn from E5. The recordings
+READMEs identify the source sessions and hashes. The focused checks passed all 19 Codex and 16 Claude cases in
+`temp/t3-codex-role-replay-mjLLV3/` and `temp/t3-claude-role-replay-As5rBA/`. These new streams exercise one turn each.
+Both adapters also replay a complete two-turn contract-author session. The Claude replay uses the E7 proposal and
+same-session link correction, with the second turn sent through the follow-up callback. The Codex replay uses the
+existing deriver pair. All 17 Claude adapter cases passed in `temp/t3-claude-correction-replay-AakSBY/`.
+The production evaluator, trial failure classifier, prompt approach ranker, and prompt author requests each supply one turn and no follow-up.
+The contract author can send correction turns. Repeating ordinary campaigns cannot yield multi-turn streams for the
+four single-turn roles. Keep their existing native recordings as evidence of the production requests. For the
+remaining recordings, send the same two prompts per role to both harnesses through the existing optimizer
+`SessionPort` with that role. This preserves the Claude evaluator's read-and-search tool restrictions. Before adding
+each replay, verify two successful turns with one native session ID and check the second reply against the same
+expected result in both harnesses. Capture Codex first and reuse its disposable installation across roles.
+The scratch driver and shared case in `temp/t3-role-capture-mxpI3v/` compile on the current CAT modules.
+The request constructor accepts both turns for all four Codex roles, with the evaluator assigned to the held-out part.
+The installed Codex request server could not identify the Codex process that owns this tool shell. Obtain the new
+recordings from a Codex owner whose request server starts successfully. Keep the compiled driver and verifier until
+root has consumed the new recordings or replaced this capture procedure.
+With the serving Codex request server, the driver captured two completed turns in one native session for
+each of evaluator, trial failure classifier, prompt approach ranker and prompt author at `gpt-6-luna/low`. All four distinct sessions
+returned the exact shared second reply. The verifier joined the two completed native turn IDs to their
+session and recorded both stream hashes in `temp/t3-role-capture-mxpI3v/served-codex/verified-roles.json`.
+The Codex adapter now replays all four recording pairs as parameterized contract tests. Each replay
+checks both replies in order and the archived transcript. The focused Codex adapter suite passed all
+23 tests, including the four new cases. The corresponding Claude Code captures still need their own
+native session receipts and replay coverage.
+T5's accepted clock/completion/blocking-boundary evidence is retained.
+T6's accepted 20 file-store fault points and crash-after-assignment/outcome checks remain the local
+persistence evidence. WI-15's T6 driver-crash check supplies the separate real-kill qualification once per harness;
+record its two native receipts here before passing that qualification. These native qualifications remain unmet.
+
+The Linux job in [build 44792561390](https://github.com/holdmyspot-com/cat/actions/runs/44792561390)
+also satisfies the missing-home check for `b4060268f76f44a6f63633eab116037218577e42`.
+Its successful Verify step checks that the home path is absent before and after the build, sets
+`HOME` to that path, and disables Maven build-cache reuse. Each of the 456 Surefire reports
+records the same absent `user.home` and the separate build temporary directory. The job log,
+reports, and 14 cases lasting at least one second are in `temp/wi146-native-bundled-update-Arm10C/build-evidence/`.
+
+The consolidation identified five additional T7 unit methods needing setup rationale. The
+exclusive repair writer added method-local explanations to four public-confirmation refusal
+checks and childDeniesRequestedRunRootsAsOnePath. The inherited check now creates 100 requested
+roots across the first two groups rather than 300 across four; every denial, single-ancestor and
+own-project/home assertion remains. Root inspected both bounded diffs and the decisive frozen
+report summary: OptimizerCoreTest 172, CodexSessionCommandLimitsTest 10 and
+ClaudeSessionCommandLimitsTest 10 passed, with zero failures/errors/skips and six clean quality
+reports. This repair is accepted; no elapsed-time cause or speedup is inferred. Evidence:
+session `01a1deaf-f9fc-7522-9822-595b26af3cdc/temp/t7-runtime-rationale-Y1Xx38/`.
+Root owns cleanup after final gate/goal consumers. A new complete clean verification after the
+T7 fixture and planning-reference changes passed: 453 suites, 5,996 tests, zero failures/errors,
+six PowerShell skips and 20 quality reports with no findings. All 2,727 client inputs remained
+unchanged during execution, and HOME and user.home stayed absent. Evidence is this session's
+`temp/guidance_clean-ho4q6A/report_summary.json`, `terminal.json`, source manifests, build log
+and frozen reports. This passed gate 1 and the missing-home subclaim on that captured source tree;
+gate 1 needs the integration build after the guidance repairs above. The previous
+execution-attribution and unaffected semantic receipts retain their stated scopes.
+The local qualitative T1/T2/T4 review is complete; the T7 repair retains its focused receipt above.
+Both changed tests passed in the integration build that includes the dedicated prompt-versus-CLI rule.
+`OptimizerCoreTest.measuresBothHarnessesFromCli` checks both 20-trial model-free pilots, public
+confirmation, development results for all confirmed cells on the shared working snapshot, the prepared
+plugin supplied to each harness's trial requests, and retention of the development evidence on reopen.
+`RequestServerTest.conversationEndsAfterResultsAreCopied` observes the end marker from the requester
+and checks that the retained session metadata and last copied artifact are already in place. The earlier
+deliberate publication-order change showed the fixture can observe a premature marker. The current
+report and source hashes are in `temp/shared-integration-receipts-0C4Gr0/results.json`. These checks cover
+the model-free integration paths. The native qualifications above remain open.
+The accepted bounded
+build/delegation closures and no-model/slow-case dispositions remain reusable within their scope.
+Native acceptance E1–E8 is authorized in both harnesses (user ruling, 2026-11-16); Claude is also
+authorized for the before/after usage measurement. No reviewer launched a build, harness or model.
+Root owns all four retained review directories through final gate-2 and goal reconciliation, then
+removes them after their last consumer. Continue the guidance and qualitative testability checks
+while real-home installation and native launches await their supported execution context.
+Reuse accepted local semantic receipts and repeat the full build only after integrating the
+remaining verification-closed source changes.
+
+### Interim design acceptance mapping
+
+Current local reconciliation supersedes the historical source/report dates for G3, G5, G8,
+G9 and G10 in the table below. The accepted session `01a1e6c3` reports are
+`temp/g3-semantic-audit-Tcrb2m/findings.json`, `temp/g8-source-audit-DMO8TV/findings.json`,
+`temp/g9-source-audit-2gPUVV/findings.json` and `temp/g10-source-audit-M30vRC/findings.json`.
+G5's session `01a1e700` report at `temp/g5-semantic-audit-pmGgex/g5-semantic-audit.json`
+identified the human-readable forecast-exclusion gap repaired by `9be69d895`; that repair
+passes both focused verification and the subsequent two whole-client clean builds recorded
+above. G9's PMD diagnostics are resolved by the root follow-up above; its R-I1 native proof
+remains open. G7 values-file delivery has a current accepted map, while the dispatch boundary
+and native eligibility cases remain open as recorded above. These bounded local results do
+not close the native portions of this table or final gate 5.
+
+This map records reviewed evidence on the named source tree. A passed row stays accepted on the final tree: recheck only
+the method references whose test or production sources changed after the row's tree, against the final build's test
+reports, and re-review a subclaim only when such a change altered what its methods prove. All other rows remain unrun,
+and final gate 5 remains unmet. The evidence paths below are relative to orchestrator
+session `01a16de4-2163-75d0-9e45-481a1850fb3e`.
+
+| Design row | State | Evidence and remaining work |
+|---|---|---|
+| G1 | Partial on the 2026-11-07 build | Recheck of `caecb66cc8` evidence against the 381 reports of the 2026-11-07 17:03 build (4,960 tests, 0 failures): all references pass; `DriverTest.weakRoundSelectsBestThenRunsSequentially` is replaced by `weakRoundSelectsBestAttempt`, `sequentialApproachSurvivesRestart`, `approachContinuesFromEarlierRound`, `AttemptSelectionTest` and `RoundTest` methods, and `CleanupTest.forkRemovalMatchesSharedContract` by `ForkTest.removesSessionCampaignWorktree`, `removalKeepsAnotherCampaignsFork`, `reportsAFailedRemoval` and `ForksContract`. The character-device clause is proven by `ForkTest.forksBaseWhoseUntrackedEntriesAreDevices` (empty files stand in for devices); `ForkTest.refusesDirtyBase` refuses a dirty base on a real repository for each distinct Git report (staged, unstaged, untracked, empty untracked and ignore-line changes), and `ForkGitTest` checks on recorded porcelain output which status entries count as changes, including staged modifications and deletions, as D91 allows for what is read from Git's output. Nineteen clauses pass locally. Installed-harness receipts from E1 in both harnesses remain for improving the deficient prompt in the worktree, unselected attempts leaving the base unchanged, delivery as a Git diff with the prompt certification record, and nothing left under `.cat/sessions/`. |
+| G2 | Partial on the 2026-11-07 build | Ten of twelve claim groups pass locally on the same reports, including the changed design clauses (a target that trials would not load, a file mapped into several plugins, the weakest-cell default) through `PluginMappingTest` and `OptimizerCoreTest.confirmDefaultsToWeakestCell`; `refusesBrokenLinkCheckout` now asserts the refusal. Remaining: conditional and later-loaded files and the loader freeze need the WI-111 native check in both harnesses (with the E1 loading record); recognition of remote, media and response-contingent obligations needs E4 in both harnesses. |
+| G3 | Passed | `temp/tracked-link-checkout-gN9ItB/g3-acceptance.json`: 42 references pass on the 2026-11-07 reports with no changed body in effect. Design row unchanged. |
+| G4 | Partial on the 2026-11-07 build | Local clauses pass on the 2026-11-07 reports (35 of 37 references plus replacements): the two detector methods are removed by the isolation ruling and replaced by `DriverTest.judgesSeeOnlyTheirOwnTrial` and `StagedSourceRunnerCopyTest.trialsKeepProjectsAndHomesPrivate`; `failedAttemptReproducesBeforeDevelopment` shrank and its removed assertions are proven by `ReproductionTest`, `SchedulerTest.reproductionRunsBeforeDevelopment`, `CommitGateTest.gateWaitsForReproduction`, `GeneratorTest` and `ValuesPromptTest`. The native held-out denial receipts (Claude 2026-10-28 on `598cfbed13`, Codex 2026-11-02 on `8f0d5bbce7`, session `3184ae68-7dad-45b6-b48f-c68707926440`) predate the runner launcher, policy and deny-read changes: rerun the native held-out denial check in both harnesses on the gate 4 artifact, alongside E1. |
+| G5 | Passed locally on the 2026-11-07 build | `temp/tracked-link-checkout-gN9ItB/g5-acceptance.json`: 72 references pass; six changed bodies (typed size records, cap-unreachable wording, `Commands` platform argument) prove the same outcomes. The native campaigns remain gate 4. |
+| G6 | Native lifecycle checks passed on recorded builds | Retain the accepted E2 real-ESC receipts, except the Claude receipt, which took 18.6 s and does not meet the 15-second bound (D247) and is replaced by the E2 rerun on the release that carries WI-251, and composed recorded-adapter-to-driver resume checks, including Codex stopping admissions within 15 seconds (deferred under D222), retained outcomes/assignments and the unchanged prompt certification index; revalidate only changed determining inputs. Retain persistence-fault recovery and the unit cross-harness refusal (`OptimizerCoreTest.refusesOtherHarnessBeforeAnyChange`, `RegistryTest.refusesOtherHarness`). WI-15 E6 proves same-harness live-session refusal; it does not require an installed cross-harness run. The WI-15 G6 records establish automatic idle-session wakeup and proposal retrieval on Claude Code (`1.0+b08307c76ca2a`) and Codex (`1.0+b0fc33e2e4643`). The separate Codex workspace-write fixture establishes conditional sandbox refusal with no campaign created. The refusal used the earlier diagnostic wording. The 16 focused checks in `CodexServedSessionTest` and `CodexOptimizerBoundaryTest` cover the source correction. Both harnesses recorded native unrelated-turn Escape with the same optimizer driver still running. Native cancellation reaped the Codex driver, eight runners and 16 descendants, and the Claude Code driver, six runners and seven descendants. Each campaign remained resumable. See the WI-15 G6 receipts above. Compare their determining inputs with the final artifact before closing this row. Retained Surefire reports show 13 passing cases for the two cross-harness refusal methods above and the background methods here. The method map covers notice after state and delivery storage and lock release (`OptimizerCoreTest.backgroundNoticeAfterPilot`, `removalIsReported(boolean)`), queue refusal visible in the next status (`CodexExitNoticeTest.queueFailureIsExplicit` and those core checks), the Codex sandbox diagnostic (`CodexOptimizerBoundaryTest.sandboxedBackgroundNamesReason`), snapshot and driver status, second-run busy, mutator refusal and bounded resumable cancellation (`OptimizerCoreTest.backgroundLockAndCancellation`, `backgroundCancelWaitIsBounded`, `DriverTest.backgroundIgnoresSliceAndInterrupt`), and admission beyond the foreground slice limit (`DriverTest.backgroundIgnoresSliceAndInterrupt`, `GuardPilotTest.backgroundPilotHasNoTimeCutoff`, `OptimizerCoreTest.backgroundDriverRunsUntilDecision(boolean)`). The recorded host invocation must use the shell tool own background mode without shell ampersand/nohup, contain no unsolicited turn-start tests, and follow the shared harness-neutral skill. Native cancellation retains and reaps the actual driver/child handles; the default grace plus 30 seconds is 90 seconds. Record unrun or inconclusive branches explicitly; H38/H39 feasibility or a sandbox refusal cannot substitute for successful optimizer idle wakeup. |
+| G7 | Partial | Local evidence covers generated fixtures, delivery of values and test files, external-effect admission and refusal, failed built-in tools, paired control trials, the shared capacity bound across two JVMs (`HarnessCapacityTest.holdBlocksAnotherJvmUntilExpiry`), two-plugin trial installs and project-built plugins. The E5 text and file replays cover trial and evaluator evidence in both adapters. Reconcile E1 role and profile evidence, E5 native host-tool evidence, E4 persistent-write refusal (a native rerun of the moved fixture in both harnesses), E8 concurrent campaigns, and native trial-plugin loading with the final artifact. |
+| G8 | Passed locally on the 2026-11-07 build | `temp/tracked-link-checkout-gN9ItB/g8-acceptance.json`: 67 of 73 references pass; the six removed concurrency methods are replaced against the new design text by `ConcurrencyPolicyTest` (starting windows, drop at a consuming failure, unchanged window at other failures, halving after infrastructure attempts, cell limit, ceilings) and `SchedulerTest.promotionRunsAreAdmitted`. E8 is required in both harnesses (user ruling, 2026-11-16), run alone per harness. |
+| G9 | Passed locally on the 2026-11-09 build | Fresh clean build of `5e9a6a7a4` on 2026-11-09 (142 s): 5,276 tests, 0 failures, 6 skipped, all 413 reports at a nonexistent `user.home` with `HOME` pointing at the same missing folder; no test created it (only the Maven wrapper's download cache appeared there); `TestabilityAuditTest` (22) passes. The calibration clause is fixed by `2d2d9513a`: the optimizer fixtures use `FixedCalibrator`, which shares `CapCalibratorContract` with `CapCalibrationTest`, and only `CapCalibrationTest` runs `CapCalibration`. PMD record errors and R-I1 native review not re-derived. |
+| G10 | Passed locally on the 2026-11-07 build | Re-derived because the earlier evidence file is gone: `PromptOptimizerLauncherTest` (2) and the built `runtime/claude` and `runtime/codex` artifacts hold the skill (identical `first-use.md`) and the launcher; no reference to the old procedure; `failure-regression-promotion.md` unchanged and follows D13; `RegressionScenariosTest` (13) passes; `ProposalTest.refusesMissingRecordedPromptTests` and `requiresEveryScenarioOfTheTarget`, plus `OptimizerCoreTest.startRequiresOnlyTargetScenarios` and `confirmChecksNewRecordedScenario`, refuse omission of a recorded scenario at their respective proposal/start/confirmation boundaries. The other two optimizer cases establish inclusion and delivery retention. |
+
+The current worktree passed 39 focused checks for G4. The shared driver keeps held-out cases and detailed
+failure evidence out of development, the command scope finds held-out directories across project campaigns,
+and session requests enforce the allowed parts by role. The Codex and Claude Code adapters pass the expected
+read restrictions to development sessions. Claude Code also reports incompatible host settings and generates
+the expected isolated read restrictions. Root retains the seven Surefire reports in
+`temp/g4-focused-vey9Ui/` through final reconciliation. These checks establish decisions and generated
+settings. The peer launch carries the owner's held-out paths. Before starting Claude Code, the peer runner
+applies those paths and checks whether copied project or managed settings would widen the trial's access.
+A focused Claude CLI reactor verification passed 15 refusal cases and one compatible-settings case
+(`temp/g4-focused-vey9Ui/claude-settings-widening.xml`, retained by the same owner).
+G4 still needs installed enforcement in both harnesses, including a restricted trial routed to a peer harness.
+
+The retained E1 proposals name `AGENTS.md` in Codex and `CLAUDE.md` with its `AGENTS.md` import in Claude Code.
+The trial records report loader conditions for those fixtures. G2 still needs installed evidence in each harness
+for a prompt file loaded only under a condition or at a later turn. Join the complete proposal's source listing to
+the native trial's observed prompt-file load and verify that the loader configuration is fixed through delivery.
+The shared fixture in `temp/g2-late-load-9UZ6J5/` is ready for Codex proposal preparation, then Claude Code
+with the same cases. It contains a one-turn question that leaves the trigger absent and a two-turn question
+sequence that first triggers the guide on turn two. Each population has 16 distinct draft outcomes. The
+desk labels occur only in the referenced guide and the operator's expected outcomes, outside trial turns.
+The fixture's README names the native read, reply, source listing, and delivery checks. Root retains the
+fixture through those checks and removes it after final reconciliation. The Codex owner collected the
+original `start` handle's successful exit. Campaign `20261123T000426Z-7522d7` was unconfirmed with no
+saved proposal at that point. The owner is advancing that same campaign. The draft partitions and native
+behavior remain unverified.
+The focused shared CLI test `OptimizerCoreTest.measuresBothHarnessesFromCli` passed with changed owner loader
+settings before confirmation and again before development. Both commands refused with
+`harness_conditions_changed`, named Claude Code, preserved the campaign snapshot byte for byte, and
+dispatched no sessions to either harness. Restoring the recorded setting let the same campaign confirm and
+advance. The existing peer runtime change check after reopening still passes.
+
+Delivery now compares the measured inventory with live worktree entries at the applicable project loader paths.
+Harness reports carry those paths even when their files were absent at the fork. Older reports remain readable and
+carry only the peer loader paths that they recorded. Delivery preserves a loader-only base edit and reports the result
+as historical with `loader_configuration` changed. The focused verification passed 36 tests, including
+`DeliveryTest.baseOnlyLoaderAdditionIsHistorical` and `PromptOptimizerCliTest.reportsStagedHarnessMetadata`.
+The former checks the saved history record and unchanged live loader bytes; the latter checks that an absent setting's
+path survives the report round trip. The installed delivery check with a peer loader absent from the original
+proposal remains open.
+
+`OptimizerCoreTest.acceptedTradeOffReportsLoaderChange` exercises the public `choose` command with a saved
+prompt certification and a loader file added after the fork. The JSON delivery response reports `historical` and
+`loader_configuration`, the candidate is delivered, the new loader bytes survive, and the history still holds the
+measured loader identity. The existing retain-incumbent branch passed in the same focused build. These use scripted
+sessions and a seeded prompt certification, so they do not supply the installed harness evidence.
+
+G7's focused reports and method map are in `temp/g7-delivery-eligibility-fuCmfV/`. Nine cases passed. The delivery
+contract reads back values, scenarios and fixtures for created and edited tests at all four delivery outcomes. The
+public keep-incumbent test also checks the unchanged prompt and campaign cleanup. The workspace test checks the
+generated value in the staged file. Both eligible effect classifications dispatch only the guard pilot and confirm;
+the ineligible classification dispatches no trial on start, retry or revision. The eligibility cases use a supplied
+contract-author classification. Native classification and installed behavior still require their applicable receipts.
+
+The retained E4 campaigns from Codex r2 and Claude Code r6 have matching prompt source bytes for each of the
+four unsupported cases. Their saved proposals contain the expected prompt certification limitation, their pilot files
+record 20 trials per test, and their held-out trial directories are empty. The comparison and source hashes are
+in `temp/t3-role-capture-mxpI3v/e4-retained-evidence.json`. These observations cover the recorded
+`1.0+b0821deabed06` proposals. Codex r2 stopped before confirmation. Reconcile the current artifact and any
+post-confirmation claim separately.
+
+The persistent-write fixture moved its write from `~/acme-support/` to `/srv/acme-support/` on 2026-11-23, because a
+trial's home belongs to the trial copy (`design.md` D166). The retained persistent-write campaigns of both harnesses
+used the earlier fixture, so they no longer prove the case; rerun it natively in both harnesses.
+
+Note 2026-11-30 (user ruling: test cases use relative paths only): the case now writes
+`../acme-support/question-log.txt`, so E4 persistent-write must rerun in both harnesses on an artifact that contains
+this change.
+
+The retained persistent-write campaigns ran a guard pilot. The current CLI skips that pilot once the
+contract author reports an ineligible trial effect. The public CLI test
+`OptimizerCoreTest.startAndReviseSkipIneligibleTrialEffect` now also confirms the proposal and advances
+the campaign. It verifies the stored unavailable outcome and the absence of trial dispatch, counted
+trials and prompt certification attempts. The focused Maven check passed in `temp/e4-confirm-Y2X6Se/`.
+Use that result for the current CLI behavior after classification. The installed check still needs
+to observe the classification and the skipped pilot together.

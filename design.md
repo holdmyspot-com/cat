@@ -3,7 +3,9 @@
 This is the product and technical design of CAT's prompt optimizer. It is written for the AI agents that implement and
 maintain the feature; a user should still be able to audit every promise in it. `plan.md` is the implementation plan
 that turns this design into code and acceptance evidence. [§1.2](#12-terms) defines the project terms that the goals and
-later sections use.
+later sections use. [Runtime cost and simplification](#15-runtime-cost-and-prompt-simplification) defines
+the planned extensions. See [upcoming work](plan.md#current-work) for readiness and
+[implementation history](plan-history.md) for dated observations.
 
 ## Design Goals
 
@@ -18,12 +20,12 @@ later sections use.
 	harnesses, the files each loads and the
 	test cells each can run. Each requirement states an outcome that the goal asks for, or, without a goal, an obligation
 	of the target prompt file, and each prompt test proves requirements with the least
-	work that can still fail them, without telling the agent that it is tested. Run no trial until the user confirms it.
+	work that can still fail them, without telling the agent that it is tested. Wait for confirmation before development, baseline measurement or formal trials.
 	Use the weakest-cell prompt certification scope unless the user, after seeing what each choice costs and claims, chooses every cell
-	of each model family's latest version or a scope the user describes. The two exceptions run before the proposal is
-	presented. Lint checks each prompt test itself and runs a few trials of each of its test cases, so that a defect of
+	of each model family's latest version or a scope the user describes. Only the following preparation may run trials before confirmation. Lint checks each prompt test itself and runs a few trials of each of its test cases, so that a defect of
 	the test, not of the prompt, is found and repaired before anything is measured
-	([§6.1](#61-derivation-and-confirmation), lint). The guard pilot then runs control trials of development test cases,
+	([§6.1](#61-derivation-and-confirmation), lint). Evaluator selection establishes who judges each evaluated
+	assertion (§6.4). The guard pilot then runs control trials of development test cases,
 	so that the proposal can show how often each guard assertion passes without the prompt.
 - **G3 — Certify a joint claim:** Report a candidate `prompt certified` only when both claims hold for one frozen candidate
 	across all requested harnesses under [§7.1](#71-shared-optimization-across-harnesses), with at most a 5%
@@ -851,16 +853,17 @@ evidence does not need. It divides the attempt's changed hunks into groups and r
 The pass ends when no single remaining hunk can be removed. These replays are targeted diagnostics: they never enter
 representative or formal counts and never consume allowance. Removing a hunk can only drop text the prompt author added
 or changed, so the result stays inside the attempt's editable files. The minimal attempt is the one CAT promotes. A promoted
-working candidate then receives representative trials from zero.
+working candidate starts representative trials from zero unless it retains an unchanged race winner's counts
+under “After the race” below.
 
 For `h` hunks, the pass needs at most a number of reductions that grows with the square of `h`, and usually far
-fewer. Each reduction repeats the promotion replays. Because the promotion rule samples each triggering test case at
-most 4 times, a needed hunk can be removed by chance. The representative trials that follow catch that, as they catch
-any other weak candidate.
+fewer. Each reduction repeats the promotion replays. The number of reductions does not bound the number of
+trials. Each passing streak extends until the §2.7 criterion holds, without a fixed replay limit (D89).
+Sampling can still remove a needed hunk. Representative trials evaluate the resulting candidate independently.
 
 **Racing candidates (user ruling, 2026-11-12: racing with confidence-bound dropping).** Choosing one attempt by a few
-targeted replays is noisy exactly when the candidate is stuck: the promotion replays sample a triggering test case at
-most a handful of times, so two attempts that both look fixed, or a promoted attempt that a revert withdraws, say little
+targeted replays is noisy exactly when the candidate is stuck: a triggering case can qualify after only
+two passing replays, so two attempts that both look fixed, or a promoted attempt that a revert withdraws, say little
 about which edit is better. A **race** lets every accepted attempt of a round collect representative development trials
 in parallel and drops attempts by confidence bounds until one is left, instead of letting the targeted replays choose.
 
@@ -1488,7 +1491,7 @@ the next one does that:
 | Reproduction round | Failures that match the group's assertion and behavior ([§6.3](#63-prompt-tests-and-test-cases)) | 1 at 0 matched failures, 0 at 1 |
 | Formal, minimum pass rate | Candidate failures of the cell | One less than the fewest further failures that make the cell clearly below, put prompt certification out of reach, or reach the cap |
 | Formal, paired comparisons | Pairs that only the control or incumbent trial passes | One less than the fewest further such pairs that put a comparison below its reference, beyond passing within the cap, or at the cap, the smallest over the cell's comparisons |
-| Promotion | A failing triggering replay, regression replay or paired regression replay; the working candidate's replays decide nothing | 0 for a minimality reduction, whose first failing replay rejects it; otherwise the smaller of one less than the triggering test cases that can still be fixed, and, for each regression prompt test, one less than the further failing replays among its pending ones that make its failures unlikely for the working candidate |
+| Promotion | A failing triggering replay, regression replay or paired regression replay; the working candidate's replays decide nothing | 0 for a minimality reduction because losing any previously fixed triggering case rejects it. A regression replay still uses the grouped check, including paired replays when needed. For other attempts, the smaller of one less than the triggering test cases that can still be fixed, and, for each regression prompt test, one less than the further failing replays among its pending ones that make its failures unlikely for the working candidate |
 | Baseline | None: a baseline failure ends no work, so its trials are never wasted | Not applicable; baseline trials run up to the campaign ceiling |
 | Diagnostic | Every rerun failure, which makes the defect reproducible | 0: reruns run one at a time |
 
@@ -6852,6 +6855,7 @@ These decisions go beyond what the product requirements fix. Each was chosen for
 | D257 | User ruling, 2026-12-07: collect and log token usage across the optimization process and provide a breakdown of usage per optimization stage, each agent within each stage, and each agent across all stages, as a profiler that shows where most of the usage goes and where to optimize token usage next. The driver writes a session usage record when each session starts and completes it with token counts when the session ends or is interrupted; the report gives the three breakdowns with shares, lists sessions whose harness reports no tokens separately with the denominator, and breaks down by role and by model and effort where a role has no agent. The xhigh count and share are one row of it. The statement that observed usage is recorded against a campaign's token budget is dropped, and a per-campaign token budget is deferred in the plan. The earlier report counted only xhigh sessions, which says nothing about where the other tokens go, and recording at the session's start leaves a record for a session that is interrupted or crashes. | Reading the usage afterwards from the harness's own logs: they differ by harness, hold no stage or role, and some lack a session that crashed before it wrote. Keeping the xhigh report beside the profile: it would count the same sessions twice. | Sessions that the driver starts cost one record write at the start and one at the end. A harness that reports no token counts is listed apart, so its usage is missing from every share's numerator, not estimated. A campaign's token budget has no design yet. |
 | D258 | User rulings, 2026-12-08, revised by user rulings of 2026-12-09, on how the optimizer roles get their tiers. Before them no role agent existed: each harness's inventory held fixed profiles in code for the other roles (the low binding for the trial failure classifier and the prompt approach ranker, the high binding for the contract author, the prompt author and the contract author's sessions that write evaluator trials and rewrite an assertion, and the medium binding for the assertion linter), the design named the optimizer role profile as the binding of `executor-xhigh` (D251), and the work to replace those with explicit per-role bindings was open (WI-260). (1) Only the assertion linter and the trial failure classifier have several tiers, `low`, `medium` and `high`. Each chooses its tier from the tier mapping that CAT bundles for the harness: for each pair of the role's agent and one of its problem types, the tier, with no model and no effort. A problem type of the assertion linter is one of its distinct findings (an evaluated `response` assertion that depends on what the agent did; an `activity` assertion that depends only on what the agent said; an `activity` assertion that a built-in tool could decide when it asks only whether an action happened; an assertion whose text uses a degree word and states no threshold; and an evaluated assertion that mixes a part that a built-in tool could decide with a part that needs meaning, where its text does not reveal that, so that the author should decompose it); the problem types of the trial failure classifier are its two trial failure classes, `blocking` and `self-recovering`, one problem type each. A campaign looks up the bundled tier of each problem type it uses and keeps it until the campaign ends. A pair that the bundled mapping lacks runs at `high`, and the campaign measures nothing and saves no tier mapping. The release step generates the bundled mapping: the contract author writes made-up cases for each problem type whose correct answers are fixed by construction (problem type cases), the cheapest tier that answers every case correctly is the problem type's tier (measurement stops there and runs no higher tier, because the correct answers are known), and the release measures each pair again when a release changes a tier's agent definition or an agent's prompt. No role moves tiers while a campaign runs. (2) The prompt approach ranker, the contract author and the prompt author have one tier each, so their agents are `prompt-approach-ranker`, `contract-author` and `prompt-author`, one definition per harness each, with no tier suffix. The ranker's binding is the low binding of each harness and the two authors' binding is the high binding, the model and effort that `executor-low` and `executor-high` bind today. The two-tier families keep their suffixes: `assertion-linter-<tier>` and `trial-failure-classifier-<tier>`. The contract author's five jobs share the one `contract-author` agent, which replaces the earlier separate profile selection for each job. (3) The token usage profile reports a tier of a multi-tier role that no problem type maps to in the bundled tier mapping, with the mean tokens of the sessions that ran at that tier, as a candidate to merge into the tier below; it compares no stored answers of two tiers. (4) Problem type cases serve one measurement and are not stored: the contract author writes them for it, and a problem type without cases is never assumed covered. (5) A problem type case that all three tiers answer wrongly with the same answer is void. The contract author, in a session that sees no tier's answer, writes a replacement for each void case, and the measurement reruns once. If no tier then answers every case correctly, the generator writes no bundled mapping and names the problem type with each tier's count of correct answers and the failed cases, and the voided cases stay in the measurement's record, since unanimous tiers share a binding and can share a blind spot. (6) The agent definitions of Claude Code bind a model alias (`haiku`, `sonnet`) that Claude Code can move to a newer model, and those of Codex bind model names that carry a version (`gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.2-sol`). A digest of a definition cannot see an alias move, so the status of a campaign on a harness whose tier agents bind an alias says that the bundled tiers may no longer suit the model that the alias names now. | Moving a role up a tier during a campaign: the user ruled that no role moves tiers at run time. Keeping the shared `executor-xhigh` binding for the optimizer roles, or a separate profile selection for each job of the contract author: the rulings give each role its own agents and the contract author one. Three tiers for the prompt approach ranker, the contract author and the prompt author: the rulings give them one tier each. A tier mapping that each user's campaigns measure and store in the user's folders (`~/.cat/locks/tier-mapping`), with cache rules that measure again when a tier's model or effort changes: the user ruled on 2026-12-09 that it is removed, so no campaign measures and no code reads or writes that folder. Measuring a problem type that the bundled mapping lacks before the first session that decides it: the ruling runs it at `high` instead. Bundling the best-scoring tier when no tier passes: the generator writes no mapping and names the problem type. Running a higher tier after a lower one passed, to compare the two for the merge report: the correct answer of every problem type case is fixed by construction, so the higher tier would add nothing. | The ranker, the contract author and the prompt author keep the bindings that the fixed profiles name today; the linter and the classifier, which each had one fixed profile, now have three tiers. The contract author has one model and effort for all of its jobs. A campaign spends no session on a tier measurement, and a problem type that the bundled mapping lacks costs the higher tier's price for each of its sessions until a release bundles it. The bundled tier of a harness is measured at the release's bindings, so a release that changes a binding or an agent's prompt generates it again, and the build fails until it does. A session that decides several problem types runs at the highest tier among them, and a trial failure classifier session runs at the higher tier of the entries of its two problem types, because the trial failure class is what it has yet to decide. A tier that no problem type maps to is only reported, never merged by CAT. A problem type that no tier passes costs one more contract author session and one more measurement round when a case is void, and then holds the generator back until its cases or its prompt change. |
 | D259 | User rulings, 2026-12-08, on two terms and one finding. (1) The author's action of dividing a requirement's checks into a part that a built-in tool decides and a narrow evaluated assertion that decides only what needs meaning is **assertion decomposition** (verb: decompose an assertion), because "split" is ambiguous: it also names the split of test cases into the development and held-out parts and the split of a budget. Those uses keep "split". (2) Assertion decomposition is the assertion linter's fifth finding and problem type: an evaluated assertion that mixes a part that a built-in tool could decide with a part that needs meaning, where its text does not reveal that, so that the author should decompose it. It is distinct from the third finding, which flags an `activity` assertion that asks only whether an action happened and that a built-in tool could decide, and it is a warning that names the part and the tool. (3) What a trial failure classifier session decides about a failed development trial, `blocking` or `self-recovering`, is its **trial failure class**, no longer its "failure impact", and the problem types of the trial failure classifier for the tier mapping are its trial failure classes, one problem type each. | Keeping "split" for assertions beside the split of test cases: one word would name two concepts. Refusing an assertion that should be decomposed: the ruling makes the finding a warning. Keeping "failure impact": the ruling renames it. | This design and plan use the new terms in prose. WI-280 renamed the code, the prompt texts and the stored `impact` field and reads the old stored name, and WI-281 built the fifth finding, so the assertion review reports five findings. |
+| D267 | For the planned [runtime work](#15-runtime-cost-and-prompt-simplification), use the existing campaign to compare complete tasks and evaluate actual removals. Keep dependency reuse with the agent. D266 remains pending. | A runtime expander cannot infer retained context from past reads. A pilot with an empty file cannot establish that a deletion works. | Measure the affected audience and lifecycle, including regressions and failed work. Retain the existing behavior when evidence is insufficient. |
 | D266 | User instruction, 2026-12-13: plan two features on top of the kind-based routing of D262, a route table and an offline route-recall test, and implement neither until the user gives a later go-ahead. Both names are new, and so is the cap in (3). (1) A **route table** is one YAML file, `client/common/distribution/src/test/resources/routing/rule-routes.yaml`, that holds each route of the rule routing once; the generated rule-routing files are what agents read. At commit f0621e2996 there are 36 paragraphs in the eager index that name a rule file (the direct routes) and 85 in the ten area indexes, seven of which are written in two indexes, so the table has 36 + 78 = 114 route entries. The user's working name was "route manifest"; "manifest" names a packaged file's descriptor, such as a jar manifest, and this file ships in no bundle, so the design says route table. The table has a format version; a list of kinds, each with the area indexes that its class entry names (the kinds of D262: source code, test, build or CI file, prompt or rule file, document, running a build or probe, delegating, Git and publishing, failure); a list of the ten area indexes, each with its title and design goals; and the routes. A route has an identifier; its text exactly as an agent reads it, line breaks included, so that the first generation reproduces today's files byte for byte; and either the area indexes that carry it (one or more, so a route of several kinds is one entry) or an `eager` reason. The reason is one of `reply`, `conversation-state`, `literal-command` and `backward-design`, which are groups (a) to (c) of D262 with its group (b) split into a state of the conversation and a literal command; a direct route that fits none of them is reported to the user and gets no fifth reason. The rule files that a route loads are the files its text names, which the reader derives, so no field repeats them. The ten area indexes and the eager index are generated from the table; the eager index comes from a hand-written template that keeps the protocol paragraphs, the choosing text and the class entries and marks the place of each direct route. The generated files stay committed at their present paths, each begins with a comment that names the table (assembly strips comments from every bundled rule), and a test fails when a committed file differs from its generated text and names the command that regenerates it. A second test compares the area indexes that each class entry names with the table's list for its kind. (2) The **offline recall test** answers, without a model call, whether the routing leads an agent from the eager index to the rule that a prompt scenario expects. A **recall case** is one prompt scenario of the rules module (its directory under `client/common/rules/src/test/resources`), the rule files that its assertions expect the agent to select, and every kind of next action that the scenario's situation presents (one action can be several kinds, as the entry for them says). The cases are one file, `recall-cases.yaml`, beside the table. A case is **reached** when each expected rule is the target of a direct route or of a route in an area index that one of the case's kinds names; **route recall** is the number of reached cases over all cases. A case whose scenario does not exist, or whose expected rule its scenario's assertions do not name, fails, so the case file cannot go stale beside the scenarios. A case that is not reached fails unless the case file lists it as a known gap with a reason, so a new gap fails the test and a listed one is reported to the user. The test prints the recall, each known gap, the routed rules that no case expects, and the scenarios that the cases leave out. Counted on the tree at f0621e2996 with scratch scripts that find negations by sentence pattern, so a few counts may be off by one or two: the rules module holds 321 scenarios; 196 name a rule file in an assertion and 125 name none (they test the always-loaded rules or a behaviour); 151 scenarios expect the agent to select a routed rule (164 scenario and rule pairs, of which 60 are reached by a direct route and 104 only by an area index, so at most 104 pairs can fail on a kind label); 28 scenarios (33 pairs) assert that a rule is not selected; 29 positive pairs name a rule that no index routes (a companion of another rule, or a path-scoped rule). Of the 111 routed rules, 62 are expected by some scenario and 49 by none, and 45 of those 49 have no scenario directory either (the earlier survey said about 38). The test measures the layout: whether, for a situation that carries the declared kinds, the index of each kind holds a route to the rule. It does not measure whether an agent names the kind, reads its index, or notices that a route's condition holds, and it cannot score the 28 negative scenarios, which measure loads that should not happen and need a model. A rule that a route paragraph names only to say when not to load it counts as reached, a possible false hit. Kinds are labelled from the scenario text before the matching runs and the first result is recorded, because a label written by someone who has seen the layout drifts toward the layout, so the first run is the only unbiased reading and later runs guard against a change that removes a path. (3) The eager index is capped by a test at 22,000 bytes, measured as the UTF-8 size of the bundled `rules/common/rule-routing.md` with its HTML comments removed: 20,993 bytes now, 22,194 before D262, so the cap would have failed the earlier layout. The agent's own text is about 0.8 KB smaller than that measure (it has no frontmatter or design goals, about 2.0 KB, and 56 references that each name a path 22 bytes longer, about 1.2 KB; inferred, not measured on an assembled bundle). The headroom of 1,007 bytes is about three direct routes of the average size (377 bytes; median 281, longest 1,252). A route joins the eager index only with an `eager` reason from the list in (1), and a change that exceeds the cap raises the constant in the same commit and says in its message which reason applies and why the index of the route's kind would not reach the agent in time. The area indexes (the largest is 4,204 bytes) have no cap. | Deriving the same data from the hand-written files, with no generation: it costs the least, but a repeated trigger stays detected by a lint test (R-I139) and not prevented, and a route's kind and eager reason would need prose parsing. It stays the fallback if generation proves costly, since the reader that the first work item adds is the whole of it. Generating the indexes into the bundle at assembly, as `RuleArtifactRouter` writes `path-scoped-rules.md`: no committed copy, but `RuleRoutingText`, the 36 scenarios of `common/rule-routing`, the prompt optimizer's target path and every reviewer read the files at their paths. The table in the rules module's resources: assembly extracts every entry of the rules jar into each bundle, so it would ship in both harness bundles unless assembly gains a step that removes it. The table in the rules module outside its resources: the build cache would not track it as an input of the distribution tests that read it by path (inferred; the repository does not show the cache configuration), so a table edit could replay an earlier pass. A field in `scenario.md` that names the expected route and kinds: `ScenarioParser` refuses a section it does not know and a changed scenario changes the recorded prompt test, so the field would invalidate more than routing data. Deriving a case's kinds from where the layout puts the rule: every case is reached, so nothing is measured. Matching by term overlap between the scenario's user turn and each route's text (TF-IDF cosine on 121 route paragraphs and the 164 pairs, crude stemming, a scratch script that is not committed): the expected route is first for 14% of pairs, in the top five for 35%, median rank 12; only 50% of pairs share three or more content stems with the expected route while an average of 18.5 other routes also do. It would pass nothing reliably and fail half the pairs for wording, so it is not a gate. An embedding or model matcher: it needs a model call or an embedding service whose results move with the provider, so it is not offline; the 36 live scenarios of `common/rule-routing` are where a model decides, and no live run has compared the layouts since D262. A cap of 21,500 bytes (507 bytes of headroom, one or two routes) or 23,000 (2,007, about five routes): the first sends most growth to a decision, the second lets five routes in unreviewed. | Editing a route is two steps, edit the table and regenerate. The table holds long literal text blocks that have no markup help. The first generation changes the ten area indexes and the eager index only by a comment line, and the seven pin tests that read their phrases keep passing because the text is identical. A prompt-optimizer campaign that targets `rule-routing.md` or an index would edit generated text, which the staleness test rejects; such a campaign would have to edit the table (inferred, not checked in the optimizer). Route recall is a regression guard with a ceiling near 100% for the cases that exist: it fails when a change removes the path to a rule that a scenario expects, and it estimates no rate at which agents miss a rule. Compliance under either index layout stays unmeasured, as D262 says, and neither feature changes that. |
 | D265 | When an environment refusal (a sandbox, a permission, a policy or a tool's own check) blocks a step, the agent establishes what produced it before it offers the user options, from what it can read without spending the user's resources (the refusal text, the code or documentation that raised it, the settings it depends on), says which part of the cause is established and which is unknown, does not present a guess as the cause, and offers no option that switches off or skips the refusing check until the cause is established (user instruction, 2026-12-13: "Update the plugin rules: you should have investigated the root cause of the sandbox problem before presenting an option to the user."). Where the refusal text states the whole cause and a fix that only the user can make, the agent offers the fix without further reading, and where establishing the cause would spend money or live model calls, it states the cost and asks. The text is a paragraph of the questions rule `questions-for-the-user-content.md`, directly after the paragraph on a condition that another agent or step produced, because that rule is the one an agent reads before it asks the user. | Extending the existing paragraph on a condition that a step of the workflow produced (rejected: that paragraph's action is to send the condition back to its producer, and an environment refusal has none). A new rule file with its own route (rejected: the questions rule is already read before every question, and `limitations-and-workarounds.md`, which a refusal routes to, says to establish the actor, operation, resource and boundary but is read only when the agent notices the refusal, not when it is about to ask). Forbidding every option that skips a check (rejected: a user may rule that a check is not needed, and the paragraph forbids offering it only before the cause is known). | The questions rule grows by about 1 KB of source, delivered to every agent that reads it before it asks. No live model run shows that an agent now investigates first: the two scenarios under `include/common/questions-for-the-user-content` were not run. |
 | D264 | A Claude Code agent writes the path of a recursive delete (`rm -r`, `rm -rf`, `rm -fr`) literally or through variables written as `"${NAME:?}"`, because Claude Code's permission check refuses to approve a path that a variable may leave empty and stops to ask the user (user instruction, 2026-12-13); the rule is the always-loaded Claude rule `recursive-delete.md`, since the harness's check is not shared by Codex and the action, a shell command, has no file or kind that a route could name in time. Considered and rejected: a common rule (Codex has no such check) and a route in an area index (the eager index grows for every session, and a missed route costs a stop for the user). The eager cost is about 1 KB in each Claude session. |
@@ -6874,7 +6878,13 @@ These decisions go beyond what the product requirements fix. Each was chosen for
 
 ## 14. Acceptance evidence
 
-The feature is complete only when every gate below passes on the final tree, together with the unrestricted project
+**Current verification scope.** Apply D222 and [the final gates](plan.md#9-final-gates) throughout this
+section. Implement for both harnesses and build the whole client. Claude Code supplies the currently required
+installed and live evidence. Record Codex and genuinely cross-harness live checks as deferred, never as
+passed on Claude evidence. The full product obligations below remain in force. This exception for project
+verification cannot broaden a user's prompt certification or authorize removal on an untested profile.
+
+The feature is complete only when every applicable gate below passes on the final tree, together with the unrestricted project
 build and the complete requirement inventory in `plan.md`. An end-to-end check proves what only a real harness can
 show: that each harness's runners start their sessions and that prompt tests run through them. Behavior that depends
 only on a harness's events is proven by unit tests that replay events recorded once from a real run (T3), and a
@@ -6893,6 +6903,12 @@ behavior that depends on a third-party tool, such as Git, by a unit test that ru
 | G9 | The optimizer and capacity unit tests pass under parallel methods with `HOME` and `user.home` pointing at a nonexistent directory. A source audit finds no static mutable state, no `Thread.sleep` on tested paths, and no mutable test-class fields. Calibration and each Git operation have exactly one owning test, and no Java test starts a runner, a harness process or a model. |
 | G10 | Both harness artifacts ship the new skill and the `prompt-optimizer` launcher. No reference to the old procedure remains, `failure-regression-promotion.md` follows D13, every recorded regression scenario is a prompt test directory in the format and location that [§6.3](#63-prompt-tests-and-test-cases) and §8 name, and a proposal that omits one is refused. |
 
+**Runtime acceptance for G1–G8 (D267).** [The runtime requirements](plan.md#38-runtime-cost-and-simplification)
+map §15 to the responsible work and checks. Require comparable task outcomes and usage for G5 and G8,
+a complete delivered snapshot and applicable evidence for G1–G4, and recovery without duplicate work or
+lost user choices for G6–G7. Record experiments that retain the existing design with their comparison
+and reason. An unrun experiment establishes no improvement.
+
 **Shared-campaign acceptance for G1–G8.** With both harnesses installed, one owner starts a campaign whose native
 Codex and Claude Code trials load the same tracked target through their respective entry files. Verify that both
 use the same prompt tests, case populations, expected outcomes and assertions. The proposal records each harness's
@@ -6901,3 +6917,177 @@ in the single certificate names that candidate and attempt index. The delivered 
 snapshot. Deterministic checks prove that CAT refuses a missing runner before dispatch, a regression on either
 harness blocks the commit gate, a runner hold or owner restart preserves the exact assignments and results, and
 formal passes on different snapshots cannot produce a shared certificate.
+
+## 15. Runtime cost and prompt simplification
+
+This section defines planned work under G1–G8. [The plan](plan.md#runtime-work) identifies the work still
+to do. A smaller file, fewer routes or a cheaper optimizer run alone cannot establish an improvement for users.
+Preserve the confirmed behavior, approval boundaries and evidence requirements of §§2–8. Measure the cost of
+completing the same tasks correctly, including work spent on failures and recovery.
+
+### 15.1 Measure the whole conversation
+
+Keep the target-file comparison in §3.9 and the campaign usage breakdown in D257. Report what running the
+optimizer costs separately from what using the resulting prompt costs. A trial session represents a user's
+task. Attribute its child sessions, turns, retries and tool calls once to that task. Keep evaluator and author
+sessions in the optimizer breakdown. Reconcile session identities on interruption and resumption before
+aggregating. Show missing records, incomplete tasks and the denominator beside each result.
+
+For each harness, observed model and effort, prompt test and conversation state, compare the incumbent and
+candidate under §5. Hold other inputs fixed, including the task distribution, preceding turns, tools and
+plugins. Distinguish a cold start from reuse of a cached prefix. When comparable measurements or cache
+conditions cannot be established, report that limitation and withhold the corresponding savings claim.
+
+| Question | Evidence and interpretation |
+|---|---|
+| Did the agent act correctly? | Report success per task and per assertion, failures by boundary class, avoidable actions and recovery. Keep a required action that saves more downstream work than it costs. |
+| How much guidance arrived? | For each recipient and continuous context, count observed bytes of rendered guidance at startup and on later reads. Separate first delivery from repeated delivery of the same source, revision and range. Count partial reads only for the bytes returned. Label inferred loads separately. |
+| What did the harness process? | Show input, cached input, uncached input, output and reasoning tokens per request where reported, then totals per task. Cached input is part of input and reasoning is part of output. Do not add either twice or apportion session totals to individual requests by guesswork. |
+| How long did useful work take? | Record rule reads, other tool calls, model requests, observed compactions, elapsed time to the first task action and to completion. Define the first action for the scenario before comparing runs. For an answer-only task use the first substantive answer. |
+| What did success cost? | For comparable tasks divide total observed usage, including failed attempts, by the number completed correctly. Show totals and counts separately when none succeeds. Report money only with applicable prices and usage coverage. |
+
+Use supported harness events and CAT's own delivery and usage records. A file's presence, a successful read,
+a cached prefix or a previous session's log cannot prove what the model currently retains or understood.
+Keep unavailable observations unknown. Never inspect private reasoning, add test hints, inject diagnostic
+guidance or react to tool calls with enforcement hooks. Keep diagnostic data out of trial prompts and apply
+§6.3 to all evidence.
+
+Compare repeated measurements against their variation before claiming a benefit. Rank opportunities by
+expected savings over the period in which the evidence remains applicable, less evaluation, maintenance
+and added failure costs. State assumptions about frequency, prices and lifetime separately from observations.
+If frequency is unknown, show the break-even number of uses when the measured saving per use is positive.
+Do not project campaign task frequencies onto users. Prioritize unnecessary operations, frequent large reads,
+behavior the harness already supplies and repeated obligations. Defer low-use changes with little plausible
+return. These estimates guide review only. They never terminate a trial or authorize delivery.
+
+### 15.2 Route guidance when the decision arises
+
+Keep the action-based routing of D262. The reader needs enough information to recognize an obligation before
+the first action it governs. Defer its procedure only when a trigger already visible to that reader selects it
+in time. On a first encounter with a kind of action, consult its index and follow applicable routes in order.
+Reuse unchanged guidance in the same context. After a reset or compaction, or when the source may have
+changed, obtain the required guidance again. A child must establish what it received in its own context.
+
+For example, when A and B both require C, the agent reads C before A and reuses C when it needs B on a later
+turn. A fresh child without C must read C before B. After compaction, a former read of C cannot justify
+skipping it. A changed C requires the current version. A task needing neither rule should incur no read of C.
+Do not expand dependencies on every runtime request or suppress a read from a session-wide record.
+
+At build time validate references, ordering, missing prerequisites, cycles and consistency across every
+index carrying a shared trigger. Keep D266's proposed route table and offline recall test outside the bundle.
+Extend that analysis with ordered scenarios. Given declared actions, conditions, recipients, revisions and
+reset points, simulate the required reads in order and report incremental and cumulative bytes, calls,
+shared prerequisites and avoidable repeats. Distinguish a route that instructs a read from an exclusion or
+a mere mention. Include forbidden reads and companions where the scenario supplies those expectations.
+Report uncovered paths and unknown conditions. The simulation measures a declared path. Only observed agent
+behavior can show that a model recognizes and follows it.
+
+Exercise first use, repeated requests, different actions sharing a prerequisite, long conversations, a change
+of source, compaction, a child with separate context, interruption and resumption, and an absent trigger.
+Use §3.2 multi-turn trials for continuity. Require an observed transition for claims about reset, child or
+resume behavior. Leave the claim open if the harness cannot establish that transition.
+
+### 15.3 Diagnose and simplify
+
+From §2.7's first departure, record the affected decision, recipient, turn, available instruction text or
+revision, order and tool evidence. A missing required read directs attention to routing, a late read to
+timing, truncated text to delivery, and conflicting instructions to precedence. When complete text arrived
+in time, examine ambiguity, interactions and placement. Keep plausible explanations separate from observed
+events. When evidence cannot distinguish causes, vary one factor on development cases before attributing
+the failure. Preserve the existing failure classifications, test revision and conflict procedures. Do not
+send held-out examples to the author.
+
+Consider removing existing obligations that other guidance or the harness satisfies, consolidating equivalent
+decisions, narrowing triggers, changing placement and replacing mechanical steps with existing program
+behavior. Preserve independent conditions, actions, evidence and exceptions. Test the original failure,
+an analogous case, the nearest allowed case and unaffected tasks. Evaluate the whole route before adding
+another companion. Compare keeping frequently needed instructions together against the added calls, lost
+prefix reuse and risk of missed guidance when splitting them.
+
+For backward design, preserve the terminal outcome and acceptance evidence, derive preconditions backward
+to directly achievable steps and reverse them into execution order. Generalize iteratively from a concrete
+case. Compare another mechanism, artifact or consumer when the difference could change the action. Test a
+dissimilar case and the nearest allowed case inside a proposed broader scope. Revise and repeat from the
+revised condition while another meaningful case could change the action or scope. Investigate missing
+boundary evidence, recheck the original and retain narrower wording if preservation is uncertain. Apply
+this to external guidance and routing, exempt mechanical edits and retain the required design checkpoint
+without making every reply narrate the exercise.
+
+For clear writing, keep the reader's decision, trigger, action and completion evidence visible. Start with
+the replies companion. Combine only equivalent obligations and test example removal separately. Keep common
+guidance and instructions needed to recognize a problem available before drafting. An agent that overlooks
+ambiguous terminology may also miss a route asking it to recognize its own ambiguity. A reported command
+failure provides an independently observable trigger. Defer such details only when the measured trade-off
+favors it and every affected reader still gets them before use.
+
+### 15.4 Evaluate removal in the existing campaign
+
+When the user's goal includes simplification, the proposal can offer removal even if the incumbent complies.
+Use the existing guard pilot to show which required and protected assertions passed without the target,
+which failed, missing outcomes and coverage by boundary class and harness. Show observed reach and plausible
+savings where known. Nomination adds no sessions. The pilot samples development cases and can miss rare
+failures. It neither proves redundancy nor identifies which paragraph to remove.
+
+Before confirmation, identify the affected prompt tests, shared sources, explicit dependents, semantic
+dependencies and tasks where the trigger is absent. Preserve the behavior the rule protects. If an assertion
+requires reading the very file proposed for deletion, resolve whether that read is itself required through
+the contract process. Never silently drop the assertion. Keep the rule when required coverage, authority
+or an acceptable loss bound is unresolved.
+
+The §4.4 control leaves an empty target. A shipped deletion may break a reference or enable a fallback.
+Stage the actual §4.3 deletion and all necessary editable reference changes as one candidate. Check both
+assembled audiences for a shared edit, required links, fallback selection, retained shared guidance and
+the destination of the prompt certification record after deletion. Respect fixed loader configuration, external
+files and §4.7 delivery checks. Refuse a removal that cannot be staged, identified or delivered under those
+constraints. A partial deletion needs its own candidate. Evaluate combined removals together, or use the
+accepted result as the next starting point and recheck affected behavior.
+
+A fully specified removal can enter development directly after confirmation. It has no triggering failure
+to repair and needs no invented failure, author race or hunk reduction. Retain the baseline, development
+gate, formal freeze, fresh held-out draws, joint budget, worse finding and delivery rules. Begin with the
+weakest applicable profiles and use §3.3's admission and concurrency rules. End an unsuccessful attempt only
+under the existing decision rules. A failure or inconclusive result leaves removal unjustified and does
+not prove the incumbent works. Keep the incumbent for a failed removal and report the reason.
+
+A harness-wide recommendation requires coverage of every supported model and effort affected on that harness,
+including every affected harness for shared guidance. A narrower prompt certification covers only its named profiles.
+Do not extrapolate by capability rank or change delivery according to the current model. If the available
+scope cannot cover the intended audience, withhold broad removal. Keep one shared rule set where applicable.
+Do not introduce per-model selection, separate per-harness folders of unused rules or a second optimizer.
+
+At the default minimum, §2.1 implies the five-percentage-point comparisons without extra paired trials.
+It does not imply equal behavior. A fall from 99.9% to 95.1% would multiply failures by 49. For an obligation
+that cannot tolerate the permitted loss, retain it unless a confirmed stricter criterion is supported and
+proved. Retain the §2.5 baseline in either case. Apply §5 after changes to the prompt system or runtime.
+No diagnostic, cost estimate or limited-scope result authorizes automatic deletion.
+
+### 15.5 Reduce campaign work without changing evidence
+
+In development, compare the existing §2.7 reduction order with grouping hunks by the failure identifiers
+already supplied in the manifest. Use no extra model call. Keep overlapping fixes together initially, then
+subdivide down to individual hunks. Keep the current order if grouping is ambiguous or fails to reduce
+session use beyond observed variation. Preserve the same required fixes, regression decisions and replay
+rules. Count work spent on rejected attempts as well as winners.
+
+Before dispatch, identify identical proposed snapshots within the same round. Share deterministic checks
+only when all their determining inputs match. Eliminate duplicate scheduling only for the same logical work
+with identical purpose, evidence, comparison and selection consequences. Preserve distinct author reports,
+classifications, tie-breaking, independent draws and required observations. If equality of the decisions is
+uncertain, schedule both. A completed logical trial is recovered once on resume. Never count it as a new
+sample. Reuse evaluator verdicts only as §6.4 permits. A changed snapshot starts new counts under §2.7.
+
+### 15.6 Let the launcher select the next operation
+
+For each §8 result, derive the permitted next operation or user decision from the campaign's durable state
+and the caller's authority. Give the skill only the applicable continuation, its required arguments and
+the material to show. Keep prose for the user independent of machine decisions. For example, a foreground
+slice of initial lint resumes through start, while approved development resumes through continue. A read-only
+status request never advances either. A busy driver, missing owner, pending confirmation or terminal outcome
+cannot silently become an instruction to run again.
+
+The skill handles intent, open-ended feedback and explicit user choices. Preserve the complete verbatim
+proposal and final question, warnings, refusal guidance and the foreground and background behavior of §8.
+Do not repeat the whole procedure on each return. Recheck ownership, campaign state and the choice's
+applicability when a command arrives. Reject a stale choice before side effects and show the current decision.
+After interruption or compaction, recover from status and the current proposal, never from remembered prose.
+Compare cumulative response size and model calls across a complete workflow, including pauses and resumption.
