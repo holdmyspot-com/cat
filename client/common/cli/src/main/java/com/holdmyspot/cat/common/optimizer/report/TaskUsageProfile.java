@@ -693,7 +693,8 @@ public record TaskUsageProfile(List<TaskUsage> tasks, int sessionsWithoutTask)
 			". Whose requests add up to other counts: " + total.count(Reconciliation.DIFFERENT) +
 			". With session counts and no request counts: " + total.count(Reconciliation.NO_REQUESTS) +
 			". Without session counts: " + total.count(Reconciliation.NO_COUNTS) + ".");
-		lines.add("  " + describeCost(total));
+		for (Map.Entry<SequenceGroup, TaskGroup> workload : workloads().entrySet())
+			lines.add(describeCost(workload.getKey(), workload.getValue()));
 		lines.add("  Cache at the first request of each task's first session: cold start " +
 			total.count(CacheCondition.COLD_START) + ", reused cached prefix " +
 			total.count(CacheCondition.REUSED_PREFIX) + ", unknown " + total.count(CacheCondition.UNKNOWN) + ".");
@@ -716,14 +717,18 @@ public record TaskUsageProfile(List<TaskUsage> tasks, int sessionsWithoutTask)
 	}
 
 	/**
-	 * Describes what one task completed correctly cost.
+	 * Describes what one task of a workload completed correctly cost. Each workload has a line of its own, because
+	 * the tokens of tasks that run different prompt tests, trial profiles or snapshots do not answer the same question.
 	 *
-	 * @param group the tasks
+	 * @param workload the workload
+	 * @param group    the workload's tasks
 	 * @return the ratio with its numerator and denominator, or the totals and counts without a ratio if no task
 	 *   completed correctly or no session has counts, and the number of tasks that the ratio leaves out
 	 */
-	private static String describeCost(TaskGroup group)
+	private static String describeCost(SequenceGroup workload, TaskGroup group)
 	{
+		String name = "  Workload " + workload.cell() + " (" + EnumNames.lowerCase(workload.purpose()) + ", snapshot " +
+			workload.snapshot().hex() + "): ";
 		TaskGroup remaining = group.costTasks();
 		int successes = remaining.count(TaskOutcome.COMPLETED_CORRECTLY);
 		TokenUsage reported = remaining.reported();
@@ -731,21 +736,21 @@ public record TaskUsageProfile(List<TaskUsage> tasks, int sessionsWithoutTask)
 			"sessions reported: " + group.excludedFromCost() + ".";
 		if (reported == null)
 		{
-			return "No session reported token counts, so no tokens per task completed correctly are computed. Tasks " +
-				"completed correctly: " + successes + " of " + remaining.tasks().size() + "." + excluded;
+			return name + "no session reported token counts, so no tokens per task completed correctly are computed. " +
+				"Tasks completed correctly: " + successes + " of " + remaining.tasks().size() + "." + excluded;
 		}
 		long tokens = tokens(reported);
 		if (successes == 0)
 		{
-			return "No task completed correctly, so no tokens per task completed correctly are computed. The sessions " +
-				"of the " + remaining.tasks().size() + " tasks reported " + tokens + " input and output tokens." +
-				excluded;
+			return name + "no task completed correctly, so no tokens per task completed correctly are computed. Tasks " +
+				"counted: " + remaining.tasks().size() + ", whose sessions reported " + tokens +
+				" input and output tokens." + excluded;
 		}
-		return "Tokens per task completed correctly, over every workload: " +
+		return name + "tokens per task completed correctly " +
 			String.format(Locale.ROOT, "%.1f", group.tokensPerSuccess().orElseThrow()) + ". That is the " + tokens +
-			" input and output tokens that the sessions of all " + remaining.tasks().size() +
-			" tasks reported, failed and unfinished tasks included, divided by the " + successes +
-			" completed correctly. A session without counts and a task without a usage record add no tokens." +
+			" input and output tokens that the sessions of the tasks counted reported, failed and unfinished tasks " +
+			"included, divided by the " + successes + " completed correctly. Tasks counted: " +
+			remaining.tasks().size() + ". A session without counts and a task without a usage record add no tokens." +
 			excluded;
 	}
 

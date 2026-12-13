@@ -218,9 +218,15 @@ public final class TokenUsageReportTest
 		String summary = report.summary(ZoneOffset.UTC);
 		requireThat(summary, "summary").contains("Token usage profile: 4 of 4 sessions reported token counts").
 			contains("Tasks: 4. Completed correctly: 2. Failed: 1. Without an outcome: 1. Without a trial record: 0.").
-			contains("Tokens per task completed correctly, over every workload: 505.0. That is the 1010 input and " +
-				"output tokens that the sessions of all 4 tasks reported, failed and unfinished tasks included, divided " +
-				"by the 2 completed correctly.");
+			contains("  Workload formatting (development, snapshot " + SNAPSHOT.hex() + "): tokens per task completed " +
+				"correctly 110.0. That is the 110 input and output tokens that the sessions of the tasks counted " +
+				"reported, failed and unfinished tasks included, divided by the 1 completed correctly. Tasks counted: " +
+				"1.").
+			contains("  Workload safety (development, snapshot " + SNAPSHOT.hex() + "): tokens per task completed " +
+				"correctly 900.0. That is the 900 input and output tokens that the sessions of the tasks counted " +
+				"reported, failed and unfinished tasks included, divided by the 1 completed correctly. Tasks counted: " +
+				"3.").
+			doesNotContain("505.0").doesNotContain("over every workload");
 	}
 
 	/**

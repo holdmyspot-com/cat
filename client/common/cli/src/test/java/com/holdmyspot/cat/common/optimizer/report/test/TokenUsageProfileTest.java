@@ -523,13 +523,14 @@ public final class TokenUsageProfileTest
 		requireThat(total.reported(), "reported").isEqualTo(new TokenUsage(600, 0, 70, 0));
 
 		List<String> lines = tasks.render();
-		requireThat(lines, "lines").contains("  No task completed correctly, so no tokens per task completed " +
-			"correctly are computed. The sessions of the 2 tasks reported 670 input and output tokens. Tasks left out of " +
-			"that ratio because their requests add up to other counts than their sessions reported: 0.");
+		requireThat(lines, "lines").contains("  Workload safety (development, snapshot " + SNAPSHOT.hex() + "): no " +
+			"task completed correctly, so no tokens per task completed correctly are computed. Tasks counted: 2, " +
+			"whose sessions reported 670 input and output tokens. Tasks left out of that ratio because their " +
+			"requests add up to other counts than their sessions reported: 0.");
 		requireThat(lines.getFirst(), "firstLine").contains("Tasks: 2. Completed correctly: 0. Failed: 1. " +
 			"Without an outcome: 1.");
 		requireThat(String.join("\n", lines), "text").doesNotContain("NaN").doesNotContain("Infinity").
-			doesNotContain("Tokens per task completed correctly,");
+			doesNotContain("tokens per task completed correctly 0");
 	}
 
 	/**
@@ -633,8 +634,10 @@ public final class TokenUsageProfileTest
 		requireThat(total.count(Reconciliation.DIFFERENT), "different").isEqualTo(1);
 		requireThat(total.count(Reconciliation.EQUAL), "equal").isEqualTo(1);
 		requireThat(total.tokensPerSuccess().orElseThrow(), "tokensPerSuccess").isEqualTo(340.0);
-		requireThat(String.join("\n", tasks.render()), "text").contains("Tasks left out of that ratio because " +
-			"their requests add up to other counts than their sessions reported: 1.");
+		requireThat(String.join("\n", tasks.render()), "text").
+			contains("tokens per task completed correctly 340.0.").
+			contains("Tasks left out of that ratio because their requests add up to other counts than their sessions " +
+				"reported: 1.");
 	}
 
 	/**
@@ -813,11 +816,11 @@ public final class TokenUsageProfileTest
 				"output 40 (reasoning 6).",
 			"  Tasks whose requests add up to their sessions' counts: 1. Whose requests add up to other counts: 0. " +
 				"With session counts and no request counts: 1. Without session counts: 1.",
-			"  Tokens per task completed correctly, over every workload: 900.0. That is the 900 input and output " +
-				"tokens that the sessions of all 3 tasks reported, failed and unfinished tasks included, divided by " +
-				"the 1 completed correctly. A session without counts and a task without a usage record add no tokens. " +
-				"Tasks left out of that ratio because their requests add up to other counts than their sessions " +
-				"reported: 0.",
+			"  Workload safety (development, snapshot " + SNAPSHOT.hex() + "): tokens per task completed correctly " +
+				"900.0. That is the 900 input and output tokens that the sessions of the tasks counted reported, " +
+				"failed and unfinished tasks included, divided by the 1 completed correctly. Tasks counted: 3. A " +
+				"session without counts and a task without a usage record add no tokens. Tasks left out of that " +
+				"ratio because their requests add up to other counts than their sessions reported: 0.",
 			"  Cache at the first request of each task's first session: cold start 1, reused cached prefix 0, " +
 				"unknown 2.",
 			"  First action of each task's first session, by number of tasks: Read 1, answer 1, unknown 1.",
