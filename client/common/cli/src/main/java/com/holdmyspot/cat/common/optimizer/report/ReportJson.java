@@ -711,6 +711,8 @@ final class ReportJson
 	{
 		taskGroup(node.putObject("total"), profile.total());
 		node.put("sessions_without_task", profile.sessionsWithoutTask());
+		if (profile.unreadableTrialRecords() != null)
+			node.put("trial_records_unreadable", profile.unreadableTrialRecords());
 		ArrayNode workloads = node.putArray("workloads");
 		for (Map.Entry<SequenceGroup, TaskUsageProfile.TaskGroup> entry : profile.workloads().entrySet())
 		{

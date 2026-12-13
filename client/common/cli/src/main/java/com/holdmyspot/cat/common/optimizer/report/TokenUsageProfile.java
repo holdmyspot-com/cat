@@ -448,6 +448,30 @@ public record TokenUsageProfile(Usage total, List<StageUsage> stages, List<Stage
 	public static TokenUsageProfile of(Map<Harness, TrialProfile> bindings, List<SessionUsageRecord> records,
 		Map<Harness, Map<TierProblemType, AgentTier>> bundled, Map<TrialKey, TaskProgress> progress)
 	{
+		requireThat(progress, "progress").isNotNull();
+		return of(bindings, records, bundled, TrialProgress.read(progress));
+	}
+
+	/**
+	 * Builds the profile of a campaign, with its tier merge report and the outcome of its tasks, or the reason why the
+	 * outcome of its tasks is not known.
+	 *
+	 * @param bindings each harness's xhigh binding, which names both a model and an effort. A harness without a binding
+	 *                 has no xhigh row.
+	 * @param records  every session usage record of the campaign, in the order in which they were written, which decides
+	 *                 which record's value a session keeps when its records differ
+	 * @param bundled  the tier that the bundled tier mapping of each harness gives to the problem types that it has an
+	 *                 entry for, which decides which tiers the tier merge report calls mapped
+	 * @param progress what the campaign's trial records say about each trial that has one, which decides how each task
+	 *                 ended, or why they could not be read, in which case every task has an unknown outcome and the
+	 *                 report says so
+	 * @return the profile
+	 * @throws NullPointerException     if an argument is null, or {@code records} contains null
+	 * @throws IllegalArgumentException if a binding leaves its model or effort open
+	 */
+	public static TokenUsageProfile of(Map<Harness, TrialProfile> bindings, List<SessionUsageRecord> records,
+		Map<Harness, Map<TierProblemType, AgentTier>> bundled, TrialProgress progress)
+	{
 		requireThat(bindings, "bindings").isNotNull();
 		requireThat(records, "records").isNotNull();
 		requireThat(bundled, "bundled").isNotNull();

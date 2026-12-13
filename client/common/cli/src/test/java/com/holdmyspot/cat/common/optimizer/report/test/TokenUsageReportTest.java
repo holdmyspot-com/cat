@@ -19,6 +19,7 @@ import com.holdmyspot.cat.common.optimizer.report.ReportEvidence;
 import com.holdmyspot.cat.common.optimizer.report.StatusReport;
 import com.holdmyspot.cat.common.optimizer.report.TaskProgress;
 import com.holdmyspot.cat.common.optimizer.report.TokenUsageProfile;
+import com.holdmyspot.cat.common.optimizer.report.TrialProgress;
 
 import java.time.ZoneOffset;
 import java.util.List;
@@ -373,6 +374,35 @@ public final class TokenUsageReportTest
 		JsonNode safety = json.get("workloads").get(0);
 		requireThat(safety.get("excluded_from_tokens_per_success").asInt(), "safetyExcluded").isEqualTo(1);
 		requireThat(safety.get("tokens_per_success").asDouble(), "safetyTokensPerSuccess").isEqualTo(340.0);
+	}
+
+	/**
+	 * Trial records that could not be read leave every task without an outcome, and both forms of the report state that
+	 * with the reason while the rest of the usage report still shows.
+	 */
+	@Test
+	public void statesUnreadableTrialRecords()
+	{
+		TrialKey first = task("safety", 1);
+		TrialKey second = task("safety", 2);
+		TokenUsageProfile profile = TokenUsageProfile.of(BINDINGS, List.of(
+			trialSession("t1", first, new TokenUsage(300, 100, 40, 6), "Read",
+				List.of(new RequestUsage("r1", new TokenUsage(300, 100, 40, 6)))),
+			trialSession("t2", second, new TokenUsage(500, 0, 60, 0), "Read", List.of())),
+			Map.of(), TrialProgress.unreadable("The trial record bad.json is not valid JSON"));
+		StatusReport report = StatusReport.of(new Builder().build(), ReportEvidence.NONE.withTokenUsage(profile));
+
+		String summary = report.summary(ZoneOffset.UTC);
+		requireThat(summary, "summary").contains("Token usage profile: 2 of 2 sessions reported token counts").
+			contains("Without a trial record: 2.").
+			contains("The trial records could not be read, so no task has an outcome").
+			contains("The trial record bad.json is not valid JSON").
+			contains("no task completed correctly, so no tokens per task completed correctly are computed");
+		JsonNode json = report.toJson(JsonMapper.builder().build()).get("token_usage").path("tasks");
+		requireThat(json.get("trial_records_unreadable").asString(), "unreadable").
+			isEqualTo("The trial record bad.json is not valid JSON");
+		requireThat(json.get("total").get("tasks").asInt(), "tasks").isEqualTo(2);
+		requireThat(json.get("total").get("unknown_outcome").asInt(), "unknown").isEqualTo(2);
 	}
 
 	/**

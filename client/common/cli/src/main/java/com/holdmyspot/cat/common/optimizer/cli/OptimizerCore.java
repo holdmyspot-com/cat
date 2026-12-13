@@ -7200,7 +7200,7 @@ public final class OptimizerCore implements Core
 	 * @param root     the project root
 	 * @param campaign the campaign
 	 * @return the profile
-	 * @throws IOException if the session usage records or the trial records cannot be read
+	 * @throws IOException if the session usage records cannot be read
 	 */
 	private TokenUsageProfile tokenUsage(Path root, Campaign campaign) throws IOException
 	{

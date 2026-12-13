@@ -6,10 +6,12 @@ import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.report.TaskProgress;
 import com.holdmyspot.cat.common.optimizer.report.TokenUsageProfile;
+import com.holdmyspot.cat.common.optimizer.report.TrialProgress;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.TrialRecord;
 import java.io.IOException;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -28,26 +30,39 @@ public final class TrialTasks
 	}
 
 	/**
-	 * Reads how far each trial of a campaign got.
+	 * Reads how far each trial of a campaign got. A trial record that cannot be read does not stop the caller, whose
+	 * report can still show what the session usage records say: the result then holds no trial and states why.
 	 *
 	 * @param store      the store that holds the campaign's trial records
 	 * @param campaignId the campaign's identifier
-	 * @return the outcome and the number of ended sessions of each trial that has a record
+	 * @return the outcome and the number of ended sessions of each trial that has a record, or the reason why the
+	 *   records could not be read
 	 * @throws NullPointerException     if any argument is null
 	 * @throws IllegalArgumentException if {@code campaignId} is not a single path segment
-	 * @throws IOException              if a trial record cannot be read or is malformed
 	 */
-	public static Map<TrialKey, TaskProgress> read(CampaignStore store, String campaignId) throws IOException
+	public static TrialProgress read(CampaignStore store, String campaignId)
 	{
 		requireThat(store, "store").isNotNull();
+		List<TrialRecord> records;
+		try
+		{
+			records = store.listTrialRecords(campaignId);
+		}
+		catch (IOException e)
+		{
+			String message = e.getMessage();
+			if (message == null || message.isBlank())
+				message = e.getClass().getName();
+			return TrialProgress.unreadable(message);
+		}
 		Map<TrialKey, TaskProgress> progress = new HashMap<>();
-		for (TrialRecord record : store.listTrialRecords(campaignId))
+		for (TrialRecord record : records)
 		{
 			Verdict verdict = null;
 			if (record.outcome() != null)
 				verdict = record.outcome().verdict();
 			progress.put(record.key(), TaskProgress.of(verdict, record.sessions().size()));
 		}
-		return progress;
+		return TrialProgress.read(progress);
 	}
 }

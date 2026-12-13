@@ -44,13 +44,15 @@ import java.util.function.Predicate;
  *
  * @param tasks               the tasks, ordered by cell, purpose, snapshot, series and sequence number
  * @param sessionsWithoutTask the number of trial sessions whose records name no task, which no task counts
+ * @param unreadableTrialRecords why the trial records could not be read, in which case every task has an unknown
+ *                            outcome, or {@code null} if they could be read
  */
-public record TaskUsageProfile(List<TaskUsage> tasks, int sessionsWithoutTask)
+public record TaskUsageProfile(List<TaskUsage> tasks, int sessionsWithoutTask, String unreadableTrialRecords)
 {
 	/**
 	 * A profile of a campaign that has no task.
 	 */
-	public static final TaskUsageProfile EMPTY = new TaskUsageProfile(List.of(), 0);
+	public static final TaskUsageProfile EMPTY = new TaskUsageProfile(List.of(), 0, null);
 	/**
 	 * The order of a profile's tasks, which keeps the tasks of one workload together.
 	 */
@@ -553,13 +555,17 @@ public record TaskUsageProfile(List<TaskUsage> tasks, int sessionsWithoutTask)
 	 *
 	 * @param tasks               the tasks
 	 * @param sessionsWithoutTask the number of trial sessions whose records name no task
+	 * @param unreadableTrialRecords why the trial records could not be read, or {@code null} if they could be read
 	 * @throws NullPointerException     if {@code tasks} is null or contains null
-	 * @throws IllegalArgumentException if {@code sessionsWithoutTask} is negative
+	 * @throws IllegalArgumentException if {@code sessionsWithoutTask} is negative or {@code unreadableTrialRecords} is
+	 *                                  blank
 	 */
 	public TaskUsageProfile
 	{
 		requireThat(tasks, "tasks").isNotNull();
 		requireThat(sessionsWithoutTask, "sessionsWithoutTask").isNotNegative();
+		if (unreadableTrialRecords != null)
+			requireThat(unreadableTrialRecords, "unreadableTrialRecords").isNotBlank();
 		tasks = List.copyOf(tasks);
 	}
 
@@ -567,15 +573,16 @@ public record TaskUsageProfile(List<TaskUsage> tasks, int sessionsWithoutTask)
 	 * Builds the profile of a campaign's tasks.
 	 *
 	 * @param sessions the campaign's sessions, each once, in the order in which they were first recorded
-	 * @param progress what the campaign's trial record says about each trial that has one. A task that only a session's
-	 *                 usage record names has an unknown outcome.
+	 * @param trials   what the campaign's trial records say about each trial that has one, or why they could not be
+	 *                 read. A task that only a session's usage record names has an unknown outcome.
 	 * @return the profile
 	 * @throws NullPointerException if an argument is null, or {@code sessions} contains null
 	 */
-	public static TaskUsageProfile of(List<SessionUsageRecord> sessions, Map<TrialKey, TaskProgress> progress)
+	public static TaskUsageProfile of(List<SessionUsageRecord> sessions, TrialProgress trials)
 	{
 		requireThat(sessions, "sessions").isNotNull();
-		requireThat(progress, "progress").isNotNull();
+		requireThat(trials, "trials").isNotNull();
+		Map<TrialKey, TaskProgress> progress = trials.tasks();
 
 		Map<TrialKey, List<SessionUsageRecord>> sessionsByTask = new HashMap<>();
 		int sessionsWithoutTask = 0;
@@ -605,7 +612,7 @@ public record TaskUsageProfile(List<TaskUsage> tasks, int sessionsWithoutTask)
 			}
 			tasks.add(new TaskUsage(task, outcome, endedSessions, taskSessions, requestsOf(taskSessions)));
 		}
-		return new TaskUsageProfile(tasks, sessionsWithoutTask);
+		return new TaskUsageProfile(tasks, sessionsWithoutTask, trials.unreadable());
 	}
 
 	/**
@@ -656,11 +663,12 @@ public record TaskUsageProfile(List<TaskUsage> tasks, int sessionsWithoutTask)
 	/**
 	 * Renders the totals of every task as text. The report's JSON form also holds the numbers of each workload.
 	 *
-	 * @return the lines, which are empty if the campaign has no task and no trial session without one
+	 * @return the lines, which are empty if the campaign has no task, no trial session without one and trial records that
+	 *   could be read
 	 */
 	public List<String> render()
 	{
-		if (tasks.isEmpty() && sessionsWithoutTask == 0)
+		if (tasks.isEmpty() && sessionsWithoutTask == 0 && unreadableTrialRecords == null)
 			return List.of();
 		TaskGroup total = total();
 		List<String> lines = new ArrayList<>();
@@ -669,6 +677,11 @@ public record TaskUsageProfile(List<TaskUsage> tasks, int sessionsWithoutTask)
 			total.count(TaskOutcome.COMPLETED_CORRECTLY) + ". Failed: " + total.count(TaskOutcome.FAILED) +
 			". Without an outcome: " + total.count(TaskOutcome.INCOMPLETE) + ". Without a trial record: " +
 			total.count(TaskOutcome.UNKNOWN) + ".");
+		if (unreadableTrialRecords != null)
+		{
+			lines.add("  The trial records could not be read, so no task has an outcome and the counts of tasks by " +
+				"outcome above say nothing about how the tasks ended: " + unreadableTrialRecords);
+		}
 		if (sessionsWithoutTask > 0)
 			lines.add("  Trial sessions whose records name no task, which no task counts: " + sessionsWithoutTask + ".");
 		if (tasks.isEmpty())
