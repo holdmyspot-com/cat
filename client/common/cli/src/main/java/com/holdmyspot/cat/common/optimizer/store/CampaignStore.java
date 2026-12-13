@@ -356,8 +356,9 @@ public interface CampaignStore
 
 	/**
 	 * Appends a session usage record to a campaign's record of the nested sessions that its driver started. The
-	 * driver appends a record when a session starts and another, with the session's token counts, when the session
-	 * ends or is interrupted; the store keeps both, and {@link SessionUsageLog} merges the records of one session.
+	 * driver appends a record when a session starts and another, with what it observed of the session, when the
+	 * session ends or is interrupted; the store keeps both, and {@link SessionUsageLog} merges the records of one
+	 * session.
 	 *
 	 * @param campaignId the campaign's identifier
 	 * @param record     the record

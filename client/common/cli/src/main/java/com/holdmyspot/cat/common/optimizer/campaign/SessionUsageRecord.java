@@ -12,7 +12,8 @@ import java.util.Map;
 
 /**
  * What the driver recorded about one nested session that it started. The driver writes the record when the session
- * starts, without token counts, and writes it again with the counts when the session ends or is interrupted.
+ * starts, without what the session went on to do, and writes it again when the session ends or is interrupted with
+ * what it observed: the token counts, the model requests and the first action.
  * <p>
  * A record that comes from evidence that the driver did not write, such as a benchmark's retained sessions, can lack
  * the role, the harness session ID, the model or the effort.
