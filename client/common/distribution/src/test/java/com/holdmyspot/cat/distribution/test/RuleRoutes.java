@@ -13,6 +13,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.stream.Stream;
@@ -33,14 +34,24 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
  * derives them from the text.
  *
  * @param indexes the area indexes, in table order
+ * @param kinds   the kinds of next action, in table order
  * @param routes  the routes, in table order
  */
-record RuleRoutes(List<Index> indexes, List<Route> routes)
+record RuleRoutes(List<Index> indexes, List<Kind> kinds, List<Route> routes)
 {
+	/**
+	 * The reasons that admit a route to the eager index, which is delivered to every session.
+	 */
+	static final List<String> EAGER_REASONS = List.of("reply", "conversation-state", "literal-command",
+		"backward-design");
 	/**
 	 * The location of the table on the test class path.
 	 */
 	private static final String TABLE_RESOURCE = "/routing/rule-routes.yaml";
+	/**
+	 * The location of the eager index's template on the test class path.
+	 */
+	private static final String TEMPLATE_RESOURCE = "/routing/rule-routing.template.md";
 	/**
 	 * The table's only supported value of {@code format-version}.
 	 */
@@ -74,14 +85,26 @@ record RuleRoutes(List<Index> indexes, List<Route> routes)
 	}
 
 	/**
+	 * One kind of next action.
+	 *
+	 * @param name    the kind's name
+	 * @param entry   the words that open the item of the eager index's class entries that names the kind
+	 * @param indexes the file names of the area indexes that the item names for the kind
+	 */
+	record Kind(String name, String entry, List<String> indexes)
+	{
+	}
+
+	/**
 	 * One route.
 	 *
 	 * @param id      the route's identifier, unique in the table
 	 * @param text    the route's text, with its line breaks and without leading or trailing whitespace
 	 * @param indexes the file names of the area indexes that carry the route, in the order that the table lists them
+	 * @param eager   the reason that the route is written in the eager index, or empty if the route is not eager
 	 * @param targets the rule files that the route's text names, relative to the bundled {@code rules} directory
 	 */
-	record Route(String id, String text, List<String> indexes, Set<String> targets)
+	record Route(String id, String text, List<String> indexes, Optional<String> eager, Set<String> targets)
 	{
 	}
 
@@ -124,7 +147,7 @@ record RuleRoutes(List<Index> indexes, List<Route> routes)
 		for (Index index : indexes)
 			indexFiles.add(index.file());
 		List<Route> routes = readRoutes(field(root, "routes", "the route table"), indexFiles, bundledRules);
-		return new RuleRoutes(Collections.unmodifiableList(indexes), Collections.unmodifiableList(routes));
+		return new RuleRoutes(Collections.unmodifiableList(indexes), List.of(), Collections.unmodifiableList(routes));
 	}
 
 	/**
@@ -187,7 +210,8 @@ record RuleRoutes(List<Index> indexes, List<Route> routes)
 					throw new IllegalArgumentException(where + " lists the index '" + file + "' twice");
 				indexes.add(file);
 			}
-			result.add(new Route(id, text, Collections.unmodifiableList(indexes), targets(id, text, bundledRules)));
+			result.add(new Route(id, text, Collections.unmodifiableList(indexes), Optional.empty(),
+				targets(id, text, bundledRules)));
 		}
 		return result;
 	}
@@ -314,6 +338,22 @@ record RuleRoutes(List<Index> indexes, List<Route> routes)
 		{
 			if (stream == null)
 				throw new IOException("The test class path holds no " + TABLE_RESOURCE);
+			return new String(stream.readAllBytes(), UTF_8);
+		}
+	}
+
+	/**
+	 * Reads the text of the eager index's template on the test class path.
+	 *
+	 * @return the template's text
+	 * @throws IOException if the template is missing or cannot be read
+	 */
+	static String templateText() throws IOException
+	{
+		try (InputStream stream = RuleRoutes.class.getResourceAsStream(TEMPLATE_RESOURCE))
+		{
+			if (stream == null)
+				throw new IOException("The test class path holds no " + TEMPLATE_RESOURCE);
 			return new String(stream.readAllBytes(), UTF_8);
 		}
 	}

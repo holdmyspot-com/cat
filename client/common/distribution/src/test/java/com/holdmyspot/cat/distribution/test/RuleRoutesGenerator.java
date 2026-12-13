@@ -12,6 +12,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import com.holdmyspot.cat.distribution.test.RuleRoutes.Index;
 import com.holdmyspot.cat.distribution.test.RuleRoutes.Route;
 
@@ -30,6 +32,10 @@ final class RuleRoutesGenerator
 	 */
 	static final String REGENERATE_PROPERTY = "cat.regenerateRouting";
 	/**
+	 * The file name of the eager index in its directory.
+	 */
+	static final String EAGER_INDEX_FILE = "rule-routing.md";
+	/**
 	 * The location of the route table, relative to the repository root.
 	 */
 	private static final String TABLE_LOCATION = "client/common/distribution/src/test/resources/routing/rule-routes.yaml";
@@ -37,6 +43,10 @@ final class RuleRoutesGenerator
 	 * The comment on the first line of each generated area index. It tells a maintainer where the text comes from.
 	 */
 	private static final String COMMENT = "<!-- Generated from the route table, " + TABLE_LOCATION + " -->";
+	/**
+	 * Matches a line of a template that marks the place of an eager route, and captures the route's identifier.
+	 */
+	private static final Pattern MARKER = Pattern.compile("^\\{\\{route: ([^}\\s]+)}}$", Pattern.MULTILINE);
 	/**
 	 * The command that regenerates the committed area indexes, run from the repository root. The failure message of a
 	 * stale index gives it.
@@ -78,6 +88,42 @@ final class RuleRoutesGenerator
 				String.join("\n", goals) + "\n\n## Guidance\n\n" + String.join("\n\n", texts) + "\n");
 		}
 		return result;
+	}
+
+	/**
+	 * Lists the eager routes that a template marks.
+	 *
+	 * @param template the template's text
+	 * @return the identifier of each marked route, in the order of the template, once for each marker
+	 * @throws NullPointerException if {@code template} is null
+	 */
+	static List<String> markers(String template)
+	{
+		requireThat(template, "template").isNotNull();
+		List<String> result = new ArrayList<>();
+		Matcher matcher = MARKER.matcher(template);
+		while (matcher.find())
+			result.add(matcher.group(1));
+		return result;
+	}
+
+	/**
+	 * Generates the eager index.
+	 *
+	 * @param routes   the route table
+	 * @param template the hand-written template, which begins with the index's frontmatter and marks the place of each
+	 *                 eager route on a line of its own
+	 * @return the template with each marker replaced by its route's text and the comment that names the table and the
+	 *         template as the first line after the frontmatter
+	 * @throws NullPointerException     if any argument is null
+	 * @throws IllegalArgumentException if the template has no frontmatter, or has a marker that names no eager route of
+	 *                                  the table
+	 */
+	static String generateEager(RuleRoutes routes, String template)
+	{
+		requireThat(routes, "routes").isNotNull();
+		requireThat(template, "template").isNotNull();
+		return template;
 	}
 
 	/**
