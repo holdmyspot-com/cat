@@ -10,6 +10,7 @@ import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
+import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageLog;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
@@ -700,7 +701,11 @@ public final class GuardPilotTest
 			requireThat(evaluators, "evaluators").isNotEmpty();
 			for (SessionRequest request : evaluators)
 				requireThat(request.profile(), "evaluatorProfile").isEqualTo(current.profile());
-			List<SessionUsageRecord> records = store.readSessionUsage(CAMPAIGN).stream().
+			// The store keeps the record of a session's start and the record of its end, which the log merges
+			SessionUsageLog sessions = SessionUsageLog.EMPTY;
+			for (SessionUsageRecord record : store.readSessionUsage(CAMPAIGN))
+				sessions = sessions.with(record);
+			List<SessionUsageRecord> records = sessions.records().stream().
 				filter(record -> record.role().equals("evaluator")).toList();
 			requireThat(records.size(), "records").isEqualTo(evaluators.size());
 			for (SessionUsageRecord record : records)
