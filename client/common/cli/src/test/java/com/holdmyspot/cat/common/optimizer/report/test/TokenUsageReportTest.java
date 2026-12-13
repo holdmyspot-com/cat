@@ -298,6 +298,33 @@ public final class TokenUsageReportTest
 	}
 
 	/**
+	 * The JSON status states how many tasks the tokens per task completed correctly leaves out because their requests
+	 * add up to other counts than their sessions reported, for the campaign and for the workload that holds them.
+	 */
+	@Test
+	public void jsonStatesTasksLeftOutOfCost()
+	{
+		TrialKey replayed = task("safety", 1);
+		TrialKey whole = task("safety", 2);
+		RequestUsage replay = new RequestUsage("r1", new TokenUsage(100, 0, 10, 0));
+		TokenUsageProfile profile = TokenUsageProfile.of(BINDINGS, List.of(
+			trialSession("t1", replayed, new TokenUsage(100, 0, 10, 0), "Read", List.of(replay)),
+			trialSession("t2", replayed, new TokenUsage(100, 0, 10, 0), "Read", List.of(replay)),
+			trialSession("t3", whole, new TokenUsage(300, 100, 40, 6), "Read",
+				List.of(new RequestUsage("r2", new TokenUsage(300, 100, 40, 6))))),
+			Map.of(), Map.of(replayed, TaskProgress.of(Verdict.PASS, 2), whole, TaskProgress.of(Verdict.PASS, 1)));
+		StatusReport report = StatusReport.of(new Builder().build(), ReportEvidence.NONE.withTokenUsage(profile));
+		JsonNode json = report.toJson(JsonMapper.builder().build()).get("token_usage").path("tasks");
+
+		JsonNode total = json.get("total");
+		requireThat(total.get("excluded_from_tokens_per_success").asInt(), "excluded").isEqualTo(1);
+		requireThat(total.get("tokens_per_success").asDouble(), "tokensPerSuccess").isEqualTo(340.0);
+		JsonNode safety = json.get("workloads").get(0);
+		requireThat(safety.get("excluded_from_tokens_per_success").asInt(), "safetyExcluded").isEqualTo(1);
+		requireThat(safety.get("tokens_per_success").asDouble(), "safetyTokensPerSuccess").isEqualTo(340.0);
+	}
+
+	/**
 	 * The JSON status carries null, not a number, for the tokens per task completed correctly when no task completed
 	 * correctly, and for the counts that nothing reported, while the task counts and the tokens stay.
 	 */

@@ -478,7 +478,7 @@ public final class SessionUsageDriverTest
 					}
 					requireThat(task.outcome(), "outcome(" + name + ")").isEqualTo(expected);
 				}
-				requireThat(completedCorrectly, "completedCorrectly").isPositive();
+				requireThat(completedCorrectly, "completedCorrectly").isEqualTo(1);
 
 				List<SessionUsageRecord> records = recorded(harness);
 				List<SessionUsageRecord> trialSessions = records.stream().
@@ -492,8 +492,11 @@ public final class SessionUsageDriverTest
 				requireThat(total.reported(), "reported").isEqualTo(counts);
 				requireThat(total.count(TaskOutcome.COMPLETED_CORRECTLY), "tasksCompletedCorrectly").
 					isEqualTo(completedCorrectly);
-				requireThat(total.tokensPerSuccess().orElseThrow(), "tokensPerSuccess").
-					isEqualTo((double) (counts.input() + counts.output()) / completedCorrectly);
+				// The retried task's first session reported requests and its second reported none, so the requests do not add
+				// up to the sessions' counts. It is the only task completed correctly, and the cost of a task completed
+				// correctly leaves it out, so that no task remains to divide by
+				requireThat(total.excludedFromCost(), "excludedFromCost").isEqualTo(1);
+				requireThat(total.tokensPerSuccess().isPresent(), "hasTokensPerSuccess").isFalse();
 
 				TaskUsage retriedTask = tasks.tasks().stream().
 					filter(task -> task.task().equals(retried)).

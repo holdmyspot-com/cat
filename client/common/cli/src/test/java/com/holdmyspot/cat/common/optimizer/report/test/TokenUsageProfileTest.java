@@ -524,7 +524,8 @@ public final class TokenUsageProfileTest
 
 		List<String> lines = tasks.render();
 		requireThat(lines, "lines").contains("  No task completed correctly, so no tokens per task completed " +
-			"correctly are computed. The sessions of the 2 tasks reported 670 input and output tokens.");
+			"correctly are computed. The sessions of the 2 tasks reported 670 input and output tokens. Tasks left out of " +
+			"that ratio because their requests add up to other counts than their sessions reported: 0.");
 		requireThat(lines.getFirst(), "firstLine").contains("Tasks: 2. Completed correctly: 0. Failed: 1. " +
 			"Without an outcome: 1.");
 		requireThat(String.join("\n", lines), "text").doesNotContain("NaN").doesNotContain("Infinity").
@@ -606,6 +607,34 @@ public final class TokenUsageProfileTest
 		requireThat(repeated.observed(), "observed").isEqualTo(new TokenUsage(320, 100, 30, 0));
 		requireThat(repeated.reported(), "reported").isEqualTo(new TokenUsage(420, 100, 40, 0));
 		requireThat(repeated.reconciliation(), "reconciliation").isEqualTo(Reconciliation.DIFFERENT);
+	}
+
+	/**
+	 * Verifies that the cost of a task completed correctly leaves out a task whose requests add up to other counts than
+	 * its sessions reported, which is a task whose request two of its sessions both report, so that the request is not
+	 * charged twice. The report counts the tasks that it leaves out and says why, and the ratio is that of the tasks
+	 * that remain.
+	 */
+	@Test
+	public void costLeavesOutTaskWithReplayedRequest()
+	{
+		TrialKey replayed = task("safety", 1);
+		TrialKey whole = task("safety", 2);
+		RequestUsage replay = request("r1", 100, 0, 10, 0);
+		RequestUsage single = request("r2", 300, 100, 40, 6);
+		List<SessionUsageRecord> records = List.of(
+			trialSession("t1", replayed, new TokenUsage(100, 0, 10, 0), "Read", List.of(replay)),
+			trialSession("t2", replayed, new TokenUsage(100, 0, 10, 0), "Read", List.of(replay)),
+			trialSession("t3", whole, new TokenUsage(300, 100, 40, 6), "Read", List.of(single)));
+		TaskUsageProfile tasks = tasks(records, Map.of(replayed, TaskProgress.of(Verdict.PASS, 2),
+			whole, TaskProgress.of(Verdict.PASS, 1)));
+
+		TaskGroup total = tasks.total();
+		requireThat(total.count(Reconciliation.DIFFERENT), "different").isEqualTo(1);
+		requireThat(total.count(Reconciliation.EQUAL), "equal").isEqualTo(1);
+		requireThat(total.tokensPerSuccess().orElseThrow(), "tokensPerSuccess").isEqualTo(340.0);
+		requireThat(String.join("\n", tasks.render()), "text").contains("Tasks left out of that ratio because " +
+			"their requests add up to other counts than their sessions reported: 1.");
 	}
 
 	/**
@@ -786,7 +815,9 @@ public final class TokenUsageProfileTest
 				"With session counts and no request counts: 1. Without session counts: 1.",
 			"  Tokens per task completed correctly, over every workload: 900.0. That is the 900 input and output " +
 				"tokens that the sessions of all 3 tasks reported, failed and unfinished tasks included, divided by " +
-				"the 1 completed correctly. A session without counts and a task without a usage record add no tokens.",
+				"the 1 completed correctly. A session without counts and a task without a usage record add no tokens. " +
+				"Tasks left out of that ratio because their requests add up to other counts than their sessions " +
+				"reported: 0.",
 			"  Cache at the first request of each task's first session: cold start 1, reused cached prefix 0, " +
 				"unknown 2.",
 			"  First action of each task's first session, by number of tasks: Read 1, answer 1, unknown 1.",

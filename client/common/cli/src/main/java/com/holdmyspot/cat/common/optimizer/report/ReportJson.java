@@ -750,6 +750,7 @@ final class ReportJson
 			node.put("tokens_per_success", tokensPerSuccess.getAsDouble());
 		else
 			node.putNull("tokens_per_success");
+		node.put("excluded_from_tokens_per_success", group.excludedFromCost());
 		ObjectNode cache = node.putObject("cache");
 		for (TaskUsageProfile.CacheCondition value : TaskUsageProfile.CacheCondition.values())
 			cache.put(EnumNames.lowerCase(value), group.count(value));

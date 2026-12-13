@@ -35,9 +35,10 @@ import java.util.function.Predicate;
  * counts once for each request ID, however many records report it. The counts that a harness reported for a whole
  * session and the counts that it reported for single requests are kept apart and never derived from each other: a
  * task whose requests add up to less than its sessions' counts is counted in
- * {@link Reconciliation#DIFFERENT}, and the difference is not spread over its requests. A task without a usage
- * record, a session without counts and a task without an outcome stay among the tasks and are counted, so that
- * every total shows what it is out of.
+ * {@link Reconciliation#DIFFERENT}, and the difference is not spread over its requests. Such a task is left out of
+ * the tokens per task completed correctly, because its sessions' counts can include one request twice. A task
+ * without a usage record, a session without counts and a task without an outcome stay among the tasks and are
+ * counted, so that every total shows what it is out of.
  * <p>
  * <b>Thread Safety:</b> This class is immutable and thread-safe.
  *
@@ -415,17 +416,48 @@ public record TaskUsageProfile(List<TaskUsage> tasks, int sessionsWithoutTask)
 		}
 
 		/**
-		 * Returns the cost of one task completed correctly: the input and output tokens that the tasks' sessions
-		 * reported, including those of failed tasks and of tasks without an outcome, over the number of tasks completed
-		 * correctly. A session without counts and a task without a usage record add no tokens.
+		 * Returns the number of tasks that {@link #tokensPerSuccess()} leaves out: the tasks whose requests add up to
+		 * other counts than their sessions reported. A request that two sessions of a task both report counts once among
+		 * the task's requests but twice in the sessions' counts, so the sessions' counts of such a task cannot be told
+		 * from a charge that includes the request twice.
 		 *
-		 * @return the tokens for each task completed correctly, or empty if no task completed correctly or no session
-		 *   has counts
+		 * @return the number of tasks
+		 */
+		public int excludedFromCost()
+		{
+			return count(Reconciliation.DIFFERENT);
+		}
+
+		/**
+		 * Returns the tasks whose counts {@link #tokensPerSuccess()} uses.
+		 *
+		 * @return the tasks, which are all tasks except those that {@link #excludedFromCost()} counts
+		 */
+		private TaskGroup costTasks()
+		{
+			List<TaskUsage> remaining = new ArrayList<>();
+			for (TaskUsage task : tasks)
+			{
+				if (task.reconciliation() != Reconciliation.DIFFERENT)
+					remaining.add(task);
+			}
+			return new TaskGroup(remaining);
+		}
+
+		/**
+		 * Returns the cost of one task completed correctly: the input and output tokens that the sessions of the tasks
+		 * reported, including those of failed tasks and of tasks without an outcome, over the number of tasks
+		 * completed correctly. A session without counts and a task without a usage record add no tokens. A task that
+		 * {@link #excludedFromCost()} counts adds neither tokens nor a success.
+		 *
+		 * @return the tokens for each task completed correctly, or empty if no remaining task completed correctly or no
+		 *   session of a remaining task has counts
 		 */
 		public OptionalDouble tokensPerSuccess()
 		{
-			int successes = count(TaskOutcome.COMPLETED_CORRECTLY);
-			TokenUsage reported = reported();
+			TaskGroup remaining = costTasks();
+			int successes = remaining.count(TaskOutcome.COMPLETED_CORRECTLY);
+			TokenUsage reported = remaining.reported();
 			if (successes == 0 || reported == null)
 				return OptionalDouble.empty();
 			return OptionalDouble.of((double) tokens(reported) / successes);
@@ -688,28 +720,33 @@ public record TaskUsageProfile(List<TaskUsage> tasks, int sessionsWithoutTask)
 	 *
 	 * @param group the tasks
 	 * @return the ratio with its numerator and denominator, or the totals and counts without a ratio if no task
-	 *   completed correctly or no session has counts
+	 *   completed correctly or no session has counts, and the number of tasks that the ratio leaves out
 	 */
 	private static String describeCost(TaskGroup group)
 	{
-		int successes = group.count(TaskOutcome.COMPLETED_CORRECTLY);
-		TokenUsage reported = group.reported();
+		TaskGroup remaining = group.costTasks();
+		int successes = remaining.count(TaskOutcome.COMPLETED_CORRECTLY);
+		TokenUsage reported = remaining.reported();
+		String excluded = " Tasks left out of that ratio because their requests add up to other counts than their " +
+			"sessions reported: " + group.excludedFromCost() + ".";
 		if (reported == null)
 		{
 			return "No session reported token counts, so no tokens per task completed correctly are computed. Tasks " +
-				"completed correctly: " + successes + " of " + group.tasks().size() + ".";
+				"completed correctly: " + successes + " of " + remaining.tasks().size() + "." + excluded;
 		}
 		long tokens = tokens(reported);
 		if (successes == 0)
 		{
 			return "No task completed correctly, so no tokens per task completed correctly are computed. The sessions " +
-				"of the " + group.tasks().size() + " tasks reported " + tokens + " input and output tokens.";
+				"of the " + remaining.tasks().size() + " tasks reported " + tokens + " input and output tokens." +
+				excluded;
 		}
 		return "Tokens per task completed correctly, over every workload: " +
 			String.format(Locale.ROOT, "%.1f", group.tokensPerSuccess().orElseThrow()) + ". That is the " + tokens +
-			" input and output tokens that the sessions of all " + group.tasks().size() +
+			" input and output tokens that the sessions of all " + remaining.tasks().size() +
 			" tasks reported, failed and unfinished tasks included, divided by the " + successes +
-			" completed correctly. A session without counts and a task without a usage record add no tokens.";
+			" completed correctly. A session without counts and a task without a usage record add no tokens." +
+			excluded;
 	}
 
 	/**
