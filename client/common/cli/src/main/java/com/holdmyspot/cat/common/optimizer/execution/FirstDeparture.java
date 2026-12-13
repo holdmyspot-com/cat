@@ -60,7 +60,8 @@ public record FirstDeparture(AgentDecision decision, Observation observed, Optio
 	 * The first affected action is the agent's first action after it had read each instruction that it read at all,
 	 * because no earlier action could follow those instructions. When the agent never read an instruction that
 	 * {@linkplain Instruction#requiresRead() requires a read}, or read one only after its last action, the first
-	 * affected action is the agent's first action.
+	 * affected action is the agent's first action. When the events record no action of the agent, the departure has
+	 * no first affected action and the events support no explanation, whatever the agent read.
 	 *
 	 * @param trial    the trial's record
 	 * @param decision the decision
@@ -85,9 +86,12 @@ public record FirstDeparture(AgentDecision decision, Observation observed, Optio
 				readOrders.add(read.order());
 		}
 		List<Action> actions = actions(decision.recipient(), events, readOrders);
-		if (actions.isEmpty() && readOrders.isEmpty())
+		if (actions.isEmpty())
 		{
-			return new FirstDeparture(decision, Observation.UNRECORDED_EVENTS, Optional.empty(), 0,
+			Observation unrecorded = Observation.UNRECORDED_ACTION;
+			if (readOrders.isEmpty())
+				unrecorded = Observation.UNRECORDED_EVENTS;
+			return new FirstDeparture(decision, unrecorded, Optional.empty(), 0,
 				receivedBefore(END_OF_TRIAL, instructions));
 		}
 
@@ -99,25 +103,25 @@ public record FirstDeparture(AgentDecision decision, Observation observed, Optio
 				lacksRequiredRead = true;
 			lastFirstRead = Math.max(lastFirstRead, reads.firstRead());
 		}
-		Optional<Action> firstAction = actions.stream().findFirst();
+		Action firstAction = actions.getFirst();
 		if (lacksRequiredRead)
 		{
-			return new FirstDeparture(decision, Observation.MISSING_READ, firstAction, 0,
-				receivedBefore(firstAction.map(Action::order).orElse(END_OF_TRIAL), instructions));
+			return new FirstDeparture(decision, Observation.MISSING_READ, Optional.of(firstAction), 0,
+				receivedBefore(firstAction.order(), instructions));
 		}
 		int readPoint = lastFirstRead;
 		Optional<Action> afterReads = actions.stream().
 			filter(action -> action.order() > readPoint).
 			findFirst();
-		if (afterReads.isEmpty() && firstAction.isPresent())
+		if (afterReads.isEmpty())
 		{
-			return new FirstDeparture(decision, Observation.LATE_READ, firstAction, 0,
-				receivedBefore(firstAction.get().order(), instructions));
+			return new FirstDeparture(decision, Observation.LATE_READ, Optional.of(firstAction), 0,
+				receivedBefore(firstAction.order(), instructions));
 		}
-		List<ReceivedText> received = receivedBefore(afterReads.map(Action::order).orElse(END_OF_TRIAL),
-			instructions);
-		int earlierActions = afterReads.map(actions::indexOf).orElse(0);
-		return new FirstDeparture(decision, observation(decision, received), afterReads, earlierActions, received);
+		Action affected = afterReads.get();
+		List<ReceivedText> received = receivedBefore(affected.order(), instructions);
+		return new FirstDeparture(decision, observation(decision, received), afterReads, actions.indexOf(affected),
+			received);
 	}
 
 	/**
@@ -279,8 +283,8 @@ public record FirstDeparture(AgentDecision decision, Observation observed, Optio
 	}
 
 	/**
-	 * Returns what the recorded events show for an agent that did not act before the first read of each instruction
-	 * that it read.
+	 * Returns what the recorded events show for an agent that acted after the first read of each instruction that it
+	 * read.
 	 *
 	 * @param decision the affected decision
 	 * @param received what the agent had received of each of the decision's instructions before it acted
@@ -320,6 +324,11 @@ public record FirstDeparture(AgentDecision decision, Observation observed, Optio
 		 */
 		UNRECORDED_EVENTS,
 		/**
+		 * The events record that the agent read at least one of the instructions and record no action of the agent,
+		 * so they show nothing that the agent did with what it read. No explanation follows.
+		 */
+		UNRECORDED_ACTION,
+		/**
 		 * The events record what the agent did, but not whether an instruction reached it: the harness can deliver the
 		 * instruction without a tool call and the agent read it with none, or the trial's project did not hold the
 		 * instruction's file when the trial started, so its text is unknown. No explanation follows.
@@ -330,7 +339,7 @@ public record FirstDeparture(AgentDecision decision, Observation observed, Optio
 		 */
 		MISSING_READ(Explanation.ROUTING),
 		/**
-		 * The agent first read an instruction after its last action. This directs attention to timing.
+		 * The agent acted, and first read an instruction only after its last action. This directs attention to timing.
 		 */
 		LATE_READ(Explanation.TIMING),
 		/**

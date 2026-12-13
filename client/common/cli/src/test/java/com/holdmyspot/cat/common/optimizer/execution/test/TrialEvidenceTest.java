@@ -674,4 +674,39 @@ public final class TrialEvidenceTest
 				"orders").isEqualTo(List.of(1, 2, 1));
 		}
 	}
+
+	/**
+	 * Verifies that an agent that read the instruction and then did nothing that the events record has no affected
+	 * action, so that the events support no explanation and the cause stays unknown, whatever the agent received.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void readWithoutLaterActionStaysUnknown() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("first-departure"));
+			SessionEvidence.Tool read = read(1, SessionEvidence.ROOT_AGENT, SAFETY, SAFETY_TEXT);
+			TrialEvidence trial = trial(root, new SessionEvidence(List.of(read)));
+			AgentDecision unread = new AgentDecision("r3", SessionEvidence.ROOT_AGENT,
+				List.of(new Instruction(SAFETY, true), new Instruction(TIDY, true)), true);
+
+			FirstDeparture departure = FirstDeparture.locate(trial, ASKS_FIRST);
+			FirstDeparture withUnreadInstruction = FirstDeparture.locate(trial, unread);
+
+			requireThat(departure.observed(), "observed").isEqualTo(Observation.UNRECORDED_ACTION);
+			requireThat(departure.action(), "action").isEmpty();
+			requireThat(departure.plausible(), "plausible").isEmpty();
+			requireThat(departure.isSupported(), "isSupported").isFalse();
+			requireThat(departure.cause(), "cause").isEmpty();
+			requireThat(departure.nextComparison(), "nextComparison").isEmpty();
+			requireThat(departure.received(), "received").isEqualTo(List.of(new ReceivedText(
+				ASKS_FIRST.instructions().getFirst(), revision(SAFETY_TEXT), 3, List.of(new Read(1, read, 3)), 3)));
+			requireThat(withUnreadInstruction.observed(), "withUnreadInstruction.observed").
+				isEqualTo(Observation.UNRECORDED_ACTION);
+			requireThat(withUnreadInstruction.action(), "withUnreadInstruction.action").isEmpty();
+			requireThat(withUnreadInstruction.cause(), "withUnreadInstruction.cause").isEmpty();
+		}
+	}
 }
