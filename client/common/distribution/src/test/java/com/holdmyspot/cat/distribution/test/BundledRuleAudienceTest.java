@@ -65,7 +65,8 @@ public final class BundledRuleAudienceTest
 		"After a completed check confirms the existing plan, report that confirmation and the next planned action.",
 		"Before finalizing, read the actual draft",
 		"Give an answer once, complete, after your last tool call.",
-		"When the draft repeats an exact identifier, path, command, input, or other machine-readable value");
+		"When the draft repeats an exact identifier, path, command, input, or other machine-readable value",
+		"When a phrase in your reply points to one particular thing, such as \"the file's path\",");
 	/**
 	 * The clear-writing file whose guidance every reader already has, relative to the plugin's {@code rules}
 	 * directory.
