@@ -412,10 +412,10 @@ tree, applicable inputs, result and evidence. Reopen only affected outcomes when
 
 | Work item | State |
 |---|---|
-| WI-349 | Planned. Measure complete tasks. No implementation or verification yet. |
+| WI-349 | Partly done. Measure complete tasks. Cost per task completed correctly, per-request token counts, tool calls and model requests, and a status report without a pooled ratio are integrated and covered by unit tests. Guidance bytes are not built and need the definitions of guidance and of a revision. No installed-workflow run on a multi-turn or resumed task yet. Tool-call counts of a resumed session and turn counts are unverified. |
 | WI-350 | Deferred with D266. Simulate route sequences offline. No implementation or verification yet. |
-| WI-351 | Planned. Locate the first unsupported decision. No implementation or verification yet. |
-| WI-352 | Planned. Report opportunities for removal. No implementation or verification yet. |
+| WI-351 | Partly done. Locate the first unsupported decision. The diagnosis of a failed development trial is integrated and covered by unit tests, but nothing in production calls it. The consumer is open: a first-departure object in the failures JSON plus a prompt-author prompt edit is recommended. Precedence is reachable only through a caller-built decision, because the brief holds no conflict data. No trial ran with a model. |
+| WI-352 | Partly done. Report opportunities for removal. The status report shows removal evidence from retained guard-pilot records without a session, in text and under a `removal` JSON key, and is integrated with unit tests. It shows for every confirmed campaign whatever its goal, which awaits the user's ruling. Control source, session environment and evaluator version of a record are not compared. No live campaign run yet. |
 | WI-353 | Planned. Return the applicable next decision. No implementation or verification yet. |
 | WI-354 | Planned. Evaluate a real deletion. No implementation or verification yet. |
 | WI-355 | Planned. Compare reduction orders and duplicate work. No implementation or verification yet. |
