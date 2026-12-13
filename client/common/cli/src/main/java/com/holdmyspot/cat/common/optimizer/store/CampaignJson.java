@@ -2995,6 +2995,18 @@ final class CampaignJson
 	 */
 	private ObjectNode writeKey(TrialKey key)
 	{
+		return writeKey(json, key);
+	}
+
+	/**
+	 * Converts a trial key to a document.
+	 *
+	 * @param json the JSON mapper
+	 * @param key the key
+	 * @return the document
+	 */
+	static ObjectNode writeKey(JsonMapper json, TrialKey key)
+	{
 		ObjectNode node = json.createObjectNode();
 		node.put("purpose", EnumNames.lowerCase(key.purpose()));
 		node.put("series", key.series());
@@ -3025,7 +3037,7 @@ final class CampaignJson
 	 * @param node the document
 	 * @return the key
 	 */
-	private static TrialKey readKey(JsonNode node)
+	static TrialKey readKey(JsonNode node)
 	{
 		return new TrialKey(constant(node, "purpose", Purpose.class), integer(node, "series"),
 			sha256(node, "snapshot"), text(node, "cell"), longInteger(node, "sequence"));

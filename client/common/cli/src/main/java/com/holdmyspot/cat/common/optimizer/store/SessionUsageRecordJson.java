@@ -1,30 +1,45 @@
 package com.holdmyspot.cat.common.optimizer.store;
 
 import static com.holdmyspot.cat.common.optimizer.store.JsonFields.VERSION;
+import static com.holdmyspot.cat.common.optimizer.store.JsonFields.elements;
+import static com.holdmyspot.cat.common.optimizer.store.JsonFields.integer;
 import static com.holdmyspot.cat.common.optimizer.store.JsonFields.nullable;
-import static com.holdmyspot.cat.common.optimizer.store.JsonFields.requireVersion;
+import static com.holdmyspot.cat.common.optimizer.store.JsonFields.requireObject;
 import static com.holdmyspot.cat.common.optimizer.store.JsonFields.stringValue;
 import static com.holdmyspot.cat.common.optimizer.store.JsonFields.text;
 
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
+import com.holdmyspot.cat.common.optimizer.port.RequestUsage;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Reads and writes the file that holds one session usage record.
  * <p>
+ * A file in the format that held no task, first action or model requests loads as a record without them, so that a
+ * campaign that started under that format still reports its sessions.
+ * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
 final class SessionUsageRecordJson
 {
-	private static final int FORMAT_VERSION = 1;
+	private static final int FORMAT_VERSION = 2;
+	/**
+	 * The format that held no task, first action or model requests.
+	 */
+	private static final int FORMAT_WITHOUT_TASK = 1;
 	/**
 	 * The name that earlier versions stored for the assertion evaluator's session role.
 	 */
@@ -63,14 +78,35 @@ final class SessionUsageRecordJson
 		if (usage == null)
 			root.putNull("usage");
 		else
+			writeCounts(root.putObject("usage"), usage);
+		TrialKey task = record.task();
+		if (task == null)
+			root.putNull("task");
+		else
+			root.set("task", CampaignJson.writeKey(json, task));
+		root.put("first_action", record.firstAction());
+		ArrayNode requests = root.putArray("requests");
+		for (RequestUsage request : record.requests())
 		{
-			root.putObject("usage").
-				put("input", usage.input()).
-				put("cached_input", usage.cachedInput()).
-				put("output", usage.output()).
-				put("reasoning_output", usage.reasoningOutput());
+			ObjectNode node = requests.addObject();
+			node.put("id", request.id());
+			writeCounts(node, request.usage());
 		}
 		return root;
+	}
+
+	/**
+	 * Writes token counts.
+	 *
+	 * @param node the object to write to
+	 * @param usage the counts
+	 */
+	private static void writeCounts(ObjectNode node, TokenUsage usage)
+	{
+		node.put("input", usage.input()).
+			put("cached_input", usage.cachedInput()).
+			put("output", usage.output()).
+			put("reasoning_output", usage.reasoningOutput());
 	}
 
 	/**
@@ -82,7 +118,13 @@ final class SessionUsageRecordJson
 	 */
 	static SessionUsageRecord read(JsonNode root)
 	{
-		requireVersion(root, FORMAT_VERSION);
+		requireObject(root, "$");
+		int version = integer(root, VERSION);
+		if (version != FORMAT_VERSION && version != FORMAT_WITHOUT_TASK)
+		{
+			throw new IllegalArgumentException(VERSION + " is " + version + ", but this version of CAT reads " +
+				FORMAT_WITHOUT_TASK + " and " + FORMAT_VERSION);
+		}
 		String harnessName = text(root, "harness");
 		Harness harness = Harness.fromCommandName(harnessName).orElseThrow(() ->
 			new IllegalArgumentException("harness: " + harnessName + " is not a harness"));
@@ -90,13 +132,36 @@ final class SessionUsageRecordJson
 		JsonNode usageNode = nullable(root, "usage");
 		TokenUsage usage = null;
 		if (usageNode != null)
+			usage = readCounts(usageNode);
+		TrialKey task = null;
+		String firstAction = null;
+		List<RequestUsage> requests = new ArrayList<>();
+		if (version != FORMAT_WITHOUT_TASK)
 		{
-			usage = new TokenUsage(count(usageNode, "input"), count(usageNode, "cached_input"),
-				count(usageNode, "output"), count(usageNode, "reasoning_output"));
+			JsonNode taskNode = nullable(root, "task");
+			if (taskNode != null)
+				task = CampaignJson.readKey(taskNode);
+			firstAction = optionalText(root, "first_action");
+			for (JsonNode request : elements(root, "requests"))
+				requests.add(new RequestUsage(text(request, "id"), readCounts(request)));
 		}
 		return new SessionUsageRecord(harness, stage, currentRole(optionalText(root, "role")),
 			optionalText(root, "agent"),
-			optionalText(root, "session_id"), optionalText(root, "model"), optionalText(root, "effort"), usage);
+			optionalText(root, "session_id"), optionalText(root, "model"), optionalText(root, "effort"), usage, task,
+			firstAction, requests);
+	}
+
+	/**
+	 * Reads token counts.
+	 *
+	 * @param node the object that holds the counts
+	 * @return the counts
+	 * @throws IllegalArgumentException if a count is missing, is not an integer or is negative
+	 */
+	private static TokenUsage readCounts(JsonNode node)
+	{
+		return new TokenUsage(count(node, "input"), count(node, "cached_input"), count(node, "output"),
+			count(node, "reasoning_output"));
 	}
 
 	/**

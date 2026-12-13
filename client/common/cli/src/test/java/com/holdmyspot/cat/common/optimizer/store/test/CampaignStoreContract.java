@@ -91,6 +91,7 @@ import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.SymbolicLink;
 import com.holdmyspot.cat.common.optimizer.inventory.Limit;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
+import com.holdmyspot.cat.common.optimizer.port.RequestUsage;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.optimizer.store.AbstractCampaignStore;
@@ -402,6 +403,42 @@ public abstract class CampaignStoreContract
 			requireThat(fixture.reopen().readSessionUsage(id), "afterResume").
 				isEqualTo(List.of(started, ended, unlabelled, ended, started));
 			requireThat(store.readSessionUsage("other-campaign"), "otherCampaign").isEqualTo(List.of());
+		}
+	}
+
+	/**
+	 * A trial session's usage record survives a reload with the trial that it ran, its first action and the token
+	 * counts of each of its model requests, and a record that names none of them stays without them.
+	 *
+	 * @throws IOException if the records cannot be read or written
+	 */
+	@Test
+	public void sessionUsageKeepsTaskAndRequests() throws IOException
+	{
+		try (StoreFixture fixture = open())
+		{
+			Campaign campaign = new Builder().confirmed().working(1).build();
+			CampaignStore store = fixture.store();
+			store.replaceSnapshot(campaign);
+			String id = campaign.header().id();
+			TrialKey trial = new TrialKey(Purpose.DEVELOPMENT, 2, Sha256.of("candidate".getBytes(UTF_8)), "formatting",
+				7);
+			SessionUsageRecord trialSession = new SessionUsageRecord(Harness.CODEX, OptimizationStage.DEVELOPMENT,
+				"trial", null, "session-1", "model-a", "effort-a", new TokenUsage(1_000, 400, 200, 50)).
+				withTask(trial).
+				withObserved("shell", List.of(new RequestUsage("request-1", new TokenUsage(600, 0, 150, 50)),
+					new RequestUsage("request-2", new TokenUsage(400, 400, 50, 0))));
+			SessionUsageRecord evaluator = new SessionUsageRecord(Harness.CODEX, OptimizationStage.DEVELOPMENT,
+				"evaluator", "assertion-evaluator-high", "session-2", "model-a", "effort-a", null);
+			store.appendSessionUsage(id, trialSession);
+			store.appendSessionUsage(id, evaluator);
+
+			List<SessionUsageRecord> reloaded = fixture.reopen().readSessionUsage(id);
+			requireThat(reloaded, "reloaded").isEqualTo(List.of(trialSession, evaluator));
+			requireThat(reloaded.getFirst().task(), "task").isEqualTo(trial);
+			requireThat(reloaded.getFirst().firstAction(), "firstAction").isEqualTo("shell");
+			requireThat(reloaded.getFirst().requests().size(), "requests").isEqualTo(2);
+			requireThat(reloaded.getLast().task(), "evaluatorTask").isNull();
 		}
 	}
 

@@ -56,7 +56,7 @@ public final class SessionUsageRecorder
 		handle.sessionId().whenComplete((id, _) ->
 		{
 			if (id != null && id.isPresent())
-				write(withId(template, id.get()));
+				write(template.withSessionId(id.get()));
 		});
 		handle.completion().whenComplete((result, _) -> end(handle, template, result));
 	}
@@ -80,23 +80,10 @@ public final class SessionUsageRecorder
 		{
 			// The record written when the session started already says everything but the counts
 			if (usage != null)
-				write(withId(template, id.get()).withUsage(usage));
+				write(template.withSessionId(id.get()).withUsage(usage));
 			return;
 		}
 		write(template.withUsage(usage));
-	}
-
-	/**
-	 * Returns a record with a session ID.
-	 *
-	 * @param template the record without an ID
-	 * @param id the harness session ID
-	 * @return the record
-	 */
-	private static SessionUsageRecord withId(SessionUsageRecord template, String id)
-	{
-		return new SessionUsageRecord(template.harness(), template.stage(), template.role(), template.agent(), id,
-			template.model(), template.effort(), template.usage());
 	}
 
 	/**

@@ -4,8 +4,12 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
+import com.holdmyspot.cat.common.optimizer.campaign.Purpose;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageLog;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
+import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.port.RequestUsage;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 
 import java.util.List;
@@ -195,5 +199,36 @@ public final class SessionUsageRecordTest
 			// Expected
 		}
 		requireThat(rejected, "blankAgentRejected").isTrue();
+	}
+
+	/**
+	 * Verifies that the records of one harness session, which a resumed trial writes again, describe one session of
+	 * one task: the record keeps the trial and the first action that were recorded first, and holds each model request
+	 * once, where a request that the later record reports again takes the later counts.
+	 */
+	@Test
+	public void resumedSessionCountsEachRequestOnce()
+	{
+		TrialKey trial = new TrialKey(Purpose.DEVELOPMENT, 1, Sha256.of(new byte[]{1}), "formatting", 1);
+		SessionUsageRecord started = new SessionUsageRecord(Harness.CLAUDE, OptimizationStage.DEVELOPMENT, "trial",
+			null, "session-1", "model-a", "effort-a", null).withTask(trial);
+		RequestUsage first = new RequestUsage("request-1", new TokenUsage(100, 0, 10, 2));
+		RequestUsage second = new RequestUsage("request-2", new TokenUsage(120, 100, 5, 0));
+		RequestUsage secondAgain = new RequestUsage("request-2", new TokenUsage(120, 100, 8, 0));
+		RequestUsage third = new RequestUsage("request-3", new TokenUsage(140, 120, 6, 1));
+		SessionUsageRecord interrupted = started.withUsage(new TokenUsage(220, 100, 15, 2)).
+			withObserved("Read", List.of(first, second));
+		SessionUsageRecord resumed = new SessionUsageRecord(Harness.CLAUDE, OptimizationStage.DEVELOPMENT, "trial",
+			null, "session-1", "model-a", "effort-a", new TokenUsage(360, 220, 24, 3)).
+			withObserved("Bash", List.of(secondAgain, third));
+
+		SessionUsageLog log = SessionUsageLog.EMPTY.with(started).with(interrupted).with(resumed);
+
+		requireThat(log.records().size(), "sessions").isEqualTo(1);
+		SessionUsageRecord merged = log.records().getFirst();
+		requireThat(merged.task(), "task").isEqualTo(trial);
+		requireThat(merged.firstAction(), "firstAction").isEqualTo("Read");
+		requireThat(merged.usage(), "usage").isEqualTo(new TokenUsage(360, 220, 24, 3));
+		requireThat(merged.requests(), "requests").isEqualTo(List.of(first, secondAgain, third));
 	}
 }
