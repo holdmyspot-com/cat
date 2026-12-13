@@ -36,7 +36,9 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>{@code thread/tokenUsage/updated} carries each thread's cumulative {@code total}, and the session's usage is
  *   the sum over every thread, so that child threads count. Its {@code last} holds the counts of the thread's latest
  *   model request alone. Codex 0.160.0 can send a notification again without a new request, so a request is
- *   identified by its thread and the thread's {@code total} after it;</li>
+ *   identified by its thread and the thread's {@code total} after it. A {@code last} object that lacks one of the
+ *   {@code inputTokens}, {@code cachedInputTokens}, {@code outputTokens} and {@code reasoningOutputTokens} gives no
+ *   request, because a count that the harness did not report is unknown, not zero;</li>
  *   <li>{@code account/rateLimits/updated} carries the {@code primary} and {@code secondary} windows, which are
  *   reported in that order;</li>
  *   <li>{@code item/started} records an activity's position, and {@code item/completed} updates that same item;
@@ -311,7 +313,7 @@ public final class AppServerEvents extends HarnessEvents
 		TokenUsage threadTotal = counts(total);
 		totals.put(threadId, threadTotal);
 		JsonNode last = params.path("tokenUsage").path("last");
-		if (last.isObject())
+		if (reportsEveryCount(last))
 		{
 			addRequest(new RequestUsage(threadId + ":" + threadTotal.input() + ":" + threadTotal.output(),
 				counts(last)));
@@ -328,6 +330,22 @@ public final class AppServerEvents extends HarnessEvents
 			reasoningOutput += thread.reasoningOutput();
 		}
 		setUsage(new TokenUsage(input, cached, output, reasoningOutput));
+	}
+
+	/**
+	 * Indicates whether a {@code last} object reports every count that {@link #counts(JsonNode)} reads. A request
+	 * whose object lacks one has no counts to report, because a count that the harness did not report is unknown, not
+	 * zero.
+	 *
+	 * @param node the {@code last} object, or a node of another kind or a missing node
+	 * @return {@code true} if the node is an object that reports the input, cached input, output and reasoning output
+	 *   counts as integers
+	 */
+	private static boolean reportsEveryCount(JsonNode node)
+	{
+		return node.isObject() && node.path("inputTokens").isIntegralNumber() &&
+			node.path("cachedInputTokens").isIntegralNumber() && node.path("outputTokens").isIntegralNumber() &&
+			node.path("reasoningOutputTokens").isIntegralNumber();
 	}
 
 	/**

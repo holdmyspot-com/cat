@@ -234,6 +234,64 @@ public final class StreamJsonEventsTest
 	}
 
 	/**
+	 * Returns the records of one streamed model request.
+	 *
+	 * @param id    the message's identity
+	 * @param usage the content of the {@code usage} object of the message's last {@code message_delta} event
+	 * @return the records
+	 */
+	private static List<String> streamedRequest(String id, String usage)
+	{
+		return List.of(
+			"{\"type\":\"stream_event\",\"event\":{\"type\":\"message_start\",\"message\":{\"id\":\"" + id + "\"}}}",
+			"{\"type\":\"stream_event\",\"event\":{\"type\":\"message_delta\",\"usage\":{" + usage + "}}}");
+	}
+
+	/**
+	 * Verifies that a request whose usage object lacks any one of the counts that the adapter reads is not reported,
+	 * so that a missing count is not taken for zero: the request has no record, and the session's own counts, which
+	 * come from elsewhere, do not change.
+	 */
+	@Test
+	public void reportsNoRequestWhenOneCountIsMissing()
+	{
+		String inputTokens = "\"input_tokens\":2";
+		String cacheCreation = "\"cache_creation_input_tokens\":17";
+		String cacheRead = "\"cache_read_input_tokens\":95";
+		String outputTokens = "\"output_tokens\":45";
+		String thinking = "\"output_tokens_details\":{\"thinking_tokens\":31}";
+		List<String> counts = List.of(inputTokens, cacheCreation, cacheRead, outputTokens, thinking);
+		requireThat(parse(streamedRequest("msg_1", String.join(",", counts))).requests(), "complete").
+			isEqualTo(List.of(new RequestUsage("msg_1", new TokenUsage(114, 95, 45, 31))));
+
+		// Each usage object lacks one count, or has a thinking object that lacks its count
+		List<String> withOneCountMissing = new ArrayList<>();
+		for (int missing = 0; missing < counts.size(); ++missing)
+		{
+			List<String> remaining = new ArrayList<>(counts);
+			remaining.remove(missing);
+			withOneCountMissing.add(String.join(",", remaining));
+		}
+		withOneCountMissing.add(String.join(",", List.of(inputTokens, cacheCreation, cacheRead, outputTokens,
+			"\"output_tokens_details\":{}")));
+		for (String usage : withOneCountMissing)
+			requireThat(parse(streamedRequest("msg_1", usage)).requests(), usage).isEmpty();
+	}
+
+	/**
+	 * Verifies that a count that the usage object reports as 0 is reported as 0, as a request that read nothing from
+	 * the cache did.
+	 */
+	@Test
+	public void reportsZeroCountsThatTheHarnessReported()
+	{
+		HarnessEvents events = parse(streamedRequest("msg_1", "\"input_tokens\":0,\"cache_creation_input_tokens\":0," +
+			"\"cache_read_input_tokens\":0,\"output_tokens\":0,\"output_tokens_details\":{\"thinking_tokens\":0}"));
+		requireThat(events.requests(), "requests").isEqualTo(List.of(new RequestUsage("msg_1",
+			new TokenUsage(0, 0, 0, 0))));
+	}
+
+	/**
 	 * Verifies that a session without events reports nothing, and that lines that are not JSON objects are skipped.
 	 */
 	@Test

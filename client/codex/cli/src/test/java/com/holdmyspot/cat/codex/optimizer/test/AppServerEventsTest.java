@@ -364,6 +364,56 @@ public final class AppServerEventsTest
 	}
 
 	/**
+	 * Returns a {@code thread/tokenUsage/updated} notification.
+	 *
+	 * @param total the content of the {@code total} object
+	 * @param last  the content of the {@code last} object
+	 * @return the notification
+	 */
+	private static String tokenUsageUpdated(String total, String last)
+	{
+		return "{\"method\":\"thread/tokenUsage/updated\",\"params\":{\"threadId\":\"root\",\"turnId\":\"turn\"," +
+			"\"tokenUsage\":{\"total\":{" + total + "},\"last\":{" + last + "}}}}";
+	}
+
+	/**
+	 * Verifies that a request whose {@code last} object lacks any one of the counts is not reported, so that a missing
+	 * count is not taken for zero: the request has no record, and the session's usage, which comes from the
+	 * {@code total} object, does not change.
+	 */
+	@Test
+	public void reportsNoRequestWhenOneCountIsMissing()
+	{
+		String total = "\"inputTokens\":10,\"cachedInputTokens\":4,\"outputTokens\":3,\"reasoningOutputTokens\":1";
+		List<String> counts = List.of("\"inputTokens\":10", "\"cachedInputTokens\":4", "\"outputTokens\":3",
+			"\"reasoningOutputTokens\":1");
+		HarnessEvents complete = parse(List.of(tokenUsageUpdated(total, String.join(",", counts))));
+		requireThat(complete.requests().size(), "completeRequests").isEqualTo(1);
+
+		for (int missing = 0; missing < counts.size(); ++missing)
+		{
+			List<String> remaining = new ArrayList<>(counts);
+			String removed = remaining.remove(missing);
+			HarnessEvents events = parse(List.of(tokenUsageUpdated(total, String.join(",", remaining))));
+			requireThat(events.requests(), "requestsWithout(" + removed + ")").isEmpty();
+			requireThat(events.usage(), "usageWithout(" + removed + ")").isEqualTo(new TokenUsage(10, 4, 3, 1));
+		}
+	}
+
+	/**
+	 * Verifies that a count that the {@code last} object reports as 0 is reported as 0, as a request that read nothing
+	 * from the cache did.
+	 */
+	@Test
+	public void reportsZeroCountsThatTheHarnessReported()
+	{
+		HarnessEvents events = parse(List.of(tokenUsageUpdated(
+			"\"inputTokens\":10,\"cachedInputTokens\":0,\"outputTokens\":3,\"reasoningOutputTokens\":0",
+			"\"inputTokens\":10,\"cachedInputTokens\":0,\"outputTokens\":3,\"reasoningOutputTokens\":0")));
+		requireThat(events.requests().getFirst().usage(), "usage").isEqualTo(new TokenUsage(10, 0, 3, 0));
+	}
+
+	/**
 	 * Verifies that the window comes from the latest {@code account/rateLimits/updated} notification, with usage as a
 	 * fraction, and that an absent {@code secondary} window is not reported.
 	 *

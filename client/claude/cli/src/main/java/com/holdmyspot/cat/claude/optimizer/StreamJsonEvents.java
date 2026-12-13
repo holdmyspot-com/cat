@@ -44,7 +44,8 @@ import tools.jackson.databind.json.JsonMapper;
  *   own counts. Its {@code input_tokens} leave out the {@code cache_read_input_tokens} and the
  *   {@code cache_creation_input_tokens}, and its {@code output_tokens} include the {@code thinking_tokens}. The
  *   records of a root and of each child form separate streams. A session whose records carry no such events, or
- *   whose child ran without them, reports its usage without those requests;</li>
+ *   whose child ran without them, reports its usage without those requests, and so does a message whose usage object
+ *   lacks one of the counts above, the {@code thinking_tokens} of its {@code output_tokens_details} included;</li>
  *   <li>an error {@code result} record whose {@code api_error_status} is 429 is a rate-limit rejection, one whose
  *   status is 403 is a refusal of the request by the provider, and any other is an error;</li>
  *   <li>a root {@code user} record answers a {@code Bash} call with a {@code tool_result} and a
@@ -600,7 +601,9 @@ public final class StreamJsonEvents extends HarnessEvents
 
 	/**
 	 * Reads what a {@code stream_event} record says about the model request that its stream is receiving: the
-	 * request's identity when its message starts, and its token counts whenever the message reports them.
+	 * request's identity when its message starts, and its token counts whenever the message reports every one of them.
+	 * A message whose {@code usage} object lacks a count that this method reads gives no request, because a count that
+	 * the harness did not report is unknown, not zero.
 	 *
 	 * @param event the record
 	 */
@@ -624,11 +627,18 @@ public final class StreamJsonEvents extends HarnessEvents
 				JsonNode used = streamed.path("usage");
 				if (id == null || !used.isObject())
 					return;
-				long cacheRead = used.path("cache_read_input_tokens").asLong(0);
-				long input = used.path("input_tokens").asLong(0) + cacheRead +
-					used.path("cache_creation_input_tokens").asLong(0);
-				addRequest(new RequestUsage(id, new TokenUsage(input, cacheRead, used.path("output_tokens").asLong(0),
-					used.path("output_tokens_details").path("thinking_tokens").asLong(0))));
+				JsonNode uncachedInput = used.path("input_tokens");
+				JsonNode cacheRead = used.path("cache_read_input_tokens");
+				JsonNode cacheCreation = used.path("cache_creation_input_tokens");
+				JsonNode output = used.path("output_tokens");
+				JsonNode thinking = used.path("output_tokens_details").path("thinking_tokens");
+				boolean reportsEveryCount = uncachedInput.isIntegralNumber() && cacheRead.isIntegralNumber() &&
+					cacheCreation.isIntegralNumber() && output.isIntegralNumber() && thinking.isIntegralNumber();
+				if (!reportsEveryCount)
+					return;
+				long input = uncachedInput.asLong() + cacheRead.asLong() + cacheCreation.asLong();
+				addRequest(new RequestUsage(id, new TokenUsage(input, cacheRead.asLong(), output.asLong(),
+					thinking.asLong())));
 			}
 			default ->
 			{
