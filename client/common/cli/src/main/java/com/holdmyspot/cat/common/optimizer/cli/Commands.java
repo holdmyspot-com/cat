@@ -16,12 +16,14 @@ import com.holdmyspot.cat.common.optimizer.proposal.ContractTools;
 import com.holdmyspot.cat.common.optimizer.proposal.PromptTestInit;
 import com.holdmyspot.cat.common.optimizer.report.PromptCertificationStatus;
 import com.holdmyspot.cat.common.optimizer.report.ChoiceItem;
+import com.holdmyspot.cat.common.optimizer.report.Continuation;
 import com.holdmyspot.cat.common.optimizer.workspace.WorktreeRefusedException;
 import com.holdmyspot.cat.common.runner.HarnessSandbox;
 import com.holdmyspot.cat.common.runner.WorktreeRequest;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.secrets.CommandsSecrets;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -710,6 +712,12 @@ public final class Commands
 			ObjectNode refusal = statusNode(json, "refused", e.getMessage());
 			if (e.reason() != null)
 				refusal.put("reason", e.reason().name().toLowerCase(Locale.ROOT));
+			if (e.current() != null)
+			{
+				ObjectNode current = currentDecision(e.current());
+				if (!runsAgain(current, args.getFirst()))
+					refusal.set("current", current);
+			}
 			out.println(json.writeValueAsString(refusal));
 			return 1;
 		}
@@ -854,6 +862,53 @@ public final class Commands
 	 */
 	String render(CommandResult result)
 	{
+		return json.writeValueAsString(node(result));
+	}
+
+	/**
+	 * Returns what a campaign permits now, as a refusal shows it: the campaign's {@code status}, identifier and
+	 * {@code continuation}, and the fields that the continuation tells the host agent to show, without the rest of
+	 * the report that {@code status} gives.
+	 *
+	 * @param current the campaign's status
+	 * @return the JSON object
+	 */
+	private ObjectNode currentDecision(CommandResult current)
+	{
+		ObjectNode status = node(current);
+		ObjectNode decision = json.createObjectNode();
+		for (String field : List.of("status", "campaign"))
+			decision.set(field, status.path(field));
+		JsonNode continuation = status.path("continuation");
+		for (JsonNode field : continuation.path("show"))
+			decision.set(field.asString(), status.path(field.asString()));
+		decision.set("continuation", continuation);
+		return decision;
+	}
+
+	/**
+	 * Returns whether what a campaign permits now is to run the command that was just refused. The refusal's reason
+	 * then lies outside the campaign's state, such as a request server that does not run, so a refusal that showed
+	 * this decision would tell the host agent to run the command again and be refused again for the same reason.
+	 *
+	 * @param current the campaign's current decision
+	 * @param refused the name of the refused command
+	 * @return {@code true} if the decision is to run a command of that name
+	 */
+	private static boolean runsAgain(JsonNode current, String refused)
+	{
+		// Only a continuation that runs a command names one
+		return current.path("continuation").path("command").path(0).asString("").equals(refused);
+	}
+
+	/**
+	 * Returns a result's JSON object.
+	 *
+	 * @param result the result
+	 * @return the JSON object
+	 */
+	private ObjectNode node(CommandResult result)
+	{
 		if (result.backgroundResult() != null)
 		{
 			ObjectNode saved = result.backgroundResult().deepCopy();
@@ -865,18 +920,31 @@ public final class Commands
 					message += "\n";
 				saved.put("message", message + String.join("\n", result.notices()));
 			}
-			return json.writeValueAsString(saved);
+			// The driver's last response says what follows its work, unless the caller may not continue the campaign now
+			if (result.status() != null)
+			{
+				Continuation current = result.status().continuation();
+				if (!saved.has("continuation") || current.operation() == Continuation.Operation.WAIT ||
+					current.operation() == Continuation.Operation.RESUME_OWNER)
+				{
+					putContinuation(saved, current);
+				}
+			}
+			return saved;
 		}
 		ObjectNode root;
+		Continuation continuation;
 		if (result.status() == null)
 		{
 			root = promptCertification(result.promptCertification());
 			root.putNull("harness");
+			continuation = Continuation.REPORT;
 		}
 		else
 		{
 			root = result.status().toJson(json);
 			root.put("harness", result.harness().commandName());
+			continuation = result.status().continuation();
 		}
 		root.put("summary", result.summary(zone));
 		if (result.proposalFile() == null)
@@ -891,7 +959,40 @@ public final class Commands
 			root.putNull("message");
 		else
 			root.put("message", result.message());
-		return json.writeValueAsString(root);
+		putContinuation(root, continuation);
+		return root;
+	}
+
+	/**
+	 * Sets a result's {@code continuation}: the operation that the host agent may do next, the command that it runs
+	 * or the decision that it asks the user for, and under {@code show} the names of the result's fields that it shows
+	 * the user, in the order in which it shows them. A field that holds nothing to show is not named.
+	 *
+	 * @param root the result's JSON object, which holds the fields to show
+	 * @param continuation what the host agent may do next
+	 */
+	private void putContinuation(ObjectNode root, Continuation continuation)
+	{
+		List<String> fields = switch (continuation.operation())
+		{
+			case RUN, WAIT, RESUME_OWNER -> List.of("summary", "message");
+			case REPORT -> List.of("summary", "delivery_result", "choices", "message");
+			case ASK -> switch (continuation.decision())
+			{
+				case CONTRACT_CONFIRMATION, CONTRACT_FEEDBACK -> List.of("proposal_file", "message");
+				case CHOICE, DIRECTION -> List.of("summary", "choices", "blocked_edits", "message");
+			};
+		};
+		ObjectNode node = continuation.toJson(json);
+		ArrayNode show = node.putArray("show");
+		for (String field : fields)
+		{
+			JsonNode value = root.path(field);
+			boolean holdsNothing = value.isMissingNode() || value.isNull() || value.isArray() && value.isEmpty();
+			if (!holdsNothing)
+				show.add(field);
+		}
+		root.set("continuation", node);
 	}
 
 	/**

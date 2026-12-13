@@ -68,6 +68,7 @@ final class ReportJson
 		putText(delivery, "label", report.delivery());
 		delivery.put("attempt", report.deliveryAttempt());
 		putText(root, "pending", report.pending());
+		root.set("continuation", report.continuation().toJson(mapper));
 		choices(root.putArray("choices"), report);
 		blockedEdits(root.putArray("blocked_edits"), report);
 		ArrayNode cells = root.putArray("cells");

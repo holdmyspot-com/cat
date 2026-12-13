@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.cli;
 
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.optimizer.execution.SliceReports;
+import com.holdmyspot.cat.common.optimizer.report.Continuation;
 import com.holdmyspot.cat.common.optimizer.report.ReportStatus;
 import com.holdmyspot.cat.common.optimizer.report.Status;
 import java.util.concurrent.TimeUnit;
@@ -771,8 +772,11 @@ public final class OptimizerCore implements Core
 		Set<Harness> requested = Set.copyOf(evaluationHarnesses);
 		Instant sliceStart = scope.clock().instant();
 		refuseWithoutWorktrees();
-		refuseUnlaunchable();
-		return startBody(target, ceiling, goal, extraPermissions, requested, sliceStart);
+		return withCurrentDecision(target.toString(), () ->
+		{
+			refuseUnlaunchable();
+			return startBody(target, ceiling, goal, extraPermissions, requested, sliceStart);
+		});
 	}
 
 	/**
@@ -1432,6 +1436,78 @@ public final class OptimizerCore implements Core
 		}
 		scope.takeIgnoreNotice().ifPresent(notice -> notices.add(0, notice));
 		return result.withNotices(notices);
+	}
+
+	/**
+	 * Runs a command that changes a campaign, and adds the campaign's current decision to a refusal, so that the host
+	 * agent that sent a command which no longer applies follows what the campaign permits now instead of an earlier
+	 * result. The decision is read as {@code status} reads it, after the command released the campaign.
+	 *
+	 * @param <E> the exception that the command throws besides refusals and I/O failures
+	 * @param subject the campaign's identifier, or the target of {@code start}
+	 * @param command the command
+	 * @return the command's result
+	 * @throws CommandRefusedException if the command is refused; the refusal carries the current decision of the
+	 *   campaign if the subject names one that this session can read
+	 * @throws IOException if the command fails
+	 * @throws E if the command throws it
+	 */
+	private <E extends Exception> CommandResult withCurrentDecision(String subject, Refusable<E> command)
+		throws CommandRefusedException, IOException, E
+	{
+		try
+		{
+			return command.run();
+		}
+		catch (CommandRefusedException e)
+		{
+			Optional<CommandResult> current = currentDecision(subject, e);
+			if (current.isEmpty())
+				throw e;
+			throw e.withCurrent(current.get());
+		}
+	}
+
+	/**
+	 * Reads the current decision of the campaign that a refused command named.
+	 *
+	 * @param subject the campaign's identifier, or the target of {@code start}
+	 * @param refusal the refusal, which receives the reason if the campaign cannot be read
+	 * @return the campaign's status, or empty if the subject names no campaign that this session can read
+	 */
+	private Optional<CommandResult> currentDecision(String subject, CommandRefusedException refusal)
+	{
+		try
+		{
+			CommandResult current = statusBody(subject);
+			if (current.status() == null && current.backgroundResult() == null)
+				return Optional.empty();
+			return Optional.of(current);
+		}
+		catch (CommandRefusedException | IOException | InvalidPathException unreadable)
+		{
+			refusal.addSuppressed(unreadable);
+			return Optional.empty();
+		}
+	}
+
+	/**
+	 * A command that may be refused.
+	 *
+	 * @param <E> the exception that the command throws besides refusals and I/O failures
+	 */
+	@FunctionalInterface
+	private interface Refusable<E extends Exception>
+	{
+		/**
+		 * Runs the command.
+		 *
+		 * @return the result
+		 * @throws CommandRefusedException if the command is refused
+		 * @throws IOException if the command fails
+		 * @throws E if the command throws it
+		 */
+		CommandResult run() throws CommandRefusedException, IOException, E;
 	}
 
 	/**
@@ -2120,6 +2196,25 @@ public final class OptimizerCore implements Core
 	 */
 	private CampaignLock lock(String id) throws CommandRefusedException, IOException
 	{
+		return lock(id, () ->
+		{
+		});
+	}
+
+	/**
+	 * Takes a campaign's write lock for a command that applies only to some states of the campaign. The check runs
+	 * once the lock is held, so no other process changes the campaign after it, and before the command leaves any
+	 * trace: a command that no longer applies is refused with the campaign, its files and what an earlier background
+	 * driver left for {@code status} as they were.
+	 *
+	 * @param id the campaign's identifier
+	 * @param arrival refuses the command if it does not apply to the campaign's stored state
+	 * @return the lock, which the caller releases
+	 * @throws CommandRefusedException if another process holds the lock, or the command does not apply
+	 * @throws IOException if the lock file cannot be created, locking fails or the campaign cannot be read
+	 */
+	private CampaignLock lock(String id, ArrivalCheck arrival) throws CommandRefusedException, IOException
+	{
 		Optional<CampaignLock> lock = CampaignLock.tryAcquire(scope.fileLocks(), lockFile(id));
 		if (lock.isEmpty())
 		{
@@ -2131,13 +2226,29 @@ public final class OptimizerCore implements Core
 		}
 		try
 		{
+			arrival.check();
 			return retainBackgroundLock(id, lock.get());
 		}
-		catch (IOException e)
+		catch (CommandRefusedException | IOException e)
 		{
 			lock.get().close();
 			throw e;
 		}
+	}
+
+	/**
+	 * A check that a command still applies to its campaign, made when the command arrives.
+	 */
+	@FunctionalInterface
+	private interface ArrivalCheck
+	{
+		/**
+		 * Refuses the command if it does not apply.
+		 *
+		 * @throws CommandRefusedException if the command does not apply to the campaign's stored state
+		 * @throws IOException if the campaign cannot be read
+		 */
+		void check() throws CommandRefusedException, IOException;
 	}
 
 	/**
@@ -2860,6 +2971,22 @@ public final class OptimizerCore implements Core
 	{
 		Instant sliceStart = scope.clock().instant();
 		refuseWithoutWorktrees();
+		return withCurrentDecision(campaign, () -> continueBody(campaign, sliceStart));
+	}
+
+	/**
+	 * Runs the next slice of a confirmed campaign.
+	 *
+	 * @param campaign the campaign's identifier
+	 * @param sliceStart when the command started
+	 * @return the result, which is {@code busy} if another process runs the campaign
+	 * @throws CommandRefusedException if the campaign cannot advance
+	 * @throws IOException if the store, the workspace or a session fails
+	 * @throws InterruptedException if the thread is interrupted while it waits for a session
+	 */
+	private CommandResult continueBody(String campaign, Instant sliceStart)
+		throws CommandRefusedException, IOException, InterruptedException
+	{
 		refuseUnlaunchable();
 		return withCleanup(notices ->
 		{
@@ -3687,6 +3814,48 @@ public final class OptimizerCore implements Core
 		throws CommandRefusedException, IOException
 	{
 		requireEvaluatorSettings(campaign, owner);
+		String id = campaign.header().id();
+		// A background driver reads its own campaign while it holds the lock
+		boolean runsElsewhere = !background && isHeld(id);
+		CommandResult result = savedStatus(root, campaign);
+		// Only the session that owns a campaign which can continue may run, change or deliver it
+		if (owner.isPresent() && campaign.lifecycle().isResumable())
+			return result.withContinuation(Continuation.RESUME_OWNER);
+		if (runsElsewhere && result.status().continuation().operation() != Continuation.Operation.REPORT)
+			return result.withContinuation(Continuation.WAIT);
+		return result;
+	}
+
+	/**
+	 * Indicates whether a process holds a campaign's write lock now. Reads only: a campaign that no command locked
+	 * yet has no lock file, and none is created for it.
+	 *
+	 * @param id the campaign's identifier
+	 * @return {@code true} if the lock is held
+	 * @throws IOException if the lock cannot be tried
+	 */
+	private boolean isHeld(String id) throws IOException
+	{
+		Path file = lockFile(id);
+		if (!Files.isRegularFile(file))
+			return false;
+		Optional<CampaignLock> free = CampaignLock.tryAcquire(scope.fileLocks(), file);
+		if (free.isEmpty())
+			return true;
+		free.get().close();
+		return false;
+	}
+
+	/**
+	 * Reports the saved progress of a campaign from what its files hold.
+	 *
+	 * @param root the project root
+	 * @param campaign the campaign snapshot
+	 * @return the status result
+	 * @throws IOException if the lint state, the pilot checkpoint or other status evidence cannot be read
+	 */
+	private CommandResult savedStatus(Path root, Campaign campaign) throws IOException
+	{
 		if (campaign.lifecycle() == Lifecycle.ACTIVE && (!campaign.isConfirmed() || campaign.revisionRequested()) &&
 			campaign.pending() == null)
 		{
@@ -3754,16 +3923,48 @@ public final class OptimizerCore implements Core
 		throws CommandRefusedException, IOException
 	{
 		requireThat(promptCertificationScope, "promptCertificationScope").isNotNull();
-		return withCleanup(_ ->
+		return withCurrentDecision(campaign, () -> withCleanup(_ ->
 		{
 			Path root = scope.projectRoot();
 			CampaignStore store = scope.store();
 			require(store, campaign, true);
-			try (CampaignLock lock = lock(campaign))
+			try (CampaignLock lock = lock(campaign, () -> requireAwaitsConfirmation(require(store, campaign, true))))
 			{
 				return confirmHeld(root, require(store, campaign, true), promptCertificationScope, lock);
 			}
-		});
+		}));
+	}
+
+	/**
+	 * Refuses a confirmation that arrives for a campaign that waits for none: one that ended, or one whose contract is
+	 * confirmed while no revision of it was requested.
+	 *
+	 * @param campaign the campaign
+	 * @throws CommandRefusedException if the campaign waits for no confirmation
+	 */
+	private static void requireAwaitsConfirmation(Campaign campaign) throws CommandRefusedException
+	{
+		requireActive(campaign);
+		if (campaign.isConfirmed() && !campaign.revisionRequested())
+		{
+			throw new CommandRefusedException("Campaign " + campaign.header().id() + " does not accept this command " +
+				"now: A contract is confirmed and no revision was requested");
+		}
+	}
+
+	/**
+	 * Refuses a command that arrives for a campaign that ended.
+	 *
+	 * @param campaign the campaign
+	 * @throws CommandRefusedException if the campaign is not active
+	 */
+	private static void requireActive(Campaign campaign) throws CommandRefusedException
+	{
+		if (campaign.lifecycle() != Lifecycle.ACTIVE)
+		{
+			throw new CommandRefusedException("Campaign " + campaign.header().id() + " does not accept this command " +
+				"now: The campaign is " + campaign.lifecycle() + ", not ACTIVE");
+		}
 	}
 
 	/**
@@ -4104,14 +4305,14 @@ public final class OptimizerCore implements Core
 	{
 		requireThat(feedback, "feedback").isNotBlank();
 		Instant sliceStart = scope.clock().instant();
-		return withCleanup(_ ->
+		return withCurrentDecision(campaign, () -> withCleanup(_ ->
 		{
 			require(scope.store(), campaign, true);
-			try (CampaignLock lock = lock(campaign))
+			try (CampaignLock lock = lock(campaign, () -> requireActive(require(scope.store(), campaign, true))))
 			{
 				return reviseBody(campaign, feedback, lock, sliceStart);
 			}
-		});
+		}));
 	}
 
 	/**
@@ -4241,13 +4442,48 @@ public final class OptimizerCore implements Core
 	{
 		Instant sliceStart = scope.clock().instant();
 		refuseWithoutWorktrees();
+		return withCurrentDecision(campaign, () -> decideBody(campaign, choice, attempt, reviewPoint, sliceStart));
+	}
+
+	/**
+	 * Refuses a choice that the campaign does not offer now.
+	 *
+	 * @param campaign the campaign
+	 * @param choice the choice
+	 * @throws CommandRefusedException if the campaign does not offer the choice
+	 */
+	private static void requireOffered(Campaign campaign, Choice choice) throws CommandRefusedException
+	{
+		if (!campaign.choices().contains(choice))
+		{
+			throw new CommandRefusedException("Campaign " + campaign.header().id() + " does not accept this command " +
+				"now: The campaign does not offer " + choice + "; it offers " + campaign.choices());
+		}
+	}
+
+	/**
+	 * Applies a choice of the user to a campaign and runs what the choice starts.
+	 *
+	 * @param campaign the campaign's identifier
+	 * @param choice the choice
+	 * @param attempt the attempt that the choice names, or 0
+	 * @param reviewPoint the review point that the choice names, or 0
+	 * @param sliceStart when the command started
+	 * @return the result
+	 * @throws CommandRefusedException if the campaign does not offer the choice or cannot apply it
+	 * @throws IOException if the store, the workspace or a session fails
+	 * @throws InterruptedException if the thread is interrupted while it waits for a session
+	 */
+	private CommandResult decideBody(String campaign, Choice choice, int attempt, int reviewPoint, Instant sliceStart)
+		throws CommandRefusedException, IOException, InterruptedException
+	{
 		return withCleanup(notices ->
 		{
 			Path root = scope.projectRoot();
 			require(scope.store(), campaign, true);
 			CommandResult result;
 			DeliveryResult delivery = null;
-			try (CampaignLock lock = lock(campaign))
+			try (CampaignLock lock = lock(campaign, () -> requireOffered(require(scope.store(), campaign, true), choice)))
 			{
 				Campaign loaded = require(scope.store(), campaign, true);
 				if (choice == Choice.PROPOSED_CHANGE && loaded.choices().contains(choice) &&
@@ -4419,14 +4655,14 @@ public final class OptimizerCore implements Core
 		throws CommandRefusedException, IOException, InterruptedException
 	{
 		Instant sliceStart = scope.clock().instant();
-		return withCleanup(_ ->
+		return withCurrentDecision(campaign, () -> withCleanup(_ ->
 		{
 			require(scope.store(), campaign, true);
 			try (CampaignLock lock = lock(campaign))
 			{
 				return resolveConflictBody(campaign, resolution, lock, sliceStart);
 			}
-		});
+		}));
 	}
 
 	/**
@@ -4471,6 +4707,19 @@ public final class OptimizerCore implements Core
 	public CommandResult stop(String campaign) throws CommandRefusedException, IOException
 	{
 		refuseWithoutWorktrees();
+		return withCurrentDecision(campaign, () -> stopBody(campaign));
+	}
+
+	/**
+	 * Stops a campaign, after asking the background driver that runs it to end.
+	 *
+	 * @param campaign the campaign's identifier
+	 * @return the result
+	 * @throws CommandRefusedException if the campaign cannot be stopped from this session
+	 * @throws IOException if the store or the workspace fails
+	 */
+	private CommandResult stopBody(String campaign) throws CommandRefusedException, IOException
+	{
 		return withCleanup(_ ->
 		{
 			Path root = scope.projectRoot();
@@ -4646,7 +4895,12 @@ public final class OptimizerCore implements Core
 		catch (DerivationFailed e)
 		{
 			// The failure may follow the contract author's usage, which the campaign stored
-			return report(root, require(store, campaign.header().id(), true), null, e.failure().message());
+			CommandResult failed = report(root, require(store, campaign.header().id(), true), null,
+				e.failure().message());
+			// Running the command again would repeat the derivation, so the user reads the reason and decides
+			if (failed.status().continuation().runs())
+				return failed.withContinuation(Continuation.ask(Continuation.Decision.DIRECTION));
+			return failed;
 		}
 	}
 
@@ -5234,7 +5488,34 @@ public final class OptimizerCore implements Core
 			unfinished = "The proposal cannot be confirmed until its guard pilot finishes. Run `start` again to run " +
 				"the pilot's remaining trials, which keeps the trials it decided.";
 		}
-		return report(root, campaign, proposal.render(), unfinished).withNotices(selectionNotices);
+		List<PromptTest> tests = derived.contract().tests();
+		boolean confirmable = proposal.isConfirmable(PromptCertificationScope.WEAKEST_CELL) &&
+			tests.stream().allMatch(test -> AssertionChecks.missingExamples(test).isEmpty());
+		return report(root, campaign, new Presentation(proposal.render(), confirmable), unfinished).
+			withNotices(selectionNotices);
+	}
+
+	/**
+	 * A proposal that a command presents to the user.
+	 *
+	 * @param text the rendered proposal
+	 * @param confirmable {@code true} if the launcher accepts a confirmation of the proposal now, {@code false} if the
+	 *   user can only answer it with feedback
+	 */
+	private record Presentation(String text, boolean confirmable)
+	{
+		/**
+		 * Creates a presentation.
+		 *
+		 * @param text the rendered proposal
+		 * @param confirmable {@code true} if the launcher accepts a confirmation of the proposal now
+		 * @throws NullPointerException if {@code text} is null
+		 * @throws IllegalArgumentException if {@code text} is blank
+		 */
+		private Presentation
+		{
+			requireThat(text, "text").isNotBlank();
+		}
 	}
 
 	/**
@@ -7114,23 +7395,25 @@ public final class OptimizerCore implements Core
 	 *
 	 * @param root the project root
 	 * @param campaign the campaign
-	 * @param proposal the rendered proposal, which the result names the file of, or {@code null}
+	 * @param presentation the proposal that the command presents, which the result names the file of, or {@code null}
 	 * @param message a notice, or {@code null}
 	 * @return the result
 	 * @throws IOException if the fork or the shared capacity hold cannot be read, or the proposal's file cannot be
 	 *   written
 	 */
-	private CommandResult report(Path root, Campaign campaign, String proposal, String message) throws IOException
+	private CommandResult report(Path root, Campaign campaign, Presentation presentation, String message)
+		throws IOException
 	{
-		return report(root, campaign, proposal, message, false);
+		return report(root, campaign, presentation, message, false);
 	}
 
 	/**
-	 * Builds a status result.
+	 * Builds a status result. A result that presents a proposal asks the user to confirm it or to answer it with
+	 * feedback, and a result for a campaign that a background driver of another process runs names no command to run.
 	 *
 	 * @param root the project root
 	 * @param campaign the campaign
-	 * @param proposal the rendered proposal, which the result names the file of, or {@code null}
+	 * @param presentation the proposal that the command presents, which the result names the file of, or {@code null}
 	 * @param message a notice, or {@code null}
 	 * @param pilotUnfinished {@code true} if a command left the campaign's guard pilot with trials to run, which makes
 	 *   the campaign {@code running}
@@ -7138,7 +7421,7 @@ public final class OptimizerCore implements Core
 	 * @throws IOException if the fork or the shared capacity hold cannot be read, or the proposal's file cannot be
 	 *   written
 	 */
-	private CommandResult report(Path root, Campaign campaign, String proposal, String message,
+	private CommandResult report(Path root, Campaign campaign, Presentation presentation, String message,
 		boolean pilotUnfinished) throws IOException
 	{
 		boolean links = false;
@@ -7158,17 +7441,22 @@ public final class OptimizerCore implements Core
 		evidence = evidence.withLint(lintReport(root, campaign)).withTokenUsage(tokenUsage(root, campaign)).
 			withAuditLog(auditLog(root, campaign)).withPilotAgreements(pilotAgreements(campaign, pilots)).
 			withCurrentEvaluators(currentEvaluators(campaign)).withPilots(pilots, schema);
-		Path proposalFile = null;
-		if (proposal != null)
-			proposalFile = new ProposalTextFile(directory, scope.fileReplacer()).write(proposal);
 		CommandResult result = new CommandResult(StatusReport.of(campaign, evidence), campaign.header().harness(),
-			proposalFile, null, message);
+			null, null, message);
+		if (presentation != null)
+		{
+			result = presenting(result, new ProposalTextFile(directory, scope.fileReplacer()).write(presentation.text()),
+				presentation.confirmable());
+		}
 		List<String> notices = new ArrayList<>();
 		Optional<BackgroundDriver.Owner> owner =
 			BackgroundDriver.owner(lockFile(campaign.header().id()), scope.fileLocks(), scope.json());
-		if (!background)
-			owner.ifPresent(driver -> notices.add("Background driver holds the campaign; started " +
-			driver.started() + ". Use `status` for progress or `stop` to end it."));
+		if (!background && owner.isPresent())
+		{
+			notices.add("Background driver holds the campaign; started " + owner.get().started() +
+				". Use `status` for progress or `stop` to end it.");
+			result = result.withContinuation(Continuation.WAIT);
+		}
 		if (owner.isEmpty())
 		{
 			Path ended = lockFile(campaign.header().id()).resolveSibling("background-result.json");
@@ -7189,6 +7477,28 @@ public final class OptimizerCore implements Core
 		if (campaign.header().harness() == scope.harness())
 			CampaignTiers.aliasNotice(scope.bundledTierMapping(), scope.roleAgents()).ifPresent(notices::add);
 		return result.withNotices(notices);
+	}
+
+	/**
+	 * Returns a result that presents a proposal: it names the proposal's file and asks the user to confirm the
+	 * proposal, or to answer it with feedback if the launcher refuses a confirmation of it.
+	 *
+	 * @param result the campaign's result
+	 * @param file the file that holds the proposal's text
+	 * @param confirmable {@code true} if the launcher accepts a confirmation of the proposal now
+	 * @return the result
+	 */
+	private static CommandResult presenting(CommandResult result, Path file, boolean confirmable)
+	{
+		Continuation.Decision decision;
+		if (confirmable)
+			decision = Continuation.Decision.CONTRACT_CONFIRMATION;
+		else
+			decision = Continuation.Decision.CONTRACT_FEEDBACK;
+		// A result that presents a proposal repeats its notices in its message, which the host agent shows
+		return new CommandResult(result.status().withContinuation(Continuation.ask(decision)), null, result.harness(),
+			file, result.delivery(), result.message(), List.of(), result.backgroundResult()).
+			withNotices(result.notices());
 	}
 
 	/**

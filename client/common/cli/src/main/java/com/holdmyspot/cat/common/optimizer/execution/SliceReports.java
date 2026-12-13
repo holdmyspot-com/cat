@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.MeasurementCondition;
 import com.holdmyspot.cat.common.optimizer.delivery.DeliveryResult;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryConflict;
 import com.holdmyspot.cat.common.optimizer.inventory.PathChange;
+import com.holdmyspot.cat.common.optimizer.report.Continuation;
 import com.holdmyspot.cat.common.optimizer.report.ReportStatus;
 import com.holdmyspot.cat.common.optimizer.report.Status;
 import com.holdmyspot.cat.common.optimizer.report.StatusReport;
@@ -31,7 +32,10 @@ public final class SliceReports
 	}
 
 	/**
-	 * Returns a report with a different status and pending decision.
+	 * Returns a report with a different status and pending decision. The report's continuation follows the status and
+	 * never the words of {@code pending}: it is unchanged while the status is, and otherwise a status that waits for
+	 * the user asks the user, a busy campaign waits, and a campaign that a slice leaves running continues through
+	 * {@code continue}, because only a confirmed campaign runs in slices that report through this class.
 	 *
 	 * @param report the report
 	 * @param status the status
@@ -49,7 +53,30 @@ public final class SliceReports
 			report.claim(),
 			report.limitations(), report.conditions(), report.optimization(), report.reverts(), report.addedTestCases(),
 			report.certifiedEnvironment(), report.lint(), report.tokenUsage(), report.auditQueue(),
-			report.evaluators(), report.removal());
+			report.evaluators(), report.removal(), continuation(report, status));
+	}
+
+	/**
+	 * Returns the continuation of a report whose status a slice's result replaces.
+	 *
+	 * @param report the report
+	 * @param status the status that replaces the report's
+	 * @return the report's own continuation if the status is unchanged, otherwise the continuation of the new status
+	 */
+	private static Continuation continuation(StatusReport report, ReportStatus status)
+	{
+		if (status.equals(report.status()))
+			return report.continuation();
+		return switch (status)
+		{
+			case ReportStatus.Active active -> switch (active.status())
+			{
+				case RUNNING -> Continuation.continueCampaign(report.campaignId());
+				case AWAITING_USER -> Continuation.ask(Continuation.decision(report.choices()));
+				case BUSY -> Continuation.WAIT;
+			};
+			case ReportStatus.Ended _, ReportStatus.Interrupted _ -> Continuation.REPORT;
+		};
 	}
 
 	/**

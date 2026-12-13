@@ -6,6 +6,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.execution.DeliveryReport;
 import com.holdmyspot.cat.common.optimizer.report.PromptCertificationStatus;
+import com.holdmyspot.cat.common.optimizer.report.Continuation;
 import com.holdmyspot.cat.common.optimizer.report.StatusReport;
 
 import java.nio.file.Path;
@@ -184,6 +185,20 @@ public record CommandResult(StatusReport status, PromptCertificationStatus promp
 		}
 		return new CommandResult(status, promptCertification, harness, proposalFile, delivery, combinedMessage, combined,
 			backgroundResult);
+	}
+
+	/**
+	 * Returns this result with another continuation, which says what the caller may do next for the campaign.
+	 *
+	 * @param continuation what the caller may do next
+	 * @return the result
+	 * @throws NullPointerException if {@code continuation} is null, or the result reports no campaign's status
+	 */
+	public CommandResult withContinuation(Continuation continuation)
+	{
+		requireThat(status, "status").isNotNull();
+		return new CommandResult(status.withContinuation(continuation), promptCertification, harness, proposalFile,
+			delivery, message, notices, backgroundResult);
 	}
 
 	/**

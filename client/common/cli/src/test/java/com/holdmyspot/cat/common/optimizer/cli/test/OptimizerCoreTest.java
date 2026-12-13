@@ -1698,7 +1698,7 @@ public final class OptimizerCoreTest
 		// Requirement: R-L1
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
-			Project project = project(scope, Harness.CLAUDE);
+			Project project = project(scope, Harness.CLAUDE, false);
 			OptimizerCore core = new OptimizerCore(project.scope(Harness.CLAUDE));
 			CommandRefusedException refusal = null;
 			try
@@ -3866,19 +3866,23 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Returns the commands that reconnect a campaign's optimization worktree, each as a name and what it runs.
+	 * Returns the commands that reconnect a campaign's optimization worktree, each as a name, whether the campaign is
+	 * stopped first, and what the command runs. A stopped campaign offers the choice that {@code decide} resumes it
+	 * with, and a campaign that runs offers no choice, so a {@code decide} for it is refused before it changes
+	 * anything.
 	 *
-	 * @return the name and the command, which takes the campaign's identifier
+	 * @return the name, {@code true} if the campaign is stopped before its worktree is deleted, and the command, which
+	 *   takes the campaign's identifier
 	 */
 	@DataProvider
 	public Object[][] reconnectingCommands()
 	{
 		return new Object[][]
 		{
-			{"continue", (ThrowingFunction) OptimizerCore::continueCampaign},
-			{"request-changes", (ThrowingFunction) (core, id) ->
+			{"continue", false, (ThrowingFunction) OptimizerCore::continueCampaign},
+			{"request-changes", false, (ThrowingFunction) (core, id) ->
 				core.requestChanges(id, "Exempt detailed safety explanations.")},
-			{"decide", (ThrowingFunction) (core, id) -> core.decide(id, Choice.RESUME, 0, 0)}
+			{"decide", true, (ThrowingFunction) (core, id) -> core.decide(id, Choice.RESUME, 0, 0)}
 		};
 	}
 
@@ -3901,15 +3905,18 @@ public final class OptimizerCoreTest
 
 	/**
 	 * Verifies that {@code status} leaves a campaign whose worktree directory sandboxed code deleted without its
-	 * worktree, and that the next {@code continue}, {@code request-changes} or {@code decide} recreates the worktree
-	 * holding the campaign's working candidate instead of refusing the campaign as one with no usable fork.
+	 * worktree, and that the next {@code continue}, {@code request-changes} or {@code decide} that applies to the
+	 * campaign recreates the worktree holding the campaign's working candidate instead of refusing the campaign as
+	 * one with no usable fork.
 	 *
 	 * @param name the command's name
+	 * @param stopped {@code true} to stop the campaign before its worktree is deleted
 	 * @param command the command
 	 * @throws Exception if the repository cannot be written or the command fails for another reason
 	 */
 	@Test(dataProvider = "reconnectingCommands")
-	public void commandRecreatesDeletedWorktree(String name, ThrowingFunction command) throws Exception
+	public void commandRecreatesDeletedWorktree(String name, boolean stopped, ThrowingFunction command)
+		throws Exception
 	{
 		// Requirement: R-W17
 		try (TemporaryDirectories scope = new TemporaryDirectories())
@@ -3917,6 +3924,8 @@ public final class OptimizerCoreTest
 			Repository repository = repository(scope, _ -> singleTestDerivation());
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			if (stopped)
+				repository.core().stop(id);
 			Path directory = repository.directory(id);
 			Path worktree = directory.resolve("worktree");
 			String prompt = Files.readString(worktree.resolve("CLAUDE.md"));
@@ -7275,15 +7284,7 @@ public final class OptimizerCoreTest
 	 */
 	private static ObjectNode output(Repository repository, List<String> arguments, int expectedExit)
 	{
-		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-		try (PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8))
-		{
-			requireThat(new Commands(repository.core(), JSON, ZoneOffset.UTC, _ -> Optional.empty(),
-				Optional::empty, Platform.LINUX_X64).
-				execute(arguments, out), "exitCode").withContext(bytes.toString(StandardCharsets.UTF_8), "output").
-				isEqualTo(expectedExit);
-		}
-		return (ObjectNode) JSON.readTree(bytes.toString(StandardCharsets.UTF_8));
+		return output(repository.core(), arguments, expectedExit);
 	}
 
 	/**
@@ -13086,6 +13087,529 @@ public final class OptimizerCoreTest
 			requireThat(repository.core().status(id).status().status().label(), "campaignStatus").
 				isEqualTo("running");
 		}
+	}
+
+	/**
+	 * Executes a launcher command of a core and reads the JSON that the user sees.
+	 *
+	 * @param core         the core that runs the command
+	 * @param arguments    the command arguments
+	 * @param expectedExit the command's expected exit code
+	 * @return the command output
+	 */
+	private static ObjectNode output(OptimizerCore core, List<String> arguments, int expectedExit)
+	{
+		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		try (PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8))
+		{
+			requireThat(new Commands(core, JSON, ZoneOffset.UTC, _ -> Optional.empty(), Optional::empty,
+				Platform.LINUX_X64).execute(arguments, out), "exitCode").
+				withContext(bytes.toString(StandardCharsets.UTF_8), "output").isEqualTo(expectedExit);
+		}
+		return (ObjectNode) JSON.readTree(bytes.toString(StandardCharsets.UTF_8));
+	}
+
+	/**
+	 * Returns the operation that a result's continuation names.
+	 *
+	 * @param result a command's output, or the current decision that a refusal shows
+	 * @return the operation, or an empty string if the result carries no continuation
+	 */
+	private static String operation(JsonNode result)
+	{
+		return result.path("continuation").path("operation").asString("");
+	}
+
+	/**
+	 * Returns the command that a result's continuation tells the host agent to run.
+	 *
+	 * @param result a command's output, or the current decision that a refusal shows
+	 * @return the command's arguments, which are empty if the continuation names no command
+	 */
+	private static List<String> command(JsonNode result)
+	{
+		List<String> arguments = new ArrayList<>();
+		for (JsonNode argument : result.path("continuation").path("command"))
+			arguments.add(argument.asString());
+		return arguments;
+	}
+
+	/**
+	 * Returns the names of the fields that a result's continuation tells the host agent to show, after requiring
+	 * that the result holds each of them.
+	 *
+	 * @param result a command's output, or the current decision that a refusal shows
+	 * @return the names, in the order in which the host agent shows the fields
+	 */
+	private static List<String> shown(JsonNode result)
+	{
+		List<String> fields = new ArrayList<>();
+		for (JsonNode field : result.path("continuation").path("show"))
+		{
+			JsonNode value = result.path(field.asString());
+			requireThat(value.isMissingNode() || value.isNull(), "holdsNothing").
+				withContext(field.asString(), "field").withContext(result.toString(), "result").isFalse();
+			fields.add(field.asString());
+		}
+		return fields;
+	}
+
+	/**
+	 * Verifies that two results that both report {@code running} name different commands, each derived from the
+	 * campaign's stored state: a slice of lint before confirmation continues through {@code start} with the target,
+	 * and a slice of a confirmed campaign continues through {@code continue} with the campaign. Running the named
+	 * command advances the campaign, and a {@code status} request names the same command while it changes nothing
+	 * and starts no session.
+	 * <p>
+	 * One campaign is taken through lint, confirmation and a development slice by the public commands, because the
+	 * two results are two states of the same stored campaign. A manual clock ends the slices without a wall-clock
+	 * wait.
+	 *
+	 * @throws IOException             if the repository cannot be written or read
+	 * @throws CommandRefusedException if a command that the test expects to succeed is refused
+	 */
+	@Test
+	public void runningResultsContinueByOwnCommand() throws IOException, CommandRefusedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> derivation(output -> output.putArray("scope_conditions")));
+			repository.sessions().sessionDuration(Duration.ofSeconds(30));
+
+			ObjectNode lint = output(repository, List.of("start", "CLAUDE.md", "--max-concurrency", "1"));
+
+			String id = lint.get("campaign").asString();
+			requireThat(lint.get("status").asString(), "lintStatus").isEqualTo("running");
+			requireThat(operation(lint), "lintOperation").isEqualTo("run");
+			requireThat(command(lint), "lintCommand").isEqualTo(List.of("start", "CLAUDE.md"));
+			requireThat(shown(lint), "lintShown").isEqualTo(List.of("summary"));
+			Map<String, String> lintFiles = contents(repository.directory(id));
+			int lintSessions = repository.sessions().requests().size();
+			ObjectNode lintStatus = output(repository, List.of("status", id));
+			requireThat(lintStatus.get("continuation"), "lintStatusContinuation").isEqualTo(lint.get("continuation"));
+			requireThat(contents(repository.directory(id)), "filesAfterLintStatus").isEqualTo(lintFiles);
+			requireThat(repository.sessions().requests().size(), "sessionsAfterLintStatus").isEqualTo(lintSessions);
+
+			// The named command, and not `continue`, runs the rest of lint and the guard pilot and presents the proposal
+			repository.sessions().sessionDuration(Duration.ZERO);
+			ObjectNode proposal = output(repository, command(lint));
+			requireThat(proposal.get("proposal_file").isNull(), "proposalFileIsNull").
+				withContext(proposal.toString(), "proposal").isFalse();
+			requireThat(operation(proposal), "proposalOperation").isEqualTo("ask");
+			requireThat(command(proposal), "proposalCommand").isEmpty();
+			requireThat(shown(proposal), "proposalShown").isEqualTo(List.of("proposal_file"));
+
+			ObjectNode approved = output(repository, List.of("approve", id, "latest_versions"));
+			requireThat(command(approved), "approvedCommand").isEqualTo(List.of("continue", id));
+			repository.sessions().sessionDuration(Duration.ofSeconds(20));
+			ObjectNode development = output(repository, command(approved));
+
+			requireThat(development.get("status").asString(), "developmentStatus").isEqualTo("running");
+			requireThat(operation(development), "developmentOperation").isEqualTo("run");
+			requireThat(command(development), "developmentCommand").isEqualTo(List.of("continue", id));
+			Map<String, String> developmentFiles = contents(repository.directory(id));
+			int developmentSessions = repository.sessions().requests().size();
+			ObjectNode developmentStatus = output(repository, List.of("status", id));
+			requireThat(developmentStatus.get("continuation"), "developmentStatusContinuation").
+				isEqualTo(development.get("continuation"));
+			requireThat(contents(repository.directory(id)), "filesAfterDevelopmentStatus").isEqualTo(developmentFiles);
+			requireThat(repository.sessions().requests().size(), "sessionsAfterDevelopmentStatus").
+				isEqualTo(developmentSessions);
+		}
+	}
+
+	/**
+	 * Verifies that a campaign that another process runs names no command to run. While a background driver holds the
+	 * campaign's lock, and while a foreground command of another process does, {@code status} and a second
+	 * {@code continue} name the {@code wait} operation, and a refused confirmation shows the same as the campaign's
+	 * current decision. None of them changes the campaign's files or starts a session. Once the lock is free,
+	 * {@code status} names what the campaign's own state permits again: the command that presents the proposal that
+	 * waits for confirmation.
+	 * <p>
+	 * The lock that this test holds stands for the lock of the other process, and the driver identity that it records
+	 * stands for that process's background driver.
+	 *
+	 * @throws IOException             if the repository cannot be written or read
+	 * @throws CommandRefusedException if a command that the test expects to succeed is refused
+	 * @throws InterruptedException    if the thread is interrupted while a command runs
+	 */
+	@Test
+	@SuppressWarnings("try")
+	public void heldCampaignNamesNoCommandToRun() throws IOException, CommandRefusedException, InterruptedException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Repository repository = repository(cleanup, _ -> singleTestDerivation());
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			Path lockFile = FileCampaignStore.lockFile(repository.campaigns(), id);
+			int sessions = repository.sessions().requests().size();
+			try (CampaignLock _ = holdLock(repository, id);
+				BackgroundDriver _ = new BackgroundDriver(lockFile, repository.scope().clock().instant(), JSON,
+					Yielding.fileReplacer()))
+			{
+				Map<String, String> before = contentsWhileHeld(repository, id);
+
+				ObjectNode status = output(repository, List.of("status", id));
+				ObjectNode second = output(repository, List.of("continue", id));
+				ObjectNode refused = output(repository, List.of("approve", id), 1);
+
+				requireThat(operation(status), "statusOperation").isEqualTo("wait");
+				requireThat(command(status), "statusCommand").isEmpty();
+				requireThat(second.get("status").asString(), "secondStatus").isEqualTo("busy");
+				requireThat(operation(second), "secondOperation").isEqualTo("wait");
+				requireThat(command(second), "secondCommand").isEmpty();
+				requireThat(refused.get("status").asString(), "refusedStatus").isEqualTo("refused");
+				requireThat(operation(refused.path("current")), "refusedOperation").isEqualTo("wait");
+				requireThat(command(refused.path("current")), "refusedCommand").isEmpty();
+				requireThat(contentsWhileHeld(repository, id), "filesWhileDriverRuns").isEqualTo(before);
+			}
+			try (CampaignLock _ = holdLock(repository, id))
+			{
+				Map<String, String> before = contentsWhileHeld(repository, id);
+				ObjectNode status = output(repository, List.of("status", id));
+				requireThat(operation(status), "foregroundOperation").isEqualTo("wait");
+				requireThat(command(status), "foregroundCommand").isEmpty();
+				requireThat(contentsWhileHeld(repository, id), "filesWhileCommandRuns").isEqualTo(before);
+			}
+			requireThat(repository.sessions().requests().size(), "sessions").isEqualTo(sessions);
+			requireThat(command(output(repository, List.of("status", id))), "freeCommand").
+				isEqualTo(List.of("start", "CLAUDE.md"));
+		}
+	}
+
+	/**
+	 * Verifies that a session that does not own a campaign is given no command to run for it. The campaign is
+	 * confirmed and running, so its own session would continue it, but another session of the same harness and a
+	 * session of the other harness are each told to resume the owner: {@code status} names the
+	 * {@code resume_owner} operation, and a refused {@code continue} shows the same as the campaign's current
+	 * decision. Neither changes a file or starts a session.
+	 *
+	 * @throws IOException             if the repository cannot be written or read
+	 * @throws CommandRefusedException if a command that the test expects to succeed is refused
+	 */
+	@Test
+	public void otherOwnerNamesNoCommandToRun() throws IOException, CommandRefusedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Project project = project(scope, Harness.CLAUDE);
+			try (TestOptimizerCommandScope<FakeSessionPort> owner = project.scope(Harness.CLAUDE);
+				TestOptimizerCommandScope<FakeSessionPort> otherSession = TestOptimizerCommandScope.of(Harness.CLAUDE,
+					OTHER_SESSION, project.root());
+				TestOptimizerCommandScope<FakeSessionPort> otherHarness = project.scope(Harness.CODEX))
+			{
+				OptimizerCommandScopeSecrets.getOptimizerCommandScopeAccess().sessionDirectory(otherSession);
+				ObjectNode owned = output(new OptimizerCore(owner), List.of("status", project.campaign()), 0);
+				requireThat(command(owned), "ownerCommand").isEqualTo(List.of("continue", project.campaign()));
+				Map<String, String> before = contents(project.root());
+				requireResumeOwner(otherSession, project.campaign());
+				requireResumeOwner(otherHarness, project.campaign());
+				requireThat(contents(project.root()), "contents").isEqualTo(before);
+			}
+		}
+	}
+
+	/**
+	 * Requires that a session that does not own a campaign is told to resume the owner, by {@code status} and by the
+	 * current decision of a refused {@code continue}, and that it starts no session.
+	 *
+	 * @param other    the scope of the session that does not own the campaign
+	 * @param campaign the campaign's identifier
+	 */
+	private static void requireResumeOwner(TestOptimizerCommandScope<FakeSessionPort> other, String campaign)
+	{
+		OptimizerCore core = new OptimizerCore(other);
+
+		ObjectNode status = output(core, List.of("status", campaign), 0);
+		ObjectNode refused = output(core, List.of("continue", campaign), 1);
+
+		requireThat(operation(status), "statusOperation").withContext(status.toString(), "status").
+			isEqualTo("resume_owner");
+		requireThat(command(status), "statusCommand").isEmpty();
+		requireThat(refused.get("status").asString(), "refusedStatus").isEqualTo("refused");
+		requireThat(operation(refused.path("current")), "refusedOperation").
+			withContext(refused.toString(), "refused").isEqualTo("resume_owner");
+		requireThat(command(refused.path("current")), "refusedCommand").isEmpty();
+		requireThat(other.sessions().sessions(), "sessions").isEmpty();
+	}
+
+	/**
+	 * Verifies that a choice that no longer applies is rejected before it has any effect, and that the refusal shows
+	 * the campaign's current decision with the fields that it tells the host agent to show. A {@code decide} with a
+	 * choice that the campaign does not offer is refused with the command that presents the proposal that waits for
+	 * confirmation, and a confirmation that arrives again after the campaign was confirmed is refused with the
+	 * command that continues the campaign. Neither refusal changes a file of the campaign or starts a session.
+	 *
+	 * @throws IOException             if the repository cannot be written or read
+	 * @throws CommandRefusedException if a command that the test expects to succeed is refused
+	 */
+	@Test
+	public void staleChoiceShowsCurrentDecision() throws IOException, CommandRefusedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> derivation(output -> output.putArray("scope_conditions")));
+			ObjectNode proposal = output(repository, List.of("start", "CLAUDE.md"));
+			String id = proposal.get("campaign").asString();
+			Map<String, String> beforeChoice = contents(repository.directory(id));
+			int sessionsBeforeChoice = repository.sessions().requests().size();
+
+			ObjectNode staleChoice = output(repository, List.of("decide", id, "retry"), 1);
+
+			requireThat(staleChoice.get("status").asString(), "choiceStatus").isEqualTo("refused");
+			JsonNode waiting = staleChoice.path("current");
+			requireThat(command(waiting), "waitingCommand").withContext(staleChoice.toString(), "refusal").
+				isEqualTo(List.of("start", "CLAUDE.md"));
+			requireThat(shown(waiting), "waitingShown").isEqualTo(List.of("summary"));
+			requireThat(contents(repository.directory(id)), "filesAfterChoice").isEqualTo(beforeChoice);
+			requireThat(repository.sessions().requests().size(), "sessionsAfterChoice").isEqualTo(sessionsBeforeChoice);
+
+			output(repository, List.of("approve", id));
+			Map<String, String> beforeConfirmation = contents(repository.directory(id));
+			int sessionsBeforeConfirmation = repository.sessions().requests().size();
+
+			ObjectNode staleConfirmation = output(repository, List.of("approve", id), 1);
+
+			requireThat(staleConfirmation.get("status").asString(), "confirmationStatus").isEqualTo("refused");
+			JsonNode confirmed = staleConfirmation.path("current");
+			requireThat(operation(confirmed), "confirmedOperation").
+				withContext(staleConfirmation.toString(), "refusal").isEqualTo("run");
+			requireThat(command(confirmed), "confirmedCommand").isEqualTo(List.of("continue", id));
+			requireThat(shown(confirmed), "confirmedShown").isEqualTo(List.of("summary"));
+			requireThat(contents(repository.directory(id)), "filesAfterConfirmation").isEqualTo(beforeConfirmation);
+			requireThat(repository.sessions().requests().size(), "sessionsAfterConfirmation").
+				isEqualTo(sessionsBeforeConfirmation);
+		}
+	}
+
+	/**
+	 * Verifies that a choice that no longer applies leaves the last response of a background driver in place. The
+	 * driver presented a proposal and ended, so its response is what {@code status} relays. A {@code decide} with a
+	 * choice that the campaign does not offer is refused with that proposal as the campaign's current decision, and
+	 * the next {@code status} still names the proposal and asks for its confirmation. The refusal changes no file of
+	 * the campaign and starts no session.
+	 *
+	 * @throws IOException             if the repository cannot be written or read
+	 * @throws CommandRefusedException if a command that the test expects to succeed is refused
+	 * @throws InterruptedException    if the thread is interrupted while a command runs
+	 */
+	@Test
+	public void staleChoiceKeepsDriverResponse() throws IOException, CommandRefusedException, InterruptedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> derivation(output -> output.putArray("scope_conditions")));
+			CommandResult presented = repository.core().background(() -> repository.core().start(Path.of("CLAUDE.md")));
+			String id = presented.status().campaignId();
+			String proposalFile = presented.proposalFile().toAbsolutePath().toString();
+			Map<String, String> before = contents(repository.directory(id));
+			int sessions = repository.sessions().requests().size();
+
+			ObjectNode stale = output(repository, List.of("decide", id, "retry"), 1);
+
+			JsonNode current = stale.path("current");
+			requireThat(operation(current), "currentOperation").withContext(stale.toString(), "refusal").
+				isEqualTo("ask");
+			requireThat(current.path("continuation").path("decision").asString(""), "currentDecision").
+				isEqualTo("contract_confirmation");
+			requireThat(shown(current), "currentShown").contains("proposal_file");
+			requireThat(current.path("proposal_file").asString(""), "currentProposalFile").isEqualTo(proposalFile);
+			ObjectNode status = output(repository, List.of("status", id));
+			requireThat(operation(status), "statusOperation").isEqualTo("ask");
+			requireThat(status.path("proposal_file").asString(""), "statusProposalFile").isEqualTo(proposalFile);
+			requireThat(contents(repository.directory(id)), "files").isEqualTo(before);
+			requireThat(repository.sessions().requests().size(), "sessions").isEqualTo(sessions);
+		}
+	}
+
+	/**
+	 * Verifies that a refusal does not name the refused command as the command to run. While no request server
+	 * serves the session, {@code start} for a campaign whose lint is unfinished and {@code continue} for a confirmed
+	 * campaign are each refused with the reason, and neither refusal shows a current decision: the campaign's own
+	 * state still permits the refused command, so showing it would tell the host agent to run the command again and
+	 * be refused again. {@code status} still names the command, and neither refusal starts a session.
+	 *
+	 * @throws IOException if the repository cannot be written or read
+	 */
+	@Test
+	public void refusedRunIsNotNamedAgain() throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> derivation(output -> output.putArray("scope_conditions")));
+			repository.sessions().sessionDuration(Duration.ofSeconds(30));
+			ObjectNode lint = output(repository, List.of("start", "CLAUDE.md", "--max-concurrency", "1"));
+			String id = lint.get("campaign").asString();
+			repository.scope().refuseLaunches(LAUNCH_REFUSAL);
+			int lintSessions = repository.sessions().requests().size();
+
+			ObjectNode refusedStart = output(repository, command(lint), 1);
+
+			requireThat(refusedStart.get("message").asString(), "startMessage").contains(LAUNCH_REFUSAL);
+			requireThat(refusedStart.has("current"), "startShowsCurrent").
+				withContext(refusedStart.toString(), "refusal").isFalse();
+			requireThat(command(output(repository, List.of("status", id))), "lintStatusCommand").
+				isEqualTo(command(lint));
+			requireThat(repository.sessions().requests().size(), "sessionsAfterStart").isEqualTo(lintSessions);
+
+			repository.scope().allowLaunches();
+			repository.sessions().sessionDuration(Duration.ZERO);
+			output(repository, command(lint));
+			ObjectNode approved = output(repository, List.of("approve", id));
+			repository.scope().refuseLaunches(LAUNCH_REFUSAL);
+			int approvedSessions = repository.sessions().requests().size();
+
+			ObjectNode refusedContinue = output(repository, command(approved), 1);
+
+			requireThat(refusedContinue.get("message").asString(), "continueMessage").contains(LAUNCH_REFUSAL);
+			requireThat(refusedContinue.has("current"), "continueShowsCurrent").
+				withContext(refusedContinue.toString(), "refusal").isFalse();
+			requireThat(command(output(repository, List.of("status", id))), "approvedStatusCommand").
+				isEqualTo(List.of("continue", id));
+			requireThat(repository.sessions().requests().size(), "sessionsAfterContinue").isEqualTo(approvedSessions);
+		}
+	}
+
+	/**
+	 * Verifies that a campaign that ended names no command to run again. After {@code stop}, the result of
+	 * {@code stop}, a later {@code status}, a repeated {@code stop}, a {@code continue} and a {@code start} name the
+	 * {@code report} operation, and a confirmation and a revision request that arrive afterwards are each refused
+	 * with that operation as the campaign's current decision. None of them starts a session, and after the first
+	 * {@code continue}, which records what the driver measures when it opens a campaign, none of them changes a file
+	 * of the campaign.
+	 *
+	 * @throws IOException             if the repository cannot be written or read
+	 * @throws CommandRefusedException if a command that the test expects to succeed is refused
+	 */
+	@Test
+	public void endedCampaignNamesNoCommandToRun() throws IOException, CommandRefusedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation());
+			String id = output(repository, List.of("start", "CLAUDE.md")).get("campaign").asString();
+			output(repository, List.of("approve", id));
+
+			ObjectNode stopped = output(repository, List.of("stop", id));
+
+			requireThat(operation(stopped), "stoppedOperation").isEqualTo("report");
+			requireThat(command(stopped), "stoppedCommand").isEmpty();
+			// The first `continue` records what the driver measures when it opens a campaign, so files are compared after it
+			output(repository, List.of("continue", id));
+			Map<String, String> before = contents(repository.directory(id));
+			int sessions = repository.sessions().requests().size();
+			for (List<String> repeated : List.of(List.of("status", id), List.of("stop", id), List.of("continue", id),
+				List.of("start", "CLAUDE.md")))
+			{
+				ObjectNode result = output(repository, repeated);
+				requireThat(operation(result), "operation").withContext(repeated, "repeated").isEqualTo("report");
+				requireThat(command(result), "command").withContext(repeated, "repeated").isEmpty();
+			}
+			for (List<String> late : List.of(List.of("approve", id),
+				List.of("request-changes", id, "Make the answers shorter.")))
+			{
+				ObjectNode refused = output(repository, late, 1);
+				requireThat(refused.get("status").asString(), "status").withContext(late, "late").
+					isEqualTo("refused");
+				requireThat(operation(refused.path("current")), "currentOperation").
+					withContext(refused.toString(), "refusal").isEqualTo("report");
+				requireThat(command(refused.path("current")), "currentCommand").withContext(late, "late").isEmpty();
+			}
+			requireThat(contents(repository.directory(id)), "files").isEqualTo(before);
+			requireThat(repository.sessions().requests().size(), "sessions").isEqualTo(sessions);
+		}
+	}
+
+	/**
+	 * Verifies that a host agent that lost its conversation recovers a campaign that waits for confirmation from
+	 * {@code status} and the proposal that the launcher presents again. {@code status}, by the campaign's identifier
+	 * and by its target, names no proposal and tells the host agent to run {@code start} with the target, without
+	 * changing a file of the campaign or starting a session. That command presents the same proposal text with the
+	 * decision that says which final question follows it, again without a session or a change to a file's contents.
+	 * A proposal that lists a conflict is followed by the feedback question, and the proposal that resolves the
+	 * conflict by the confirmation question. Once the campaign is confirmed, {@code status} names the command that
+	 * continues it.
+	 *
+	 * @throws IOException             if the repository cannot be written or read
+	 * @throws CommandRefusedException if a command that the test expects to succeed is refused
+	 */
+	@Test
+	public void waitingProposalIsPresentedAgain() throws IOException, CommandRefusedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, count -> derivation(output ->
+			{
+				output.putArray("scope_conditions");
+				ArrayNode conflicts = output.putArray("conflicts");
+				if (count == 0)
+				{
+					ObjectNode conflict = conflicts.addObject();
+					conflict.putArray("requirement_ids").add("r1").add("r2");
+					conflict.put("evidence", "CLAUDE.md: be brief; give a full explanation.");
+					conflict.putArray("resolutions").add("Exempt explanations.").add("Drop brevity.");
+					conflict.put("recommended", 1);
+					conflict.put("reason", "Keeps the most intent.");
+				}
+			}));
+			ObjectNode conflicted = output(repository, List.of("start", "CLAUDE.md"));
+			String id = conflicted.get("campaign").asString();
+			requireThat(operation(conflicted), "conflictedOperation").isEqualTo("ask");
+			requireThat(conflicted.path("continuation").path("decision").asString(""), "conflictedDecision").
+				isEqualTo("contract_feedback");
+			String conflictedText = proposalText(conflicted);
+			requirePresentedAgain(repository, conflicted);
+
+			ObjectNode resolved = output(repository,
+				List.of("request-changes", id, "Exempt full explanations from the brevity requirement."));
+			requireThat(operation(resolved), "resolvedOperation").isEqualTo("ask");
+			requireThat(resolved.path("continuation").path("decision").asString(""), "resolvedDecision").
+				isEqualTo("contract_confirmation");
+			requireThat(proposalText(resolved), "resolvedText").isNotEqualTo(conflictedText);
+			requirePresentedAgain(repository, resolved);
+
+			output(repository, List.of("approve", id));
+			ObjectNode confirmed = output(repository, List.of("status", id));
+			requireThat(confirmed.get("proposal_file").isNull(), "confirmedProposalFileIsNull").isTrue();
+			requireThat(command(confirmed), "confirmedCommand").isEqualTo(List.of("continue", id));
+		}
+	}
+
+	/**
+	 * Requires that {@code status}, by the campaign's identifier and by its target, names no proposal and the command
+	 * that presents the proposal which waits for confirmation, and that this command presents what an earlier result
+	 * presented: the same proposal file with the same text and the same continuation. Neither changes the contents
+	 * of a file of the campaign or starts a session.
+	 *
+	 * @param repository the test project and core
+	 * @param presented  the output of the command that presented the proposal
+	 * @throws IOException             if a file cannot be read
+	 * @throws CommandRefusedException if the project is not a Git repository
+	 */
+	private static void requirePresentedAgain(Repository repository, ObjectNode presented)
+		throws IOException, CommandRefusedException
+	{
+		String id = presented.get("campaign").asString();
+		String text = proposalText(presented);
+		requireThat(text, "presentedText").isNotBlank();
+		Map<String, String> before = contents(repository.directory(id));
+		int sessions = repository.sessions().requests().size();
+		for (String subject : List.of(id, "CLAUDE.md"))
+		{
+			ObjectNode status = output(repository, List.of("status", subject));
+			requireThat(status.get("proposal_file").isNull(), "statusProposalFileIsNull").
+				withContext(subject, "subject").isTrue();
+			requireThat(command(status), "statusCommand").withContext(subject, "subject").
+				isEqualTo(List.of("start", "CLAUDE.md"));
+			requireThat(contents(repository.directory(id)), "filesAfterStatus").isEqualTo(before);
+
+			ObjectNode again = output(repository, command(status));
+			requireThat(again.get("proposal_file"), "proposalFile").isEqualTo(presented.get("proposal_file"));
+			requireThat(proposalText(again), "textPresentedAgain").isEqualTo(text);
+			requireThat(again.get("continuation"), "continuation").isEqualTo(presented.get("continuation"));
+			requireThat(contents(repository.directory(id)), "filesAfterPresentation").isEqualTo(before);
+		}
+		requireThat(repository.sessions().requests().size(), "sessions").isEqualTo(sessions);
 	}
 
 	/**

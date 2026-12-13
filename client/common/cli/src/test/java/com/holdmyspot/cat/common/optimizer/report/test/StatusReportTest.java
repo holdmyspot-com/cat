@@ -77,6 +77,7 @@ import com.holdmyspot.cat.common.optimizer.execution.GuardPilot;
 import com.holdmyspot.cat.common.optimizer.execution.PilotResult;
 import com.holdmyspot.cat.common.optimizer.execution.PilotTrial;
 import com.holdmyspot.cat.common.optimizer.execution.PromptMeasurements;
+import com.holdmyspot.cat.common.optimizer.execution.SliceReports;
 import com.holdmyspot.cat.common.optimizer.execution.test.DriverHarness;
 import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.inventory.FileEntry.RegularFile;
@@ -1912,6 +1913,128 @@ public final class StatusReportTest
 			isEqualTo("awaiting_user");
 		requireThat(StatusReport.of(unconfirmed, ReportEvidence.NONE.withUnfinishedPilot()).status().label(),
 			"pilotUnfinished").isEqualTo("running");
+	}
+
+	/**
+	 * Returns the continuation that a report's JSON carries.
+	 *
+	 * @param report the report
+	 * @return the JSON object, or a missing node if the report carries none
+	 */
+	private static JsonNode continuation(StatusReport report)
+	{
+		return report.toJson(JsonMapper.builder().build()).path("continuation");
+	}
+
+	/**
+	 * Returns the command that a continuation tells the host agent to run.
+	 *
+	 * @param continuation the continuation's JSON
+	 * @return the command's arguments, which are empty if the continuation names no command
+	 */
+	private static List<String> command(JsonNode continuation)
+	{
+		List<String> arguments = new ArrayList<>();
+		for (JsonNode argument : continuation.path("command"))
+			arguments.add(argument.asString());
+		return arguments;
+	}
+
+	/**
+	 * Verifies that two campaigns that both report {@code running} continue through different commands: lint or a
+	 * guard pilot that a command left unfinished resumes through {@code start} with the target, and the development of
+	 * a confirmed campaign resumes through {@code continue} with the campaign.
+	 */
+	@Test
+	public void runningReportsNeedDifferentCommands()
+	{
+		StatusReport pilot = StatusReport.of(new Builder().build(), ReportEvidence.NONE.withUnfinishedPilot());
+		StatusReport development = StatusReport.of(confirmed().readyDevelopment().build(), ReportEvidence.NONE);
+		requireThat(pilot.status().label(), "pilotStatus").isEqualTo("running");
+		requireThat(development.status().label(), "developmentStatus").isEqualTo("running");
+
+		JsonNode resumesPilot = continuation(pilot);
+		JsonNode resumesDevelopment = continuation(development);
+
+		requireThat(resumesPilot.path("operation").asString(""), "pilotOperation").isEqualTo("run");
+		requireThat(command(resumesPilot), "pilotCommand").isEqualTo(List.of("start", "CLAUDE.md"));
+		requireThat(resumesDevelopment.path("operation").asString(""), "developmentOperation").isEqualTo("run");
+		requireThat(command(resumesDevelopment), "developmentCommand").isEqualTo(List.of("continue", "campaign-1"));
+	}
+
+	/**
+	 * Verifies that a report's continuation does not depend on the words of its summary: reports whose summaries
+	 * differ, because a pause describes another failure, because a slice replaced the description of what the campaign
+	 * waits for, or because the report carries other evidence, carry the same continuation while the campaign's
+	 * decision is the same.
+	 */
+	@Test
+	public void continuationIsUnchangedBySummaryWording()
+	{
+		StatusReport first = StatusReport.of(confirmed().readyDevelopment().
+			pending(new PendingDecision.CalibrationFailure("the first evaluator trial failed")).build(),
+			ReportEvidence.NONE);
+		StatusReport second = StatusReport.of(confirmed().readyDevelopment().
+			pending(new PendingDecision.CalibrationFailure("run `continue` again, says a careless message")).build(),
+			ReportEvidence.NONE);
+		requireThat(first.summary(ZoneOffset.UTC), "firstSummary").isNotEqualTo(second.summary(ZoneOffset.UTC));
+		requireThat(continuation(first).path("operation").asString(""), "pausedOperation").isEqualTo("ask");
+		requireThat(command(continuation(first)), "pausedCommand").isEmpty();
+		requireThat(continuation(second), "pausedContinuation").isEqualTo(continuation(first));
+
+		StatusReport running = StatusReport.of(confirmed().readyDevelopment().build(), ReportEvidence.NONE);
+		StatusReport reworded = SliceReports.awaiting(running, running.status(),
+			"A revised contract waits for confirmation, so run `start`, says a careless message");
+		StatusReport interrupted = StatusReport.of(confirmed().readyDevelopment().build(),
+			new ReportEvidence(List.of(), true, true, null));
+		requireThat(reworded.summary(ZoneOffset.UTC), "rewordedSummary").isNotEqualTo(running.summary(ZoneOffset.UTC));
+		requireThat(interrupted.summary(ZoneOffset.UTC), "interruptedSummary").
+			isNotEqualTo(running.summary(ZoneOffset.UTC));
+		requireThat(command(continuation(running)), "runningCommand").isEqualTo(List.of("continue", "campaign-1"));
+		requireThat(continuation(reworded), "rewordedContinuation").isEqualTo(continuation(running));
+		requireThat(continuation(interrupted), "interruptedContinuation").isEqualTo(continuation(running));
+	}
+
+	/**
+	 * Verifies that a campaign that cannot be advanced now carries no command to run: a pending decision asks the
+	 * user to choose, a campaign that another process runs waits, and a campaign that ended is reported. A revised
+	 * contract that waits for confirmation continues through {@code start}, which presents its proposal, and never
+	 * through {@code continue}.
+	 */
+	@Test
+	public void waitingOrEndedCampaignRunsNothing()
+	{
+		StatusReport checkpoint = StatusReport.of(confirmed().readyDevelopment().
+			pending(new PendingDecision.CheckpointReached("safety", 200)).build(), ReportEvidence.NONE);
+		JsonNode asks = continuation(checkpoint);
+		requireThat(asks.path("operation").asString(""), "pendingOperation").isEqualTo("ask");
+		requireThat(asks.path("decision").asString(""), "pendingDecision").isEqualTo("choice");
+		requireThat(command(asks), "pendingCommand").isEmpty();
+
+		StatusReport running = StatusReport.of(confirmed().readyDevelopment().build(), ReportEvidence.NONE);
+		JsonNode waits = continuation(SliceReports.awaiting(running, new ReportStatus.Active(Status.BUSY), null));
+		requireThat(waits.path("operation").asString(""), "busyOperation").isEqualTo("wait");
+		requireThat(command(waits), "busyCommand").isEmpty();
+
+		JsonNode failed = continuation(SliceReports.awaiting(running, new ReportStatus.Active(Status.AWAITING_USER),
+			"The session service is unavailable. Run the campaign again with `continue` to retry."));
+		requireThat(failed.path("operation").asString(""), "failedOperation").isEqualTo("ask");
+		requireThat(failed.path("decision").asString(""), "failedDecision").isEqualTo("direction");
+		requireThat(command(failed), "failedCommand").isEmpty();
+
+		for (Lifecycle ended : List.of(Lifecycle.FINISHED, Lifecycle.CLOSED, Lifecycle.CANCELLED))
+		{
+			JsonNode reports = continuation(StatusReport.of(confirmed().readyDevelopment().lifecycle(ended).
+				outcome(Outcome.INCONCLUSIVE).build(), ReportEvidence.NONE));
+			requireThat(reports.path("operation").asString(""), "endedOperation").withContext(ended, "lifecycle").
+				isEqualTo("report");
+			requireThat(command(reports), "endedCommand").withContext(ended, "lifecycle").isEmpty();
+		}
+
+		JsonNode revised = continuation(StatusReport.of(new Builder().confirmed().revisionRequested().build(),
+			ReportEvidence.NONE));
+		requireThat(revised.path("operation").asString(""), "revisedOperation").isEqualTo("run");
+		requireThat(command(revised), "revisedCommand").isEqualTo(List.of("start", "CLAUDE.md"));
 	}
 
 	/**

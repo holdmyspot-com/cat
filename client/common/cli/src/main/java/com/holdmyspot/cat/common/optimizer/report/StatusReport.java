@@ -124,6 +124,8 @@ import tools.jackson.databind.node.ObjectNode;
  *                             evaluation
  * @param removal              what the retained records of the guard pilot show about removing the target prompt file,
  *                             or {@code null} if the report shows no removal evidence
+ * @param continuation         what the result that carries the report permits the host agent to do next, which never
+ *                             depends on the words of {@code pending} or of the summary
  */
 public record StatusReport(ReportStatus status, String campaignId, Lifecycle lifecycle, Phase phase, int attempt,
 	int candidate, String snapshot, String outcome, String outcomeDetail,
@@ -138,7 +140,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	List<String> limitations, Map<String, String> conditions, OptimizationReport optimization, List<Revert> reverts,
 	List<AddedTestCaseReport> addedTestCases, PromptCertifiedEnvironment certifiedEnvironment,
 	LintReport lint, TokenUsageProfile tokenUsage, List<AuditEntry> auditQueue, EvaluatorReport evaluators,
-	RemovalReport removal)
+	RemovalReport removal, Continuation continuation)
 {
 	/**
 	 * The text of an outcome that is not a pass or fail outcome: work stopped and can resume.
@@ -299,6 +301,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	 *                             evaluation
 	 * @param removal              what the retained records of the guard pilot show about removing the target prompt
 	 *                             file, or {@code null} if the report shows no removal evidence
+	 * @param continuation         what the result that carries the report permits the host agent to do next
 	 * @throws NullPointerException     if any argument other than {@code outcome}, {@code outcomeDetail},
 	 *                                  {@code delivery}, {@code pending}, {@code benchmark}, {@code trialProfiles},
 	 *                                  {@code cellTier}, {@code claim}, {@code certifiedEnvironment}, {@code lint},
@@ -329,6 +332,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 		requireThat(conditions, "conditions").isNotNull();
 		requireThat(optimization, "optimization").isNotNull();
 		requireThat(evaluators, "evaluators").isNotNull();
+		requireThat(continuation, "continuation").isNotNull();
 		choices = List.copyOf(choices);
 		blockedEdits = List.copyOf(blockedEdits);
 		cells = List.copyOf(cells);
@@ -437,10 +441,11 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 		Map<String, String> conditions = conditions(campaign.identity());
 		OptimizationReport optimization = OptimizationReport.of(campaign);
 
+		List<ChoiceItem> choices = choices(campaign);
 		return new StatusReport(status(campaign, evidence), campaign.header().id(), campaign.lifecycle(),
 			phase, attemptIndex,
 			candidate.number(), candidate.snapshot().hex(), outcome, outcomeDetail, delivery, deliveryAttempt,
-			describe(campaign, evidence), choices(campaign), blockedEdits(campaign), cells, allocation,
+			describe(campaign, evidence), choices, blockedEdits(campaign), cells, allocation,
 			benchmark, trialProfiles, CellTierReport.of(campaign), RemainingWork.of(campaign),
 			TokenStatistics.of(campaign.optimization().tokenUsage()),
 			concurrency(campaign, evidence.sharedHoldUntil(), commands(campaign, phase, attemptIndex)),
@@ -449,7 +454,25 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 			optimization, campaign.development().reverts(), AddedTestCaseReport.of(campaign),
 			evidence.certifiedEnvironment(), evidence.lint(), evidence.tokenUsage(),
 			evidence.auditQueue(), evaluators,
-			RemovalReport.of(campaign, evidence.pilots(), evidence.schema(), optimization));
+			RemovalReport.of(campaign, evidence.pilots(), evidence.schema(), optimization),
+			Continuation.of(campaign, evidence.pilotUnfinished(), choices));
+	}
+
+	/**
+	 * Returns the report with another continuation, for a result whose caller may do less with the campaign than its
+	 * stored state permits, or whose material changes what the user is asked.
+	 *
+	 * @param continuation what the result permits the host agent to do next
+	 * @return the report
+	 * @throws NullPointerException if {@code continuation} is null
+	 */
+	public StatusReport withContinuation(Continuation continuation)
+	{
+		return new StatusReport(status, campaignId, lifecycle, phase, attempt, candidate, snapshot, outcome,
+			outcomeDetail, delivery, deliveryAttempt, pending, choices, blockedEdits, cells, allocation, benchmark,
+			trialProfiles, cellTier, remaining, tokens, concurrency, earlyEndShare, assumptions, attempts, keepOffers,
+			claim, limitations, conditions, optimization, reverts, addedTestCases, certifiedEnvironment, lint,
+			tokenUsage, auditQueue, evaluators, removal, continuation);
 	}
 
 	/**
