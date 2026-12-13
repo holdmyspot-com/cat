@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.common.optimizer.port;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -47,5 +48,18 @@ public interface SessionHandle
 	default Optional<TokenUsage> usage()
 	{
 		return Optional.empty();
+	}
+
+	/**
+	 * Returns the model requests whose token counts the harness has reported for the session so far. A harness can
+	 * report the session's counts without reporting every request, so the requests can add up to less than
+	 * {@link #usage()}.
+	 *
+	 * @return each request once, in the order in which the harness first reported them; empty if the harness has
+	 *   reported none
+	 */
+	default List<RequestUsage> requests()
+	{
+		return List.of();
 	}
 }

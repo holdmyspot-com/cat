@@ -3,7 +3,7 @@ package com.holdmyspot.cat.common.optimizer.port;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 /**
- * The token counts that a harness reported for one nested session.
+ * The token counts that a harness reported for one nested session, or for one model request of a session.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *

@@ -9,11 +9,13 @@ import com.holdmyspot.cat.common.optimizer.adapter.HarnessEvents;
 import com.holdmyspot.cat.common.optimizer.adapter.contract.test.HarnessEventsContract;
 import com.holdmyspot.cat.common.optimizer.contract.ToolCall;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
+import com.holdmyspot.cat.common.optimizer.port.RequestUsage;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -183,6 +185,52 @@ public final class StreamJsonEventsTest
 		HarnessEvents background = parse(recorded("claude-background-child.jsonl"));
 		requireThat(background.usage(), "background.usage").isEqualTo(new TokenUsage(94_995, 69_217, 566, 349));
 		requireThat(background.windows().size(), "background.windows.size()").isEqualTo(2);
+	}
+
+	/**
+	 * Verifies that each model request is reported once, under the identity of its message and with the token counts
+	 * of its last usage report, where cached input is part of input and reasoning is part of output. Every request of
+	 * the recorded session was streamed, so the requests add up to the session's usage.
+	 *
+	 * @throws IOException if the recorded lines cannot be read
+	 */
+	@Test
+	public void readsUsageOfEachRequest() throws IOException
+	{
+		HarnessEvents events = parse(recorded("sessions/two-turn-trial-turn-1.jsonl"));
+		requireThat(events.requests(), "requests").isEqualTo(List.of(
+			new RequestUsage("msg_011CgCjVdhRtmwWJvWpxrw9L", new TokenUsage(27_255, 9_529, 457, 317)),
+			new RequestUsage("msg_011CgCjVuHJJbK78tBwG4H9b", new TokenUsage(30_480, 27_253, 99, 20)),
+			new RequestUsage("msg_011CgCjVzezcS3VupukhZJJF", new TokenUsage(30_682, 30_478, 40, 0))));
+		requireThat(events.usage(), "usage").isEqualTo(new TokenUsage(88_417, 67_260, 596, 337));
+	}
+
+	/**
+	 * Verifies that a request whose records arrive again, as when a resumed session replays them, counts once.
+	 *
+	 * @throws IOException if the recorded lines cannot be read
+	 */
+	@Test
+	public void countsReplayedRequestOnce() throws IOException
+	{
+		List<String> lines = new ArrayList<>(recorded("sessions/two-turn-trial-turn-1.jsonl"));
+		lines.addAll(recorded("sessions/two-turn-trial-turn-1.jsonl"));
+		HarnessEvents events = parse(lines);
+		requireThat(events.requests().size(), "requests.size()").isEqualTo(3);
+	}
+
+	/**
+	 * Verifies that a session whose records report its usage without streaming its requests reports no request, so
+	 * that what was not observed stays unknown.
+	 *
+	 * @throws IOException if the recorded lines cannot be read
+	 */
+	@Test
+	public void reportsNoRequestWithoutStreamedUsage() throws IOException
+	{
+		HarnessEvents events = parse(recorded("claude-single-turn.jsonl"));
+		requireThat(events.usage(), "usage").isNotNull();
+		requireThat(events.requests(), "requests").isEmpty();
 	}
 
 	/**

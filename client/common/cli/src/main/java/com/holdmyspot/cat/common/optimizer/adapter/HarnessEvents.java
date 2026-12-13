@@ -5,11 +5,14 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.optimizer.contract.ToolCall;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
+import com.holdmyspot.cat.common.optimizer.port.RequestUsage;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 
 import java.time.Instant;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -17,8 +20,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Reads what a session's harness events say about the model, token usage, rate limits, errors, root tool calls,
- * and whether the model has answered the turn in progress.
+ * Reads what a session's harness events say about the model, token usage, the token usage of each model request,
+ * rate limits, errors, root tool calls, and whether the model has answered the turn in progress.
  * <p>
  * A subclass reads one harness's event format and records each observation through the protected setters.
  * Unrecognized lines are ignored.
@@ -33,6 +36,7 @@ public abstract class HarnessEvents
 	private String model;
 	private String reasoning;
 	private TokenUsage usage;
+	private final Map<String, RequestUsage> requests = new LinkedHashMap<>();
 	private List<RateLimitWindow> windows = List.of();
 	private Rejection rejection;
 	private boolean refused;
@@ -147,6 +151,32 @@ public abstract class HarnessEvents
 	{
 		requireThat(usage, "usage").isNotNull();
 		this.usage = usage;
+	}
+
+	/**
+	 * Returns the model requests whose token counts the events reported.
+	 *
+	 * @return each request once, in the order in which the events first reported them
+	 */
+	public final List<RequestUsage> requests()
+	{
+		synchronized (lock)
+		{
+			return List.copyOf(requests.values());
+		}
+	}
+
+	/**
+	 * Records the token counts of one model request. A later report of the same request replaces the earlier one, so
+	 * a request that the harness reports again counts once.
+	 *
+	 * @param request the request
+	 * @throws NullPointerException if {@code request} is null
+	 */
+	protected final void addRequest(RequestUsage request)
+	{
+		requireThat(request, "request").isNotNull();
+		requests.put(request.id(), request);
 	}
 
 	/**

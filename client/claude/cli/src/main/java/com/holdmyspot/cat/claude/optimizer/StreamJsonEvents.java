@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.optimizer.contract.ToolCall;
 import com.holdmyspot.cat.common.optimizer.evidence.CommandSummary;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
+import com.holdmyspot.cat.common.optimizer.port.RequestUsage;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 import com.holdmyspot.cat.claude.secrets.StreamJsonEventsAccess;
 import com.holdmyspot.cat.claude.secrets.StreamJsonEventsSecrets;
@@ -38,6 +39,12 @@ import tools.jackson.databind.json.JsonMapper;
  *   reported in the order that the records first named them;</li>
  *   <li>a {@code result} record's {@code modelUsage} is cumulative over the session and includes the usage of
  *   background children, unlike its per-reply {@code usage} object;</li>
+ *   <li>a {@code stream_event} record whose event is a {@code message_start} names one model request by its
+ *   message {@code id}, and the {@code usage} of that message's last {@code message_delta} event holds the request's
+ *   own counts. Its {@code input_tokens} leave out the {@code cache_read_input_tokens} and the
+ *   {@code cache_creation_input_tokens}, and its {@code output_tokens} include the {@code thinking_tokens}. The
+ *   records of a root and of each child form separate streams. A session whose records carry no such events, or
+ *   whose child ran without them, reports its usage without those requests;</li>
  *   <li>an error {@code result} record whose {@code api_error_status} is 429 is a rate-limit rejection, one whose
  *   status is 403 is a refusal of the request by the provider, and any other is an error;</li>
  *   <li>a root {@code user} record answers a {@code Bash} call with a {@code tool_result} and a
@@ -111,6 +118,7 @@ public final class StreamJsonEvents extends HarnessEvents
 	private final Map<String, String> messageTexts = new HashMap<>();
 	private final Map<String, Integer> assistantCounts = new HashMap<>();
 	private final Map<String, String> lastTexts = new HashMap<>();
+	private final Map<String, String> streamedMessages = new HashMap<>();
 	private int turn = 1;
 	private long anonymousMessage;
 	private boolean turnCompleted;
@@ -149,7 +157,11 @@ public final class StreamJsonEvents extends HarnessEvents
 				setOutputProduced();
 				readToolCalls(event);
 			}
-			case "stream_event" -> setOutputProduced();
+			case "stream_event" ->
+			{
+				setOutputProduced();
+				readRequestUsage(event);
+			}
 			case "user" -> readToolResults(event);
 			case "rate_limit_event" -> readRateLimit(event.path("rate_limit_info"));
 			case "result" -> readResult(event);
@@ -584,6 +596,44 @@ public final class StreamJsonEvents extends HarnessEvents
 		JsonNode effort = event.path("effort");
 		if (effort.isString() && !effort.stringValue().isBlank())
 			setReasoning(effort.stringValue());
+	}
+
+	/**
+	 * Reads what a {@code stream_event} record says about the model request that its stream is receiving: the
+	 * request's identity when its message starts, and its token counts whenever the message reports them.
+	 *
+	 * @param event the record
+	 */
+	private void readRequestUsage(JsonNode event)
+	{
+		JsonNode streamed = event.path("event");
+		String agent = agent(event);
+		switch (streamed.path("type").asString(""))
+		{
+			case "message_start" ->
+			{
+				String id = streamed.path("message").path("id").asString("");
+				if (id.isBlank())
+					streamedMessages.remove(agent);
+				else
+					streamedMessages.put(agent, id);
+			}
+			case "message_delta" ->
+			{
+				String id = streamedMessages.get(agent);
+				JsonNode used = streamed.path("usage");
+				if (id == null || !used.isObject())
+					return;
+				long cacheRead = used.path("cache_read_input_tokens").asLong(0);
+				long input = used.path("input_tokens").asLong(0) + cacheRead +
+					used.path("cache_creation_input_tokens").asLong(0);
+				addRequest(new RequestUsage(id, new TokenUsage(input, cacheRead, used.path("output_tokens").asLong(0),
+					used.path("output_tokens_details").path("thinking_tokens").asLong(0))));
+			}
+			default ->
+			{
+			}
+		}
 	}
 
 	/**

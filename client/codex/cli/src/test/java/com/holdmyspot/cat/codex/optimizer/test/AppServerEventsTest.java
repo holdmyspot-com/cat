@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.optimizer.adapter.HarnessEvents;
 import com.holdmyspot.cat.common.optimizer.adapter.contract.test.HarnessEventsContract;
 import com.holdmyspot.cat.common.optimizer.contract.ToolCall;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
+import com.holdmyspot.cat.common.optimizer.port.RequestUsage;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 
 import java.io.IOException;
@@ -317,6 +318,49 @@ public final class AppServerEventsTest
 		// Requirement: R-E16
 		HarnessEvents events = parse(recorded("codex-children.jsonl"));
 		requireThat(events.usage(), "usage").isEqualTo(new TokenUsage(203_636, 148_992, 1_626, 531));
+	}
+
+	/**
+	 * Verifies that each model request of every thread is reported once with the token counts of the request alone,
+	 * and that a notification that repeats a thread's total adds no request. The recorded session holds 18
+	 * notifications, one of which repeats the one before it, and every request was reported, so the 17 requests add up
+	 * to the session's usage.
+	 *
+	 * @throws IOException if the recorded lines cannot be read
+	 */
+	@Test
+	public void readsUsageOfEachRequest() throws IOException
+	{
+		HarnessEvents events = parse(recorded("codex-children.jsonl"));
+		List<RequestUsage> requests = events.requests();
+		requireThat(requests.size(), "requests.size()").isEqualTo(17);
+		requireThat(requests.getFirst().usage(), "first.usage").isEqualTo(new TokenUsage(12_716, 0, 191, 0));
+		long input = 0;
+		long cached = 0;
+		long output = 0;
+		long reasoning = 0;
+		for (RequestUsage request : requests)
+		{
+			input += request.usage().input();
+			cached += request.usage().cachedInput();
+			output += request.usage().output();
+			reasoning += request.usage().reasoningOutput();
+		}
+		requireThat(new TokenUsage(input, cached, output, reasoning), "sum").isEqualTo(events.usage());
+	}
+
+	/**
+	 * Verifies that a notification that carries a thread's total without the counts of its latest request reports no
+	 * request, so that what was not observed stays unknown.
+	 */
+	@Test
+	public void reportsNoRequestWithoutItsCounts()
+	{
+		HarnessEvents events = parse(List.of("{\"method\":\"thread/tokenUsage/updated\",\"params\":{\"threadId\":" +
+			"\"root\",\"turnId\":\"turn\",\"tokenUsage\":{\"total\":{\"inputTokens\":10,\"cachedInputTokens\":0," +
+			"\"outputTokens\":1,\"reasoningOutputTokens\":0}}}}"));
+		requireThat(events.usage(), "usage").isEqualTo(new TokenUsage(10, 0, 1, 0));
+		requireThat(events.requests(), "requests").isEmpty();
 	}
 
 	/**

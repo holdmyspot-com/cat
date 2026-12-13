@@ -5,6 +5,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.port.FollowUp;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
+import com.holdmyspot.cat.common.optimizer.port.RequestUsage;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
@@ -210,6 +211,12 @@ final class Session implements SessionHandle
 	public Optional<TokenUsage> usage()
 	{
 		return Optional.ofNullable(events.usage());
+	}
+
+	@Override
+	public List<RequestUsage> requests()
+	{
+		return events.requests();
 	}
 
 	@Override

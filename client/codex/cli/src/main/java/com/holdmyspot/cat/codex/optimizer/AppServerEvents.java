@@ -6,6 +6,7 @@ import com.holdmyspot.cat.codex.optimizer.RolloutMessages.RolloutMessage;
 import com.holdmyspot.cat.common.optimizer.adapter.HarnessEvents;
 import com.holdmyspot.cat.common.optimizer.contract.ToolCall;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
+import com.holdmyspot.cat.common.optimizer.port.RequestUsage;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 import com.holdmyspot.cat.codex.secrets.AppServerEventsAccess;
 import com.holdmyspot.cat.codex.secrets.AppServerEventsSecrets;
@@ -33,7 +34,9 @@ import tools.jackson.databind.json.JsonMapper;
  *   replaces the one observed so far; the notification of another thread changes nothing. When no root is known
  *   yet, the notification names the root;</li>
  *   <li>{@code thread/tokenUsage/updated} carries each thread's cumulative {@code total}, and the session's usage is
- *   the sum over every thread, so that child threads count;</li>
+ *   the sum over every thread, so that child threads count. Its {@code last} holds the counts of the thread's latest
+ *   model request alone. Codex 0.160.0 can send a notification again without a new request, so a request is
+ *   identified by its thread and the thread's {@code total} after it;</li>
  *   <li>{@code account/rateLimits/updated} carries the {@code primary} and {@code secondary} windows, which are
  *   reported in that order;</li>
  *   <li>{@code item/started} records an activity's position, and {@code item/completed} updates that same item;
@@ -304,9 +307,15 @@ public final class AppServerEvents extends HarnessEvents
 		if (!total.isObject() || !params.path("threadId").isString())
 			return;
 		setOutputProduced();
-		totals.put(params.path("threadId").stringValue(), new TokenUsage(total.path("inputTokens").asLong(0),
-			total.path("cachedInputTokens").asLong(0), total.path("outputTokens").asLong(0),
-			total.path("reasoningOutputTokens").asLong(0)));
+		String threadId = params.path("threadId").stringValue();
+		TokenUsage threadTotal = counts(total);
+		totals.put(threadId, threadTotal);
+		JsonNode last = params.path("tokenUsage").path("last");
+		if (last.isObject())
+		{
+			addRequest(new RequestUsage(threadId + ":" + threadTotal.input() + ":" + threadTotal.output(),
+				counts(last)));
+		}
 		long input = 0;
 		long cached = 0;
 		long output = 0;
@@ -319,6 +328,18 @@ public final class AppServerEvents extends HarnessEvents
 			reasoningOutput += thread.reasoningOutput();
 		}
 		setUsage(new TokenUsage(input, cached, output, reasoningOutput));
+	}
+
+	/**
+	 * Reads the token counts of a {@code total} or {@code last} object.
+	 *
+	 * @param node the object
+	 * @return the counts, where a count that the object lacks is 0
+	 */
+	private static TokenUsage counts(JsonNode node)
+	{
+		return new TokenUsage(node.path("inputTokens").asLong(0), node.path("cachedInputTokens").asLong(0),
+			node.path("outputTokens").asLong(0), node.path("reasoningOutputTokens").asLong(0));
 	}
 
 	/**
