@@ -1975,6 +1975,89 @@ public final class CodexRunnerCliTest
 	}
 
 	/**
+	 * Returns what the requesting session's own sandbox denies, beside the launch's denial of the project folder.
+	 *
+	 * @return {@code true} if the requester denies the whole project folder, {@code false} if it denies only the
+	 *   folder that holds the login file
+	 */
+	@DataProvider
+	public Object[][] requesterDenials()
+	{
+		return new Object[][]
+			{
+				{true},
+				{false}
+			};
+	}
+
+	/**
+	 * Verifies that a launch whose login file lies inside the project folder goes on to start its session when only
+	 * the launch's own {@code --deny-read} of the project covers the file, because the requesting session may read
+	 * the file and the session that is measured never reads it.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void startsLoginInLaunchDeniedProject() throws IOException
+	{
+		// Requirement: R-I15
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("codex-source-home-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path source = CodexSourceHomes.create(project, "source");
+			CodexSourceHomes.apiKeyLogin(source.resolve(".codex"));
+			Map<String, String> environment = CodexSourceHomes.runnerEnvironment(root);
+			StringWriter errors = new StringWriter();
+
+			IOException failure = expectThrows(IOException.class, () -> launchWithAuthentication(root,
+				List.of("--home", source.toString()), environment, errors, List.of(), List.of(project)));
+
+			// The session starts and fails only because the test runs no CAT artifact
+			requireThat(failure, "failure").isNotInstanceOf(SessionRefusedException.class);
+			requireThat(errors.toString(), "errors").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that a launch whose login file lies inside the project folder is refused when the requesting session's
+	 * own sandbox denies reading the file, whether or not the launch also denies the project, and that the refusal
+	 * blames the requesting session's sandbox.
+	 *
+	 * @param requesterDeniesProject {@code true} if the requesting session denies the project folder, and
+	 *                               {@code false} if it denies only the folder that holds the login file
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "requesterDenials")
+	public void refusesLoginRequesterDenies(boolean requesterDeniesProject) throws IOException
+	{
+		// Requirement: R-I15
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("codex-source-home-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path source = CodexSourceHomes.create(project, "source");
+			Path login = CodexSourceHomes.apiKeyLogin(source.resolve(".codex"));
+			Path denied;
+			if (requesterDeniesProject)
+				denied = project;
+			else
+				denied = source.resolve(".codex");
+			Map<String, String> environment = CodexSourceHomes.runnerEnvironment(root);
+			StringWriter errors = new StringWriter();
+
+			int status = launchWithAuthentication(root, List.of("--home", source.toString()), environment, errors,
+				List.of(denied), List.of(project));
+
+			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
+			requireThat(errors.toString(), "errors").contains(login.toString()).
+				contains("the sandbox of the session that requests it denies reading");
+			requireThat(errors.toString().replace(login.toString(), ""), "denial").contains(denied.toString());
+			requireThat(Files.exists(root.resolve("results")), "resultsFolderExists").isFalse();
+		}
+	}
+
+	/**
 	 * Verifies that a launch whose bound denies reading a file that the runner reads from the source home is refused
 	 * with the refusal status, naming the file and the denial, while the same launch passed on by a nested session's
 	 * runner, whose bound denies those files by design, is not refused for them.

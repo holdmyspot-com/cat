@@ -489,8 +489,9 @@ public final class ClaudeRunnerCli
 	 * @throws NullPointerException    if any argument is null
 	 * @throws SessionRefusedException if the launch's source home would refuse the launch, as
 	 *                                 {@link ClaudeAuthentication#read} decides; if the launch names no
-	 *                                 {@code --policy-bound}; if the launch chose its source home itself and its bound
-	 *                                 denies reading a source file, as {@link ClaudeAuthentication#requireReadable}
+	 *                                 {@code --policy-bound}; if the launch chose its source home itself and its
+	 *                                 requesting session's sandbox denies reading a source file, as
+	 *                                 {@link ClaudeAuthentication#requireReadable}
 	 *                                 decides; or if the session's sandbox would not confine it as its policy requires
 	 * @throws InvalidArgumentsException if the file of extra permissions that the launch names is missing or invalid
 	 * @throws IOException             if the policy bound cannot be read, or runner startup, the harness, or bridge

@@ -292,6 +292,37 @@ public final class ChildBoundTest
 	}
 
 	/**
+	 * Verifies that a path that the launch denies keeps the child's commands from reading it, although the parent may
+	 * read it, and that the child's bound records only the parent's own read denials as the parent's.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void keepsLaunchDenialApartFromParentDenials() throws IOException
+	{
+		// Requirement: R-I11
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-bound-")).toRealPath();
+			Path sessionFolder = Files.createDirectory(root.resolve("session"));
+			Path secrets = Files.createDirectory(root.resolve("secrets"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			ParentPolicy policy = new ParentPolicy(true, List.of(root), List.of(), List.of(secrets), List.of(),
+				HostAccess.listed(Set.of(MODEL_HOST)), false, List.of());
+			ChildBound bound = new ChildBound(parent(policy));
+
+			ChildPolicy child = bound.bound("codex", sessionFolder, List.of(project), ExtraPermissions.NONE,
+				Optional.empty(), needing(List.of()));
+
+			requireThat(Set.copyOf(child.readDenials()), "readDenials").isEqualTo(Set.of(secrets, project));
+			requireThat(child.parentReadDenials(), "parentReadDenials").isEqualTo(List.of(secrets));
+			requireThat(child.asParentPolicy().mayRead(project.resolve("file")), "mayRead").isFalse();
+			requireThat(child.parentReadDenial(project.resolve("file")), "parentReadDenial").
+				isEqualTo(Optional.empty());
+		}
+	}
+
+	/**
 	 * Verifies that a launch is refused when it asks for a write and a host that the parent's sandbox does not allow;
 	 * the refusal names both and the settings to add them to.
 	 *

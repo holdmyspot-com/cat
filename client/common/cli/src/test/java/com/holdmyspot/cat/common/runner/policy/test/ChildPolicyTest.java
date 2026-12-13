@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -417,8 +418,8 @@ public final class ChildPolicyTest
 			ChildPolicy child = ChildPolicy.intersect(ParentPolicy.UNSANDBOXED, new ChildNeeds(sessionFolder, List.of(cache),
 				List.of(login), Set.of("api.example.com", "localhost")));
 
-			requireThat(child, "child").isEqualTo(new ChildPolicy(List.of(sessionFolder, cache), List.of(), List.of(login),
-				List.of(), Set.of("api.example.com", "localhost"), true));
+			requireThat(child, "child").isEqualTo(new ChildPolicy(true, List.of(sessionFolder, cache), List.of(),
+				List.of(login), List.of(), Set.of("api.example.com", "localhost"), true, Map.of(), List.of()));
 		}
 	}
 
@@ -719,6 +720,113 @@ public final class ChildPolicyTest
 			requireThat(readable.hosts(), "hosts").isEqualTo(policy.hosts());
 			requireThat(readable.allowLocalBinding(), "allowLocalBinding").isEqualTo(policy.allowLocalBinding());
 			requireThat(readable.sandboxSelection(), "sandboxSelection").isEqualTo(policy.sandboxSelection());
+		}
+	}
+
+	/**
+	 * Verifies that a child records the read denials of its parent apart from the ones that its launch sets, so that
+	 * the denials of the requesting session can be told from the denials that the launch adds.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void recordsParentDenialsApartFromLaunch() throws IOException
+	{
+		// Requirement: R-I11
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			Path secrets = Files.createDirectory(root.resolve("secrets"));
+			Path keys = root.resolve("keys");
+			Path login = root.resolve("login.json");
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path sessionFolder = Files.createDirectory(root.resolve("session"));
+			ParentPolicy parent = sandboxed(List.of(), List.of(), List.of(secrets, keys), List.of());
+
+			ChildPolicy child = ChildPolicy.intersect(parent, new ChildNeeds(sessionFolder, List.of(),
+				List.of(login, project), Set.of()));
+
+			requireThat(Set.copyOf(child.parentReadDenials()), "parentReadDenials").isEqualTo(Set.of(secrets, keys));
+			requireThat(Set.copyOf(child.readDenials()), "readDenials").isEqualTo(Set.of(secrets, keys, login, project));
+		}
+	}
+
+	/**
+	 * Verifies that a child of a parent whose commands are unrestricted has no parent read denial, because the parent
+	 * denies nothing, and keeps the denials that its launch sets.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void recordsNoDenialsForUnsandboxedParent() throws IOException
+	{
+		// Requirement: R-I11
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path sessionFolder = Files.createDirectory(root.resolve("session"));
+
+			ChildPolicy child = ChildPolicy.intersect(ParentPolicy.UNSANDBOXED, new ChildNeeds(sessionFolder, List.of(),
+				List.of(project), Set.of()));
+
+			requireThat(child.parentReadDenials(), "parentReadDenials").isEmpty();
+			requireThat(child.readDenials(), "readDenials").isEqualTo(List.of(project));
+		}
+	}
+
+	/**
+	 * Verifies that a read denial that the child's launch sets keeps the child's commands from reading what it holds,
+	 * although the parent does not deny it.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void keepsLaunchReadDenialInChildPolicy() throws IOException
+	{
+		// Requirement: R-I11
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path sessionFolder = Files.createDirectory(root.resolve("session"));
+			ParentPolicy parent = sandboxed(List.of(), List.of(), List.of(), List.of());
+
+			ChildPolicy child = ChildPolicy.intersect(parent, new ChildNeeds(sessionFolder, List.of(),
+				List.of(project), Set.of()));
+
+			requireThat(child.asParentPolicy().mayRead(project.resolve("file")), "mayRead").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that the parent's read denial of a file is the one that the parent sets, whether it holds the file or the
+	 * file holds it, and that a denial that only the child's launch sets, or that a re-allowance of the parent reopens,
+	 * is not the parent's.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void namesOnlyParentReadDenialOfFile() throws IOException
+	{
+		// Requirement: R-I11
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			Path secrets = Files.createDirectory(root.resolve("secrets"));
+			Path open = Files.createDirectory(secrets.resolve("open"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path sessionFolder = Files.createDirectory(root.resolve("session"));
+			ParentPolicy parent = sandboxed(List.of(), List.of(), List.of(secrets), List.of(open));
+
+			ChildPolicy child = ChildPolicy.intersect(parent, new ChildNeeds(sessionFolder, List.of(),
+				List.of(project), Set.of()));
+
+			requireThat(child.parentReadDenial(secrets.resolve("key")), "heldByDenial").
+				isEqualTo(Optional.of(secrets));
+			requireThat(child.parentReadDenial(root), "holdingDenial").isEqualTo(Optional.of(secrets));
+			requireThat(child.parentReadDenial(project.resolve("login.json")), "launchOnly").isEqualTo(Optional.empty());
+			requireThat(child.parentReadDenial(open.resolve("key")), "reallowed").isEqualTo(Optional.empty());
 		}
 	}
 }

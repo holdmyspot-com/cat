@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Stream;
@@ -146,7 +147,8 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 
 	/**
 	 * Returns the policy of a child: its needs, which its parent's policy must allow. The child's session folder is
-	 * always allowed. Read denials only narrow the child's reads, so the parent's are added to the child's.
+	 * always allowed. Read denials only narrow the child's reads, so the parent's are added to the child's, and the
+	 * policy records which of them are the parent's.
 	 *
 	 * @param parent the parent's policy
 	 * @param needs  the child's needs
@@ -169,8 +171,8 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 		if (!parent.sandboxed())
 		{
 			writeRoots.addAll(extraWrites);
-			return new ChildPolicy(List.copyOf(writeRoots), List.of(), childReadDenials, List.of(), needs.hosts(),
-				anyNeedsLocalBinding(needs.hosts()));
+			return new ChildPolicy(true, List.copyOf(writeRoots), List.of(), childReadDenials, List.of(), needs.hosts(),
+				anyNeedsLocalBinding(needs.hosts()), Map.of(), List.of());
 		}
 
 		List<Path> parentWriteRoots = RealPaths.resolveAll(parent.writeRoots());
@@ -199,7 +201,8 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 				writeDenials.add(denial);
 		}
 
-		Set<Path> readDenials = new LinkedHashSet<>(RealPaths.resolveAll(parent.readDenials()));
+		List<Path> parentReadDenials = RealPaths.resolveAll(parent.readDenials());
+		Set<Path> readDenials = new LinkedHashSet<>(parentReadDenials);
 		readDenials.addAll(childReadDenials);
 		// A parent re-allowance would re-open the child's own denials inside it or around it
 		List<Path> readReallowances = new ArrayList<>();
@@ -218,8 +221,8 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 		if (!missingWrites.isEmpty() || !deniedWrites.isEmpty() || !missingHosts.isEmpty())
 			throw new MissingPermissionsException(missingWrites, deniedWrites, missingHosts);
 		Set<String> hosts = needs.hosts();
-		return new ChildPolicy(List.copyOf(writeRoots), writeDenials, List.copyOf(readDenials), readReallowances,
-			hosts, parent.allowLocalBinding() && anyNeedsLocalBinding(hosts));
+		return new ChildPolicy(true, List.copyOf(writeRoots), writeDenials, List.copyOf(readDenials), readReallowances,
+			hosts, parent.allowLocalBinding() && anyNeedsLocalBinding(hosts), Map.of(), parentReadDenials);
 	}
 
 	/**
@@ -359,13 +362,45 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 	{
 		if (!sandboxed)
 			return ParentPolicy.UNSANDBOXED;
+		return asParentPolicy(readDenials);
+	}
+
+	/**
+	 * Returns this policy as the policy of a sandboxed parent that denies reading only some paths.
+	 *
+	 * @param deniedReads the paths that the parent's commands may not read
+	 * @return a sandboxed parent policy with this policy's other accesses
+	 */
+	private ParentPolicy asParentPolicy(List<Path> deniedReads)
+	{
 		HostAccess access;
 		if (hosts.isEmpty())
 			access = HostAccess.NONE;
 		else
 			access = HostAccess.listed(hosts);
-		return new ParentPolicy(true, writeRoots, writeDenials, readDenials, readReallowances, access,
+		return new ParentPolicy(true, writeRoots, writeDenials, deniedReads, readReallowances, access,
 			allowLocalBinding, List.of());
+	}
+
+	/**
+	 * Returns the read denial of the child's parent that keeps the parent's commands from reading a file, so that a
+	 * refusal can name the parent's setting. A denial that the child's launch sets itself is not the parent's and is
+	 * never returned.
+	 *
+	 * @param file the absolute path of the file
+	 * @return the parent's resolved read denial that holds {@code file}, or that {@code file} holds, when no
+	 *   re-allowance holds the file; empty if the parent's commands may read the file, which they always may when the
+	 *   child has no sandbox
+	 * @throws NullPointerException     if {@code file} is null
+	 * @throws IllegalArgumentException if {@code file} is not absolute
+	 * @throws IOException              if a symbolic link in a path cannot be read, or a path follows more than 40 links
+	 */
+	public Optional<Path> parentReadDenial(Path file) throws IOException
+	{
+		requireThat(file, "file").isNotNull();
+		if (!sandboxed)
+			return Optional.empty();
+		return asParentPolicy(parentReadDenials).readDenial(file);
 	}
 
 	/**

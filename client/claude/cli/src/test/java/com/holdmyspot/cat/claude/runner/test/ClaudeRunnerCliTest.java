@@ -1401,6 +1401,88 @@ public final class ClaudeRunnerCliTest
 	}
 
 	/**
+	 * Verifies that a launch whose CAT credential file lies inside the project folder goes on to start its session
+	 * when only the launch's own {@code --deny-read} of the project covers the file, because the requesting session
+	 * may read the file and the session that is measured never reads it.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void startsCredentialInLaunchDeniedProject() throws IOException
+	{
+		// Requirement: R-I14
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-home-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path source = SourceHomes.create(project, "source");
+			SourceHomes.catCredential(source, SourceHomes.SETUP_TOKEN);
+			Map<String, String> environment = Map.of("PATH", SandboxPrograms.path(root),
+				Platform.current().homeVariable(), SourceHomes.create(root, "runner").toString());
+			StringWriter errors = new StringWriter();
+
+			requireLaunchStarts(() -> launchWithAuthentication(root, List.of("--home", source.toString()), environment,
+				errors, List.of(), List.of(project)), errors);
+		}
+	}
+
+	/**
+	 * Returns what the requesting session's own sandbox denies, beside the launch's denial of the project folder.
+	 *
+	 * @return {@code true} if the requester denies the whole project folder, {@code false} if it denies only the
+	 *   folder that holds the credential file
+	 */
+	@DataProvider
+	public Object[][] requesterDenials()
+	{
+		return new Object[][]
+			{
+				{true},
+				{false}
+			};
+	}
+
+	/**
+	 * Verifies that a launch whose CAT credential file lies inside the project folder is refused when the requesting
+	 * session's own sandbox denies reading the file, whether or not the launch also denies the project, and that the
+	 * refusal blames the requesting session's sandbox.
+	 *
+	 * @param requesterDeniesProject {@code true} if the requesting session denies the project folder, and
+	 *                               {@code false} if it denies only the folder that holds the credential
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "requesterDenials")
+	public void refusesCredentialRequesterDenies(boolean requesterDeniesProject) throws IOException
+	{
+		// Requirement: R-I14
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-home-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path source = SourceHomes.create(project, "source");
+			Path file = SourceHomes.catCredential(source, SourceHomes.SETUP_TOKEN);
+			Path denied;
+			if (requesterDeniesProject)
+				denied = project;
+			else
+				denied = source.resolve(".cat");
+			Map<String, String> environment = Map.of("PATH", "", Platform.current().homeVariable(),
+				SourceHomes.create(root, "runner").toString());
+			StringWriter errors = new StringWriter();
+
+			int status = launchWithAuthentication(root, List.of("--home", source.toString()), environment, errors,
+				List.of(denied), List.of(project));
+
+			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
+			requireThat(errors.toString(), "errors").contains(file.toString()).
+				contains("the sandbox of the session that requests it denies reading").
+				doesNotContain(SourceHomes.SETUP_TOKEN);
+			requireThat(errors.toString().replace(file.toString(), ""), "denial").contains(denied.toString());
+			requireThat(Files.exists(root.resolve("results")), "resultsFolderExists").isFalse();
+		}
+	}
+
+	/**
 	 * Verifies that a launch whose {@code --home} names a relative path, or an absolute path that is not a folder, is
 	 * refused with the refusal status before it creates a nested session, naming the option.
 	 * <p>

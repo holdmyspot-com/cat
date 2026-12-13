@@ -626,8 +626,9 @@ public final class CodexRunnerCli
 	 * @throws NullPointerException    if any argument is null
 	 * @throws SessionRefusedException if the launch's source home would refuse the launch, as
 	 *                                 {@link CodexAuthentication#read} decides; if the launch names no
-	 *                                 {@code --policy-bound}; if the launch chose its source home itself and its bound
-	 *                                 denies reading a source file, as {@link CodexAuthentication#requireReadable}
+	 *                                 {@code --policy-bound}; if the launch chose its source home itself and its
+	 *                                 requesting session's sandbox denies reading a source file, as
+	 *                                 {@link CodexAuthentication#requireReadable}
 	 *                                 decides; or if the session's sandbox would not confine it as its policy requires
 	 * @throws InvalidArgumentsException if the file of extra permissions that the launch names is missing or invalid
 	 * @throws IOException             if the policy bound cannot be read, or runner startup, the harness, or bridge
@@ -692,7 +693,7 @@ public final class CodexRunnerCli
 			// A nested session's runner passes on its own launch's source home, whose secret files the nested session's
 			// policy, and so the bound, denies by design
 			if (!authenticationOptions.inherited())
-				authentication.requireReadable(bound.asParentPolicy());
+				authentication.requireReadable(bound);
 			// The login opens before the launch reads a nested session or takes a slot, so that a refused login changes
 			// nothing; the login service checks it and issues the session's credential, which ends with the runner
 			try (CodexSessionLogin login = authentication.open(environment))

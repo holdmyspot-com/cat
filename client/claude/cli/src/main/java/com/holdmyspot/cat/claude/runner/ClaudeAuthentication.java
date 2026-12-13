@@ -671,14 +671,15 @@ public final class ClaudeAuthentication
 	}
 
 	/**
-	 * Refuses a launch whose bound, which its starter computed from the requesting session's policy, denies reading a
-	 * source file: a session may use only a credential that it may read, and a launch never extends its requester's
-	 * reach.
+	 * Refuses a launch whose requesting session's own sandbox denies reading a source file: a session may use only a
+	 * credential that it may read, and a launch never extends its requester's reach. A denial that only the launch
+	 * itself sets, such as the one of the project folder that the optimizer adds to every session, does not refuse the
+	 * launch, because the requester may read the file and the session that is measured never reads it.
 	 *
-	 * @param bound the policy that bounds the session
+	 * @param bound the policy that bounds the session, which records the denials that the requesting session sets
 	 * @throws NullPointerException    if {@code bound} is null
-	 * @throws SessionRefusedException if the bound denies reading a source file; the reason names the file and the
-	 *                                 denial
+	 * @throws SessionRefusedException if the requesting session's sandbox denies reading a source file; the reason
+	 *                                 names the file and the denial
 	 * @throws IOException             if a symbolic link in a path cannot be read
 	 */
 	public void requireReadable(ChildPolicy bound) throws IOException
@@ -686,7 +687,7 @@ public final class ClaudeAuthentication
 		requireThat(bound, "bound").isNotNull();
 		for (Path file : sourceFiles)
 		{
-			Optional<Path> denial = bound.asParentPolicy().readDenial(file.toAbsolutePath());
+			Optional<Path> denial = bound.parentReadDenial(file.toAbsolutePath());
 			if (denial.isPresent())
 			{
 				throw new SessionRefusedException("CAT does not start the session: the sandbox of the session that " +

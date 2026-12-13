@@ -16,7 +16,7 @@ import com.holdmyspot.cat.common.runner.login.CodexLoginPlan;
 import com.holdmyspot.cat.common.runner.login.CodexLoginService;
 import com.holdmyspot.cat.common.runner.login.CodexLoginSource;
 import com.holdmyspot.cat.common.runner.login.LoginRefusal;
-import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.IOException;
 import java.net.URI;
@@ -935,22 +935,24 @@ public final class CodexAuthentication
 	}
 
 	/**
-	 * Refuses a launch whose bound, which its starter computed from the requesting session's policy, denies reading a
-	 * source file: a session may use only a credential that it may read, and a launch never extends its requester's
-	 * reach. A keyring item is no file; the login service checks the top-level session's reach of the keyring instead.
+	 * Refuses a launch whose requesting session's own sandbox denies reading a source file: a session may use only a
+	 * credential that it may read, and a launch never extends its requester's reach. A denial that only the launch
+	 * itself sets, such as the one of the project folder that the optimizer adds to every session, does not refuse the
+	 * launch, because the requester may read the file and the session that is measured never reads it. A keyring item
+	 * is no file; the login service checks the top-level session's reach of the keyring instead.
 	 *
-	 * @param bound the policy that bounds the session
+	 * @param bound the policy that bounds the session, which records the denials that the requesting session sets
 	 * @throws NullPointerException    if {@code bound} is null
-	 * @throws SessionRefusedException if the bound denies reading a source file; the reason names the file and the
-	 *                                 denial
+	 * @throws SessionRefusedException if the requesting session's sandbox denies reading a source file; the reason
+	 *                                 names the file and the denial
 	 * @throws IOException             if a symbolic link in a path cannot be read
 	 */
-	public void requireReadable(ParentPolicy bound) throws IOException
+	public void requireReadable(ChildPolicy bound) throws IOException
 	{
 		requireThat(bound, "bound").isNotNull();
 		for (Path file : sourceFiles)
 		{
-			Optional<Path> denial = bound.readDenial(file.toAbsolutePath());
+			Optional<Path> denial = bound.parentReadDenial(file.toAbsolutePath());
 			if (denial.isPresent())
 			{
 				throw new SessionRefusedException("CAT does not start the session: the sandbox of the session that " +
