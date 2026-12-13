@@ -71,54 +71,59 @@ import tools.jackson.databind.node.ObjectNode;
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
- * @param status what the host does next, or how the campaign ended
- * @param campaignId the campaign's identifier
- * @param lifecycle the campaign's lifecycle state
- * @param phase the phase that the cell reports describe
- * @param attempt the prompt certification index that the report describes, or 0 if none
- * @param candidate the number of the candidate that the report describes
- * @param snapshot the hexadecimal identity of that candidate's snapshot
- * @param outcome {@code infrastructure failure} when a precise failure stopped the slice of an active campaign or
- *   of a campaign without an outcome, otherwise the label of the campaign's outcome, {@code interrupted} if work
- *   stopped without one, or {@code null}
- * @param outcomeDetail the precise infrastructure failure when the outcome is {@code infrastructure failure},
- *   otherwise {@code null}
- * @param delivery the label of the result that the campaign decided to deliver, or {@code null} if none
- * @param deliveryAttempt the prompt certification index of the delivered snapshot, or 0 if none or prompt-uncertified
- * @param pending a description of the decision that the campaign waits for, or {@code null} if none
- * @param choices the answers that the user may give now
- * @param blockedEdits the warnings of a pending blocked-edit decision, empty if none is asked now
- * @param cells the four outputs of each cell
- * @param allocation the adopted outcomes of each cell in the reported phase; allocation is not a benchmark
- *   weight
- * @param benchmark the benchmark weights, or {@code null} before a contract is confirmed
- * @param trialProfiles the confirmed trial profiles and cells, or {@code null} before a contract is confirmed
- * @param cellTier the prompt certification scope and each test's weakest cell and development cells, or {@code null}
- *   before a contract is confirmed
- * @param remaining the minimum remaining trials
- * @param tokens the token statistics
- * @param concurrency the concurrency state
- * @param earlyEndShare the share of completed trials in the reported phase that ended early
- * @param assumptions the descriptive check by concurrency level
- * @param attempts every prompt certification attempt
- * @param keepOffers each {@code keep improvement} choice with its evidence
- * @param claim the statement that the measurements support, or {@code null} before a contract is confirmed
- * @param limitations what the claim does not cover
- * @param conditions the measurement conditions that the claim holds under
- * @param optimization descriptive snapshot comparisons and retained prompt author diagnoses
- * @param reverts withdrawn working candidates and the estimates that triggered their replacement
- * @param addedTestCases the test cases added to the development part of the tests after prompt certification attempts
- *   ended with formal failures, in the order they were added
+ * @param status               what the host does next, or how the campaign ended
+ * @param campaignId           the campaign's identifier
+ * @param lifecycle            the campaign's lifecycle state
+ * @param phase                the phase that the cell reports describe
+ * @param attempt              the prompt certification index that the report describes, or 0 if none
+ * @param candidate            the number of the candidate that the report describes
+ * @param snapshot             the hexadecimal identity of that candidate's snapshot
+ * @param outcome              {@code infrastructure failure} when a precise failure stopped the slice of an active
+ *                             campaign or of a campaign without an outcome, otherwise the label of the campaign's
+ *                             outcome, {@code interrupted} if work stopped without one, or {@code null}
+ * @param outcomeDetail        the precise infrastructure failure when the outcome is {@code infrastructure failure},
+ *                             otherwise {@code null}
+ * @param delivery             the label of the result that the campaign decided to deliver, or {@code null} if none
+ * @param deliveryAttempt      the prompt certification index of the delivered snapshot, or 0 if none or
+ *                             prompt-uncertified
+ * @param pending              a description of the decision that the campaign waits for, or {@code null} if none
+ * @param choices              the answers that the user may give now
+ * @param blockedEdits         the warnings of a pending blocked-edit decision, empty if none is asked now
+ * @param cells                the four outputs of each cell
+ * @param allocation           the adopted outcomes of each cell in the reported phase; allocation is not a benchmark
+ *                             weight
+ * @param benchmark            the benchmark weights, or {@code null} before a contract is confirmed
+ * @param trialProfiles        the confirmed trial profiles and cells, or {@code null} before a contract is confirmed
+ * @param cellTier             the prompt certification scope and each test's weakest cell and development cells, or
+ *                             {@code null} before a contract is confirmed
+ * @param remaining            the minimum remaining trials
+ * @param tokens               the token statistics
+ * @param concurrency          the concurrency state
+ * @param earlyEndShare        the share of completed trials in the reported phase that ended early
+ * @param assumptions          the descriptive check by concurrency level
+ * @param attempts             every prompt certification attempt
+ * @param keepOffers           each {@code keep improvement} choice with its evidence
+ * @param claim                the statement that the measurements support, or {@code null} before a contract is
+ *                             confirmed
+ * @param limitations          what the claim does not cover
+ * @param conditions           the measurement conditions that the claim holds under
+ * @param optimization         descriptive snapshot comparisons and retained prompt author diagnoses
+ * @param reverts              withdrawn working candidates and the estimates that triggered their replacement
+ * @param addedTestCases       the test cases added to the development part of the tests after prompt certification
+ *                             attempts ended with formal failures, in the order they were added
  * @param certifiedEnvironment the environment that the campaign's delivered prompt certification was measured in, or
- *   {@code null} if the campaign delivered none
- * @param lint how far lint got with each prompt test before confirmation, or {@code null} if the report shows no lint
- * @param tokenUsage the tokens that the campaign's nested sessions used, by stage, role and tier, or {@code null} if
- *   the report shows none
- * @param auditQueue the disagreements between a certified evaluator and the xhigh-tier evaluator that audited it,
- *   each with the user's ruling once the user made one, in the order the audits found them
- * @param evaluators the evaluator of each evaluated assertion and the xhigh-tier evaluator's share of the evaluation
- * @param removal what the retained records of the guard pilot show about removing the target prompt file, or
- *   {@code null} if the report shows no removal evidence
+ *                             {@code null} if the campaign delivered none
+ * @param lint                 how far lint got with each prompt test before confirmation, or {@code null} if the report
+ *                             shows no lint
+ * @param tokenUsage           the tokens that the campaign's nested sessions used, by stage, role and tier, or
+ *                             {@code null} if the report shows none
+ * @param auditQueue           the disagreements between a certified evaluator and the xhigh-tier evaluator that audited
+ *                             it, each with the user's ruling once the user made one, in the order the audits found
+ *                             them
+ * @param evaluators           the evaluator of each evaluated assertion and the xhigh-tier evaluator's share of the
+ *                             evaluation
+ * @param removal              what the retained records of the guard pilot show about removing the target prompt file,
+ *                             or {@code null} if the report shows no removal evidence
  */
 public record StatusReport(ReportStatus status, String campaignId, Lifecycle lifecycle, Phase phase, int attempt,
 	int candidate, String snapshot, String outcome, String outcomeDetail,
@@ -244,56 +249,60 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	/**
 	 * Creates a report.
 	 *
-	 * @param status what the host does next, or how the campaign ended
-	 * @param campaignId the campaign's identifier
-	 * @param lifecycle the campaign's lifecycle state
-	 * @param phase the phase that the cell reports describe
-	 * @param attempt the prompt certification index that the report describes, or 0 if none
-	 * @param candidate the number of the candidate that the report describes
-	 * @param snapshot the hexadecimal identity of that candidate's snapshot
-	 * @param outcome {@code infrastructure failure} when a precise failure stopped the slice of an active campaign or
-	 *   of a campaign without an outcome, otherwise the label of the campaign's outcome, {@code interrupted} if work
-	 *   stopped without one, or {@code null}
-	 * @param outcomeDetail the precise infrastructure failure when the outcome is {@code infrastructure failure},
-	 *   otherwise {@code null}
-	 * @param delivery the label of the result that the campaign decided to deliver, or {@code null} if none
-	 * @param deliveryAttempt the prompt certification index of the delivered snapshot, or 0 if none or prompt-uncertified
-	 * @param pending a description of the decision that the campaign waits for, or {@code null} if none
-	 * @param choices the answers that the user may give now
-	 * @param blockedEdits the warnings of a pending blocked-edit decision, empty if none is asked now
-	 * @param cells the four outputs of each cell
-	 * @param allocation the adopted outcomes of each cell in the reported phase
-	 * @param benchmark the benchmark weights, or {@code null} before a contract is confirmed
-	 * @param trialProfiles the confirmed trial profiles and cells, or {@code null} before a contract is confirmed
-	 * @param cellTier the prompt certification scope and each test's weakest cell and development cells, or
-	 *   {@code null} before a contract is confirmed
-	 * @param remaining the minimum remaining trials
-	 * @param tokens the token statistics
-	 * @param concurrency the concurrency state
-	 * @param assumptions the descriptive check by concurrency level
-	 * @param attempts every prompt certification attempt
-	 * @param keepOffers each {@code keep improvement} choice with its evidence
-	 * @param claim the statement that the measurements support, or {@code null} before a contract is confirmed
-	 * @param limitations what the claim does not cover
-	 * @param conditions the measurement conditions that the claim holds under
-	 * @param optimization descriptive snapshot comparisons and retained prompt author diagnoses
-	 * @param reverts withdrawn working candidates and the estimates that triggered their replacement
-	 * @param addedTestCases the test cases added to the development part of the tests after prompt certification attempts
-	 *   ended with formal failures, in the order they were added
+	 * @param status               what the host does next, or how the campaign ended
+	 * @param campaignId           the campaign's identifier
+	 * @param lifecycle            the campaign's lifecycle state
+	 * @param phase                the phase that the cell reports describe
+	 * @param attempt              the prompt certification index that the report describes, or 0 if none
+	 * @param candidate            the number of the candidate that the report describes
+	 * @param snapshot             the hexadecimal identity of that candidate's snapshot
+	 * @param outcome              {@code infrastructure failure} when a precise failure stopped the slice of an active
+	 *                             campaign or of a campaign without an outcome, otherwise the label of the campaign's
+	 *                             outcome, {@code interrupted} if work stopped without one, or {@code null}
+	 * @param outcomeDetail        the precise infrastructure failure when the outcome is {@code infrastructure failure},
+	 *                             otherwise {@code null}
+	 * @param delivery             the label of the result that the campaign decided to deliver, or {@code null} if none
+	 * @param deliveryAttempt      the prompt certification index of the delivered snapshot, or 0 if none or
+	 *                             prompt-uncertified
+	 * @param pending              a description of the decision that the campaign waits for, or {@code null} if none
+	 * @param choices              the answers that the user may give now
+	 * @param blockedEdits         the warnings of a pending blocked-edit decision, empty if none is asked now
+	 * @param cells                the four outputs of each cell
+	 * @param allocation           the adopted outcomes of each cell in the reported phase
+	 * @param benchmark            the benchmark weights, or {@code null} before a contract is confirmed
+	 * @param trialProfiles        the confirmed trial profiles and cells, or {@code null} before a contract is confirmed
+	 * @param cellTier             the prompt certification scope and each test's weakest cell and development cells, or
+	 *                             {@code null} before a contract is confirmed
+	 * @param remaining            the minimum remaining trials
+	 * @param tokens               the token statistics
+	 * @param concurrency          the concurrency state
+	 * @param assumptions          the descriptive check by concurrency level
+	 * @param attempts             every prompt certification attempt
+	 * @param keepOffers           each {@code keep improvement} choice with its evidence
+	 * @param claim                the statement that the measurements support, or {@code null} before a contract is
+	 *                             confirmed
+	 * @param limitations          what the claim does not cover
+	 * @param conditions           the measurement conditions that the claim holds under
+	 * @param optimization         descriptive snapshot comparisons and retained prompt author diagnoses
+	 * @param reverts              withdrawn working candidates and the estimates that triggered their replacement
+	 * @param addedTestCases       the test cases added to the development part of the tests after prompt certification
+	 *                             attempts ended with formal failures, in the order they were added
 	 * @param certifiedEnvironment the environment that the campaign's delivered prompt certification was measured in, or
-	 *   {@code null} if the campaign delivered none
-	 * @param lint how far lint got with each prompt test before confirmation, or {@code null} if the report shows no
-	 *   lint
-	 * @param tokenUsage the tokens that the campaign's nested sessions used, or {@code null} if the report shows none
-	 * @param auditQueue the disagreements between a certified evaluator and the xhigh-tier evaluator that audited it
-	 * @param evaluators the evaluator of each evaluated assertion and the xhigh-tier evaluator's share of the
-	 *   evaluation
-	 * @param removal what the retained records of the guard pilot show about removing the target prompt file, or
-	 *   {@code null} if the report shows no removal evidence
-	 * @throws NullPointerException if any argument other than {@code outcome}, {@code outcomeDetail},
-	 *   {@code delivery}, {@code pending},
-	 *   {@code benchmark}, {@code trialProfiles}, {@code cellTier}, {@code claim}, {@code certifiedEnvironment},
-	 *   {@code lint}, {@code tokenUsage} or {@code removal} is null
+	 *                             {@code null} if the campaign delivered none
+	 * @param lint                 how far lint got with each prompt test before confirmation, or {@code null} if the
+	 *                             report shows no lint
+	 * @param tokenUsage           the tokens that the campaign's nested sessions used, or {@code null} if the report
+	 *                             shows none
+	 * @param auditQueue           the disagreements between a certified evaluator and the xhigh-tier evaluator that
+	 *                             audited it
+	 * @param evaluators           the evaluator of each evaluated assertion and the xhigh-tier evaluator's share of the
+	 *                             evaluation
+	 * @param removal              what the retained records of the guard pilot show about removing the target prompt
+	 *                             file, or {@code null} if the report shows no removal evidence
+	 * @throws NullPointerException     if any argument other than {@code outcome}, {@code outcomeDetail},
+	 *                                  {@code delivery}, {@code pending}, {@code benchmark}, {@code trialProfiles},
+	 *                                  {@code cellTier}, {@code claim}, {@code certifiedEnvironment}, {@code lint},
+	 *                                  {@code tokenUsage} or {@code removal} is null
 	 * @throws IllegalArgumentException if {@code attempt}, {@code candidate} or {@code deliveryAttempt} are negative
 	 */
 	public StatusReport

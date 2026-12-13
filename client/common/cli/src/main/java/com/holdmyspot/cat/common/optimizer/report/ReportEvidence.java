@@ -22,33 +22,36 @@ import java.util.Map;
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
- * @param observations the adopted outcomes of the reported phase, each with the concurrency level it ran at
- * @param symbolicLinks {@code true} if staging replaced symbolic links with copies of their targets
- * @param interrupted {@code true} if work stopped and can resume
- * @param infrastructureFailure the precise failure that stopped work and is not a pass or fail outcome, or
- *   {@code null} if none did
- * @param sharedHoldUntil the end of the hold on the harness's shared capacity, which stops the trials of every
- *   campaign of the harness, or {@code null} if none lasts
- * @param certifiedEnvironment the environment that the campaign's delivered prompt certification was measured in, which
- *   the report shows, or {@code null} if the campaign delivered none
- * @param pilotUnfinished {@code true} if a command ran the campaign's guard pilot for one slice and left it with
- *   trials to run, so that the host agent repeats the command and the campaign is {@code running} even though it waits
- *   for its first confirmation
- * @param lint how far lint got with each prompt test before confirmation, or {@code null} if the report shows no lint
- * @param tokenUsage the tokens that the campaign's nested sessions used, by stage, role and tier, or {@code null} if
- *   the report shows none
- * @param auditQueue the disagreements between a certified evaluator and the xhigh-tier evaluator that audited it,
- *   in the order the audits found them; empty if none
- * @param auditCounts the number of trials that the xhigh-tier evaluator audited for each assertion that has one
- * @param pilotAgreements the guard pilot trials on which an assertion's certified evaluator gave the verdict that the
- *   xhigh-tier evaluator gave, for each assertion and harness that has one
- * @param currentEvaluators the model and effort that each evaluator agent resolves to now, by harness and agent name.
- *   A harness that is absent could not be resolved, and an agent that is absent from a harness that is present no
- *   longer exists in it
- * @param pilots the retained records of the campaign's guard pilot, one for each prompt test and harness that has
- *   one, or {@code null} if the report shows no removal evidence
- * @param schema writes the definition of a prompt test, whose identity the report compares with the identity that
- *   each retained record was made under, or {@code null} if {@code pilots} is null
+ * @param observations          the adopted outcomes of the reported phase, each with the concurrency level it ran at
+ * @param symbolicLinks         {@code true} if staging replaced symbolic links with copies of their targets
+ * @param interrupted           {@code true} if work stopped and can resume
+ * @param infrastructureFailure the precise failure that stopped work and is not a pass or fail outcome, or {@code null}
+ *                              if none did
+ * @param sharedHoldUntil       the end of the hold on the harness's shared capacity, which stops the trials of every
+ *                              campaign of the harness, or {@code null} if none lasts
+ * @param certifiedEnvironment  the environment that the campaign's delivered prompt certification was measured in,
+ *                              which the report shows, or {@code null} if the campaign delivered none
+ * @param pilotUnfinished       {@code true} if a command ran the campaign's guard pilot for one slice and left it with
+ *                              trials to run, so that the host agent repeats the command and the campaign is
+ *                              {@code running} even though it waits for its first confirmation
+ * @param lint                  how far lint got with each prompt test before confirmation, or {@code null} if the
+ *                              report shows no lint
+ * @param tokenUsage            the tokens that the campaign's nested sessions used, by stage, role and tier, or
+ *                              {@code null} if the report shows none
+ * @param auditQueue            the disagreements between a certified evaluator and the xhigh-tier evaluator that
+ *                              audited it, in the order the audits found them; empty if none
+ * @param auditCounts           the number of trials that the xhigh-tier evaluator audited for each assertion that has
+ *                              one
+ * @param pilotAgreements       the guard pilot trials on which an assertion's certified evaluator gave the verdict that
+ *                              the xhigh-tier evaluator gave, for each assertion and harness that has one
+ * @param currentEvaluators     the model and effort that each evaluator agent resolves to now, by harness and agent
+ *                              name. A harness that is absent could not be resolved, and an agent that is absent from a
+ *                              harness that is present no longer exists in it
+ * @param pilots                the retained records of the campaign's guard pilot, one for each prompt test and harness
+ *                              that has one, or {@code null} if the report shows no removal evidence
+ * @param schema                writes the definition of a prompt test, whose identity the report compares with the
+ *                              identity that each retained record was made under, or {@code null} if {@code pilots} is
+ *                              null
  */
 public record ReportEvidence(List<AssumptionCheck.Observation> observations, boolean symbolicLinks,
 	boolean interrupted, String infrastructureFailure, Instant sharedHoldUntil,
@@ -66,30 +69,32 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	/**
 	 * Creates evidence.
 	 *
-	 * @param observations the adopted outcomes of the reported phase, each with the concurrency level it ran at
-	 * @param symbolicLinks {@code true} if staging replaced symbolic links with copies of their targets
-	 * @param interrupted {@code true} if work stopped and can resume
+	 * @param observations          the adopted outcomes of the reported phase, each with the concurrency level it ran at
+	 * @param symbolicLinks         {@code true} if staging replaced symbolic links with copies of their targets
+	 * @param interrupted           {@code true} if work stopped and can resume
 	 * @param infrastructureFailure the precise failure that stopped work, or {@code null} if none did
-	 * @param sharedHoldUntil the end of the hold on the harness's shared capacity, or {@code null} if none lasts
-	 * @param certifiedEnvironment the environment that the campaign's delivered prompt certification was measured in, or
-	 *   {@code null} if the campaign delivered none
-	 * @param pilotUnfinished {@code true} if a command left the campaign's guard pilot with trials to run
-	 * @param lint how far lint got with each prompt test before confirmation, or {@code null} if the report shows no
-	 *   lint
-	 * @param tokenUsage the tokens that the campaign's nested sessions used, or {@code null} if the report shows none
-	 * @param auditQueue the disagreements between a certified evaluator and the xhigh-tier evaluator that audited it
-	 * @param auditCounts the number of audited trials of each assertion that has one
-	 * @param pilotAgreements the guard pilot trials of each assertion and harness on which the certified evaluator and
-	 *   the xhigh-tier evaluator agreed
-	 * @param currentEvaluators the model and effort that each evaluator agent resolves to now, by harness and agent
-	 * @param pilots the retained records of the campaign's guard pilot, or {@code null} if the report shows no removal
-	 *   evidence
-	 * @param schema writes the definition of a prompt test, or {@code null} if {@code pilots} is null
-	 * @throws NullPointerException if {@code observations}, {@code auditQueue}, {@code auditCounts},
-	 *   {@code pilotAgreements} or {@code currentEvaluators} are null, {@code pilots} holds null, or {@code pilots}
-	 *   is set and {@code schema} is null
+	 * @param sharedHoldUntil       the end of the hold on the harness's shared capacity, or {@code null} if none lasts
+	 * @param certifiedEnvironment  the environment that the campaign's delivered prompt certification was measured in, or
+	 *                              {@code null} if the campaign delivered none
+	 * @param pilotUnfinished       {@code true} if a command left the campaign's guard pilot with trials to run
+	 * @param lint                  how far lint got with each prompt test before confirmation, or {@code null} if the
+	 *                              report shows no lint
+	 * @param tokenUsage            the tokens that the campaign's nested sessions used, or {@code null} if the report
+	 *                              shows none
+	 * @param auditQueue            the disagreements between a certified evaluator and the xhigh-tier evaluator that
+	 *                              audited it
+	 * @param auditCounts           the number of audited trials of each assertion that has one
+	 * @param pilotAgreements       the guard pilot trials of each assertion and harness on which the certified evaluator
+	 *                              and the xhigh-tier evaluator agreed
+	 * @param currentEvaluators     the model and effort that each evaluator agent resolves to now, by harness and agent
+	 * @param pilots                the retained records of the campaign's guard pilot, or {@code null} if the report
+	 *                              shows no removal evidence
+	 * @param schema                writes the definition of a prompt test, or {@code null} if {@code pilots} is null
+	 * @throws NullPointerException     if {@code observations}, {@code auditQueue}, {@code auditCounts},
+	 *                                  {@code pilotAgreements} or {@code currentEvaluators} are null, {@code pilots}
+	 *                                  holds null, or {@code pilots} is set and {@code schema} is null
 	 * @throws IllegalArgumentException if {@code infrastructureFailure} is blank, or {@code schema} is set and
-	 *   {@code pilots} is null
+	 *                                  {@code pilots} is null
 	 */
 	public ReportEvidence
 	{

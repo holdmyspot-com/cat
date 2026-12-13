@@ -3778,7 +3778,7 @@ public final class StatusReportTest
 	 * Returns the removal evidence of one prompt test.
 	 *
 	 * @param removal the removal evidence of a report's JSON
-	 * @param testId the prompt test
+	 * @param testId  the prompt test
 	 * @return the test's node
 	 * @throws IllegalArgumentException if the evidence has no such test
 	 */
@@ -3862,10 +3862,10 @@ public final class StatusReportTest
 	/**
 	 * Returns decided control trials that gave the same verdicts.
 	 *
-	 * @param first the draw position of the first trial
-	 * @param count the number of trials
+	 * @param first         the draw position of the first trial
+	 * @param count         the number of trials
 	 * @param boundaryClass the boundary class of the trials' test cases, or an empty string for untagged test cases
-	 * @param assertions whether the trials passed each assertion that they decided, by assertion identifier
+	 * @param assertions    whether the trials passed each assertion that they decided, by assertion identifier
 	 * @return the trials, at consecutive draw positions
 	 */
 	private static List<PilotTrial> controlTrials(int first, int count, String boundaryClass,
@@ -3884,7 +3884,7 @@ public final class StatusReportTest
 	 * Returns a contract whose {@code safety} test has committed test cases, which the split puts in the development
 	 * part, beside its other test cases.
 	 *
-	 * @param contract the contract
+	 * @param contract  the contract
 	 * @param committed the committed test cases of the {@code safety} test
 	 * @return the contract, with the same cells
 	 */

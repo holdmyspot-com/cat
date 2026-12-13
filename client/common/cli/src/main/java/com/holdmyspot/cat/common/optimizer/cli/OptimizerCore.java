@@ -5686,7 +5686,7 @@ public final class OptimizerCore implements Core
 	 * evaluator's verdict both times.
 	 *
 	 * @param campaign the campaign
-	 * @param pilots the campaign's stored pilots
+	 * @param pilots   the campaign's stored pilots
 	 * @return the agreements
 	 */
 	private static List<PilotAgreement> pilotAgreements(Campaign campaign, Collection<PilotResult> pilots)
