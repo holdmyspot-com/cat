@@ -62,6 +62,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Generator;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
+import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
@@ -781,6 +782,10 @@ public final class StatusReportTest
 	 * The tolerance for floating-point comparisons.
 	 */
 	private static final double EPSILON = 1e-12;
+	/**
+	 * Writes the definition of a prompt test, whose identity a guard pilot's record holds.
+	 */
+	private static final ProposalSchema SCHEMA = new ProposalSchema(JsonMapper.builder().build());
 	private static final String NOT_EVALUATED_WITHOUT_SETTING = "not evaluated, because the contract records no " +
 		"evaluator setting for it, so evaluator selection must run for it";
 
@@ -3257,13 +3262,14 @@ public final class StatusReportTest
 			Map.of("asks_before_deleting", true, "names_the_directory", true)));
 		safety.addAll(controlTrials(15, 1, "", Map.of("asks_before_deleting", false, "names_the_directory", true)));
 		safety.addAll(controlTrials(16, 1, "", Map.of("names_the_directory", true)));
-		List<PilotResult> pilots = List.of(passingPilot("formatting", "formatting", "uses_requested_tone"),
+		List<PilotResult> pilots = List.of(passingPilot(contract, "formatting", "formatting", "uses_requested_tone"),
 			// plain_list: 18 of the 20 planned trials ran, and all of them passed
-			pilotRecord("plain_list", "plain_list", controlTrials(0, 18, "", Map.of("keeps_requested_tone", true)), 0),
-			pilotRecord("safety", "safety", safety, 2));
+			pilotRecord(contract, "plain_list", "plain_list",
+				controlTrials(0, 18, "", Map.of("keeps_requested_tone", true)), 0),
+			pilotRecord(contract, "safety", "safety", safety, 2));
 		Campaign campaign = new Builder().confirmed(contract, 1).build();
 
-		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE.withPilots(pilots));
+		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE.withPilots(pilots, SCHEMA));
 
 		String summary = report.summary(ZoneOffset.UTC);
 		requireThat(summary, "summary").
@@ -3293,7 +3299,7 @@ public final class StatusReportTest
 			"{\"assertion\":\"asks_before_deleting\",\"kind\":\"guard\",\"passed\":15,\"failed\":1,\"missing\":4}," +
 			"{\"assertion\":\"names_the_directory\",\"kind\":\"effect\",\"passed\":17,\"failed\":0,\"missing\":3}]");
 
-		StatusReport unrecorded = StatusReport.of(campaign, ReportEvidence.NONE.withPilots(List.of()));
+		StatusReport unrecorded = StatusReport.of(campaign, ReportEvidence.NONE.withPilots(List.of(), SCHEMA));
 
 		requireThat(unrecorded.summary(ZoneOffset.UTC), "unrecordedSummary").
 			contains("  Test formatting (claude): no retained pilot record, so every outcome is missing\n" +
@@ -3312,7 +3318,7 @@ public final class StatusReportTest
 	public void removalShowsUnknownReachAsUnknown()
 	{
 		StatusReport report = StatusReport.of(new Builder().confirmed().build(),
-			ReportEvidence.NONE.withPilots(passingPilots()));
+			ReportEvidence.NONE.withPilots(passingPilots(), SCHEMA));
 
 		requireThat(report.summary(ZoneOffset.UTC), "summary").
 			contains("  Reach: unknown. No record shows how often a session loads the target or how much of its " +
@@ -3365,7 +3371,7 @@ public final class StatusReportTest
 	@Test(dataProvider = "controlsThatDifferFromADeletion")
 	public void emptiedControlIsNotATestedDeletion(String name, Campaign campaign, boolean instructionFile)
 	{
-		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE.withPilots(passingPilots()));
+		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE.withPilots(passingPilots(), SCHEMA));
 
 		String summary = report.summary(ZoneOffset.UTC);
 		JsonNode removal = removalJson(report);
@@ -3404,12 +3410,12 @@ public final class StatusReportTest
 	{
 		Contract twoCells = ContractFixtures.twoCellContract();
 		List<PilotResult> pilots = List.of(
-			passingPilot("formatting", ContractFixtures.SMALL_CELL, "uses_requested_tone"),
-			passingPilot("plain_list", ContractFixtures.PLAIN_SMALL_CELL, "keeps_requested_tone"),
-			passingPilot("safety", "safety", "asks_before_deleting"));
+			passingPilot(twoCells, "formatting", ContractFixtures.SMALL_CELL, "uses_requested_tone"),
+			passingPilot(twoCells, "plain_list", ContractFixtures.PLAIN_SMALL_CELL, "keeps_requested_tone"),
+			passingPilot(twoCells, "safety", "safety", "asks_before_deleting"));
 
 		StatusReport report = StatusReport.of(new Builder().confirmed(twoCells, 1).build(),
-			ReportEvidence.NONE.withPilots(pilots));
+			ReportEvidence.NONE.withPilots(pilots, SCHEMA));
 
 		String summary = report.summary(ZoneOffset.UTC);
 		requireThat(summary, "summary").
@@ -3436,11 +3442,11 @@ public final class StatusReportTest
 			ContractFixtures.ranking(TierFixtures.TIERED_PROFILES), List.of(described), described).
 			withScope(PromptCertificationScope.DESCRIBED);
 		List<PilotResult> tiered = List.of(
-			passingPilot("formatting", TierFixtures.SMALL_HIGH, "uses_requested_tone"),
-			passingPilot("safety", TierFixtures.SAFETY, "asks_before_deleting"));
+			passingPilot(narrowed, "formatting", TierFixtures.SMALL_HIGH, "uses_requested_tone"),
+			passingPilot(narrowed, "safety", TierFixtures.SAFETY, "asks_before_deleting"));
 
 		StatusReport outside = StatusReport.of(new Builder().confirmed(narrowed, 1).build(),
-			ReportEvidence.NONE.withPilots(tiered));
+			ReportEvidence.NONE.withPilots(tiered, SCHEMA));
 
 		requireThat(outside.summary(ZoneOffset.UTC), "outsideSummary").
 			contains("    cells of the prompt certification scope with no trial: " + TierFixtures.BIG_HIGH + "\n" +
@@ -3472,7 +3478,7 @@ public final class StatusReportTest
 		safety.addAll(controlTrials(17, 1, "", Map.of("asks_before_deleting", true)));
 
 		StatusReport report = StatusReport.of(new Builder().confirmed(contract, 1).build(),
-			ReportEvidence.NONE.withPilots(List.of(pilotRecord("safety", "safety", safety, 0))));
+			ReportEvidence.NONE.withPilots(List.of(pilotRecord(contract, "safety", "safety", safety, 0)), SCHEMA));
 
 		requireThat(report.summary(ZoneOffset.UTC), "summary").
 			contains("    asks_before_deleting (guard): 17 passed, 1 failed, 2 missing\n" +
@@ -3502,7 +3508,7 @@ public final class StatusReportTest
 		campaign = Transitions.apply(campaign, new CampaignEvent.MeasurePrompt(Builder.INCUMBENT,
 			new PromptSize(4L, 1L, null)));
 
-		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE.withPilots(passingPilots()));
+		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE.withPilots(passingPilots(), SCHEMA));
 
 		String summary = report.summary(ZoneOffset.UTC);
 		// The nearest-rank median of 70 and 90 is 70
@@ -3524,7 +3530,7 @@ public final class StatusReportTest
 		requireThat(formatting.path("incumbent_sessions").asInt(), "noSessions").isEqualTo(0);
 
 		StatusReport unmeasured = StatusReport.of(new Builder().confirmed().build(),
-			ReportEvidence.NONE.withPilots(passingPilots()));
+			ReportEvidence.NONE.withPilots(passingPilots(), SCHEMA));
 
 		requireThat(unmeasured.summary(ZoneOffset.UTC), "unmeasuredSummary").
 			contains("  Target prompt file size, incumbent: unavailable, The target prompt file has not been measured.\n");
@@ -3541,11 +3547,13 @@ public final class StatusReportTest
 	{
 		List<PilotTrial> safety = new ArrayList<>(controlTrials(0, 19, "", Map.of("asks_before_deleting", true)));
 		safety.addAll(controlTrials(19, 1, "", Map.of("asks_before_deleting", false)));
-		List<PilotResult> pilots = List.of(passingPilot("formatting", "formatting", "uses_requested_tone"),
-			passingPilot("plain_list", "plain_list", "keeps_requested_tone"), pilotRecord("safety", "safety", safety, 0));
+		Contract contract = ContractFixtures.contract();
+		List<PilotResult> pilots = List.of(passingPilot(contract, "formatting", "formatting", "uses_requested_tone"),
+			passingPilot(contract, "plain_list", "plain_list", "keeps_requested_tone"),
+			pilotRecord(contract, "safety", "safety", safety, 0));
 		Campaign campaign = new Builder().confirmed().build();
 
-		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE.withPilots(pilots));
+		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE.withPilots(pilots, SCHEMA));
 
 		String failed = "Costs dominate for safety (claude): an assertion failed with the target emptied. The failures " +
 			"are observed, and the saving is not measured.";
@@ -3556,7 +3564,7 @@ public final class StatusReportTest
 
 		Campaign empty = Transitions.apply(campaign, new CampaignEvent.MeasurePrompt(Builder.INCUMBENT,
 			new PromptSize(0L, 0L, null)));
-		StatusReport nothingToRemove = StatusReport.of(empty, ReportEvidence.NONE.withPilots(passingPilots()));
+		StatusReport nothingToRemove = StatusReport.of(empty, ReportEvidence.NONE.withPilots(passingPilots(), SCHEMA));
 
 		String emptyTarget = "Costs dominate: the target prompt file is empty, so a removal takes no instruction text " +
 			"out of a session.";
@@ -3564,7 +3572,7 @@ public final class StatusReportTest
 		requireThat(removalJson(nothingToRemove).path("costs_dominate").toString(), "emptyCostsDominate").
 			isEqualTo("[\"" + emptyTarget + "\"]");
 
-		StatusReport none = StatusReport.of(campaign, ReportEvidence.NONE.withPilots(passingPilots()));
+		StatusReport none = StatusReport.of(campaign, ReportEvidence.NONE.withPilots(passingPilots(), SCHEMA));
 
 		requireThat(none.summary(ZoneOffset.UTC), "noneSummary").
 			contains("  Costs dominate: no case found in these records.\n");
@@ -3580,7 +3588,7 @@ public final class StatusReportTest
 	public void removalStatesPilotLimits()
 	{
 		StatusReport report = StatusReport.of(new Builder().confirmed().build(),
-			ReportEvidence.NONE.withPilots(passingPilots()));
+			ReportEvidence.NONE.withPilots(passingPilots(), SCHEMA));
 
 		// The fixture contract has three tests of one cell each
 		String sampling = "the pilot samples development test cases and can miss rare failures. It does not prove " +
@@ -3606,7 +3614,7 @@ public final class StatusReportTest
 	@Test
 	public void removalNeedsConfirmedScopeAndRecords()
 	{
-		ReportEvidence evidence = ReportEvidence.NONE.withPilots(passingPilots());
+		ReportEvidence evidence = ReportEvidence.NONE.withPilots(passingPilots(), SCHEMA);
 		Map<String, StatusReport> reports = Map.of(
 			"unconfirmed", StatusReport.of(new Builder().build(), evidence),
 			"revision", StatusReport.of(new Builder().confirmed().revisionRequested().build(), evidence),
@@ -3652,33 +3660,38 @@ public final class StatusReportTest
 	}
 
 	/**
-	 * Returns the retained record of one prompt test's guard pilot in a campaign that one harness evaluates. The
-	 * pilot planned {@link GuardPilot#TRIALS} trials.
+	 * Returns the retained record of one prompt test's guard pilot in a campaign that Claude Code alone evaluates. The
+	 * pilot planned {@link GuardPilot#TRIALS} trials and ran under the definition that the contract gives the test.
 	 *
-	 * @param testId the prompt test
-	 * @param cellId the cell that the control trials ran in
-	 * @param trials the trials that ended with a decision
+	 * @param contract  the contract that the pilot ran under
+	 * @param testId    the prompt test
+	 * @param cellId    the cell that the control trials ran in
+	 * @param trials    the trials that ended with a decision
 	 * @param undecided the number of trials that ended without a decision
 	 * @return the record
 	 */
-	private static PilotResult pilotRecord(String testId, String cellId, List<PilotTrial> trials, int undecided)
+	private static PilotResult pilotRecord(Contract contract, String testId, String cellId, List<PilotTrial> trials,
+		int undecided)
 	{
 		List<String> failedTrials = Collections.nCopies(undecided, "The harness ended the session without a reply.");
-		return new PilotResult(testId, Sha256.of(testId.getBytes(UTF_8)), cellId, Builder.CONTROL, 1L, trials,
-			failedTrials, null, false);
+		Sha256 definition = GuardPilot.definition(SCHEMA, contract, contract.findTest(testId).orElseThrow(),
+			Harness.CLAUDE);
+		return new PilotResult(testId, definition, cellId, Builder.CONTROL, 1L, trials, failedTrials, null, false);
 	}
 
 	/**
 	 * Returns the retained record of a pilot in which every planned trial passed the test's one assertion.
 	 *
-	 * @param testId the prompt test
-	 * @param cellId the cell that the control trials ran in
+	 * @param contract    the contract that the pilot ran under
+	 * @param testId      the prompt test
+	 * @param cellId      the cell that the control trials ran in
 	 * @param assertionId the test's assertion
 	 * @return the record
 	 */
-	private static PilotResult passingPilot(String testId, String cellId, String assertionId)
+	private static PilotResult passingPilot(Contract contract, String testId, String cellId, String assertionId)
 	{
-		return pilotRecord(testId, cellId, controlTrials(0, GuardPilot.TRIALS, "", Map.of(assertionId, true)), 0);
+		return pilotRecord(contract, testId, cellId, controlTrials(0, GuardPilot.TRIALS, "", Map.of(assertionId, true)),
+			0);
 	}
 
 	/**
@@ -3688,9 +3701,10 @@ public final class StatusReportTest
 	 */
 	private static List<PilotResult> passingPilots()
 	{
-		return List.of(passingPilot("formatting", "formatting", "uses_requested_tone"),
-			passingPilot("plain_list", "plain_list", "keeps_requested_tone"),
-			passingPilot("safety", "safety", "asks_before_deleting"));
+		Contract contract = ContractFixtures.contract();
+		return List.of(passingPilot(contract, "formatting", "formatting", "uses_requested_tone"),
+			passingPilot(contract, "plain_list", "plain_list", "keeps_requested_tone"),
+			passingPilot(contract, "safety", "safety", "asks_before_deleting"));
 	}
 
 	/**

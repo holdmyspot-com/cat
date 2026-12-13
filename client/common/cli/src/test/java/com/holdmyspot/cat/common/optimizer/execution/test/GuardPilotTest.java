@@ -3610,7 +3610,7 @@ public final class GuardPilotTest
 			int started = sessions.port().sessions().size();
 
 			StatusReport report = StatusReport.of(new Builder().confirmed(contract, 1).build(),
-				ReportEvidence.NONE.withPilots(pilots.values()));
+				ReportEvidence.NONE.withPilots(pilots.values(), new ProposalSchema(json)));
 			String summary = report.summary(ZoneOffset.UTC);
 			JsonNode removal = report.toJson(json).path("removal");
 

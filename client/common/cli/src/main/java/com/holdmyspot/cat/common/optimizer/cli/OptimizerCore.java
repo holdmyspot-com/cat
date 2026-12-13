@@ -7157,7 +7157,7 @@ public final class OptimizerCore implements Core
 		Collection<PilotResult> pilots = pilotFile(campaign).read().values();
 		evidence = evidence.withLint(lintReport(root, campaign)).withTokenUsage(tokenUsage(root, campaign)).
 			withAuditLog(auditLog(root, campaign)).withPilotAgreements(pilotAgreements(campaign, pilots)).
-			withCurrentEvaluators(currentEvaluators(campaign)).withPilots(pilots);
+			withCurrentEvaluators(currentEvaluators(campaign)).withPilots(pilots, schema);
 		Path proposalFile = null;
 		if (proposal != null)
 			proposalFile = new ProposalTextFile(directory, scope.fileReplacer()).write(proposal);

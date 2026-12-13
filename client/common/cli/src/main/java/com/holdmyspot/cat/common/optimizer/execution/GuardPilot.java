@@ -422,14 +422,33 @@ public final class GuardPilot
 	 * trials remove.
 	 *
 	 * @param contract the proposed contract
-	 * @param test a prompt test of {@code contract}
+	 * @param test     a prompt test of {@code contract}
 	 * @return the identity, which changes whenever the scenario, the test cases, the assertions, a checked
 	 *   requirement, the evaluator or a dependent changes
 	 * @throws NullPointerException if any of the arguments are null
 	 */
 	public Sha256 definition(Contract contract, PromptTest test)
 	{
-		return Sha256.of(schema.toJson(contract, test).getBytes(UTF_8));
+		return definition(schema, contract, test, null);
+	}
+
+	/**
+	 * Returns the identity of a prompt test's definition for the control trials of one harness, which is the identity
+	 * that the pilot stores in the record of the test and harness.
+	 *
+	 * @param schema   writes the definition
+	 * @param contract the contract
+	 * @param test     a prompt test of {@code contract}
+	 * @param harness  the harness of the pilot's cell, whose packaged dependents the definition keeps, or {@code null}
+	 *                 to keep every dependent
+	 * @return the identity, which changes whenever the scenario, the test cases, the assertions, a checked
+	 *   requirement, the evaluator or a kept dependent changes
+	 * @throws NullPointerException if {@code schema}, {@code contract} or {@code test} are null
+	 */
+	public static Sha256 definition(ProposalSchema schema, Contract contract, PromptTest test, Harness harness)
+	{
+		requireThat(schema, "schema").isNotNull();
+		return Sha256.of(schema.toJson(contract, test, harness).getBytes(UTF_8));
 	}
 
 	/**
@@ -765,7 +784,7 @@ public final class GuardPilot
 		SourceSelection selection, List<TrialPlugin> plugins)
 	{
 		Harness harness = cell.harness().orElse(null);
-		Sha256 definition = Sha256.of(schema.toJson(contract, test, harness).getBytes(UTF_8));
+		Sha256 definition = definition(schema, contract, test, harness);
 		SessionPort trials = trialSessions(harness);
 		Harness pilotHarness = null;
 		if (shared)
