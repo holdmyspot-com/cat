@@ -576,6 +576,28 @@ public final class RuleRoutingStructureTest
 	}
 
 	/**
+	 * Verifies that the eager index sends an agent that is about to state or act on what a file that the user named
+	 * holds, or to set aside the user's explicit answer about it, to the rule on checking assumptions, and that the
+	 * route keeps its trigger for stating that a file exists.
+	 *
+	 * @throws IOException        if the bundled rules cannot be read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void namedFileContentReachesCheckAssumptions() throws IOException, URISyntaxException
+	{
+		// Requirement: R-I141
+		RuleRoutingText text = RuleRoutingText.load();
+		List<Route> assumptions = text.directRoutesTo("include/common/check-assumptions.md");
+		requireThat(assumptions.size(), "assumptions.size()").isEqualTo(1);
+		requireThat(assumptions.getFirst().text(), "assumptionsRoute").
+			contains("before stating to the user as fact that a file exists or that an account, plan or product " +
+				"feature is available").
+			contains("before stating or acting on what a file or other artifact that the user named holds or is, " +
+				"such as its content, format, type or validity, or setting aside the user's explicit answer about it");
+	}
+
+	/**
 	 * Verifies that no line of a routing file is wider than the limit.
 	 *
 	 * @throws IOException        if the bundled rules cannot be read

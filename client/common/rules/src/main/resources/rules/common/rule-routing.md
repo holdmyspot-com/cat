@@ -222,10 +222,12 @@ a search across a directory tree, or a command that prints files or records whos
 generated, minified, or dependency data; when claiming that a tool, skill, subagent, command, test, or investigation has
 run or is unavailable, or when a response, report or other reader-facing text reports a tool, skill, subagent, command,
 test, or investigation as completed, failed, or unavailable (a task-supplied result is still a reported claim); before
-stating to the user as fact that a file exists or that an account, plan or product feature is available; before
-recommending that a rule, guideline, or prompt text be adopted, added, or created, or reporting one as not covered; and
-before drafting an answer to a user question whose relevant research, authoritative source, or supported probe remains
-inconclusive, lazy load `../include/common/check-assumptions.md`. Lazy load it also before directly operating on a
+stating to the user as fact that a file exists or that an account, plan or product feature is available; before stating
+or acting on what a file or other artifact that the user named holds or is, such as its content, format, type or
+validity, or setting aside the user's explicit answer about it; before recommending that a rule, guideline, or prompt
+text be adopted, added, or created, or reporting one as not covered; and before drafting an answer to a user question
+whose relevant research, authoritative source, or supported probe remains inconclusive, lazy load
+`../include/common/check-assumptions.md`. Lazy load it also before directly operating on a
 named artifact whose exact target the task, a route or an inventory does not establish, and before accepting a stated
 cause or an actor's claim about its own limits, actions or status.
 
