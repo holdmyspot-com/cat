@@ -43,8 +43,9 @@ release steps.
 	for Claude (D264, WI-343), the Codex `xhigh` tier bound to `gpt-6.3-astra`, and the plan for the route table (D266,
 	WI-344 to WI-347). Gate 1 on `3ef39a939f` gave `maven exit 1; bats exit 0; 80 ok, 0 not ok`, and the only Maven
 	failures were the two expected `BundledTierMappingStalenessTest.bundledMappingIsCurrent` errors (item 2).
-	Commits after it (the route-table plan and the item 4 rule) were not gated; gate 1 must run again on the final
-	head before any push.
+	The final local head is `97cca1c6a4`, 49 commits ahead of the pushed `34d6213890`. It also holds the rule on
+	investigating a refusal's cause (D265, WI-348). Commits after `3ef39a939f` were not gated; gate 1 must run again on
+	the final head before any push.
 2. **The bundled tier mappings are stale on purpose, and regenerating them is the blocker for a push or release.**
 	`client/common/cli/src/main/resources/optimizer/tier-mapping/bundled/claude.json` and `codex.json` hold digests of
 	the agent definitions and prompts, so the linter prompt edits and the astra rename made both stale. The user
@@ -95,14 +96,12 @@ release steps.
 	point them at the new release folder; rename `conversation` to `conversation-N` and create a fresh `conversation`).
 	The new owner must stop at the proposal; do not confirm it without asking the user. E5 runs on the user's own Claude
 	login, never on the API key (`plan.md` ruling of 2026-11-24).
-4. **In flight when I stopped: the executor of the rule on investigating a refusal's cause.** The user said: "you
-	should have investigated the root cause of the sandbox problem before presenting an option to the user." The
-	executor works in `$S/sandbox-cause-clone` (base `3ef39a939f`) and was told to extend the paragraph "Before offering
-	options for a step that a condition blocks" in `questions-for-the-user-content.md`, which covers only a condition
-	that an agent or step produced, to also cover a refusal from the environment, with failing scenarios first. Its
-	identifiers (D265, WI-348, R-I157 onward) are new and provisional. Check whether it reported: `git -C
-	$S/sandbox-cause-clone log --format='%h %s' 3ef39a939f..HEAD`. If it did, review its diff, cherry-pick its commits
-	(fetch the clone's `v1.0` branch, then `git cherry-pick -X patience`, and renumber on a collision), and run gate 1.
+4. **The rule on investigating a refusal's cause is merged.** The user said: "you should have investigated the root
+	cause of the sandbox problem before presenting an option to the user." The executor's commits (`c5f2ac5863`,
+	`bbc59a7395`, `bec0ea7323`, `97cca1c6a4`) extend `questions-for-the-user-content.md` so that an agent establishes
+	what produced an environment refusal before it offers options. Its identifiers are D265, WI-348 and R-I157 to R-I160.
+	No live model has run its two scenarios. Apply it to the Claude tier-mapping refusal in item 2: find where the
+	project-folder read denial comes from before offering the user any option.
 5. **Route table and offline recall test: planned only, not built.** The plan is D266 and WI-344 to WI-347 (about
 	8.5 to 17 hours by the planner's estimate, not measured). The user approved planning it. Five decisions for the user,
 	each with the planner's default: (a) generate and commit the index files, with a staleness test (default), or only
