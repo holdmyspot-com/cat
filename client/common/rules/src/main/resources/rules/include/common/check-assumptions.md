@@ -21,10 +21,15 @@
 	conditions as unknown; and take only the transition or recovery that the evidence permits.
 - Let a user distinguish an established answer from an answer that remains unknown after the available research.
 <!-- A project review found that facts stated to the user, such as that a file exists or that a plan feature is available,
-     must be verified before they are stated. -->
-- Ensure a fact that an agent states to the user as established, such as that a file exists or that an account, plan or
-	product feature is available, was observed or taken from its authoritative source before it was stated, and is
-	otherwise labelled unverified.
+     must be verified before they are stated. In a later case the user named ~/secrets/claude-api-key as the home of a
+     Claude setup token. The agent stated, without opening the file, that it held an API key because the name says so,
+     refused on that basis and called the user's answer unusable. The file held a setup token, a yes/no test of the
+     token's type prefix that prints none of the secret was available throughout, and the user had to correct the
+     agent. -->
+- Ensure a fact that an agent states to the user as established or acts on, such as that a file exists, that an
+	account, plan or product feature is available, or what a file that the user named holds, was observed or taken from
+	its authoritative source before it was stated or acted on, and is otherwise labelled unverified; and that a guess
+	that has not been verified does not set aside the user's explicit answer.
 
 <!-- An agent measured two candidate wordings of a judging rule only on the replies that the current rule already failed,
      then recommended the stricter wording as the most stable. The user pointed out that the wording might also fail
@@ -72,6 +77,15 @@ is available, observe it with the smallest check that can show it: list or open 
 provider's documentation or query the account or tool for the feature. Give the result with its source. When no such
 check is available or it is inconclusive, say that you have not verified the fact; do not state it from memory, from a
 similar name, from another account's or version's behavior, or from a message that only claims it.
+
+The same applies to what a file or other artifact that the user named holds or is: its content, format, owner,
+validity or, for a credential, its type. When that answer decides what you do next, such as whether to refuse, reject
+or redo the user's input, do not state it or act on it from the artifact's name, location or resemblance to another
+artifact; first observe it with an authorized check that reveals no secret. For a credential, use a check that answers
+only yes or no, such as whether the value starts with one token type's prefix, and never print the value. When no such
+check is available, label the claim unverified and ask the user; do not set aside the user's explicit answer about the
+artifact on a guess that you have not verified. A named artifact whose content or type does not change what you do
+needs no such check.
 
 Before accepting a stated cause, or an actor's claim about its own limits, actions, or status, check it against the
 records of the same events. First establish what each record describes: a process's exit status, for example, reports
