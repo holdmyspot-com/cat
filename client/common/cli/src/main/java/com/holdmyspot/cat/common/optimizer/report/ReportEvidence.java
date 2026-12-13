@@ -7,8 +7,10 @@ import com.holdmyspot.cat.common.optimizer.campaign.AuditEntry;
 import com.holdmyspot.cat.common.optimizer.campaign.AuditLog;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
+import com.holdmyspot.cat.common.optimizer.execution.PilotResult;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.List;
@@ -42,13 +44,15 @@ import java.util.Map;
  * @param currentEvaluators the model and effort that each evaluator agent resolves to now, by harness and agent name.
  *   A harness that is absent could not be resolved, and an agent that is absent from a harness that is present no
  *   longer exists in it
+ * @param pilots the retained records of the campaign's guard pilot, one for each prompt test and harness that has
+ *   one, or {@code null} if the report shows no removal evidence
  */
 public record ReportEvidence(List<AssumptionCheck.Observation> observations, boolean symbolicLinks,
 	boolean interrupted, String infrastructureFailure, Instant sharedHoldUntil,
 	PromptCertifiedEnvironment certifiedEnvironment, boolean pilotUnfinished, LintReport lint,
 	TokenUsageProfile tokenUsage, List<AuditEntry> auditQueue, List<AuditLog.AuditCount> auditCounts,
 	List<PilotAgreement> pilotAgreements,
-	Map<Harness, Map<String, AssertionEvaluatorTierResolution>> currentEvaluators)
+	Map<Harness, Map<String, AssertionEvaluatorTierResolution>> currentEvaluators, List<PilotResult> pilots)
 {
 	/**
 	 * No observations beyond the campaign state.
@@ -74,8 +78,10 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	 * @param pilotAgreements the guard pilot trials of each assertion and harness on which the certified evaluator and
 	 *   the xhigh-tier evaluator agreed
 	 * @param currentEvaluators the model and effort that each evaluator agent resolves to now, by harness and agent
+	 * @param pilots the retained records of the campaign's guard pilot, or {@code null} if the report shows no removal
+	 *   evidence
 	 * @throws NullPointerException if {@code observations}, {@code auditQueue}, {@code auditCounts},
-	 *   {@code pilotAgreements} or {@code currentEvaluators} are null
+	 *   {@code pilotAgreements} or {@code currentEvaluators} are null, or {@code pilots} holds null
 	 * @throws IllegalArgumentException if {@code infrastructureFailure} is blank
 	 */
 	public ReportEvidence
@@ -92,6 +98,8 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 		for (Map.Entry<Harness, Map<String, AssertionEvaluatorTierResolution>> entry : currentEvaluators.entrySet())
 			copy.put(entry.getKey(), Map.copyOf(entry.getValue()));
 		currentEvaluators = Collections.unmodifiableMap(copy);
+		if (pilots != null)
+			pilots = List.copyOf(pilots);
 	}
 
 	/**
@@ -108,7 +116,7 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 		String infrastructureFailure)
 	{
 		this(observations, symbolicLinks, interrupted, infrastructureFailure, null, null, false, null, null, List.of(),
-			List.of(), List.of(), Map.of());
+			List.of(), List.of(), Map.of(), null);
 	}
 
 	/**
@@ -121,7 +129,7 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	{
 		return new ReportEvidence(observations, symbolicLinks, interrupted,
 			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage, auditQueue,
-			auditCounts, pilotAgreements, currentEvaluators);
+			auditCounts, pilotAgreements, currentEvaluators, pilots);
 	}
 
 	/**
@@ -135,7 +143,7 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	{
 		return new ReportEvidence(observations, symbolicLinks, interrupted,
 			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage, auditQueue,
-			auditCounts, pilotAgreements, currentEvaluators);
+			auditCounts, pilotAgreements, currentEvaluators, pilots);
 	}
 
 	/**
@@ -147,7 +155,7 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	{
 		return new ReportEvidence(observations, symbolicLinks, interrupted,
 			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, true, lint, tokenUsage, auditQueue,
-			auditCounts, pilotAgreements, currentEvaluators);
+			auditCounts, pilotAgreements, currentEvaluators, pilots);
 	}
 
 	/**
@@ -160,7 +168,7 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	{
 		return new ReportEvidence(observations, symbolicLinks, interrupted,
 			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage, auditQueue,
-			auditCounts, pilotAgreements, currentEvaluators);
+			auditCounts, pilotAgreements, currentEvaluators, pilots);
 	}
 
 	/**
@@ -173,7 +181,7 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	{
 		return new ReportEvidence(observations, symbolicLinks, interrupted,
 			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage, auditQueue,
-			auditCounts, pilotAgreements, currentEvaluators);
+			auditCounts, pilotAgreements, currentEvaluators, pilots);
 	}
 
 	/**
@@ -189,7 +197,7 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 		requireThat(log, "log").isNotNull();
 		return new ReportEvidence(observations, symbolicLinks, interrupted,
 			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage,
-			log.entries(), log.counts(), pilotAgreements, currentEvaluators);
+			log.entries(), log.counts(), pilotAgreements, currentEvaluators, pilots);
 	}
 
 	/**
@@ -204,7 +212,7 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	{
 		return new ReportEvidence(observations, symbolicLinks, interrupted,
 			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage,
-			auditQueue, auditCounts, pilotAgreements, currentEvaluators);
+			auditQueue, auditCounts, pilotAgreements, currentEvaluators, pilots);
 	}
 
 	/**
@@ -220,6 +228,22 @@ public record ReportEvidence(List<AssumptionCheck.Observation> observations, boo
 	{
 		return new ReportEvidence(observations, symbolicLinks, interrupted,
 			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage,
-			auditQueue, auditCounts, pilotAgreements, currentEvaluators);
+			auditQueue, auditCounts, pilotAgreements, currentEvaluators, pilots);
+	}
+
+	/**
+	 * Returns this evidence with the retained records of the campaign's guard pilot, from which the report shows what
+	 * the pilot's control trials say about removing the target.
+	 *
+	 * @param pilots the record of each prompt test and harness that has one
+	 * @return the evidence
+	 * @throws NullPointerException if {@code pilots} is null or holds null
+	 */
+	public ReportEvidence withPilots(Collection<PilotResult> pilots)
+	{
+		requireThat(pilots, "pilots").isNotNull();
+		return new ReportEvidence(observations, symbolicLinks, interrupted,
+			infrastructureFailure, sharedHoldUntil, certifiedEnvironment, pilotUnfinished, lint, tokenUsage,
+			auditQueue, auditCounts, pilotAgreements, currentEvaluators, List.copyOf(pilots));
 	}
 }
