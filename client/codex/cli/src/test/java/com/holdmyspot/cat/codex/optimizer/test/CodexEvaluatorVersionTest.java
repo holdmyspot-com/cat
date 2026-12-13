@@ -100,7 +100,7 @@ public final class CodexEvaluatorVersionTest
 					replace(effects.toString(), "<root>/effects").
 					replace(root.toString(), "<root>");
 				AssertionEvaluatorProfile evaluator = new EvaluatorTemplate(JsonMapper.builder().build(),
-					new TrialProfile("gpt-6.2-astra", "high")).
+					new TrialProfile("gpt-6.3-astra", "high")).
 					profile("The reply is brief.", "Pass only if every rubric item holds.");
 				// The evaluator version increments when the evaluator prompt text changes.
 				requireThat(sessions.evaluatorVersion(), "evaluatorVersion").isEqualTo(21);

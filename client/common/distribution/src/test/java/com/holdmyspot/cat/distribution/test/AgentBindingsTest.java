@@ -48,7 +48,7 @@ public final class AgentBindingsTest
 			"low", List.of("gpt-6-luna", "low"),
 			"medium", List.of("gpt-6.1-terra", "medium"),
 			"high", List.of("gpt-6.2-sol", "high"),
-			"xhigh", List.of("gpt-6.2-astra", "high"));
+			"xhigh", List.of("gpt-6.3-astra", "high"));
 		for (String family : List.of("executor", "planner", "research", "requirements", "architecture", "business",
 			"deployment", "design", "legal", "performance", "security", "testing", "ux"))
 		{
@@ -100,7 +100,7 @@ public final class AgentBindingsTest
 		requireBinding("assertion-evaluator-low.toml", List.of("gpt-6-luna", "low"));
 		requireBinding("assertion-evaluator-medium.toml", List.of("gpt-6.1-terra", "medium"));
 		requireBinding("assertion-evaluator-high.toml", List.of("gpt-6.2-sol", "high"));
-		requireBinding("assertion-evaluator-xhigh.toml", List.of("gpt-6.2-astra", "high"));
+		requireBinding("assertion-evaluator-xhigh.toml", List.of("gpt-6.3-astra", "high"));
 	}
 
 	/**

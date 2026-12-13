@@ -46,7 +46,7 @@ public final class CodexAssertionEvaluatorAgentsTest
 		"assertion-evaluator-low", List.of("gpt-6-luna", "low"),
 		"assertion-evaluator-medium", List.of("gpt-6.1-terra", "medium"),
 		"assertion-evaluator-high", List.of("gpt-6.2-sol", "high"),
-		"assertion-evaluator-xhigh", List.of("gpt-6.2-astra", "high"));
+		"assertion-evaluator-xhigh", List.of("gpt-6.3-astra", "high"));
 
 	/**
 	 * Creates the test.

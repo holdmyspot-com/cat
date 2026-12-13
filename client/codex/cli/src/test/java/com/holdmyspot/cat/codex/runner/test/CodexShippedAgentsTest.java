@@ -37,7 +37,7 @@ public final class CodexShippedAgentsTest
 
 	/**
 	 * Verifies that the strongest shipped tier of every agent role selects {@code gpt-6.2-sol}, except
-	 * {@code executor-xhigh} and {@code assertion-evaluator-xhigh}, which select {@code gpt-6.2-astra}. The optimizer's
+	 * {@code executor-xhigh} and {@code assertion-evaluator-xhigh}, which select {@code gpt-6.3-astra}. The optimizer's
 	 * roles that have one agent and no tier suffix are left out; another test checks them.
 	 *
 	 * @throws IOException if an agent definition cannot be read
@@ -77,7 +77,7 @@ public final class CodexShippedAgentsTest
 		{
 			models.put(agent, CodexAgentDefinition.load(ARTIFACT, agent).model());
 			if (agent.equals("executor-xhigh") || agent.equals("assertion-evaluator-xhigh"))
-				expected.put(agent, "gpt-6.2-astra");
+				expected.put(agent, "gpt-6.3-astra");
 			else
 				expected.put(agent, "gpt-6.2-sol");
 		}
