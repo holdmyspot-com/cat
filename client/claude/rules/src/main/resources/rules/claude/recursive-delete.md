@@ -1,0 +1,20 @@
+# Recursive Delete Paths
+
+## Design Goals
+
+- Keep Claude Code from stopping to ask the user to approve a recursive delete that the agent could have written so that
+	it is approved.
+- Keep a recursive delete from expanding to the wrong path when a variable in its path is empty.
+
+## Guidance
+
+Claude Code's permission check refuses to approve a command that removes recursively (`rm -r`, `rm -rf`, `rm -fr`)
+when its path holds a shell variable that may be empty, and stops to ask the user: "Dangerous rm operation on
+possibly-empty variable path". In such a command, write its path literally, or write each variable in it as
+`"${NAME:?}"`, which makes the shell stop with an error instead of expanding to nothing. For example,
+`rm -rf -- "${S:?}"/"${c:?}"-clone` and `rm -rf -- "${DIR:?}"/*`, not `rm -rf $S/$c-clone` or `rm -rf "$DIR"/*`.
+This holds for a loop variable too: guard it in the loop's `rm`, or write one `rm` with a literal path for each
+folder. When the path comes from a command, as in `rm -rf $(cmd)`, run the command first and write the path it printed
+literally.
+
+A literal absolute path needs no guard, and neither does removing one named file without `-r`.
