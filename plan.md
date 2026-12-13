@@ -43,10 +43,11 @@ current checkout before resuming. The new runtime work is planned separately and
    native session evidence, failure reporting and the testability audit against the applicable build.
    Track the pending scenario checks, intermittent first-line timeout and post-release cleanup from handoff
    item 7 separately. Historical receipts alone close none of these.
-4. WI-344–347 await the user's routing decisions. The proposed defaults are generated committed indexes,
-   the name “route table”, a 22,000-byte limit for the always-loaded index, failure on gaps outside a recorded
-   list and storage in distribution test resources. Planning supplies no approval to implement them or run
-   the previously deferred live routing comparison.
+4. WI-344–346 are approved (user ruling 2026-12-13): generated committed indexes, the name “route table”, storage in
+   distribution test resources, and failure on a recall case that is not reached unless the case file lists it under
+   known gaps with a reason. WI-347 is dropped: the user declined a size cap on the always-loaded index. WI-350 may
+   start once WI-344–346 are integrated. Running the previously deferred live routing comparison still needs the
+   user's approval.
 
 ### Runtime work
 
@@ -9656,7 +9657,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** `EagerIndexSizeTest.eagerIndexFitsTheCap` (red with the cap set to 20,000 in the first run, to show the message; then the real cap), `EagerIndexSizeTest.measureIgnoresComments` and `EagerIndexSizeTest.failureMessageNamesTheReasonsAndTheRaiseRule`, each tagged `// Requirement: R-I156`.
 - **Tier and dependencies:** `executor-medium`; depends on WI-345. **Effort:** 1 to 2 hours. Basis: one test class of about 60 lines and three tests, no data format and no new file besides the test (counted from the neighbouring `CheckBeforeSpendingTest`, 252 lines for seven tests); no measured history.
 - **Exit:** the failing-first runs are kept; `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution -am verify` exits 0 with Checkstyle and PMD, apart from the two failures that `claude/cli` and `codex/cli` (`BundledTierMappingStalenessTest.bundledMappingIsCurrent`) already have.
-- **Status:** planned 2026-12-13, not started; DEFERRED to the user's go-ahead. D266, WI-344 to WI-347 and R-I150 to R-I156 are new identifiers and are renumbered when the plan is merged.
+- **Status:** DROPPED 2026-12-13: the user declined a size cap on the always-loaded index. Do not implement. D266, WI-344 to WI-347 and R-I150 to R-I156 are new identifiers and are renumbered when the plan is merged.
 
 ### WI-346 — An offline test computes route recall: for each prompt scenario that expects a routed rule, whether the routing reaches that rule from the always-loaded index by the kinds that the scenario's situation presents (user instruction, 2026-12-13: plan the offline recall test; new identifier)
 
