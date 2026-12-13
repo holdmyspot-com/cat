@@ -114,6 +114,12 @@ from an index, an always-loaded rule, a skill, or another prompt file. A trigger
 listed situation that no trigger covers, is a defect. Repair it by changing the trigger; change a goal only when the
 list shows that the goal misstates the outcome the file exists to achieve. Derive the list again whenever a goal changes.
 
+For each changed trigger, compare the old and new paths from the reader's actual starting instructions to the
+decision. Check a match, a different match and the nearest nonmatch. Include a later turn where the condition changes
+while the index remains available. Check which guidance arrives, in what order and how often. A reference in an
+index the reader never reaches cannot deliver the rule. A second route to guidance already available need not cause
+another read.
+
 Make the coverage of prompt files mutually exclusive. Inventory the other prompt files whose triggers can fire in a
 situation where a trigger of the added or changed file fires, and compare the decision each file governs there. Files
 that govern different decisions may share a situation, provided each file's trigger or Design Goals say which decision

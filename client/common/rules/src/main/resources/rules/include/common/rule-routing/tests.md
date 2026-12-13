@@ -18,4 +18,6 @@ slower machine while it passes on a faster or less loaded one, a test that shoul
 only some runs, another check, such as a build step or CI job, fails on only some runs, or before adding a randomized
 or property-based test, lazy load `../flaky-tests.md` before changing, rerunning, or removing that test or check.
 
-When a test creates or shares a fixture, lazy load `../temporary-resources.md`.
+When a test creates or shares a temporary file or directory, including through a fixture, lazy load
+`../temporary-resources.md`. Include fixtures whose use of temporary storage you have yet to determine. A fixture
+known to exist only in memory does not by itself select this route.

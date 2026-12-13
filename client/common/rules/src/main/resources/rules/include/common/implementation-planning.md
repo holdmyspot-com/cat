@@ -49,9 +49,11 @@ that full coverage when changing the plan's work units or level of detail. A sho
 work forms one chain; use explicit dependency relationships when several branches can proceed independently. Do not
 require a separate graph artifact or scheduling tool merely to represent those relationships.
 
-When a plan contains an unresolved premise that could change dependent work, or carries accepted work or decisions
-across agents, retries, or revisions, lazy load `monotonic-progress.md` before fixing work boundaries, order, readiness,
-or revision.
+Check progress separately for the agents executing the plan and for the system they deliver. If either carries work
+or decisions across agents, retries or revisions, or a premise could change dependent work, lazy load
+`monotonic-progress.md` before setting work boundaries or readiness. For a resumable system, assign a check that
+interrupts and resumes the actual workflow and verifies what it reuses, repeats and publishes. Completing the plan
+once cannot prove that behavior.
 
 ## Establish Behavior Coverage
 
@@ -170,3 +172,8 @@ When a check or implementation result changes a premise, identify the affected d
 and acceptance evidence. Resolve the decision with its responsible owner, revise the affected plan, and reassess which
 assignments are ready before releasing dependent work. Retain unaffected decisions and results only under their governing
 validity conditions. Keep one current executable plan and the full required outcome coverage throughout revision.
+
+Compare the previous and proposed plan by required outcome. Across splits, merges and reordering, trace each open
+obligation to its remaining work and acceptance check, each closed one to still-valid evidence, and each removal to
+the decision authorizing it. Reopen only what lost its evidence, including dependent acceptance checks. A renamed
+step need not run again and an unchanged step name cannot validate changed inputs.

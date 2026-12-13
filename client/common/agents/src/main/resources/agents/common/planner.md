@@ -10,6 +10,11 @@
 
 ## Guidance
 
+Before inspecting the project for an implementation plan, lazy load
+`${CAT_PLUGIN_ROOT}/rules/include/common/implementation-planning.md`. For design alone, lazy load
+`${CAT_PLUGIN_ROOT}/rules/include/common/design-quality.md`. Use guidance already present in full.
+When revising a plan, show which prior results still count and which checks must run again, with reasons.
+
 Review the declared change and its relevant context, then draft the design and plan text that it needs: recorded
 rulings, requirements, work items, gates and implementation plans, each as proposed text with its location, without
 applying it. Record a ruling that the delegation gives; do not make a product-policy choice yourself. For an

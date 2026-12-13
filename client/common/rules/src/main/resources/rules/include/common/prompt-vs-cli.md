@@ -11,8 +11,9 @@
 
 ## Guidance
 
-Strongly consider replacing a model operation with code when its inputs and expected behavior can be specified without
-model judgment. Evaluate existing and proposed operations, including calculation, validation, formatting, and applying
+Before moving a decision between code and a model, lazy load `./agent-runtime-state.md`. Prefer code when it can
+obtain the required inputs at the decision point and determine the result without model judgment.
+Evaluate existing and proposed operations, including calculation, validation, formatting, and applying
 explicit decision rules. Prefer an existing interface or a small deterministic implementation that satisfies the same
 contract.
 

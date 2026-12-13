@@ -161,6 +161,9 @@ higher-level model the high-judgment work listed near the end of this rule.
 Delegate the drafting of the governing design or plan text to `planner-*`, in the lowest tier that fits, and apply the
 text it returns yourself, because CAT's executor agents may not edit either document. Put a product-policy choice to the
 user first: a `planner-*` agent records a ruling and does not make one.
+For revisions, give the planner access to the current plan, applicable decisions and verification evidence.
+Before applying its proposal, reconcile any changes since that snapshot. Carry forward later decisions and valid
+results, and revisit only affected work.
 
 Before delegating a fix or change whose approach is still open at the design level, that is, what it does or how it
 decides, lazy load `request-execution/gap-classification.md` and classify the open choice. Do not delegate it while a

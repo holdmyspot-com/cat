@@ -21,6 +21,10 @@
 
 Use this rule as the canonical design standard for implementation and design review.
 
+For changes to what a harness or model receives, remembers, decides or does, lazy load `./agent-runtime-state.md`.
+When the system being designed or reviewed carries progress across attempts or actors, lazy load
+`./monotonic-progress.md` even if the implementation itself takes only one step.
+
 ## Required Outcomes
 
 A design must:

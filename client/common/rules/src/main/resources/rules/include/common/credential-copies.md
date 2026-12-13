@@ -29,8 +29,10 @@ or a read of `/proc/<pid>/environ` and show its values, and do not `cat` or `gre
 `.credentials.json` or a `.env` file, with or without a filter such as `env | grep TOKEN`; the filter still prints the
 matching values.
 
-Inspect names, presence or size instead: `env | cut -d= -f1` lists the names, `jq 'keys'` lists a file's keys,
-`[ -n "${VAR+x}" ]` tests that a variable is set, and `${#VAR}` gives its length. When you must see a structure, print a
-view that replaces each value, such as `jq 'map_values("<redacted>")'`.
+Inspect only safe names, presence or size. Use an environment API that returns keys. Avoid `env | cut -d= -f1`
+because a multiline value can expose its continuation lines. In a POSIX shell, `[ -n "${VAR+x}" ]` tests whether a
+variable is set and `${#VAR}` gives a set variable's length. For a JSON object with safe keys, use `jq 'keys'` or
+`jq 'map_values("<redacted>")'` to hide every value before output.
 
-If a secret value has appeared in your output, tell the user which one and recommend rotating it.
+If a secret value has appeared in your output, identify the affected credential without repeating its value and
+recommend rotating it.

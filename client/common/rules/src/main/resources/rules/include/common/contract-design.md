@@ -134,6 +134,11 @@ unmapped statement; preserve it, clarify it, or remove it only with evidence tha
 outside the prompt's scope. Never silently discard an unmapped normative statement while regenerating a prompt. For a
 restore and reapply task, first restore and map every original obligation before editing.
 
+Compare the revision with the version the reader would otherwise receive. For each changed passage, identify where
+the original trigger, decision, exceptions, order, evidence and recovery now appear. Check in reverse for new demands
+or broader scope. Trace the same cases through both versions, including a case the original handled correctly. Record
+each intended difference and its authority. Restore any unexplained loss before accepting the revision.
+
 When updating an existing rule, reassess its `## Design Goals` before writing guidance. Compare the observed case and
 the derived invariant with every current goal: add a goal when the rule must now achieve a durable outcome it does not
 name, update a goal when its wording no longer describes that outcome, and remove a goal only when evidence shows its

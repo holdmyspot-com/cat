@@ -83,7 +83,9 @@ other internal design choices into user questions.
 	interviewing agent makes the same revision while continuing independent questions and reports that delegation was
 	unavailable.
 7. Review each completed contract-and-plan revision against the queued decisions before accepting it or releasing
-	implementation work that relies on it. Check dependent behavior, producer and consumer handoffs, recovery, tests,
+	implementation work that relies on it. Match the writer's starting snapshot and covered entries to the current
+	documents and ledger. Reconcile overlapping edits and later decisions before accepting affected work. Keep
+	unapplied decisions queued. Check dependent behavior, producer and consumer handoffs, recovery, tests,
 	acceptance gates, and previously verified work. Repair omissions under the same bounded edit authority; mark
 	superseded decisions as history rather than executable guidance. Record kept choices too, so they are not asked
 	again. A pending edit does not make a confirmed user choice tentative or justify asking it again.

@@ -4,6 +4,7 @@ paths:
   - "**/*.java"
   - "pom.xml"
   - "**/pom.xml"
+  - ".mvn/**"
   - "**/.mvn/**"
   - "logback.xml"
   - "**/logback.xml"
@@ -32,15 +33,17 @@ on elapsed time, lazy load `../include/java/test-time.md`.
 When writing or reviewing Java code, including tests, that starts an external process or relies on behavior that
 can differ between operating systems, lazy load `../include/java/portability.md`.
 
-When writing or reviewing a Java declaration whose type is `Optional`, or a call that passes `Optional` to a method or
-constructor, lazy load `../include/java/optional.md`.
+When writing or reviewing a Java declaration of `Optional`, passing one to a method or constructor, or handling an
+`Optional` result, lazy load `../include/java/optional.md`.
 
-When declaring a Java field, record component, parameter, return type, local variable or collection element that holds
-a filesystem path, or changing its type, lazy load `../include/java/paths.md`.
+When declaring or changing the type of a Java field, record component, parameter, return type, local variable or
+collection element that holds a filesystem path, or writing or reviewing path conversions, comparisons or combinations,
+lazy load `../include/java/paths.md`.
 
 When writing or reviewing Java code, including a test, that obtains a class or member by name, invokes or reads a
-member through `java.lang.reflect` or a `MethodHandles` lookup, calls `setAccessible`, or needs non-public behavior of a
-class in another package, lazy load `../include/java/reflection.md`.
+member through `java.lang.reflect` or a `MethodHandles` lookup, calls `setAccessible` or `trySetAccessible`, opens a
+package for reflection within the project, or needs non-public behavior across packages or modules, lazy load
+`../include/java/reflection.md`.
 
 When adding or changing a public or protected declaration in a package that a `module-info.java` exports, changing a
 module's `exports` or `requires transitive` directives, or resolving a warning that a type is not exported from a
@@ -57,7 +60,7 @@ When writing or reviewing Java code, including a test, that reads a resource by 
 `getResourceAsStream` from a module that has a `module-info.java`, or that gets `null` from such a lookup, lazy load
 `../include/java/module-resources.md`.
 
-When creating or closing a `PipedInputStream` or waiting for a reader that uses one, lazy load
+When creating or closing either end of a `PipedInputStream` connection or waiting for its reader, lazy load
 `../include/java/piped-input-stream.md`.
 
 When writing or reviewing Java control flow that classifies a value against named alternatives, lazy load

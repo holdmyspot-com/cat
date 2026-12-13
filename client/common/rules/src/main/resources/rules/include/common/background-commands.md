@@ -12,8 +12,8 @@
 	in a wait cannot take the place of the real report.
 <!-- After the user forced Claude to restart to refresh the CAT plugin cache, the agent left its stopped background shells and
      subagents idle until the user asked whether they had to ask for a restart. -->
-- A background command or subagent that a Claude restart, a lost connection or a machine sleep ended while its result
-	was still needed starts again without the user having to ask, so that the user does not find the work idle.
+- After an interruption, recover needed work without duplicating a running operation, discarding verified progress
+	or repeating an irreversible effect. Resume automatically when authorized.
 
 ## Guidance
 
@@ -22,7 +22,8 @@ background for you.
 
 Give a command that may take longer than the tool's default time limit, such as a full build or a complete test suite,
 the longest time limit that the tool allows, so that it ends in the foreground. When it may take longer than that
-limit, start it in the background yourself and wait for its completion notice before you use its result.
+limit, use a background operation whose completion you can observe through a notice or a wait on its handle. If the
+harness offers neither, keep the command attached and wait on the original tool session. Use only a terminal result.
 
 When the harness moves a running command into the background, that command is still yours. Before you start the same
 command again, wait for the moved one to end or stop it by its process ID; never leave the first one running.
@@ -54,17 +55,19 @@ infer that it has finished from a process listing: a listing such as `pgrep` can
 the sandbox, and it can report a finished run as running and the reverse. Have the wrapper write the exit status as the
 last line of the log, and read that line.
 
-## After a Restart Ended Background Work
+## Recover Interrupted Work
 
 When a notice says that a background command, a monitor or a subagent "didn't finish before the previous session
-ended", or a restart, crash or sleep otherwise ended it, treat that notice as the cue to restart it on the first turn
-that follows, before any other work and without asking the user. List what was running, and for each item decide
-whether its result is still needed.
+ended", or a restart, crash or sleep interrupted work, recover it on the first turn that follows, before other work
+and without asking again. List what was running and decide which results are still needed. Check the original
+operation's status and effects before launching a replacement. Reuse a verified result, rejoin live work and resume
+interrupted work from verified progress when supported. If the outcome is unknown, reconcile it before a retry that
+could duplicate an effect.
 
-- For a command whose result is still needed, start it again in the background as a new command from its beginning,
-	because a partial result is not a result. Take its program path from what is installed now: a restart often follows an
-	update, and the old path can be gone.
-- For a subagent that the restart stopped, expect that it cannot be resumed with a message. Start a new subagent in the
+- For a stopped command still needed that cannot resume, restart it from the beginning when safe, using the
+	background guidance above. A partial result cannot establish completion. Take its program path from what is
+	installed now. A restart often follows an update, and the old path can be gone.
+- When a stopped subagent cannot resume and delegation remains authorized, start a new subagent in the
 	same working folder, tell it that an earlier agent was cut off, and tell it to read that folder's committed and
 	uncommitted changes, treat them as unreviewed, keep what is right and continue.
 - Do not repeat an effect that the stopped work may already have finished and that cannot be undone, such as a push, a

@@ -8,8 +8,10 @@
 
 ## Guidance
 
-For a prompt file, write first for the agent that executes it. The agent must be able to identify exactly when
-the guidance applies, what it must do, and what result lets it continue or stop. A user reviewing the same file must be
+For a prompt file, write first for the agent that executes it. Read the delivered text with only the information the
+agent has when it must act. Put the condition before the action it controls. If outcomes differ, state what the agent
+can observe to choose each branch and what to do if the evidence is missing. The agent must be able to identify
+exactly when the guidance applies, what it must do, and what result lets it continue or stop. A user reviewing it must be
 able to check that trigger, action, and result without translating project shorthand. Do not replace an executable
 instruction with a friendly summary, and do not hide the instruction behind language that only an agent can interpret.
 

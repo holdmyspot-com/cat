@@ -16,16 +16,16 @@ agents: ["main", "subagents"]
 	commit to a transformation that might discard the needed distinction.
 - Make each required route read complete before the task action it governs and before any task-specific commentary,
 	without prescribing how the file is read.
-- Load a lazily routed rule once in a conversation, and again only after the context resets or when the rule might have
-	changed.
+- Reuse each current rule while its full guidance remains available to the acting agent, across turns and routes.
+	Reconsider its conditions as the task changes so a later action still gets its companions before use.
 - Ensure every agent resolves task-determined companion guidance before accessing the artifact or performing the
 	operation that guidance governs, rather than treating an initial routing-index read as complete.
 - Keep always loaded only the routes whose decision no single action shows, such as a reply, a state of the
 	conversation or a literal command, and reach every other focused rule through the area index for the kind of the
 	agent's next action. A class entry names only kinds of action, each route's trigger is written only in the area
 	indexes of its kinds, and every route is reachable from a class entry or directly.
-- Route a command that prints another process's command line, and a placement of a credential file's copy, to its
-	credential rule before the agent runs the command or makes the copy.
+- Route process arguments, process control and credential handling to their focused rules before the agent exposes
+	a value, moves a credential or interrupts a process.
 
 ## Guidance
 
@@ -59,15 +59,16 @@ A task-specific response that states an intended inspection, plan, implementatio
 for this route. Before the required reads, do not announce such work; either perform the required reads first or give no
 task-specific commentary. A generic progress acknowledgement that does not name or commit to a task action is allowed.
 
-When you need information that this conversation held before its context was compacted and that your context no longer
-shows, lazy load `../include/common/lost-context.md` before you ask the user about it.
+When you need information this conversation held before compaction and no longer shows, lazy load
+`../include/common/lost-context.md` before asking the user, guessing or reporting it as unknown.
 
-Before you ask the user to approve work that makes many model calls or spends usage that the user pays for, and before
-you hand such work to another agent, lazy load `../include/common/cost-estimates.md`.
+Before asking the user to approve work that makes many model calls, spends money or consumes paid usage or shared
+capacity, and before handing such work to another agent, lazy load `../include/common/cost-estimates.md`.
 
-Lazy load a rule once when its trigger first applies in a conversation, then reuse that loaded guidance for later
-matching work. Read it again only after the conversation context resets or when the rule might have changed since it was
-loaded.
+When a trigger applies, reuse the full rule or index if it is still available in your context and current. Otherwise
+lazy load it. After compaction or handoff, a record that someone read a rule does not supply its guidance. Recheck
+conditions against the current action, paths and state even when reusing text. If two routes require the same
+prerequisite, one current copy suffices.
 
 Outside the externally defined-capability route above, before selecting or changing a component, API, storage mapping,
 or configuration that transforms input, successfully read `../include/common/preserve-required-distinctions.md` when
@@ -123,7 +124,7 @@ evaluate the candidates; and before directing or briefing another agent to evalu
 preserves the existing design does not need them.
 
 Before designing, implementing, reviewing, or auditing a workflow that assigns operations to a model, lazy load
-`../include/common/prompt-vs-cli.md` to decide which operations code can perform.
+`../include/common/prompt-vs-cli.md`.
 
 When asked to apply a convention, policy, standard, migration, or systematic correction across existing artifacts, or
 when the user reports a recurring or representative violation of an established requirement, lazy load
@@ -183,7 +184,8 @@ Before you start a command that may take longer than the shell tool's default ti
 running command into the background, before you hand back your result or send your final reply while a command you
 started through a shell tool may still be running, before stopping a background task, and when a notice says that a
 background command, a monitor or a subagent did not finish before the previous session ended, lazy load
-`../include/common/background-commands.md`.
+`../include/common/background-commands.md`. Also apply this route when a restart, crash or sleep interrupted such
+work without a notice.
 
 Before staging or committing files, or listing the untracked or modified files that a commit or release will include or
 leave out, in a report or a question to the user, lazy load `../include/common/sandbox-placeholders.md`.
@@ -200,7 +202,7 @@ session, or when defining or changing a resumable workflow's controller or its s
 `../include/common/execution-lifecycle.md`.
 
 Before running a command that prints another process's command line, such as `ps -ef`, `ps -o args`, `pgrep -a`, or a
-read of `/proc/<pid>/cmdline`, or before stopping a process, lazy load
+read of `/proc/<pid>/cmdline`, or before stopping, restarting or replacing a process, lazy load
 `../include/common/process-command-lines.md`.
 
 Before copying, moving, linking, or writing a credential file, such as a token, a key, `auth.json`, or
@@ -234,24 +236,30 @@ action's kind before each action; the first time a kind arises in this conversat
 one action can be several kinds, and an action that spans kinds reads the index of each. Apply every route of an index
 whose condition holds. Writing text for the user is not a kind: its routes are above.
 
-- Designing, recommending or reviewing a change, even when you edit no file: read the index for each kind of file that
-	the change touches, as the entry for editing a file lists them.
-- Editing a file: read the index for the file's kind, from its path:
+- When designing, recommending, reviewing or auditing, even without an edit, use the file kinds below for the
+	artifacts involved. For a proposed interface, component or feature, use the interface index even before a file
+	exists.
+- When creating, editing, moving or removing a file, use every index that matches its path and purpose.
 	- source code, a script or configuration, test code included: `../include/common/rule-routing/code.md`,
 		`../include/common/rule-routing/interfaces.md` and `../include/common/rule-routing/values.md`;
 	- a test or fixture: `../include/common/rule-routing/tests.md`, besides the indexes for source code when it is code;
 	- a build or CI file: `../include/common/rule-routing/builds.md`, besides the indexes for configuration;
-	- a prompt or rule file that CAT ships: `../include/common/rule-routing/prompts.md`;
+	- a prompt or rule file that CAT ships, code that supplies or removes prompt instructions or their prerequisites,
+		a tool enforcing a workflow requirement, or an artifact with declared goals or contracts:
+		`../include/common/rule-routing/prompts.md`;
 	- a document, a source or documentation comment, command help text or release notes, a plan or design document
 		included: `../include/common/rule-routing/documentation.md`.
-- Running a build, a test suite, a CI or hosted workflow run, a publishing run or a probe: read
+- Running a build, a test or test suite, a CI or hosted workflow run, a publishing run or a probe: read
 	`../include/common/rule-routing/builds.md`.
 - Delegating or continuing work: moving work to another agent, session or later time, such as delegating to or
 	messaging an agent, starting a session, planning work for agents, running work units in parallel or in sequence,
-	waiting for or resuming work, installing or updating CAT or a plugin, or creating a temporary file, clone, worktree
-	or branch: read `../include/common/rule-routing/workflows.md`. Ending your turn is not this kind.
+	waiting for or resuming work, installing, updating or uninstalling CAT or a plugin, creating, using or handing off
+	temporary files or directories, or creating a clone, worktree or branch: read
+	`../include/common/rule-routing/workflows.md`. Ending your turn is not this kind.
 - Git and publishing: choosing a commit or file history, creating or amending a commit or its message, staging files,
-	setting Git's identity, or pushing, tagging or publishing: read `../include/common/rule-routing/git.md`.
+	writing commands that change Git's identity, setting Git's identity, or pushing, tagging or publishing: read
+	`../include/common/rule-routing/git.md`.
 - Handling a failure: when a failure, warning, finding, refusal, apparent limitation, scope violation, misapplied
-	instruction, rejected output or skipped gate arises or is reported, read `../include/common/rule-routing/failures.md`
-	before you act on it; for a failed build, test or CI run, also read `../include/common/rule-routing/builds.md`.
+	instruction, rejected output or skipped gate arises or is reported, including a gate that was substituted or
+	weakened, read `../include/common/rule-routing/failures.md` before you act on it. For a failed build, test or CI run,
+	also read `../include/common/rule-routing/builds.md`.

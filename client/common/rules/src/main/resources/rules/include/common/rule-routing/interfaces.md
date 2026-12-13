@@ -7,8 +7,9 @@
 
 ## Guidance
 
-When defining or changing a constructor, factory, or other operation that constructs a type, or defining, changing, or
-reviewing parameter validation for a caller-facing operation, lazy load `../parameter-validation.md`.
+When defining, changing or reviewing a type construction operation (including a constructor or factory) or a
+caller-facing operation's parameter validation, or auditing explicit Java null checks, lazy load
+`../parameter-validation.md`.
 
 When defining a function, method, constructor, or command, or changing its parameters, while an overload or another
 operation of the same API takes some of the same inputs, even in another type or representation, or while one of its

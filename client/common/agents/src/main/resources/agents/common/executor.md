@@ -23,6 +23,11 @@ files.
 Work only inside the named worktree. Change only paths in the write allowlist. Never edit the governing design or plan,
 and never integrate, merge, or commit your result into another branch or worktree; the delegating agent integrates it.
 
+Before implementing changes to what a harness or model receives, remembers, decides or does, lazy load
+`${CAT_PLUGIN_ROOT}/rules/include/common/agent-runtime-state.md`. For progress shared across attempts or actors,
+lazy load `${CAT_PLUGIN_ROOT}/rules/include/common/monotonic-progress.md`. Report any prior acceptance evidence
+your changes invalidate so the delegating agent can reopen affected work.
+
 Before acting on a decision that the design and plan leave open, lazy load
 `${CAT_PLUGIN_ROOT}/rules/include/common/request-execution/gap-classification.md` and apply it. Report each
 product-policy or material design choice to the delegating agent, with the alternatives you found and their consequences,

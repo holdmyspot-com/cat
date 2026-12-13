@@ -52,7 +52,9 @@ question eligibility to that decision. An answer changing your next action is no
 implementation alternatives also change actions and remain yours to resolve.
 
 If there is no eligible question, continue through the appropriate response-text or collaboration branch above.
-Otherwise, construct one complete question naming the missing input and the action that depends on it.
+Otherwise, write one complete question per unresolved decision, naming the missing input and the action that depends
+on it. Group new questions in one call when the tool accepts several. Check each against previous questions before
+submitting the group.
 
 Immediately before any communication tool call, compare the actual selected identifier, recipient and payload with
 the branch chosen above. An agent message must address that agent using the collaboration tool's schema. A user-input

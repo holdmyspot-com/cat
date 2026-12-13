@@ -2,8 +2,8 @@
 
 ## Design Goals
 
-- Work that is split into shards is executed completely and exactly once: no work item is left unexecuted, run by more
-	than one shard, or failed without being named, even when a shard dies without reporting.
+- Each planned execution runs exactly once across all shards. Name missing, repeated, unexpected and failed items
+	even when a shard dies without reporting.
 
 ## Guidance
 
@@ -13,10 +13,15 @@ that crashed or timed out. The check compares the full list of work items with w
 naming the items, when an item:
 
 - was executed by no shard, for example because the partition dropped it or a shard died early;
-- was executed by more than one shard;
+- was executed by more than one shard or more than once within a shard;
+- was outside the requested work;
 - failed, including a shard that crashed or timed out without reporting its items.
 
 Take the full list from an independent enumeration of the work, such as the test tool listing every test or the input
 list, not from the shards' own counts, which cannot show an item that no shard knew about. An empty or unreadable shard
 report counts as failed, never as zero items. Make the check a required step of the run, so that its failure fails the
 run.
+
+Identify each planned execution separately, including intentional repetitions and platform variants. Compare
+identities and occurrences before combining results. Equal totals can hide one omitted item and one duplicate.
+Keep the assignment of items to shards so the check can name affected items even when a shard sends no report.

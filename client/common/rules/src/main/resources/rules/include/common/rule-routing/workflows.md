@@ -24,11 +24,13 @@ When creating, using, or handing off temporary files or directories, lazy load `
 Before you start or request a new agent session yourself, for example to test a plugin or a fresh installation in a
 separate session, including from inside a nested session, lazy load `../harness-runners.md`.
 
-Before installing, updating or uninstalling CAT or any plugin, lazy load `../install-running-work.md`.
+Before installing, updating or uninstalling CAT or any plugin, lazy load `../install-running-work.md`. Include
+repairs and reinstalls that can replace an installation.
 
 When a task needs a state change that something else produces, such as a hosted build finishing, a background process
 exiting, a subagent returning, another session's turn ending, or a file or log gaining an expected line, lazy load
-`../external-waits.md` before you check that state, poll it, sleep or continue other work.
+`../external-waits.md` before you check that state, poll it, sleep or continue other work. Skip this route when one
+call already returned the required result. A job submission receipt alone does not establish job completion.
 
 When defining, changing, executing, retrying, or resuming a workflow with progress handoff, retry, or resumption, or
 before launching independent work units, such as subagents or background runs, whether they would run concurrently or

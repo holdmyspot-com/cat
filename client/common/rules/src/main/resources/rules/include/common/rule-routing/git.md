@@ -13,7 +13,8 @@ When locating or selecting a Git commit, file history, or change to amend, backp
 When creating or revising a Git commit message, lazy load `../commit-messages.md`.
 
 Before running a command that sets, unsets or overrides Git's author or committer identity, or after a commit fails
-because Git has no configured identity, lazy load `../git-identity.md`.
+because Git has no configured identity, lazy load `../git-identity.md`. Also apply this route when writing such a
+command, including in a test fixture or throwaway repository.
 
 Before starting a run of a workflow that publishes, such as by pushing a release tag or dispatching a deployment, lazy
 load `../publishing-workflows.md`.

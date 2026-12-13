@@ -10,6 +10,8 @@ depends-on:
 	terminal acceptance state through one authoritative, evidence-backed transition record. Each accepted transition
 	preserves or advances verified state, or explicitly invalidates only the affected state with its reason and
 	replacement path; stale, duplicate, or conflicting work cannot replace verified progress.
+- Preserve valid results through interruption and input changes without publishing stale outputs or repeating effects
+	whose outcome is unknown.
 - Complete independent work units with the highest verified bounded concurrency that preserves their isolated state,
 	evidence, and failure visibility rather than serializing them without a dependency, and start each unit's next stage
 	when that unit's own input is ready.
@@ -33,8 +35,16 @@ stale, duplicate, or conflicting results without overwriting unaffected verified
 Use a queue, single orchestrator, lease, append-only ledger, compare-and-set record, or another mechanism that provides
 these observable guarantees; do not require a particular mechanism when the workflow does not need it. Before an actor
 treats work as assigned or complete, it must retrieve the durable record and verify the stated evidence. On retry or
-resumption, reuse every verified completed unit and continue only with the next unverified, unclaimed, or explicitly
-invalidated or reassigned unit.
+resumption, reuse verified units whose determining inputs and acceptance conditions still match and whose required
+outputs remain intact. Resume only eligible work under a current assignment. Trace lost validity through dependent
+results up to terminal acceptance. Preserve independent results. For example, if a report combines A and B and A's
+source changes, retain B, reopen A and the report, and reject a late result for the old A.
+
+Protect publication itself. A stale worker must not overwrite a shared output before its status update is rejected.
+For example, stage outputs separately and make them visible only through the accepted transition. Check interruption
+on both sides of publication. If an external effect might have succeeded before its receipt was recorded, reconcile
+with the destination or replay under a guaranteed idempotency key. If neither is possible, mark the outcome unknown
+and block dependent work until resolved. Never infer from a missing receipt that the effect failed.
 
 When a workflow evaluates, compares, certifies, or otherwise reuses a result, record the complete evaluation identity
 before work that can change its inputs begins. The identity includes every candidate, delivered guidance bundle, input

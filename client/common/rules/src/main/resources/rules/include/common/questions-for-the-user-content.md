@@ -11,9 +11,8 @@
 	that produced it and can correct it, instead of offering only ways around it.
 <!-- An agent offered a choice among options, one of them switching the sandbox off, and guessed at why a launch was
      refused, without reading the check that refused it or the settings it depends on. -->
-- When offering options for a step that an environment refusal blocks, establish what produced the refusal first,
-	without presenting a guess as its cause and without offering to switch off the refusing check before the cause is
-	known.
+- When the environment refuses an operation, distinguish confirmed causes from unknowns before offering options.
+	Offer no bypass while the cause is unknown.
 <!-- The user asked for more context on a question that named only a decision label and "awaiting ruling". -->
 - Give each question the context the user needs to answer it without reopening the work: what the item is, why it is
 	open, what each alternative changes, and what happens if it stays unanswered.
@@ -31,8 +30,9 @@ concrete alternatives, their consequences, and your recommendation. A question a
 when that information is needed to settle such a decision.
 
 Open each question with the context before the alternatives: what the item is in plain terms, the situation that
-raised it, what the user already settled that bears on it, and what each answer changes in the work or product. A
-question that names only a label, such as "provisional, awaiting your ruling", or that restates an alternative without
+raised it, what the user already settled that bears on it, and what each answer changes in the work or product.
+Say what waits for the answer and what can proceed independently. A question that names only a label, such as
+"provisional, awaiting your ruling", or that restates an alternative without
 the situation behind it, does not give the user enough to answer. When the user asks for more context, explain the item
 from its origin instead of rewording the question, and keep that fuller form for later questions.
 
@@ -71,9 +71,10 @@ Do not ask a question as soon as it arises when others are about to follow. When
 ask the questions you have without searching for more; otherwise continue independent work while the user answers.
 When the answers raise further eligible questions, ask those together in one reply as well.
 
-When an eligible question arises while earlier ones are still unanswered, ask it in the same message as every question
-that is still open, restating each in full, rather than in a message of its own. Do not repeat an open question in a
-progress report; ask the open questions again together only when the work that does not depend on them has run out.
+When another eligible question arises, group it with all open decisions and give the full context for each. If an
+earlier question is still pending in a user-input tool, identify it as pending and submit only the new questions.
+Do not repeat open questions in progress reports. When independent work runs out, restate outstanding questions
+together in a reply only if the user has no pending way to answer them.
 
 When the user asks whether you have any questions, apply Request Execution's question eligibility and ask every
 unresolved eligible question. An invitation to ask questions does not transfer implementation decisions to the user.

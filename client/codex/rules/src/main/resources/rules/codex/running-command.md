@@ -6,7 +6,7 @@
 	that is still running that a file is empty or that the command printed nothing.
 - Make an agent wait for a command that is still running to end, rather than answer from its output so far or abandon
 	it.
-- Make an agent act at once on a command that has ended, including one that ended with empty output.
+- Make an agent act at once on a command that has ended, distinguishing a silent command from a silent last read.
 
 ## Guidance
 
@@ -16,8 +16,8 @@ that long on a busy machine, so the output that comes back can be empty or cut s
 
 The result tells you whether the command has ended:
 
-- It has ended when the result has an `exit_code`, which text output shows as `Process exited with code N`. Its output
-	is complete.
+- It has ended when the result has an `exit_code`, which text output shows as `Process exited with code N`. Check that
+	code for success or failure. The command has finished producing output, but saved parts can still need reading.
 - It is still running when the result has no `exit_code` and has a `session_id` instead, which text output shows as
 	`Process running with session ID N`. Its output so far may be empty or partial, and it says nothing about what a file
 	holds or what the command will print.
@@ -33,5 +33,5 @@ only the output printed since the previous call, so join the parts in order. Do 
 do not start the same command again instead of waiting. When an `exec` result says `Script running with cell ID N`,
 the script itself is still running; call `wait` with that `cell_id` in the same way.
 
-When a result has an `exit_code` and empty output, the command has ended and printed nothing: rely on that without
-waiting further.
+Stop waiting as soon as you receive an `exit_code`. If the final read is empty, keep any output from earlier reads.
+Only when all reads were empty did the command print nothing.

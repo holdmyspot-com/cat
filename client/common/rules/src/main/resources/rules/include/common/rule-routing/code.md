@@ -64,6 +64,7 @@ operation does not bound, such as a log, export, journal, or user-supplied data,
 When writing or changing a shell, batch or PowerShell script that starts another program for its caller, such as a
 launcher, a wrapper, a shim or a hook script, lazy load `../launcher-environment.md`.
 
-When writing or changing code that logs or prints a diagnostic, lazy load `../log-content.md`.
+When writing or changing code that logs or prints a diagnostic, lazy load `../log-content.md`. This includes routine
+event logs even when no error occurred.
 
 When editing source code or configuration, lazy load `../semantic-blank-lines.md`.

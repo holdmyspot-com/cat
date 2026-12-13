@@ -21,12 +21,17 @@ depends-on:
 
 ## Guidance
 
-### Outcome and Invariant Derivation
+### Work Backward From the Outcome
 
-Use backward design and iterative generalization together before recommending or designing a change; neither is complete
-without the other. Start with the observable behavior and acceptance evidence, repeatedly derive the concrete directly
-achievable preconditions, then reverse them into an executable sequence. Choose the smallest reliable change that meets
-those conditions and the established invariant while preserving every required constraint.
+Before recommending or designing a change, use both backward design and iterative generalization.
+
+1. State the terminal observable outcome and the evidence that would establish it.
+2. For each piece of evidence, ask what must already be true to produce it. Repeat for each prerequisite until you
+	reach facts you can verify or actions the responsible actor can take with the available inputs and authority.
+3. Check the scope by iterating over cases as described below. If a case changes the outcome or its prerequisites,
+	revisit the affected steps.
+4. Put the prerequisites in execution order. Trace the sequence forward to the evidence and choose the smallest
+	reliable change that satisfies the shared requirement and every retained constraint.
 
 This applies to code design as well as prompts and workflows. Before choosing a public API, representation, component
 boundary, lifecycle, failure behavior, or concurrency policy, derive the caller-observable result and acceptance
@@ -44,19 +49,22 @@ recommending, adopting, extending, or editing it, including when the user only a
 adopted. Derive the outcome each candidate serves and test it against an analogous and a dissimilar case; do not judge
 a candidate only by its overlap with existing rules.
 
-### Iterative Generalization and Scope
+### Test the Scope Against Further Cases
 
-Treat Iterative Generalization as a design gate, not a label for an already chosen solution. Before selecting a rule,
-scope, recommendation, or implementation, state the minimum concrete case; test the proposed invariant against the next
-meaningful analogous case and a relevant dissimilar case; and generalize only the invariant shared by those cases.
+Before selecting a rule, scope, recommendation or implementation, start with the smallest concrete case. State what
+decision the case requires and the condition that makes it necessary. Test that condition against the next meaningful
+analogous case that needs the decision and a relevant dissimilar case that does not. The invariant is the requirement
+that covers the first two without imposing their action on the third.
+
 Revise the invariant when either case exposes an unsupported assumption, then repeat with the next meaningful case
 whenever it could change the scope. At each generalization, verify that the result covers the evidence, does not impose
 unrelated obligations, and survives relevant boundary and dissimilar counterexamples. Do not select a candidate until no
 examined meaningful case changes the invariant or its scope. Treat the original concrete case as a regression acceptance
 check: the generalized guidance must still prescribe the decisions or checks needed to prevent that case. If the
 required cases cannot be identified, investigate them before designing; do not replace the missing iteration with a
-narrower example-based solution or a downstream guard. Select the most general abstraction that satisfies the goal,
-preserves the acceptance evidence, and excludes relevant counterexamples without imposing unrelated obligations. When
+narrower example-based solution or a downstream guard. Choose the most general abstraction that preserves the goal
+and acceptance evidence. Cover every case that shares the deciding condition, regardless of its incidental details.
+Keep the condition narrow enough to exclude counterexamples. When
 the available cases or evidence do not prove that a broader, merged, or shorter statement preserves every existing
 reader decision, retain the narrower existing statement and report the candidate improvement; do not infer that similar
 wording permits a generalization.

@@ -11,18 +11,21 @@
 
 ## Guidance
 
-This rule applies before you ask for approval of work that makes many model calls or spends usage that the user pays
-for, such as a measurement, a replay, a campaign or a batch of delegated sessions, and before you hand such work to
-another agent.
+Apply this rule before requesting approval for work that makes many model calls, spends money or consumes paid
+usage or shared capacity, and before delegating such work. Examples include measurements, replays and campaigns.
 
 Count the inputs that the work will process: list the stored items, read the number from the record, or run the
 selection and count its result. Do not estimate the count from memory or from an earlier report. Multiply the count by
-the calls each item needs and by the cost of a call of each model, and state in the approval request the count, the
-number of calls, the models and the expected cost, with its basis.
+the calls each item needs and by the cost of a call of each model. State the count, models, calls, expected cost and
+basis in the request. For other resources, use their actual units and rates. Identify variable costs, retries and
+any unknown rates explicitly. An unknown cost cannot be counted as zero.
 
 Write the brief so that its scope and the estimate agree: when the brief selects items by a phrase such as "all of
 them", the estimate covers every item that phrase selects. When the count is not known before the work starts, ask the
 delegate to count first and stop before the first paid call, and ask the user for approval with that count.
 
-State a limit in the brief: the delegate stops and reports when its calls or cost reach 1.5 times the approved figure.
-When the work needs more than the figure, ask the user before you continue, and say why the estimate was wrong.
+State the approved limits in the brief. Count completed and outstanding work across delegates and retries against
+the same limits. Before starting work that would exceed one, stop and ask for approval of the increase, explaining
+why the estimate was wrong. Require the delegate to stop and report immediately on detecting an overrun. Keep the
+emergency stop at 1.5 times the approved calls or cost in the brief even if accounting is delayed. That threshold
+never authorizes extra spending.
