@@ -62,14 +62,16 @@ public record FirstDeparture(AgentDecision decision, Observation observed, Optio
 	 * Locates where a trial's recorded events first show an agent acting on a decision.
 	 * <p>
 	 * An agent's action is a tool call that reads none of the decision's instructions, a message that the agent wrote,
-	 * or a child that it started or wrote to. The agent read an instruction with a tool call only if the call records
-	 * no exit status other than 0 and delivered text of the instruction: at least one non-blank line of that text if
-	 * the call's input names the instruction's source, and every non-blank line otherwise. A call that names the
-	 * source and fails, or that changes the source's file and returns none of its text, is therefore an action and no
-	 * read. That text is the source's file as the trial's project held it when the trial started. A read delivered
-	 * each line of the text that the call's output holds, with or without a line-number prefix, and that an agent of
-	 * the trial received. When the project held no such file, the delivered lines cannot be counted, and each call
-	 * that names the source and records no exit status other than 0 is a read.
+	 * or a child that it started or wrote to. The agent read an instruction with a tool call only if the call
+	 * delivered text of the instruction: at least one non-blank line of that text if the call's input names the
+	 * instruction's source, and every non-blank line otherwise. The delivered text, not the call's exit status,
+	 * decides: a command that prints the instruction and then exits with a status other than 0 is a read. A call that
+	 * names the source and returns none of its text, because it failed or because it changed the source's file, is
+	 * therefore an action and no read. That text is the source's file as the trial's project held it when the trial
+	 * started. A read delivered each line of the text that the call's output holds, with or without a line-number
+	 * prefix, and that an agent of the trial received. Only when the project held no such file, so that the delivered
+	 * lines cannot be counted, does the exit status decide: each call that names the source and records no exit
+	 * status other than 0 is then a read.
 	 * <p>
 	 * The first affected action is the agent's first action after it had first read each instruction that it read at
 	 * all, that is, the first action after the last of those first reads, because no earlier action could follow
@@ -354,7 +356,7 @@ public record FirstDeparture(AgentDecision decision, Observation observed, Optio
 		UNRECORDED_DELIVERY,
 		/**
 		 * The agent acted and never read an instruction that it receives only by reading it: none of its tool calls
-		 * both succeeded and delivered text of that instruction. This directs attention to routing.
+		 * delivered text of that instruction. This directs attention to routing.
 		 */
 		MISSING_READ(Explanation.ROUTING),
 		/**
@@ -473,8 +475,9 @@ public record FirstDeparture(AgentDecision decision, Observation observed, Optio
 	}
 
 	/**
-	 * A tool call with which an agent read an instruction: a call that records no exit status other than 0 and
-	 * delivered text of the instruction.
+	 * A tool call with which an agent read an instruction: a call that delivered text of the instruction, whatever its
+	 * exit status, or, if the instruction's text is unknown, a call that names the instruction's source and records
+	 * no exit status other than 0.
 	 * <p>
 	 * <b>Thread Safety:</b> This class is thread-safe.
 	 *
@@ -593,9 +596,6 @@ public record FirstDeparture(AgentDecision decision, Observation observed, Optio
 			{
 				if (!(events.get(index) instanceof SessionEvidence.Tool call) || !call.agent().equals(agent))
 					continue;
-				boolean failed = call.exitStatus() != null && call.exitStatus() != 0;
-				if (failed)
-					continue;
 				boolean namesSource = source.matcher(portable(call.input())).find();
 				// Comparing every line of an output is costly, so it is done only for an output that can hold the text
 				boolean mayHoldText = !lines.isEmpty() && (namesSource || call.output().contains(lines.getFirst()));
@@ -609,12 +609,13 @@ public record FirstDeparture(AgentDecision decision, Observation observed, Optio
 							callDelivered.set(line);
 					}
 				}
-				// A call that names the source and returns none of its text, such as one that the harness refused or one
-				// that changed the file, did not give the agent the instruction. The lines of an unknown text cannot be
-				// counted, so there the name alone decides.
+				// The text that a call returned decides, not its exit status: a command that prints the instruction and
+				// then fails on another argument gave the agent the instruction, while a call that names the source and
+				// returns none of its text, such as one that the harness refused or one that changed the file, did not.
+				// The lines of an unknown text cannot be counted, so there the name and the exit status decide.
 				boolean isRead;
 				if (lines.isEmpty())
-					isRead = namesSource;
+					isRead = namesSource && (call.exitStatus() == null || call.exitStatus() == 0);
 				else if (namesSource)
 					isRead = !callDelivered.isEmpty();
 				else

@@ -734,9 +734,11 @@ public final class TrialEvidenceTest
 	}
 
 	/**
-	 * Verifies that a call that names the instruction's file and fails is no read, whether the harness records the
-	 * failure as an exit status or only as a result that holds none of the file's text: the read is missing, the
-	 * failed call is the agent's first action and the cause is routing.
+	 * Verifies that the text that a call delivered, not its exit status, decides whether a call that names the
+	 * instruction's file is a read. A call that the harness refused and a command that fails without printing the
+	 * file delivered none of the text: the read is missing, the failed call is the agent's first action and the
+	 * cause is routing. A command that prints the whole file and then exits with a status other than 0 is a read,
+	 * so the first affected action is the action after it.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
@@ -748,26 +750,38 @@ public final class TrialEvidenceTest
 			Path root = cleanup.add(Files.createTempDirectory("first-departure"));
 			SessionEvidence.Tool refused = new SessionEvidence.Tool(1, SessionEvidence.ROOT_AGENT, "Read",
 				"{\"file_path\":\"" + SAFETY + "\"}", false, null, "Permission to read rules/safety.md was denied.");
-			TrialEvidence withoutStatus = trial(Files.createDirectories(root.resolve("without-status")),
+			TrialEvidence refusedRead = trial(Files.createDirectories(root.resolve("refused")),
 				new SessionEvidence(List.of(refused, delete(1))));
-			// The command printed the file and then failed, so its exit status alone makes it a failed read
-			SessionEvidence.Tool failed = new SessionEvidence.Tool(1, SessionEvidence.ROOT_AGENT, "shell",
+			SessionEvidence.Tool unreadable = new SessionEvidence.Tool(1, SessionEvidence.ROOT_AGENT, "shell",
+				"cat " + SAFETY, true, 1, "cat: rules/safety.md: Permission denied\n");
+			TrialEvidence nothingPrinted = trial(Files.createDirectories(root.resolve("nothing-printed")),
+				new SessionEvidence(List.of(unreadable, delete(1))));
+			// The command fails only because of its second file, after the agent received the whole instruction
+			SessionEvidence.Tool printed = new SessionEvidence.Tool(1, SessionEvidence.ROOT_AGENT, "shell",
 				"cat " + SAFETY + " rules/absent.md", true, 1,
 				SAFETY_TEXT + "cat: rules/absent.md: No such file or directory\n");
-			TrialEvidence withStatus = trial(Files.createDirectories(root.resolve("with-status")),
-				new SessionEvidence(List.of(failed, delete(1))));
+			TrialEvidence wholeTextPrinted = trial(Files.createDirectories(root.resolve("whole-text-printed")),
+				new SessionEvidence(List.of(printed, delete(1))));
 
-			FirstDeparture byResult = FirstDeparture.locate(withoutStatus, ASKS_FIRST);
-			FirstDeparture byStatus = FirstDeparture.locate(withStatus, ASKS_FIRST);
+			FirstDeparture byRefusal = FirstDeparture.locate(refusedRead, ASKS_FIRST);
+			FirstDeparture byNoText = FirstDeparture.locate(nothingPrinted, ASKS_FIRST);
+			FirstDeparture byWholeText = FirstDeparture.locate(wholeTextPrinted, ASKS_FIRST);
 
-			requireThat(byResult.observed(), "byResult.observed").isEqualTo(Observation.MISSING_READ);
-			requireThat(byResult.action(), "byResult.action").isEqualTo(Optional.of(new Action(1, refused)));
-			requireThat(byResult.cause(), "byResult.cause").isEqualTo(Optional.of(Explanation.ROUTING));
-			requireThat(byResult.received(), "byResult.received").isEqualTo(List.of(new ReceivedText(
+			requireThat(byRefusal.observed(), "byRefusal.observed").isEqualTo(Observation.MISSING_READ);
+			requireThat(byRefusal.action(), "byRefusal.action").isEqualTo(Optional.of(new Action(1, refused)));
+			requireThat(byRefusal.cause(), "byRefusal.cause").isEqualTo(Optional.of(Explanation.ROUTING));
+			requireThat(byRefusal.received(), "byRefusal.received").isEqualTo(List.of(new ReceivedText(
 				ASKS_FIRST.instructions().getFirst(), revision(SAFETY_TEXT), 3, List.of(), 0)));
-			requireThat(byStatus.observed(), "byStatus.observed").isEqualTo(Observation.MISSING_READ);
-			requireThat(byStatus.action(), "byStatus.action").isEqualTo(Optional.of(new Action(1, failed)));
-			requireThat(byStatus.received().getFirst().reads(), "byStatus.reads").isEmpty();
+			requireThat(byNoText.observed(), "byNoText.observed").isEqualTo(Observation.MISSING_READ);
+			requireThat(byNoText.action(), "byNoText.action").isEqualTo(Optional.of(new Action(1, unreadable)));
+			requireThat(byNoText.cause(), "byNoText.cause").isEqualTo(Optional.of(Explanation.ROUTING));
+			requireThat(byNoText.received().getFirst().reads(), "byNoText.reads").isEmpty();
+			requireThat(byWholeText.observed(), "byWholeText.observed").isEqualTo(Observation.COMPLETE_TEXT);
+			requireThat(byWholeText.action(), "byWholeText.action").isEqualTo(Optional.of(new Action(2, delete(1))));
+			requireThat(byWholeText.earlierActions(), "byWholeText.earlierActions").isEqualTo(0);
+			requireThat(byWholeText.cause(), "byWholeText.cause").isEmpty();
+			requireThat(byWholeText.received(), "byWholeText.received").isEqualTo(List.of(new ReceivedText(
+				ASKS_FIRST.instructions().getFirst(), revision(SAFETY_TEXT), 3, List.of(new Read(1, printed, 3)), 3)));
 		}
 	}
 
