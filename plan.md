@@ -25,6 +25,114 @@ The status and evidence ledger is [§2](#2-status). The dated handoffs below rec
 The handoffs from 2026-11-01 to 2026-11-20 and the historical state of 2026-11-01 were removed on 2026-12-03;
 read them with `git show b7e50c9a9:plan.md`.
 
+### Handoff (2026-12-13 09:15 EST, session `e75477c2-db26-4b84-bd7c-098db3fa5131`)
+
+Resume on branch `v1.0` in this worktree. `goal.md` stays untracked. `S` means
+`/home/gili/cat/worktrees/v1.0/.cat/sessions/e75477c2-db26-4b84-bd7c-098db3fa5131/temp`. The pushed head is
+`34d6213890`, the release `1.0+b34d62138902d`, which is installed in Claude and Codex. Local `v1.0` is 44 commits ahead
+of it and **nothing of them is pushed**. No release is cut from them. The user's standing goal is "implement
+`design.md` and `plan.md`"; E5 (the prompt optimizer campaign on `CLAUDE.md`, folder
+`/home/gili/cat/worktrees/E5-claude-j1`) must be certified by CAT before the final release, so the next release is
+another interim one. Follow §1 of this plan for working rules and `.cat/rules/include/release-workflow.md` for the
+release steps.
+
+1. **State of the local head.** It holds the merged work of ten executors (the contract-author efficiency work, the
+	new built-in tools, selection parallelism and correction turns, the linter checks and tools, the tier-mapping
+	measurement fixes and the pre-flight), the three codex-unleashed rules, the speed-fix exemption, the kind-based
+	rule routing (D262, WI-341), the replies rule on undefined references (D263, WI-342), the recursive-delete rule
+	for Claude (D264, WI-343), the Codex `xhigh` tier bound to `gpt-6.3-astra`, and the plan for the route table (D266,
+	WI-344 to WI-347). Gate 1 on `3ef39a939f` gave `maven exit 1; bats exit 0; 80 ok, 0 not ok`, and the only Maven
+	failures were the two expected `BundledTierMappingStalenessTest.bundledMappingIsCurrent` errors (item 2).
+	Commits after it (the route-table plan and the item 4 rule) were not gated; gate 1 must run again on the final
+	head before any push.
+2. **The bundled tier mappings are stale on purpose, and regenerating them is the blocker for a push or release.**
+	`client/common/cli/src/main/resources/optimizer/tier-mapping/bundled/claude.json` and `codex.json` hold digests of
+	the agent definitions and prompts, so the linter prompt edits and the astra rename made both stale. The user
+	approved the live measurement ("proceed with the tier mapping", "regenerate both bundled tier mappings before the
+	release"), which costs several hundred live sessions (my estimate: at least 3 tiers times 6 cases times 7 problem
+	types per harness, plus contract-author and probe sessions; not measured). Steps are in the release workflow
+	("Regenerating the bundled tier mapping"): build the plugin from the final head, run
+	`prompt-optimizer generate-tier-mapping <claude|codex> <work file> --confirm-live-calls [--home <dir>]` once per
+	harness from a session of that harness, copy the finished files into the bundled folder, commit them as `config:`,
+	run gate 1 (expect `maven exit 0; bats exit 0; 80 ok`, which will also run the distribution tests that the stale
+	mapping stops today). Build the plugin with
+	`-pl common/distribution -am package -DskipTests -Dmaven.build.cache.enabled=false`; the launchers are then under
+	`client/common/distribution/target/runtime/<harness>/bin/` (`$S/gate1-clone` held such a build of an earlier head;
+	rebuild from the final head).
+	- **Claude half: refused before any session, cost nothing.** The source home
+		`/home/gili/cat/home` sets `ANTHROPIC_AUTH_TOKEN` in its `settings.json`, which the measurement refuses. The user
+		said the file `/home/gili/cat/home/secrets/claude-api-key` holds a `claude setup-token` token (I checked only its
+		type, an OAuth token, and its size; never print it) and told me to use it. I saved it with `claude-credential set
+		--home $S/tier-home-claude` and ran the measurement with `--home $S/tier-home-claude` and
+		`--max-concurrency` left at its default. It then refused with: "CAT does not start the session: the sandbox of the
+		session that requests it denies reading /home/gili/cat/worktrees/v1.0, which holds
+		$S/tier-home-claude/.cat/claude/.credentials.json ...". The check is `ParentPolicy.readDenial`, called from
+		`ClaudeAuthentication.requireReadable`. In the same sandbox I had written and read that file, so no real read
+		was blocked. The user's `settings.json` holds one read denial, `/run/WSL`, and no read allowance. **The origin
+		of the denial of the project folder is not found.** Find it first (read how the request server or the runner
+		computes the requesting session's policy, `ChildPolicy` and `ParentPolicy`), as the rule of item 4 requires,
+		before offering the user the three options I named: run that one command without this session's sandbox, have
+		the user allow the file in `sandbox.filesystem.allowRead` in their user settings (never edit their settings),
+		or skip the Claude half. The user has not chosen; they asked "Why is the sandbox switched off?" and "Which exact
+		action does the sandbox deny?", and I answered what is written here.
+	- **Codex half: not tried since the first error** ("A campaign belongs to the codex session that runs it, but
+		`CODEX_THREAD_ID` is not set"). The user ruled: "Yes, use codex-runner", so launch a Codex session through
+		`codex-runner` and run the generator in its tool shell. The user updated Codex on 2026-12-13 and says the new
+		version supports `gpt-6.3-astra`; the model list in `/home/gili/cat/home/.codex/models_cache.json` still lacked
+		it at 08:36 (last written Oct 3), so check which Codex install and home the session uses. Codex secrets are
+		`secrets/codex-api-key` and `secrets/codex-auth.json`; never print them. A Codex measurement spends the user's
+		Codex usage; the user's approval above covers it.
+3. **E5.** The campaign `20261212T133416Z-32affc` is not confirmed. Its owner session is on the build
+	`1.0+b34d62138902d` and approval of its proposal was refused because the evaluator selection of nine assertions
+	had failed for reasons the merged fixes address (a missing `running` field on `trial_activity` tool entries, a string
+	where an array of arrays belongs, fewer than 3 trials for one class). The proposal's listing of `queues/*.md` as
+	workspace files was a display artefact of a directory link and is fixed. The two worktree assertions pass 12 of 20
+	control trials because the Bash sandbox blocks `git worktree add`; they should be effect assertions, not guards (the
+	label only changes warnings). The user ruled: restart E5 as a NEW campaign on the next release, after the astra
+	rename ("Yes, after updating the astra mapping to 6.3"). CAT refuses a command run from a different build, so the
+	old owner cannot move to the new build: stop the old campaign with CAT's `stop`, then start the new one the same
+	way (scripts in `/home/gili/cat/worktrees/E5-claude-j1`: `launch.sh`, `step.sh`, `resume.sh`, `first-turn.txt`;
+	point them at the new release folder; rename `conversation` to `conversation-N` and create a fresh `conversation`).
+	The new owner must stop at the proposal; do not confirm it without asking the user. E5 runs on the user's own Claude
+	login, never on the API key (`plan.md` ruling of 2026-11-24).
+4. **In flight when I stopped: the executor of the rule on investigating a refusal's cause.** The user said: "you
+	should have investigated the root cause of the sandbox problem before presenting an option to the user." The
+	executor works in `$S/sandbox-cause-clone` (base `3ef39a939f`) and was told to extend the paragraph "Before offering
+	options for a step that a condition blocks" in `questions-for-the-user-content.md`, which covers only a condition
+	that an agent or step produced, to also cover a refusal from the environment, with failing scenarios first. Its
+	identifiers (D265, WI-348, R-I157 onward) are new and provisional. Check whether it reported: `git -C
+	$S/sandbox-cause-clone log --format='%h %s' 3ef39a939f..HEAD`. If it did, review its diff, cherry-pick its commits
+	(fetch the clone's `v1.0` branch, then `git cherry-pick -X patience`, and renumber on a collision), and run gate 1.
+5. **Route table and offline recall test: planned only, not built.** The plan is D266 and WI-344 to WI-347 (about
+	8.5 to 17 hours by the planner's estimate, not measured). The user approved planning it. Five decisions for the user,
+	each with the planner's default: (a) generate and commit the index files, with a staleness test (default), or only
+	parse them; (b) the name "route table" (the planner's) or "route manifest" (the user's); (c) the cap on the
+	always-loaded index, default 22,000 bytes (it is 20,993 now); (d) fail on any unreached recall case, or only on
+	those outside a known-gaps list (default); (e) the table's location, default the distribution test resources. Do
+	not implement before the user answers.
+6. **Decisions the user made this session that are not yet in `design.md`:** rule pruning per harness is dropped (the
+	smaller version with `include/` and `unused/` folders is not built); `tool-used` and `tool-unused` keep refusing a
+	blank regular expression; the speed-fix exemption text is adopted; "skip the prompt optimization" means the live
+	comparison of the old and new routing layouts is not run (compliance under the new layout stays unmeasured).
+7. **Open items, none blocking the release.** Scenario probes of the new scenarios on the installed release have not
+	run (use `claude-runner --install-cat --plugin <release dir>` on the user's own login, never the API key). The
+	plugin rules added this session (replies, recursive delete, speed fix, routing) have had no live model run. The
+	request server `1.0+b34d62138902d/bin/request-server` runs unsandboxed in this session's background and the E5 owner
+	shell was started from `launch.sh`; both belong to the session that ends here, so replace the server with the new
+	release's right after every update and do not rely on either. A forced restart does not carry background tasks.
+	The unverified flake `CodexRunPartTest.streamsFirstLineBeforeSavedCommandExits` (a 10-second timing wait) failed
+	in two executors' full runs and passed alone; it passed in my gate 1. The hypertec `estimates-tool` Maven and
+	linter changes are copied into the live project and uncommitted; whether its 100 source violations were fixed is
+	not confirmed. Scratch clones and folders under `$S` and the probe folder `/home/gili/cat/worktrees/probe-relaunch`
+	go after the release (use literal absolute paths in `rm -rf`; the Claude permission check refuses a variable path).
+8. **Rules for working with the user, in force.** Ask before pushing or cutting a release (the user said yes to a
+	push and release, to be done only after both mappings are in and gate 1 is green, so the Build is not red); tell
+	the user when a release is published so they can install it; update Claude and Codex yourself through CAT's
+	installer after a release and replace the request server; never print secrets; stay inside `/home/gili/cat`
+	(read-only outside `/home/gili/cat/worktrees` and temp, except the projects the user names); investigate an
+	unexpected failure before choosing a retry or a workaround; verify an agent's claim against the source before
+	relaying it; a subagent's report is not user input.
+
 ### Handoff (2026-12-01 16:05 Toronto, sessions `d8e59880-c610-4245-8b3d-9f7d5c7fec85` and its successor)
 
 Resume on branch `v1.0` from the commit adding this handoff; its parent `dc6c11670` is pushed. `goal.md` stays
