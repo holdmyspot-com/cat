@@ -202,6 +202,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -5685,13 +5686,13 @@ public final class OptimizerCore implements Core
 	 * evaluator's verdict both times.
 	 *
 	 * @param campaign the campaign
+	 * @param pilots the campaign's stored pilots
 	 * @return the agreements
-	 * @throws IOException if the stored pilot cannot be read
 	 */
-	private List<PilotAgreement> pilotAgreements(Campaign campaign) throws IOException
+	private static List<PilotAgreement> pilotAgreements(Campaign campaign, Collection<PilotResult> pilots)
 	{
 		List<PilotAgreement> agreements = new ArrayList<>();
-		for (PilotResult pilot : pilotFile(campaign).read().values())
+		for (PilotResult pilot : pilots)
 		{
 			for (String assertion : pilot.checkedAssertions())
 			{
@@ -7153,9 +7154,10 @@ public final class OptimizerCore implements Core
 			withSharedHoldUntil(sharedHoldUntil).withCertifiedEnvironment(deliveredEnvironment(root, campaign));
 		if (pilotUnfinished)
 			evidence = evidence.withUnfinishedPilot();
+		Collection<PilotResult> pilots = pilotFile(campaign).read().values();
 		evidence = evidence.withLint(lintReport(root, campaign)).withTokenUsage(tokenUsage(root, campaign)).
-			withAuditLog(auditLog(root, campaign)).withPilotAgreements(pilotAgreements(campaign)).
-			withCurrentEvaluators(currentEvaluators(campaign));
+			withAuditLog(auditLog(root, campaign)).withPilotAgreements(pilotAgreements(campaign, pilots)).
+			withCurrentEvaluators(currentEvaluators(campaign)).withPilots(pilots);
 		Path proposalFile = null;
 		if (proposal != null)
 			proposalFile = new ProposalTextFile(directory, scope.fileReplacer()).write(proposal);

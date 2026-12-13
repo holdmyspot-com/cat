@@ -82,6 +82,7 @@ final class ReportJson
 		remaining(root.putObject("remaining"), report.remaining());
 		tokens(root.putObject("tokens"), report.tokens());
 		OptimizationJson.write(root, report.optimization());
+		RemovalJson.write(root, report.removal());
 		reverts(root.putArray("reverts"), report.reverts());
 		addedTestCases(root.putArray("added_test_cases"), report.addedTestCases());
 		lint(root, report.lint());

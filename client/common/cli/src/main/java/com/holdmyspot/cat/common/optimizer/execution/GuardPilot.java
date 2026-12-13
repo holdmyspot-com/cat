@@ -355,7 +355,7 @@ public final class GuardPilot
 	 * @return the distinct classes in alphabetical order, without the empty class of untagged test cases
 	 * @throws NullPointerException if any of the arguments are null
 	 */
-	private static List<String> boundaryClasses(Contract contract, PromptTest test)
+	public static List<String> boundaryClasses(Contract contract, PromptTest test)
 	{
 		requireThat(contract, "contract").isNotNull();
 		requireThat(test, "test").isNotNull();

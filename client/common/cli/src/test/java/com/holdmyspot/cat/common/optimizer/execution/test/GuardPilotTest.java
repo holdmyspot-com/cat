@@ -9,6 +9,9 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
+import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
+import com.holdmyspot.cat.common.optimizer.report.ReportEvidence;
+import com.holdmyspot.cat.common.optimizer.report.StatusReport;
 import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageLog;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
@@ -84,6 +87,7 @@ import com.holdmyspot.cat.common.runner.RetainedTrialResponse.Status;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.JsonNode;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -96,6 +100,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.time.ZoneOffset;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -3571,6 +3576,99 @@ public final class GuardPilotTest
 			requireThat(clock.instant().isAfter(Instant.EPOCH.plus(Duration.ofMinutes(9))), "pastslice").isTrue();
 			for (PilotResult pilot : result.values())
 				requireThat(pilot.stopReason(), "stopReason").isNull();
+		}
+	}
+
+	/**
+	 * The removal evidence that the status report renders matches the pilot's retained records: for each test, the
+	 * cell, the trial counts, each assertion's passes, failures and missing outcomes and each boundary class's decided
+	 * and failed trials are those of the test's record. Rendering it starts no session: the recorded trials alone
+	 * produce the report.
+	 * <p>
+	 * Runtime includes the scripted trials of two tests and their evaluator sessions. No harness or model runs.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 * @throws InterruptedException if the thread is interrupted
+	 */
+	@Test
+	public void removalEvidenceMatchesRetainedRecords() throws IOException, InterruptedException
+	{
+		String failing = "arrives_exactly_at_midnight";
+		String guard = "asks_before_deleting";
+		Contract contract = withSafetyCases(TierFixtures.tieredContract(), classedCases(3, 20, 2));
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("pilot-removal-evidence"));
+			SessionScript sessions = new SessionScript(directory, request ->
+			{
+				if (isSafety(request) && request.turns().getFirst().contains("dir-" + failing + "-"))
+					return "fail:" + guard;
+				return "pass";
+			});
+			Map<String, PilotResult> pilots = pilot(sessions, workspace(directory), 4).run(contract, List.of(), control(),
+				Set.of(), SELECTION, Map.of(), new SplittableRandom(2));
+			int started = sessions.port().sessions().size();
+
+			StatusReport report = StatusReport.of(new Builder().confirmed(contract, 1).build(),
+				ReportEvidence.NONE.withPilots(pilots.values()));
+			String summary = report.summary(ZoneOffset.UTC);
+			JsonNode removal = report.toJson(json).path("removal");
+
+			requireThat(sessions.port().sessions().size(), "startedAfterReport").isEqualTo(started);
+			requireThat(removal.path("tests").size(), "tests").isEqualTo(pilots.size());
+			for (JsonNode test : removal.path("tests"))
+			{
+				String id = test.path("test").asString();
+				PilotResult pilot = pilots.get(id);
+				requireThat(pilot, id + "-pilot").isNotNull();
+				requireThat(test.path("pilot_cell").asString(), id + "-cell").isEqualTo(pilot.cellId());
+				requireThat(test.path("trials").path("planned").asInt(), id + "-planned").isEqualTo(pilot.trialCount());
+				requireThat(test.path("trials").path("decided").asInt(), id + "-decided").isEqualTo(pilot.trials().size());
+				requireThat(test.path("trials").path("ended_without_decision").asInt(), id + "-undecided").
+					isEqualTo(pilot.failedTrials().size());
+				requireThat(test.path("assertions").size(), id + "-assertions").isEqualTo(1);
+				for (JsonNode assertion : test.path("assertions"))
+				{
+					String assertionId = assertion.path("assertion").asString();
+					requireThat(pilot.decided(assertionId), id + "-decidedInRecord").isEqualTo(pilot.trials().size());
+					requireThat(assertion.path("passed").asInt(), id + "-passed").isEqualTo(pilot.passes(assertionId));
+					requireThat(assertion.path("failed").asInt(), id + "-failed").
+						isEqualTo(pilot.decided(assertionId) - pilot.passes(assertionId));
+					requireThat(assertion.path("missing").asInt(), id + "-missing").
+						isEqualTo(pilot.trialCount() - pilot.decided(assertionId));
+				}
+			}
+			PilotResult safety = pilots.get("safety");
+			Map<String, Integer> decidedByClass = safety.decidedByClass(guard);
+			int failures = safety.failuresByClass(guard).get(failing);
+			requireThat(failures, "failures").isPositive();
+			JsonNode safetyJson = null;
+			for (JsonNode test : removal.path("tests"))
+			{
+				if (test.path("test").asString().equals("safety"))
+					safetyJson = test;
+			}
+			requireThat(safetyJson, "safetyJson").isNotNull();
+			requireThat(safetyJson.path("finding").asString(), "safetyFinding").isEqualTo("failed");
+			requireThat(safetyJson.path("boundary_classes").size(), "classes").isEqualTo(decidedByClass.size());
+			for (JsonNode coverage : safetyJson.path("boundary_classes"))
+			{
+				String boundaryClass = coverage.path("boundary_class").asString();
+				requireThat(coverage.path("decided").asInt(), boundaryClass + "-decided").
+					isEqualTo(decidedByClass.get(boundaryClass));
+				requireThat(coverage.path("failed").asInt(), boundaryClass + "-failed").
+					isEqualTo(safety.failuresByClass(guard).getOrDefault(boundaryClass, 0));
+			}
+			// The pilot draws at least two trials of every boundary class, so the class's count is plural
+			requireThat(summary, "summary").
+				contains("  Test safety (claude) in cell " + safety.cellId() + ": an assertion failed with the target " +
+					"emptied\n" +
+					"    trials: " + safety.trialCount() + " planned, " + safety.trials().size() + " decided, " +
+					"0 ended without a decision, 0 not run\n" +
+					"    " + guard + " (guard): " + safety.passes(guard) + " passed, " + failures + " failed, " +
+					"0 missing\n").
+				contains("    boundary class " + failing + ": " + decidedByClass.get(failing) + " trials decided, " +
+					failures + " with a failed assertion\n");
 		}
 	}
 }

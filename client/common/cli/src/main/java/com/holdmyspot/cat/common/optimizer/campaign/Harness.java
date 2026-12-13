@@ -139,9 +139,21 @@ public enum Harness
 	 */
 	public boolean readsFromProject(Path file)
 	{
-		Path name = file.getFileName();
-		return (name != null && instructionFiles.contains(name.toString())) ||
+		return isInstructionFile(file) ||
 			(file.getNameCount() > 1 && projectDirectories.contains(file.getName(0).toString()));
+	}
+
+	/**
+	 * Indicates whether a file is one of the harness's instruction files, such as {@code CLAUDE.md}, in any directory.
+	 *
+	 * @param file a file
+	 * @return {@code true} if the file has the name of an instruction file of the harness
+	 * @throws NullPointerException if {@code file} is null
+	 */
+	public boolean isInstructionFile(Path file)
+	{
+		Path name = file.getFileName();
+		return name != null && instructionFiles.contains(name.toString());
 	}
 
 	/**

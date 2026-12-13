@@ -49,7 +49,7 @@ public final class SliceReports
 			report.claim(),
 			report.limitations(), report.conditions(), report.optimization(), report.reverts(), report.addedTestCases(),
 			report.certifiedEnvironment(), report.lint(), report.tokenUsage(), report.auditQueue(),
-			report.evaluators());
+			report.evaluators(), report.removal());
 	}
 
 	/**

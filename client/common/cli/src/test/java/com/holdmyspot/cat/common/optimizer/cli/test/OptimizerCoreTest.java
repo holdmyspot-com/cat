@@ -15014,4 +15014,53 @@ public final class OptimizerCoreTest
 		}
 		requireThat(withStale, "withStale").isEqualTo(without);
 	}
+
+	/**
+	 * Verifies that {@code status} shows the removal evidence of a confirmed campaign from the stored pilot, with the
+	 * planned and decided trials that the pilot file records for each test, and that it starts no session to do so.
+	 *
+	 * @throws CommandRefusedException if a command is refused
+	 * @throws IOException if the repository cannot be read or written
+	 * @throws InterruptedException if the thread is interrupted
+	 */
+	@Test
+	public void statusShowsRemovalEvidenceWithoutSession() throws CommandRefusedException, IOException,
+		InterruptedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation());
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			JsonNode stored = JSON.readTree(Files.readString(repository.directory(id).resolve("held_out/pilot.json")));
+			int requests = repository.sessions().requests().size();
+
+			CommandResult result = repository.core().status(id);
+
+			requireThat(repository.sessions().requests().size(), "requests").isEqualTo(requests);
+			JsonNode removal = result.status().toJson(JSON).path("removal");
+			requireThat(stored.path("tests").size(), "storedPilots").isPositive();
+			requireThat(removal.path("tests").size(), "tests").isEqualTo(stored.path("tests").size());
+			for (JsonNode pilot : stored.path("tests"))
+			{
+				String test = pilot.path("test").asString();
+				JsonNode row = null;
+				for (JsonNode candidate : removal.path("tests"))
+				{
+					if (candidate.path("test").asString().equals(test))
+						row = candidate;
+				}
+				requireThat(row, test + "-row").isNotNull();
+				requireThat(row.path("pilot_cell").asString(), test + "-cell").isEqualTo(pilot.path("cell").asString());
+				requireThat(row.path("trials").path("planned").asInt(), test + "-planned").
+					isEqualTo(pilot.path("trial_count").asInt());
+				requireThat(row.path("trials").path("decided").asInt(), test + "-decided").
+					isEqualTo(pilot.path("trials").size());
+			}
+			requireThat(removal.path("deletion_tested").isBoolean(), "deletionTestedIsBoolean").isTrue();
+			requireThat(removal.path("deletion_tested").asBoolean(), "deletionTested").isFalse();
+			requireThat(result.summary(ZoneOffset.UTC), "summary").
+				contains("Removal evidence from the guard pilot's retained records (no session ran to produce it):");
+		}
+	}
 }

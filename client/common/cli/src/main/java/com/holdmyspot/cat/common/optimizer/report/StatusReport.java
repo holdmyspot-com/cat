@@ -117,6 +117,8 @@ import tools.jackson.databind.node.ObjectNode;
  * @param auditQueue the disagreements between a certified evaluator and the xhigh-tier evaluator that audited it,
  *   each with the user's ruling once the user made one, in the order the audits found them
  * @param evaluators the evaluator of each evaluated assertion and the xhigh-tier evaluator's share of the evaluation
+ * @param removal what the retained records of the guard pilot show about removing the target prompt file, or
+ *   {@code null} if the report shows no removal evidence
  */
 public record StatusReport(ReportStatus status, String campaignId, Lifecycle lifecycle, Phase phase, int attempt,
 	int candidate, String snapshot, String outcome, String outcomeDetail,
@@ -130,7 +132,8 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	AssumptionReport assumptions, List<AttemptSummary> attempts, List<KeepOffer> keepOffers, String claim,
 	List<String> limitations, Map<String, String> conditions, OptimizationReport optimization, List<Revert> reverts,
 	List<AddedTestCaseReport> addedTestCases, PromptCertifiedEnvironment certifiedEnvironment,
-	LintReport lint, TokenUsageProfile tokenUsage, List<AuditEntry> auditQueue, EvaluatorReport evaluators)
+	LintReport lint, TokenUsageProfile tokenUsage, List<AuditEntry> auditQueue, EvaluatorReport evaluators,
+	RemovalReport removal)
 {
 	/**
 	 * The text of an outcome that is not a pass or fail outcome: work stopped and can resume.
@@ -285,10 +288,12 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 	 * @param auditQueue the disagreements between a certified evaluator and the xhigh-tier evaluator that audited it
 	 * @param evaluators the evaluator of each evaluated assertion and the xhigh-tier evaluator's share of the
 	 *   evaluation
+	 * @param removal what the retained records of the guard pilot show about removing the target prompt file, or
+	 *   {@code null} if the report shows no removal evidence
 	 * @throws NullPointerException if any argument other than {@code outcome}, {@code outcomeDetail},
 	 *   {@code delivery}, {@code pending},
 	 *   {@code benchmark}, {@code trialProfiles}, {@code cellTier}, {@code claim}, {@code certifiedEnvironment},
-	 *   {@code lint} or {@code tokenUsage} is null
+	 *   {@code lint}, {@code tokenUsage} or {@code removal} is null
 	 * @throws IllegalArgumentException if {@code attempt}, {@code candidate} or {@code deliveryAttempt} are negative
 	 */
 	public StatusReport
@@ -421,6 +426,7 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 		if (evidence.symbolicLinks())
 			limitations.add(SYMBOLIC_LINK_LIMITATION);
 		Map<String, String> conditions = conditions(campaign.identity());
+		OptimizationReport optimization = OptimizationReport.of(campaign);
 
 		return new StatusReport(status(campaign, evidence), campaign.header().id(), campaign.lifecycle(),
 			phase, attemptIndex,
@@ -431,9 +437,9 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 			concurrency(campaign, evidence.sharedHoldUntil(), commands(campaign, phase, attemptIndex)),
 			earlyEndShare(campaign, phase, attemptIndex), assumptions,
 			attempts, keepOffers, claim, limitations, conditions,
-			OptimizationReport.of(campaign), campaign.development().reverts(), AddedTestCaseReport.of(campaign),
+			optimization, campaign.development().reverts(), AddedTestCaseReport.of(campaign),
 			evidence.certifiedEnvironment(), evidence.lint(), evidence.tokenUsage(),
-			evidence.auditQueue(), evaluators);
+			evidence.auditQueue(), evaluators, RemovalReport.of(campaign, evidence.pilots(), optimization));
 	}
 
 	/**

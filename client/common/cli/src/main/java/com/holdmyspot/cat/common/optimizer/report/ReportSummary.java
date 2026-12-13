@@ -248,6 +248,8 @@ final class ReportSummary
 		remaining(lines, report.remaining());
 		tokens(lines, report.tokens());
 		optimization(lines, report.optimization());
+		if (report.removal() != null)
+			lines.addAll(report.removal().describe());
 		StatusReport.Concurrency concurrency = report.concurrency();
 		String throttle = "no hold";
 		if (concurrency.holdUntil() != null)
@@ -667,7 +669,7 @@ final class ReportSummary
 	 * @param size the measurements
 	 * @return the description
 	 */
-	private static String promptSize(PromptSize size)
+	static String promptSize(PromptSize size)
 	{
 		if (size.bytes() == null)
 			return "unavailable, " + size.unavailable();
