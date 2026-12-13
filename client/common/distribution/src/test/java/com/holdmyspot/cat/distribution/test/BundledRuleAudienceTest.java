@@ -416,6 +416,46 @@ public final class BundledRuleAudienceTest
 	}
 
 	/**
+	 * Verifies Claude agents receive, at startup in a session's rules and in a subagent's, the guidance to name the
+	 * path of a recursive delete literally or through a variable guarded with {@code :?}, because Claude Code's
+	 * permission check stops to ask the user about a path that a variable may leave empty, and that the temporary
+	 * directory rule's removal command takes that path as its own text, while Codex agents, whose approval does not
+	 * apply that check, do not receive it.
+	 *
+	 * @throws IOException if the bundled rules cannot be copied, routed, or loaded
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void claudeAgentsGetRecursiveDeleteGuidance() throws IOException, URISyntaxException
+	{
+		// Requirement: R-I146
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-bundled-rules-"));
+			Path project = cleanup.add(Files.createTempDirectory("cat-bundled-rules-project-"));
+			BundledRules.copy(plugin.resolve("rules"));
+			RuleArtifactRouter.route(plugin, scope.yaml());
+			ProjectRuleLoader loader = new ProjectRuleLoader(scope.yaml());
+
+			for (String claude : List.of(loader.loadSessionForMainAgent(plugin, null, project, "claude").rules(),
+				loader.loadForSubagent(plugin, project, "claude", "cat:reviewer")))
+			{
+				requireThat(oneLine(claude), "claude").contains("# Recursive Delete Paths").
+					contains("Dangerous rm operation on possibly-empty variable path").
+					contains("write its path literally, or write each variable in it as `\"${NAME:?}\"`").
+					contains("rm -rf -- \"${S:?}\"/\"${c:?}\"-clone").
+					contains("rm -rf -- \"${DIR:?}\"/*").
+					contains("run the command first and write the path it printed literally");
+			}
+			requireThat(oneLine(loader.loadForMainAgent(plugin, project, "claude")), "temporaryDirectory").
+				contains("Remove it with `rm -rf -- <directory>`, writing the directory's path itself in place of " +
+					"`<directory>`, not a shell variable that holds it, once nothing needs it");
+			requireThat(loader.loadForMainAgent(plugin, project, "codex"), "codex").
+				doesNotContain("# Recursive Delete Paths");
+		}
+	}
+
+	/**
 	 * Verifies a session receives the bundled Java and Bash routes only through instructions to load their routing
 	 * files when it reads or edits a matching file, so a session that never touches such a file does not carry them,
 	 * while the route for choosing a Java API, which arises while designing before any Java file exists, stays
