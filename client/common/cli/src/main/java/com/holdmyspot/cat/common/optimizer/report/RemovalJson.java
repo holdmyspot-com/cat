@@ -19,9 +19,12 @@ final class RemovalJson
 
 	/**
 	 * Writes the removal evidence under {@code removal}, which is null if the report shows none. The reach and the
-	 * saving are always null, each beside the reason that it is unavailable, and {@code deletion_tested} is always
-	 * false, because the pilot's control trials leave the emptied target in place. {@code control_source_limit} is
-	 * null if the confirmed contract records no limitation of its control trials.
+	 * saving are always null, each beside the reason that it is unavailable. {@code control_source_limit} is null if
+	 * the confirmed contract records no limitation of its control trials.
+	 * <p>
+	 * {@code deletion_tested} is intentionally fixed at false and is computed from no record: every control trial of
+	 * the pilot leaves the emptied target in place, so no retained record can establish a tested deletion, however
+	 * many assertions passed. Code that derives the value from the records would report a deletion that no trial ran.
 	 *
 	 * @param root   the status object
 	 * @param report the removal evidence, or {@code null} if the report shows none
