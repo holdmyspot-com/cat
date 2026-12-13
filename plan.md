@@ -30,7 +30,11 @@ commands and evidence. Check the current tree and owner before acting on a hando
 The last [handoff](plan-history.md#dated-handoffs) left the following work open. Reconcile it against the
 current checkout before resuming. The new runtime work is planned separately and does not start a release.
 
-1. Before a push, trace the source of the Claude parent policy's project read denial. Keep the sandbox in
+1. The source of the Claude parent policy's project read denial is traced and fixed (2026-12-13, commits `6d1abd337f`,
+   `c33ee91e2b`, `c28bef32c8`): every optimizer session launches with a deny-read of the host project, and the runner's
+   credential check treated that launch denial as the requesting session's own, so it refused a credential file inside
+   the project; it now refuses only on the requester's own denials and re-allowances (policy-bound file format 3). Checked
+   in-process with fake tokens only; no real session or request server ran. Keep the sandbox in
    force. Check the Codex runner's actual home, model inventory and thread identity. Regenerate both bundled
    tier mappings from the final inputs under the release workflow and rerun gate 1 on that tree. The handoff
    records stale mappings and no passing final build. Preserve the release approval conditions in item 8.
