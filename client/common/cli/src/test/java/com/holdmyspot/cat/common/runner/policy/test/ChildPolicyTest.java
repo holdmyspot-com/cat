@@ -419,7 +419,7 @@ public final class ChildPolicyTest
 				List.of(login), Set.of("api.example.com", "localhost")));
 
 			requireThat(child, "child").isEqualTo(new ChildPolicy(true, List.of(sessionFolder, cache), List.of(),
-				List.of(login), List.of(), Set.of("api.example.com", "localhost"), true, Map.of(), List.of()));
+				List.of(login), List.of(), Set.of("api.example.com", "localhost"), true, Map.of(), List.of(), List.of()));
 		}
 	}
 
@@ -827,6 +827,84 @@ public final class ChildPolicyTest
 			requireThat(child.parentReadDenial(root), "holdingDenial").isEqualTo(Optional.of(secrets));
 			requireThat(child.parentReadDenial(project.resolve("login.json")), "launchOnly").isEqualTo(Optional.empty());
 			requireThat(child.parentReadDenial(open.resolve("key")), "reallowed").isEqualTo(Optional.empty());
+		}
+	}
+
+	/**
+	 * Verifies that a parent that denies a wide folder and re-allows the project inside it may read a file in the
+	 * project although its child's launch also denies the project, which drops the re-allowance from the child's own
+	 * policy, and that the parent still may not read what lies elsewhere in the wide folder.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void recordsReallowancesBeforeLaunchDenial() throws IOException
+	{
+		// Requirement: R-I11
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			Path project = Files.createDirectory(home.resolve("project"));
+			Path elsewhere = Files.createDirectory(home.resolve("elsewhere"));
+			Path sessionFolder = Files.createDirectory(home.resolve("session"));
+			ParentPolicy parent = sandboxed(List.of(), List.of(), List.of(home), List.of(project));
+
+			ChildPolicy child = ChildPolicy.intersect(parent, new ChildNeeds(sessionFolder, List.of(),
+				List.of(project), Set.of()));
+
+			requireThat(child.readReallowances(), "readReallowances").isEmpty();
+			requireThat(child.parentReadReallowances(), "parentReadReallowances").isEqualTo(List.of(project));
+			requireThat(child.parentReadDenial(project.resolve("source/login.json")), "inProject").
+				isEqualTo(Optional.empty());
+			requireThat(child.parentReadDenial(elsewhere.resolve("login.json")), "elsewhere").
+				isEqualTo(Optional.of(home));
+			requireThat(child.asParentPolicy().mayRead(project.resolve("source/login.json")), "childMayRead").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a policy that is built without saying which of its denials are its parent's treats all of them as
+	 * the parent's, so that a check of the parent's reach refuses at least what it did before the parent's denials
+	 * were recorded.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void treatsEveryDenialOfPlainPolicyAsParents() throws IOException
+	{
+		// Requirement: R-I11
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			Path secret = Files.createDirectory(root.resolve("secret"));
+			ChildPolicy policy = new ChildPolicy(List.of(root), List.of(), List.of(secret), List.of(), Set.of(), false);
+
+			requireThat(policy.parentReadDenial(secret.resolve("login.json")), "denial").
+				isEqualTo(Optional.of(secret));
+		}
+	}
+
+	/**
+	 * Verifies that a policy refuses a parent read denial that its read denials do not hold, because the child's
+	 * commands could then read what the parent denies.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesParentDenialThatIsNoReadDenial() throws IOException
+	{
+		// Requirement: R-I11
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-policy-")).toRealPath();
+			Path secret = Files.createDirectory(root.resolve("secret"));
+			Path other = Files.createDirectory(root.resolve("other"));
+
+			IllegalArgumentException refusal = expectThrows(IllegalArgumentException.class,
+				() -> new ChildPolicy(true, List.of(root), List.of(), List.of(secret), List.of(), Set.of(), false,
+					Map.of(), List.of(other), List.of()));
+
+			requireThat(refusal.getMessage(), "message").contains("parentReadDenials").contains(other.toString());
 		}
 	}
 }

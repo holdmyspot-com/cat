@@ -203,6 +203,7 @@ public final class ClaudeHarnessHomeLaunchTest
 			boundPolicy.put("read_denials", List.of());
 			boundPolicy.put("parent_read_denials", List.of());
 			boundPolicy.put("read_reallowances", List.of());
+			boundPolicy.put("parent_read_reallowances", List.of());
 			boundPolicy.put("hosts", List.of());
 			boundPolicy.put("allow_local_binding", false);
 			boundPolicy.put("sandbox_selection", Map.of());

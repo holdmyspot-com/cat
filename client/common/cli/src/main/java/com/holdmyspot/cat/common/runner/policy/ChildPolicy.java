@@ -43,11 +43,15 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * @param parentReadDenials the paths that the parent's own policy denies reading, which {@code readDenials} holds
  *                          together with the denials that the child's launch sets itself; the parent's commands may
  *                          read what lies outside them, so a file that holds the child's credential must lie outside
- *                          them, whatever the launch denies
+ *                          them, whatever the launch denies; each is also one of {@code readDenials}
+ * @param parentReadReallowances the paths inside the parent's read denials that the parent's own policy lets it read,
+ *                          before the child's launch narrowed them into {@code readReallowances}; the child's launch
+ *                          sets denials that its parent does not, and {@code readReallowances} leaves out a
+ *                          re-allowance that would re-open one of them, which the parent's commands may still read
  */
 public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> writeDenials, List<Path> readDenials,
 	List<Path> readReallowances, Set<String> hosts, boolean allowLocalBinding, Map<String, String> sandboxSelection,
-	List<Path> parentReadDenials)
+	List<Path> parentReadDenials, List<Path> parentReadReallowances)
 {
 	/**
 	 * Creates a policy.
@@ -62,9 +66,11 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 	 * @param sandboxSelection  the parent's settings that select its harness's sandbox implementation
 	 * @param parentReadDenials the paths that the parent's own policy denies reading, as the record's description
 	 *                          says
+	 * @param parentReadReallowances the paths that the parent's own policy lets it read inside its read denials, as
+	 *                          the record's description says
 	 * @throws NullPointerException     if any of the arguments are null, or a collection contains null
-	 * @throws IllegalArgumentException if a path is not absolute, {@code writeRoots} is empty, or a policy without a
-	 *                                  sandbox has a selection
+	 * @throws IllegalArgumentException if a path is not absolute, {@code writeRoots} is empty, a policy without a
+	 *                                  sandbox has a selection, or a parent read denial is not a read denial
 	 */
 	public ChildPolicy
 	{
@@ -74,6 +80,15 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 		readDenials = ParentPolicy.absolutePaths(readDenials, "readDenials");
 		readReallowances = ParentPolicy.absolutePaths(readReallowances, "readReallowances");
 		parentReadDenials = ParentPolicy.absolutePaths(parentReadDenials, "parentReadDenials");
+		parentReadReallowances = ParentPolicy.absolutePaths(parentReadReallowances, "parentReadReallowances");
+		for (Path denial : parentReadDenials)
+		{
+			if (!readDenials.contains(denial))
+			{
+				throw new IllegalArgumentException("parentReadDenials must be read denials, but " + denial +
+					" is not one of readDenials");
+			}
+		}
 		requireThat(hosts, "hosts").isNotNull();
 		hosts = Set.copyOf(hosts);
 		requireThat(sandboxSelection, "sandboxSelection").isNotNull();
@@ -99,7 +114,7 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 		List<Path> readReallowances, Set<String> hosts, boolean allowLocalBinding)
 	{
 		this(true, writeRoots, writeDenials, readDenials, readReallowances, hosts, allowLocalBinding, Map.of(),
-			readDenials);
+			readDenials, readReallowances);
 	}
 
 	/**
@@ -112,7 +127,7 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 		if (!sandboxed)
 			return this;
 		return new ChildPolicy(false, writeRoots, writeDenials, readDenials, readReallowances, hosts,
-			allowLocalBinding, Map.of(), parentReadDenials);
+			allowLocalBinding, Map.of(), parentReadDenials, parentReadReallowances);
 	}
 
 	/**
@@ -129,7 +144,7 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 		if (!sandboxed && !selection.isEmpty())
 			throw new IllegalStateException("A policy without a sandbox selects no sandbox implementation");
 		return new ChildPolicy(sandboxed, writeRoots, writeDenials, readDenials, readReallowances, hosts,
-			allowLocalBinding, selection, parentReadDenials);
+			allowLocalBinding, selection, parentReadDenials, parentReadReallowances);
 	}
 
 	/**
@@ -142,7 +157,7 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 	public ChildPolicy withoutReadDenials()
 	{
 		return new ChildPolicy(sandboxed, writeRoots, writeDenials, List.of(), List.of(), hosts, allowLocalBinding,
-			sandboxSelection, List.of());
+			sandboxSelection, List.of(), List.of());
 	}
 
 	/**
@@ -172,7 +187,7 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 		{
 			writeRoots.addAll(extraWrites);
 			return new ChildPolicy(true, List.copyOf(writeRoots), List.of(), childReadDenials, List.of(), needs.hosts(),
-				anyNeedsLocalBinding(needs.hosts()), Map.of(), List.of());
+				anyNeedsLocalBinding(needs.hosts()), Map.of(), List.of(), List.of());
 		}
 
 		List<Path> parentWriteRoots = RealPaths.resolveAll(parent.writeRoots());
@@ -205,8 +220,9 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 		Set<Path> readDenials = new LinkedHashSet<>(parentReadDenials);
 		readDenials.addAll(childReadDenials);
 		// A parent re-allowance would re-open the child's own denials inside it or around it
+		List<Path> parentReadReallowances = RealPaths.resolveAll(parent.readReallowances());
 		List<Path> readReallowances = new ArrayList<>();
-		for (Path reallowance : RealPaths.resolveAll(parent.readReallowances()))
+		for (Path reallowance : parentReadReallowances)
 		{
 			if (ParentPolicy.readsWhole(reallowance, childReadDenials, List.of()))
 				readReallowances.add(reallowance);
@@ -222,7 +238,8 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 			throw new MissingPermissionsException(missingWrites, deniedWrites, missingHosts);
 		Set<String> hosts = needs.hosts();
 		return new ChildPolicy(true, List.copyOf(writeRoots), writeDenials, List.copyOf(readDenials), readReallowances,
-			hosts, parent.allowLocalBinding() && anyNeedsLocalBinding(hosts), Map.of(), parentReadDenials);
+			hosts, parent.allowLocalBinding() && anyNeedsLocalBinding(hosts), Map.of(), parentReadDenials,
+			parentReadReallowances);
 	}
 
 	/**
@@ -235,7 +252,7 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 	 * the requester's requested sessions, and the session's own responses folder lies inside it.
 	 *
 	 * @param readable the paths that the commands must be able to read
-	 * @return a policy that differs from this one only in its read denials
+	 * @return a policy that differs from this one only in its read denials and its parent's read denials
 	 * @throws NullPointerException if {@code readable} is null
 	 * @throws IOException          if a symbolic link in a path cannot be read, a path follows more than 40 links, or
 	 *                              a folder of a denial cannot be listed
@@ -244,11 +261,26 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 	{
 		requireThat(readable, "readable").isNotNull();
 		List<Path> resolved = RealPaths.resolveAll(readable);
+		return new ChildPolicy(sandboxed, writeRoots, writeDenials, carve(readDenials, resolved), readReallowances,
+			hosts, allowLocalBinding, sandboxSelection, carve(parentReadDenials, resolved), parentReadReallowances);
+	}
+
+	/**
+	 * Returns some read denials with each one that holds one of the paths replaced by the denial of everything else in
+	 * it, as {@link #leavingReadable(List)} describes.
+	 *
+	 * @param denials  the read denials
+	 * @param readable the resolved paths that the commands must be able to read
+	 * @return the denials after the replacement
+	 * @throws IOException if a folder of a denial cannot be listed
+	 */
+	private List<Path> carve(List<Path> denials, List<Path> readable) throws IOException
+	{
 		Set<Path> carved = new LinkedHashSet<>();
-		for (Path denial : readDenials)
+		for (Path denial : denials)
 		{
 			List<Path> inside = new ArrayList<>();
-			for (Path path : resolved)
+			for (Path path : readable)
 			{
 				if (path.startsWith(denial) && !path.equals(denial))
 					inside.add(path);
@@ -265,8 +297,7 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 			}
 			carveAround(denial, inside, carved);
 		}
-		return new ChildPolicy(sandboxed, writeRoots, writeDenials, List.copyOf(carved), readReallowances, hosts,
-			allowLocalBinding, sandboxSelection, parentReadDenials);
+		return List.copyOf(carved);
 	}
 
 	/**
@@ -347,7 +378,7 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 		if (denials.size() == writeDenials.size())
 			return this;
 		return new ChildPolicy(sandboxed, writeRoots, List.copyOf(denials), readDenials, readReallowances, hosts,
-			allowLocalBinding, sandboxSelection, parentReadDenials);
+			allowLocalBinding, sandboxSelection, parentReadDenials, parentReadReallowances);
 	}
 
 	/**
@@ -362,23 +393,24 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 	{
 		if (!sandboxed)
 			return ParentPolicy.UNSANDBOXED;
-		return asParentPolicy(readDenials);
+		return asParentPolicy(readDenials, readReallowances);
 	}
 
 	/**
-	 * Returns this policy as the policy of a sandboxed parent that denies reading only some paths.
+	 * Returns this policy as the policy of a sandboxed parent whose reads differ from this policy's.
 	 *
-	 * @param deniedReads the paths that the parent's commands may not read
+	 * @param deniedReads    the paths that the parent's commands may not read
+	 * @param reallowedReads the paths inside the denials that the parent's commands may read nonetheless
 	 * @return a sandboxed parent policy with this policy's other accesses
 	 */
-	private ParentPolicy asParentPolicy(List<Path> deniedReads)
+	private ParentPolicy asParentPolicy(List<Path> deniedReads, List<Path> reallowedReads)
 	{
 		HostAccess access;
 		if (hosts.isEmpty())
 			access = HostAccess.NONE;
 		else
 			access = HostAccess.listed(hosts);
-		return new ParentPolicy(true, writeRoots, writeDenials, deniedReads, readReallowances, access,
+		return new ParentPolicy(true, writeRoots, writeDenials, deniedReads, reallowedReads, access,
 			allowLocalBinding, List.of());
 	}
 
@@ -400,7 +432,7 @@ public record ChildPolicy(boolean sandboxed, List<Path> writeRoots, List<Path> w
 		requireThat(file, "file").isNotNull();
 		if (!sandboxed)
 			return Optional.empty();
-		return asParentPolicy(parentReadDenials).readDenial(file);
+		return asParentPolicy(parentReadDenials, parentReadReallowances).readDenial(file);
 	}
 
 	/**

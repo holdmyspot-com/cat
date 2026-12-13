@@ -24,8 +24,8 @@ public final class PolicyBoundFileTest
 {
 	private static final String VALID = """
 		{"format_version":3,"sandboxed":true,"write_roots":["/session"],"write_denials":[],"read_denials":["/secret"],\
-		"parent_read_denials":["/secret"],"read_reallowances":[],"hosts":["model.example"],\
-		"allow_local_binding":false,"sandbox_selection":{}}""";
+		"parent_read_denials":["/secret"],"read_reallowances":[],"parent_read_reallowances":[],\
+		"hosts":["model.example"],"allow_local_binding":false,"sandbox_selection":{}}""";
 	private final JsonMapper json = JsonMapper.builder().build();
 
 	/**
@@ -102,6 +102,13 @@ public final class PolicyBoundFileTest
 				{"[]", "object"},
 				{"{", "JSON"},
 				{VALID.replace("\"format_version\":3", "\"format_version\":1"), "format_version"},
+				// The version that had no parent_read_denials, whatever else the document holds
+				{VALID.replace("\"format_version\":3", "\"format_version\":2"), "format_version"},
+				{VALID.replace("\"parent_read_denials\":[\"/secret\"],", ""), "parent_read_denials"},
+				{VALID.replace("\"parent_read_reallowances\":[],", ""), "parent_read_reallowances"},
+				// A parent read denial that is no read denial
+				{VALID.replace("\"parent_read_denials\":[\"/secret\"]", "\"parent_read_denials\":[\"/other\"]"),
+					"parentReadDenials"},
 				{VALID.replace("\"sandboxed\":true,", ""), "sandboxed"},
 				{VALID.replace("\"sandboxed\":true", "\"sandboxed\":\"yes\""), "sandboxed"},
 				{VALID.replace("\"sandbox_selection\":{}", "\"sandbox_selection\":{\"windows.sandbox\":1}"),
@@ -116,7 +123,7 @@ public final class PolicyBoundFileTest
 	}
 
 	/**
-	 * Verifies that a runner refuses a file that is not a version 2 policy bound with exactly its fields, naming what
+	 * Verifies that a runner refuses a file that is not a version 3 policy bound with exactly its fields, naming what
 	 * is wrong.
 	 *
 	 * @param document the file's content

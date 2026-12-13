@@ -819,8 +819,8 @@ public final class ClaudeRunnerCliTest
 	{
 		return Files.writeString(root.resolve("policy-bound.json"), """
 			{"format_version": 3, "sandboxed": true, "write_roots": [%s], "write_denials": [], "read_denials": [],
-			 "parent_read_denials": [], "read_reallowances": [], "hosts": ["api.anthropic.com"],
-			 "allow_local_binding": false, "sandbox_selection": {}}
+			 "parent_read_denials": [], "read_reallowances": [], "parent_read_reallowances": [],
+			 "hosts": ["api.anthropic.com"], "allow_local_binding": false, "sandbox_selection": {}}
 			""".formatted(JsonMapper.builder().build().writeValueAsString(root.toAbsolutePath().toString())));
 	}
 
@@ -1427,6 +1427,32 @@ public final class ClaudeRunnerCliTest
 	}
 
 	/**
+	 * Verifies that a launch whose CAT credential file lies inside the project folder goes on to start its session when
+	 * the requesting session's sandbox denies a wider folder and re-allows the project, and the launch also denies the
+	 * project, because the requesting session may read the file.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void startsCredentialUnderParentReallowance() throws IOException
+	{
+		// Requirement: R-I14
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-home-")).toRealPath();
+			Path project = Files.createDirectories(root.resolve("project"));
+			Path source = SourceHomes.create(project, "source");
+			SourceHomes.catCredential(source, SourceHomes.SETUP_TOKEN);
+			Map<String, String> environment = Map.of("PATH", SandboxPrograms.path(root),
+				Platform.current().homeVariable(), SourceHomes.create(root, "runner").toString());
+			StringWriter errors = new StringWriter();
+
+			requireLaunchStarts(() -> launchWithAuthentication(root, List.of("--home", source.toString()), environment,
+				errors, List.of(root), List.of(project), List.of(project)), errors);
+		}
+	}
+
+	/**
 	 * Returns what the requesting session's own sandbox denies, beside the launch's denial of the project folder.
 	 *
 	 * @return {@code true} if the requester denies the whole project folder, {@code false} if it denies only the
@@ -1931,6 +1957,29 @@ public final class ClaudeRunnerCliTest
 	private static int launchWithAuthentication(Path root, List<String> options, Map<String, String> environment,
 		StringWriter errors, List<Path> parentDenials, List<Path> launchDenials) throws IOException
 	{
+		return launchWithAuthentication(root, options, environment, errors, parentDenials, launchDenials, List.of());
+	}
+
+	/**
+	 * Runs a launch in this process, as CAT's own starter starts it with a bound and a capacity slot that the starter
+	 * holds, and returns its exit status.
+	 *
+	 * @param root          the test's directory, which holds the project and the results folder
+	 * @param options       the launch's options beyond its project, results folder, profile and bound
+	 * @param environment   the runner's environment
+	 * @param errors        receives why the launch was refused
+	 * @param parentDenials the files and folders that the requesting session's own policy denies the session reading
+	 * @param launchDenials the files and folders that the launch itself denies the session reading, with
+	 *                      {@code --deny-read}
+	 * @param parentReallowances the files and folders inside the requesting session's denials that its own policy lets
+	 *                      it read
+	 * @return the exit status
+	 * @throws IOException if the launch fails without being refused
+	 */
+	private static int launchWithAuthentication(Path root, List<String> options, Map<String, String> environment,
+		StringWriter errors, List<Path> parentDenials, List<Path> launchDenials, List<Path> parentReallowances)
+		throws IOException
+	{
 		Path project = Files.createDirectories(root.resolve("project"));
 		JsonMapper json = JsonMapper.builder().build();
 		List<String> parent = new ArrayList<>();
@@ -1939,12 +1988,16 @@ public final class ClaudeRunnerCliTest
 		List<String> denials = new ArrayList<>(parent);
 		for (Path denial : launchDenials)
 			denials.add(json.writeValueAsString(denial.toString()));
+		List<String> reallowances = new ArrayList<>();
+		for (Path reallowance : parentReallowances)
+			reallowances.add(json.writeValueAsString(reallowance.toString()));
 		Path bound = Files.writeString(root.resolve("authentication-bound.json"), """
 			{"format_version": 3, "sandboxed": true, "write_roots": [%s], "write_denials": [], "read_denials": [%s],
-			 "parent_read_denials": [%s], "read_reallowances": [], "hosts": ["api.anthropic.com", "gateway.example"],
-			 "allow_local_binding": false, "sandbox_selection": {}}
+			 "parent_read_denials": [%s], "read_reallowances": [], "parent_read_reallowances": [%s],
+			 "hosts": ["api.anthropic.com", "gateway.example"], "allow_local_binding": false,
+			 "sandbox_selection": {}}
 			""".formatted(json.writeValueAsString(root.toString()), String.join(", ", denials),
-			String.join(", ", parent)));
+			String.join(", ", parent), String.join(", ", reallowances)));
 		List<String> args = new ArrayList<>(List.of("--project", project.toString(), "--results",
 			root.resolve("results").toString(), "--model", "sonnet", "--effort", "low",
 			PolicyBoundFile.OPTION, bound.toString()));
