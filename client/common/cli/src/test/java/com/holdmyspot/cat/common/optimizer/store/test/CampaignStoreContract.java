@@ -107,6 +107,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -1098,6 +1099,58 @@ public abstract class CampaignStoreContract
 			requireThat(reopened.readRecord("campaign-1", assigned.key()), "record").isEqualTo(Optional.of(
 				new TrialRecord(assigned.key(), assigned.testCase(), assigned.identity(), assigned.allocation(),
 					attempts, outcome, List.of())));
+		}
+	}
+
+	/**
+	 * Every trial that has a record is listed once after a reload: a trial that passed, a trial that failed, and a
+	 * trial without an outcome, which keeps the record of its finished session. A campaign without trials lists none.
+	 *
+	 * @throws IOException if the store fails
+	 */
+	@Test
+	public void listsEveryTrialRecord() throws IOException
+	{
+		try (StoreFixture fixture = open())
+		{
+			CampaignStore store = fixture.store();
+			requireThat(store.listTrialRecords("campaign-1"), "beforeAssignment").isEmpty();
+			LogicalTrial passed = trial(1, TrialState.ASSIGNED);
+			LogicalTrial failed = trial(2, TrialState.ASSIGNED);
+			LogicalTrial unfinished = trial(3, TrialState.ASSIGNED);
+			store.writeAssignment("campaign-1", passed);
+			store.writeAssignment("campaign-1", failed);
+			store.writeAssignment("campaign-1", unfinished);
+			TrialSession session = new TrialSession(Instant.parse("2026-10-05T12:00:00Z"),
+				Instant.parse("2026-10-05T12:00:05Z"), 1, Throttle.NONE, List.of(), null, CommandSummary.UNKNOWN, null);
+			store.writeTrialSession("campaign-1", unfinished.key(), session);
+			store.writeOutcome("campaign-1", complete(passed.key(), Verdict.PASS));
+			store.writeOutcome("campaign-1", complete(failed.key(), Verdict.FAIL));
+
+			CampaignStore reopened = fixture.reopen();
+			Map<TrialKey, TrialRecord> listed = new HashMap<>();
+			for (TrialRecord record : reopened.listTrialRecords("campaign-1"))
+				requireThat(listed.put(record.key(), record), "listedBefore(" + record.key().sequence() + ")").isNull();
+			requireThat(listed.keySet(), "trials").isEqualTo(Set.of(passed.key(), failed.key(), unfinished.key()));
+			requireThat(listed.get(passed.key()).outcome().verdict(), "passedVerdict").isEqualTo(Verdict.PASS);
+			requireThat(listed.get(failed.key()).outcome().verdict(), "failedVerdict").isEqualTo(Verdict.FAIL);
+			requireThat(listed.get(unfinished.key()).outcome(), "unfinishedOutcome").isNull();
+			requireThat(listed.get(unfinished.key()).sessions(), "unfinishedSessions").isEqualTo(List.of(session));
+			requireThat(reopened.listTrialRecords("campaign-2"), "otherCampaign").isEmpty();
+		}
+	}
+
+	/**
+	 * The trial records of a campaign are not listed under an identifier that is not a path segment.
+	 *
+	 * @throws IOException if the store fails
+	 */
+	@Test(expectedExceptions = IllegalArgumentException.class)
+	public void listingRecordsRejectsBadCampaignId() throws IOException
+	{
+		try (StoreFixture fixture = open())
+		{
+			fixture.store().listTrialRecords("../campaign-1");
 		}
 	}
 

@@ -30,7 +30,8 @@ import tools.jackson.databind.node.ObjectNode;
  * the snapshot after adoption. Reconciliation adopts the outcomes that {@link #listUnadoptedOutcomes(Campaign)} returns
  * and reconciles the other unadopted trials with their recorded launch attempts.
  * <p>
- * Loading a campaign reads only its snapshot. Trial records are read only for the snapshot's unadopted trials.
+ * Loading a campaign reads only its snapshot, and reconciliation reads the trial records of the snapshot's unadopted
+ * trials only. {@link #listTrialRecords(String)} reads every trial record, for a report of the campaign's trials.
  */
 public interface CampaignStore
 {
@@ -120,6 +121,18 @@ public interface CampaignStore
 	 * @throws IOException if the record cannot be read or written
 	 */
 	void writeTrialSession(String campaignId, TrialKey key, TrialSession session) throws IOException;
+
+	/**
+	 * Lists the record of every trial of a campaign that has one, including the trials whose outcomes have entered
+	 * campaign evidence and the trials that the campaign has removed from its queue.
+	 *
+	 * @param campaignId the campaign's identifier
+	 * @return the records, in no particular order
+	 * @throws NullPointerException     if {@code campaignId} is null
+	 * @throws IllegalArgumentException if {@code campaignId} is not a single path segment
+	 * @throws IOException              if a record cannot be read or is malformed
+	 */
+	List<TrialRecord> listTrialRecords(String campaignId) throws IOException;
 
 	/**
 	 * Records a trial's outcome before the campaign adopts it. Writing the outcome that the record already holds does

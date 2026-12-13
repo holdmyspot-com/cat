@@ -418,6 +418,40 @@ public final class FileCampaignStore extends AbstractCampaignStore
 	}
 
 	@Override
+	public List<TrialRecord> listTrialRecords(String campaignId) throws IOException
+	{
+		requireCampaignId(campaignId);
+		Path directory = heldOutDirectory(campaigns, campaignId).resolve(TRIALS);
+		if (Files.notExists(directory))
+			return List.of();
+		List<Path> files;
+		try (Stream<Path> entries = Files.list(directory))
+		{
+			files = entries.filter(path ->
+			{
+				String name = path.getFileName().toString();
+				return name.endsWith(RECORD_SUFFIX) && !name.endsWith(RECOVERY_SUFFIX);
+			}).sorted().toList();
+		}
+		if (files.isEmpty())
+			return List.of();
+
+		ProjectPaths paths = recordPaths(campaignId);
+		List<TrialRecord> records = new ArrayList<>();
+		for (Path file : files)
+		{
+			TrialRecord record = JsonFiles.read(json, file, document -> codec.readRecord(document, paths), MALFORMED);
+			if (!file.equals(recordFile(campaignId, record.key())))
+			{
+				throw new IOException("The trial record " + file + " belongs to a different trial. It records " +
+					record.key());
+			}
+			records.add(record);
+		}
+		return List.copyOf(records);
+	}
+
+	@Override
 	public void writeRecord(String campaignId, TrialRecord record) throws IOException
 	{
 		Path file = recordFile(campaignId, record.key());

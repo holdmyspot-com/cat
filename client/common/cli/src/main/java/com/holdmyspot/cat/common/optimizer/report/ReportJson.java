@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Purpose;
 import com.holdmyspot.cat.common.optimizer.campaign.MeasurementCondition;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.Revert;
+import com.holdmyspot.cat.common.optimizer.campaign.SequenceGroup;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorSetting;
 import com.holdmyspot.cat.common.optimizer.contract.Cell;
@@ -17,10 +18,13 @@ import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfiles;
 import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
+import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 import com.holdmyspot.cat.common.optimizer.statistics.Interval;
 
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalDouble;
+import java.util.OptionalLong;
 import java.util.TreeMap;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -690,7 +694,107 @@ final class ReportJson
 			for (Map.Entry<String, TokenUsageProfile.XhighCounts> role : byRole.entrySet())
 				xhighCounts(roles.putObject(role.getKey()), role.getValue());
 		}
+		tasks(node.putObject("tasks"), profile.tasks());
 		tierMerge(node.putArray("tier_merge"), profile.tierMerge());
+	}
+
+	/**
+	 * Adds what the campaign's tasks used and how they ended, for the whole campaign and for each workload.
+	 *
+	 * @param node    the node
+	 * @param profile the profile of the campaign's tasks
+	 */
+	private static void tasks(ObjectNode node, TaskUsageProfile profile)
+	{
+		taskGroup(node.putObject("total"), profile.total());
+		node.put("sessions_without_task", profile.sessionsWithoutTask());
+		ArrayNode workloads = node.putArray("workloads");
+		for (Map.Entry<SequenceGroup, TaskUsageProfile.TaskGroup> entry : profile.workloads().entrySet())
+		{
+			ObjectNode workloadNode = workloads.addObject();
+			SequenceGroup workload = entry.getKey();
+			workloadNode.put("cell", workload.cell());
+			workloadNode.put("purpose", EnumNames.lowerCase(workload.purpose()));
+			workloadNode.put("snapshot", workload.snapshot().hex());
+			taskGroup(workloadNode, entry.getValue());
+		}
+	}
+
+	/**
+	 * Adds the numbers of a group of tasks: each count beside the tasks and sessions that it is out of, and null for
+	 * a value that nothing was observed of.
+	 *
+	 * @param node  the node
+	 * @param group the tasks
+	 */
+	private static void taskGroup(ObjectNode node, TaskUsageProfile.TaskGroup group)
+	{
+		node.put("tasks", group.tasks().size());
+		node.put("completed_correctly", group.count(TaskOutcome.COMPLETED_CORRECTLY));
+		node.put("failed", group.count(TaskOutcome.FAILED));
+		node.put("incomplete", group.count(TaskOutcome.INCOMPLETE));
+		node.put("unknown_outcome", group.count(TaskOutcome.UNKNOWN));
+		node.put("without_usage_record", group.withoutUsageRecord());
+		node.put("ended_without_usage_record", group.endedWithoutUsageRecord());
+		node.put("with_session_without_counts", group.withSessionWithoutCounts());
+		node.put("sessions", group.sessions());
+		node.put("sessions_without_counts", group.sessionsWithoutCounts());
+		tokenCounts(node, "reported", group.reported());
+		node.put("requests", group.requests());
+		tokenCounts(node, "observed", group.observed());
+		ObjectNode reconciliation = node.putObject("reconciliation");
+		for (TaskUsageProfile.Reconciliation value : TaskUsageProfile.Reconciliation.values())
+			reconciliation.put(EnumNames.lowerCase(value), group.count(value));
+		OptionalDouble tokensPerSuccess = group.tokensPerSuccess();
+		if (tokensPerSuccess.isPresent())
+			node.put("tokens_per_success", tokensPerSuccess.getAsDouble());
+		else
+			node.putNull("tokens_per_success");
+		ObjectNode cache = node.putObject("cache");
+		for (TaskUsageProfile.CacheCondition value : TaskUsageProfile.CacheCondition.values())
+			cache.put(EnumNames.lowerCase(value), group.count(value));
+		ArrayNode firstActions = node.putArray("first_actions");
+		for (Map.Entry<String, Integer> entry : group.firstActions().entrySet())
+		{
+			ObjectNode actionNode = firstActions.addObject();
+			actionNode.put("action", entry.getKey());
+			actionNode.put("tasks", entry.getValue());
+		}
+		node.put("without_first_action", group.withoutFirstAction());
+		node.put("with_complete_counts", group.withCompleteCounts());
+		OptionalLong leastTokens = group.leastTokens();
+		if (leastTokens.isPresent())
+			node.put("least_tokens", leastTokens.getAsLong());
+		else
+			node.putNull("least_tokens");
+		OptionalLong mostTokens = group.mostTokens();
+		if (mostTokens.isPresent())
+			node.put("most_tokens", mostTokens.getAsLong());
+		else
+			node.putNull("most_tokens");
+	}
+
+	/**
+	 * Adds token counts with the cached and the uncached part of the input and the reasoning part of the output.
+	 * Cached input is part of the input and reasoning output is part of the output.
+	 *
+	 * @param node   the node
+	 * @param name   the name
+	 * @param counts the counts, or {@code null} if none were reported, which is written as null
+	 */
+	private static void tokenCounts(ObjectNode node, String name, TokenUsage counts)
+	{
+		if (counts == null)
+		{
+			node.putNull(name);
+			return;
+		}
+		ObjectNode countsNode = node.putObject(name);
+		countsNode.put("input", counts.input());
+		countsNode.put("cached_input", counts.cachedInput());
+		countsNode.put("uncached_input", counts.input() - counts.cachedInput());
+		countsNode.put("output", counts.output());
+		countsNode.put("reasoning_output", counts.reasoningOutput());
 	}
 
 	/**

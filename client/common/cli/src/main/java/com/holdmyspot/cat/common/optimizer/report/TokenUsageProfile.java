@@ -6,6 +6,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageLog;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
 import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
@@ -40,27 +41,31 @@ import java.util.TreeMap;
  * The share of sessions that ran on a harness's xhigh binding is one more view of the same records: {@link #xhigh()}
  * counts a harness's sessions by role label against the binding that {@link #bindings()} holds.
  * <p>
+ * {@link #tasks()} is a further view of the same records: what each trial used over every session that ran it, and how
+ * the trial ended. It changes none of the rows above.
+ * <p>
  * <b>Thread Safety:</b> This class is immutable and thread-safe.
  *
- * @param total the usage of every session
- * @param stages the usage of each stage that had a session, in the order of the stages
- * @param stageSubjects the usage of each agent or role within each stage, in the order of the stages and then by
- *   falling tokens
- * @param subjects the usage of each agent or role across all stages, by falling tokens
- * @param withoutCounts the sessions that have no token counts, which is every session that has not ended and every
- *   session whose harness reported none
- * @param withoutSessionId the number of sessions that have no harness session ID
- * @param bindings each harness's xhigh binding
- * @param xhigh the sessions of each harness by role label, classified against the harness's xhigh binding, where
- *   {@link #UNLABELLED} stands for the sessions whose records carry no role label
+ * @param total             the usage of every session
+ * @param stages            the usage of each stage that had a session, in the order of the stages
+ * @param stageSubjects     the usage of each agent or role within each stage, in the order of the stages and then by
+ *                          falling tokens
+ * @param subjects          the usage of each agent or role across all stages, by falling tokens
+ * @param withoutCounts     the sessions that have no token counts, which is every session that has not ended and every
+ *                          session whose harness reported none
+ * @param withoutSessionId  the number of sessions that have no harness session ID
+ * @param bindings          each harness's xhigh binding
+ * @param xhigh             the sessions of each harness by role label, classified against the harness's xhigh binding,
+ *                          where {@link #UNLABELLED} stands for the sessions whose records carry no role label
  * @param evaluatorSessions the evaluator sessions of each harness by stage and agent, in the order of the stages
- * @param tierMerge the tiers of the multi-tier roles that no problem type maps to, which could merge into the tier
- *     below
+ * @param tierMerge         the tiers of the multi-tier roles that no problem type maps to, which could merge into the
+ *                          tier below
+ * @param tasks             what each trial used over every session that ran it, and how the trial ended
  */
 public record TokenUsageProfile(Usage total, List<StageUsage> stages, List<StageSubjectUsage> stageSubjects,
 	List<SubjectUsage> subjects, List<SessionUsageRecord> withoutCounts, int withoutSessionId,
 	Map<Harness, TrialProfile> bindings, Map<Harness, Map<String, XhighCounts>> xhigh,
-	List<EvaluatorSessions> evaluatorSessions, TierMergeReport tierMerge)
+	List<EvaluatorSessions> evaluatorSessions, TierMergeReport tierMerge, TaskUsageProfile tasks)
 {
 	/**
 	 * The role label under which the sessions whose records carry no role label are counted.
@@ -351,17 +356,18 @@ public record TokenUsageProfile(Usage total, List<StageUsage> stages, List<Stage
 	/**
 	 * Creates a profile.
 	 *
-	 * @param total the usage of every session
-	 * @param stages the usage of each stage that had a session
-	 * @param stageSubjects the usage of each agent or role within each stage
-	 * @param subjects the usage of each agent or role across all stages
-	 * @param withoutCounts the sessions that have no token counts
-	 * @param withoutSessionId the number of sessions that have no harness session ID
-	 * @param bindings each harness's xhigh binding
-	 * @param xhigh the sessions of each harness by role label, classified against the harness's xhigh binding
+	 * @param total             the usage of every session
+	 * @param stages            the usage of each stage that had a session
+	 * @param stageSubjects     the usage of each agent or role within each stage
+	 * @param subjects          the usage of each agent or role across all stages
+	 * @param withoutCounts     the sessions that have no token counts
+	 * @param withoutSessionId  the number of sessions that have no harness session ID
+	 * @param bindings          each harness's xhigh binding
+	 * @param xhigh             the sessions of each harness by role label, classified against the harness's xhigh binding
 	 * @param evaluatorSessions the evaluator sessions of each harness by stage and agent
-	 * @param tierMerge the tiers of the multi-tier roles that no problem type maps to
-	 * @throws NullPointerException if any argument is null
+	 * @param tierMerge         the tiers of the multi-tier roles that no problem type maps to
+	 * @param tasks             what each trial used over every session that ran it, and how the trial ended
+	 * @throws NullPointerException     if any argument is null
 	 * @throws IllegalArgumentException if {@code withoutSessionId} is negative
 	 */
 	public TokenUsageProfile
@@ -376,6 +382,7 @@ public record TokenUsageProfile(Usage total, List<StageUsage> stages, List<Stage
 		requireThat(xhigh, "xhigh").isNotNull();
 		requireThat(evaluatorSessions, "evaluatorSessions").isNotNull();
 		requireThat(tierMerge, "tierMerge").isNotNull();
+		requireThat(tasks, "tasks").isNotNull();
 		stages = List.copyOf(stages);
 		stageSubjects = List.copyOf(stageSubjects);
 		subjects = List.copyOf(subjects);
@@ -420,9 +427,31 @@ public record TokenUsageProfile(Usage total, List<StageUsage> stages, List<Stage
 	public static TokenUsageProfile of(Map<Harness, TrialProfile> bindings, List<SessionUsageRecord> records,
 		Map<Harness, Map<TierProblemType, AgentTier>> bundled)
 	{
+		return of(bindings, records, bundled, Map.of());
+	}
+
+	/**
+	 * Builds the profile of a campaign, with its tier merge report and the outcome of its tasks.
+	 *
+	 * @param bindings each harness's xhigh binding, which names both a model and an effort. A harness without a binding
+	 *                 has no xhigh row.
+	 * @param records  every session usage record of the campaign, in the order in which they were written, which decides
+	 *                 which record's value a session keeps when its records differ
+	 * @param bundled  the tier that the bundled tier mapping of each harness gives to the problem types that it has an
+	 *                 entry for, which decides which tiers the tier merge report calls mapped
+	 * @param progress what the campaign's trial record says about each trial that has one, which decides how each task
+	 *                 ended. A task that only a session's usage record names has an unknown outcome.
+	 * @return the profile
+	 * @throws NullPointerException     if an argument is null, or {@code records} contains null
+	 * @throws IllegalArgumentException if a binding leaves its model or effort open
+	 */
+	public static TokenUsageProfile of(Map<Harness, TrialProfile> bindings, List<SessionUsageRecord> records,
+		Map<Harness, Map<TierProblemType, AgentTier>> bundled, Map<TrialKey, TaskProgress> progress)
+	{
 		requireThat(bindings, "bindings").isNotNull();
 		requireThat(records, "records").isNotNull();
 		requireThat(bundled, "bundled").isNotNull();
+		requireThat(progress, "progress").isNotNull();
 		for (Map.Entry<Harness, TrialProfile> binding : bindings.entrySet())
 		{
 			TrialProfile profile = binding.getValue();
@@ -498,7 +527,8 @@ public record TokenUsageProfile(Usage total, List<StageUsage> stages, List<Stage
 		evaluatorSessions.sort(Comparator.comparing(EvaluatorSessions::harness).
 			thenComparing(EvaluatorSessions::stage));
 		return new TokenUsageProfile(total, stages, stageSubjects, subjects, withoutCounts, withoutSessionId,
-			bindings, xhigh, evaluatorSessions, TierMergeReport.of(bundled, records));
+			bindings, xhigh, evaluatorSessions, TierMergeReport.of(bundled, records),
+			TaskUsageProfile.of(log.records(), progress));
 	}
 
 	/**
@@ -588,13 +618,17 @@ public record TokenUsageProfile(Usage total, List<StageUsage> stages, List<Stage
 	/**
 	 * Renders the profile as text.
 	 *
-	 * @return the lines, which are only those of the tier merge report if no session started
+	 * @return the lines, which are only those of the tasks and of the tier merge report if no session started
 	 */
 	public List<String> render()
 	{
-		if (total.sessions() == 0)
-			return tierMerge.render();
 		List<String> lines = new ArrayList<>();
+		if (total.sessions() == 0)
+		{
+			lines.addAll(tasks.render());
+			lines.addAll(tierMerge.render());
+			return lines;
+		}
 		lines.add("Token usage profile: " + total.counted() + " of " + total.sessions() +
 			" sessions reported token counts. A token share is out of the " + total.tokens() +
 			" input and output tokens of those " + total.counted() + " sessions, and a session share is out of all " +
@@ -632,6 +666,7 @@ public record TokenUsageProfile(Usage total, List<StageUsage> stages, List<Stage
 				lines.add("  " + name + " " + role.getKey() + ": " + describe(role.getValue()));
 			lines.add("  " + name + " total: " + describe(xhigh(harness)));
 		}
+		lines.addAll(tasks.render());
 		lines.addAll(tierMerge.render());
 		return lines;
 	}

@@ -1,16 +1,23 @@
 package com.holdmyspot.cat.common.optimizer.report.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
+import com.holdmyspot.cat.common.optimizer.campaign.Purpose;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
+import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.execution.SliceReports;
+import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.port.RequestUsage;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 import com.holdmyspot.cat.common.optimizer.report.ReportEvidence;
 import com.holdmyspot.cat.common.optimizer.report.StatusReport;
+import com.holdmyspot.cat.common.optimizer.report.TaskProgress;
 import com.holdmyspot.cat.common.optimizer.report.TokenUsageProfile;
 
 import java.time.ZoneOffset;
@@ -26,6 +33,7 @@ import tools.jackson.databind.json.JsonMapper;
 public final class TokenUsageReportTest
 {
 	private static final Map<Harness, TrialProfile> BINDINGS = Map.of(Harness.CLAUDE, new TrialProfile("m1", "e1"));
+	private static final Sha256 SNAPSHOT = Sha256.of("candidate".getBytes(UTF_8));
 
 	/**
 	 * Creates the test.
@@ -142,5 +150,188 @@ public final class TokenUsageReportTest
 
 		StatusReport none = StatusReport.of(new Builder().build(), ReportEvidence.NONE);
 		requireThat(none.toJson(JsonMapper.builder().build()).get("token_usage").isNull(), "noneNull").isTrue();
+	}
+
+	/**
+	 * Returns a development trial of the fixed snapshot.
+	 *
+	 * @param cell     the trial's cell
+	 * @param sequence the trial's number within its cell
+	 * @return the trial's key
+	 */
+	private static TrialKey task(String cell, long sequence)
+	{
+		return new TrialKey(Purpose.DEVELOPMENT, 1, SNAPSHOT, cell, sequence);
+	}
+
+	/**
+	 * Creates a record of a trial session.
+	 *
+	 * @param sessionId   the harness session ID
+	 * @param task        the trial that the session ran
+	 * @param usage       the counts that the session reported
+	 * @param firstAction the first thing that the session did
+	 * @param requests    the requests whose counts the harness reported
+	 * @return the record
+	 */
+	private static SessionUsageRecord trialSession(String sessionId, TrialKey task, TokenUsage usage,
+		String firstAction, List<RequestUsage> requests)
+	{
+		return new SessionUsageRecord(Harness.CLAUDE, OptimizationStage.DEVELOPMENT, "trial", null, sessionId, "m1",
+			"e1", usage, task, firstAction, requests);
+	}
+
+	/**
+	 * Returns a profile of four tasks in two workloads: in the {@code safety} cell a task that passed and whose two
+	 * requests add up to its session's counts, a task that failed and whose harness reported no request, and a task
+	 * without an outcome or a usage record whose trial record says that a session ended; in the {@code formatting}
+	 * cell a task that passed. An evaluator session belongs to none of them.
+	 *
+	 * @return the profile
+	 */
+	private static TokenUsageProfile profileWithTasks()
+	{
+		TrialKey passed = task("safety", 1);
+		TrialKey failed = task("safety", 2);
+		TrialKey unrecorded = task("safety", 3);
+		TrialKey other = task("formatting", 1);
+		return TokenUsageProfile.of(BINDINGS, List.of(
+			trialSession("t1", passed, new TokenUsage(300, 100, 40, 6), "Read", List.of(
+				new RequestUsage("r1", new TokenUsage(100, 0, 10, 2)),
+				new RequestUsage("r2", new TokenUsage(200, 100, 30, 4)))),
+			trialSession("t2", failed, new TokenUsage(500, 0, 60, 0), SessionUsageRecord.ANSWER, List.of()),
+			trialSession("t3", other, new TokenUsage(100, 0, 10, 0), "Read", List.of()),
+			new SessionUsageRecord(Harness.CLAUDE, OptimizationStage.DEVELOPMENT, "evaluator", null, "s1", "m1", "e1",
+				new TokenUsage(1_000, 400, 200, 0))),
+			Map.of(), Map.of(passed, TaskProgress.of(Verdict.PASS, 1), failed, TaskProgress.of(Verdict.FAIL, 1),
+				unrecorded, TaskProgress.of(null, 1), other, TaskProgress.of(Verdict.PASS, 1)));
+	}
+
+	/**
+	 * The text status shows the usage by task after the breakdown by stage and by role.
+	 */
+	@Test
+	public void summaryShowsTheTasks()
+	{
+		StatusReport report = StatusReport.of(new Builder().build(),
+			ReportEvidence.NONE.withTokenUsage(profileWithTasks()));
+		String summary = report.summary(ZoneOffset.UTC);
+		requireThat(summary, "summary").contains("Token usage profile: 4 of 4 sessions reported token counts").
+			contains("Tasks: 4. Completed correctly: 2. Failed: 1. Without an outcome: 1. Without a trial record: 0.").
+			contains("Tokens per task completed correctly, over every workload: 505.0. That is the 1010 input and " +
+				"output tokens that the sessions of all 4 tasks reported, failed and unfinished tasks included, divided " +
+				"by the 2 completed correctly.");
+	}
+
+	/**
+	 * The JSON status carries the usage by task for the campaign and for each workload: every count with the tasks
+	 * and sessions that it is out of, the session counts and the request counts apart, and null where nothing was
+	 * observed.
+	 */
+	@Test
+	public void jsonCarriesTheTasks()
+	{
+		StatusReport report = StatusReport.of(new Builder().build(),
+			ReportEvidence.NONE.withTokenUsage(profileWithTasks()));
+		JsonNode json = report.toJson(JsonMapper.builder().build()).get("token_usage").path("tasks");
+		requireThat(json.isObject(), "hasTasks").isTrue();
+		requireThat(json.get("sessions_without_task").asInt(), "sessionsWithoutTask").isEqualTo(0);
+
+		JsonNode total = json.get("total");
+		requireThat(total.get("tasks").asInt(), "tasks").isEqualTo(4);
+		requireThat(total.get("completed_correctly").asInt(), "completedCorrectly").isEqualTo(2);
+		requireThat(total.get("failed").asInt(), "failed").isEqualTo(1);
+		requireThat(total.get("incomplete").asInt(), "incomplete").isEqualTo(1);
+		requireThat(total.get("unknown_outcome").asInt(), "unknownOutcome").isEqualTo(0);
+		requireThat(total.get("without_usage_record").asInt(), "withoutUsageRecord").isEqualTo(1);
+		requireThat(total.get("ended_without_usage_record").asInt(), "endedWithoutUsageRecord").isEqualTo(1);
+		requireThat(total.get("with_session_without_counts").asInt(), "withSessionWithoutCounts").isEqualTo(0);
+		requireThat(total.get("sessions").asInt(), "sessions").isEqualTo(3);
+		requireThat(total.get("sessions_without_counts").asInt(), "sessionsWithoutCounts").isEqualTo(0);
+		JsonNode reported = total.get("reported");
+		requireThat(reported.get("input").asLong(), "reportedInput").isEqualTo(900L);
+		requireThat(reported.get("cached_input").asLong(), "reportedCachedInput").isEqualTo(100L);
+		requireThat(reported.get("uncached_input").asLong(), "reportedUncachedInput").isEqualTo(800L);
+		requireThat(reported.get("output").asLong(), "reportedOutput").isEqualTo(110L);
+		requireThat(reported.get("reasoning_output").asLong(), "reportedReasoningOutput").isEqualTo(6L);
+		requireThat(total.get("requests").asInt(), "requests").isEqualTo(2);
+		JsonNode observed = total.get("observed");
+		requireThat(observed.get("input").asLong(), "observedInput").isEqualTo(300L);
+		requireThat(observed.get("cached_input").asLong(), "observedCachedInput").isEqualTo(100L);
+		requireThat(observed.get("uncached_input").asLong(), "observedUncachedInput").isEqualTo(200L);
+		requireThat(observed.get("output").asLong(), "observedOutput").isEqualTo(40L);
+		requireThat(observed.get("reasoning_output").asLong(), "observedReasoningOutput").isEqualTo(6L);
+		JsonNode reconciliation = total.get("reconciliation");
+		requireThat(reconciliation.get("equal").asInt(), "equal").isEqualTo(1);
+		requireThat(reconciliation.get("different").asInt(), "different").isEqualTo(0);
+		requireThat(reconciliation.get("no_requests").asInt(), "noRequests").isEqualTo(2);
+		requireThat(reconciliation.get("no_counts").asInt(), "noCounts").isEqualTo(1);
+		requireThat(total.get("tokens_per_success").asDouble(), "tokensPerSuccess").isEqualTo(505.0);
+		JsonNode cache = total.get("cache");
+		requireThat(cache.get("cold_start").asInt(), "coldStart").isEqualTo(1);
+		requireThat(cache.get("reused_prefix").asInt(), "reusedPrefix").isEqualTo(0);
+		requireThat(cache.get("unknown").asInt(), "unknownCache").isEqualTo(3);
+		List<String> firstActions = total.get("first_actions").valueStream().
+			map(action -> action.get("action").asString() + "=" + action.get("tasks").asInt()).
+			toList();
+		requireThat(firstActions, "firstActions").isEqualTo(List.of("Read=2", "answer=1"));
+		requireThat(total.get("without_first_action").asInt(), "withoutFirstAction").isEqualTo(1);
+		requireThat(total.get("with_complete_counts").asInt(), "withCompleteCounts").isEqualTo(3);
+		requireThat(total.get("least_tokens").asLong(), "leastTokens").isEqualTo(110L);
+		requireThat(total.get("most_tokens").asLong(), "mostTokens").isEqualTo(560L);
+
+		JsonNode workloads = json.get("workloads");
+		requireThat(workloads.size(), "workloads").isEqualTo(2);
+		JsonNode formatting = workloads.get(0);
+		requireThat(formatting.get("cell").asString(), "formattingCell").isEqualTo("formatting");
+		requireThat(formatting.get("purpose").asString(), "formattingPurpose").isEqualTo("development");
+		requireThat(formatting.get("snapshot").asString(), "formattingSnapshot").isEqualTo(SNAPSHOT.hex());
+		requireThat(formatting.get("tasks").asInt(), "formattingTasks").isEqualTo(1);
+		requireThat(formatting.get("tokens_per_success").asDouble(), "formattingTokensPerSuccess").isEqualTo(110.0);
+		JsonNode safety = workloads.get(1);
+		requireThat(safety.get("cell").asString(), "safetyCell").isEqualTo("safety");
+		requireThat(safety.get("tasks").asInt(), "safetyTasks").isEqualTo(3);
+		requireThat(safety.get("completed_correctly").asInt(), "safetyCompletedCorrectly").isEqualTo(1);
+		requireThat(safety.get("tokens_per_success").asDouble(), "safetyTokensPerSuccess").isEqualTo(900.0);
+		requireThat(safety.get("least_tokens").asLong(), "safetyLeastTokens").isEqualTo(340L);
+		requireThat(safety.get("most_tokens").asLong(), "safetyMostTokens").isEqualTo(560L);
+	}
+
+	/**
+	 * The JSON status carries null, not a number, for the tokens per task completed correctly when no task completed
+	 * correctly, and for the counts that nothing reported, while the task counts and the tokens stay.
+	 */
+	@Test
+	public void jsonKeepsUnobservedTaskValuesNull()
+	{
+		TrialKey failed = task("safety", 1);
+		TrialKey uncounted = task("safety", 2);
+		TokenUsageProfile profile = TokenUsageProfile.of(BINDINGS, List.of(
+			trialSession("t1", failed, new TokenUsage(500, 0, 60, 0), "Read", List.of()),
+			trialSession("t2", uncounted, null, null, List.of())),
+			Map.of(), Map.of(failed, TaskProgress.of(Verdict.FAIL, 1), uncounted, TaskProgress.of(null, 1)));
+		StatusReport report = StatusReport.of(new Builder().build(), ReportEvidence.NONE.withTokenUsage(profile));
+		JsonNode json = report.toJson(JsonMapper.builder().build()).get("token_usage").path("tasks");
+		requireThat(json.isObject(), "hasTasks").isTrue();
+
+		JsonNode total = json.get("total");
+		requireThat(total.get("tasks").asInt(), "tasks").isEqualTo(2);
+		requireThat(total.get("completed_correctly").asInt(), "completedCorrectly").isEqualTo(0);
+		requireThat(total.get("failed").asInt(), "failed").isEqualTo(1);
+		requireThat(total.get("tokens_per_success").isNull(), "tokensPerSuccessIsNull").isTrue();
+		requireThat(total.get("reported").get("input").asLong(), "reportedInput").isEqualTo(500L);
+		requireThat(total.get("observed").isNull(), "observedIsNull").isTrue();
+		requireThat(total.get("sessions_without_counts").asInt(), "sessionsWithoutCounts").isEqualTo(1);
+		requireThat(total.get("with_complete_counts").asInt(), "withCompleteCounts").isEqualTo(1);
+
+		TokenUsageProfile uncountedOnly = TokenUsageProfile.of(BINDINGS, List.of(
+			trialSession("t2", uncounted, null, null, List.of())), Map.of(), Map.of());
+		JsonNode none = StatusReport.of(new Builder().build(), ReportEvidence.NONE.withTokenUsage(uncountedOnly)).
+			toJson(JsonMapper.builder().build()).get("token_usage").get("tasks").get("total");
+		requireThat(none.get("unknown_outcome").asInt(), "unknownOutcome").isEqualTo(1);
+		requireThat(none.get("reported").isNull(), "reportedIsNull").isTrue();
+		requireThat(none.get("least_tokens").isNull(), "leastTokensIsNull").isTrue();
+		requireThat(none.get("most_tokens").isNull(), "mostTokensIsNull").isTrue();
+		requireThat(none.get("first_actions").size(), "firstActions").isEqualTo(0);
 	}
 }

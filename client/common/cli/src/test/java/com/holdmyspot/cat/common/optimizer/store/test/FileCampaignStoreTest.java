@@ -290,6 +290,56 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 	}
 
 	/**
+	 * The listing of a campaign's trial records holds a trial once, although the trial's recovery state is stored
+	 * beside its record.
+	 *
+	 * @throws IOException if the trial record cannot be stored or loaded
+	 */
+	@Test
+	public void listedRecordsExcludeRecoveryState() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path campaigns = cleanup.add(Files.createTempDirectory("trial-listing"));
+			CampaignStore store = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
+			store.replaceSnapshot(start());
+			LogicalTrial trial = trial(1, TrialState.ASSIGNED);
+			store.writeAssignment(ID, trial);
+			store.writeTrialRecovery(ID, new TrialRecovery(trial.key(), 1, UUID.randomUUID(), 0, Map.of(), false));
+			store.writeOutcome(ID, complete(trial.key(), Verdict.PASS));
+
+			CampaignStore reopened = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
+			List<TrialRecord> listed = reopened.listTrialRecords(ID);
+			requireThat(listed.size(), "listed").isEqualTo(1);
+			requireThat(listed.getFirst().key(), "key").isEqualTo(trial.key());
+			requireThat(listed.getFirst().outcome().verdict(), "verdict").isEqualTo(Verdict.PASS);
+		}
+	}
+
+	/**
+	 * The listing of a campaign's trial records refuses a record that is stored under another trial's file name,
+	 * instead of reporting one trial twice.
+	 *
+	 * @throws IOException if the trial record cannot be stored, or when the listing refuses the misplaced record
+	 */
+	@Test(expectedExceptions = IOException.class,
+		expectedExceptionsMessageRegExp = "(?s).*belongs to a different trial.*")
+	public void listingRefusesMisplacedTrialRecord() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path campaigns = cleanup.add(Files.createTempDirectory("trial-listing-misplaced"));
+			CampaignStore store = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
+			store.replaceSnapshot(start());
+			store.writeAssignment(ID, trial(1, TrialState.ASSIGNED));
+			Path record = list(heldOutDirectory(campaigns).resolve("trials")).getFirst();
+			Files.copy(record, record.resolveSibling("misplaced.json"));
+
+			new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer()).listTrialRecords(ID);
+		}
+	}
+
+	/**
 	 * The original request and first-settled turns survive an independent store reopening and outcome writes.
 	 *
 	 * @throws IOException if the trial record cannot be stored or loaded

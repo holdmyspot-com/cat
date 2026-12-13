@@ -79,6 +79,13 @@ public final class InMemoryCampaignStore extends AbstractCampaignStore
 	}
 
 	@Override
+	public List<TrialRecord> listTrialRecords(String campaignId)
+	{
+		requireCampaignId(campaignId);
+		return List.copyOf(records.getOrDefault(campaignId, Map.of()).values());
+	}
+
+	@Override
 	public void writeRecord(String campaignId, TrialRecord record)
 	{
 		records.computeIfAbsent(campaignId, _ -> new HashMap<>()).put(record.key(), record);

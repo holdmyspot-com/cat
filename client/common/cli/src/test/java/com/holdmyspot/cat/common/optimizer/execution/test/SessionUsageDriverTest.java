@@ -9,9 +9,11 @@ import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageLog;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
 import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
+import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
 import com.holdmyspot.cat.common.optimizer.execution.Driver;
 import com.holdmyspot.cat.common.optimizer.execution.DriverContext;
+import com.holdmyspot.cat.common.optimizer.execution.Step;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgentResolution;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
@@ -22,7 +24,12 @@ import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeRoleAgents;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort.FakeSession;
+import com.holdmyspot.cat.common.optimizer.report.TaskOutcome;
+import com.holdmyspot.cat.common.optimizer.report.TaskUsageProfile;
+import com.holdmyspot.cat.common.optimizer.report.TaskUsageProfile.TaskGroup;
+import com.holdmyspot.cat.common.optimizer.report.TaskUsageProfile.TaskUsage;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
+import com.holdmyspot.cat.common.optimizer.store.TrialRecord;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 
 import java.io.IOException;
@@ -30,6 +37,7 @@ import java.io.UncheckedIOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -388,6 +396,132 @@ public final class SessionUsageDriverTest
 				requireThat(sessions.size(), "sessions").isEqualTo(2);
 				requireThat(sessions.getFirst(), "first").isEqualTo(interrupted);
 				requireThat(sessions.getLast().sessionId(), "retry").isNotEqualTo(id);
+			}
+		}
+	}
+
+	/**
+	 * Returns whether a trial has an outcome.
+	 *
+	 * @param harness the harness that holds the campaign's store
+	 * @param task    the trial
+	 * @return {@code true} if the trial's record holds an outcome
+	 */
+	private static boolean hasOutcome(DriverHarness harness, TrialKey task)
+	{
+		return harness.store().readRecord(DriverHarness.CAMPAIGN, task).orElseThrow().outcome() != null;
+	}
+
+	/**
+	 * Verifies that the status of a slice reports the usage of each trial as one task, from the records that the
+	 * driver wrote: a task for every trial record, with the outcome of that record; the trial sessions and their
+	 * token counts once, as the usage records hold them, with no evaluator session among them; and a trial that ran
+	 * again after an interruption as one task with both of its sessions and the requests of the interrupted one.
+	 *
+	 * @throws IOException if the fixture cannot be used
+	 */
+	@Test
+	public void statusReportsUsageByTask() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("usage-by-task")),
+				developing().build());
+			harness.trials(_ ->
+			{
+				SessionResult.Completed passed = harness.passed();
+				return new SessionResult.Completed(passed.transcript(), passed.responses(), passed.effects(),
+					passed.initialProject(), passed.model(), passed.reasoning(), TRIAL_USAGE, passed.windows(),
+					passed.promptSources(), passed.toolCalls());
+			});
+			try (Driver driver = harness.open())
+			{
+				driver.step();
+				FakeSession interruptedTrial = harness.runningTrials().getFirst();
+				List<RequestUsage> requests = List.of(new RequestUsage("request-1", new TokenUsage(60, 0, 12, 3)),
+					new RequestUsage("request-2", new TokenUsage(40, 40, 8, 2)));
+				interruptedTrial.reportRequests(requests);
+				interruptedTrial.reportUsage(TRIAL_USAGE);
+				interruptedTrial.end(new SessionResult.Interrupted(List.of()));
+				driver.step();
+				String id = interruptedTrial.sessionId().toCompletableFuture().join().orElseThrow();
+				TrialKey retried = recorded(harness).stream().
+					filter(candidate -> id.equals(candidate.sessionId())).
+					findFirst().
+					orElseThrow().
+					task();
+				harness.runUntil(driver, () -> hasOutcome(harness, retried));
+
+				harness.clock().advance(Duration.ofSeconds(10));
+				harness.interrupts().interrupt(harness.clock().instant());
+				Step step = driver.step();
+				requireThat(step, "step").isInstanceOf(Step.Stopped.class);
+				TaskUsageProfile tasks = ((Step.Stopped) step).result().status().tokenUsage().tasks();
+
+				Map<TrialKey, TrialRecord> trialRecords = new HashMap<>();
+				for (TrialRecord record : harness.store().listTrialRecords(DriverHarness.CAMPAIGN))
+					trialRecords.put(record.key(), record);
+				requireThat(trialRecords.size(), "trialRecords").isGreaterThanOrEqualTo(2);
+				requireThat(tasks.tasks().stream().map(TaskUsage::task).toList(), "tasks").
+					containsExactly(trialRecords.keySet());
+				int completedCorrectly = 0;
+				for (TaskUsage task : tasks.tasks())
+				{
+					TrialRecord trialRecord = trialRecords.get(task.task());
+					String name = task.task().cell() + "#" + task.task().sequence();
+					TaskOutcome expected = TaskOutcome.INCOMPLETE;
+					if (trialRecord.outcome() != null)
+					{
+						requireThat(trialRecord.outcome().verdict(), "verdict(" + name + ")").isEqualTo(Verdict.PASS);
+						expected = TaskOutcome.COMPLETED_CORRECTLY;
+						++completedCorrectly;
+					}
+					requireThat(task.outcome(), "outcome(" + name + ")").isEqualTo(expected);
+				}
+				requireThat(completedCorrectly, "completedCorrectly").isPositive();
+
+				int trialSessions = 0;
+				int evaluatorSessions = 0;
+				long input = 0;
+				long cachedInput = 0;
+				long output = 0;
+				long reasoningOutput = 0;
+				for (SessionUsageRecord record : recorded(harness))
+				{
+					if (record.task() == null)
+					{
+						++evaluatorSessions;
+						continue;
+					}
+					++trialSessions;
+					if (record.usage() == null)
+						continue;
+					input += record.usage().input();
+					cachedInput += record.usage().cachedInput();
+					output += record.usage().output();
+					reasoningOutput += record.usage().reasoningOutput();
+				}
+				requireThat(evaluatorSessions, "evaluatorSessions").isPositive();
+				TaskGroup total = tasks.total();
+				requireThat(tasks.sessionsWithoutTask(), "sessionsWithoutTask").isEqualTo(0);
+				requireThat(total.sessions(), "sessions").isEqualTo(trialSessions);
+				requireThat(total.reported(), "reported").
+					isEqualTo(new TokenUsage(input, cachedInput, output, reasoningOutput));
+				requireThat(total.count(TaskOutcome.COMPLETED_CORRECTLY), "tasksCompletedCorrectly").
+					isEqualTo(completedCorrectly);
+				requireThat(total.tokensPerSuccess().orElseThrow(), "tokensPerSuccess").
+					isEqualTo((double) (input + output) / completedCorrectly);
+
+				TaskUsage retriedTask = tasks.tasks().stream().
+					filter(task -> task.task().equals(retried)).
+					findFirst().
+					orElseThrow();
+				requireThat(retriedTask.outcome(), "retriedOutcome").isEqualTo(TaskOutcome.COMPLETED_CORRECTLY);
+				requireThat(retriedTask.sessions().size(), "retriedSessions").isEqualTo(2);
+				requireThat(retriedTask.sessions().getFirst().sessionId(), "interruptedSession").isEqualTo(id);
+				requireThat(retriedTask.requests(), "retriedRequests").isEqualTo(requests);
+				requireThat(retriedTask.observed(), "retriedObserved").isEqualTo(TRIAL_USAGE);
+				requireThat(retriedTask.reported(), "retriedReported").isEqualTo(new TokenUsage(200, 80, 40, 10));
 			}
 		}
 	}

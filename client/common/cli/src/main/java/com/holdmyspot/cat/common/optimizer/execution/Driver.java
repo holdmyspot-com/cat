@@ -3888,14 +3888,14 @@ public final class Driver implements AutoCloseable
 	 * harness that owns the campaign, whether or not the campaign has a confirmed contract.
 	 *
 	 * @return the profile
-	 * @throws IOException if the session usage records or the bundled tier mapping cannot be read
+	 * @throws IOException if the session usage records, the trial records or the bundled tier mapping cannot be read
 	 */
 	private TokenUsageProfile tokenUsage() throws IOException
 	{
 		Map<Harness, TrialProfile> bindings = TokenUsageBindings.of(campaign.header().harness(),
 			context.evaluatorTiers());
 		return TokenUsageProfile.of(bindings, context.store().readSessionUsage(campaignId),
-			context.bundledTiers().read());
+			context.bundledTiers().read(), TrialTasks.read(context.store(), campaignId));
 	}
 
 	/**

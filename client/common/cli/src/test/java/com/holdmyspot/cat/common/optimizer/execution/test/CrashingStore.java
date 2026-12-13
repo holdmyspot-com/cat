@@ -17,6 +17,7 @@ import com.holdmyspot.cat.common.optimizer.lint.LintRecord;
 import com.holdmyspot.cat.common.optimizer.lint.LintState;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.DeliveryJournal;
+import com.holdmyspot.cat.common.optimizer.store.TrialRecord;
 import com.holdmyspot.cat.common.optimizer.store.TrialSession;
 
 import java.io.IOException;
@@ -132,6 +133,13 @@ public final class CrashingStore implements CampaignStore
 		requireAlive();
 		delegate.writeTrialSession(campaignId, key, session);
 		trialSessions.computeIfAbsent(key, _ -> new ArrayList<>()).add(session);
+	}
+
+	@Override
+	public List<TrialRecord> listTrialRecords(String campaignId) throws IOException
+	{
+		requireAlive();
+		return delegate.listTrialRecords(campaignId);
 	}
 
 	@Override

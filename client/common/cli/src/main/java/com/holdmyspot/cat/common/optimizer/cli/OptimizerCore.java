@@ -95,6 +95,7 @@ import com.holdmyspot.cat.common.optimizer.execution.SliceResult;
 import com.holdmyspot.cat.common.optimizer.execution.SliceRunner;
 import com.holdmyspot.cat.common.optimizer.execution.StuckSlots;
 import com.holdmyspot.cat.common.optimizer.execution.TrialSelection;
+import com.holdmyspot.cat.common.optimizer.execution.TrialTasks;
 import com.holdmyspot.cat.common.optimizer.execution.LintSources;
 import com.holdmyspot.cat.common.optimizer.execution.LintTrials;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecords;
@@ -7196,10 +7197,10 @@ public final class OptimizerCore implements Core
 	 * harness resolves the agent through that harness's installed artifact. If it cannot, the campaign has no binding,
 	 * because the evaluator profile that the contract froze may no longer be the agent's.
 	 *
-	 * @param root the project root
+	 * @param root     the project root
 	 * @param campaign the campaign
 	 * @return the profile
-	 * @throws IOException if the session usage records cannot be read
+	 * @throws IOException if the session usage records or the trial records cannot be read
 	 */
 	private TokenUsageProfile tokenUsage(Path root, Campaign campaign) throws IOException
 	{
@@ -7212,9 +7213,9 @@ public final class OptimizerCore implements Core
 		Map<Harness, Map<TierProblemType, AgentTier>> bundled = Map.of();
 		if (campaign.header().harness() == scope.harness())
 			bundled = bundledTiers().read();
-		// The campaign may belong to another session, whose store holds its session usage records
-		return TokenUsageProfile.of(bindings, new FileCampaignStore(campaignsOf(id), root, scope.json(),
-			scope.fileReplacer()).readSessionUsage(id), bundled);
+		// The campaign may belong to another session, whose store holds its session usage records and trial records
+		CampaignStore store = new FileCampaignStore(campaignsOf(id), root, scope.json(), scope.fileReplacer());
+		return TokenUsageProfile.of(bindings, store.readSessionUsage(id), bundled, TrialTasks.read(store, id));
 	}
 
 	/**
