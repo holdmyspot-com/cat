@@ -47,14 +47,6 @@ final class RuleRoutingText
 	 * The number of consecutive words that two routes share when one repeats a trigger of the other.
 	 */
 	private static final int SHINGLE_WORDS = 12;
-	/**
-	 * Guards {@link #loaded}.
-	 */
-	private static final Object LOCK = new Object();
-	/**
-	 * The loaded text.
-	 */
-	private static RuleRoutingText loaded;
 
 	/**
 	 * The eager index's class entries, with their whitespace collapsed.
@@ -89,7 +81,7 @@ final class RuleRoutingText
 	}
 
 	/**
-	 * Loads the bundled routing text once.
+	 * Loads the bundled routing text.
 	 *
 	 * @return the routing text
 	 * @throws IOException        if the bundled rules cannot be read
@@ -97,21 +89,14 @@ final class RuleRoutingText
 	 */
 	static RuleRoutingText load() throws IOException, URISyntaxException
 	{
-		synchronized (LOCK)
+		RuleRoutingText result = new RuleRoutingText();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			if (loaded == null)
-			{
-				RuleRoutingText result = new RuleRoutingText();
-				try (TemporaryDirectories cleanup = new TemporaryDirectories())
-				{
-					Path rules = cleanup.add(Files.createTempDirectory("cat-routing-text-")).resolve("rules");
-					BundledRules.copy(rules);
-					result.read(rules);
-				}
-				loaded = result;
-			}
-			return loaded;
+			Path rules = cleanup.add(Files.createTempDirectory("cat-routing-text-")).resolve("rules");
+			BundledRules.copy(rules);
+			result.read(rules);
 		}
+		return result;
 	}
 
 	/**
