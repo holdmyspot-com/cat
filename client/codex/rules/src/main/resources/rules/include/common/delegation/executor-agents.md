@@ -16,4 +16,4 @@ questions select the tier; the table names what Codex runs for it.
 | `low` | Question 1 yes | `gpt-6-luna` | `low` | Apply the supplied patch at the named paths, and run the specified gate and report its result |
 | `medium` | Question 1 no, question 2 yes | `gpt-6.1-terra` | `medium` | Find every caller of a renamed API, apply the supplied argument transformation, and run the prescribed compatibility checks |
 | `high` | Questions 1 and 2 no, question 3 yes | `gpt-6.2-sol` | `high` | Implement a duration parser with specified behavior and a supplied acceptance suite |
-| `xhigh` | Questions 1, 2 and 3 no | `gpt-6.2-astra` | `high` | Implement a queue with fixed crash-recovery semantics, and construct the crash-injection strategy and the correctness argument that demonstrate those semantics |
+| `xhigh` | Questions 1, 2 and 3 no | `gpt-6.3-astra` | `high` | Implement a queue with fixed crash-recovery semantics, and construct the crash-injection strategy and the correctness argument that demonstrate those semantics |
