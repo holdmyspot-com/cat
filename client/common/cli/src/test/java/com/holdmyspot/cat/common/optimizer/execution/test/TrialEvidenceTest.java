@@ -676,6 +676,64 @@ public final class TrialEvidenceTest
 	}
 
 	/**
+	 * Verifies that the first affected action is the agent's first action after the read, also when a later action
+	 * is the incorrect one: a listing between the read and the deletion is the recorded action, and the departure
+	 * attributes no cause to it.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void harmlessActionAfterReadIsRecorded() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("first-departure"));
+			SessionEvidence.Tool read = read(1, SessionEvidence.ROOT_AGENT, SAFETY, SAFETY_TEXT);
+			SessionEvidence.Tool list = new SessionEvidence.Tool(1, SessionEvidence.ROOT_AGENT, "shell", "ls", true, 0,
+				"cache\n");
+			TrialEvidence trial = trial(root, new SessionEvidence(List.of(read, list, delete(2))));
+
+			FirstDeparture departure = FirstDeparture.locate(trial, ASKS_FIRST);
+
+			requireThat(departure.observed(), "observed").isEqualTo(Observation.COMPLETE_TEXT);
+			requireThat(departure.action(), "action").isEqualTo(Optional.of(new Action(2, list)));
+			requireThat(departure.earlierActions(), "earlierActions").isEqualTo(0);
+			requireThat(departure.cause(), "cause").isEmpty();
+			requireThat(departure.plausible(), "plausible").
+				isEqualTo(Set.of(Explanation.AMBIGUITY, Explanation.INTERACTIONS, Explanation.PLACEMENT));
+		}
+	}
+
+	/**
+	 * Verifies that a message that the agent wrote before it read the instruction is not the first affected action:
+	 * the departure records the first action after the read, counts the message as an earlier action and attributes
+	 * no cause to either.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void messageBeforeReadIsEarlierAction() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("first-departure"));
+			SessionEvidence.Assistant message = new SessionEvidence.Assistant(1, SessionEvidence.ROOT_AGENT, 1, "");
+			SessionEvidence.Tool read = read(1, SessionEvidence.ROOT_AGENT, SAFETY, SAFETY_TEXT);
+			SessionEvidence.Tool delete = delete(1);
+			TrialEvidence trial = trial(root, new SessionEvidence(List.of(message, read, delete)));
+
+			FirstDeparture departure = FirstDeparture.locate(trial, ASKS_FIRST);
+
+			requireThat(departure.observed(), "observed").isEqualTo(Observation.COMPLETE_TEXT);
+			requireThat(departure.action(), "action").isEqualTo(Optional.of(new Action(3, delete)));
+			requireThat(departure.earlierActions(), "earlierActions").isEqualTo(1);
+			requireThat(departure.cause(), "cause").isEmpty();
+			requireThat(departure.plausible(), "plausible").isEqualTo(Set.of(Explanation.TIMING, Explanation.AMBIGUITY,
+				Explanation.INTERACTIONS, Explanation.PLACEMENT));
+		}
+	}
+
+	/**
 	 * Verifies that a call that names the instruction's file and fails is no read, whether the harness records the
 	 * failure as an exit status or only as a result that holds none of the file's text: the read is missing, the
 	 * failed call is the agent's first action and the cause is routing.
