@@ -52,10 +52,14 @@ public record FirstDeparture(AgentDecision decision, Observation observed, Optio
 	 * Locates where a trial's recorded events first show an agent acting on a decision.
 	 * <p>
 	 * An agent's action is a tool call that reads none of the decision's instructions, a message that the agent wrote,
-	 * or a child that it started or wrote to. The agent read an instruction with each tool call whose input names the
-	 * instruction's source, or that delivered every non-blank line of the instruction's text. That text is the
-	 * source's file as the trial's project held it when the trial started. A read delivered each line of the text that
-	 * the call's output holds, with or without a line-number prefix, and that an agent of the trial received.
+	 * or a child that it started or wrote to. The agent read an instruction with a tool call only if the call records
+	 * no exit status other than 0 and delivered text of the instruction: at least one non-blank line of that text if
+	 * the call's input names the instruction's source, and every non-blank line otherwise. A call that names the
+	 * source and fails, or that changes the source's file and returns none of its text, is therefore an action and no
+	 * read. That text is the source's file as the trial's project held it when the trial started. A read delivered
+	 * each line of the text that the call's output holds, with or without a line-number prefix, and that an agent of
+	 * the trial received. When the project held no such file, the delivered lines cannot be counted, and each call
+	 * that names the source and records no exit status other than 0 is a read.
 	 * <p>
 	 * The first affected action is the agent's first action after it had read each instruction that it read at all,
 	 * because no earlier action could follow those instructions. When the agent never read an instruction that
@@ -335,7 +339,8 @@ public record FirstDeparture(AgentDecision decision, Observation observed, Optio
 		 */
 		UNRECORDED_DELIVERY,
 		/**
-		 * The agent never read an instruction that it receives only by reading it. This directs attention to routing.
+		 * The agent acted and never read an instruction that it receives only by reading it: none of its tool calls
+		 * both succeeded and delivered text of that instruction. This directs attention to routing.
 		 */
 		MISSING_READ(Explanation.ROUTING),
 		/**
@@ -454,14 +459,16 @@ public record FirstDeparture(AgentDecision decision, Observation observed, Optio
 	}
 
 	/**
-	 * A tool call with which an agent read an instruction.
+	 * A tool call with which an agent read an instruction: a call that records no exit status other than 0 and
+	 * delivered text of the instruction.
 	 * <p>
 	 * <b>Thread Safety:</b> This class is thread-safe.
 	 *
 	 * @param order the one-based position of the call among the trial's recorded events, ordered by turn and within
 	 *              a turn as recorded
 	 * @param call  the tool call
-	 * @param lines how many of the instruction's non-blank lines the call delivered
+	 * @param lines how many of the instruction's non-blank lines the call delivered; 0 only if the instruction's
+	 *              text is unknown, so that its lines cannot be counted
 	 */
 	public record Read(int order, SessionEvidence.Tool call, int lines)
 	{
@@ -572,6 +579,9 @@ public record FirstDeparture(AgentDecision decision, Observation observed, Optio
 			{
 				if (!(events.get(index) instanceof SessionEvidence.Tool call) || !call.agent().equals(agent))
 					continue;
+				boolean failed = call.exitStatus() != null && call.exitStatus() != 0;
+				if (failed)
+					continue;
 				boolean namesSource = source.matcher(portable(call.input())).find();
 				// Comparing every line of an output is costly, so it is done only for an output that can hold the text
 				boolean mayHoldText = !lines.isEmpty() && (namesSource || call.output().contains(lines.getFirst()));
@@ -585,8 +595,17 @@ public record FirstDeparture(AgentDecision decision, Observation observed, Optio
 							callDelivered.set(line);
 					}
 				}
-				boolean deliveredWhole = !lines.isEmpty() && callDelivered.cardinality() == lines.size();
-				if (!namesSource && !deliveredWhole)
+				// A call that names the source and returns none of its text, such as one that the harness refused or one
+				// that changed the file, did not give the agent the instruction. The lines of an unknown text cannot be
+				// counted, so there the name alone decides.
+				boolean isRead;
+				if (lines.isEmpty())
+					isRead = namesSource;
+				else if (namesSource)
+					isRead = !callDelivered.isEmpty();
+				else
+					isRead = callDelivered.cardinality() == lines.size();
+				if (!isRead)
 					continue;
 				reads.add(new Read(index + 1, call, callDelivered.cardinality()));
 				delivered.add(callDelivered);
