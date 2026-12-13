@@ -170,6 +170,7 @@ import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort.FakeSession
 import com.holdmyspot.cat.common.optimizer.port.test.FakeWorkspacePort;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
 import com.holdmyspot.cat.common.optimizer.report.CellReport;
+import com.holdmyspot.cat.common.optimizer.report.Continuation;
 import com.holdmyspot.cat.common.optimizer.report.PromptCertifiedEnvironment;
 import com.holdmyspot.cat.common.optimizer.report.TokenUsageProfile;
 import com.holdmyspot.cat.common.optimizer.report.OptimizationReport.InputComparison;
@@ -5175,6 +5176,38 @@ public final class DriverTest
 				requireThat(campaign.runningAttempt().isEmpty(), "running").isTrue();
 				for (LogicalTrial trial : campaign.trials())
 					requireThat(trial.key().purpose(), "purpose").isNotEqualTo(Purpose.FORMAL);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a slice which ends with a revised contract waiting for confirmation names the command that
+	 * presents the proposal, as a later read of the same campaign's state does. The wait for confirmation is not a
+	 * pause that the campaign stores, so the slice asks the user for no choice or direction of its own.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void waitingRevisionSliceNamesStart() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("driver")),
+				new Builder().confirmed().working(1).readyDevelopment().readyBaseline().ceiling(1).
+					promptCertificationAttempt(1).cell("formatting", 50, 0).cell("safety", 50, 0).build());
+			try (Driver driver = harness.open())
+			{
+				driver.step();
+				driver.apply(new CampaignEvent.Revise());
+
+				SliceResult result = harness.runSlice(driver);
+
+				requireThat(result.status().pending(), "pending").isEqualTo(StatusReport.REVISION_PENDING);
+				Continuation continuation = result.status().continuation();
+				requireThat(continuation.operation(), "operation").isEqualTo(Continuation.Operation.RUN);
+				requireThat(continuation.command().getFirst(), "command").isEqualTo("start");
+				requireThat(continuation, "continuation").
+					isEqualTo(StatusReport.of(harness.campaign(), ReportEvidence.NONE).continuation());
 			}
 		}
 	}
