@@ -3,13 +3,19 @@
 ## Design Goals
 
 - Route each decision made while writing or changing source code or configuration, such as an expression, a name, a
-	layout, a declared type, a resource, an environment access, or a grant, to its focused rule before the reader makes
-	it.
+	layout, a declared type, a failure, a resource, an environment access, or a grant, to its focused rule before the
+	reader makes it.
 
 ## Guidance
 
-When writing or changing code, comments, tests, commit messages or shipped text while a planning document that the
-project does not ship describes the work, lazy load `../planning-references.md`.
+When adding, catching, translating, or reporting a failure, lazy load `../error-handling.md`.
+
+When declaring a type, method, function, or constructor, creating a script, command, or configuration entry, or
+changing the signature of one, or when writing or editing the documentation of a module, type, method, function,
+constructor, script, command, or configuration entry, including API documentation and command help text, lazy load
+`../../documentation/interface-contracts.md`.
+
+Before changing testable production behavior, lazy load `../tdd.md`.
 
 When writing or changing a boolean expression that contains a negation, or that compares a boolean test with a boolean
 literal such as `true` or `false`, lazy load `../boolean-negation.md`.
@@ -43,6 +49,9 @@ configuration, or tests, lazy load `../environment.md`.
 When adding or widening a command-line option, launch, build, container or sandbox setting, manifest entry, or module
 declaration that grants code a permission or access, or that adds modules to a runtime or image, lazy load
 `../minimal-grants.md`.
+
+When writing a local patch or workaround to another project's code, or updating a dependency or upstream base that such
+a patch targets, lazy load `../external-workarounds.md`.
 
 When writing or changing code, including a test, that looks up or invokes a type, function, method, field, or module by
 a name at runtime or overrides access control to reach a non-public member, or that needs non-public behavior of

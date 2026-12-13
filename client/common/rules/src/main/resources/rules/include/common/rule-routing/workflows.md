@@ -2,13 +2,10 @@
 
 ## Design Goals
 
-- Route each planning, delegation, handoff, waiting, and workflow-state decision to its focused rule before
-	the reader commits to that action.
+- Route each planning, delegation, waiting, resumption, and workflow-state decision to its focused rule before the
+	reader commits to that action.
 
 ## Guidance
-
-When applying a skill would cause you to ask for permission or confirmation, pause, leave requested work unfinished, or
-diverge from the user's intent, lazy load `../skill-interruption-reporting.md` before taking that action.
 
 Before creating, reviewing, or revising an implementation plan for AI agents to execute, lazy load
 `../implementation-planning.md`. Also lazy load it while executing a multi-step plan or goal, before choosing the next
@@ -22,20 +19,7 @@ work, lazy load `../delegation.md`.
 Before launching a CAT agent, including a relaunch that replaces a stopped agent, and before continuing an agent's
 work or sending it follow-up work, lazy load `../delegation/agent-types.md`.
 
-Before sending information to another agent, when you receive the path of an artifact that another agent wrote and that
-is too large to read in one tool output, or before designing, updating, or executing a workflow that delivers data
-to another step, program, or model, lazy load `../agent-handoffs.md`.
-
 When creating, using, or handing off temporary files or directories, lazy load `../temporary-resources.md`.
-
-When you create or receive a temporary file or directory, clone, worktree, or branch for your own work, and again,
-while you have one, after you merge a clone's or worktree's changes, when a step or work item finishes, when you abandon
-work, and before you hand back your result or send your final reply, lazy load
-`../temporary-resources/agent-cleanup.md`.
-
-Before you start a command that may take longer than the shell tool's default time limit, when the harness moves a
-running command into the background, and before you hand back your result or send your final reply, or before stopping
-a background task, lazy load `../background-commands.md`.
 
 Before you start or request a new agent session yourself, for example to test a plugin or a fresh installation in a
 separate session, including from inside a nested session, lazy load `../harness-runners.md`.

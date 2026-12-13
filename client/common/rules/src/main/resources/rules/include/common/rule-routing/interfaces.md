@@ -23,10 +23,6 @@ When selecting a Java platform or available project API, lazy load `../../java/s
 Before designing, changing, or reviewing a component, API, collaborator, integration boundary, construction path, or
 test-support boundary, lazy load `../../class-design.md`.
 
-When defining or changing a method's parameters, adding a call that passes a method the same value as its other calls,
-reviewing or auditing a class, or noticing that every call made on an instance passes a method parameter equal values,
-lazy load `../../class-design/constructor-parameters.md`.
-
 Before designing or implementing a feature that promises a reliable, complete, automatic, general, or deterministic
 result, a workflow that chooses, stops, or changes strategy based on a predicted cost, duration, probability,
 benefit, or other future outcome, or a feature that relies on another program's or service's records, events or

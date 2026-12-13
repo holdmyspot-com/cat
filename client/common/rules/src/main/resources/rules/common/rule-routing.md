@@ -20,9 +20,10 @@ agents: ["main", "subagents"]
 	changed.
 - Ensure every agent resolves task-determined companion guidance before accessing the artifact or performing the
 	operation that guidance governs, rather than treating an initial routing-index read as complete.
-- Keep always loaded only the routes whose decision can arise before any decision-area trigger is recognizable, and
-	reach every other focused rule through one lazily loaded area index whose trigger covers the trigger of every route
-	in that index.
+- Keep always loaded only the routes whose decision no single action shows, such as a reply, a state of the
+	conversation or a literal command, and reach every other focused rule through the area index for the kind of the
+	agent's next action. A class entry names only kinds of action, each route's trigger is written only in the area
+	indexes of its kinds, and every route is reachable from a class entry or directly.
 - Route a command that prints another process's command line, and a placement of a credential file's copy, to its
 	credential rule before the agent runs the command or makes the copy.
 
@@ -94,10 +95,8 @@ Before writing or editing a prompt or rule file, another document, a source comm
 error message whose new evidence does not change the action the author planned to take, read
 `../include/common/write-clearly.md` after the task gives the reader-facing content and before drafting it. Before
 naming a new concept in any text, including a response, read `../include/common/write-clearly/naming.md`. When you are
-not the main agent, read `../include/common/write-clearly/replies.md` before writing a response or a report. When a
-response, report or other reader-facing text reports a tool, skill, subagent, command, test, or investigation as
-completed, failed, or unavailable, also read `../include/common/check-assumptions.md`; a task-supplied result is still a
-reported claim. When the text explains a cause, a diagnosis, a behavior that its reader would not predict, or what
+not the main agent, read `../include/common/write-clearly/replies.md` before writing a response or a report. When the
+text explains a cause, a diagnosis, a behavior that its reader would not predict, or what
 places a case inside a category, threshold, or decision setting, or states an instruction that depends on two inputs or
 states being different, also read `../include/common/write-clearly/explanations.md` and
 `../include/common/write-clearly/change-claims.md`. Before writing text that asks a reader to choose among alternatives,
@@ -106,13 +105,14 @@ including a question to the user, a report to a delegating agent or a document, 
 reader will not receive.
 
 Before writing or reviewing labels for user-facing dates, estimates, metrics, or statuses, lazy load
-`../include/common/write-clearly/value-labels.md`. Before writing or reviewing two or more names, labels, headings or terms that a reader will see together or that name
-members of one category, in any text, interface or code, such as scenarios, stages, levels, options, columns, flags
-or identifiers, lazy load `../include/common/write-clearly/related-terms.md`.
+`../include/common/write-clearly/value-labels.md`. Before writing or reviewing two or more names, labels, headings or
+terms that a reader will see together or that name members of one category, in any text, interface or code, such as
+scenarios, stages, levels, options, columns, flags or identifiers, lazy load
+`../include/common/write-clearly/related-terms.md`.
 
 Before proposing, choosing or reviewing a number that sets how much evidence a check collects or how large a problem it
-can miss, such as a sample size, a trial count, an audit count, a tolerance, a detection rate or a confidence level, lazy
-load `../include/common/evidence-size.md`.
+can miss, such as a sample size, a trial count, an audit count, a tolerance, a detection rate or a confidence level,
+lazy load `../include/common/evidence-size.md`.
 
 Before recommending, designing, implementing, or reviewing a change to code, configuration, a prompt, a workflow, or a
 plan, including recommending or adopting a rule, guideline, or prompt text taken from an external source, even when the
@@ -125,43 +125,9 @@ preserves the existing design does not need them.
 Before designing, implementing, reviewing, or auditing a workflow that assigns operations to a model, lazy load
 `../include/common/prompt-vs-cli.md` to decide which operations code can perform.
 
-When writing, changing, reviewing, or auditing source code or configuration, including a command-line option, launch,
-build, container or sandbox setting, manifest entry, or module declaration, or accessing environment-dependent state, lazy load
-`../include/common/rule-routing/code.md`.
-
-Before designing, implementing, defining, changing, reviewing, auditing, removing, replacing, renaming, or ending
-compatibility for a component, class, API, collaborator, integration or test-support boundary, construction path,
-function, method, constructor, command, externally visible operation, feature, workflow, or other supported contract,
-including its parameters and their validation; when adding a call that passes a method the same value as its other
-calls, or noticing that calls pass a method equal values; when writing or changing code that sends or retries an
-operation that can create an externally durable effect; or when selecting a platform or available project API, lazy
-load `../include/common/rule-routing/interfaces.md`.
-
-Before defining, changing, reviewing or auditing code that handles money, or choosing a numeric representation; when declaring a variable
-outside a function body or an object's field, changing such a variable's value or contents, or writing or editing a
-constructor that assigns a field; when a repeated value represents one shared concept, or when writing a literal that is
-a directory segment, persisted filename prefix, configuration key, or generated artifact name; or when writing or
-changing code that stores a file path in a durable record, lazy load `../include/common/rule-routing/values.md`.
-
-When declaring a type, function, method, or constructor, creating a script, command, or configuration entry, or
-changing the signature of one; when writing or editing a document, release notes, a changelog, the documentation of
-code, a script, a command, or a configuration entry, or a source comment; or when applying documentation conventions
-across existing code or documentation, lazy load `../include/common/rule-routing/documentation.md`.
-
 When asked to apply a convention, policy, standard, migration, or systematic correction across existing artifacts, or
 when the user reports a recurring or representative violation of an established requirement, lazy load
 `../include/common/requirement-coverage.md`.
-
-Before changing testable production behavior or selecting or reporting a command or a CI run as evidence that a
-project's build or tests pass, and when creating, designing, changing, reviewing, or debugging tests, a build script,
-pipeline, or multi-step build, or a CI or hosted workflow; when the project's build, tests or scripts fail on a machine
-other than the local one, whatever the task is called, including a release step; when running a build or test suite;
-before preparing, starting, dispatching or requesting, or handing to an agent, a build, test suite, workflow run, live
-check, end-to-end run or probe whose setup or execution takes many minutes or draws on shared capacity, before pushing
-integrated work that needs a slow or queued hosted run, or before starting a run that publishes; selecting, configuring,
-or reusing a build or workflow cache, building a dependency once for a workflow's jobs to share, relying on a registry
-or other service that many jobs call, or running such a workflow on a remote runner; or when introducing or repairing an
-expensive many-unit workflow, lazy load `../include/common/rule-routing/testing-and-builds.md`.
 
 Before counting a conclusion drawn from two or more separate runs, such as a resumed run compared with the run it
 resumed, timings before and after a change, or the results of two prompt or configuration variants, including an
@@ -170,52 +136,57 @@ ad-hoc comparison that is neither test nor build evidence, lazy load `../include
 Before choosing or applying a change, or adding functionality, that is meant to improve the performance of a program or
 build, including a slow build, workflow, or test, lazy load `../include/common/performance-changes.md`.
 
-When a failure, a compiler, linter, or static-analysis warning or finding, a scope violation, a misapplied instruction,
-an apparently absent condition or apparent limitation, a restriction, refusal or failed precondition that stops an
-attempted path, an incorrect or unavailable workflow dependency, a validator or
-other workflow gate rejecting generated output, or a required gate that is skipped or substituted arises or is
-reported; before classifying a failure as an external or upstream defect, accepting it in a baseline, or excluding it
-from a gate; when writing a local patch or workaround to another project's code, or updating a dependency or upstream
-base that such a patch targets; when an external defect makes you consider a workaround or an upstream fix for a defect
-that a `WORKAROUND:` marker names is adopted; when adding, catching, translating, reporting,
-analyzing, preventing, suppressing, or working around one, or disabling, excluding, or relaxing a check; or before
-invoking an operation that can modify multiple artifacts or whose actual write set is unproven, lazy load
-`../include/common/rule-routing/failures.md`.
+When writing or changing code, comments, tests, commit messages or shipped text while a planning document that the
+project does not ship describes the work, lazy load `../include/common/planning-references.md`.
+
+When a repeated value represents one shared concept, or when writing a literal that is a directory segment, persisted
+filename prefix, configuration key, or generated artifact name, lazy load `../include/common/constants.md`.
+
+When defining or changing a method's parameters, adding a call that passes a method the same value as its other calls,
+reviewing or auditing a class, or noticing that every call made on an instance passes a method parameter equal values,
+lazy load `../include/class-design/constructor-parameters.md`.
+
+Before selecting or reporting a command or a CI run as evidence that a project's build or tests pass, lazy load
+`../include/common/build-verification.md`.
+
+Before preparing, starting, dispatching or requesting, or handing to an agent, a build, test suite, workflow run, live
+check, end-to-end run or probe whose setup or execution takes many minutes or draws on shared capacity, such as the
+runners of a hosted workflow, before pushing integrated work that needs a slow or queued hosted run, before publishing a
+new build while such a run uses the current one, when a change lands while such a run that you started is in progress,
+and when a job of such a run that you started has failed while other jobs of it are queued or running, lazy load
+`../include/common/expensive-verification-runs.md`.
+
+Before invoking an operation that can modify multiple artifacts or whose actual write set is unproven, lazy load
+`../include/common/failure-prevention.md`.
+
+Before suppressing a diagnostic, or before disabling, excluding, or relaxing a check, lazy load
+`../include/common/diagnostic-suppression.md`.
 
 Before attempting an operation whose effects or required access may cross an applicable safety or authorization
 boundary, assembling a harness or provider request directly, or changing how CAT constructs such a request, lazy
 load `../include/common/terminal-turn-errors.md`. Also lazy load it when a safeguard stops an operation or the
 available turn record shows a non-retryable policy or invalid-request error.
 
-Before creating, reviewing, or revising an implementation plan for AI agents, delegating work, starting or requesting a
-new agent session yourself, for example to test a plugin or a fresh installation in a separate session, including from
-inside a nested session, or sending information to another agent, when you receive the path of an artifact that another
-agent wrote and that is too large to read in one tool output, and when designing, updating, or executing a workflow that
-delegates work, exchanges information between agents, delivers data to another workflow step or recipient, or hands
-off, retries, or resumes progress; before installing,
-updating or uninstalling CAT or any plugin, including repair or reinstall; when executing a multi-step plan or goal;
-when launching independent work units, such as subagents or background runs, concurrently or one after another;
-when splitting work into shards or parallel parts; when
-applying a skill would cause you to ask for permission or confirmation, pause, leave requested work unfinished, or
-diverge from the user's intent; when creating, using, or handing off temporary files or directories; when creating or
-receiving a clone, worktree, or branch for your own work; while you have a temporary file or directory, clone, worktree,
-or branch for your own work, after merging a clone's or worktree's changes, when a step or work item finishes, when
-abandoning work, and before handing back your result or sending your final reply; before stopping a background task;
-or when a task needs a state change
-that something else produces, lazy load `../include/common/rule-routing/workflows.md`.
+When applying a skill would cause you to ask for permission or confirmation, pause, leave requested work unfinished, or
+diverge from the user's intent, lazy load `../include/common/skill-interruption-reporting.md` before taking that action.
 
-When locating or selecting a Git commit, file history, or change to amend, backport, or replay, creating or revising
-a Git commit message, staging, committing or listing files for a commit or release, or setting, unsetting or
-overriding Git's author or committer identity, lazy load `../include/common/rule-routing/git.md`.
+Before sending information to another agent, when you receive the path of an artifact that another agent wrote and that
+is too large to read in one tool output, or before designing, updating, or executing a workflow that delivers data to
+another step, program, or model, lazy load `../include/common/agent-handoffs.md`.
 
-When adding, updating, moving, splitting, merging, renaming, removing, regenerating, reviewing, or auditing a prompt
-file (a rule, route index, skill, agent definition, command, workflow definition, or other prompt text that CAT ships)
-in a way that changes the text any agent receives or when it receives it, when writing or changing a prompt instruction
-that requires an outcome or behavior, or removing or narrowing a mechanism that such an instruction relies on, when
-creating, regenerating, revising, reviewing, or auditing another artifact with declared goals or contracts, or when a
-project-owned callable tool must enforce a workflow requirement, lazy load `../include/common/rule-routing/prompts.md`.
-A rename or move of a prompt file whose only effect is its new path, with every reference updated so that the same text
-loads under the same conditions, does not load it; verify only that no reference names the old path.
+When you create or receive a temporary file or directory, clone, worktree, or branch for your own work, and while you
+hold one: after you merge a clone's or worktree's changes, when a step or work item finishes, when you abandon work, and
+before you hand back your result or send your final reply, lazy load
+`../include/common/temporary-resources/agent-cleanup.md`.
+
+Before you start a command that may take longer than the shell tool's default time limit, when the harness moves a
+running command into the background, before you hand back your result or send your final reply while a command you
+started through a shell tool may still be running, before stopping a background task, and when a notice says that a
+background command, a monitor or a subagent did not finish before the previous session ended, lazy load
+`../include/common/background-commands.md`.
+
+Before staging or committing files, or listing the untracked or modified files that a commit or release will include or
+leave out, in a report or a question to the user, lazy load `../include/common/sandbox-placeholders.md`.
 
 Before saving a memory, or when a user's ruling, correction, preference, convention or a lesson would change how agents
 work from now on, lazy load `../include/common/persistent-guidance-placement.md`.
@@ -237,11 +208,9 @@ Before copying, moving, linking, or writing a credential file, such as a token, 
 with `env`, `printenv`, or `cat` of a settings file, lazy load `../include/common/credential-copies.md`.
 
 When writing a shell command that may need approval or a sandbox exception, or that an approval reviewer agent may
-judge before it runs, such as Claude Code's auto mode classifier or Codex's automatic approval reviewer, lazy load
+judge before it runs, such as Claude Code's auto mode classifier or Codex's automatic approval reviewer, and when a Bash
+command run in the sandbox fails with a sandbox start error such as `bwrap: Can't get type of source`, lazy load
 `../include/common/auto-approval.md`.
-
-When a Bash command run in the sandbox fails with a sandbox start error such as
-`bwrap: Can't get type of source`, lazy load `../include/common/auto-approval.md`.
 
 When telling the user to run a command in their own terminal or in any other shell outside this session's tool shell,
 whether in a reply, a document, a skill, or a rule, lazy load `../include/common/user-run-commands.md`.
@@ -249,10 +218,40 @@ whether in a reply, a document, a skill, or a rule, lazy load `../include/common
 When a recommendation, procedure, or workflow relies on an input, authority, handoff, or deferred action; before running
 a search across a directory tree, or a command that prints files or records whose size you have not established, such as
 generated, minified, or dependency data; when claiming that a tool, skill, subagent, command, test, or investigation has
-run or is unavailable outside the reader-facing status-update route above; before stating to the user as fact that a
-file exists or that an account, plan or product feature is available; before recommending that a rule, guideline, or
-prompt text be adopted, added, or created, or reporting one as not covered; and before drafting an answer to a user
-question whose relevant research, authoritative source, or supported probe remains inconclusive, lazy load
-`../include/common/check-assumptions.md`. Lazy load it also before directly operating on a named artifact whose exact
-target the task, a route or an inventory does not establish, and before accepting a stated cause or an actor's claim
-about its own limits, actions or status.
+run or is unavailable, or when a response, report or other reader-facing text reports a tool, skill, subagent, command,
+test, or investigation as completed, failed, or unavailable (a task-supplied result is still a reported claim); before
+stating to the user as fact that a file exists or that an account, plan or product feature is available; before
+recommending that a rule, guideline, or prompt text be adopted, added, or created, or reporting one as not covered; and
+before drafting an answer to a user question whose relevant research, authoritative source, or supported probe remains
+inconclusive, lazy load `../include/common/check-assumptions.md`. Lazy load it also before directly operating on a
+named artifact whose exact target the task, a route or an inventory does not establish, and before accepting a stated
+cause or an actor's claim about its own limits, actions or status.
+
+### Routes by the Kind of Your Next Action
+
+Every other focused rule is reached through the index for the kind of your next action. To choose, name the next
+action's kind before each action; the first time a kind arises in this conversation, read its index before the action;
+one action can be several kinds, and an action that spans kinds reads the index of each. Apply every route of an index
+whose condition holds. Writing text for the user is not a kind: its routes are above.
+
+- Designing, recommending or reviewing a change, even when you edit no file: read the index for each kind of file that
+	the change touches, as the entry for editing a file lists them.
+- Editing a file: read the index for the file's kind, from its path:
+	- source code, a script or configuration, test code included: `../include/common/rule-routing/code.md`,
+		`../include/common/rule-routing/interfaces.md` and `../include/common/rule-routing/values.md`;
+	- a test or fixture: `../include/common/rule-routing/tests.md`, besides the indexes for source code when it is code;
+	- a build or CI file: `../include/common/rule-routing/builds.md`, besides the indexes for configuration;
+	- a prompt or rule file that CAT ships: `../include/common/rule-routing/prompts.md`;
+	- a document, a source or documentation comment, command help text or release notes, a plan or design document
+		included: `../include/common/rule-routing/documentation.md`.
+- Running a build, a test suite, a CI or hosted workflow run, a publishing run or a probe: read
+	`../include/common/rule-routing/builds.md`.
+- Delegating or continuing work: moving work to another agent, session or later time, such as delegating to or
+	messaging an agent, starting a session, planning work for agents, running work units in parallel or in sequence,
+	waiting for or resuming work, installing or updating CAT or a plugin, or creating a temporary file, clone, worktree
+	or branch: read `../include/common/rule-routing/workflows.md`. Ending your turn is not this kind.
+- Git and publishing: choosing a commit or file history, creating or amending a commit or its message, staging files,
+	setting Git's identity, or pushing, tagging or publishing: read `../include/common/rule-routing/git.md`.
+- Handling a failure: when a failure, warning, finding, refusal, apparent limitation, scope violation, misapplied
+	instruction, rejected output or skipped gate arises or is reported, read `../include/common/rule-routing/failures.md`
+	before you act on it; for a failed build, test or CI run, also read `../include/common/rule-routing/builds.md`.

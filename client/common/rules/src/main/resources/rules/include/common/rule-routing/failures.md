@@ -15,17 +15,17 @@ change fixed a failure, or proposing another change after a run that should have
 `../distinguishing-causes.md`.
 
 Before classifying a failure or other behavior as an external or upstream defect, accepting it in a baseline, or
-excluding it from a gate, when considering a workaround for an external defect, when writing a local patch or
-workaround to another project's code, or updating a dependency or upstream base that such a patch targets, and when
-adopting an upstream fix for a defect that a `WORKAROUND:` marker names, lazy load `../external-workarounds.md`.
+excluding it from a gate, when considering a workaround for an external defect, and when adopting an upstream fix for a
+defect that a `WORKAROUND:` marker names, lazy load `../external-workarounds.md`.
+
+When writing a local patch or workaround to another project's code, or updating a dependency or upstream base that such
+a patch targets, lazy load `../external-workarounds.md`.
 
 When analyzing a reported or newly observed unexpected failure, discovering that an earlier action violated the
-user-authorized scope, diagnosing why an agent ignored or misapplied an instruction, or designing a prevention, and before invoking an operation that can modify multiple
-artifacts or whose actual write set is unproven, lazy load `../failure-prevention.md`.
-
-Before you choose, send or approve a retry, resume, continue, restart or rerun that a tool, campaign or workflow offers
+user-authorized scope, diagnosing why an agent ignored or misapplied an instruction, or designing a prevention, and
+before you choose, send or approve a retry, resume, continue, restart or rerun that a tool, campaign or workflow offers
 after it reports a failure, or before you tell another agent to do so, lazy load `../failure-prevention.md`. Do not load
-it for this choice when the task expects the failure, as a negative test does.
+it for the choice of a retry when the task expects the failure, as a negative test does.
 
 When the Failure Prevention analysis confirms a reproducible failure involving prompt, rule, or workflow guidance and
 the affected guidance is user-owned, lazy load `../failure-regression-promotion.md` before resuming dependent work. The
@@ -36,16 +36,13 @@ guidance: it reports the confirmed failure, the affected guidance and the attrib
 delegated its work, then continues only work that does not depend on the correction.
 
 When a compiler, linter, or static-analysis check reports a warning or finding, lazy load `../diagnostic-suppression.md`
-before choosing how to resolve it, including before searching the project for how it handled the same finding. Also lazy
-load it before suppressing any other diagnostic, or before disabling, excluding, or relaxing a check.
+before choosing how to resolve it, including before searching the project for how it handled the same finding.
 
 Before starting another run of an operation that failed and that is expensive to run in full, such as a hosted build,
 a long local build, or a long probe, lazy load `../diagnostic-runs.md`.
 
 When a run of changed code shows a failure, a timeout or an intermittent result, before you say or act on whether the
-change caused it, lazy load `../run-comparisons/failure-baseline.md`.
-
-Before you accept a failure as a baseline entry that lets a gate pass despite it, lazy load
+change caused it, and before you accept a failure as a baseline entry that lets a gate pass despite it, lazy load
 `../run-comparisons/failure-baseline.md`.
 
 When assessing an apparently absent condition, a helper's apparent limitation, or a proposed workaround, or when a

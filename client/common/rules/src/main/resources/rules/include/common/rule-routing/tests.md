@@ -1,0 +1,21 @@
+# Test Rule Routing
+
+## Design Goals
+
+- Route each decision about designing, writing, changing, or reviewing a test or its fixtures to its focused rule before
+	the reader makes it.
+
+## Guidance
+
+Before changing testable production behavior, lazy load `../tdd.md`.
+
+When designing, changing, running to verify a change, or reviewing tests, lazy load `../testing.md`.
+
+When designing, changing, or reviewing a test or other check, lazy load `../distinguishing-causes.md`.
+
+When a test's outcome varies between runs of unchanged code and inputs, a test fails or times out under load or on a
+slower machine while it passes on a faster or less loaded one, a test that should reproduce a problem triggers it on
+only some runs, another check, such as a build step or CI job, fails on only some runs, or before adding a randomized
+or property-based test, lazy load `../flaky-tests.md` before changing, rerunning, or removing that test or check.
+
+When a test creates or shares a fixture, lazy load `../temporary-resources.md`.

@@ -20,8 +20,5 @@ value or contents of an existing one, lazy load `../../documentation/declared-va
 When declaring an object's field, or writing or editing a constructor that assigns one, lazy load
 `../field-initialization.md`.
 
-When a repeated value represents one shared concept, or when writing a literal that is a directory segment, persisted
-filename prefix, configuration key, or generated artifact name, lazy load `../constants.md`.
-
 When writing or changing code that stores a file path in a file, database, or other durable record, lazy load
 `../persisted-paths.md`.
