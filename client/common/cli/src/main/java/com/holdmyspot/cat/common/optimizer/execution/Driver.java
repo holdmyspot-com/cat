@@ -3364,7 +3364,9 @@ public final class Driver implements AutoCloseable
 			if (session instanceof InFlight.Trial)
 				++concurrency;
 		}
-		trackUsage(handle, request, OptimizationStage.of(key.purpose()), harnessOf(key.cell()));
+		// A retry of the trial and a session that resumes it name the same trial, so the trial's usage is one task's
+		usageRecorder.track(handle, usageRecord(request, OptimizationStage.of(key.purpose()), harnessOf(key.cell()),
+			null).withTask(key));
 		register(new InFlight.Trial(key, trial.testCase(), now, concurrency, handle, claim));
 	}
 
@@ -3512,6 +3514,24 @@ public final class Driver implements AutoCloseable
 	private void trackUsage(SessionHandle handle, SessionRequest request, OptimizationStage stage, Harness harness,
 		String evaluatorAgent)
 	{
+		usageRecorder.track(handle, usageRecord(request, stage, harness, evaluatorAgent));
+	}
+
+	/**
+	 * Returns the usage record of a session that started, without its harness session ID and token counts. A role
+	 * session is recorded under its agent and the profile that agent resolves to. If the agent cannot be resolved again
+	 * after the session started, the record names the request's profile and no agent, because the session is already
+	 * running and the record is bookkeeping.
+	 *
+	 * @param request the request that started the session
+	 * @param stage the stage that was running when the session started
+	 * @param harness the harness that runs the session
+	 * @param evaluatorAgent the assertion evaluator agent that the session's profile came from, or {@code null} if none
+	 * @return the record, which names no task
+	 */
+	private SessionUsageRecord usageRecord(SessionRequest request, OptimizationStage stage, Harness harness,
+		String evaluatorAgent)
+	{
 		TrialProfile profile = request.profile();
 		String agent = evaluatorAgent;
 		if (request.role() != SessionRole.TRIAL)
@@ -3530,8 +3550,8 @@ public final class Driver implements AutoCloseable
 				// The session already started, so only its record falls back to the request's profile.
 			}
 		}
-		usageRecorder.track(handle, new SessionUsageRecord(harness, stage, request.role().label(), agent, null,
-			profile.model(), profile.effort(), null));
+		return new SessionUsageRecord(harness, stage, request.role().label(), agent, null, profile.model(),
+			profile.effort(), null);
 	}
 
 	/**

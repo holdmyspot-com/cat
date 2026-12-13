@@ -3,19 +3,22 @@ package com.holdmyspot.cat.common.optimizer.execution;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
+import com.holdmyspot.cat.common.optimizer.port.RequestUsage;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import java.io.IOException;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Writes a campaign's session usage records for the nested sessions that its driver starts. A session's record is
- * written when the harness names the session, which is before the session produces output, and completed with the
- * session's token counts when the session ends or is interrupted. The two writes carry the same harness session ID,
- * so the session counts once.
+ * written when the harness names the session, which is before the session produces output, and completed when the
+ * session ends or is interrupted with what was observed: the session's token counts, the model requests whose own
+ * counts the harness reported, and the session's first action. What was not observed stays absent from the record.
+ * The two writes carry the same harness session ID, so the session counts once.
  * <p>
  * The writes happen on the session's own threads, where an exception would vanish. The recorder keeps the first
  * failure instead, and {@link #check()} reports it on the driver's thread.
@@ -72,18 +75,43 @@ public final class SessionUsageRecorder
 	{
 		Optional<String> id = handle.sessionId().toCompletableFuture().getNow(Optional.empty());
 		TokenUsage usage = null;
+		String firstAction = null;
 		if (result instanceof SessionResult.Completed completed)
+		{
 			usage = completed.usage();
+			firstAction = firstAction(completed);
+		}
 		if (usage == null)
 			usage = handle.usage().orElse(null);
+		List<RequestUsage> requests = handle.requests();
+		SessionUsageRecord ended = template.withUsage(usage).withObserved(firstAction, requests);
 		if (id.isPresent())
 		{
-			// The record written when the session started already says everything but the counts
-			if (usage != null)
-				write(template.withSessionId(id.get()).withUsage(usage));
+			// The record written when the session started already says everything but what was observed
+			if (usage != null || firstAction != null || !requests.isEmpty())
+				write(ended.withSessionId(id.get()));
 			return;
 		}
-		write(template.withUsage(usage));
+		write(ended);
+	}
+
+	/**
+	 * Returns the first thing that a completed session did.
+	 *
+	 * @param completed the session's result
+	 * @return the name of the tool that the root agent's first tool call ran, {@link SessionUsageRecord#ANSWER} if the
+	 *   session answered without calling a tool, or {@code null} if the result shows neither
+	 */
+	private static String firstAction(SessionResult.Completed completed)
+	{
+		if (!completed.toolCalls().isEmpty())
+			return completed.toolCalls().getFirst().tool();
+		for (List<String> turn : completed.responses())
+		{
+			if (!turn.isEmpty())
+				return SessionUsageRecord.ANSWER;
+		}
+		return null;
 	}
 
 	/**

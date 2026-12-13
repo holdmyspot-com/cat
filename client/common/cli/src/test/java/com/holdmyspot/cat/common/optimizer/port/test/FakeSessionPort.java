@@ -13,6 +13,7 @@ import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
+import com.holdmyspot.cat.common.optimizer.port.RequestUsage;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
@@ -526,6 +527,7 @@ public class FakeSessionPort implements SessionPort
 		private final CompletableFuture<Optional<String>> sessionId = new CompletableFuture<>();
 		private volatile List<RateLimitWindow> windows = List.of();
 		private volatile TokenUsage usage;
+		private volatile List<RequestUsage> requests = List.of();
 
 		/**
 		 * Creates a running session.
@@ -614,6 +616,24 @@ public class FakeSessionPort implements SessionPort
 		{
 			requireThat(usage, "usage").isNotNull();
 			this.usage = usage;
+		}
+
+		@Override
+		public List<RequestUsage> requests()
+		{
+			return requests;
+		}
+
+		/**
+		 * Sets the model requests whose token counts the harness has reported so far.
+		 *
+		 * @param requests the requests, each once
+		 * @throws NullPointerException if {@code requests} is null or contains null
+		 */
+		public void reportRequests(List<RequestUsage> requests)
+		{
+			requireThat(requests, "requests").isNotNull();
+			this.requests = List.copyOf(requests);
 		}
 
 		/**

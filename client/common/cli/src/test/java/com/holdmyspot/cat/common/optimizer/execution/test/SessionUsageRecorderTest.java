@@ -4,9 +4,14 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
+import com.holdmyspot.cat.common.optimizer.campaign.Purpose;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageLog;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
+import com.holdmyspot.cat.common.optimizer.contract.ToolCall;
 import com.holdmyspot.cat.common.optimizer.execution.SessionUsageRecorder;
+import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
+import com.holdmyspot.cat.common.optimizer.port.RequestUsage;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
@@ -15,6 +20,7 @@ import com.holdmyspot.cat.common.optimizer.store.test.InMemoryCampaignStore;
 
 import java.io.IOException;
 import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
@@ -59,6 +65,32 @@ public final class SessionUsageRecorderTest
 	{
 		return new SessionResult.Completed(Path.of("transcript"), List.of(List.of("reply")), Path.of("effects"),
 			Path.of("project"), null, null, usage, List.of(), "sources", List.of());
+	}
+
+	/**
+	 * Returns a completed result that reports counts and the root agent's tool calls.
+	 *
+	 * @param usage the counts
+	 * @param responses the assistant messages of the session's only turn
+	 * @param toolCalls the root agent's calls in invocation order
+	 * @return the result
+	 */
+	private static SessionResult.Completed completed(TokenUsage usage, List<String> responses,
+		List<ToolCall> toolCalls)
+	{
+		return new SessionResult.Completed(Path.of("transcript"), List.of(responses), Path.of("effects"),
+			Path.of("project"), null, null, usage, List.of(), "sources", toolCalls);
+	}
+
+	/**
+	 * Returns the trial that the recorded trial session runs.
+	 *
+	 * @return the trial's key
+	 */
+	private static TrialKey task()
+	{
+		return new TrialKey(Purpose.DEVELOPMENT, 1, Sha256.of("candidate".getBytes(StandardCharsets.UTF_8)),
+			"formatting", 3);
 	}
 
 	/**
@@ -230,6 +262,114 @@ public final class SessionUsageRecorderTest
 	}
 
 	/**
+	 * Verifies that a completed trial session's record names the trial that it ran, the tool that its first root tool
+	 * call ran, and each model request that its harness reported with that request's own counts.
+	 *
+	 * @throws IOException if the store cannot be read
+	 */
+	@Test
+	public void completedSessionRecordsWhatItDid() throws IOException
+	{
+		InMemoryCampaignStore store = new InMemoryCampaignStore();
+		SessionUsageRecorder recorder = new SessionUsageRecorder(store, CAMPAIGN);
+		ControlledHandle handle = new ControlledHandle();
+		recorder.track(handle, template().withTask(task()));
+		handle.name("session-1");
+		List<SessionUsageRecord> started = store.readSessionUsage(CAMPAIGN);
+		requireThat(started.size(), "started").isEqualTo(1);
+		requireThat(started.getFirst().task(), "startedTask").isEqualTo(task());
+		List<RequestUsage> requests = List.of(new RequestUsage("request-1", new TokenUsage(600, 0, 120, 30)),
+			new RequestUsage("request-2", new TokenUsage(400, 400, 80, 20)));
+		handle.requests = requests;
+
+		handle.end(completed(USAGE, List.of("reply"), List.of(new ToolCall("Read", null, null),
+			new ToolCall("Bash", "ls", 0))));
+
+		List<SessionUsageRecord> merged = merged(store);
+		requireThat(merged.size(), "sessions").isEqualTo(1);
+		SessionUsageRecord record = merged.getFirst();
+		requireThat(record.task(), "task").isEqualTo(task());
+		requireThat(record.firstAction(), "firstAction").isEqualTo("Read");
+		requireThat(record.requests(), "requests").isEqualTo(requests);
+		requireThat(record.usage(), "usage").isEqualTo(USAGE);
+		recorder.check();
+	}
+
+	/**
+	 * Verifies that a session that completes with an answer and no tool call records the answer as its first action.
+	 *
+	 * @throws IOException if the store cannot be read
+	 */
+	@Test
+	public void answerWithoutToolCallIsTheFirstAction() throws IOException
+	{
+		InMemoryCampaignStore store = new InMemoryCampaignStore();
+		SessionUsageRecorder recorder = new SessionUsageRecorder(store, CAMPAIGN);
+		ControlledHandle handle = new ControlledHandle();
+		recorder.track(handle, template());
+		handle.name("session-1");
+
+		handle.end(completed(USAGE, List.of("reply"), List.of()));
+
+		List<SessionUsageRecord> merged = merged(store);
+		requireThat(merged.size(), "sessions").isEqualTo(1);
+		requireThat(merged.getFirst().firstAction(), "firstAction").isEqualTo(SessionUsageRecord.ANSWER);
+		requireThat(merged.getFirst().requests(), "requests").isEmpty();
+		recorder.check();
+	}
+
+	/**
+	 * Verifies that a session that completes without an answer or a tool call leaves its first action unknown.
+	 *
+	 * @throws IOException if the store cannot be read
+	 */
+	@Test
+	public void sessionThatDidNothingHasNoFirstAction() throws IOException
+	{
+		InMemoryCampaignStore store = new InMemoryCampaignStore();
+		SessionUsageRecorder recorder = new SessionUsageRecorder(store, CAMPAIGN);
+		ControlledHandle handle = new ControlledHandle();
+		recorder.track(handle, template());
+		handle.name("session-1");
+
+		handle.end(completed(USAGE, List.of(), List.of()));
+
+		List<SessionUsageRecord> merged = merged(store);
+		requireThat(merged.size(), "sessions").isEqualTo(1);
+		requireThat(merged.getFirst().firstAction(), "firstAction").isNull();
+		recorder.check();
+	}
+
+	/**
+	 * Verifies that an interrupted session, whose harness reported requests but no counts for the whole session, keeps
+	 * those requests and leaves its first action and its counts unknown.
+	 *
+	 * @throws IOException if the store cannot be read
+	 */
+	@Test
+	public void interruptedSessionKeepsItsRequests() throws IOException
+	{
+		InMemoryCampaignStore store = new InMemoryCampaignStore();
+		SessionUsageRecorder recorder = new SessionUsageRecorder(store, CAMPAIGN);
+		ControlledHandle handle = new ControlledHandle();
+		recorder.track(handle, template().withTask(task()));
+		handle.name("session-1");
+		List<RequestUsage> requests = List.of(new RequestUsage("request-1", new TokenUsage(600, 0, 120, 30)));
+		handle.requests = requests;
+
+		handle.end(new SessionResult.Interrupted(List.of()));
+
+		List<SessionUsageRecord> merged = merged(store);
+		requireThat(merged.size(), "sessions").isEqualTo(1);
+		SessionUsageRecord record = merged.getFirst();
+		requireThat(record.task(), "task").isEqualTo(task());
+		requireThat(record.requests(), "requests").isEqualTo(requests);
+		requireThat(record.firstAction(), "firstAction").isNull();
+		requireThat(record.usage(), "usage").isNull();
+		recorder.check();
+	}
+
+	/**
 	 * Verifies that a store that cannot be written does not end the session's callbacks, and that the failure reaches
 	 * the driver's thread once.
 	 *
@@ -283,6 +423,13 @@ public final class SessionUsageRecorderTest
 		private final CompletableFuture<Optional<String>> sessionId = new CompletableFuture<>();
 		private final CompletableFuture<SessionResult> completion = new CompletableFuture<>();
 		private volatile TokenUsage reported;
+		private volatile List<RequestUsage> requests = List.of();
+
+		@Override
+		public List<RequestUsage> requests()
+		{
+			return requests;
+		}
 
 		@Override
 		public CompletionStage<SessionResult> completion()

@@ -8,6 +8,7 @@ import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.OptimizationStage;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageLog;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
 import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
 import com.holdmyspot.cat.common.optimizer.execution.Driver;
 import com.holdmyspot.cat.common.optimizer.execution.DriverContext;
@@ -15,6 +16,7 @@ import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolu
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgentResolution;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.ExtraPermissionSessions;
+import com.holdmyspot.cat.common.optimizer.port.RequestUsage;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
@@ -24,6 +26,7 @@ import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
@@ -276,6 +279,115 @@ public final class SessionUsageDriverTest
 					requireThat(record.sessionId(), "sessionId").isNull();
 					requireThat(record.usage(), "usage").isEqualTo(TRIAL_USAGE);
 				}
+			}
+		}
+	}
+
+	/**
+	 * Returns the sessions that ran a trial.
+	 *
+	 * @param harness the harness that holds the campaign's store
+	 * @param task the trial
+	 * @return the sessions whose records name the trial, a session once
+	 */
+	private static List<SessionUsageRecord> sessionsOf(DriverHarness harness, TrialKey task)
+	{
+		try
+		{
+			return recorded(harness).stream().
+				filter(record -> task.equals(record.task())).
+				toList();
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	/**
+	 * Verifies that a trial session's record names the trial that the session ran, so that its usage belongs to one
+	 * task, and that the record of an evaluator session names no task.
+	 *
+	 * @throws IOException if the fixture cannot be used
+	 */
+	@Test
+	public void trialSessionRecordNamesItsTrial() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("usage-task")),
+				developing().build());
+			harness.trials(_ -> harness.passed());
+			try (Driver driver = harness.open())
+			{
+				harness.runUntil(driver, state -> state.development().count("formatting").outcomes() >= 50 &&
+					state.development().count("safety").outcomes() >= 50);
+				Map<String, SessionUsageRecord> records = requireRecorded(harness, Set.of(OptimizationStage.DEVELOPMENT));
+				int trials = 0;
+				int evaluators = 0;
+				for (FakeSession session : harness.sessions().sessions())
+				{
+					String id = session.sessionId().toCompletableFuture().join().orElseThrow();
+					TrialKey task = records.get(id).task();
+					if (session.request().role() != SessionRole.TRIAL)
+					{
+						++evaluators;
+						requireThat(task, "task(" + session.request().role() + ")").isNull();
+						continue;
+					}
+					++trials;
+					requireThat(task, "task").isNotNull();
+					requireThat(task.cell(), "cell").isEqualTo(DriverHarness.cell(session.request()));
+					requireThat(OptimizationStage.of(task.purpose()), "stage").isEqualTo(records.get(id).stage());
+					requireThat(harness.store().readRecord(DriverHarness.CAMPAIGN, task).isPresent(), "trialRecorded").
+						isTrue();
+				}
+				requireThat(trials, "trials").isPositive();
+				requireThat(evaluators, "evaluators").isPositive();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a trial whose session was interrupted and that then ran again is one task with two sessions: both
+	 * records name the same trial, and the interrupted session keeps the requests that its harness had reported.
+	 *
+	 * @throws IOException if the fixture cannot be used
+	 */
+	@Test
+	public void retriedTrialIsOneTask() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("usage-retry")),
+				developing().build());
+			harness.trials(_ -> harness.passed());
+			try (Driver driver = harness.open())
+			{
+				driver.step();
+				FakeSession trial = harness.runningTrials().getFirst();
+				List<RequestUsage> requests = List.of(new RequestUsage("request-1", new TokenUsage(60, 0, 12, 3)),
+					new RequestUsage("request-2", new TokenUsage(40, 40, 8, 2)));
+				trial.reportRequests(requests);
+				trial.reportUsage(TRIAL_USAGE);
+				trial.end(new SessionResult.Interrupted(List.of()));
+				driver.step();
+
+				String id = trial.sessionId().toCompletableFuture().join().orElseThrow();
+				SessionUsageRecord interrupted = recorded(harness).stream().
+					filter(candidate -> id.equals(candidate.sessionId())).
+					findFirst().
+					orElseThrow();
+				TrialKey task = interrupted.task();
+				requireThat(task, "task").isNotNull();
+				requireThat(interrupted.requests(), "requests").isEqualTo(requests);
+				requireThat(interrupted.usage(), "usage").isEqualTo(TRIAL_USAGE);
+
+				harness.runUntil(driver, () -> sessionsOf(harness, task).size() >= 2);
+				List<SessionUsageRecord> sessions = sessionsOf(harness, task);
+				requireThat(sessions.size(), "sessions").isEqualTo(2);
+				requireThat(sessions.getFirst(), "first").isEqualTo(interrupted);
+				requireThat(sessions.getLast().sessionId(), "retry").isNotEqualTo(id);
 			}
 		}
 	}
