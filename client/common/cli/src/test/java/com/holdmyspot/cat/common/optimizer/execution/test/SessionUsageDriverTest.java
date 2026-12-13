@@ -26,6 +26,7 @@ import com.holdmyspot.cat.common.optimizer.port.test.FakeRoleAgents;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort.FakeSession;
 import com.holdmyspot.cat.common.optimizer.report.TaskOutcome;
 import com.holdmyspot.cat.common.optimizer.report.TaskUsageProfile;
+import com.holdmyspot.cat.common.optimizer.report.TaskUsageProfile.Reconciliation;
 import com.holdmyspot.cat.common.optimizer.report.TaskUsageProfile.TaskGroup;
 import com.holdmyspot.cat.common.optimizer.report.TaskUsageProfile.TaskUsage;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
@@ -513,6 +514,104 @@ public final class SessionUsageDriverTest
 				requireThat(retriedTask.modelRequests(), "retriedModelRequests").isEqualTo(2);
 			}
 		}
+	}
+
+	/**
+	 * Runs one trial from its start to its outcome through the driver, with the requests that its harness reports, and
+	 * returns the usage by task that the status of that slice holds.
+	 *
+	 * @param directoryName the prefix of the fixture's directory
+	 * @param requests      the model requests that the trial's session reports, whose session counts are
+	 *                      {@link #TRIAL_USAGE}
+	 * @return the usage by task, in which the trial is the only task that completed correctly
+	 * @throws IOException if the fixture cannot be used
+	 */
+	private static TaskUsageProfile completedTrialWith(String directoryName, List<RequestUsage> requests)
+		throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory(directoryName)),
+				developing().build());
+			harness.trials(_ ->
+			{
+				SessionResult.Completed passed = harness.passed();
+				return new SessionResult.Completed(passed.transcript(), passed.responses(), passed.effects(),
+					passed.initialProject(), passed.model(), passed.reasoning(), TRIAL_USAGE, passed.windows(),
+					passed.promptSources(), passed.toolCalls());
+			});
+			try (Driver driver = harness.open())
+			{
+				driver.step();
+				FakeSession trial = harness.runningTrials().getFirst();
+				trial.reportRequests(requests);
+				trial.reportUsage(TRIAL_USAGE);
+				harness.end(trial);
+				String id = trial.sessionId().toCompletableFuture().join().orElseThrow();
+				TrialKey task = recorded(harness).stream().
+					filter(candidate -> id.equals(candidate.sessionId())).
+					findFirst().
+					orElseThrow().
+					task();
+				harness.runUntil(driver, () -> hasOutcome(harness, task));
+
+				harness.clock().advance(Duration.ofSeconds(10));
+				harness.interrupts().interrupt(harness.clock().instant());
+				Step step = driver.step();
+				requireThat(step, "step").isInstanceOf(Step.Stopped.class);
+				TaskUsageProfile tasks = ((Step.Stopped) step).result().status().tokenUsage().tasks();
+				requireThat(tasks.total().count(TaskOutcome.COMPLETED_CORRECTLY), "completedCorrectly").isEqualTo(1);
+				return tasks;
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a trial that completed correctly and whose requests add up to its session's counts gives the
+	 * status a tokens per task completed correctly: the session's 100 input and 20 output tokens for the one task, and
+	 * no task left out of the ratio.
+	 *
+	 * @throws IOException if the fixture cannot be used
+	 */
+	@Test
+	public void reconciledTaskGivesTokensPerSuccess() throws IOException
+	{
+		List<RequestUsage> requests = List.of(new RequestUsage("request-1", new TokenUsage(60, 0, 12, 3)),
+			new RequestUsage("request-2", new TokenUsage(40, 40, 8, 2)));
+		TaskUsageProfile tasks = completedTrialWith("usage-reconciled", requests);
+
+		TaskUsage completed = tasks.tasks().stream().
+			filter(task -> task.outcome() == TaskOutcome.COMPLETED_CORRECTLY).
+			findFirst().
+			orElseThrow();
+		requireThat(completed.reconciliation(), "reconciliation").isEqualTo(Reconciliation.EQUAL);
+		requireThat(completed.requests(), "requests").isEqualTo(requests);
+		TaskGroup total = tasks.total();
+		requireThat(total.excludedFromCost(), "excludedFromCost").isEqualTo(0);
+		requireThat(total.tokensPerSuccess().orElseThrow(), "tokensPerSuccess").isEqualTo(120.0);
+	}
+
+	/**
+	 * Verifies that a trial that completed correctly but whose requests add up to other counts than its session
+	 * reported is left out of the cost, so that the status has no tokens per task completed correctly and says that it
+	 * left one task out.
+	 *
+	 * @throws IOException if the fixture cannot be used
+	 */
+	@Test
+	public void unreconciledTaskGivesNoTokensPerSuccess() throws IOException
+	{
+		List<RequestUsage> requests = List.of(new RequestUsage("request-1", new TokenUsage(60, 0, 12, 3)));
+		TaskUsageProfile tasks = completedTrialWith("usage-unreconciled", requests);
+
+		TaskUsage completed = tasks.tasks().stream().
+			filter(task -> task.outcome() == TaskOutcome.COMPLETED_CORRECTLY).
+			findFirst().
+			orElseThrow();
+		requireThat(completed.reconciliation(), "reconciliation").isEqualTo(Reconciliation.DIFFERENT);
+		TaskGroup total = tasks.total();
+		requireThat(total.excludedFromCost(), "excludedFromCost").isEqualTo(1);
+		requireThat(total.tokensPerSuccess().isPresent(), "hasTokensPerSuccess").isFalse();
 	}
 
 	/**
