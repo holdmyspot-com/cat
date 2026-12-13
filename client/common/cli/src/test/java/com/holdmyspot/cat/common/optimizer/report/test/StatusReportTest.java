@@ -3714,10 +3714,34 @@ public final class StatusReportTest
 			contains("Removal evidence from the guard pilot's retained records (no session ran to produce it):\n").
 			contains("  Limit: " + sampling + "\n").contains("  Limit: " + uncertified + "\n");
 		JsonNode limits = removalJson(report).path("limits");
-		requireThat(limits.size(), "limits").isEqualTo(3);
+		requireThat(limits.size(), "limits").isEqualTo(4);
 		requireThat(limits.path(0).asString(), "weakestCell").startsWith("the pilot ran each test in its weakest cell");
 		requireThat(limits.path(1).asString(), "sampling").isEqualTo(sampling);
 		requireThat(limits.path(2).asString(), "uncertified").isEqualTo(uncertified);
+	}
+
+	/**
+	 * The removal evidence says which conditions of a record it does not compare with the current ones: the files of
+	 * the control source, the version of the session environment and the version of the assertion evaluator. A reader
+	 * therefore learns that a test shown as passed passed under its current definition, and possibly under earlier
+	 * ones of those three.
+	 */
+	@Test
+	public void removalStatesUncomparedRecordConditions()
+	{
+		StatusReport report = StatusReport.of(new Builder().confirmed().build(),
+			ReportEvidence.NONE.withPilots(passingPilots(), SCHEMA));
+
+		String uncompared = "the report compares the test definition that each record was made under with the current " +
+			"one, and nothing else: not the files of the control source, the version of the session environment or the " +
+			"version of the assertion evaluator. A test shown as passed therefore passed under its current definition, " +
+			"possibly with earlier control source files, an earlier session environment or an earlier assertion " +
+			"evaluator.";
+		List<String> limits = new ArrayList<>();
+		for (JsonNode limit : removalJson(report).path("limits"))
+			limits.add(limit.asString());
+		requireThat(limits, "limits").contains(uncompared);
+		requireThat(report.summary(ZoneOffset.UTC), "summary").contains("  Limit: " + uncompared + "\n");
 	}
 
 	/**

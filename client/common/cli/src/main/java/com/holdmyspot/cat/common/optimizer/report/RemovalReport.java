@@ -43,7 +43,8 @@ import java.util.TreeSet;
  * reports a record made under another definition as {@link Finding#OTHER_DEFINITION}. The report does not check the
  * other conditions that a record was made under, which are the files of the control source, the version of the
  * session environment and the version of the assertion evaluator: they cannot be recomputed from the campaign and
- * the records, so a record made under earlier ones is reported like any other.
+ * the records, so a record made under earlier ones is reported like any other, and {@link #limits()} tells the
+ * reader so.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
@@ -201,7 +202,9 @@ public record RemovalReport(PromptCertificationScope scope, int scopeCells, Prom
 	}
 
 	/**
-	 * Returns what the evidence cannot show, whatever the pilot's trials decided.
+	 * Returns what the evidence cannot show, whatever the pilot's trials decided. The statements include the
+	 * conditions of a record that the report does not compare with the current ones, so that a reader does not take a
+	 * test shown as passed for one that passed under the current conditions.
 	 *
 	 * @return the statements
 	 */
@@ -216,7 +219,12 @@ public record RemovalReport(PromptCertificationScope scope, int scopeCells, Prom
 				"is redundant, and it does not identify which paragraph to remove.",
 			"this evidence is not a prompt certification. The actual deletion, with the changes to the files that " +
 				"reference the target, needs its own prompt certification in the " + cells + " of the prompt " +
-				"certification scope.");
+				"certification scope.",
+			"the report compares the test definition that each record was made under with the current one, and " +
+				"nothing else: not the files of the control source, the version of the session environment or the " +
+				"version of the assertion evaluator. A test shown as passed therefore passed under its current " +
+				"definition, possibly with earlier control source files, an earlier session environment or an " +
+				"earlier assertion evaluator.");
 	}
 
 	/**
