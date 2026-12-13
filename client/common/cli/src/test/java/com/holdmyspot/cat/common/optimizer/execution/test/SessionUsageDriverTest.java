@@ -480,37 +480,20 @@ public final class SessionUsageDriverTest
 				}
 				requireThat(completedCorrectly, "completedCorrectly").isPositive();
 
-				int trialSessions = 0;
-				int evaluatorSessions = 0;
-				long input = 0;
-				long cachedInput = 0;
-				long output = 0;
-				long reasoningOutput = 0;
-				for (SessionUsageRecord record : recorded(harness))
-				{
-					if (record.task() == null)
-					{
-						++evaluatorSessions;
-						continue;
-					}
-					++trialSessions;
-					if (record.usage() == null)
-						continue;
-					input += record.usage().input();
-					cachedInput += record.usage().cachedInput();
-					output += record.usage().output();
-					reasoningOutput += record.usage().reasoningOutput();
-				}
-				requireThat(evaluatorSessions, "evaluatorSessions").isPositive();
+				List<SessionUsageRecord> records = recorded(harness);
+				List<SessionUsageRecord> trialSessions = records.stream().
+					filter(record -> record.task() != null).
+					toList();
+				requireThat(trialSessions.size(), "trialSessions").isLessThan(records.size());
+				TokenUsage counts = countsOf(trialSessions);
 				TaskGroup total = tasks.total();
 				requireThat(tasks.sessionsWithoutTask(), "sessionsWithoutTask").isEqualTo(0);
-				requireThat(total.sessions(), "sessions").isEqualTo(trialSessions);
-				requireThat(total.reported(), "reported").
-					isEqualTo(new TokenUsage(input, cachedInput, output, reasoningOutput));
+				requireThat(total.sessions(), "sessions").isEqualTo(trialSessions.size());
+				requireThat(total.reported(), "reported").isEqualTo(counts);
 				requireThat(total.count(TaskOutcome.COMPLETED_CORRECTLY), "tasksCompletedCorrectly").
 					isEqualTo(completedCorrectly);
 				requireThat(total.tokensPerSuccess().orElseThrow(), "tokensPerSuccess").
-					isEqualTo((double) (input + output) / completedCorrectly);
+					isEqualTo((double) (counts.input() + counts.output()) / completedCorrectly);
 
 				TaskUsage retriedTask = tasks.tasks().stream().
 					filter(task -> task.task().equals(retried)).
@@ -522,6 +505,101 @@ public final class SessionUsageDriverTest
 				requireThat(retriedTask.requests(), "retriedRequests").isEqualTo(requests);
 				requireThat(retriedTask.observed(), "retriedObserved").isEqualTo(TRIAL_USAGE);
 				requireThat(retriedTask.reported(), "retriedReported").isEqualTo(new TokenUsage(200, 80, 40, 10));
+			}
+		}
+	}
+
+	/**
+	 * Adds up the token counts of sessions.
+	 *
+	 * @param sessions the sessions' records
+	 * @return the sum of the counts of the sessions that have counts
+	 */
+	private static TokenUsage countsOf(List<SessionUsageRecord> sessions)
+	{
+		long input = 0;
+		long cachedInput = 0;
+		long output = 0;
+		long reasoningOutput = 0;
+		for (SessionUsageRecord session : sessions)
+		{
+			if (session.usage() == null)
+				continue;
+			input += session.usage().input();
+			cachedInput += session.usage().cachedInput();
+			output += session.usage().output();
+			reasoningOutput += session.usage().reasoningOutput();
+		}
+		return new TokenUsage(input, cachedInput, output, reasoningOutput);
+	}
+
+	/**
+	 * Verifies that a trial that a host interrupt stopped and that the next slice ran again is one task in the status
+	 * of that slice: the task holds the session of each slice once, its tokens are the counts of those two sessions,
+	 * and the tokens of all tasks are the counts of the recorded trial sessions, each once.
+	 *
+	 * @throws IOException if the fixture cannot be used
+	 */
+	@Test
+	public void trialRunAgainNextSliceIsOneTask() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("usage-next-slice")),
+				developing().build());
+			harness.trials(_ ->
+			{
+				SessionResult.Completed passed = harness.passed();
+				return new SessionResult.Completed(passed.transcript(), passed.responses(), passed.effects(),
+					passed.initialProject(), passed.model(), passed.reasoning(), TRIAL_USAGE, passed.windows(),
+					passed.promptSources(), passed.toolCalls());
+			});
+			String stoppedSession;
+			TrialKey runAgain;
+			try (Driver driver = harness.open())
+			{
+				driver.step();
+				FakeSession stopped = harness.runningTrials().getFirst();
+				stopped.reportUsage(TRIAL_USAGE);
+				harness.clock().advance(Duration.ofSeconds(10));
+				harness.interrupts().interrupt(harness.clock().instant());
+				requireThat(driver.step(), "firstSlice").isInstanceOf(Step.Stopped.class);
+
+				stoppedSession = stopped.sessionId().toCompletableFuture().join().orElseThrow();
+				runAgain = recorded(harness).stream().
+					filter(candidate -> stoppedSession.equals(candidate.sessionId())).
+					findFirst().
+					orElseThrow().
+					task();
+				requireThat(hasOutcome(harness, runAgain), "endedInFirstSlice").isFalse();
+			}
+
+			harness.clock().advance(Duration.ofSeconds(1));
+			try (Driver driver = harness.open())
+			{
+				harness.runUntil(driver, () -> hasOutcome(harness, runAgain));
+				harness.clock().advance(Duration.ofSeconds(10));
+				harness.interrupts().interrupt(harness.clock().instant());
+				Step step = driver.step();
+				requireThat(step, "secondSlice").isInstanceOf(Step.Stopped.class);
+				TaskUsageProfile tasks = ((Step.Stopped) step).result().status().tokenUsage().tasks();
+
+				List<TaskUsage> sameTrial = tasks.tasks().stream().
+					filter(candidate -> candidate.task().equals(runAgain)).
+					toList();
+				requireThat(sameTrial.size(), "tasksOfTheTrial").isEqualTo(1);
+				TaskUsage usage = sameTrial.getFirst();
+				requireThat(usage.outcome(), "outcome").isEqualTo(TaskOutcome.COMPLETED_CORRECTLY);
+				requireThat(usage.sessions().size(), "sessions").isEqualTo(2);
+				requireThat(usage.sessions().getFirst().sessionId(), "firstSession").isEqualTo(stoppedSession);
+				requireThat(usage.sessions().getLast().sessionId(), "secondSession").isNotEqualTo(stoppedSession);
+				requireThat(usage.reported(), "reported").isEqualTo(new TokenUsage(200, 80, 40, 10));
+
+				List<SessionUsageRecord> trialSessions = recorded(harness).stream().
+					filter(record -> record.task() != null).
+					toList();
+				requireThat(tasks.total().sessions(), "allSessions").isEqualTo(trialSessions.size());
+				requireThat(tasks.total().reported(), "allReported").isEqualTo(countsOf(trialSessions));
 			}
 		}
 	}
