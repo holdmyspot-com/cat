@@ -3562,9 +3562,10 @@ public final class StatusReportTest
 
 	/**
 	 * The removal evidence names the conditions under which a removal can cost more than it saves, and claims no
-	 * comparison that the records do not hold: a test with an assertion that failed with the target emptied, and an
-	 * empty target, whose removal takes no instruction text out of a session. Each says that whether the cost exceeds
-	 * the saving is unknown. Records without such a condition say that none was found.
+	 * comparison that the records do not hold. A test with an assertion that failed with the target emptied says that
+	 * whether the failure costs more than the saving is unknown. An empty target says what is known, that its removal
+	 * saves no instruction text, and that only the costs of a removal are unknown, because they are not measured.
+	 * Records without such a condition say that none was found.
 	 */
 	@Test
 	public void removalShowsCostConditions()
@@ -3593,9 +3594,10 @@ public final class StatusReportTest
 		StatusReport nothingToRemove = StatusReport.of(empty, ReportEvidence.NONE.withPilots(passingPilots(), SCHEMA));
 
 		String emptyTarget = "Cost condition: the target prompt file is empty, so a removal takes no instruction text " +
-			"out of a session; whether a removal costs more than it saves is unknown.";
+			"out of a session and its saving in instruction text is zero. What a removal costs is not measured, so it " +
+			"is unknown.";
 		requireThat(nothingToRemove.summary(ZoneOffset.UTC), "emptySummary").contains("  " + emptyTarget + "\n").
-			doesNotContain("dominate");
+			doesNotContain("dominate").doesNotContain("costs more than it saves");
 		requireThat(removalJson(nothingToRemove).path("cost_conditions").toString(), "emptyCostConditions").
 			isEqualTo("[\"" + emptyTarget + "\"]");
 

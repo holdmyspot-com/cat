@@ -177,8 +177,11 @@ public record RemovalReport(PromptCertificationScope scope, int scopeCells, Prom
 
 	/**
 	 * Returns the conditions that the records show under which a removal can cost more than it saves: a test with an
-	 * assertion that failed with the target emptied, and an empty target. The saving of a removal is unknown, so each
-	 * statement says that the comparison is unknown, and none says that the cost is the greater.
+	 * assertion that failed with the target emptied, and an empty target. The saving of removing a target that has
+	 * text is unknown, so the statement of a failed assertion says that its comparison with the saving is unknown. The
+	 * saving in instruction text of removing an empty target is known to be zero, so its statement says so and says
+	 * that only the costs of a removal, which no record measures, are unknown. No statement says that the cost is the
+	 * greater.
 	 *
 	 * @return the statements, which are empty if the records show no such condition
 	 */
@@ -196,7 +199,8 @@ public record RemovalReport(PromptCertificationScope scope, int scopeCells, Prom
 		if (targetSize.bytes() != null && targetSize.bytes() == 0)
 		{
 			statements.add("Cost condition: the target prompt file is empty, so a removal takes no instruction text " +
-				"out of a session; whether a removal costs more than it saves is unknown.");
+				"out of a session and its saving in instruction text is zero. What a removal costs is not measured, so " +
+				"it is unknown.");
 		}
 		return statements;
 	}
