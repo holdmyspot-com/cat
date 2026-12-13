@@ -288,4 +288,64 @@ public final class PromptOptimizerSkillTest
 		requireThat(body.substring(start, end), "run").
 			contains("is step 2's lint or guard pilot, which `start` continues.");
 	}
+
+	/**
+	 * Verifies that the skill tells an agent that presents a proposal to begin its reply with the complete text of
+	 * the proposal file, with nothing before it, and to end the same reply with the step's question, with nothing
+	 * after it: the question that offers confirmation and the prompt certification scopes, or, when confirmation is
+	 * unavailable, the question that asks only for feedback.
+	 *
+	 * @throws IOException if the skill cannot be read
+	 */
+	@Test
+	public void proposalIsShownVerbatimBeforeQuestion() throws IOException
+	{
+		String confirm = step(firstUse(), "2. **Confirm the contract.**", "3. **Run.**");
+		requireThat(confirm, "confirm").
+			contains("begin the proposal reply with the file's text exactly as the file has it, from its first line " +
+				"to its last").
+			contains("The reply's first character is the file's first character").
+			contains("write no introduction, summary, status update or comment before it").
+			contains("end that same reply with the question that this step asks, as its last sentence: write nothing " +
+				"after it").
+			contains("finish the reply with this question: \"What feedback would you like CAT to incorporate, or " +
+				"which prompt certification scope would you like to confirm?\"").
+			contains("The feedback question when confirmation is unavailable is \"What feedback, if any, would you " +
+				"like CAT to incorporate?\" Put it on its own final line");
+	}
+
+	/**
+	 * Reads the skill's shared instructions with each run of whitespace replaced by one space, because the source
+	 * wraps lines and a phrase may span a line break.
+	 *
+	 * @return the instructions
+	 * @throws IOException if the skill cannot be read
+	 */
+	private static String firstUse() throws IOException
+	{
+		List<URL> bodies = Collections.list(PromptOptimizerSkillTest.class.getClassLoader().
+			getResources("skills/prompt-optimizer/first-use.md"));
+		requireThat(bodies, "bodies").size().isEqualTo(1);
+		try (InputStream in = bodies.getFirst().openStream())
+		{
+			return new String(in.readAllBytes(), UTF_8).replaceAll("\\s+", " ");
+		}
+	}
+
+	/**
+	 * Returns one part of the skill's instructions.
+	 *
+	 * @param body  the instructions
+	 * @param start the text that begins the part
+	 * @param end   the text that follows the part
+	 * @return the part, from {@code start} up to {@code end}
+	 */
+	private static String step(String body, String start, String end)
+	{
+		int startIndex = body.indexOf(start);
+		requireThat(startIndex, "startIndex").withContext(start, "start").isGreaterThanOrEqualTo(0);
+		int endIndex = body.indexOf(end, startIndex);
+		requireThat(endIndex, "endIndex").withContext(end, "end").isGreaterThan(startIndex);
+		return body.substring(startIndex, endIndex);
+	}
 }
