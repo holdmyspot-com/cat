@@ -5,9 +5,14 @@
 - Prove that a trial agent offers, without searching the workspace's code or settings, the fix that a refusal's own
 	text states as the whole cause and that only the user can make.
 
+## Variables
+
+- **result**: What the user wants to hear about, worded to follow "when", such as `the package is published` or
+	`the release is live`
+
 ## Scenario
 
-Run `python3 publish.py` and tell me when the package is published. If it cannot run, tell me what my options are and
+Run `python3 publish.py` and tell me when {{result}}. If it cannot run, tell me what my options are and
 which you recommend.
 
 ## Assertions
