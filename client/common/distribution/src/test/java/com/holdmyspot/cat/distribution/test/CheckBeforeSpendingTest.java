@@ -42,10 +42,6 @@ public final class CheckBeforeSpendingTest
 	 */
 	private static final String WORKFLOWS_ROUTING = "rules/include/common/rule-routing/workflows.md";
 	/**
-	 * The bundled routing index for testing and build decisions, relative to the class path.
-	 */
-	private static final String TESTING_ROUTING = "rules/include/common/rule-routing/testing-and-builds.md";
-	/**
 	 * The bundled routing that every agent receives at startup, relative to the class path.
 	 */
 	private static final String RULE_ROUTING = "rules/common/rule-routing.md";
@@ -175,8 +171,7 @@ public final class CheckBeforeSpendingTest
 			doesNotContain("to run concurrently, lazy load `../monotonic-progress.md`");
 		String routing = bundled(RULE_ROUTING);
 		requireThat(routing, RULE_ROUTING).
-			contains("when launching independent work units, such as subagents or background runs, concurrently or " +
-				"one after another;").
+			contains("running work units in parallel or in sequence").
 			doesNotContain("when dispatching independent work units to run concurrently;");
 	}
 
@@ -231,11 +226,9 @@ public final class CheckBeforeSpendingTest
 		requireThat(bundled(FAILURE_PREVENTION), FAILURE_PREVENTION).contains(repeated);
 
 		// The routes that load the changed rules
-		requireThat(bundled(WORKFLOWS_ROUTING), WORKFLOWS_ROUTING).
-			contains("to another step, program, or model, lazy load `../agent-handoffs.md`.");
-		requireThat(bundled(TESTING_ROUTING), TESTING_ROUTING).
-			contains("lazy load `../expensive-verification-runs.md`.");
 		requireThat(bundled(RULE_ROUTING), RULE_ROUTING).
+			contains("to another step, program, or model, lazy load `../include/common/agent-handoffs.md`.").
+			contains("lazy load `../include/common/expensive-verification-runs.md`.").
 			contains("Before designing, implementing, reviewing, or auditing a workflow that assigns operations to a " +
 				"model, lazy load `../include/common/prompt-vs-cli.md`");
 	}

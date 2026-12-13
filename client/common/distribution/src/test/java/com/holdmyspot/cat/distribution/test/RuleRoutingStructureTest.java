@@ -356,7 +356,7 @@ public final class RuleRoutingStructureTest
 			if (route.file().startsWith(RuleRoutingText.AREA_DIRECTORY + "/"))
 			{
 				for (String target : route.targets())
-					requireThat(target, route.file() + " target").doesNotContain("write-clearly");
+					requireThat(target, "areaTarget").doesNotContain("write-clearly");
 			}
 		}
 		for (String entry : text.entries)
@@ -393,6 +393,26 @@ public final class RuleRoutingStructureTest
 			isTrue();
 		requireThat(text.areaRoutesTo("code.md", "include/common/error-handling.md").size(), "codeErrorHandling").
 			isEqualTo(1);
+	}
+
+	/**
+	 * Verifies that writing a patch to another project's code reaches the external-workaround rule from the index for
+	 * source code, not only after a failure, with the same trigger as the failure index carries.
+	 *
+	 * @throws IOException        if the bundled rules cannot be copied
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void patchingAnotherProjectIsReachedFromCode() throws IOException, URISyntaxException
+	{
+		// Requirement: R-I140
+		RuleRoutingText text = RuleRoutingText.load();
+		List<Route> code = text.areaRoutesTo("code.md", "include/common/external-workarounds.md");
+		List<Route> failures = text.areaRoutesTo("failures.md", "include/common/external-workarounds.md");
+		String clause = "When writing a local patch or workaround to another project's code, or updating a " +
+			"dependency or upstream base that such a patch targets, lazy load";
+		requireThat(code.stream().anyMatch(r -> r.text().startsWith(clause)), "codeHasPatchRoute").isTrue();
+		requireThat(failures.stream().anyMatch(r -> r.text().startsWith(clause)), "failuresHavePatchRoute").isTrue();
 	}
 
 	/**

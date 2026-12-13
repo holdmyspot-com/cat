@@ -36,7 +36,7 @@ public final class FailureCauseRulesTest
 	/**
 	 * The bundled routing index for testing and build decisions, relative to the class path.
 	 */
-	private static final String TESTING_ROUTING = "rules/include/common/rule-routing/testing-and-builds.md";
+	private static final String TESTING_ROUTING = "rules/include/common/rule-routing/builds.md";
 	/**
 	 * The bundled routing that every agent receives at startup, relative to the class path.
 	 */
@@ -100,10 +100,8 @@ public final class FailureCauseRulesTest
 			contains("A failure that the gate does not require anyone to resolve, and that you do not accept as a " +
 				"baseline entry, needs no investigation.");
 		requireThat(bundled(FAILURES_ROUTING), FAILURES_ROUTING).
-			contains("before you say or act on whether the change caused it, lazy load " +
-				"`../run-comparisons/failure-baseline.md`.").
-			contains("Before you accept a failure as a baseline entry that lets a gate pass despite it, lazy load " +
-				"`../run-comparisons/failure-baseline.md`.");
+			contains("before you say or act on whether the change caused it, and before you accept a failure as a " +
+				"baseline entry that lets a gate pass despite it, lazy load `../run-comparisons/failure-baseline.md`.");
 	}
 
 	/**

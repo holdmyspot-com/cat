@@ -393,7 +393,7 @@ public final class RunnerLaunchersTest
 		requireThat(routing, "routing").size().isEqualTo(1);
 		String text = read(routing.getFirst()).replaceAll("\\s+", " ");
 		requireThat(text, "rule-routing.md").
-			contains("When a Bash command run in the sandbox fails with a sandbox start error such as " +
+			contains("and when a Bash command run in the sandbox fails with a sandbox start error such as " +
 				"`bwrap: Can't get type of source`, lazy load `../include/common/auto-approval.md`.");
 	}
 
@@ -641,9 +641,8 @@ public final class RunnerLaunchersTest
 		requireThat(routing, "routing").size().isEqualTo(1);
 		String text = read(routing.getFirst()).replaceAll("\\s+", " ");
 		requireThat(text, "rule-routing.md").
-			contains("starting or requesting a new agent session yourself, for example to test a plugin or a fresh " +
-				"installation in a separate session, including from inside a nested session, or sending information to " +
-				"another agent").
+			contains("such as delegating to or messaging an agent, starting a session,").
+			contains("read `../include/common/rule-routing/workflows.md`").
 			doesNotContain("`claude-runner`, `codex-runner` or `request-session` launcher").
 			doesNotContain("Claude Code or Codex session");
 	}

@@ -19,7 +19,7 @@ public final class CiRuleAdoptionTest
 	/**
 	 * The bundled routing index for testing and builds, relative to the class path.
 	 */
-	private static final String BUILD_ROUTING = "rules/include/common/rule-routing/testing-and-builds.md";
+	private static final String BUILD_ROUTING = "rules/include/common/rule-routing/builds.md";
 	/**
 	 * The bundled rule on build and workflow caching, relative to the class path.
 	 */
@@ -44,10 +44,6 @@ public final class CiRuleAdoptionTest
 	 * The bundled routing index for writing code, relative to the class path.
 	 */
 	private static final String CODE_ROUTING = "rules/include/common/rule-routing/code.md";
-	/**
-	 * The bundled routing index for workflows, relative to the class path.
-	 */
-	private static final String WORKFLOW_ROUTING = "rules/include/common/rule-routing/workflows.md";
 	/**
 	 * The bundled rule on external bug workarounds, relative to the class path.
 	 */
@@ -222,8 +218,9 @@ public final class CiRuleAdoptionTest
 		requireThat(bundled(EXPENSIVE_RUNS), EXPENSIVE_RUNS).
 			contains("Before pushing a change that CI will verify, run locally every check CI would run on it").
 			contains("Compiling is not a substitute for running the tests");
-		requireThat(bundled(BUILD_ROUTING), BUILD_ROUTING).
-			contains("lazy load `../expensive-verification-runs.md`");
+		requireThat(bundled(MAIN_ROUTING), MAIN_ROUTING).
+			contains("before pushing integrated work that needs a slow or queued hosted run").
+			contains("lazy load `../include/common/expensive-verification-runs.md`");
 	}
 
 	/**
@@ -360,8 +357,10 @@ public final class CiRuleAdoptionTest
 			contains("Before stopping a background task, confirm that you started it and no longer need it").
 			contains("ask that subagent instead of stopping them").
 			contains("Never judge a task stale from its output file's timestamp alone");
-		requireThat(bundled(WORKFLOW_ROUTING), WORKFLOW_ROUTING).
-			contains("or before stopping a background task, lazy load `../background-commands.md`");
+		requireThat(bundled(MAIN_ROUTING), MAIN_ROUTING).
+			contains("before stopping a background task, and when a notice says that a background command, a monitor " +
+				"or a subagent did not finish before the previous session ended, lazy load " +
+				"`../include/common/background-commands.md`");
 	}
 
 	/**
@@ -464,10 +463,15 @@ public final class CiRuleAdoptionTest
 	{
 		String routing = bundled(MAIN_ROUTING);
 		requireThat(routing, MAIN_ROUTING).
-			contains("before classifying a failure as an external or upstream defect, accepting it in a baseline, or " +
-				"excluding it from a gate").
-			contains("relying on a registry or other service that many jobs call").
-			contains("; before stopping a background task;");
+			contains("read `../include/common/rule-routing/failures.md`").
+			contains("read `../include/common/rule-routing/builds.md`").
+			contains("read `../include/common/rule-routing/workflows.md`").
+			contains("before stopping a background task,");
+		requireThat(bundled(FAILURE_ROUTING), FAILURE_ROUTING).
+			contains("Before classifying a failure or other behavior as an external or upstream defect, accepting it " +
+				"in a baseline, or excluding it from a gate");
+		requireThat(bundled(BUILD_ROUTING), BUILD_ROUTING).
+			contains("relying on a registry or other service that many jobs call");
 	}
 
 	/**
@@ -549,11 +553,9 @@ public final class CiRuleAdoptionTest
 			contains("also state the cache state it started from (cold, a partial restore or an exact hit) and how much " +
 				"it compiled, checked against the tool's own summary").
 			contains("a step with nothing to do that takes more than a few seconds is a defect to find");
-		requireThat(bundled(BUILD_ROUTING), BUILD_ROUTING).
-			contains("Before selecting or reporting a command or a CI run as evidence that a project's build or tests " +
-				"pass, lazy load `../build-verification.md`");
 		requireThat(bundled(MAIN_ROUTING), MAIN_ROUTING).
-			contains("selecting or reporting a command or a CI run as evidence that a project's build or tests pass");
+			contains("Before selecting or reporting a command or a CI run as evidence that a project's build or tests " +
+				"pass, lazy load `../include/common/build-verification.md`");
 	}
 
 	/**
@@ -612,7 +614,7 @@ public final class CiRuleAdoptionTest
 	/**
 	 * Verifies that a local patch to another project's code has a test that decides whether it is still needed, and
 	 * that writing such a patch or updating what it targets reaches the external-workaround rule from the failure
-	 * index and the main routing.
+	 * index and the source code index.
 	 *
 	 * @throws IOException if a rule cannot be read
 	 */
@@ -625,11 +627,10 @@ public final class CiRuleAdoptionTest
 			contains("run each such test with its patch left out").
 			contains("deciding from that run rather than from the changelog or the code").
 			contains("so that its own later fix replaces yours instead of conflicting");
-		String trigger = "when writing a local patch or workaround to another project's code, or updating a " +
-			"dependency or upstream base that such a patch targets";
-		requireThat(bundled(FAILURE_ROUTING), FAILURE_ROUTING).contains(trigger).
-			contains("lazy load `../external-workarounds.md`");
-		requireThat(bundled(MAIN_ROUTING), MAIN_ROUTING).contains(trigger);
+		String trigger = "When writing a local patch or workaround to another project's code, or updating a " +
+			"dependency or upstream base that such a patch targets, lazy load `../external-workarounds.md`";
+		requireThat(bundled(FAILURE_ROUTING), FAILURE_ROUTING).contains(trigger);
+		requireThat(bundled(CODE_ROUTING), CODE_ROUTING).contains(trigger);
 	}
 
 	/**

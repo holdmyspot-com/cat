@@ -86,7 +86,7 @@ public final class AdoptedRulesTest
 			contains("`gh run rerun <run> --failed --debug`").
 			contains("`ACTIONS_STEP_DEBUG`").
 			contains("`ACTIONS_RUNNER_DEBUG`");
-		String routing = "rules/include/common/rule-routing/testing-and-builds.md";
+		String routing = "rules/include/common/rule-routing/builds.md";
 		requireThat(bundled(routing), routing).contains("lazy load `../fragile-hosted-builds.md`").
 			contains("dispatching, pushing or rerunning a hosted build");
 	}
@@ -342,8 +342,8 @@ public final class AdoptedRulesTest
 	@Test
 	public void testsRunOnPlatformWithMostRunners() throws IOException
 	{
-		String routing = "rules/include/common/rule-routing/testing-and-builds.md";
-		requireThat(bundled(routing), routing).contains("lazy load `../expensive-verification-runs.md`");
+		requireThat(bundled(ROUTING), ROUTING).contains("when a job of such a run that you started has failed while " +
+			"other jobs of it are queued or running, lazy load `../include/common/expensive-verification-runs.md`");
 		String name = "rules/include/common/expensive-verification-runs.md";
 		requireThat(bundled(name), name).
 			contains("differ in how many runners they allow at once or how long their jobs queue").
@@ -395,9 +395,9 @@ public final class AdoptedRulesTest
 		requireThat(bundled(git), git).
 			contains("Before running a command that sets, unsets or overrides Git's author or committer identity, or " +
 				"after a commit fails because Git has no configured identity, lazy load `../git-identity.md`.").
-			contains("commit-identity decision");
+			contains("commit-identity and publishing-run decision");
 		requireThat(bundled(ROUTING), ROUTING).
-			contains("or setting, unsetting or overriding Git's author or committer identity, lazy load " +
+			contains("setting Git's identity, or pushing, tagging or publishing: read " +
 				"`../include/common/rule-routing/git.md`");
 		String harnessRunners = "rules/include/common/harness-runners.md";
 		requireThat(bundled(harnessRunners), harnessRunners).

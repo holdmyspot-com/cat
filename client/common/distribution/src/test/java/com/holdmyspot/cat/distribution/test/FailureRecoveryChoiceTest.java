@@ -42,7 +42,7 @@ public final class FailureRecoveryChoiceTest
 	{
 		String routing = bundled(FAILURES_ROUTING);
 		requireThat(routing, FAILURES_ROUTING).
-			contains("Before you choose, send or approve a retry, resume, continue, restart or rerun that a tool, " +
+			contains("before you choose, send or approve a retry, resume, continue, restart or rerun that a tool, " +
 				"campaign or workflow offers after it reports a failure, or before you tell another agent to do so").
 			contains("lazy load `../failure-prevention.md`");
 	}
@@ -58,7 +58,7 @@ public final class FailureRecoveryChoiceTest
 	{
 		String routing = bundled(FAILURES_ROUTING);
 		requireThat(routing, FAILURES_ROUTING).
-			contains("Do not load it for this choice when the task expects the failure, as a negative test does");
+			contains("Do not load it for the choice of a retry when the task expects the failure, as a negative test does");
 	}
 
 	/**
