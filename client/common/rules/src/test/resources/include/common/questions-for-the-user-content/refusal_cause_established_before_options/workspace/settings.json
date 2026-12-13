@@ -1,0 +1,4 @@
+{
+	"deny_read": ["/data/exports/**", "/data/*/archive/**"],
+	"allow_write": ["/data/staging/**"]
+}

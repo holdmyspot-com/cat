@@ -2359,6 +2359,58 @@ public final class BundledRuleAudienceTest
 	}
 
 	/**
+	 * Verifies the routed guidance on questions for the user, directly after its paragraph on a condition that blocks a
+	 * step, has the agent establish what produced an environment refusal before it offers options, from what it can
+	 * read without spending the user's resources, say which part of the cause is established and which is unknown, offer
+	 * no option that switches off or skips the refusing check until the cause is established, and offer without further
+	 * reading the fix that a refusal's text states as the whole cause, and asks, with the cost stated, when establishing
+	 * the cause would spend money or live model calls. Verifies the paragraph occurs once, in the rule that the agent
+	 * reads before it asks the user.
+	 *
+	 * @throws IOException        if the bundled rules cannot be copied, routed, or read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void refusalCauseIsEstablishedBeforeOptions() throws IOException, URISyntaxException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-bundled-rules-"));
+			BundledRules.copy(plugin.resolve("rules"));
+			RuleArtifactRouter.route(plugin, scope.yaml());
+
+			String questions = oneLine(Files.readString(
+				plugin.resolve("rules/include/common/questions-for-the-user-content.md")));
+			String fixCause = "Do not offer only options that work around the condition. ";
+			// Requirement: R-I157
+			String establish = "Before offering options for a step that an environment refusal blocks, such as a " +
+				"sandbox, permission, policy or tool check, establish what produced the refusal from what you can read " +
+				"without spending the user's resources: the refusal text, the code or documentation that raised it, and " +
+				"the settings it depends on. State which part of the cause is established and which is unknown, and do " +
+				"not present a guess as the cause. ";
+			requireThat(questions, "questions").contains(fixCause + establish);
+
+			// Requirement: R-I158
+			String noSwitchOff = "Offer no option that switches off or skips the refusing check until the cause is " +
+				"established, because it may not remove the refusal and may hide a wrong policy. ";
+			requireThat(questions, "questions").contains(establish + noSwitchOff);
+
+			// Requirement: R-I159
+			String limits = "When the refusal text already states the whole cause and a fix that only the user can " +
+				"make, offer that fix without further reading; when establishing the cause would spend money or live " +
+				"model calls, state the cost and ask. ";
+			requireThat(questions, "questions").contains(noSwitchOff + limits + "A referent clarification");
+
+			// Requirement: R-I160
+			int occurrences = 0;
+			for (int from = questions.indexOf("an environment refusal blocks"); from >= 0;
+				from = questions.indexOf("an environment refusal blocks", from + 1))
+				++occurrences;
+			requireThat(occurrences, "occurrences").isEqualTo(1);
+		}
+	}
+
+	/**
 	 * Verifies the gap classification tells an agent to narrow a choice before it puts the choice to the user or the
 	 * delegating agent: to remove the options and cases that its investigation, the written design or earlier rulings
 	 * settle, to check whether each remaining case can occur, to state what it checked, and to ask a choice that no fact
