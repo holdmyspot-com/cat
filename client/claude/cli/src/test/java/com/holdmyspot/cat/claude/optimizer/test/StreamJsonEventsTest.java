@@ -248,6 +248,32 @@ public final class StreamJsonEventsTest
 	}
 
 	/**
+	 * Returns the result line that carries the counts of a whole session: 12 input tokens of which 3 were cached, 5
+	 * output tokens of which 1 was reasoning.
+	 *
+	 * @return the line
+	 */
+	private static String sessionResult()
+	{
+		return "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"\",\"modelUsage\":" +
+			"{\"model-a\":{\"inputTokens\":7,\"cacheReadInputTokens\":3,\"cacheCreationInputTokens\":2," +
+			"\"outputTokens\":5,\"thinkingTokens\":1}}}";
+	}
+
+	/**
+	 * Parses the lines of one streamed request followed by the result line that carries the session's counts.
+	 *
+	 * @param usage the usage object of the request
+	 * @return the events
+	 */
+	private static HarnessEvents parseWithSessionResult(String usage)
+	{
+		List<String> lines = new ArrayList<>(streamedRequest("msg_1", usage));
+		lines.add(sessionResult());
+		return parse(lines);
+	}
+
+	/**
 	 * Verifies that a request whose usage object lacks any one of the counts that the adapter reads is not reported,
 	 * so that a missing count is not taken for zero: the request has no record, and the session's own counts, which
 	 * come from elsewhere, do not change.
@@ -261,8 +287,11 @@ public final class StreamJsonEventsTest
 		String outputTokens = "\"output_tokens\":45";
 		String thinking = "\"output_tokens_details\":{\"thinking_tokens\":31}";
 		List<String> counts = List.of(inputTokens, cacheCreation, cacheRead, outputTokens, thinking);
-		requireThat(parse(streamedRequest("msg_1", String.join(",", counts))).requests(), "complete").
+		HarnessEvents complete = parseWithSessionResult(String.join(",", counts));
+		requireThat(complete.requests(), "complete").
 			isEqualTo(List.of(new RequestUsage("msg_1", new TokenUsage(114, 95, 45, 31))));
+		TokenUsage sessionCounts = new TokenUsage(12, 3, 5, 1);
+		requireThat(complete.usage(), "completeUsage").isEqualTo(sessionCounts);
 
 		// Each usage object lacks one count, or has a thinking object that lacks its count
 		List<String> withOneCountMissing = new ArrayList<>();
@@ -275,7 +304,11 @@ public final class StreamJsonEventsTest
 		withOneCountMissing.add(String.join(",", List.of(inputTokens, cacheCreation, cacheRead, outputTokens,
 			"\"output_tokens_details\":{}")));
 		for (String usage : withOneCountMissing)
-			requireThat(parse(streamedRequest("msg_1", usage)).requests(), usage).isEmpty();
+		{
+			HarnessEvents events = parseWithSessionResult(usage);
+			requireThat(events.requests(), usage).isEmpty();
+			requireThat(events.usage(), "usageWithout(" + usage + ")").isEqualTo(sessionCounts);
+		}
 	}
 
 	/**
