@@ -38,6 +38,10 @@
 	that the project's glossary or design defines for it, taken from that document and not from memory, and says in the
 	sentence that first uses a name it coined that the name is new and what it stands for.
 <!-- The user found a reply that gave a concept the project already defines a name of its own, built a reason name on it, and presented another name that it had coined as if the project defined it. -->
+- Let a reader tell which particular thing a phrase of a reply points to, because the reply says which one it is where
+	it first points to it, instead of leaving the reader to ask which file, directory or report is meant or what a
+	proposed feature is.
+<!-- The user found a reply that asked to allow "the file's path" in a sandbox setting without saying which file or what its path was, and a proposal to plan "the route manifest and the offline recall test", names that the agent had invented, without saying what either was. -->
 
 ## Guidance
 
@@ -196,9 +200,18 @@ When your reply names a concept, search the project's glossary and design for a 
 definition there instead of recalling it. Use that term in every sentence that names the concept, and do not write
 another name for it, such as a synonym. When no term defines the concept and you give it a short name, say in the
 sentence that first uses the name that you are naming it here, and say what it stands for; never present such a name
-as a project term or build a further identifier on it. When the reply needs no name for a concept, the preference for
-the plain description above still applies: describe the concept in plain words without a name, which needs neither
-the search nor the statement.
+as a project term or build a further identifier on it. This includes a feature, test, file or step that you propose or
+plan: the sentence that first names it says what it is and what it does, because the reader cannot agree to work that
+they cannot picture. When the reply needs no name for a concept, the preference for the plain description above still
+applies: describe the concept in plain words without a name, which needs neither the search nor the statement.
+
+When a phrase in your reply points to one particular thing, such as "the file's path", "that directory", "the report",
+"the credential file" or "the mapping", the reader must be able to tell which thing it is from the reply and from the
+user's own words. Say which one where the reply first points to it: give its exact path or name and say what it is. Add
+nothing when an earlier sentence of the same reply already identifies it, when the user used that phrase for it, or when
+the reader has seen only one such thing in this conversation, such as "the build" in a project with one build. A thing
+that you handled only in tool calls was not seen. When you ask the reader to act on the thing, such as to allow a file's
+path in a setting, give the value that the reader needs to act on, not a description of it.
 
 In a list with sub-points, give every point a label that no other point in the message uses, and show the nesting with
 indentation as well as the label. Do not number an outer list and its inner list both from 1: label the outer points
