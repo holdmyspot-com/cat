@@ -28,12 +28,22 @@ import java.util.regex.Pattern;
  * events leave open are kept apart from them, and a cause that the events cannot show stays
  * {@linkplain #cause() unknown}.
  * <p>
+ * The evidence of an {@linkplain Action action} and the call of a {@linkplain Read read} are recorded events that
+ * hold a tool call's input and output as the trial recorded them, and {@code locate} does not know whether the trial
+ * ran a held-out test case. That evidence must therefore enter neither the brief that a prompt author receives nor
+ * the summary of a prompt certification failure, so that no text of a held-out trial reaches a session that shapes
+ * a candidate.
+ * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
  * @param decision       the affected decision, with the agent that made it and the instructions that govern it
  * @param observed       what the recorded events show of how the instructions reached that agent
- * @param action         the first affected action: the agent's earliest recorded action that {@code observed}
- *                       describes, or empty if the events record no such action
+ * @param action         the first affected action. For {@link Observation#MISSING_READ} and
+ *                       {@link Observation#LATE_READ} it is the agent's first recorded action; otherwise it is the
+ *                       agent's first recorded action after the agent had first read each instruction that it read.
+ *                       It is the earliest action that those instructions could have affected, not the action that
+ *                       broke a requirement, which may be this action or any later one. Empty if the events record
+ *                       no action of the agent.
  * @param earlierActions how many actions the agent made before {@code action}. An agent makes them before it first
  *                       reads one of the instructions, so the events cannot show whether one of them already made
  *                       the decision.
@@ -61,8 +71,10 @@ public record FirstDeparture(AgentDecision decision, Observation observed, Optio
 	 * the trial received. When the project held no such file, the delivered lines cannot be counted, and each call
 	 * that names the source and records no exit status other than 0 is a read.
 	 * <p>
-	 * The first affected action is the agent's first action after it had read each instruction that it read at all,
-	 * because no earlier action could follow those instructions. When the agent never read an instruction that
+	 * The first affected action is the agent's first action after it had first read each instruction that it read at
+	 * all, that is, the first action after the last of those first reads, because no earlier action could follow
+	 * those instructions. It is not the action that broke a requirement: the events cannot show which action did, and
+	 * it may be this action or any later one. When the agent never read an instruction that
 	 * {@linkplain Instruction#requiresRead() requires a read}, or read one only after its last action, the first
 	 * affected action is the agent's first action. When the events record no action of the agent, the departure has
 	 * no first affected action and the events support no explanation, whatever the agent read.
@@ -159,7 +171,9 @@ public record FirstDeparture(AgentDecision decision, Observation observed, Optio
 	 *
 	 * @param decision       the affected decision, with the agent that made it and the instructions that govern it
 	 * @param observed       what the recorded events show of how the instructions reached that agent
-	 * @param action         the first affected action, or empty if the events record no such action
+	 * @param action         the first affected action, which is the earliest action that the instructions could
+	 *                       have affected and not the action that broke a requirement, or empty if the events record
+	 *                       no action of the agent
 	 * @param earlierActions how many actions the agent made before {@code action}
 	 * @param received       what the agent received of each instruction, in the order of the decision's instructions
 	 * @throws NullPointerException     if any of the arguments are null, or {@code received} contains null

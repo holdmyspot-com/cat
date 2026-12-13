@@ -211,10 +211,17 @@ public record PromptAuthorBrief(String cell, PromptAuthorApproach approach, Cont
 	 * {@linkplain Instruction#requiresRead() requires a read} if the contract lists the file among those that the
 	 * target prompt file refers to without a loader loading them; the harness may deliver any other file without a
 	 * tool call.
+	 * <p>
+	 * Each decision has one instruction and is never {@linkplain AgentDecision#conflicting() marked as conflicting},
+	 * so no departure that is located through this brief points to precedence. The brief holds nothing from which
+	 * either could be derived: a requirement names one source, and a conflict between requirements that a prompt
+	 * author reports is kept as the campaign's pending decision until the user resolves it, not in a brief. A caller
+	 * that holds such a conflict passes a decision with the conflicting instructions to
+	 * {@link FirstDeparture#locate(RecordedTrial, AgentDecision)}.
 	 *
 	 * @param failureId the failure's {@linkplain #developmentId(int) citation identifier}
-	 * @return the decisions, in the order of the contract's requirements; empty if the contract no longer has the
-	 *   failure's test
+	 * @return the decisions, in the order of the contract's requirements, each with one instruction and not marked as
+	 *   conflicting; empty if the contract no longer has the failure's test
 	 * @throws NullPointerException     if {@code failureId} is null
 	 * @throws IllegalArgumentException if {@code failureId} identifies no supplied failure, or the failure's test case
 	 *                                  belongs to the held-out part, whose trials no session that shapes a candidate
