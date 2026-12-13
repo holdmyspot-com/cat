@@ -98,7 +98,7 @@ final class SessionUsageRecordJson
 	/**
 	 * Writes token counts.
 	 *
-	 * @param node the object to write to
+	 * @param node  the object to write to
 	 * @param usage the counts
 	 */
 	private static void writeCounts(ObjectNode node, TokenUsage usage)

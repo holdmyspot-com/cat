@@ -23,24 +23,24 @@ import java.util.Map;
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
- * @param harness the harness that ran the session
- * @param stage the stage that was running when the session started
- * @param role the label of the session's role, such as {@code evaluator}, or {@code null} if the record carries no
- *   label
- * @param agent the session's agent, or {@code null} if its role has none
- * @param sessionId the harness's own ID of the session, or {@code null} if the harness reported none
- * @param model the model that the session ran under, or {@code null} if the record does not show it
- * @param effort the reasoning effort that the session ran under, or {@code null} if the record does not show it
- * @param usage the token counts that the harness reported for the session, or {@code null} if the session has not
- *   ended or its harness reports no counts
- * @param task the trial that the session ran, or {@code null} if the session is not a trial session or the record
- *   does not show its trial
- * @param firstAction the first thing that the session did: the name of the tool that its first root tool call ran,
- *   or {@link #ANSWER} if it answered without calling a tool; {@code null} if the session has not ended or its result
- *   does not show what it did
- * @param requests the model requests whose token counts the harness reported, each once, in the order in which the
- *   harness first reported them. A harness can report the session's counts without reporting every request, so the
- *   requests can add up to less than {@code usage}.
+ * @param harness     the harness that ran the session
+ * @param stage       the stage that was running when the session started
+ * @param role        the label of the session's role, such as {@code evaluator}, or {@code null} if the record carries
+ *                    no label
+ * @param agent       the session's agent, or {@code null} if its role has none
+ * @param sessionId   the harness's own ID of the session, or {@code null} if the harness reported none
+ * @param model       the model that the session ran under, or {@code null} if the record does not show it
+ * @param effort      the reasoning effort that the session ran under, or {@code null} if the record does not show it
+ * @param usage       the token counts that the harness reported for the session, or {@code null} if the session has not
+ *                    ended or its harness reports no counts
+ * @param task        the trial that the session ran, or {@code null} if the session is not a trial session or the
+ *                    record does not show its trial
+ * @param firstAction the first thing that the session did: the name of the tool that its first root tool call ran, or
+ *                    {@link #ANSWER} if it answered without calling a tool; {@code null} if the session has not ended
+ *                    or its result does not show what it did
+ * @param requests    the model requests whose token counts the harness reported, each once, in the order in which the
+ *                    harness first reported them. A harness can report the session's counts without reporting every
+ *                    request, so the requests can add up to less than {@code usage}.
  */
 public record SessionUsageRecord(Harness harness, OptimizationStage stage, String role, String agent,
 	String sessionId, String model, String effort, TokenUsage usage, TrialKey task, String firstAction,
@@ -54,21 +54,21 @@ public record SessionUsageRecord(Harness harness, OptimizationStage stage, Strin
 	/**
 	 * Creates a record.
 	 *
-	 * @param harness the harness that ran the session
-	 * @param stage the stage that was running when the session started
-	 * @param role the label of the session's role, or {@code null} if the record carries none
-	 * @param agent the session's agent, or {@code null} if its role has none
-	 * @param sessionId the harness's own ID of the session, or {@code null} if the harness reported none
-	 * @param model the model that the session ran under, or {@code null} if the record does not show it
-	 * @param effort the reasoning effort that the session ran under, or {@code null} if the record does not show it
-	 * @param usage the token counts that the harness reported, or {@code null} if there are none
-	 * @param task the trial that the session ran, or {@code null} if the record names none
+	 * @param harness     the harness that ran the session
+	 * @param stage       the stage that was running when the session started
+	 * @param role        the label of the session's role, or {@code null} if the record carries none
+	 * @param agent       the session's agent, or {@code null} if its role has none
+	 * @param sessionId   the harness's own ID of the session, or {@code null} if the harness reported none
+	 * @param model       the model that the session ran under, or {@code null} if the record does not show it
+	 * @param effort      the reasoning effort that the session ran under, or {@code null} if the record does not show it
+	 * @param usage       the token counts that the harness reported, or {@code null} if there are none
+	 * @param task        the trial that the session ran, or {@code null} if the record names none
 	 * @param firstAction the first thing that the session did, or {@code null} if the record does not show it
-	 * @param requests the model requests whose token counts the harness reported
-	 * @throws NullPointerException if {@code harness}, {@code stage} or {@code requests} are null, or
-	 *   {@code requests} contains null
-	 * @throws IllegalArgumentException if {@code role}, {@code agent}, {@code sessionId}, {@code model},
-	 *   {@code effort} or {@code firstAction} is blank
+	 * @param requests    the model requests whose token counts the harness reported
+	 * @throws NullPointerException     if {@code harness}, {@code stage} or {@code requests} are null, or
+	 *                                  {@code requests} contains null
+	 * @throws IllegalArgumentException if {@code role}, {@code agent}, {@code sessionId}, {@code model}, {@code effort}
+	 *                                  or {@code firstAction} is blank
 	 */
 	public SessionUsageRecord
 	{
@@ -93,17 +93,17 @@ public record SessionUsageRecord(Harness harness, OptimizationStage stage, Strin
 	/**
 	 * Creates a record that names no task, first action or model request.
 	 *
-	 * @param harness the harness that ran the session
-	 * @param stage the stage that was running when the session started
-	 * @param role the label of the session's role, or {@code null} if the record carries none
-	 * @param agent the session's agent, or {@code null} if its role has none
+	 * @param harness   the harness that ran the session
+	 * @param stage     the stage that was running when the session started
+	 * @param role      the label of the session's role, or {@code null} if the record carries none
+	 * @param agent     the session's agent, or {@code null} if its role has none
 	 * @param sessionId the harness's own ID of the session, or {@code null} if the harness reported none
-	 * @param model the model that the session ran under, or {@code null} if the record does not show it
-	 * @param effort the reasoning effort that the session ran under, or {@code null} if the record does not show it
-	 * @param usage the token counts that the harness reported, or {@code null} if there are none
-	 * @throws NullPointerException if {@code harness} or {@code stage} are null
-	 * @throws IllegalArgumentException if {@code role}, {@code agent}, {@code sessionId}, {@code model} or
-	 *   {@code effort} is blank
+	 * @param model     the model that the session ran under, or {@code null} if the record does not show it
+	 * @param effort    the reasoning effort that the session ran under, or {@code null} if the record does not show it
+	 * @param usage     the token counts that the harness reported, or {@code null} if there are none
+	 * @throws NullPointerException     if {@code harness} or {@code stage} are null
+	 * @throws IllegalArgumentException if {@code role}, {@code agent}, {@code sessionId}, {@code model} or {@code effort}
+	 *                                  is blank
 	 */
 	public SessionUsageRecord(Harness harness, OptimizationStage stage, String role, String agent, String sessionId,
 		String model, String effort, TokenUsage usage)
@@ -128,7 +128,7 @@ public record SessionUsageRecord(Harness harness, OptimizationStage stage, Strin
 	 *
 	 * @param id the harness's own ID of the session
 	 * @return a copy of this record that holds {@code id}
-	 * @throws NullPointerException if {@code id} is null
+	 * @throws NullPointerException     if {@code id} is null
 	 * @throws IllegalArgumentException if {@code id} is blank
 	 */
 	public SessionUsageRecord withSessionId(String id)
@@ -155,10 +155,10 @@ public record SessionUsageRecord(Harness harness, OptimizationStage stage, Strin
 	/**
 	 * Returns this record with what its session was observed to do.
 	 *
-	 * @param action the first thing that the session did, or {@code null} if its result does not show it
+	 * @param action   the first thing that the session did, or {@code null} if its result does not show it
 	 * @param reported the model requests whose token counts the harness reported
 	 * @return a copy of this record that holds {@code action} and {@code reported}
-	 * @throws NullPointerException if {@code reported} is null or contains null
+	 * @throws NullPointerException     if {@code reported} is null or contains null
 	 * @throws IllegalArgumentException if {@code action} is blank
 	 */
 	public SessionUsageRecord withObserved(String action, List<RequestUsage> reported)
@@ -191,7 +191,7 @@ public record SessionUsageRecord(Harness harness, OptimizationStage stage, Strin
 	 * Returns the requests of two records of one session, each request once.
 	 *
 	 * @param earlier the requests of the earlier record
-	 * @param later the requests of the later record
+	 * @param later   the requests of the later record
 	 * @return the requests in the order in which they were first reported, where a request that both records report
 	 *   takes the later record's counts
 	 */

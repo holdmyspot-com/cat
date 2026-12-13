@@ -287,7 +287,7 @@ public final class SessionUsageDriverTest
 	 * Returns the sessions that ran a trial.
 	 *
 	 * @param harness the harness that holds the campaign's store
-	 * @param task the trial
+	 * @param task    the trial
 	 * @return the sessions whose records name the trial, a session once
 	 */
 	private static List<SessionUsageRecord> sessionsOf(DriverHarness harness, TrialKey task)

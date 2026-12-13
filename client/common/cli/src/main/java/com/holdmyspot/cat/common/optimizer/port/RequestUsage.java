@@ -7,8 +7,8 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
- * @param id    the identity of the request within its harness. A request that the harness reports again, such as
- *   one that a resumed session replays, keeps its identity, so it counts once.
+ * @param id    the identity of the request within its harness. A request that the harness reports again, such as one
+ *              that a resumed session replays, keeps its identity, so it counts once.
  * @param usage the token counts of the request alone
  */
 public record RequestUsage(String id, TokenUsage usage)

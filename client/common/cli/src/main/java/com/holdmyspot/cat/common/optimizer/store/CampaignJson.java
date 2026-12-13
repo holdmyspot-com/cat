@@ -3002,7 +3002,7 @@ final class CampaignJson
 	 * Converts a trial key to a document.
 	 *
 	 * @param json the JSON mapper
-	 * @param key the key
+	 * @param key  the key
 	 * @return the document
 	 */
 	static ObjectNode writeKey(JsonMapper json, TrialKey key)

@@ -3523,9 +3523,9 @@ public final class Driver implements AutoCloseable
 	 * after the session started, the record names the request's profile and no agent, because the session is already
 	 * running and the record is bookkeeping.
 	 *
-	 * @param request the request that started the session
-	 * @param stage the stage that was running when the session started
-	 * @param harness the harness that runs the session
+	 * @param request        the request that started the session
+	 * @param stage          the stage that was running when the session started
+	 * @param harness        the harness that runs the session
 	 * @param evaluatorAgent the assertion evaluator agent that the session's profile came from, or {@code null} if none
 	 * @return the record, which names no task
 	 */

@@ -70,7 +70,7 @@ public final class SessionUsageRecorderTest
 	/**
 	 * Returns a completed result that reports counts and the root agent's tool calls.
 	 *
-	 * @param usage the counts
+	 * @param usage     the counts
 	 * @param responses the assistant messages of the session's only turn
 	 * @param toolCalls the root agent's calls in invocation order
 	 * @return the result
