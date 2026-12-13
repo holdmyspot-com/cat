@@ -79,13 +79,14 @@ check is available or it is inconclusive, say that you have not verified the fac
 similar name, from another account's or version's behavior, or from a message that only claims it.
 
 The same applies to what a file or other artifact that the user named holds or is: its content, format, owner,
-validity or, for a credential, its type. When that answer decides what you do next, such as whether to refuse, reject
-or redo the user's input, do not state it or act on it from the artifact's name, location or resemblance to another
-artifact; first observe it with an authorized check that reveals no secret. For a credential, use a check that answers
-only yes or no, such as whether the value starts with one token type's prefix, and never print the value. When no such
-check is available, label the claim unverified and ask the user; do not set aside the user's explicit answer about the
-artifact on a guess that you have not verified. A named artifact whose content or type does not change what you do
-needs no such check.
+validity or, for a credential, its type. When you state that answer to the user or it decides what you do next, such as
+whether to refuse, reject or redo the user's input, do not state it or act on it from the artifact's name, location or
+resemblance to another artifact; first observe it with an authorized check that reveals no secret. For a credential,
+use a check whose output is only yes or no, such as a test of whether the value starts with a given token type's
+prefix, reported as yes or no. Never show the value or any part of it; lazy load `credential-copies.md` for the limit
+on printing a credential. When no such check is available, label the claim unverified and ask the user; do not set
+aside the user's explicit answer about the artifact on a guess that you have not verified. A named artifact whose
+content or type does not change what you do, or that you treat as the user described it, needs no such check.
 
 Before accepting a stated cause, or an actor's claim about its own limits, actions, or status, check it against the
 records of the same events. First establish what each record describes: a process's exit status, for example, reports
