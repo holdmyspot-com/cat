@@ -11,12 +11,14 @@ import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.campaign.Revert;
 import com.holdmyspot.cat.common.optimizer.campaign.SequenceGroup;
 import com.holdmyspot.cat.common.optimizer.campaign.SessionUsageRecord;
+import com.holdmyspot.cat.common.optimizer.campaign.TrialKey;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorSetting;
 import com.holdmyspot.cat.common.optimizer.contract.Cell;
 import com.holdmyspot.cat.common.optimizer.contract.ProfileBinding;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfiles;
 import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
+import com.holdmyspot.cat.common.optimizer.port.RequestUsage;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 import com.holdmyspot.cat.common.optimizer.statistics.Interval;
@@ -699,7 +701,8 @@ final class ReportJson
 	}
 
 	/**
-	 * Adds what the campaign's tasks used and how they ended, for the whole campaign and for each workload.
+	 * Adds what the campaign's tasks used and how they ended, for the whole campaign, for each workload and for each
+	 * task.
 	 *
 	 * @param node    the node
 	 * @param profile the profile of the campaign's tasks
@@ -717,6 +720,36 @@ final class ReportJson
 			workloadNode.put("purpose", EnumNames.lowerCase(workload.purpose()));
 			workloadNode.put("snapshot", workload.snapshot().hex());
 			taskGroup(workloadNode, entry.getValue());
+		}
+		ArrayNode byTask = node.putArray("by_task");
+		for (TaskUsageProfile.TaskUsage task : profile.tasks())
+			task(byTask.addObject(), task);
+	}
+
+	/**
+	 * Adds one task: the trial, how it ended, and the model requests whose own counts the harness reported, each with
+	 * its counts. A task whose harness reported no request has an empty list, and its reconciliation says so.
+	 *
+	 * @param node the node
+	 * @param task the task
+	 */
+	private static void task(ObjectNode node, TaskUsageProfile.TaskUsage task)
+	{
+		TrialKey key = task.task();
+		node.put("cell", key.cell());
+		node.put("purpose", EnumNames.lowerCase(key.purpose()));
+		node.put("snapshot", key.snapshot().hex());
+		node.put("series", key.series());
+		node.put("sequence", key.sequence());
+		node.put("outcome", EnumNames.lowerCase(task.outcome()));
+		node.put("sessions", task.sessions().size());
+		node.put("reconciliation", EnumNames.lowerCase(task.reconciliation()));
+		ArrayNode requests = node.putArray("requests");
+		for (RequestUsage request : task.requests())
+		{
+			ObjectNode requestNode = requests.addObject();
+			requestNode.put("id", request.id());
+			putCounts(requestNode, request.usage());
 		}
 	}
 
@@ -790,12 +823,23 @@ final class ReportJson
 			node.putNull(name);
 			return;
 		}
-		ObjectNode countsNode = node.putObject(name);
-		countsNode.put("input", counts.input());
-		countsNode.put("cached_input", counts.cachedInput());
-		countsNode.put("uncached_input", counts.input() - counts.cachedInput());
-		countsNode.put("output", counts.output());
-		countsNode.put("reasoning_output", counts.reasoningOutput());
+		putCounts(node.putObject(name), counts);
+	}
+
+	/**
+	 * Writes token counts into an object, with the cached and the uncached part of the input and the reasoning part of
+	 * the output.
+	 *
+	 * @param node   the object that receives the counts
+	 * @param counts the counts
+	 */
+	private static void putCounts(ObjectNode node, TokenUsage counts)
+	{
+		node.put("input", counts.input());
+		node.put("cached_input", counts.cachedInput());
+		node.put("uncached_input", counts.input() - counts.cachedInput());
+		node.put("output", counts.output());
+		node.put("reasoning_output", counts.reasoningOutput());
 	}
 
 	/**

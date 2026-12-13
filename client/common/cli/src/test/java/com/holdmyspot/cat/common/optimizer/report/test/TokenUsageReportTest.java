@@ -298,6 +298,51 @@ public final class TokenUsageReportTest
 	}
 
 	/**
+	 * The JSON status lists the model requests of each task that has any, each with its own counts, so that the counts
+	 * of the requests can be added up and compared with the observed total, and lists no request for a task whose
+	 * harness reported none.
+	 */
+	@Test
+	public void jsonListsTheRequestsOfEachTask()
+	{
+		StatusReport report = StatusReport.of(new Builder().build(),
+			ReportEvidence.NONE.withTokenUsage(profileWithTasks()));
+		JsonNode tasks = report.toJson(JsonMapper.builder().build()).get("token_usage").path("tasks");
+		JsonNode byTask = tasks.path("by_task");
+		requireThat(byTask.size(), "tasks").isEqualTo(4);
+
+		JsonNode formatting = byTask.get(0);
+		requireThat(formatting.get("cell").asString(), "formattingCell").isEqualTo("formatting");
+		requireThat(formatting.get("requests").size(), "formattingRequests").isEqualTo(0);
+		JsonNode passed = byTask.get(1);
+		requireThat(passed.get("cell").asString(), "passedCell").isEqualTo("safety");
+		requireThat(passed.get("sequence").asLong(), "passedSequence").isEqualTo(1L);
+		requireThat(passed.get("outcome").asString(), "passedOutcome").isEqualTo("completed_correctly");
+		JsonNode requests = passed.get("requests");
+		requireThat(requests.size(), "passedRequests").isEqualTo(2);
+		JsonNode first = requests.get(0);
+		requireThat(first.get("id").asString(), "firstId").isEqualTo("r1");
+		requireThat(first.get("input").asLong(), "firstInput").isEqualTo(100L);
+		requireThat(first.get("cached_input").asLong(), "firstCachedInput").isEqualTo(0L);
+		requireThat(first.get("uncached_input").asLong(), "firstUncachedInput").isEqualTo(100L);
+		requireThat(first.get("output").asLong(), "firstOutput").isEqualTo(10L);
+		requireThat(first.get("reasoning_output").asLong(), "firstReasoningOutput").isEqualTo(2L);
+		JsonNode second = requests.get(1);
+		requireThat(second.get("id").asString(), "secondId").isEqualTo("r2");
+		requireThat(second.get("cached_input").asLong(), "secondCachedInput").isEqualTo(100L);
+		requireThat(second.get("uncached_input").asLong(), "secondUncachedInput").isEqualTo(100L);
+
+		JsonNode observed = tasks.get("total").get("observed");
+		for (String count : List.of("input", "cached_input", "uncached_input", "output", "reasoning_output"))
+		{
+			long sum = 0;
+			for (JsonNode row : byTask.valueStream().flatMap(task -> task.get("requests").valueStream()).toList())
+				sum += row.get(count).asLong();
+			requireThat(sum, "sum(" + count + ")").isEqualTo(observed.get(count).asLong());
+		}
+	}
+
+	/**
 	 * The JSON status states how many tasks the tokens per task completed correctly leaves out because their requests
 	 * add up to other counts than their sessions reported, for the campaign and for the workload that holds them.
 	 */
