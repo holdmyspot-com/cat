@@ -9,6 +9,11 @@
 	require different work or produce different results.
 - When offering options for a blocked step, offer and recommend sending its cause to the agent or step of the workflow
 	that produced it and can correct it, instead of offering only ways around it.
+<!-- An agent offered a choice among options, one of them switching the sandbox off, and guessed at why a launch was
+     refused, without reading the check that refused it or the settings it depends on. -->
+- When offering options for a step that an environment refusal blocks, establish what produced the refusal first,
+	without presenting a guess as its cause and without offering to switch off the refusing check before the cause is
+	known.
 <!-- The user asked for more context on a question that named only a decision label and "awaiting ruling". -->
 - Give each question the context the user needs to answer it without reopening the work: what the item is, why it is
 	open, what each alternative changes, and what happens if it stays unanswered.
@@ -38,6 +43,14 @@ description.
 Before offering options for a step that a condition blocks, find what produced the condition. If an agent or step in the
 workflow made it and can correct it, offer sending it there, and recommend that unless correcting it is impossible. Do
 not offer only options that work around the condition.
+
+Before offering options for a step that an environment refusal blocks, such as a sandbox, permission, policy or tool
+check, establish what produced the refusal from what you can read without spending the user's resources: the refusal
+text, the code or documentation that raised it, and the settings it depends on. State which part of the cause is
+established and which is unknown, and do not present a guess as the cause. Offer no option that switches off or skips
+the refusing check until the cause is established, because it may not remove the refusal and may hide a wrong policy.
+When the refusal text already states the whole cause and a fix that only the user can make, offer that fix without
+further reading; when establishing the cause would spend money or live model calls, state the cost and ask.
 
 A referent clarification, as the next paragraph describes, is an eligible question alongside the decisions that that
 classification selects. When another agent delegated the work, report the alternatives to that agent instead of asking
