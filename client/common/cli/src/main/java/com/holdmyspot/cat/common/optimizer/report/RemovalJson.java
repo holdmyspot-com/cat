@@ -20,9 +20,10 @@ final class RemovalJson
 	/**
 	 * Writes the removal evidence under {@code removal}, which is null if the report shows none. The reach and the
 	 * saving are always null, each beside the reason that it is unavailable, and {@code deletion_tested} is always
-	 * false, because the pilot's control trials leave the emptied target in place.
+	 * false, because the pilot's control trials leave the emptied target in place. {@code control_source_limit} is
+	 * null if the confirmed contract records no limitation of its control trials.
 	 *
-	 * @param root the status object
+	 * @param root   the status object
 	 * @param report the removal evidence, or {@code null} if the report shows none
 	 */
 	static void write(ObjectNode root, RemovalReport report)
@@ -34,6 +35,7 @@ final class RemovalJson
 		}
 		ObjectNode node = root.putObject("removal");
 		node.put("deletion_tested", false);
+		node.put("control_source_limit", report.controlSourceLimit());
 		ArrayNode instructionFileOf = node.putArray("instruction_file_of");
 		for (Harness harness : report.instructionFileOf())
 			instructionFileOf.add(harness.commandName());
@@ -47,9 +49,9 @@ final class RemovalJson
 		node.put("reach_unavailable", RemovalReport.REACH_UNAVAILABLE);
 		node.putNull("saving");
 		node.put("saving_unavailable", RemovalReport.SAVING_UNAVAILABLE);
-		ArrayNode costsDominate = node.putArray("costs_dominate");
-		for (String statement : report.costsDominate())
-			costsDominate.add(statement);
+		ArrayNode costConditions = node.putArray("cost_conditions");
+		for (String statement : report.costConditions())
+			costConditions.add(statement);
 		ArrayNode limits = node.putArray("limits");
 		for (String limit : report.limits())
 			limits.add(limit);
@@ -59,7 +61,9 @@ final class RemovalJson
 	}
 
 	/**
-	 * Writes the evidence of one test and harness.
+	 * Writes the evidence of one test and harness. Without a retained record, {@code pilot_cell},
+	 * {@code pilot_cell_in_scope} and {@code paused} are null. {@code stop_reason} is null for a pilot that ran every
+	 * trial and without a retained record.
 	 *
 	 * @param node the test's object
 	 * @param test the evidence
@@ -71,9 +75,16 @@ final class RemovalJson
 		node.put("finding", EnumNames.lowerCase(test.finding()));
 		node.put("pilot_cell", test.pilotCell());
 		if (test.pilotCell() == null)
+		{
 			node.putNull("pilot_cell_in_scope");
+			node.putNull("paused");
+		}
 		else
+		{
 			node.put("pilot_cell_in_scope", test.pilotCellInScope());
+			node.put("paused", test.paused());
+		}
+		node.put("stop_reason", test.stopReason());
 		ObjectNode trials = node.putObject("trials");
 		trials.put("planned", test.trials().planned());
 		trials.put("decided", test.trials().decided());

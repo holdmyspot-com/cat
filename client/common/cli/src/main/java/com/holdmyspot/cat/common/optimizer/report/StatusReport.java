@@ -439,7 +439,8 @@ public record StatusReport(ReportStatus status, String campaignId, Lifecycle lif
 			attempts, keepOffers, claim, limitations, conditions,
 			optimization, campaign.development().reverts(), AddedTestCaseReport.of(campaign),
 			evidence.certifiedEnvironment(), evidence.lint(), evidence.tokenUsage(),
-			evidence.auditQueue(), evaluators, RemovalReport.of(campaign, evidence.pilots(), optimization));
+			evidence.auditQueue(), evaluators,
+			RemovalReport.of(campaign, evidence.pilots(), evidence.schema(), optimization));
 	}
 
 	/**

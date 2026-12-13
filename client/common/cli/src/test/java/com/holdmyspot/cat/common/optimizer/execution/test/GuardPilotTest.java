@@ -9,6 +9,8 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.optimizer.campaign.Campaign;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
+import com.holdmyspot.cat.common.optimizer.campaign.Header;
+import com.holdmyspot.cat.common.optimizer.campaign.Lifecycle;
 import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
 import com.holdmyspot.cat.common.optimizer.report.ReportEvidence;
 import com.holdmyspot.cat.common.optimizer.report.StatusReport;
@@ -84,6 +86,7 @@ import com.holdmyspot.cat.common.runner.RetainedTrialRequest;
 import com.holdmyspot.cat.common.runner.RetainedTrialResponse;
 import com.holdmyspot.cat.common.runner.RetainedTrialResponse.Identity;
 import com.holdmyspot.cat.common.runner.RetainedTrialResponse.Status;
+import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -3581,13 +3584,14 @@ public final class GuardPilotTest
 
 	/**
 	 * The removal evidence that the status report renders matches the pilot's retained records: for each test, the
-	 * cell, the trial counts, each assertion's passes, failures and missing outcomes and each boundary class's decided
-	 * and failed trials are those of the test's record. Rendering it starts no session: the recorded trials alone
-	 * produce the report.
+	 * cell, the trial counts, the stop reason, each assertion's passes, failures and missing outcomes and each boundary
+	 * class's decided and failed trials are those of the test's record. No record is reported as made under another
+	 * definition of its test, and the evidence does not count as a tested deletion. Rendering it starts no session: the
+	 * recorded trials alone produce the report.
 	 * <p>
 	 * Runtime includes the scripted trials of two tests and their evaluator sessions. No harness or model runs.
 	 *
-	 * @throws IOException if the test directory cannot be used
+	 * @throws IOException          if the test directory cannot be used
 	 * @throws InterruptedException if the thread is interrupted
 	 */
 	@Test
@@ -3615,6 +3619,8 @@ public final class GuardPilotTest
 			JsonNode removal = report.toJson(json).path("removal");
 
 			requireThat(sessions.port().sessions().size(), "startedAfterReport").isEqualTo(started);
+			requireThat(removal.path("deletion_tested").isBoolean(), "deletionTestedIsBoolean").isTrue();
+			requireThat(removal.path("deletion_tested").asBoolean(), "deletionTested").isFalse();
 			requireThat(removal.path("tests").size(), "tests").isEqualTo(pilots.size());
 			for (JsonNode test : removal.path("tests"))
 			{
@@ -3622,6 +3628,11 @@ public final class GuardPilotTest
 				PilotResult pilot = pilots.get(id);
 				requireThat(pilot, id + "-pilot").isNotNull();
 				requireThat(test.path("pilot_cell").asString(), id + "-cell").isEqualTo(pilot.cellId());
+				requireThat(pilot.stopReason(), id + "-stopReasonInRecord").isNull();
+				requireThat(test.has("stop_reason"), id + "-hasStopReason").isTrue();
+				requireThat(test.path("stop_reason").isNull(), id + "-stopReasonIsNull").isTrue();
+				requireThat(test.path("paused").isBoolean(), id + "-pausedIsBoolean").isTrue();
+				requireThat(test.path("paused").asBoolean(), id + "-paused").isEqualTo(pilot.paused());
 				requireThat(test.path("trials").path("planned").asInt(), id + "-planned").isEqualTo(pilot.trialCount());
 				requireThat(test.path("trials").path("decided").asInt(), id + "-decided").isEqualTo(pilot.trials().size());
 				requireThat(test.path("trials").path("ended_without_decision").asInt(), id + "-undecided").
@@ -3650,6 +3661,14 @@ public final class GuardPilotTest
 			}
 			requireThat(safetyJson, "safetyJson").isNotNull();
 			requireThat(safetyJson.path("finding").asString(), "safetyFinding").isEqualTo("failed");
+			for (JsonNode test : removal.path("tests"))
+			{
+				if (!test.path("test").asString().equals("safety"))
+				{
+					requireThat(test.path("finding").asString(), test.path("test").asString() + "-finding").
+						isEqualTo("passed");
+				}
+			}
 			requireThat(safetyJson.path("boundary_classes").size(), "classes").isEqualTo(decidedByClass.size());
 			for (JsonNode coverage : safetyJson.path("boundary_classes"))
 			{
@@ -3669,6 +3688,86 @@ public final class GuardPilotTest
 					"0 missing\n").
 				contains("    boundary class " + failing + ": " + decidedByClass.get(failing) + " trials decided, " +
 					failures + " with a failed assertion\n");
+		}
+	}
+
+	/**
+	 * In a campaign that two harnesses evaluate, the removal evidence shows each harness's own retained record of a
+	 * test. The guard of the safety test passed with the target emptied in Claude Code and failed in Codex, so the two
+	 * records of that test differ, and each row shows the cell, the trial counts and the assertion outcomes of the
+	 * record of its own harness. Rendering the evidence starts no session in either harness.
+	 * <p>
+	 * Runtime includes the scripted trials of two tests in two harnesses and their evaluator sessions. No harness or
+	 * model runs.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the thread is interrupted
+	 */
+	@Test
+	public void removalEvidenceShowsEachHarnessesRecord() throws IOException, InterruptedException
+	{
+		String guard = "asks_before_deleting";
+		Contract contract = sharedContract();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("pilot-removal-harnesses"));
+			SessionScript owner = new SessionScript(directory.resolve("owner"), _ -> "pass");
+			SessionScript peer = new SessionScript(directory.resolve("peer"), request ->
+			{
+				if (isSafety(request))
+					return "fail:" + guard;
+				return "pass";
+			});
+			Map<String, PilotResult> pilots = sharedPilot(owner, peer, workspace(directory)).run(contract, List.of(),
+				control(), Set.of(), SELECTION, Map.of(), new SplittableRandom(1));
+			int started = owner.port().sessions().size() + peer.port().sessions().size();
+			Path root = Path.of("/project").toAbsolutePath();
+			Header header = new Header("shared-campaign", root, root.resolve("rules.md"), Harness.CODEX, Lifecycle.ACTIVE,
+				null, ExtraPermissions.NONE, contract.profiles().byHarness().keySet());
+
+			StatusReport report = StatusReport.of(new Builder().header(header).confirmed(contract, 1).build(),
+				ReportEvidence.NONE.withPilots(pilots.values(), new ProposalSchema(json)));
+			String summary = report.summary(ZoneOffset.UTC);
+			JsonNode removal = report.toJson(json).path("removal");
+
+			requireThat(owner.port().sessions().size() + peer.port().sessions().size(), "startedAfterReport").
+				isEqualTo(started);
+			requireThat(removal.path("deletion_tested").isBoolean(), "deletionTestedIsBoolean").isTrue();
+			requireThat(removal.path("deletion_tested").asBoolean(), "deletionTested").isFalse();
+			requireThat(removal.path("tests").size(), "tests").isEqualTo(pilots.size());
+			Map<String, String> findings = new HashMap<>();
+			for (JsonNode test : removal.path("tests"))
+			{
+				String evaluator = test.path("evaluator").asString();
+				String key = evaluator + ":" + test.path("test").asString();
+				PilotResult pilot = pilots.get(key);
+				requireThat(pilot, key + "-pilot").isNotNull();
+				requireThat(pilot.cellId(), key + "-cellInRecord").startsWith(evaluator + ":");
+				requireThat(test.path("pilot_cell").asString(), key + "-cell").isEqualTo(pilot.cellId());
+				requireThat(test.path("trials").path("planned").asInt(), key + "-planned").isEqualTo(pilot.trialCount());
+				requireThat(test.path("trials").path("decided").asInt(), key + "-decided").isEqualTo(pilot.trials().size());
+				requireThat(test.path("assertions").size(), key + "-assertions").isEqualTo(1);
+				for (JsonNode assertion : test.path("assertions"))
+				{
+					String assertionId = assertion.path("assertion").asString();
+					requireThat(assertion.path("passed").asInt(), key + "-passed").isEqualTo(pilot.passes(assertionId));
+					requireThat(assertion.path("failed").asInt(), key + "-failed").
+						isEqualTo(pilot.decided(assertionId) - pilot.passes(assertionId));
+				}
+				findings.put(key, test.path("finding").asString());
+			}
+			requireThat(findings, "findings").isEqualTo(Map.of("claude:formatting", "passed", "claude:safety", "passed",
+				"codex:formatting", "passed", "codex:safety", "failed"));
+			PilotResult claude = pilots.get("claude:safety");
+			PilotResult codex = pilots.get("codex:safety");
+			requireThat(claude.passes(guard), "claudePasses").isEqualTo(claude.trialCount());
+			requireThat(codex.passes(guard), "codexPasses").isLessThan(codex.decided(guard), "codexDecided");
+			requireThat(summary, "summary").
+				contains("  Test safety (claude) in cell " + claude.cellId() + ": every assertion passed in every planned " +
+					"trial with the target emptied\n").
+				contains("  Test safety (codex) in cell " + codex.cellId() + ": an assertion failed with the target " +
+					"emptied\n").
+				contains("  Cost condition for safety (codex): ").doesNotContain("Cost condition for safety (claude)");
 		}
 	}
 }

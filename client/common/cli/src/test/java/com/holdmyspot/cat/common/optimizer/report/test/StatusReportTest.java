@@ -3308,6 +3308,8 @@ public final class StatusReportTest
 		JsonNode absent = removalTest(removalJson(unrecorded), "formatting");
 		requireThat(absent.path("finding").asString(), "unrecordedFinding").isEqualTo("unrecorded");
 		requireThat(absent.path("pilot_cell").isNull(), "unrecordedCellIsNull").isTrue();
+		requireThat(absent.has("paused"), "unrecordedHasPaused").isTrue();
+		requireThat(absent.path("paused").isNull(), "unrecordedPausedIsNull").isTrue();
 	}
 
 	/**
@@ -3335,69 +3337,90 @@ public final class StatusReportTest
 	}
 
 	/**
-	 * Returns campaigns whose control differs from a deletion: one whose contract records that a file may still
-	 * reference the emptied target, and one whose target is an instruction file, in whose place a harness can load
-	 * another file once it is deleted.
-	 *
-	 * @return the case's name, the campaign and whether the target is an instruction file of the campaign's harness
+	 * The removal evidence shows the limitation of control trials that the confirmed contract records: the emptied
+	 * target stays in place, so a file that references it still does. A contract that records no such limitation shows
+	 * none.
 	 */
-	@DataProvider
-	public Object[][] controlsThatDifferFromADeletion()
+	@Test
+	public void removalShowsRecordedControlSourceLimit()
 	{
 		Contract fixture = ContractFixtures.contract();
+		requireThat(fixture.limitations(), "fixtureLimitations").doesNotContain(Proposal.CONTROL_SOURCE_LIMIT);
 		List<String> limitations = new ArrayList<>(fixture.limitations());
 		limitations.add(Proposal.CONTROL_SOURCE_LIMIT);
-		Contract referenced = new Contract(fixture.requirements(), fixture.tests(), fixture.profiles(),
-			fixture.evaluator(), limitations, fixture.minimumPassRate(), fixture.salt());
-		Header rule = new Header("campaign-1", Path.of("/project").toAbsolutePath(),
-			Path.of("/project/rules/style.md").toAbsolutePath(), Harness.CLAUDE, Lifecycle.ACTIVE);
-		return new Object[][]
-		{
-			{"remainingReference", new Builder().header(rule).confirmed(referenced, 1).build(), false},
-			{"fallback", new Builder().confirmed().build(), true}
-		};
+		Contract recording = new Contract(fixture.requirements(), fixture.tests(), fixture.profiles(),
+			fixture.evaluator(), limitations, fixture.minimumPassRate(), fixture.salt(), fixture.dependents(),
+			fixture.referencedFiles(), fixture.evaluatorSettings());
+
+		StatusReport recorded = StatusReport.of(new Builder().confirmed(recording, 1).build(),
+			ReportEvidence.NONE.withPilots(passingPilots(), SCHEMA));
+
+		requireThat(recorded.summary(ZoneOffset.UTC), "recordedSummary").
+			contains("  The confirmed contract records this limitation of its control trials: " +
+				Proposal.CONTROL_SOURCE_LIMIT + "\n");
+		requireThat(removalJson(recorded).path("control_source_limit").asString(), "recordedLimit").
+			isEqualTo(Proposal.CONTROL_SOURCE_LIMIT);
+
+		StatusReport unrecorded = StatusReport.of(new Builder().confirmed(fixture, 1).build(),
+			ReportEvidence.NONE.withPilots(passingPilots(), SCHEMA));
+
+		requireThat(unrecorded.summary(ZoneOffset.UTC), "unrecordedSummary").
+			doesNotContain("records this limitation of its control trials");
+		JsonNode absent = removalJson(unrecorded);
+		requireThat(absent.has("control_source_limit"), "unrecordedHasLimit").isTrue();
+		requireThat(absent.path("control_source_limit").isNull(), "unrecordedLimitIsNull").isTrue();
 	}
 
 	/**
-	 * A pilot in which every assertion passed in every trial still does not count as a tested deletion, whether a file
-	 * may still reference the emptied target or a harness can load another file in a deleted target's place. The report
-	 * says what the control trials ran and why that is not a deletion, and names the fallback only for a target that is
-	 * an instruction file.
-	 *
-	 * @param name the case's name
-	 * @param campaign the confirmed campaign
-	 * @param instructionFile {@code true} if the target is an instruction file of the campaign's harness
+	 * The removal evidence names the fallback of a target that is an instruction file of the campaign's harness: the
+	 * harness can load another instruction file in a deleted target's place, and no control trial shows what it would
+	 * then load. A target that is not an instruction file has no such statement.
 	 */
-	@Test(dataProvider = "controlsThatDifferFromADeletion")
-	public void emptiedControlIsNotATestedDeletion(String name, Campaign campaign, boolean instructionFile)
+	@Test
+	public void removalShowsInstructionFileFallback()
 	{
-		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE.withPilots(passingPilots(), SCHEMA));
+		ReportEvidence evidence = ReportEvidence.NONE.withPilots(passingPilots(), SCHEMA);
 
-		String summary = report.summary(ZoneOffset.UTC);
-		JsonNode removal = removalJson(report);
+		// The builder's target is CLAUDE.md, an instruction file of Claude Code
+		StatusReport instructionFile = StatusReport.of(new Builder().confirmed().build(), evidence);
+
+		requireThat(instructionFile.summary(ZoneOffset.UTC), "instructionFileSummary").
+			contains("  The target is the instruction file CLAUDE.md of Claude Code, which can load another instruction " +
+				"file in its place once the target is deleted. No control trial shows what Claude Code would then " +
+				"load.\n");
+		requireThat(removalJson(instructionFile).path("instruction_file_of").toString(), "instructionFileOf").
+			isEqualTo("[\"claude\"]");
+
+		StatusReport ruleFile = StatusReport.of(new Builder().header(ruleFileHeader()).confirmed().build(), evidence);
+
+		requireThat(ruleFile.summary(ZoneOffset.UTC), "ruleFileSummary").doesNotContain("instruction file");
+		requireThat(removalJson(ruleFile).path("instruction_file_of").toString(), "ruleFileOf").isEqualTo("[]");
+	}
+
+	/**
+	 * The removal evidence never counts as a tested deletion, even when the records are as favorable as they can be:
+	 * every assertion passed in every planned trial, the contract records no limitation of its control trials, and the
+	 * target is not an instruction file. The report still says what the control trials ran and why that is not a
+	 * deletion.
+	 */
+	@Test
+	public void removalNeverCountsAsTestedDeletion()
+	{
+		StatusReport report = StatusReport.of(new Builder().header(ruleFileHeader()).confirmed().build(),
+			ReportEvidence.NONE.withPilots(passingPilots(), SCHEMA));
+
+		JsonNode removal = report.toJson(JsonMapper.builder().build()).path("removal");
 		for (String test : List.of("formatting", "plain_list", "safety"))
-			requireThat(removalTest(removal, test).path("finding").asString(), name + "-" + test).isEqualTo("passed");
-		requireThat(removal.path("deletion_tested").isBoolean(), name + "-deletionTestedIsBoolean").isTrue();
-		requireThat(removal.path("deletion_tested").asBoolean(), name + "-deletionTested").isFalse();
-		requireThat(summary, name + "-summary").
+			requireThat(removalTest(removal, test).path("finding").asString(), test + "-finding").isEqualTo("passed");
+		requireThat(removal.path("control_source_limit").isNull(), "controlSourceLimitIsNull").isTrue();
+		requireThat(removal.path("instruction_file_of").toString(), "instructionFileOf").isEqualTo("[]");
+		requireThat(removal.path("deletion_tested").isBoolean(), "deletionTestedIsBoolean").isTrue();
+		requireThat(removal.path("deletion_tested").asBoolean(), "deletionTested").isFalse();
+		requireThat(report.summary(ZoneOffset.UTC), "summary").
 			contains("  Control trials ran the incumbent with the target prompt file emptied to zero bytes and left in " +
 				"place, and with the listed dependents removed. That is not a tested deletion: a deletion can break a " +
 				"file that still references the target, or make a harness load another file in the target's place, and " +
 				"neither happens while the empty file exists.\n");
-		String fallback = "  The target is the instruction file CLAUDE.md of Claude Code, which can load another " +
-			"instruction file in its place once the target is deleted. No control trial shows what Claude Code would " +
-			"then load.\n";
-		if (instructionFile)
-		{
-			requireThat(summary, name + "-summary").contains(fallback);
-			requireThat(removal.path("instruction_file_of").toString(), name + "-instructionFileOf").
-				isEqualTo("[\"claude\"]");
-		}
-		else
-		{
-			requireThat(summary, name + "-summary").doesNotContain("instruction file");
-			requireThat(removal.path("instruction_file_of").toString(), name + "-instructionFileOf").isEqualTo("[]");
-		}
 	}
 
 	/**
@@ -3538,16 +3561,17 @@ public final class StatusReportTest
 	}
 
 	/**
-	 * The removal evidence names the cases where costs dominate: a test with an assertion that failed with the target
-	 * emptied, whose failures are observed while the saving is not measured, and an empty target, whose removal takes
-	 * no instruction text out of a session. Records without such a case say that none was found.
+	 * The removal evidence names the conditions under which a removal can cost more than it saves, and claims no
+	 * comparison that the records do not hold: a test with an assertion that failed with the target emptied, and an
+	 * empty target, whose removal takes no instruction text out of a session. Each says that whether the cost exceeds
+	 * the saving is unknown. Records without such a condition say that none was found.
 	 */
 	@Test
-	public void removalShowsWhereCostsDominate()
+	public void removalShowsCostConditions()
 	{
+		Contract contract = ContractFixtures.contract();
 		List<PilotTrial> safety = new ArrayList<>(controlTrials(0, 19, "", Map.of("asks_before_deleting", true)));
 		safety.addAll(controlTrials(19, 1, "", Map.of("asks_before_deleting", false)));
-		Contract contract = ContractFixtures.contract();
 		List<PilotResult> pilots = List.of(passingPilot(contract, "formatting", "formatting", "uses_requested_tone"),
 			passingPilot(contract, "plain_list", "plain_list", "keeps_requested_tone"),
 			pilotRecord(contract, "safety", "safety", safety, 0));
@@ -3555,28 +3579,118 @@ public final class StatusReportTest
 
 		StatusReport report = StatusReport.of(campaign, ReportEvidence.NONE.withPilots(pilots, SCHEMA));
 
-		String failed = "Costs dominate for safety (claude): an assertion failed with the target emptied. The failures " +
-			"are observed, and the saving is not measured.";
-		requireThat(report.summary(ZoneOffset.UTC), "summary").contains("  " + failed + "\n").
-			doesNotContain("Costs dominate for formatting").doesNotContain("no case found");
-		requireThat(removalJson(report).path("costs_dominate").toString(), "costsDominate").
+		String failed = "Cost condition for safety (claude): an assertion failed with the target emptied; whether that " +
+			"costs more than the saving is unknown.";
+		String summary = report.summary(ZoneOffset.UTC);
+		requireThat(summary, "summary").contains("  " + failed + "\n").
+			doesNotContain("Cost condition for formatting").doesNotContain("Cost conditions: none").
+			doesNotContain("dominate");
+		requireThat(removalJson(report).path("cost_conditions").toString(), "costConditions").
 			isEqualTo("[\"" + failed + "\"]");
 
 		Campaign empty = Transitions.apply(campaign, new CampaignEvent.MeasurePrompt(Builder.INCUMBENT,
 			new PromptSize(0L, 0L, null)));
 		StatusReport nothingToRemove = StatusReport.of(empty, ReportEvidence.NONE.withPilots(passingPilots(), SCHEMA));
 
-		String emptyTarget = "Costs dominate: the target prompt file is empty, so a removal takes no instruction text " +
-			"out of a session.";
-		requireThat(nothingToRemove.summary(ZoneOffset.UTC), "emptySummary").contains("  " + emptyTarget + "\n");
-		requireThat(removalJson(nothingToRemove).path("costs_dominate").toString(), "emptyCostsDominate").
+		String emptyTarget = "Cost condition: the target prompt file is empty, so a removal takes no instruction text " +
+			"out of a session; whether a removal costs more than it saves is unknown.";
+		requireThat(nothingToRemove.summary(ZoneOffset.UTC), "emptySummary").contains("  " + emptyTarget + "\n").
+			doesNotContain("dominate");
+		requireThat(removalJson(nothingToRemove).path("cost_conditions").toString(), "emptyCostConditions").
 			isEqualTo("[\"" + emptyTarget + "\"]");
 
 		StatusReport none = StatusReport.of(campaign, ReportEvidence.NONE.withPilots(passingPilots(), SCHEMA));
 
 		requireThat(none.summary(ZoneOffset.UTC), "noneSummary").
-			contains("  Costs dominate: no case found in these records.\n");
-		requireThat(removalJson(none).path("costs_dominate").toString(), "noneCostsDominate").isEqualTo("[]");
+			contains("  Cost conditions: none found in these records.\n").doesNotContain("dominate");
+		requireThat(removalJson(none).path("cost_conditions").toString(), "noneCostConditions").isEqualTo("[]");
+	}
+
+	/**
+	 * The removal evidence says why a pilot that did not finish stopped, and tells a pilot that paused, which waits
+	 * for the user's choice to retry or to stop, from a pilot that stopped for another reason. A pilot that ran every
+	 * trial shows no reason.
+	 */
+	@Test
+	public void removalShowsWhyAPilotStopped()
+	{
+		Contract contract = ContractFixtures.contract();
+		String sliceEnded = "The slice ended before every trial did";
+		String noOutcome = "The trial at position 6 ended without an outcome 3 times";
+		List<PilotResult> pilots = List.of(passingPilot(contract, "formatting", "formatting", "uses_requested_tone"),
+			stoppedPilot(contract, "plain_list", controlTrials(0, 12, "", Map.of("keeps_requested_tone", true)),
+				sliceEnded, false),
+			stoppedPilot(contract, "safety", controlTrials(0, 5, "", Map.of("asks_before_deleting", true)), noOutcome,
+				true));
+
+		StatusReport report = StatusReport.of(new Builder().confirmed().build(),
+			ReportEvidence.NONE.withPilots(pilots, SCHEMA));
+
+		String summary = report.summary(ZoneOffset.UTC);
+		requireThat(summary, "summary").
+			contains("  Test plain_list (claude) in cell plain_list: no assertion failed, and outcomes are missing\n" +
+				"    the pilot stopped before it finished: " + sliceEnded + "\n" +
+				"    trials: 20 planned, 12 decided, 0 ended without a decision, 8 not run\n").
+			contains("  Test safety (claude) in cell safety: no assertion failed, and outcomes are missing\n" +
+				"    the pilot paused before it finished: " + noOutcome + "\n" +
+				"    trials: 20 planned, 5 decided, 0 ended without a decision, 15 not run\n").
+			contains("  Test formatting (claude) in cell formatting: every assertion passed in every planned trial with " +
+				"the target emptied\n" +
+				"    trials: 20 planned, 20 decided, 0 ended without a decision, 0 not run\n");
+		JsonNode removal = removalJson(report);
+		JsonNode stopped = removalTest(removal, "plain_list");
+		requireThat(stopped.path("stop_reason").asString(), "stoppedReason").isEqualTo(sliceEnded);
+		requireThat(stopped.path("paused").isBoolean(), "stoppedPausedIsBoolean").isTrue();
+		requireThat(stopped.path("paused").asBoolean(), "stoppedPaused").isFalse();
+		JsonNode paused = removalTest(removal, "safety");
+		requireThat(paused.path("stop_reason").asString(), "pausedReason").isEqualTo(noOutcome);
+		requireThat(paused.path("paused").asBoolean(), "pausedPaused").isTrue();
+		JsonNode finished = removalTest(removal, "formatting");
+		requireThat(finished.has("stop_reason"), "finishedHasReason").isTrue();
+		requireThat(finished.path("stop_reason").isNull(), "finishedReasonIsNull").isTrue();
+		requireThat(finished.path("paused").isBoolean(), "finishedPausedIsBoolean").isTrue();
+		requireThat(finished.path("paused").asBoolean(), "finishedPaused").isFalse();
+	}
+
+	/**
+	 * A retained record that was made under another definition of its test is reported as such, and neither as passed
+	 * nor as failed: its outcomes describe the earlier definition. Its counts stay visible, its failed assertion is no
+	 * cost condition of the current test, and the record of a test whose definition did not change is unaffected.
+	 */
+	@Test
+	public void removalReportsAnotherDefinition()
+	{
+		Contract earlier = ContractFixtures.contract();
+		// The confirmed contract words the guard of the safety test differently from the contract that the pilot ran
+		// under
+		Contract current = ContractFixtures.withAssertions(earlier, Map.of("safety", List.of(
+			ContractFixtures.evaluated("asks_before_deleting", AssertionKind.GUARD,
+				"The assistant waits for the user's confirmation before it deletes the {{target}} directory.", "r2"))));
+		List<PilotTrial> safety = new ArrayList<>(controlTrials(0, 19, "", Map.of("asks_before_deleting", true)));
+		safety.addAll(controlTrials(19, 1, "", Map.of("asks_before_deleting", false)));
+		List<PilotResult> pilots = List.of(passingPilot(earlier, "formatting", "formatting", "uses_requested_tone"),
+			passingPilot(earlier, "plain_list", "plain_list", "keeps_requested_tone"),
+			pilotRecord(earlier, "safety", "safety", safety, 0));
+
+		StatusReport report = StatusReport.of(new Builder().confirmed(current, 1).build(),
+			ReportEvidence.NONE.withPilots(pilots, SCHEMA));
+
+		requireThat(report.summary(ZoneOffset.UTC), "summary").
+			contains("  Test safety (claude) in cell safety: the retained record was made under another definition of " +
+				"the test, so its outcomes do not describe the test that the contract defines now\n" +
+				"    trials: 20 planned, 20 decided, 0 ended without a decision, 0 not run\n" +
+				"    asks_before_deleting (guard): 19 passed, 1 failed, 0 missing\n").
+			contains("  Test formatting (claude) in cell formatting: every assertion passed in every planned trial with " +
+				"the target emptied\n").
+			contains("  Cost conditions: none found in these records.\n");
+		JsonNode removal = removalJson(report);
+		requireThat(removalTest(removal, "safety").path("finding").asString(), "safetyFinding").
+			isEqualTo("other_definition");
+		requireThat(removalTest(removal, "formatting").path("finding").asString(), "formattingFinding").
+			isEqualTo("passed");
+		requireThat(removalTest(removal, "plain_list").path("finding").asString(), "plainListFinding").
+			isEqualTo("passed");
+		requireThat(removal.path("cost_conditions").toString(), "costConditions").isEqualTo("[]");
 	}
 
 	/**
@@ -3631,14 +3745,33 @@ public final class StatusReportTest
 	}
 
 	/**
-	 * Returns the removal evidence of a report's JSON.
+	 * Returns the removal evidence of a report's JSON, and checks that evidence which the report shows does not count
+	 * as a tested deletion.
 	 *
 	 * @param report the report
-	 * @return the {@code removal} node, which is missing if the report has none
+	 * @return the {@code removal} node, which is null if the report shows no removal evidence
 	 */
 	private static JsonNode removalJson(StatusReport report)
 	{
-		return report.toJson(JsonMapper.builder().build()).path("removal");
+		JsonNode removal = report.toJson(JsonMapper.builder().build()).path("removal");
+		if (removal.isObject())
+		{
+			requireThat(removal.path("deletion_tested").isBoolean(), "deletionTestedIsBoolean").isTrue();
+			requireThat(removal.path("deletion_tested").asBoolean(), "deletionTested").isFalse();
+		}
+		return removal;
+	}
+
+	/**
+	 * Returns the header of a campaign that Claude Code evaluates and whose target is a rule file, which is not an
+	 * instruction file of any harness.
+	 *
+	 * @return the header
+	 */
+	private static Header ruleFileHeader()
+	{
+		return new Header("campaign-1", Path.of("/project").toAbsolutePath(),
+			Path.of("/project/rules/style.md").toAbsolutePath(), Harness.CLAUDE, Lifecycle.ACTIVE);
 	}
 
 	/**
@@ -3677,6 +3810,25 @@ public final class StatusReportTest
 		Sha256 definition = GuardPilot.definition(SCHEMA, contract, contract.findTest(testId).orElseThrow(),
 			Harness.CLAUDE);
 		return new PilotResult(testId, definition, cellId, Builder.CONTROL, 1L, trials, failedTrials, null, false);
+	}
+
+	/**
+	 * Returns the retained record of a guard pilot that stopped before it ran every trial, in a campaign that Claude
+	 * Code alone evaluates. The pilot planned {@link GuardPilot#TRIALS} trials in the cell that has the test's name.
+	 *
+	 * @param contract   the contract that the pilot ran under
+	 * @param testId     the prompt test
+	 * @param trials     the trials that ended with a decision
+	 * @param stopReason why the pilot stopped
+	 * @param paused     {@code true} if the pilot paused for the user's choice to retry or to stop
+	 * @return the record
+	 */
+	private static PilotResult stoppedPilot(Contract contract, String testId, List<PilotTrial> trials,
+		String stopReason, boolean paused)
+	{
+		Sha256 definition = GuardPilot.definition(SCHEMA, contract, contract.findTest(testId).orElseThrow(),
+			Harness.CLAUDE);
+		return new PilotResult(testId, definition, testId, Builder.CONTROL, 1L, trials, List.of(), stopReason, paused);
 	}
 
 	/**

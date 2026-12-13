@@ -115,6 +115,7 @@ import com.holdmyspot.cat.common.optimizer.port.test.FakeProfileInventory;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeRoleAgents;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort;
 import com.holdmyspot.cat.common.optimizer.proposal.ContractContext;
+import com.holdmyspot.cat.common.optimizer.proposal.Proposal;
 import com.holdmyspot.cat.common.optimizer.proposal.ProposalCheck;
 import com.holdmyspot.cat.common.optimizer.proposal.PilotDisagreement;
 import com.holdmyspot.cat.common.optimizer.proposal.RecordedSelection;
@@ -15016,12 +15017,15 @@ public final class OptimizerCoreTest
 	}
 
 	/**
-	 * Verifies that {@code status} shows the removal evidence of a confirmed campaign from the stored pilot, with the
-	 * planned and decided trials that the pilot file records for each test, and that it starts no session to do so.
+	 * Verifies that {@code status} shows the removal evidence of a confirmed campaign from the stored pilot, and that
+	 * it starts no session to do so. Each test's row has the cell, the planned and decided trials, the stop reason and
+	 * the pause that the pilot file records for the test, and no row is reported as made under another definition of
+	 * its test, since the confirmed contract defines the tests that the pilot ran. The evidence shows the limitation of
+	 * control trials that confirming the proposal recorded in the contract, and does not count as a tested deletion.
 	 *
 	 * @throws CommandRefusedException if a command is refused
-	 * @throws IOException if the repository cannot be read or written
-	 * @throws InterruptedException if the thread is interrupted
+	 * @throws IOException             if the repository cannot be read or written
+	 * @throws InterruptedException    if the thread is interrupted
 	 */
 	@Test
 	public void statusShowsRemovalEvidenceWithoutSession() throws CommandRefusedException, IOException,
@@ -15056,9 +15060,17 @@ public final class OptimizerCoreTest
 					isEqualTo(pilot.path("trial_count").asInt());
 				requireThat(row.path("trials").path("decided").asInt(), test + "-decided").
 					isEqualTo(pilot.path("trials").size());
+				requireThat(row.path("finding").asString(), test + "-finding").isNotEqualTo("other_definition").
+					isNotEqualTo("unrecorded");
+				requireThat(pilot.has("stop_reason"), test + "-storedHasStopReason").isTrue();
+				requireThat(row.path("stop_reason"), test + "-stopReason").isEqualTo(pilot.path("stop_reason"));
+				requireThat(pilot.path("paused").isBoolean(), test + "-storedPausedIsBoolean").isTrue();
+				requireThat(row.path("paused"), test + "-paused").isEqualTo(pilot.path("paused"));
 			}
 			requireThat(removal.path("deletion_tested").isBoolean(), "deletionTestedIsBoolean").isTrue();
 			requireThat(removal.path("deletion_tested").asBoolean(), "deletionTested").isFalse();
+			requireThat(removal.path("control_source_limit").asString(), "controlSourceLimit").
+				isEqualTo(Proposal.CONTROL_SOURCE_LIMIT);
 			requireThat(result.summary(ZoneOffset.UTC), "summary").
 				contains("Removal evidence from the guard pilot's retained records (no session ran to produce it):");
 		}
