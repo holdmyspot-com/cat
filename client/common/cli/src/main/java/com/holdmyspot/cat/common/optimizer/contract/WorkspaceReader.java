@@ -334,9 +334,17 @@ final class WorkspaceReader
 				LinkOption.NOFOLLOW_LINKS);
 			if (attributes.isDirectory())
 			{
+				int before = workspaceFiles.size();
 				expanding.push(target);
 				walk(file, target, workspacePath, expanding, link);
 				expanding.pop();
+				// A directory that gives no file would leave the prompt test with a workspace that looks as if it
+				// declared nothing
+				if (workspaceFiles.size() == before)
+				{
+					throw problem(link, "the link's target directory " + display(target) + " holds no file, so no " +
+						"trial receives a file through the link");
+				}
 			}
 			else if (attributes.isRegularFile())
 				addWorkspaceFile(workspacePath, file);

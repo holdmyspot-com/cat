@@ -100,10 +100,23 @@ final class LintFixture
 	 */
 	static LintSources sources(Harness starting)
 	{
+		return sources(starting, Set.of());
+	}
+
+	/**
+	 * Returns the sources of lint trials that start in a harness, without trial plugins, whose staged sources leave
+	 * out some paths.
+	 *
+	 * @param starting the harness that the campaign starts in
+	 * @param excluded the project-relative paths that the staged sources leave out
+	 * @return the sources
+	 */
+	static LintSources sources(Harness starting, Set<Path> excluded)
+	{
 		Overlay control = Overlay.of(fork()).write(PROMPT, new FileContent(new byte[0]),
 			PosixFilePermissions.fromString("rw-r--r--"));
 		return new LintSources(starting, Map.of(Harness.CLAUDE, List.of(), Harness.CODEX, List.of()), Overlay.of(fork()),
-			control, Set.of(), SELECTION);
+			control, excluded, SELECTION);
 	}
 
 	/**

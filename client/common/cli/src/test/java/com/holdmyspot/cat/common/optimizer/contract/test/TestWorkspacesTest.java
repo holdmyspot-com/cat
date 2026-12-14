@@ -515,6 +515,35 @@ public final class TestWorkspacesTest
 	}
 
 	/**
+	 * Verifies that a link to a directory that holds no file is refused with a problem that names the link, so that a
+	 * prompt test whose link reaches nothing is not read as a prompt test with no workspace, and that a link to a
+	 * directory that holds a file below an empty directory is not refused.
+	 *
+	 * @throws IOException             if a file cannot be written or read
+	 * @throws ScenarioFormatException if a prompt test that has a file is refused
+	 */
+	@Test
+	public void refusesLinkToDirectoryWithoutFiles() throws IOException, ScenarioFormatException
+	{
+		// Requirement: R-I172
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = linkedProject(cleanup);
+			Path workspace = linkedTest(project).resolve(PromptTestFiles.WORKSPACE);
+			Files.createDirectories(project.resolve("queues/archive"));
+			link(workspace.resolve("queues"), "../../../../../queues");
+			requireRefused(project, "workspace/queues: ", "the link's target directory queues holds no file, so " +
+				"no trial receives a file through the link");
+
+			Files.writeString(project.resolve("queues/archive/old.md"), "Old report");
+			PromptTestFiles files = PromptTestFiles.read(json, project, project.resolve(".cat/tests"),
+				linkedTest(project));
+			requireThat(files.workspaceFiles().stream().map(PromptTestFiles.WorkspaceEntry::path).toList(),
+				"workspaceFiles").contains("queues/archive/old.md");
+		}
+	}
+
+	/**
 	 * Verifies that a link reaching a project file that is itself an absolute link is refused under the prompt test's
 	 * link, naming the project's link, because only the prompt test's link is the contract author's to change.
 	 *
