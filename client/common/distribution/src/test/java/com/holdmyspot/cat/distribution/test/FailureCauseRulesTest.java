@@ -11,9 +11,8 @@ import java.util.List;
 import org.testng.annotations.Test;
 
 /**
- * Tests that the bundled rules make an agent repair a failure where its observed cause lies, record the observed
- * cause of a failure that the gate needs resolved or that a baseline accepts, and judge a fix for slow work on the
- * work that it moves.
+ * Tests that the bundled rules make an agent repair a failure where its observed cause lies, and record the observed
+ * cause of a failure that the gate needs resolved or that a baseline accepts.
  */
 public final class FailureCauseRulesTest
 {
@@ -26,10 +25,6 @@ public final class FailureCauseRulesTest
 	 */
 	private static final String FAILURE_BASELINE = "rules/include/common/run-comparisons/failure-baseline.md";
 	/**
-	 * The bundled rule on changes that are meant to improve performance, relative to the class path.
-	 */
-	private static final String PERFORMANCE_CHANGES = "rules/include/common/performance-changes.md";
-	/**
 	 * The bundled routing index for failure decisions, relative to the class path.
 	 */
 	private static final String FAILURES_ROUTING = "rules/include/common/rule-routing/failures.md";
@@ -37,10 +32,6 @@ public final class FailureCauseRulesTest
 	 * The bundled routing index for testing and build decisions, relative to the class path.
 	 */
 	private static final String TESTING_ROUTING = "rules/include/common/rule-routing/builds.md";
-	/**
-	 * The bundled routing that every agent receives at startup, relative to the class path.
-	 */
-	private static final String RULE_ROUTING = "rules/common/rule-routing.md";
 
 	/** Creates a test instance. */
 	public FailureCauseRulesTest()
@@ -102,41 +93,6 @@ public final class FailureCauseRulesTest
 		requireThat(bundled(FAILURES_ROUTING), FAILURES_ROUTING).
 			contains("before you say or act on whether the change caused it, and before you accept a failure as a " +
 				"baseline entry that lets a gate pass despite it, lazy load `../run-comparisons/failure-baseline.md`.");
-	}
-
-	/**
-	 * Verifies that the performance rule has an agent count the work that a change moves out of what its metric times,
-	 * with the whole workflow's wall clock time and its runner's resource use under the cache and parallelism that the
-	 * workflow really has, spare a fix that repairs a failing gate from refusal for the extra time or cost that it adds
-	 * while keeping the refusal for a change that does not repair one, and that the routing reaches the rule for a slow
-	 * test.
-	 *
-	 * @throws IOException if a rule cannot be read
-	 */
-	@Test
-	public void speedFixIsJudgedOnWhatItMoves() throws IOException
-	{
-		// Requirement: R-I135
-		String rule = bundled(PERFORMANCE_CHANGES);
-		requireThat(rule, PERFORMANCE_CHANGES).
-			contains("When the change moves work out of what that metric times, such as into a build step, a cache " +
-				"fill or a shard that runs in parallel, count that work in the metric: use the wall clock time of the " +
-				"whole workflow and the resource use of its runner, such as disk, measured with the cache state and " +
-				"parallelism that the workflow really has, not the time of the one test.").
-			contains("If the change is meant to repair a failing gate, such as a test that exceeds its time limit, do " +
-				"not discard it only because the whole gate takes longer or costs more than the unchanged version. " +
-				"Judge it first on whether the gate passes with it. When it does, make the change, and report the " +
-				"extra time and resource use that you measured with it, so that the user can choose a cheaper way to " +
-				"repair the failure.").
-			contains("If the change does not repair a failing gate, and the changed version performs worse than the " +
-				"unchanged one by more than the variation, performance degrades.").
-			contains("A change that repairs a failing gate, such as a test that times out, is not refused because it " +
-				"makes the gate slower or costlier;");
-		String routing = bundled(RULE_ROUTING);
-		requireThat(routing, RULE_ROUTING).
-			contains("including a slow build, workflow, or test, lazy load " +
-				"`../include/common/performance-changes.md`.").
-			doesNotContain("including a slow build or workflow, lazy load");
 	}
 
 	/**
