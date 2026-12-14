@@ -51,7 +51,7 @@ current checkout before resuming. The new runtime work is planned separately and
    generator and its template are not kept (D268). WI-344 and WI-345 are superseded: WI-358 removes them and keeps the
    three routes that moved to the area indexes. WI-346 stays, rewritten to read the Markdown indexes. WI-347 is dropped:
    the user declined a size cap on the always-loaded index. A recall case that is not reached fails unless the case
-   file lists it under known gaps with a reason. WI-350 may start once WI-358 and WI-346 are integrated. Running the
+   file lists it under known gaps with a reason. WI-350 may start once WI-358 and WI-346 are integrated. Release first (user ruling 2026-12-13): the next release is tagged without the installed prompt certification of `CLAUDE.md`, and the live campaigns of WI-354 to WI-357 start after the release. Running the
    previously deferred live routing comparison still needs the user's approval.
 
 ### Runtime work
