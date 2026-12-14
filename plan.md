@@ -1203,6 +1203,7 @@ check alone cannot pass a claim about agent behavior. Record an unavailable tran
 | R-I168 | Preserve backward derivation and repeated generalization through every comparison that changes scope. | §15.3 | WI-356 | U: `BundledRuleAudienceTest`, `RuleRoutingStructureTest`. E: original, analogous, nearest allowed and mechanical-edit cases. |
 | R-I169 | Keep decisions intelligible and timely across readers while avoiding needless reads and repeated explanations. | §15.2–15.3 | WI-357 | U: `BundledRuleAudienceTest`, `PromptOptimizerSkillTest`. E: first reply, follow-up, child report and post-reset reply. |
 | R-I170 | (new) Each direct route of the eager index ends with a comment marker that names its reason, one of `reply`, `conversation-state`, `literal-command` and `backward-design`, and a test fails for a direct route with no marker or an unknown reason; the markers do not reach bundled text because assembly strips comments. | D268 | WI-359 | U: ``EagerRouteReasonTest.everyDirectRouteNamesAReason``; E: none |
+| R-I171 | The usage text of a runner launcher states the record format of `--input` and that `--workspace` copies files into the project and makes no folder writable, and the release workflow's step 3 gives a compact procedure for running the Codex half of the tier-mapping regeneration from another harness. | Runner rule | WI-360 | U: `HarnessRunnerOptionsTest.usageExplainsInputAndWorkspace`. E: none; the procedure came from one run and a live run of it is not planned. |
 
 ## 4. Premise gates (WI-0)
 
@@ -9683,6 +9684,15 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tier and dependencies:** `executor-high`; depends on WI-358. **Effort:** 1 to 2 hours (33 markers and one test class of about 80 lines; no measured history).
 - **Exit:** the failing-first runs are kept; `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution -am verify` exits 0 with Checkstyle and PMD, apart from the two `BundledTierMappingStalenessTest.bundledMappingIsCurrent` failures of `claude/cli` and `codex/cli`; the bundled `rule-routing.md` holds no marker.
 - **Status:** DONE 2026-12-13 and integrated (commits `6e9986796b` and `d9aae04b59`, as cherry-picked). The 33 markers split into 20 `conversation-state`, 9 `reply`, 3 `literal-command` and 1 `backward-design`; each matched its table route one to one by text. `EagerRouteReasonTest` (2 tests), `BundledRuleAudienceTest` (45) and `RuleRoutingStructureTest` (18) pass in my rerun. `BundledRuleAudienceTest.oneLine` now removes HTML comments as assembly does.
+
+### WI-360 — The usage text of the runner launchers and the release workflow explain how to run the Codex half of the tier-mapping regeneration from another harness (D269)
+
+- **Problem:** the Codex half of `prompt-optimizer generate-tier-mapping` cost four failed launches: the records of `--input` and the meaning of `--workspace` were written only in source, and a session's shell writes only its own project folder.
+- **Scope:** `HarnessRunnerOptions.usage`, `HarnessRunnerOptionsTest`, `.cat/rules/include/release-workflow.md` step 3, `design.md` (D269) and `plan.md`; no behaviour of a launch changes.
+- **Tests first:** `HarnessRunnerOptionsTest.usageExplainsInputAndWorkspace`, tagged `// Requirement: R-I171`, run before the usage text changes. The workflow text has no test, because a test that asserts a rule file holds a phrase does not establish the behaviour.
+- **Tier and dependencies:** `executor-medium`; none. **Effort:** under 1 hour.
+- **Exit:** the test fails before and passes after; `client/mvnw -q -f client/pom.xml -pl common/cli -am verify` exits 0 apart from the two known `BundledTierMappingStalenessTest.bundledMappingIsCurrent` failures; the workflow text names what was checked against the source.
+- **Status:** DONE and awaiting integration.
 
 ### WI-346 — An offline test computes route recall: for each prompt scenario that expects a routed rule, whether the routing reaches that rule from the always-loaded index by the kinds that the scenario's situation presents (user instruction, 2026-12-13: plan the offline recall test; new identifier)
 

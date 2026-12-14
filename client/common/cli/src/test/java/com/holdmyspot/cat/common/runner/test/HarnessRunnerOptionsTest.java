@@ -238,6 +238,7 @@ public final class HarnessRunnerOptionsTest
 	 * Verifies the usage text explains the record format of {@code --input} and what {@code --workspace} does, beneath
 	 * the unchanged launch form, because neither follows from the option's name.
 	 */
+	// Requirement: R-I171
 	@Test
 	public void usageExplainsInputAndWorkspace()
 	{
