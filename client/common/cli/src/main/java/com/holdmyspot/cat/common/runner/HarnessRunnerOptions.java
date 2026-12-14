@@ -1067,7 +1067,13 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			"[--deny-read <path>]... [--read-only-evidence <path>]... [--workspace <path>] [--plugin <path>]... " +
 			"[--session-requests <count>] [--request-depth <levels>] [--input <file> | --conversation <folder>] " +
 			"[--capacity-wait <seconds>] [--extra-permissions <file>] [--slot-id <id>] [--harness-home <dir>] " +
-			"[--home <dir>]\n       " + launcherName + " " + RESOLVE_PROFILE_OPTION + " --artifact <path> --agent <name>";
+			"[--home <dir>]\n       " + launcherName + " " + RESOLVE_PROFILE_OPTION + " --artifact <path> --agent <name>" +
+			"\n\n--input <file>: a JSON Lines file with one record per line, one " +
+			"{\"type\":\"turn\",\"prompt\":\"<text>\"} record for each prompt, then {\"type\":\"complete\"}. " +
+			"A plain-text file is refused." +
+			"\n--workspace <path>: a directory whose files are copied into the project on top of --project; a path that " +
+			"the project already holds is refused, so it cannot name the project itself. It does not make a folder " +
+			"writable.";
 	}
 
 	/**
