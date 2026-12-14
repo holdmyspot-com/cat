@@ -39,3 +39,7 @@ output another program consumes, lazy load `../cli-output.md`.
 When defining or changing an externally visible operation that declares idempotency or can create an externally durable
 effect before a caller can observe its result, or writing or changing code that sends or retries such an operation, lazy
 load `../idempotency.md`.
+
+When defining or changing a method's parameters, adding a call that passes a method the same value as its other calls,
+reviewing or auditing a class, or noticing that every call made on an instance passes a method parameter equal values,
+lazy load `../../class-design/constructor-parameters.md`.

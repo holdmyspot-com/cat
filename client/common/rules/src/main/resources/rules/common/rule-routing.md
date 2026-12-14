@@ -137,18 +137,11 @@ Before counting a conclusion drawn from two or more separate runs, such as a res
 resumed, timings before and after a change, or the results of two prompt or configuration variants, including an
 ad-hoc comparison that is neither test nor build evidence, lazy load `../include/common/run-comparisons.md`.
 
-Before choosing or applying a change, or adding functionality, that is meant to improve the performance of a program or
-build, including a slow build, workflow, or test, lazy load `../include/common/performance-changes.md`.
-
 When writing or changing code, comments, tests, commit messages or shipped text while a planning document that the
 project does not ship describes the work, lazy load `../include/common/planning-references.md`.
 
 When a repeated value represents one shared concept, or when writing a literal that is a directory segment, persisted
 filename prefix, configuration key, or generated artifact name, lazy load `../include/common/constants.md`.
-
-When defining or changing a method's parameters, adding a call that passes a method the same value as its other calls,
-reviewing or auditing a class, or noticing that every call made on an instance passes a method parameter equal values,
-lazy load `../include/class-design/constructor-parameters.md`.
 
 Before selecting or reporting a command or a CI run as evidence that a project's build or tests pass, lazy load
 `../include/common/build-verification.md`.
@@ -162,9 +155,6 @@ and when a job of such a run that you started has failed while other jobs of it 
 
 Before invoking an operation that can modify multiple artifacts or whose actual write set is unproven, lazy load
 `../include/common/failure-prevention.md`.
-
-Before suppressing a diagnostic, or before disabling, excluding, or relaxing a check, lazy load
-`../include/common/diagnostic-suppression.md`.
 
 Before attempting an operation whose effects or required access may cross an applicable safety or authorization
 boundary, assembling a harness or provider request directly, or changing how CAT constructs such a request, lazy

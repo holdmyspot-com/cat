@@ -58,3 +58,9 @@ expensive many-unit workflow, or when a build run fails with errors to fix, lazy
 
 When writing or changing a CI step that deletes preinstalled tools, caches or other files to free disk space on a
 runner, or when a job failed for lack of disk space, lazy load `../runner-disk-space.md`.
+
+Before choosing or applying a change, or adding functionality, that is meant to improve the performance of a program or
+build, including a slow build, workflow, or test, lazy load `../performance-changes.md`.
+
+Before suppressing a diagnostic, or before disabling, excluding, or relaxing a check, lazy load
+`../diagnostic-suppression.md`.

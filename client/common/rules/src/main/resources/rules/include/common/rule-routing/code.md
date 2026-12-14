@@ -69,3 +69,9 @@ When writing or changing code that logs or prints a diagnostic, lazy load `../lo
 event logs even when no error occurred.
 
 When editing source code or configuration, lazy load `../semantic-blank-lines.md`.
+
+Before choosing or applying a change, or adding functionality, that is meant to improve the performance of a program or
+build, including a slow build, workflow, or test, lazy load `../performance-changes.md`.
+
+Before suppressing a diagnostic, or before disabling, excluding, or relaxing a check, lazy load
+`../diagnostic-suppression.md`.

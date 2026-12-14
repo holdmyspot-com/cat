@@ -309,6 +309,39 @@ public final class RuleRoutesTest
 	}
 
 	/**
+	 * Verifies that the performance, constructor parameter and diagnostic suppression rules are loaded by area routes of
+	 * the indexes where an edit that the rule governs starts, and by no eager route.
+	 *
+	 * @throws IOException        if the table or the bundled rules cannot be read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void ruledRulesAreRoutedByAreaIndexes() throws IOException, URISyntaxException
+	{
+		// Requirement: R-I152
+		Map<String, Set<String>> expected = Map.of(
+			"include/common/performance-changes.md", Set.of("code.md", "builds.md", "tests.md"),
+			"include/class-design/constructor-parameters.md", Set.of("interfaces.md"),
+			"include/common/diagnostic-suppression.md", Set.of("code.md", "builds.md", "tests.md", "failures.md"));
+		RuleRoutes table = RuleRoutes.load();
+		for (Map.Entry<String, Set<String>> rule : expected.entrySet())
+		{
+			Set<String> indexes = new LinkedHashSet<>();
+			List<String> eager = new ArrayList<>();
+			for (Route route : table.routes())
+			{
+				if (!route.targets().contains(rule.getKey()))
+					continue;
+				indexes.addAll(route.indexes());
+				if (route.eager().isPresent())
+					eager.add(route.id());
+			}
+			requireThat(eager, "eagerRoutesNamingTheRule").isEmpty();
+			requireThat(indexes, "indexesRoutingTheRule").isEqualTo(rule.getValue());
+		}
+	}
+
+	/**
 	 * Verifies that the eager index's template marks each eager route of the table once, and marks no route that is not
 	 * eager.
 	 *

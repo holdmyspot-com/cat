@@ -86,21 +86,15 @@ prerequisite, one current copy suffices.
 
 {{route: eager-run-comparisons}}
 
-{{route: eager-performance-changes}}
-
 {{route: eager-planning-references}}
 
 {{route: eager-constants}}
-
-{{route: eager-constructor-parameters}}
 
 {{route: eager-build-verification}}
 
 {{route: eager-expensive-verification-runs}}
 
 {{route: eager-failure-prevention}}
-
-{{route: eager-diagnostic-suppression}}
 
 {{route: eager-terminal-turn-errors}}
 

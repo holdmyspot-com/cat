@@ -96,8 +96,8 @@ public final class RuleRoutingStructureTest
 		"include/common/write-clearly/value-labels.md", "include/common/write-clearly/related-terms.md",
 		"include/common/evidence-size.md", "include/common/backward-design.md", "include/common/design-quality.md",
 		"include/common/prompt-vs-cli.md", "include/common/requirement-coverage.md",
-		"include/common/run-comparisons.md", "include/common/performance-changes.md",
-		"include/common/terminal-turn-errors.md", "include/common/persistent-guidance-placement.md",
+		"include/common/run-comparisons.md", "include/common/terminal-turn-errors.md",
+		"include/common/persistent-guidance-placement.md",
 		"include/common/user-timezone.md", "include/common/execution-lifecycle.md",
 		"include/common/process-command-lines.md", "include/common/credential-copies.md",
 		"include/common/auto-approval.md", "include/common/user-run-commands.md");
@@ -107,8 +107,7 @@ public final class RuleRoutingStructureTest
 	 * {@code rules} directory. The eager index routes each of them directly and no area index repeats the route.
 	 */
 	private static final List<String> STATE_RULES = List.of(
-		"include/common/planning-references.md", "include/common/constants.md",
-		"include/class-design/constructor-parameters.md", "include/common/build-verification.md",
+		"include/common/planning-references.md", "include/common/constants.md", "include/common/build-verification.md",
 		"include/common/sandbox-placeholders.md", "include/common/skill-interruption-reporting.md",
 		"include/common/agent-handoffs.md", "include/common/temporary-resources/agent-cleanup.md",
 		"include/common/background-commands.md", "include/common/expensive-verification-runs.md");
@@ -388,9 +387,12 @@ public final class RuleRoutingStructureTest
 			contains("rejected output").contains("skipped gate");
 		List<Route> writeSet = text.directRoutesTo("include/common/failure-prevention.md");
 		requireThat(writeSet.stream().anyMatch(r -> r.text().contains("write set")), "directWriteSetRoute").isTrue();
-		List<Route> relax = text.directRoutesTo("include/common/diagnostic-suppression.md");
-		requireThat(relax.stream().anyMatch(r -> r.text().contains("relaxing a check")), "directRelaxRoute").
-			isTrue();
+		for (String index : List.of("code.md", "builds.md", "tests.md"))
+		{
+			List<Route> relax = text.areaRoutesTo(index, "include/common/diagnostic-suppression.md");
+			requireThat(relax.stream().anyMatch(r -> r.text().contains("relaxing a check")), index + "RelaxRoute").
+				isTrue();
+		}
 		requireThat(text.areaRoutesTo("code.md", "include/common/error-handling.md").size(), "codeErrorHandling").
 			isEqualTo(1);
 	}

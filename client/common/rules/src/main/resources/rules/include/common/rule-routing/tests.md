@@ -22,3 +22,9 @@ or property-based test, lazy load `../flaky-tests.md` before changing, rerunning
 When a test creates or shares a temporary file or directory, including through a fixture, lazy load
 `../temporary-resources.md`. Include fixtures whose use of temporary storage you have yet to determine. A fixture
 known to exist only in memory does not by itself select this route.
+
+Before choosing or applying a change, or adding functionality, that is meant to improve the performance of a program or
+build, including a slow build, workflow, or test, lazy load `../performance-changes.md`.
+
+Before suppressing a diagnostic, or before disabling, excluding, or relaxing a check, lazy load
+`../diagnostic-suppression.md`.

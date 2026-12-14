@@ -52,3 +52,6 @@ restriction, refusal or failed precondition stops an attempted path, lazy load `
 When executing a maintained instruction, prompt, skill, rule, or workflow exposes an incorrect or unavailable
 dependency, when a validator, capture, review, or other workflow gate rejects generated output, or when a required
 gate is skipped, substituted, or weakened, lazy load `../workflow-error-reporting.md` before handoff.
+
+Before suppressing a diagnostic, or before disabling, excluding, or relaxing a check, lazy load
+`../diagnostic-suppression.md`.

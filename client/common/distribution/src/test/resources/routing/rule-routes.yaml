@@ -212,11 +212,6 @@ routes:
       Before counting a conclusion drawn from two or more separate runs, such as a resumed run compared with the run it
       resumed, timings before and after a change, or the results of two prompt or configuration variants, including an
       ad-hoc comparison that is neither test nor build evidence, lazy load `../include/common/run-comparisons.md`.
-  - id: eager-performance-changes
-    eager: conversation-state
-    text: |-
-      Before choosing or applying a change, or adding functionality, that is meant to improve the performance of a program or
-      build, including a slow build, workflow, or test, lazy load `../include/common/performance-changes.md`.
   - id: eager-planning-references
     eager: conversation-state
     text: |-
@@ -227,12 +222,6 @@ routes:
     text: |-
       When a repeated value represents one shared concept, or when writing a literal that is a directory segment, persisted
       filename prefix, configuration key, or generated artifact name, lazy load `../include/common/constants.md`.
-  - id: eager-constructor-parameters
-    eager: conversation-state
-    text: |-
-      When defining or changing a method's parameters, adding a call that passes a method the same value as its other calls,
-      reviewing or auditing a class, or noticing that every call made on an instance passes a method parameter equal values,
-      lazy load `../include/class-design/constructor-parameters.md`.
   - id: eager-build-verification
     eager: reply
     text: |-
@@ -252,11 +241,6 @@ routes:
     text: |-
       Before invoking an operation that can modify multiple artifacts or whose actual write set is unproven, lazy load
       `../include/common/failure-prevention.md`.
-  - id: eager-diagnostic-suppression
-    eager: conversation-state
-    text: |-
-      Before suppressing a diagnostic, or before disabling, excluding, or relaxing a check, lazy load
-      `../include/common/diagnostic-suppression.md`.
   - id: eager-terminal-turn-errors
     eager: conversation-state
     text: |-
@@ -872,3 +856,27 @@ routes:
     text: |-
       When splitting work into shards or parallel parts, such as a partitioned test run, a matrix of jobs, or subagents that
       each take part of a list of items, lazy load `../shard-coverage.md`.
+  - id: performance-changes
+    indexes:
+      - code.md
+      - builds.md
+      - tests.md
+    text: |-
+      Before choosing or applying a change, or adding functionality, that is meant to improve the performance of a program or
+      build, including a slow build, workflow, or test, lazy load `../performance-changes.md`.
+  - id: constructor-parameters
+    indexes:
+      - interfaces.md
+    text: |-
+      When defining or changing a method's parameters, adding a call that passes a method the same value as its other calls,
+      reviewing or auditing a class, or noticing that every call made on an instance passes a method parameter equal values,
+      lazy load `../../class-design/constructor-parameters.md`.
+  - id: check-relaxation
+    indexes:
+      - code.md
+      - builds.md
+      - tests.md
+      - failures.md
+    text: |-
+      Before suppressing a diagnostic, or before disabling, excluding, or relaxing a check, lazy load
+      `../diagnostic-suppression.md`.
