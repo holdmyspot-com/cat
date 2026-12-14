@@ -143,8 +143,7 @@ under one comment. When every input has the same reason for its outcome, one col
 Derive each test from the observable claim it makes. A test must run the part of the system it says it tests: its name,
 documented claim, controlled input, exercised boundary, and assertion must all describe the same observable outcome. Any
 test that claims an externally observable outcome must run the boundary that produces it and assert the result.
-Consumer, integration, lifecycle, installation, registration, and execution claims are non-exhaustive examples. Do not
-prove such a claim by reading source files, generated configuration text, or asserting literal fragments.
+Consumer, integration, lifecycle, installation, registration, and execution claims are non-exhaustive examples.
 
 When auditing executable verification artifacts across an existing scope, enumerate every test, scenario,
 fixture-backed check, and executable example. For each one, apply the claim, exercised-boundary, and
