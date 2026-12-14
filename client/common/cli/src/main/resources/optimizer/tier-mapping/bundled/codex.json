@@ -16,11 +16,11 @@
   }, {
     "agent" : "assertion_linter",
     "problem_type" : "degree_word_without_measurable_condition",
-    "tier" : "medium"
+    "tier" : "high"
   }, {
     "agent" : "assertion_linter",
     "problem_type" : "assertion_needs_decomposition",
-    "tier" : "medium"
+    "tier" : "high"
   }, {
     "agent" : "trial_failure_classifier",
     "problem_type" : "blocking",
@@ -28,7 +28,7 @@
   }, {
     "agent" : "trial_failure_classifier",
     "problem_type" : "self_recovering",
-    "tier" : "medium"
+    "tier" : "low"
   } ],
   "definition_digests" : [ {
     "name" : "assertion-linter-high",
@@ -51,7 +51,7 @@
   } ],
   "prompt_digests" : [ {
     "agent" : "assertion_linter",
-    "sha256" : "d7607e50862878db5f81dcc56e994d99f6f4b58e0a7f823c70c2103dee5947be"
+    "sha256" : "5be7c1ca71725cc0ef31fcecc05f0946a0e716da84c6c24ad8a9dc3057c8411f"
   }, {
     "agent" : "trial_failure_classifier",
     "sha256" : "1eb61e36a3328a015f8f40b91a59465944d43636af86a9c0c5a5f5762e67ae96"

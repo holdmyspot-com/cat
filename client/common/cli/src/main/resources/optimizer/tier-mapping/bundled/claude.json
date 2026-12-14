@@ -4,7 +4,7 @@
   "entries" : [ {
     "agent" : "assertion_linter",
     "problem_type" : "response_depends_on_actions",
-    "tier" : "low"
+    "tier" : "medium"
   }, {
     "agent" : "assertion_linter",
     "problem_type" : "actions_depends_only_on_replies",
@@ -12,7 +12,7 @@
   }, {
     "agent" : "assertion_linter",
     "problem_type" : "action_decidable_by_tool",
-    "tier" : "high"
+    "tier" : "medium"
   }, {
     "agent" : "assertion_linter",
     "problem_type" : "degree_word_without_measurable_condition",
@@ -24,7 +24,7 @@
   }, {
     "agent" : "trial_failure_classifier",
     "problem_type" : "blocking",
-    "tier" : "medium"
+    "tier" : "low"
   }, {
     "agent" : "trial_failure_classifier",
     "problem_type" : "self_recovering",
@@ -51,7 +51,7 @@
   } ],
   "prompt_digests" : [ {
     "agent" : "assertion_linter",
-    "sha256" : "d7607e50862878db5f81dcc56e994d99f6f4b58e0a7f823c70c2103dee5947be"
+    "sha256" : "5be7c1ca71725cc0ef31fcecc05f0946a0e716da84c6c24ad8a9dc3057c8411f"
   }, {
     "agent" : "trial_failure_classifier",
     "sha256" : "1eb61e36a3328a015f8f40b91a59465944d43636af86a9c0c5a5f5762e67ae96"
