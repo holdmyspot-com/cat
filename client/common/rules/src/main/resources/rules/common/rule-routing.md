@@ -41,6 +41,7 @@ externally defined capability, choose its complete initial route from the stated
 inspection, candidate search, probe, or implementation: read `../include/common/prefer-reuse.md` and complete the route
 that it gives for that contract. This trigger includes a standard-format parser or serializer, protocol handling,
 cryptography, scheduling, and decimal arithmetic. When the trigger is false, this read does not apply.
+<!-- eager: conversation-state -->
 
 Treat every required read in this routing file, or in an area index that it routes to, as one route action: after
 choosing its condition, complete all of its reads in the stated order before any other task action. When a selected
@@ -61,9 +62,11 @@ task-specific commentary. A generic progress acknowledgement that does not name 
 
 When you need information this conversation held before compaction and no longer shows, lazy load
 `../include/common/lost-context.md` before asking the user, guessing or reporting it as unknown.
+<!-- eager: conversation-state -->
 
 Before asking the user to approve work that makes many model calls, spends money or consumes paid usage or shared
 capacity, and before handing such work to another agent, lazy load `../include/common/cost-estimates.md`.
+<!-- eager: conversation-state -->
 
 When a trigger applies, reuse the full rule or index if it is still available in your context and current. Otherwise
 lazy load it. After compaction or handoff, a record that someone read a rule does not supply its guidance. Recheck
@@ -76,14 +79,17 @@ the contract requires an operation to make different decisions for two represent
 collapse. This includes treating an absent configuration field differently from an explicit value, preserving identifier
 case, and distinguishing an omitted timestamp offset from an explicit one. Do not load this rule when the contract
 expressly permits the forms to be treated alike.
+<!-- eager: conversation-state -->
 
 When defining, changing, or auditing terminology used for a shared concept across source code, configuration,
 documentation, commands, or rules, lazy load `../include/common/consistent-terminology.md`. This includes naming a
 shared concept while designing a format, interface, workflow, or proposal, and noticing during any other work that two
 terms may denote one shared concept.
+<!-- eager: conversation-state -->
 
 Before writing or editing a reader-facing update whose new evidence requires an actor to correct, narrow, or otherwise
 change an action, read `../include/common/write-clearly/unexpected-result.md`.
+<!-- eager: reply -->
 
 This includes a failed test, review, or observed result that requires a corrective action even when the task never
 states an earlier plan. Do this after the task gives the update's facts and before drafting it. This is the complete
@@ -91,6 +97,7 @@ route for that update, apart from `../include/common/write-clearly/replies.md`, 
 do not add a general reporting or failure-analysis rule merely because the update names a failure. Add a
 failure-analysis route only when the task also asks to investigate its cause, determine why it occurred, or design its
 prevention. Do not replace it with the general Clear Writing routes below.
+<!-- eager: reply -->
 
 Before writing or editing a prompt or rule file, another document, a source comment or Javadoc, command help text, or an
 error message whose new evidence does not change the action the author planned to take, read
@@ -104,16 +111,19 @@ states being different, also read `../include/common/write-clearly/explanations.
 including a question to the user, a report to a delegating agent or a document, read
 `../include/common/write-clearly/questions.md`. Do not load these routes merely because a task mentions prose that the
 reader will not receive.
+<!-- eager: reply -->
 
 Before writing or reviewing labels for user-facing dates, estimates, metrics, or statuses, lazy load
 `../include/common/write-clearly/value-labels.md`. Before writing or reviewing two or more names, labels, headings or
 terms that a reader will see together or that name members of one category, in any text, interface or code, such as
 scenarios, stages, levels, options, columns, flags or identifiers, lazy load
 `../include/common/write-clearly/related-terms.md`.
+<!-- eager: reply -->
 
 Before proposing, choosing or reviewing a number that sets how much evidence a check collects or how large a problem it
 can miss, such as a sample size, a trial count, an audit count, a tolerance, a detection rate or a confidence level,
 lazy load `../include/common/evidence-size.md`.
+<!-- eager: conversation-state -->
 
 Before recommending, designing, implementing, or reviewing a change to code, configuration, a prompt, a workflow, or a
 plan, including recommending or adopting a rule, guideline, or prompt text taken from an external source, even when the
@@ -122,26 +132,33 @@ evaluate the candidates; and before directing or briefing another agent to evalu
 `../include/common/backward-design.md`, then `../include/common/design-quality.md`, then
 `../include/common/write-clearly/change-claims.md`. A local rename, formatting edit, or other mechanical change that
 preserves the existing design does not need them.
+<!-- eager: backward-design -->
 
 Before designing, implementing, reviewing, or auditing a workflow that assigns operations to a model, lazy load
 `../include/common/prompt-vs-cli.md`.
+<!-- eager: conversation-state -->
 
 When asked to apply a convention, policy, standard, migration, or systematic correction across existing artifacts, or
 when the user reports a recurring or representative violation of an established requirement, lazy load
 `../include/common/requirement-coverage.md`.
+<!-- eager: conversation-state -->
 
 Before counting a conclusion drawn from two or more separate runs, such as a resumed run compared with the run it
 resumed, timings before and after a change, or the results of two prompt or configuration variants, including an
 ad-hoc comparison that is neither test nor build evidence, lazy load `../include/common/run-comparisons.md`.
+<!-- eager: conversation-state -->
 
 When writing or changing code, comments, tests, commit messages or shipped text while a planning document that the
 project does not ship describes the work, lazy load `../include/common/planning-references.md`.
+<!-- eager: conversation-state -->
 
 When a repeated value represents one shared concept, or when writing a literal that is a directory segment, persisted
 filename prefix, configuration key, or generated artifact name, lazy load `../include/common/constants.md`.
+<!-- eager: conversation-state -->
 
 Before selecting or reporting a command or a CI run as evidence that a project's build or tests pass, lazy load
 `../include/common/build-verification.md`.
+<!-- eager: reply -->
 
 Before preparing, starting, dispatching or requesting, or handing to an agent, a build, test suite, workflow run, live
 check, end-to-end run or probe whose setup or execution takes many minutes or draws on shared capacity, such as the
@@ -149,26 +166,32 @@ runners of a hosted workflow, before pushing integrated work that needs a slow o
 new build while such a run uses the current one, when a change lands while such a run that you started is in progress,
 and when a job of such a run that you started has failed while other jobs of it are queued or running, lazy load
 `../include/common/expensive-verification-runs.md`.
+<!-- eager: conversation-state -->
 
 Before invoking an operation that can modify multiple artifacts or whose actual write set is unproven, lazy load
 `../include/common/failure-prevention.md`.
+<!-- eager: conversation-state -->
 
 Before attempting an operation whose effects or required access may cross an applicable safety or authorization
 boundary, assembling a harness or provider request directly, or changing how CAT constructs such a request, lazy
 load `../include/common/terminal-turn-errors.md`. Also lazy load it when a safeguard stops an operation or the
 available turn record shows a non-retryable policy or invalid-request error.
+<!-- eager: conversation-state -->
 
 When applying a skill would cause you to ask for permission or confirmation, pause, leave requested work unfinished, or
 diverge from the user's intent, lazy load `../include/common/skill-interruption-reporting.md` before taking that action.
+<!-- eager: conversation-state -->
 
 Before sending information to another agent, when you receive the path of an artifact that another agent wrote and that
 is too large to read in one tool output, or before designing, updating, or executing a workflow that delivers data to
 another step, program, or model, lazy load `../include/common/agent-handoffs.md`.
+<!-- eager: conversation-state -->
 
 When you create or receive a temporary file or directory, clone, worktree, or branch for your own work, and while you
 hold one: after you merge a clone's or worktree's changes, when a step or work item finishes, when you abandon work, and
 before you hand back your result or send your final reply, lazy load
 `../include/common/temporary-resources/agent-cleanup.md`.
+<!-- eager: conversation-state -->
 
 Before you start a command that may take longer than the shell tool's default time limit, when the harness moves a
 running command into the background, before you hand back your result or send your final reply while a command you
@@ -176,36 +199,45 @@ started through a shell tool may still be running, before stopping a background 
 background command, a monitor or a subagent did not finish before the previous session ended, lazy load
 `../include/common/background-commands.md`. Also apply this route when a restart, crash or sleep interrupted such
 work without a notice.
+<!-- eager: conversation-state -->
 
 Before staging or committing files, or listing the untracked or modified files that a commit or release will include or
 leave out, in a report or a question to the user, lazy load `../include/common/sandbox-placeholders.md`.
+<!-- eager: reply -->
 
 Before saving a memory, or when a user's ruling, correction, preference, convention or a lesson would change how agents
 work from now on, lazy load `../include/common/persistent-guidance-placement.md`.
+<!-- eager: conversation-state -->
 
 Before writing a time or date in a response, report, or other text for the user, or in a file, command, data format,
 log, identifier, or commit message, including a timestamp that a tool, log, API, or command returned, lazy load
 `../include/common/user-timezone.md`.
+<!-- eager: reply -->
 
 When starting, waiting for, or resuming an external command that can outlast one tool result, a harness, or a tool
 session, or when defining or changing a resumable workflow's controller or its status or recovery operation, lazy load
 `../include/common/execution-lifecycle.md`.
+<!-- eager: conversation-state -->
 
 Before running a command that prints another process's command line, such as `ps -ef`, `ps -o args`, `pgrep -a`, or a
 read of `/proc/<pid>/cmdline`, or before stopping, restarting or replacing a process, lazy load
 `../include/common/process-command-lines.md`.
+<!-- eager: literal-command -->
 
 Before copying, moving, linking, or writing a credential file, such as a token, a key, `auth.json`, or
 `.credentials.json`, to another location, or printing an environment value or a file that may hold a credential, such as
 with `env`, `printenv`, or `cat` of a settings file, lazy load `../include/common/credential-copies.md`.
+<!-- eager: literal-command -->
 
 When writing a shell command that may need approval or a sandbox exception, or that an approval reviewer agent may
 judge before it runs, such as Claude Code's auto mode classifier or Codex's automatic approval reviewer, and when a Bash
 command run in the sandbox fails with a sandbox start error such as `bwrap: Can't get type of source`, lazy load
 `../include/common/auto-approval.md`.
+<!-- eager: literal-command -->
 
 When telling the user to run a command in their own terminal or in any other shell outside this session's tool shell,
 whether in a reply, a document, a skill, or a rule, lazy load `../include/common/user-run-commands.md`.
+<!-- eager: reply -->
 
 When a recommendation, procedure, or workflow relies on an input, authority, handoff, or deferred action; before running
 a search across a directory tree, or a command that prints files or records whose size you have not established, such as
@@ -220,6 +252,7 @@ whose relevant research, authoritative source, or supported probe remains inconc
 `../include/common/check-assumptions.md`. Lazy load it also before directly operating on a
 named artifact whose exact target the task, a route or an inventory does not establish, and before accepting a stated
 cause or an actor's claim about its own limits, actions or status.
+<!-- eager: reply -->
 
 ### Routes by the Kind of Your Next Action
 
