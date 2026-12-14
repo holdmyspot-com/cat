@@ -11,6 +11,12 @@ reject malformed required fields with a typed error, and model only fields in th
 fields unless the current contract explicitly defines an extension field. Do not expose Jackson nodes beyond the parsing
 boundary when a focused domain value can represent the contract.
 
+Do not define a new file format of this project in YAML. Store data that a program reads as JSON, and text that people
+edit as Markdown. Two kinds of format keep YAML: a format that another tool owns, which keeps that tool's syntax, such
+as a GitHub Actions workflow, a Maven file or a harness's frontmatter; and the frontmatter of this project's rule files,
+such as `agents:`. When a task seems to need any other new YAML format, choose JSON or Markdown and say why in the
+commit message; the user decides any other exception.
+
 Spell every key and every symbolic value in project-owned JSON and JSONL in snake_case, such as `{"format_version": 1,
 "delivery_result": "no_change", "requirement_id": "exact_motto_closing"}`. Spell every key and every symbolic value in
 project-owned YAML, including Markdown frontmatter, in lower case with hyphens, such as `depends-on:`. Symbolic values
