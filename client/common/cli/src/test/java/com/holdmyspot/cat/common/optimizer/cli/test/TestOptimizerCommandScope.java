@@ -5,6 +5,7 @@ import com.holdmyspot.cat.common.Waiting;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.ExecutableFiles;
+import com.holdmyspot.cat.common.FileLocks;
 import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.fakes.test.GitProjects;
@@ -43,6 +44,7 @@ import com.holdmyspot.cat.common.runner.HarnessSandbox;
 import com.holdmyspot.cat.common.runner.RetainedTrialResponse;
 import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 import com.holdmyspot.cat.common.test.SessionHarnesses;
+import io.github.cowwoc.pouch10.core.WrappedCheckedException;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -147,12 +149,28 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 		 */
 		TierMeasurement create(TierSessions sessions, Path work, TierJournal journal, int limit) throws IOException;
 	}
+
+	/**
+	 * Does what another process does to this scope's project while a command of this scope runs.
+	 */
+	@FunctionalInterface
+	interface OtherProcess
+	{
+		/**
+		 * Does the other process's work.
+		 *
+		 * @throws IOException if the work cannot read or write a file
+		 */
+		void act() throws IOException;
+	}
 	private String worktreeRefusal;
 	Consumer<String> backgroundNotice = _ ->
 	{
 	};
 	String backgroundNoticeFailure;
 	Waiting controlledWaiting = Yielding.waiting();
+	private OtherProcess beforeCampaignLock;
+	private int lockRequestsBeforeOtherProcess;
 
 	@Override
 	protected Optional<HookPairResolver> nativeHookComparison(Harness harness, Path project, String prompt)
@@ -173,6 +191,36 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 		backgroundNotice.accept(campaign);
 		if (backgroundNoticeFailure != null)
 			throw new IOException(backgroundNoticeFailure);
+	}
+
+	/**
+	 * Returns the lock service. When {@link #actBeforeCampaignLock(OtherProcess)} armed the work of another process
+	 * and this request is the one with which the command takes the campaign's write lock, the other process does its
+	 * work before the lock service is returned.
+	 */
+	@Override
+	public FileLocks fileLocks()
+	{
+		if (beforeCampaignLock != null)
+		{
+			lockRequestsBeforeOtherProcess -= 1;
+			if (lockRequestsBeforeOtherProcess == 0)
+			{
+				// Cleared before the work runs: the other process's commands request the lock service of this scope too,
+				// and would otherwise start the work again
+				OtherProcess work = beforeCampaignLock;
+				this.beforeCampaignLock = null;
+				try
+				{
+					work.act();
+				}
+				catch (IOException e)
+				{
+					throw WrappedCheckedException.wrap(e);
+				}
+			}
+		}
+		return super.fileLocks();
 	}
 	private SymbolicLinkProbe symbolicLinkProbe = () ->
 	{
@@ -714,6 +762,23 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 	void allowLaunches()
 	{
 		this.launchRefusal = null;
+	}
+
+	/**
+	 * Makes another process act on this scope's project while the next command that changes a campaign runs: after
+	 * the command read the campaign and before it holds the campaign's write lock. Such a command requests the lock
+	 * service twice before it holds the lock. The first request finishes the removals that earlier commands started,
+	 * and comes before the command reads the campaign; the second takes the lock. The other process therefore does
+	 * its work once, at the second request for the lock service after this call.
+	 *
+	 * @param work what the other process does
+	 * @throws NullPointerException if {@code work} is null
+	 */
+	void actBeforeCampaignLock(OtherProcess work)
+	{
+		requireThat(work, "work").isNotNull();
+		this.beforeCampaignLock = work;
+		this.lockRequestsBeforeOtherProcess = 2;
 	}
 
 	/**

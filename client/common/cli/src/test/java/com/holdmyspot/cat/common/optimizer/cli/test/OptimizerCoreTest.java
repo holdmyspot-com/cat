@@ -13481,6 +13481,24 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * The choices that a campaign does not offer while its proposal waits for confirmation.
+	 *
+	 * @return each choice as {@code decide} takes it
+	 */
+	@DataProvider
+	public Object[][] choicesNotOffered()
+	{
+		// A choice that the campaign offers only after a failure, which the command that records a decision refuses.
+		List<String> decisions = List.of("retry");
+		// A resolution of a conflict between the user's instructions, which the command that resolves conflicts
+		// refuses because the campaign reports no conflict.
+		List<String> resolutions = List.of("resolution_1");
+		return Stream.concat(decisions.stream(), resolutions.stream()).
+			map(choice -> new Object[]{choice}).
+			toArray(Object[][]::new);
+	}
+
+	/**
 	 * Verifies that a choice that no longer applies leaves the last response of a background driver in place. The
 	 * driver presented a proposal and ended, so its response is what {@code status} relays. A {@code decide} with a
 	 * choice that the campaign does not offer is refused with that proposal as the campaign's current decision, and
@@ -13488,12 +13506,14 @@ public final class OptimizerCoreTest
 	 * response that it relays as information, while the refusal's current decision is what the host agent does next.
 	 * The refusal changes no file of the campaign and starts no session.
 	 *
+	 * @param choice a choice that the campaign does not offer
 	 * @throws IOException             if the repository cannot be written or read
 	 * @throws CommandRefusedException if a command that the test expects to succeed is refused
 	 * @throws InterruptedException    if the thread is interrupted while a command runs
 	 */
-	@Test
-	public void staleChoiceKeepsDriverResponse() throws IOException, CommandRefusedException, InterruptedException
+	@Test(dataProvider = "choicesNotOffered")
+	public void staleChoiceKeepsDriverResponse(String choice)
+		throws IOException, CommandRefusedException, InterruptedException
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
@@ -13504,7 +13524,7 @@ public final class OptimizerCoreTest
 			Map<String, String> before = contents(repository.directory(id));
 			int sessions = repository.sessions().requests().size();
 
-			ObjectNode stale = output(repository, List.of("decide", id, "retry"), 1);
+			ObjectNode stale = output(repository, List.of("decide", id, choice), 1);
 
 			JsonNode current = stale.path("current");
 			requireThat(operation(current), "currentOperation").withContext(stale.toString(), "refusal").
@@ -13520,6 +13540,116 @@ public final class OptimizerCoreTest
 			requireThat(status.path("proposal_file").asString(""), "statusProposalFile").isEqualTo(proposalFile);
 			requireThat(contents(repository.directory(id)), "files").isEqualTo(before);
 			requireThat(repository.sessions().requests().size(), "sessions").isEqualTo(sessions);
+		}
+	}
+
+	/**
+	 * Verifies that a confirmation that the campaign cannot take leaves the last response of a background driver in
+	 * place. The driver presented a proposal and ended, and the campaign then has no record that its prompt tests
+	 * passed lint, as a campaign stored before lint has none. {@code approve} is refused because lint has not passed.
+	 * The refusal changes no file of the campaign, so the driver's response is still there for {@code status}, and
+	 * starts no session.
+	 *
+	 * @throws IOException             if the repository cannot be written or read
+	 * @throws CommandRefusedException if a command that the test expects to succeed is refused
+	 * @throws InterruptedException    if the thread is interrupted while a command runs
+	 */
+	@Test
+	public void refusedApprovalKeepsDriverResponse() throws IOException, CommandRefusedException, InterruptedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> derivation(output -> output.putArray("scope_conditions")));
+			CommandResult presented = repository.core().background(() -> repository.core().start(Path.of("CLAUDE.md")));
+			String id = presented.status().campaignId();
+			removeLint(repository, id);
+			Map<String, String> before = contents(repository.directory(id));
+			int sessions = repository.sessions().requests().size();
+
+			ObjectNode refused = output(repository, List.of("approve", id), 1);
+
+			requireThat(refused.get("message").asString(), "message").contains("until every prompt test passes lint");
+			requireThat(contents(repository.directory(id)), "files").isEqualTo(before);
+			requireThat(repository.sessions().requests().size(), "sessions").isEqualTo(sessions);
+		}
+	}
+
+	/**
+	 * The commands that stop applying to a campaign once another process has ended it, each with the part of its
+	 * refusal that names the ended campaign.
+	 *
+	 * @return each command's name and its arguments after the campaign's identifier, with the refusal's reason
+	 */
+	@DataProvider
+	public Object[][] commandsAfterCampaignEnds()
+	{
+		// Choices that the campaign offered when the command read it: the campaign asked the user to resolve a
+		// conflict between instructions or to stop. An ended campaign offers neither.
+		Object[][] offeredChoices =
+		{
+			{List.of("decide", "stop"), "does not offer STOP"},
+			{List.of("decide", "resolution_1"), "does not offer a conflict resolution now"}
+		};
+		// A revision request, which an active campaign takes and an ended campaign does not.
+		Object[][] revisions = {{List.of("request-changes", "Keep answers short."), "is CANCELLED, not ACTIVE"}};
+		// A confirmation that arrives again after the campaign was confirmed. It did not apply when the command read
+		// the campaign either, but for another reason, so the refusal's reason shows which state the command judged.
+		Object[][] confirmations = {{List.of("approve"), "is CANCELLED, not ACTIVE"}};
+		return Stream.of(offeredChoices, revisions, confirmations).
+			flatMap(Arrays::stream).
+			toArray(Object[][]::new);
+	}
+
+	/**
+	 * Verifies that a command is judged against the campaign as it is once the command holds the campaign, not as it
+	 * was when the command first read it. A confirmed campaign asks the user to resolve a conflict between
+	 * instructions. A command reads the campaign, and before it holds the campaign's write lock another process stops
+	 * the campaign through a background driver, which leaves its response for {@code status}. The command is refused
+	 * for the state that the other process left and shows the ended campaign as the current decision. It changes no
+	 * file of the campaign, so the other process's response is still there, and it starts no session.
+	 * <p>
+	 * The other process is a second launcher on the same project. It runs when the command asks for the lock service
+	 * to take the campaign's write lock.
+	 *
+	 * @param command the command's name and its arguments after the campaign's identifier
+	 * @param reason  the part of the refusal that names the ended campaign
+	 * @throws IOException             if the repository cannot be written or read
+	 * @throws CommandRefusedException if a command that the test expects to succeed is refused
+	 * @throws InterruptedException    if the thread is interrupted while a command runs
+	 */
+	@Test(dataProvider = "commandsAfterCampaignEnds")
+	public void commandJudgedOnStateUnderLock(List<String> command, String reason)
+		throws IOException, CommandRefusedException, InterruptedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation());
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			pauseConflicts(repository, id);
+			Path directory = repository.directory(id);
+			List<String> arguments = new ArrayList<>(command);
+			arguments.add(1, id);
+			var filesAfterStop = new AtomicReference<Map<String, String>>();
+			AtomicInteger sessionsAfterStop = new AtomicInteger();
+			repository.scope().actBeforeCampaignLock(() ->
+			{
+				OptimizerCore otherProcess = new OptimizerCore(repository.scope());
+				output(otherProcess, List.of("decide", id, "stop", "--background"), 0);
+				filesAfterStop.set(contents(directory));
+				sessionsAfterStop.set(repository.sessions().requests().size());
+			});
+
+			ObjectNode refused = output(repository, arguments, 1);
+
+			requireThat(filesAfterStop.get(), "filesAfterStop").withContext(refused.toString(), "refusal").isNotNull();
+			requireThat(filesAfterStop.get().keySet(), "filesAfterStop").contains("background-result.json");
+			requireThat(refused.get("status").asString(), "status").isEqualTo("refused");
+			requireThat(refused.get("message").asString(), "message").contains(reason);
+			requireThat(operation(refused.path("current")), "currentOperation").
+				withContext(refused.toString(), "refusal").isEqualTo("report");
+			requireThat(contents(directory), "files").isEqualTo(filesAfterStop.get());
+			requireThat(repository.sessions().requests().size(), "sessions").isEqualTo(sessionsAfterStop.get());
 		}
 	}
 

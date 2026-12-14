@@ -3936,11 +3936,60 @@ public final class OptimizerCore implements Core
 			Path root = scope.projectRoot();
 			CampaignStore store = scope.store();
 			require(store, campaign, true);
-			try (CampaignLock lock = lock(campaign, () -> requireAwaitsConfirmation(require(store, campaign, true))))
+			try (CampaignLock lock = lock(campaign, () -> requireConfirmable(root, require(store, campaign, true))))
 			{
 				return confirmHeld(root, require(store, campaign, true), promptCertificationScope, lock);
 			}
 		}));
+	}
+
+	/**
+	 * Refuses a confirmation that the campaign's stored state cannot take: the campaign waits for none, a failure
+	 * that the user must decide on stands before the proposal, no proposal is stored, or its prompt tests have not
+	 * all passed lint.
+	 *
+	 * @param root   the project root
+	 * @param loaded the campaign
+	 * @return the stored proposal, which the campaign's state lets the user confirm
+	 * @throws CommandRefusedException if the campaign's state does not let its proposal be confirmed
+	 * @throws IOException             if the stored proposal, the proposal draft or the lint record cannot be read
+	 */
+	private DerivedProposal requireConfirmable(Path root, Campaign loaded) throws CommandRefusedException, IOException
+	{
+		requireAwaitsConfirmation(loaded);
+		String campaign = loaded.header().id();
+		if (loaded.pending() instanceof PendingDecision.AssertionCheckFailure)
+			throw CommandRefusedException.stateConflict(assertionChecksPaused(campaign));
+		if ((!loaded.isConfirmed() || loaded.revisionRequested()) && authorDraft(loaded).read().isPresent())
+		{
+			throw CommandRefusedException.stateConflict("Run `start` to finish the proposal's assertion checks before " +
+				"confirming it.");
+		}
+		if (loaded.pending() instanceof PendingDecision.PilotFailure)
+		{
+			throw CommandRefusedException.stateConflict("Campaign " + campaign + " has no proposal to confirm yet. " +
+				pilotPausedNotice(loaded));
+		}
+		if (loaded.pending() instanceof PendingDecision.ContractRevision)
+		{
+			throw CommandRefusedException.stateConflict("Campaign " + campaign + " has no proposal to confirm yet. " +
+				revisionPausedNotice(loaded));
+		}
+		if (loaded.pending() instanceof PendingDecision.LintPaused)
+			throw CommandRefusedException.stateConflict(lintPausedNotice(loaded));
+		DerivedProposal derived = stored(root, loaded).orElseThrow(() -> CommandRefusedException.stateConflict(
+			"Campaign " + campaign + " has no proposal to confirm. Run `request-changes` or `start` to derive one."));
+		if (!loaded.isConfirmed() || loaded.revisionRequested())
+		{
+			Optional<LintState> lint = scope.store().readLintState(campaign);
+			if (lint.isEmpty() || !lint.get().passedAll(derived.contract().tests().stream().map(PromptTest::id).
+				toList()))
+			{
+				throw CommandRefusedException.stateConflict("Campaign " + campaign + " cannot be confirmed until every " +
+					"prompt test passes lint. Run `start` to continue lint, which then runs the guard pilot.");
+			}
+		}
+		return derived;
 	}
 
 	/**
@@ -3989,39 +4038,8 @@ public final class OptimizerCore implements Core
 	private CommandResult confirmHeld(Path root, Campaign loaded, PromptCertificationScope promptCertificationScope,
 		CampaignLock lock) throws CommandRefusedException, IOException
 	{
-		String campaign = loaded.header().id();
-		if (loaded.pending() instanceof PendingDecision.AssertionCheckFailure)
-			throw CommandRefusedException.stateConflict(assertionChecksPaused(campaign));
-		if ((!loaded.isConfirmed() || loaded.revisionRequested()) && authorDraft(loaded).read().isPresent())
-		{
-			throw CommandRefusedException.stateConflict("Run `start` to finish the proposal's assertion checks before " +
-				"confirming it.");
-		}
-		if (loaded.pending() instanceof PendingDecision.PilotFailure)
-		{
-			throw CommandRefusedException.stateConflict("Campaign " + campaign + " has no proposal to confirm yet. " +
-				pilotPausedNotice(loaded));
-		}
-		if (loaded.pending() instanceof PendingDecision.ContractRevision)
-		{
-			throw CommandRefusedException.stateConflict("Campaign " + campaign + " has no proposal to confirm yet. " +
-				revisionPausedNotice(loaded));
-		}
-		if (loaded.pending() instanceof PendingDecision.LintPaused)
-			throw CommandRefusedException.stateConflict(lintPausedNotice(loaded));
+		DerivedProposal derived = requireConfirmable(root, loaded);
 		ForkView fork = openFork(root, loaded);
-		DerivedProposal derived = stored(root, loaded).orElseThrow(() -> CommandRefusedException.stateConflict(
-			"Campaign " + campaign + " has no proposal to confirm. Run `request-changes` or `start` to derive one."));
-		if (!loaded.isConfirmed() || loaded.revisionRequested())
-		{
-			Optional<LintState> lint = scope.store().readLintState(campaign);
-			if (lint.isEmpty() || !lint.get().passedAll(derived.contract().tests().stream().map(PromptTest::id).
-				toList()))
-			{
-				throw CommandRefusedException.stateConflict("Campaign " + campaign + " cannot be confirmed until every " +
-					"prompt test passes lint. Run `start` to continue lint, which then runs the guard pilot.");
-			}
-		}
 		List<String> missingExamples = derived.contract().tests().stream().
 			flatMap(test -> AssertionChecks.missingExamples(test).stream()).toList();
 		if (!missingExamples.isEmpty())
@@ -4457,7 +4475,7 @@ public final class OptimizerCore implements Core
 	 * Refuses a choice that the campaign does not offer now.
 	 *
 	 * @param campaign the campaign
-	 * @param choice the choice
+	 * @param choice   the choice
 	 * @throws CommandRefusedException if the campaign does not offer the choice
 	 */
 	private static void requireOffered(Campaign campaign, Choice choice) throws CommandRefusedException
@@ -4666,11 +4684,42 @@ public final class OptimizerCore implements Core
 		return withCurrentDecision(campaign, () -> withCleanup(_ ->
 		{
 			require(scope.store(), campaign, true);
-			try (CampaignLock lock = lock(campaign))
+			try (CampaignLock lock = lock(campaign,
+				() -> requireResolutionOffered(require(scope.store(), campaign, true), resolution)))
 			{
 				return resolveConflictBody(campaign, resolution, lock, sliceStart);
 			}
 		}));
+	}
+
+	/**
+	 * Refuses a conflict resolution that the campaign does not offer now.
+	 *
+	 * @param campaign   the campaign
+	 * @param resolution the 1-based position among the current conflict's resolutions
+	 * @return the conflicts that the campaign asks the user to resolve
+	 * @throws CommandRefusedException if the campaign has ended, asks for no conflict resolution, or its current
+	 *                                 conflict has no resolution at that position
+	 */
+	private static PendingDecision.ConflictFound requireResolutionOffered(Campaign campaign, int resolution)
+		throws CommandRefusedException
+	{
+		String id = campaign.header().id();
+		if (campaign.lifecycle() != Lifecycle.ACTIVE ||
+			!(campaign.pending() instanceof PendingDecision.ConflictFound conflicts))
+		{
+			throw CommandRefusedException.stateConflict("Campaign " + id + " does not offer a conflict resolution now.");
+		}
+		try
+		{
+			conflicts.choose(resolution);
+		}
+		catch (IllegalArgumentException e)
+		{
+			throw CommandRefusedException.stateConflict("Campaign " + id + " does not offer resolution_" + resolution +
+				": " + e.getMessage(), e);
+		}
+		return conflicts;
 	}
 
 	/**
@@ -4691,23 +4740,8 @@ public final class OptimizerCore implements Core
 	{
 		Path root = scope.projectRoot();
 		Campaign loaded = require(scope.store(), campaign, true);
-		if (loaded.lifecycle() != Lifecycle.ACTIVE ||
-			!(loaded.pending() instanceof PendingDecision.ConflictFound conflicts))
-		{
-			throw CommandRefusedException.stateConflict("Campaign " + campaign +
-				" does not offer a conflict resolution now.");
-		}
-		List<Integer> chosen;
-		try
-		{
-			chosen = conflicts.choose(resolution);
-		}
-		catch (IllegalArgumentException e)
-		{
-			throw CommandRefusedException.stateConflict("Campaign " + campaign + " does not offer resolution_" +
-				resolution + ": " + e.getMessage(), e);
-		}
-		if (chosen.size() == conflicts.conflicts().size())
+		PendingDecision.ConflictFound conflicts = requireResolutionOffered(loaded, resolution);
+		if (conflicts.choose(resolution).size() == conflicts.conflicts().size())
 			return reviseBody(campaign, conflicts.feedback(resolution), lock, sliceStart);
 		return apply(root, loaded, List.of(new CampaignEvent.ResolveConflict(resolution)), lock);
 	}
