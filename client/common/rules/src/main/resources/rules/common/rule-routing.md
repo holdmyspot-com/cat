@@ -1,6 +1,9 @@
 ---
 agents: ["main", "subagents"]
 ---
+<!-- Generated from the route table,
+	client/common/distribution/src/test/resources/routing/rule-routes.yaml, and the template,
+	client/common/distribution/src/test/resources/routing/rule-routing.template.md -->
 # CAT Rule Routing
 
 ## Design Goals

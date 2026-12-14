@@ -8,12 +8,16 @@ import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.stream.Stream;
 import com.holdmyspot.cat.common.SourceOnlyContent;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.distribution.test.RuleRoutes.Kind;
 import com.holdmyspot.cat.distribution.test.RuleRoutes.Route;
 import org.testng.annotations.Test;
 
@@ -30,7 +34,23 @@ public final class RuleRoutesTest
 	 */
 	private static final Set<String> RULES = Set.of("include/common/error-handling.md", "include/common/tdd.md");
 	/**
-	 * The head of an in-memory table that lists two area indexes, {@code code.md} and {@code tests.md}.
+	 * The kinds of next action of the in-memory tables, which name the two indexes of {@link #HEAD}. A table lists them
+	 * between its indexes and its routes.
+	 */
+	private static final String KINDS = """
+		kinds:
+		  - name: source code
+		    entry: source code
+		    indexes:
+		      - code.md
+		  - name: test
+		    entry: a test
+		    indexes:
+		      - tests.md
+		""";
+	/**
+	 * The head of an in-memory table that lists two area indexes, {@code code.md} and {@code tests.md}, and the kinds of
+	 * {@link #KINDS}.
 	 */
 	private static final String HEAD = """
 		format-version: 1
@@ -43,8 +63,7 @@ public final class RuleRoutesTest
 		    title: Test Rule Routing
 		    design-goals:
 		      - Route each decision about a test to its focused rule.
-		routes:
-		""";
+		""" + KINDS + "routes:\n";
 	/**
 	 * A route of the in-memory tables that is placed in the {@code code.md} index and names {@code error-handling.md}.
 	 */
@@ -54,6 +73,17 @@ public final class RuleRoutesTest
 		      - code.md
 		    text: |-
 		      When catching a failure, lazy load `../error-handling.md`.
+		""";
+
+	/**
+	 * A route of the in-memory tables that no index carries, so that the eager index writes it, and names
+	 * {@code tdd.md}.
+	 */
+	private static final String EAGER_ROUTE = """
+		  - id: eager-tdd
+		    eager: reply
+		    text: |-
+		      When writing a reply, lazy load `../include/common/tdd.md`.
 		""";
 
 	/** Creates a test instance. */
@@ -170,9 +200,217 @@ public final class RuleRoutesTest
 	}
 
 	/**
-	 * Verifies that every rule file that the structure test lists as routed, and that no direct route of the eager
-	 * index names, is the target of a route in the table. The table holds the routes of the area indexes; the direct
-	 * routes of the eager index are not in it.
+	 * Verifies that the reader accepts a route that carries an eager reason instead of indexes, derives its rule files
+	 * from the eager index's directory, and reads the kinds that the table lists.
+	 */
+	@Test
+	public void readerAcceptsAnEagerRouteAndKinds()
+	{
+		// Requirement: R-I152
+		RuleRoutes routes = RuleRoutes.read(HEAD + ERROR_HANDLING_ROUTE + EAGER_ROUTE, RULES);
+		requireThat(routes.kinds(), "kinds").isEqualTo(List.of(new Kind("source code", "source code", List.of("code.md")),
+			new Kind("test", "a test", List.of("tests.md"))));
+		Route eager = routes.routes().get(1);
+		requireThat(eager.eager(), "eager").isEqualTo(Optional.of("reply"));
+		requireThat(eager.indexes(), "indexes").isEmpty();
+		requireThat(eager.targets(), "targets").isEqualTo(Set.of("include/common/tdd.md"));
+		requireThat(routes.routes().getFirst().eager(), "areaRouteEager").isEqualTo(Optional.empty());
+	}
+
+	/**
+	 * Verifies that the reader rejects an eager route whose reason is not one of the listed reasons, and a route that has
+	 * both an eager reason and indexes, and names the route and the reason.
+	 */
+	@Test
+	public void readerRejectsABadEagerReason()
+	{
+		// Requirement: R-I152
+		String unlisted = HEAD + EAGER_ROUTE.replace("reply", "convenience");
+		IllegalArgumentException e = expectThrows(IllegalArgumentException.class, () -> RuleRoutes.read(unlisted, RULES));
+		requireThat(e.getMessage(), "message").contains("eager-tdd").contains("convenience");
+		String both = HEAD +
+			EAGER_ROUTE.replace("    eager: reply\n", "    eager: reply\n    indexes:\n      - code.md\n");
+		e = expectThrows(IllegalArgumentException.class, () -> RuleRoutes.read(both, RULES));
+		requireThat(e.getMessage(), "message").contains("eager-tdd").contains("eager");
+	}
+
+	/**
+	 * Verifies that the reader rejects a table with no kinds, a kind that names an index that the table does not list,
+	 * and two kinds with one name, and names the problem.
+	 */
+	@Test
+	public void readerRejectsABadKind()
+	{
+		// Requirement: R-I153
+		IllegalArgumentException e = expectThrows(IllegalArgumentException.class,
+			() -> RuleRoutes.read(HEAD.replace(KINDS, "") + ERROR_HANDLING_ROUTE, RULES));
+		requireThat(e.getMessage(), "message").contains("kinds");
+		String unlisted = HEAD.replace("      - tests.md\n", "      - workflows.md\n") +
+			ERROR_HANDLING_ROUTE;
+		e = expectThrows(IllegalArgumentException.class, () -> RuleRoutes.read(unlisted, RULES));
+		requireThat(e.getMessage(), "message").contains("test").contains("workflows.md");
+		String duplicate = HEAD.replace("name: test", "name: source code") + ERROR_HANDLING_ROUTE;
+		e = expectThrows(IllegalArgumentException.class, () -> RuleRoutes.read(duplicate, RULES));
+		requireThat(e.getMessage(), "message").contains("source code");
+	}
+
+	/**
+	 * Verifies that every route that no area index carries, which the eager index writes for every session, has one of
+	 * the listed reasons, and that the table holds exactly the direct routes of the committed eager index.
+	 *
+	 * @throws IOException        if the table or the bundled rules cannot be read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void everyEagerRouteHasAReason() throws IOException, URISyntaxException
+	{
+		// Requirement: R-I152
+		List<String> eagerRoutes = new ArrayList<>();
+		List<String> withoutListedReason = new ArrayList<>();
+		for (Route route : RuleRoutes.load().routes())
+		{
+			if (!route.indexes().isEmpty())
+				continue;
+			eagerRoutes.add(route.id());
+			if (route.eager().filter(RuleRoutes.EAGER_REASONS::contains).isEmpty())
+				withoutListedReason.add(route.id());
+		}
+		requireThat(withoutListedReason, "eagerRoutesWithoutAListedReason").isEmpty();
+		requireThat(eagerRoutes.size(), "eagerRoutes.size()").isEqualTo(RuleRoutingText.load().eagerRoutes.size());
+	}
+
+	/**
+	 * Verifies that the eager index's template marks each eager route of the table once, and marks no route that is not
+	 * eager.
+	 *
+	 * @throws IOException        if the table, the template or the bundled rules cannot be read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void templateMarksEveryEagerRouteOnce() throws IOException, URISyntaxException
+	{
+		// Requirement: R-I152
+		List<String> marked = RuleRoutesGenerator.markers(RuleRoutes.templateText());
+		List<String> eagerRoutes = new ArrayList<>();
+		for (Route route : RuleRoutes.load().routes())
+		{
+			if (route.indexes().isEmpty())
+				eagerRoutes.add(route.id());
+		}
+		List<String> problems = new ArrayList<>();
+		for (String id : eagerRoutes)
+		{
+			int markers = marked.stream().filter(id::equals).toList().size();
+			if (markers != 1)
+				problems.add("eager route '" + id + "' is marked " + markers + " times");
+		}
+		for (String id : marked)
+		{
+			if (!eagerRoutes.contains(id))
+				problems.add("the template marks '" + id + "', which is not an eager route of the table");
+		}
+		requireThat(eagerRoutes, "eagerRoutes").isNotEmpty();
+		requireThat(problems, "markerProblems").isEmpty();
+	}
+
+	/**
+	 * Verifies that the table lists each kind of next action with the area indexes that its class entry names, that
+	 * every area index belongs to a kind, and that the class entries of the eager index name each kind's indexes and
+	 * name no index that no kind lists. An entry may also name an index of another kind, as the failure entry names the
+	 * build index for a failed build.
+	 *
+	 * @throws IOException        if the table or the bundled rules cannot be read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void classEntriesNameTheIndexesOfTheirKinds() throws IOException, URISyntaxException
+	{
+		// Requirement: R-I153
+		RuleRoutes table = RuleRoutes.load();
+		RuleRoutingText text = RuleRoutingText.load();
+		requireThat(table.kinds(), "kinds").isNotEmpty();
+		List<String> items = classEntryItems(text.eagerText);
+		Set<String> kindIndexes = new LinkedHashSet<>();
+		List<String> problems = new ArrayList<>();
+		for (Kind kind : table.kinds())
+		{
+			kindIndexes.addAll(kind.indexes());
+			List<String> opened = items.stream().filter(item -> item.startsWith(kind.entry())).toList();
+			if (opened.size() != 1)
+			{
+				problems.add("kind '" + kind.name() + "' is opened by " + opened.size() + " class entry items, not one");
+				continue;
+			}
+			Set<String> named = indexesNamedBy(opened.getFirst());
+			if (!named.containsAll(kind.indexes()))
+				problems.add("the class entry of kind '" + kind.name() + "' names " + named + ", not " + kind.indexes());
+		}
+		Set<String> tableIndexes = new LinkedHashSet<>();
+		for (RuleRoutes.Index index : table.indexes())
+			tableIndexes.add(index.file());
+		requireThat(problems, "kindProblems").isEmpty();
+		requireThat(kindIndexes, "indexesOfTheKinds").isEqualTo(tableIndexes);
+		requireThat(text.entryIndexes(), "indexesNamedByTheClassEntries").isEqualTo(kindIndexes);
+	}
+
+	/**
+	 * Splits the class entries of the eager index into items, each a bullet with its continuation lines and without its
+	 * bullet marker, whitespace collapsed.
+	 *
+	 * @param eagerText the eager index's text
+	 * @return the items, in the order of the index
+	 */
+	private static List<String> classEntryItems(String eagerText)
+	{
+		List<String> result = new ArrayList<>();
+		StringBuilder item = new StringBuilder();
+		for (String line : eagerText.substring(eagerText.indexOf("## Guidance")).split("\n"))
+		{
+			String stripped = line.strip();
+			if (stripped.startsWith("- "))
+			{
+				if (!item.isEmpty())
+					result.add(RuleRoutingText.collapse(item.toString()));
+				item.setLength(0);
+				item.append(stripped.substring(2));
+			}
+			else if (stripped.isEmpty())
+			{
+				if (!item.isEmpty())
+					result.add(RuleRoutingText.collapse(item.toString()));
+				item.setLength(0);
+			}
+			else if (!item.isEmpty())
+				item.append(' ').append(stripped);
+		}
+		if (!item.isEmpty())
+			result.add(RuleRoutingText.collapse(item.toString()));
+		return result;
+	}
+
+	/**
+	 * Returns the area indexes that a class entry item names.
+	 *
+	 * @param item the item's text
+	 * @return the indexes' file names
+	 */
+	private static Set<String> indexesNamedBy(String item)
+	{
+		Set<String> result = new LinkedHashSet<>();
+		Matcher matcher = RuleRoutingText.TARGET.matcher(item);
+		while (matcher.find())
+		{
+			String target = RuleRoutingText.resolve("common", matcher.group(1));
+			if (target.startsWith(RuleRoutingText.AREA_DIRECTORY + "/"))
+				result.add(target.substring(RuleRoutingText.AREA_DIRECTORY.length() + 1));
+		}
+		return result;
+	}
+
+	/**
+	 * Verifies that every rule file that the structure test lists as routed is the target of a route in the table or is
+	 * named by a direct route of the eager index. The table holds the routes of the area indexes and the direct routes
+	 * of the eager index.
 	 *
 	 * @throws IOException        if the table or the bundled rules cannot be read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -226,8 +464,8 @@ public final class RuleRoutesTest
 	}
 
 	/**
-	 * Verifies that assembly removes the comment that names the table from each area index, so that the bundled text
-	 * does not mention the table's source location.
+	 * Verifies that assembly removes the comment that names the table from each area index and from the eager index, so
+	 * that the bundled text does not mention the table's or the template's source location.
 	 *
 	 * @throws IOException        if the bundled rules cannot be read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -245,5 +483,10 @@ public final class RuleRoutesTest
 				mentions.add(index.getKey());
 		}
 		requireThat(mentions, "bundledIndexesThatMentionTheTable").isEmpty();
+		String eager = RuleRoutingText.load().eagerText;
+		requireThat(eager, "eager").contains("rule-routing.template.md");
+		String bundledEager = SourceOnlyContent.remove(eager, "rule-routing.md");
+		requireThat(bundledEager, "bundledEager").doesNotContain("rule-routes.yaml").
+			doesNotContain("rule-routing.template.md").doesNotContain("<!--");
 	}
 }

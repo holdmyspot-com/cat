@@ -1,9 +1,11 @@
 package com.holdmyspot.cat.distribution.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static org.testng.Assert.expectThrows;
 
 import java.io.IOException;
 import java.net.URISyntaxException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -11,9 +13,10 @@ import com.holdmyspot.cat.distribution.test.RuleRoutes.Route;
 import org.testng.annotations.Test;
 
 /**
- * Tests that the area indexes are generated from the route table: each committed file equals its generated text, a
- * stale file is reported with the command that regenerates it, and a route that serves two kinds is written once in the
- * table and in both indexes.
+ * Tests that the area indexes and the eager index are generated from the route table: each committed file equals its
+ * generated text, a stale file is reported with the command that regenerates it, a route that serves two kinds is
+ * written once in the table and in both indexes, and the eager index is its template with each marker replaced by its
+ * route's text.
  */
 public final class RuleRoutesGenerationTest
 {
@@ -23,6 +26,11 @@ public final class RuleRoutesGenerationTest
 	 */
 	private static final Path COMMITTED_INDEXES = Path.of("..", "rules", "src", "main", "resources", "rules", "include",
 		"common", "rule-routing");
+
+	/**
+	 * The committed eager index, relative to the distribution module's directory.
+	 */
+	private static final Path COMMITTED_EAGER_INDEX = Path.of("../rules/src/main/resources/rules/common/rule-routing.md");
 
 	/** Creates a test instance. */
 	public RuleRoutesGenerationTest()
@@ -51,6 +59,75 @@ public final class RuleRoutesGenerationTest
 		List<String> stale = RuleRoutesGenerator.staleIndexes(RuleRoutingText.load().areaText, generated);
 		if (!stale.isEmpty())
 			throw new AssertionError(RuleRoutesGenerator.staleMessage(stale));
+	}
+
+	/**
+	 * Verifies that the committed eager index equals the text generated from the route table and the template. When the
+	 * test runs with {@code -Dcat.regenerateRouting=true}, it writes the generated file in place of the committed one
+	 * instead of comparing them.
+	 *
+	 * @throws IOException        if the table, the template, the committed index or the bundled rules cannot be read, or
+	 *                            a regenerated file cannot be written
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void committedEagerIndexEqualsGeneratedText() throws IOException, URISyntaxException
+	{
+		// Requirement: R-I152
+		String generated = RuleRoutesGenerator.generateEager(RuleRoutes.load(), RuleRoutes.templateText());
+		if (Boolean.getBoolean(RuleRoutesGenerator.REGENERATE_PROPERTY))
+		{
+			Files.writeString(COMMITTED_EAGER_INDEX, generated);
+			return;
+		}
+		String file = RuleRoutesGenerator.EAGER_INDEX_FILE;
+		List<String> stale = RuleRoutesGenerator.staleIndexes(Map.of(file, RuleRoutingText.load().eagerText),
+			Map.of(file, generated));
+		if (!stale.isEmpty())
+			throw new AssertionError(RuleRoutesGenerator.staleMessage(stale));
+	}
+
+	/**
+	 * Verifies that generating the eager index keeps the template's frontmatter first, writes a comment that names the
+	 * table and the template on the line after it, and replaces a marker by its route's text.
+	 *
+	 * @throws IOException        if the table or the bundled rules cannot be read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void eagerGenerationReplacesMarkers() throws IOException, URISyntaxException
+	{
+		// Requirement: R-I152
+		RuleRoutes table = RuleRoutes.load();
+		Route eager = table.routes().stream().filter(route -> route.indexes().isEmpty()).findFirst().orElseThrow();
+		String frontmatter = "---\nagents: [\"main\"]\n---\n";
+		String template = frontmatter + "# Title\n\n## Guidance\n\nFirst.\n\n{{route: " + eager.id() + "}}\n";
+		String generated = RuleRoutesGenerator.generateEager(table, template);
+		requireThat(generated, "generated").startsWith(frontmatter + "<!-- Generated from the route table,").
+			endsWith("-->\n# Title\n\n## Guidance\n\nFirst.\n\n" + eager.text() + "\n");
+		String comment = generated.substring(frontmatter.length(), generated.indexOf("-->", frontmatter.length()));
+		requireThat(comment, "comment").contains("rule-routes.yaml").contains("rule-routing.template.md");
+	}
+
+	/**
+	 * Verifies that generating the eager index rejects a marker that names a route that does not exist and a marker that
+	 * names a route that an area index carries, and names the route.
+	 *
+	 * @throws IOException        if the table or the bundled rules cannot be read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void eagerGenerationRejectsABadMarker() throws IOException, URISyntaxException
+	{
+		// Requirement: R-I152
+		RuleRoutes table = RuleRoutes.load();
+		for (String id : List.of("no-such-route", "error-handling"))
+		{
+			String template = "---\nagents: [\"main\"]\n---\n## Guidance\n\n{{route: " + id + "}}\n";
+			IllegalArgumentException e = expectThrows(IllegalArgumentException.class,
+				() -> RuleRoutesGenerator.generateEager(table, template));
+			requireThat(e.getMessage(), "message").contains(id);
+		}
 	}
 
 	/**

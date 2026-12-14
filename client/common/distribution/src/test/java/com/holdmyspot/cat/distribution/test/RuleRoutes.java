@@ -24,14 +24,18 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 
 /**
  * The route table: the one file that holds the title, the design goals and the routes of each area index of the rule
- * routing, from which {@link RuleRoutesGenerator} writes the area indexes.
+ * routing, the direct routes of the eager index, and the kinds of next action, from which {@link RuleRoutesGenerator}
+ * writes the area indexes and the eager index.
  * <p>
- * The table is a YAML file of three fields. {@code format-version} is {@code 1}. {@code indexes} lists the area
+ * The table is a YAML file of four fields. {@code format-version} is {@code 1}. {@code indexes} lists the area
  * indexes, each with its {@code file} name, its {@code title} and its {@code design-goals}, a list of texts that the
- * generated index writes as bullets. {@code routes} lists the routes, each with an {@code id}, the {@code indexes}
- * that carry it, and its {@code text}, which keeps its line breaks and names each rule file that it loads as the area
- * index writes it, such as {@code ../error-handling.md}. The table does not list a route's rule files: the reader
- * derives them from the text.
+ * generated index writes as bullets. {@code kinds} lists the kinds of next action that the class entries of the eager
+ * index name, each with its {@code name}, its {@code entry}, the words that open the class entry item that names it,
+ * and the {@code indexes} that the item names for it. {@code routes} lists the routes, each with an {@code id}, its
+ * {@code text}, which keeps its line breaks and names each rule file that it loads as its index writes it, such as
+ * {@code ../error-handling.md} in an area index and {@code ../include/common/error-handling.md} in the eager index,
+ * and either the {@code indexes} that carry it or an {@code eager} reason, one of {@link #EAGER_REASONS}, which writes
+ * the route in the eager index. The table does not list a route's rule files: the reader derives them from the text.
  *
  * @param indexes the area indexes, in table order
  * @param kinds   the kinds of next action, in table order
@@ -53,21 +57,30 @@ record RuleRoutes(List<Index> indexes, List<Kind> kinds, List<Route> routes)
 	 */
 	private static final String TEMPLATE_RESOURCE = "/routing/rule-routing.template.md";
 	/**
+	 * The directory of the eager index, relative to the bundled {@code rules} directory. The rule files that an eager
+	 * route names start from it.
+	 */
+	private static final String EAGER_DIRECTORY = "common";
+	/**
 	 * The table's only supported value of {@code format-version}.
 	 */
 	private static final int FORMAT_VERSION = 1;
 	/**
 	 * The fields of the table's top level.
 	 */
-	private static final Set<String> TABLE_FIELDS = Set.of("format-version", "indexes", "routes");
+	private static final Set<String> TABLE_FIELDS = Set.of("format-version", "indexes", "kinds", "routes");
 	/**
 	 * The fields of an entry of {@code indexes}.
 	 */
 	private static final Set<String> INDEX_FIELDS = Set.of("file", "title", "design-goals");
 	/**
+	 * The fields of an entry of {@code kinds}.
+	 */
+	private static final Set<String> KIND_FIELDS = Set.of("name", "entry", "indexes");
+	/**
 	 * The fields of an entry of {@code routes}.
 	 */
-	private static final Set<String> ROUTE_FIELDS = Set.of("id", "indexes", "text");
+	private static final Set<String> ROUTE_FIELDS = Set.of("id", "indexes", "eager", "text");
 	/**
 	 * Parses the table's YAML.
 	 */
@@ -117,10 +130,12 @@ record RuleRoutes(List<Index> indexes, List<Kind> kinds, List<Route> routes)
 	 * @throws NullPointerException     if any argument is null
 	 * @throws IllegalArgumentException if {@code yaml} is not valid YAML, has a field that the format does not define,
 	 *                                  lacks a required field or gives it a value of the wrong kind, has an unsupported
-	 *                                  {@code format-version}, lists two indexes with one file name or two routes with
-	 *                                  one identifier, has a route that no index carries or that an unlisted index
-	 *                                  carries, or has a route whose text names no rule file or names one that
-	 *                                  {@code bundledRules} does not hold
+	 *                                  {@code format-version}, lists two indexes with one file name, two kinds with one
+	 *                                  name or two routes with one identifier, has a kind that an unlisted index
+	 *                                  names, has a route that neither an index nor an eager reason places, that has
+	 *                                  both, that an unlisted index carries or whose eager reason is not one of
+	 *                                  {@link #EAGER_REASONS}, or has a route whose text names no rule file or names one
+	 *                                  that {@code bundledRules} does not hold
 	 */
 	static RuleRoutes read(String yaml, Set<String> bundledRules)
 	{
@@ -146,8 +161,10 @@ record RuleRoutes(List<Index> indexes, List<Kind> kinds, List<Route> routes)
 		Set<String> indexFiles = new LinkedHashSet<>();
 		for (Index index : indexes)
 			indexFiles.add(index.file());
+		List<Kind> kinds = readKinds(field(root, "kinds", "the route table"), indexFiles);
 		List<Route> routes = readRoutes(field(root, "routes", "the route table"), indexFiles, bundledRules);
-		return new RuleRoutes(Collections.unmodifiableList(indexes), List.of(), Collections.unmodifiableList(routes));
+		return new RuleRoutes(Collections.unmodifiableList(indexes), Collections.unmodifiableList(kinds),
+			Collections.unmodifiableList(routes));
 	}
 
 	/**
@@ -179,6 +196,33 @@ record RuleRoutes(List<Index> indexes, List<Kind> kinds, List<Route> routes)
 	}
 
 	/**
+	 * Reads the {@code kinds} field.
+	 *
+	 * @param node       the field's value
+	 * @param indexFiles the file names of the listed indexes
+	 * @return the kinds
+	 * @throws IllegalArgumentException if the value is not a non-empty list of well-formed kinds with distinct names,
+	 *                                  each naming listed indexes
+	 */
+	private static List<Kind> readKinds(JsonNode node, Set<String> indexFiles)
+	{
+		List<Kind> result = new ArrayList<>();
+		Set<String> names = new HashSet<>();
+		for (JsonNode entry : list(node, "kinds"))
+		{
+			object(entry, "a kind", KIND_FIELDS);
+			String name = string(field(entry, "name", "a kind"), "the name of a kind");
+			String where = "kind '" + name + "'";
+			if (!names.add(name))
+				throw new IllegalArgumentException("Two kinds have the name '" + name + "'");
+			String opening = string(field(entry, "entry", where), "the entry of " + where);
+			List<String> indexes = placement(field(entry, "indexes", where), where, indexFiles);
+			result.add(new Kind(name, opening, indexes));
+		}
+		return result;
+	}
+
+	/**
 	 * Reads the {@code routes} field.
 	 *
 	 * @param node         the field's value
@@ -186,7 +230,8 @@ record RuleRoutes(List<Index> indexes, List<Kind> kinds, List<Route> routes)
 	 * @param bundledRules the rule files that the bundled rules hold, relative to the bundled {@code rules} directory
 	 * @return the routes
 	 * @throws IllegalArgumentException if the value is not a non-empty list of well-formed routes with distinct
-	 *                                  identifiers, each carried by listed indexes and naming bundled rule files
+	 *                                  identifiers, each carried by listed indexes or written in the eager index for a
+	 *                                  listed reason, and naming bundled rule files
 	 */
 	private static List<Route> readRoutes(JsonNode node, Set<String> indexFiles, Set<String> bundledRules)
 	{
@@ -200,20 +245,59 @@ record RuleRoutes(List<Index> indexes, List<Kind> kinds, List<Route> routes)
 			if (!ids.add(id))
 				throw new IllegalArgumentException("Two routes have the id '" + id + "'");
 			String text = string(field(entry, "text", where), "the text of " + where).strip();
-			List<String> indexes = new ArrayList<>();
-			for (JsonNode index : list(field(entry, "indexes", where), "the indexes of " + where))
+			List<String> indexes = List.of();
+			Optional<String> eager = Optional.empty();
+			String directory = RuleRoutingText.AREA_DIRECTORY;
+			if (entry.has("eager"))
 			{
-				String file = string(index, "an index of " + where);
-				if (!indexFiles.contains(file))
-					throw new IllegalArgumentException(where + " is placed in '" + file + "', which the table does not list");
-				if (indexes.contains(file))
-					throw new IllegalArgumentException(where + " lists the index '" + file + "' twice");
-				indexes.add(file);
+				if (entry.has("indexes"))
+				{
+					throw new IllegalArgumentException(where + " has both indexes and an eager reason, but a route is " +
+						"carried by area indexes or written in the eager index, not both");
+				}
+				String reason = string(entry.get("eager"), "the eager reason of " + where);
+				if (!EAGER_REASONS.contains(reason))
+				{
+					throw new IllegalArgumentException(where + " has the eager reason '" + reason + "', which is not one " +
+						"of " + EAGER_REASONS);
+				}
+				eager = Optional.of(reason);
+				directory = EAGER_DIRECTORY;
 			}
-			result.add(new Route(id, text, Collections.unmodifiableList(indexes), Optional.empty(),
-				targets(id, text, bundledRules)));
+			else if (entry.has("indexes"))
+				indexes = placement(entry.get("indexes"), where, indexFiles);
+			else
+			{
+				throw new IllegalArgumentException(where + " is placed in no index: give it a list of indexes or an " +
+					"eager reason");
+			}
+			result.add(new Route(id, text, indexes, eager, targets(id, text, directory, bundledRules)));
 		}
 		return result;
+	}
+
+	/**
+	 * Reads a list of area index file names.
+	 *
+	 * @param node       the list
+	 * @param where      what the list belongs to, for the message
+	 * @param indexFiles the file names of the listed indexes
+	 * @return the file names, in the order of the list
+	 * @throws IllegalArgumentException if the value is not a non-empty list of distinct file names that are all listed
+	 */
+	private static List<String> placement(JsonNode node, String where, Set<String> indexFiles)
+	{
+		List<String> result = new ArrayList<>();
+		for (JsonNode index : list(node, "the indexes of " + where))
+		{
+			String file = string(index, "an index of " + where);
+			if (!indexFiles.contains(file))
+				throw new IllegalArgumentException(where + " names '" + file + "', which the table does not list");
+			if (result.contains(file))
+				throw new IllegalArgumentException(where + " lists the index '" + file + "' twice");
+			result.add(file);
+		}
+		return Collections.unmodifiableList(result);
 	}
 
 	/**
@@ -221,18 +305,20 @@ record RuleRoutes(List<Index> indexes, List<Kind> kinds, List<Route> routes)
 	 *
 	 * @param id           the route's identifier
 	 * @param text         the route's text
+	 * @param directory    the directory of the index that writes the route, relative to the bundled {@code rules}
+	 *                     directory, which the route's references start from
 	 * @param bundledRules the rule files that the bundled rules hold, relative to the bundled {@code rules} directory
 	 * @return the rule files, relative to the bundled {@code rules} directory
 	 * @throws IllegalArgumentException if the text names no rule file, or names one that {@code bundledRules} does not
 	 *                                  hold
 	 */
-	private static Set<String> targets(String id, String text, Set<String> bundledRules)
+	private static Set<String> targets(String id, String text, String directory, Set<String> bundledRules)
 	{
 		Set<String> result = new LinkedHashSet<>();
 		Matcher matcher = RuleRoutingText.TARGET.matcher(text);
 		while (matcher.find())
 		{
-			String target = RuleRoutingText.resolve(RuleRoutingText.AREA_DIRECTORY, matcher.group(1));
+			String target = RuleRoutingText.resolve(directory, matcher.group(1));
 			if (!bundledRules.contains(target))
 			{
 				throw new IllegalArgumentException("Route '" + id + "' names '" + matcher.group(1) + "', but no bundled " +

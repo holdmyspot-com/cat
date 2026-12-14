@@ -18,11 +18,12 @@ import com.holdmyspot.cat.distribution.test.RuleRoutes.Index;
 import com.holdmyspot.cat.distribution.test.RuleRoutes.Route;
 
 /**
- * Writes the area indexes of the rule routing from the route table.
+ * Writes the area indexes and the eager index of the rule routing from the route table and the eager index's template.
  * <p>
  * An area index is its title, its design goals and the routes that name it, in the table's order, written as the table
- * gives them without wrapping their lines again. The comment on its first line names the table. Assembly removes that
- * comment from the bundled text.
+ * gives them without wrapping their lines again. The comment on its first line names the table. The eager index is its
+ * hand-written template with each marker line replaced by the text of the eager route that it names, and a comment
+ * after the frontmatter that names the table and the template. Assembly removes these comments from the bundled text.
  */
 final class RuleRoutesGenerator
 {
@@ -43,6 +44,17 @@ final class RuleRoutesGenerator
 	 * The comment on the first line of each generated area index. It tells a maintainer where the text comes from.
 	 */
 	private static final String COMMENT = "<!-- Generated from the route table, " + TABLE_LOCATION + " -->";
+	/**
+	 * The location of the eager index's template, relative to the repository root.
+	 */
+	private static final String TEMPLATE_LOCATION =
+		"client/common/distribution/src/test/resources/routing/rule-routing.template.md";
+	/**
+	 * The comment that opens the body of the generated eager index, after its frontmatter. It tells a maintainer where
+	 * the text comes from, and spans three lines so that none is wider than the width limit of the routing files.
+	 */
+	private static final String EAGER_COMMENT = "<!-- Generated from the route table,\n\t" + TABLE_LOCATION +
+		", and the template,\n\t" + TEMPLATE_LOCATION + " -->";
 	/**
 	 * Matches a line of a template that marks the place of an eager route, and captures the route's identifier.
 	 */
@@ -114,7 +126,7 @@ final class RuleRoutesGenerator
 	 * @param template the hand-written template, which begins with the index's frontmatter and marks the place of each
 	 *                 eager route on a line of its own
 	 * @return the template with each marker replaced by its route's text and the comment that names the table and the
-	 *         template as the first line after the frontmatter
+	 *         template as the first comment after the frontmatter
 	 * @throws NullPointerException     if any argument is null
 	 * @throws IllegalArgumentException if the template has no frontmatter, or has a marker that names no eager route of
 	 *                                  the table
@@ -123,11 +135,37 @@ final class RuleRoutesGenerator
 	{
 		requireThat(routes, "routes").isNotNull();
 		requireThat(template, "template").isNotNull();
-		return template;
+		if (!template.startsWith("---\n"))
+			throw new IllegalArgumentException("The template must begin with the frontmatter of the eager index");
+		int frontmatterEnd = template.indexOf("\n---\n", 3);
+		if (frontmatterEnd == -1)
+			throw new IllegalArgumentException("The template's frontmatter has no closing line");
+		int bodyStart = frontmatterEnd + "\n---\n".length();
+		Map<String, String> eagerTexts = new LinkedHashMap<>();
+		for (Route route : routes.routes())
+		{
+			if (route.eager().isPresent())
+				eagerTexts.put(route.id(), route.text());
+		}
+		Matcher matcher = MARKER.matcher(template.substring(bodyStart));
+		StringBuilder body = new StringBuilder();
+		while (matcher.find())
+		{
+			String id = matcher.group(1);
+			String text = eagerTexts.get(id);
+			if (text == null)
+			{
+				throw new IllegalArgumentException("The template marks the route '" + id + "', but the table has no " +
+					"eager route of that id");
+			}
+			matcher.appendReplacement(body, Matcher.quoteReplacement(text));
+		}
+		matcher.appendTail(body);
+		return template.substring(0, bodyStart) + EAGER_COMMENT + "\n" + body;
 	}
 
 	/**
-	 * Finds the committed area indexes that differ from the generated ones.
+	 * Finds the committed routing indexes that differ from the generated ones.
 	 *
 	 * @param committed the text of each committed index, by file name
 	 * @param generated the text of each generated index, by file name
@@ -150,7 +188,7 @@ final class RuleRoutesGenerator
 	}
 
 	/**
-	 * Returns the failure message for stale area indexes.
+	 * Returns the failure message for stale routing indexes.
 	 *
 	 * @param stale the file names of the stale indexes
 	 * @return a message that names the stale indexes, says that the route table is the source to edit, and gives the
@@ -160,7 +198,7 @@ final class RuleRoutesGenerator
 	static String staleMessage(List<String> stale)
 	{
 		requireThat(stale, "stale").isNotNull();
-		return "The committed area indexes " + stale + " differ from the text generated from the route table, " +
+		return "The committed routing indexes " + stale + " differ from the text generated from the route table, " +
 			TABLE_LOCATION + ". Edit the table, not an index, and regenerate the indexes from the repository root " +
 			"with:\n" + REGENERATE_COMMAND;
 	}
