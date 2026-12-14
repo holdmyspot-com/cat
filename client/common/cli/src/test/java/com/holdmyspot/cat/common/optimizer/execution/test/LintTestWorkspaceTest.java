@@ -161,8 +161,8 @@ public final class LintTestWorkspaceTest
 			}
 			catch (InvalidProposalException e)
 			{
-				requireThat(e.problems().toString(), "problems").contains(".cat/tests/CLAUDE/formatting/workspace/queues").
-					contains("holds no file");
+				String link = Path.of(".cat/tests/CLAUDE/formatting/workspace/queues").toString();
+				requireThat(e.problems().toString(), "problems").contains(link).contains("holds no file");
 			}
 		}
 	}
