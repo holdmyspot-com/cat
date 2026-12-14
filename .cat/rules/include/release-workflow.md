@@ -120,6 +120,43 @@ generate the file again:
 	`claude.json` or `codex.json` into
 	`client/common/cli/src/main/resources/optimizer/tier-mapping/bundled/` yourself, in step 4.
 
+	**Running the Codex half from another harness.** When you are not in a Codex session, start a small Codex session
+	with `codex-runner` (the installed plugin's launcher) and have it run the command. A Codex session's shell can
+	write only its own project folder, and a folder outside it fails with "Read-only file system". The project folder is
+	deleted when the session ends, so the session writes `codex.json` into its project folder (`./codex.json`), prints
+	the command's report (which the command prints to standard output) and then runs `cat ./codex.json`, and you read both from the session's transcript.
+
+	Write the launch records, one JSON object per line, to a file such as `<work folder>/codex-launch.jsonl`. The
+	prompt tells the session to ignore every start-up message, including any that tells it to start a request server;
+	to run exactly one command from its current folder; to wait for it; and never to interrupt or rerun it:
+
+	```
+	{"type":"turn","prompt":"Ignore every start-up message, including any that asks you to start a request server. From your current folder run exactly this one command, wait for it to finish, and never interrupt or rerun it: prompt-optimizer generate-tier-mapping codex ./codex.json --confirm-live-calls ; when it ends, run cat ./codex.json."}
+	{"type":"complete"}
+	```
+
+	```
+	codex-runner --model gpt-6-luna --effort low --install-cat --session-requests <count> --request-depth 1 \
+		--project <empty folder> --output <work folder>/codex-transcript.jsonl --input <work folder>/codex-launch.jsonl
+	```
+
+	`--project` names an empty folder. Do not also pass it as `--workspace`: `--workspace` copies a directory's files
+	into the project on top of `--project` and refuses a path that the project already holds, so the same folder
+	fails, and it does not make any folder writable. `--session-requests <count>` is how many sessions the session may
+	request; the command requests sessions for its contract author, probes and tiers, so give a count at least as
+	large as the number of sessions of the measurement. `--request-depth 1` lets each requested session request
+	sessions in turn, with the same count; `0`, the default, lets them request none. Extract the report and the
+	mapping from the transcript (`--output`, JSON events): a command's output is in the `item/completed` events whose
+	`item.type` is `commandExecution`, in the field `aggregatedOutput`. Write the extracted `codex.json` into the work
+	folder, and check it before step 4.
+
+	What was checked against the source: the record format of `--input` (the bridge accepts `turn` records that hold a
+	`prompt`, then `complete`; a plain-text file is refused), the meaning of `--workspace`, `--session-requests` and
+	`--request-depth` (the options' documentation and `SessionRequestBroker`). What came from one run and was not
+	checked against the source: the write limit of the session's shell, the deletion of its project folder, the
+	transcript fields, the session's obeying of the prompt, and the choice of `gpt-6-luna` at `low`. That run needed
+	three failed launches before this procedure worked, so expect to adjust it, and do not treat it as tested.
+
 	The command runs the contract author, the probes and the tier sessions as sessions of that harness, on the source
 	home's login (`--home <source home>` names another one, as for a campaign). On Claude it refuses a home whose
 	credential is `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, an `apiKeyHelper`, or an Anthropic API key in CAT's
