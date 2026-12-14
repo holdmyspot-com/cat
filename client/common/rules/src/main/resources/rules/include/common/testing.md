@@ -151,6 +151,12 @@ fixture-backed check, and executable example. For each one, apply the claim, exe
 observable-assertion requirements in this rule. Correct every unsupported claim by narrowing it, adding the missing
 direct exercise and assertion, or splitting independently observable outcomes.
 
+<!-- Tests once pinned the routing text of the performance-change rule, asserting that the startup guidance and the
+routing index held its trigger phrase and path, and failed when the route moved to the area indexes although the agent
+still read the rule at the same decision. -->
 Do not add or retain a structural test. A test must not establish a claim by inspecting source code, type shape,
 constructors, modifiers, record components, reflection metadata, generated configuration, package layout, or assembled
 artifact contents. Exercise the behavior's supported consumer boundary and assert its observable effect instead.
+A test must likewise not establish a claim by asserting that the text of a prompt, rule, skill or routing file, or the
+guidance that a session receives, holds a phrase, a path or a route. Test the claim by running the agent on a scenario
+and observing what it does.
