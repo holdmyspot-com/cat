@@ -447,9 +447,20 @@ public final class BundledRuleAudienceTest
 					contains("rm -rf -- \"${DIR:?}\"/*").
 					contains("run the command first and write the path it printed literally");
 			}
-			requireThat(oneLine(loader.loadForMainAgent(plugin, project, "claude")), "temporaryDirectory").
-				contains("Remove it with `rm -rf -- <directory>`, writing the directory's path itself in place of " +
-					"`<directory>`, not a shell variable that holds it, once nothing needs it");
+			// Windows quotes the directory, because Git Bash drops each backslash of an unquoted path
+			for (Platform platform : List.of(Platform.LINUX_X64, Platform.WINDOWS_X64))
+			{
+				String directory;
+				if (platform.isWindows())
+					directory = "'<directory>'";
+				else
+					directory = "<directory>";
+				ProjectRuleLoader platformLoader = new ProjectRuleLoader(scope.yaml(), platform);
+				requireThat(oneLine(platformLoader.loadForMainAgent(plugin, project, "claude")),
+					platform + "TemporaryDirectory").
+					contains("Remove it with `rm -rf -- " + directory + "`, writing the directory's path itself in " +
+						"place of `<directory>`, not a shell variable that holds it, once nothing needs it");
+			}
 			requireThat(loader.loadForMainAgent(plugin, project, "codex"), "codex").
 				doesNotContain("# Recursive Delete Paths");
 		}
