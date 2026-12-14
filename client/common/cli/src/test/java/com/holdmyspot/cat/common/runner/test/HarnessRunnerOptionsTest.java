@@ -235,6 +235,26 @@ public final class HarnessRunnerOptionsTest
 	}
 
 	/**
+	 * Verifies the usage text explains the record format of {@code --input} and what {@code --workspace} does, beneath
+	 * the unchanged launch form, because neither follows from the option's name.
+	 */
+	@Test
+	public void usageExplainsInputAndWorkspace()
+	{
+		String usage = HarnessRunnerOptions.usage("harness-runner");
+		String[] lines = usage.split("\n");
+
+		requireThat(lines[0], "firstLine").startsWith("Usage: harness-runner ").doesNotContain("JSON");
+		requireThat(usage, "usage").
+			contains("--input <file>: a JSON Lines file with one record per line").
+			contains("{\"type\":\"turn\",\"prompt\":\"<text>\"}").
+			contains("{\"type\":\"complete\"}").
+			contains("--workspace <path>: a directory whose files are copied into the project").
+			contains("a path that the project already holds is refused").
+			contains("does not make a folder writable");
+	}
+
+	/**
 	 * Verifies bridge options select explicit isolated paths, retained evidence, and CAT installation.
 	 */
 	@Test
