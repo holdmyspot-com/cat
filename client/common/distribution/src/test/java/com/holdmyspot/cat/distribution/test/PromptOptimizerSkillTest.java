@@ -361,8 +361,10 @@ public final class PromptOptimizerSkillTest
 	}
 
 	/**
-	 * Verifies that the skill tells an agent that reads a campaign's state for the user to show it and stop, without
-	 * running the command that the result names.
+	 * Verifies that the skill tells an agent to tell a read of a campaign's state from a command that advanced the
+	 * campaign by the continuation's {@code informational} field: the agent shows what an informational continuation
+	 * names and runs its command only when the user asked to advance the campaign or the agent's own background
+	 * command just ended, and otherwise stops.
 	 *
 	 * @throws IOException if the skill cannot be read
 	 */
@@ -371,8 +373,17 @@ public final class PromptOptimizerSkillTest
 	{
 		String body = firstUse();
 		requireThat(step(body, "## Workflow", "1. **Start.**"), "workflow").
-			contains("When a result answers the user's request for a campaign's state or progress, show the named " +
-				"fields and stop: do not run `continuation.command`.");
+			contains("A `continuation` whose `informational` is `true` comes from `status`, which only reads the " +
+				"campaign").
+			contains("is not an instruction to advance the campaign").
+			contains("Run the command of an informational `\"run\"` only in two cases: the user asked to start, " +
+				"continue or resume the campaign, in the request that made you call `status` or in a message after " +
+				"its result; or you called `status` on the exit notice of a background command that you started for " +
+				"the campaign.").
+			contains("In every other case, such as a request for the campaign's state or progress, a resumed " +
+				"session, or a recovery after a context reset or a compaction, show the named fields, tell the user " +
+				"that the campaign continues when they ask, and stop: do not run `continuation.command`.").
+			contains("nothing first, unless the `continuation` is informational");
 		requireThat(body, "body").
 			contains("To show a campaign's state without advancing it, run `status <campaign>` or `status <target>`, " +
 				"which changes nothing, and stop after showing its fields");
@@ -381,7 +392,8 @@ public final class PromptOptimizerSkillTest
 	/**
 	 * Verifies that the skill tells an agent whose command is refused with the campaign's current decision, as a
 	 * choice that the campaign no longer offers is, to show the refusal's message and to follow that decision instead
-	 * of sending the choice again, and to stop after a refusal that shows no current decision.
+	 * of sending the choice again, to read the campaign's report from {@code status} because the decision holds none,
+	 * and to stop after a refusal that shows no current decision.
 	 *
 	 * @throws IOException if the skill cannot be read
 	 */
@@ -392,7 +404,12 @@ public final class PromptOptimizerSkillTest
 		requireThat(step(body, "## Workflow", "1. **Start.**"), "workflow").
 			contains("When that result holds `current`, `current` is the campaign's decision now: follow it as the " +
 				"latest result").
-			contains("Otherwise stop, unless this skill explicitly says how to continue after that result.");
+			contains("`current` holds the `continuation` and the fields that it names, without the campaign's " +
+				"`summary`: where a step tells you to show the `summary`, run `status <campaign>`, which changes " +
+				"nothing, show the `summary` of its result and take nothing else from that result.").
+			contains("A refusal for any other reason, such as a request server that does not run, holds no " +
+				"`current`, because the campaign is still as the latest result described it: stop, unless this skill " +
+				"explicitly says how to continue after that result.");
 		requireThat(step(body, "4. **Decide.**", "5. **Busy.**"), "decide").
 			contains("A choice is stale when the campaign no longer offers it.").
 			contains("show the refusal's `message`, then follow `current` instead of sending the choice again").
@@ -401,8 +418,8 @@ public final class PromptOptimizerSkillTest
 
 	/**
 	 * Verifies that the skill tells an agent that lost a campaign's latest result, such as after a compaction, to
-	 * read the campaign's state with {@code status} and follow its continuation, and never to act on a result, a
-	 * proposal or a question that it remembers.
+	 * read the campaign's state with {@code status}, to treat its continuation as information that advances the
+	 * campaign only when the user asks, and never to act on a result, a proposal or a question that it remembers.
 	 *
 	 * @throws IOException if the skill cannot be read
 	 */
@@ -416,8 +433,10 @@ public final class PromptOptimizerSkillTest
 			contains("including after a context reset, a compaction, a crash or a killed session, run " +
 				"`status <campaign>`, or `status <target>` when the campaign's identifier is lost, and follow its " +
 				"`continuation`").
-			contains("Do not act on a result, a proposal or a question that you remember").
-			contains("the `continuation` runs the command that shows it again").
+			contains("and follow its `continuation`, which is informational: show the fields that it names and run " +
+				"its command only when the user asks to continue the campaign").
+			contains("Do not act on a result, a proposal or a question that you remember: show a proposal only from " +
+				"a `proposal_file` that a launcher result names after the loss.").
 			contains("Never discard the campaign or start a new one for the same target merely because the earlier " +
 				"session ended.");
 	}

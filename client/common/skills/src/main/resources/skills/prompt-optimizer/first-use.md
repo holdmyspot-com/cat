@@ -13,10 +13,14 @@
 	target unless the user chooses.
 - Start a new campaign with the user's choice of evaluation harnesses and continue an existing campaign with its
 	recorded choice. If the user has yet to choose for a new campaign, ask and wait for their answer before starting it.
-- After every launcher result, including one read after a pause, a refusal or a context reset, continue the
-	campaign without the user's answer only by the command that the result's `continuation` names, and otherwise
-	ask the user, wait, report or point to the owning session as it says, so that no command runs because of a
-	status, a summary or a result that the agent remembers.
+- After every launcher result, including one read after a pause or a refusal, continue the campaign without the
+	user's answer only by the command that the result's `continuation` names, and otherwise ask the user, wait,
+	report or point to the owning session as it says, so that no command runs because of a status, a summary or a
+	result that the agent remembers.
+- When the agent reads a campaign's state with `status`, the campaign advances only if the user asked to start,
+	continue or resume it, or the agent's own background command for it just ended. A request for state or progress,
+	a resumed session and a recovery after a context reset or a compaction show what the campaign permits and change
+	nothing.
 
 ## Evaluation harnesses
 
@@ -62,7 +66,11 @@ as the end of this skill describes for a session that is gone.
 Run the launcher that this skill's `SKILL.md` names. Each command prints one JSON object. Exit code 0 means its `status`
 is the campaign's state. Exit code 1 or 2 means a refusal, an error or invalid input; show its `message` to the user.
 When that result holds `current`, `current` is the campaign's decision now: follow it as the latest result, as the
-next paragraph describes. Otherwise stop, unless this skill explicitly says how to continue after that result.
+next paragraph describes. `current` holds the `continuation` and the fields that it names, without the campaign's
+`summary`: where a step tells you to show the `summary`, run `status <campaign>`, which changes nothing, show the
+`summary` of its result and take nothing else from that result. A refusal for any other reason, such as a request
+server that does not run, holds no `current`, because the campaign is still as the latest result described it:
+stop, unless this skill explicitly says how to continue after that result.
 
 Every result with exit code 0 holds a `continuation`, which the launcher derives from the campaign's stored state
 and from the session that asks. After every command, do what the latest result's `continuation` says. Never choose
@@ -71,7 +79,8 @@ because an earlier result named it. Show the user each field that `continuation.
 step for its `operation` says, then act on the `operation`:
 
 - `"run"`: run `continuation.command` with exactly its arguments, in the execution mode below, and ask the user
-	nothing first. In background mode, append `--background` and nothing else. Step 3 describes these runs.
+	nothing first, unless the `continuation` is informational, which the paragraph after this list covers. In
+	background mode, append `--background` and nothing else. Step 3 describes these runs.
 - `"ask"` with `decision` `"contract_confirmation"` or `"contract_feedback"`: follow step 2.
 - `"ask"` with `decision` `"choice"` or `"direction"`: follow step 4.
 - `"wait"`: follow step 5.
@@ -79,8 +88,14 @@ step for its `operation` says, then act on the `operation`:
 	session, and stop. Run no command that advances or changes the campaign from this session.
 - `"report"`: follow step 6.
 
-When a result answers the user's request for a campaign's state or progress, show the named fields and stop: do
-not run `continuation.command`.
+A `continuation` whose `informational` is `true` comes from `status`, which only reads the campaign: it says what
+the campaign's stored state permits and is not an instruction to advance the campaign. Show the fields that it names
+and act on `"ask"`, `"wait"`, `"resume_owner"` and `"report"` as above. Run the command of an informational `"run"`
+only in two cases: the user asked to start, continue or resume the campaign, in the request that made you call
+`status` or in a message after its result; or you called `status` on the exit notice of a background command that
+you started for the campaign. In every other case, such as a request for the campaign's state or progress, a resumed
+session, or a recovery after a context reset or a compaction, show the named fields, tell the user that the campaign
+continues when they ask, and stop: do not run `continuation.command`.
 
 For requests about an existing campaign, use the status, stop or acceptance procedure below as the request
 requires. Do not start another campaign to answer such a request.
@@ -321,7 +336,9 @@ reports the target's delivered prompt certification, if any, instead; show its `
 
 When the session that drove a campaign is gone, or this conversation no longer shows the campaign's latest result,
 including after a context reset, a compaction, a crash or a killed session, run `status <campaign>`, or
-`status <target>` when the campaign's identifier is lost, and follow its `continuation`. Do not act on a result, a
-proposal or a question that you remember: when a proposal waits for the user, the `continuation` runs the command
-that shows it again. Never discard the campaign or start a new one for the same target merely because the earlier
-session ended.
+`status <target>` when the campaign's identifier is lost, and follow its `continuation`, which is informational:
+show the fields that it names and run its command only when the user asks to continue the campaign, as the Workflow
+section says. Do not act on a result, a proposal or a question that you remember: show a proposal only from a
+`proposal_file` that a launcher result names after the loss. `status` names none, and the `continuation`'s command
+shows a waiting proposal again once the user asks to continue. Never discard the campaign or start a new one for the
+same target merely because the earlier session ended.
