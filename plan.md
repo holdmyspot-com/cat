@@ -9672,7 +9672,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** none that fail first: this deletes code. Show that the committed indexes differ from their base only by the removed comments, and that `RuleRoutingStructureTest` passes.
 - **Tier and dependencies:** `executor-high`; none. **Effort:** 1 to 2 hours (about a dozen files deleted or edited; no measured history).
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution,common/cli -am verify` exits 0 with Checkstyle and PMD, apart from the two `BundledTierMappingStalenessTest.bundledMappingIsCurrent` failures of `claude/cli` and `codex/cli`; no file or text still names the table, the template or the regenerate command.
-- **Status:** approved by the user 2026-12-13; not started.
+- **Status:** DONE 2026-12-13 and integrated (commit 7ceb509c85). The eleven index files differ from their base only by the removed comment lines (checked by `git diff`); `RuleRoutingStructureTest` (18 tests) and `BundledRuleAudienceTest` (45 tests) pass in my rerun; the executor's scoped build shows only the two known stale-mapping errors. The plugin's area indexes are under `rules/include/common/rule-routing/`, not `rules/common/rule-routing/`.
 
 ### WI-359 — Each direct route of the eager index names its reason in a comment marker, and a test checks the markers (user ruling, 2026-12-13, D268)
 
