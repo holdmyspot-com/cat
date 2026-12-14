@@ -9682,7 +9682,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** `EagerRouteReasonTest.everyDirectRouteNamesAReason` and `EagerRouteReasonTest.unknownReasonIsRejected`, run before the markers exist, tagged `// Requirement: R-I170`.
 - **Tier and dependencies:** `executor-high`; depends on WI-358. **Effort:** 1 to 2 hours (33 markers and one test class of about 80 lines; no measured history).
 - **Exit:** the failing-first runs are kept; `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution -am verify` exits 0 with Checkstyle and PMD, apart from the two `BundledTierMappingStalenessTest.bundledMappingIsCurrent` failures of `claude/cli` and `codex/cli`; the bundled `rule-routing.md` holds no marker.
-- **Status:** approved by the user 2026-12-13; not started.
+- **Status:** DONE 2026-12-13 and integrated (commits `6e9986796b` and `d9aae04b59`, as cherry-picked). The 33 markers split into 20 `conversation-state`, 9 `reply`, 3 `literal-command` and 1 `backward-design`; each matched its table route one to one by text. `EagerRouteReasonTest` (2 tests), `BundledRuleAudienceTest` (45) and `RuleRoutingStructureTest` (18) pass in my rerun. `BundledRuleAudienceTest.oneLine` now removes HTML comments as assembly does.
 
 ### WI-346 — An offline test computes route recall: for each prompt scenario that expects a routed rule, whether the routing reaches that rule from the always-loaded index by the kinds that the scenario's situation presents (user instruction, 2026-12-13: plan the offline recall test; new identifier)
 
