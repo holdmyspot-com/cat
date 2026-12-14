@@ -2412,14 +2412,16 @@ public final class BundledRuleAudienceTest
 	}
 
 	/**
-	 * Joins the lines of rendered rules, so that a sentence matches wherever the rule wraps it.
+	 * Joins the lines of rendered rules, so that a sentence matches wherever the rule wraps it. HTML comments that are
+	 * not {@code cat:} directives are removed first, as {@code SourceOnlyContent} removes them from the bundled rules,
+	 * so that a comment between two paragraphs, such as an eager-route marker, does not separate them.
 	 *
 	 * @param rules the rendered rules
-	 * @return the rules with every run of whitespace replaced by one space
+	 * @return the rules without comments, with every run of whitespace replaced by one space
 	 */
 	private static String oneLine(String rules)
 	{
-		return rules.replaceAll("\\s+", " ");
+		return rules.replaceAll("(?s)<!--(?! cat:).*?-->", "").replaceAll("\\s+", " ");
 	}
 
 	/**
