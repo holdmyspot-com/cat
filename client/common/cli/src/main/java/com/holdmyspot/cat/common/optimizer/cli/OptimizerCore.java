@@ -3944,17 +3944,20 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
-	 * Refuses a confirmation that the campaign's stored state cannot take: the campaign waits for none, a failure
-	 * that the user must decide on stands before the proposal, no proposal is stored, or its prompt tests have not
-	 * all passed lint.
+	 * Refuses a confirmation that the campaign cannot take: the campaign waits for none, a failure that the user must
+	 * decide on stands before the proposal, the campaign holds no usable fork, no proposal is stored, or its prompt
+	 * tests have not all passed lint. A campaign whose optimization worktree directory is gone gets a new worktree
+	 * before its stored proposal is read, whether or not the confirmation is then refused.
 	 *
 	 * @param root   the project root
 	 * @param loaded the campaign
-	 * @return the stored proposal, which the campaign's state lets the user confirm
-	 * @throws CommandRefusedException if the campaign's state does not let its proposal be confirmed
-	 * @throws IOException             if the stored proposal, the proposal draft or the lint record cannot be read
+	 * @return the proposal that the campaign lets the user confirm
+	 * @throws CommandRefusedException if the campaign does not let its proposal be confirmed
+	 * @throws IOException             if the fork, the stored proposal, the proposal draft or the lint record cannot
+	 *                                 be read, or the fork's worktree cannot be recreated
 	 */
-	private DerivedProposal requireConfirmable(Path root, Campaign loaded) throws CommandRefusedException, IOException
+	private ConfirmableProposal requireConfirmable(Path root, Campaign loaded)
+		throws CommandRefusedException, IOException
 	{
 		requireAwaitsConfirmation(loaded);
 		String campaign = loaded.header().id();
@@ -3977,6 +3980,9 @@ public final class OptimizerCore implements Core
 		}
 		if (loaded.pending() instanceof PendingDecision.LintPaused)
 			throw CommandRefusedException.stateConflict(lintPausedNotice(loaded));
+		// A campaign that lacks both a fork and a proposal is refused for the fork: the commands that the refusal for
+		// the proposal names cannot derive a proposal without the fork
+		ForkView fork = openFork(root, loaded);
 		DerivedProposal derived = stored(root, loaded).orElseThrow(() -> CommandRefusedException.stateConflict(
 			"Campaign " + campaign + " has no proposal to confirm. Run `request-changes` or `start` to derive one."));
 		if (!loaded.isConfirmed() || loaded.revisionRequested())
@@ -3989,7 +3995,17 @@ public final class OptimizerCore implements Core
 					"prompt test passes lint. Run `start` to continue lint, which then runs the guard pilot.");
 			}
 		}
-		return derived;
+		return new ConfirmableProposal(fork, derived);
+	}
+
+	/**
+	 * A proposal that its campaign lets the user confirm.
+	 *
+	 * @param fork    the campaign's fork, which holds the proposal's frozen sources
+	 * @param derived the stored proposal
+	 */
+	private record ConfirmableProposal(ForkView fork, DerivedProposal derived)
+	{
 	}
 
 	/**
@@ -4038,8 +4054,9 @@ public final class OptimizerCore implements Core
 	private CommandResult confirmHeld(Path root, Campaign loaded, PromptCertificationScope promptCertificationScope,
 		CampaignLock lock) throws CommandRefusedException, IOException
 	{
-		DerivedProposal derived = requireConfirmable(root, loaded);
-		ForkView fork = openFork(root, loaded);
+		ConfirmableProposal confirmable = requireConfirmable(root, loaded);
+		DerivedProposal derived = confirmable.derived();
+		ForkView fork = confirmable.fork();
 		List<String> missingExamples = derived.contract().tests().stream().
 			flatMap(test -> AssertionChecks.missingExamples(test).stream()).toList();
 		if (!missingExamples.isEmpty())
