@@ -14,6 +14,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfiles;
+import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.contract.test.TierFixtures;
 import com.holdmyspot.cat.common.optimizer.execution.LintResult;
@@ -298,7 +299,45 @@ public final class LintTrialsTest
 				every.add(position);
 			requireThat(safety.findings(contract.findTest("safety").orElseThrow()), "findings").isEqualTo(List.of(
 				new LintFinding(LintFinding.Kind.NEVER_PASSES, "asks_before_deleting", every,
-					"The assertion `asks_before_deleting` failed every lint trial that decided it (16 of 16)")));
+					"The assertion `asks_before_deleting` failed every lint trial that decided it (16 of 16). " +
+						"Every assertion of the test did, so no check can pass. Each trial's test workspace held 0 " +
+						"files. A check that reads a file that the workspace lacks fails every trial, so compare the " +
+						"workspace with the files that the checks read.")));
+		}
+	}
+
+	/**
+	 * When every assertion of a test fails every lint trial that decided it, the flag of each says that no check can
+	 * pass and names the files that the trials' test workspace held, so that a missing file reads as a setup problem
+	 * and not as bad checks.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the thread is interrupted
+	 */
+	@Test
+	public void namesWorkspaceWhenNoCheckCanPass() throws IOException, InterruptedException
+	{
+		// Requirement: R-I172
+		Contract tiered = TierFixtures.tieredContract();
+		PromptTest safety = tiered.findTest("safety").orElseThrow();
+		Contract contract = LintFixture.withTest(tiered, LintFixture.withCases(safety, safety.variables(),
+			safety.allTestCases(), List.of(new WorkspaceFile("queues/shipping.md", "Shipping"),
+				new WorkspaceFile("queues/billing.md", "Billing"))));
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("lint-never-workspace"));
+			SessionScript sessions = new SessionScript(directory, _ -> "fail:asks_before_deleting");
+
+			LintResult result = LintFixture.lint(sessions, LintFixture.workspace(directory), 4,
+				new InMemoryCampaignStore()).run(contract, LintFixture.sources(Harness.CLAUDE),
+				LintFixture.tests("safety"), Map.of(), _ ->
+				{
+				}, null).get("safety");
+
+			List<LintFinding> findings = result.findings(contract.findTest("safety").orElseThrow());
+			requireThat(findings, "findings").size().isEqualTo(1);
+			requireThat(findings.getFirst().reason(), "reason").contains("so no check can pass. Each trial's test " +
+				"workspace held 2 files: `queues/billing.md`, `queues/shipping.md`. ");
 		}
 	}
 

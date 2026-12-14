@@ -141,7 +141,8 @@ public record LintResult(String testId, Harness harness, String cellId, int eval
 	{
 		requireThat(test, "test").isNotNull();
 		requireThat(test.id(), "test.id()").isEqualTo(testId, "testId");
-		List<LintFinding> findings = LintFindings.of(test, outcomes());
+		List<LintFinding> findings = LintFindings.of(test, outcomes(), position ->
+			test.workspaceTargets(trial(position).orElseThrow().testCase()).keySet());
 		if (isFinished())
 			return findings;
 		return findings.stream().filter(LintFinding::isFailure).toList();
