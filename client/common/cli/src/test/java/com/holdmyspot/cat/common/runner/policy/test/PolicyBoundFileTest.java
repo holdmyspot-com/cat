@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyBoundFile;
 import java.io.IOException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -22,10 +23,17 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public final class PolicyBoundFileTest
 {
+	// The first root of the file system, as JSON text, so that the paths below are absolute on every platform
+	private static final String ROOT = FileSystems.getDefault().getRootDirectories().iterator().next().toString().
+		replace("\\", "\\\\");
+	private static final String SESSION = "\"" + ROOT + "session\"";
+	private static final String SECRET = "\"" + ROOT + "secret\"";
+	private static final String OTHER = "\"" + ROOT + "other\"";
 	private static final String VALID = """
-		{"format_version":3,"sandboxed":true,"write_roots":["/session"],"write_denials":[],"read_denials":["/secret"],\
-		"parent_read_denials":["/secret"],"read_reallowances":[],"parent_read_reallowances":[],\
-		"hosts":["model.example"],"allow_local_binding":false,"sandbox_selection":{}}""";
+		{"format_version":3,"sandboxed":true,"write_roots":[@SESSION@],"write_denials":[],"read_denials":[@SECRET@],\
+		"parent_read_denials":[@SECRET@],"read_reallowances":[],"parent_read_reallowances":[],\
+		"hosts":["model.example"],"allow_local_binding":false,"sandbox_selection":{}}""".
+		replace("@SESSION@", SESSION).replace("@SECRET@", SECRET);
 	private final JsonMapper json = JsonMapper.builder().build();
 
 	/**
@@ -104,10 +112,10 @@ public final class PolicyBoundFileTest
 				{VALID.replace("\"format_version\":3", "\"format_version\":1"), "format_version"},
 				// The version that had no parent_read_denials, whatever else the document holds
 				{VALID.replace("\"format_version\":3", "\"format_version\":2"), "format_version"},
-				{VALID.replace("\"parent_read_denials\":[\"/secret\"],", ""), "parent_read_denials"},
+				{VALID.replace("\"parent_read_denials\":[" + SECRET + "],", ""), "parent_read_denials"},
 				{VALID.replace("\"parent_read_reallowances\":[],", ""), "parent_read_reallowances"},
 				// A parent read denial that is no read denial
-				{VALID.replace("\"parent_read_denials\":[\"/secret\"]", "\"parent_read_denials\":[\"/other\"]"),
+				{VALID.replace("\"parent_read_denials\":[" + SECRET + "]", "\"parent_read_denials\":[" + OTHER + "]"),
 					"parentReadDenials"},
 				{VALID.replace("\"sandboxed\":true,", ""), "sandboxed"},
 				{VALID.replace("\"sandboxed\":true", "\"sandboxed\":\"yes\""), "sandboxed"},
@@ -115,9 +123,9 @@ public final class PolicyBoundFileTest
 					"sandbox_selection"},
 				{VALID.replace(",\"allow_local_binding\":false", ""), "allow_local_binding"},
 				{VALID.substring(0, VALID.length() - 1) + ",\"extra\":1}", "extra"},
-				{VALID.replace("\"/session\"", "\"session\""), "absolute"},
+				{VALID.replace(SESSION, "\"session\""), "absolute"},
 				{VALID.replace("[\"model.example\"]", "[1]"), "hosts"},
-				{VALID.replace("\"write_roots\":[\"/session\"]", "\"write_roots\":[]"), "writeRoots"},
+				{VALID.replace("\"write_roots\":[" + SESSION + "]", "\"write_roots\":[]"), "writeRoots"},
 				{VALID.replace("false,", "\"no\","), "allow_local_binding"}
 			};
 	}

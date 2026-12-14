@@ -290,9 +290,11 @@ public final class ContractInitTest
 
 		for (String text : texts)
 		{
-			Report report = init(contextFile, Path.of(text), List.of());
+			Path directory = Path.of(text);
+			Report report = init(contextFile, directory, List.of());
 
-			requireThat(report.output(), text).contains("`" + text + "` is not the directory of a prompt test").
+			// The report names the path as the platform writes it, such as \etc\hosts for /etc/hosts on Windows
+			requireThat(report.output(), text).contains("`" + directory + "` is not the directory of a prompt test").
 				contains("Give the directory as the proposal file names it");
 			requireThat(report.exitCode(), "exitCode").isEqualTo(1);
 		}
