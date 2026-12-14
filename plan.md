@@ -1202,6 +1202,7 @@ check alone cannot pass a claim about agent behavior. Record an unavailable tran
 | R-I167 | Preserve promotion decisions, independent observations and replay accounting when testing cheaper scheduling. | §15.5 | WI-355 | U: `MinimalityTest`, `PromotionTest`, `DriverTest`. E: compare session usage on authorized development workloads. |
 | R-I168 | Preserve backward derivation and repeated generalization through every comparison that changes scope. | §15.3 | WI-356 | U: `BundledRuleAudienceTest`, `RuleRoutingStructureTest`. E: original, analogous, nearest allowed and mechanical-edit cases. |
 | R-I169 | Keep decisions intelligible and timely across readers while avoiding needless reads and repeated explanations. | §15.2–15.3 | WI-357 | U: `BundledRuleAudienceTest`, `PromptOptimizerSkillTest`. E: first reply, follow-up, child report and post-reset reply. |
+| R-I170 | (new) Each direct route of the eager index ends with a comment marker that names its reason, one of `reply`, `conversation-state`, `literal-command` and `backward-design`, and a test fails for a direct route with no marker or an unknown reason; the markers do not reach bundled text because assembly strips comments. | D268 | WI-359 | U: ``EagerRouteReasonTest.everyDirectRouteNamesAReason``; E: none |
 
 ## 4. Premise gates (WI-0)
 
@@ -9671,6 +9672,16 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** none that fail first: this deletes code. Show that the committed indexes differ from their base only by the removed comments, and that `RuleRoutingStructureTest` passes.
 - **Tier and dependencies:** `executor-high`; none. **Effort:** 1 to 2 hours (about a dozen files deleted or edited; no measured history).
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution,common/cli -am verify` exits 0 with Checkstyle and PMD, apart from the two `BundledTierMappingStalenessTest.bundledMappingIsCurrent` failures of `claude/cli` and `codex/cli`; no file or text still names the table, the template or the regenerate command.
+- **Status:** approved by the user 2026-12-13; not started.
+
+### WI-359 — Each direct route of the eager index names its reason in a comment marker, and a test checks the markers (user ruling, 2026-12-13, D268)
+
+- **Problem:** the route table recorded why each of the direct routes of `rule-routing.md` is in the always-read index, and a test checked it. WI-358 removes the table, so nothing records or checks the reason.
+- **Scope:** `rule-routing.md` (a marker at the end of each direct route), a test class `EagerRouteReasonTest` in `client/common/distribution/src/test/java/com/holdmyspot/cat/distribution/test/`, `plan.md` and `design.md`; no route text changes. Depends on WI-358.
+- **Change:** each direct route ends with `<!-- eager: <reason> -->`, the reason one of `reply`, `conversation-state`, `literal-command` and `backward-design`, copied from the classification that the table held before WI-358 (read it from the commit before the deletion, not from memory). The test reads the committed `rule-routing.md`, finds each paragraph that names a rule file, and fails for a paragraph with no marker, a marker with another reason, or a marker that follows a paragraph that names no rule file. It checks the structure of one file and no wording.
+- **Tests first:** `EagerRouteReasonTest.everyDirectRouteNamesAReason` and `EagerRouteReasonTest.unknownReasonIsRejected`, run before the markers exist, tagged `// Requirement: R-I170`.
+- **Tier and dependencies:** `executor-high`; depends on WI-358. **Effort:** 1 to 2 hours (33 markers and one test class of about 80 lines; no measured history).
+- **Exit:** the failing-first runs are kept; `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution -am verify` exits 0 with Checkstyle and PMD, apart from the two `BundledTierMappingStalenessTest.bundledMappingIsCurrent` failures of `claude/cli` and `codex/cli`; the bundled `rule-routing.md` holds no marker.
 - **Status:** approved by the user 2026-12-13; not started.
 
 ### WI-346 — An offline test computes route recall: for each prompt scenario that expects a routed rule, whether the routing reaches that rule from the always-loaded index by the kinds that the scenario's situation presents (user instruction, 2026-12-13: plan the offline recall test; new identifier)
