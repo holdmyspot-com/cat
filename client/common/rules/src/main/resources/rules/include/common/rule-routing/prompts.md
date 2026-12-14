@@ -1,4 +1,3 @@
-<!-- Generated from the route table, client/common/distribution/src/test/resources/routing/rule-routes.yaml -->
 # Routing for Prompts and Rules
 
 ## Design Goals
