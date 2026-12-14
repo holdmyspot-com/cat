@@ -293,8 +293,9 @@ public final class ContractInitTest
 			Path directory = Path.of(text);
 			Report report = init(contextFile, directory, List.of());
 
-			// The report names the path as the platform writes it, such as \etc\hosts for /etc/hosts on Windows
-			requireThat(report.output(), text).contains("`" + directory + "` is not the directory of a prompt test").
+			// The report names a relative path with "/" and a rooted path as the platform writes it, such as \etc\hosts
+			requireThat(report.output(), text).
+				contains("`" + PortablePaths.text(directory) + "` is not the directory of a prompt test").
 				contains("Give the directory as the proposal file names it");
 			requireThat(report.exitCode(), "exitCode").isEqualTo(1);
 		}
@@ -304,13 +305,14 @@ public final class ContractInitTest
 		linkTexts.add("./a");
 		for (String text : linkTexts)
 		{
+			String shown = PortablePaths.text(Path.of(text));
 			Report path = init(contextFile, QUEUES, List.of(link(text, "shared/notes.txt")));
 			requireThat(path.output(), "path").withContext(text, "text").
-				contains("the link's path `" + text + "` is not a normalized path below `workspace/`");
+				contains("the link's path `" + shown + "` is not a normalized path below `workspace/`");
 			requireThat(path.exitCode(), "path.exitCode").isEqualTo(1);
 			Report target = init(contextFile, QUEUES, List.of(link("notes.txt", text)));
 			requireThat(target.output(), "target").withContext(text, "text").
-				contains("the target `" + text + "` of the link `notes.txt` is not a normalized path below the project");
+				contains("the target `" + shown + "` of the link `notes.txt` is not a normalized path below the project");
 			requireThat(target.exitCode(), "target.exitCode").isEqualTo(1);
 		}
 
