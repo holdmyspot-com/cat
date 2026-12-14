@@ -99,6 +99,9 @@ will implement, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/delegation.md`
 
 When writing, changing, or reviewing a Bats test, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/bats-testing.md`.
 
+When writing, changing or reviewing a test that reads a project file, lazy load
+`${CAT_PROJECT_ROOT}/.cat/rules/include/project-file-tests.md`.
+
 Before running, scripting, or reviewing an end-to-end optimizer scenario, a live probe, or a screen of a prompt, or when
 choosing the model on which a prompt is screened, lazy load
 `${CAT_PROJECT_ROOT}/.cat/rules/include/prompt-optimization.md`.
