@@ -49,6 +49,9 @@ If you must hand back before the work is done, for example because you are block
 as above. Then mark the report as interim and give what your caller needs to resume you: what is done, the results so
 far, what remains, and what you were waiting on.
 
+When the command carries out long work that you rely on and that can stall without exiting, lazy load
+`supervising-long-work.md`.
+
 To learn that a build or test run that you started in the background has finished, read the end of its own log for the
 line that its wrapper writes when the command ends, such as `exit 0`, or wait on the process that you started. Do not
 infer that it has finished from a process listing: a listing such as `pgrep` can match processes of other commands or of

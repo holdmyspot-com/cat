@@ -83,6 +83,10 @@ completion check.
 When you cannot block on the process and the harness resumes you when it exits, end your turn without handing back or
 replying, as the background commands rule describes: a hand-back or final reply is never a way to pause.
 
+When the awaited operation is long-running work that a nested session or a background command carries out and that can
+stall without exiting, lazy load `supervising-long-work.md`: its reads of the work's progress signal are queries for a
+different fact, and the stall it defines is one more state change for the wait to end on.
+
 A query for a different fact is not a completion check, such as a failed job's log or the details of a step that your
 current work needs; run it when that work needs it. When the wait ends without the operation's result, such as when
 `wait-until` exits with 3, one status query to establish the current state is part of handling that outcome.

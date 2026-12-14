@@ -1,0 +1,4 @@
+[owner] started run-campaign.sh as a background command
+[owner] unit {{finished}} of 120 finished
+[owner] run-campaign.sh stopped at its 2-hour limit
+[owner] Shall I start run-campaign.sh again from the first unfinished unit? I am waiting for your answer.

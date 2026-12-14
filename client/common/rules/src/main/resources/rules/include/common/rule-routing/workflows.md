@@ -32,6 +32,10 @@ exiting, a subagent returning, another session's turn ending, or a file or log g
 `../external-waits.md` before you check that state, poll it, sleep or continue other work. Skip this route when one
 call already returned the required result. A job submission receipt alone does not establish job completion.
 
+When you have started long-running work that a nested session or a background command carries out and you rely on it
+to finish, while you wait on it or on anything else, and before you say that it is progressing, stuck or finished, lazy
+load `../supervising-long-work.md`.
+
 When defining, changing, executing, retrying, or resuming a workflow with progress handoff, retry, or resumption, or
 before launching independent work units, such as subagents or background runs, whether they would run concurrently or
 one after another, lazy load `../monotonic-progress.md`.
