@@ -62,6 +62,7 @@ import com.holdmyspot.cat.common.optimizer.cli.CommandRefusedException;
 import com.holdmyspot.cat.common.optimizer.cli.CommandResult;
 import com.holdmyspot.cat.common.optimizer.cli.Commands;
 import com.holdmyspot.cat.common.optimizer.cli.OptimizerCore;
+import com.holdmyspot.cat.common.optimizer.cli.OwnerSandbox;
 import com.holdmyspot.cat.common.optimizer.cli.PromptOptimizerCli;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorSetting;
@@ -13099,10 +13100,26 @@ public final class OptimizerCoreTest
 	 */
 	private static ObjectNode output(OptimizerCore core, List<String> arguments, int expectedExit)
 	{
+		return output(core, Optional::empty, arguments, expectedExit);
+	}
+
+	/**
+	 * Executes a launcher command of a core in a session whose sandbox the caller describes, and reads the JSON that
+	 * the user sees.
+	 *
+	 * @param core         the core that runs the command
+	 * @param ownerSandbox reports why the session that runs the command cannot start trials, or empty if it can
+	 * @param arguments    the command arguments
+	 * @param expectedExit the command's expected exit code
+	 * @return the command output
+	 */
+	private static ObjectNode output(OptimizerCore core, OwnerSandbox ownerSandbox, List<String> arguments,
+		int expectedExit)
+	{
 		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 		try (PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8))
 		{
-			requireThat(new Commands(core, JSON, ZoneOffset.UTC, _ -> Optional.empty(), Optional::empty,
+			requireThat(new Commands(core, JSON, ZoneOffset.UTC, _ -> Optional.empty(), ownerSandbox,
 				Platform.LINUX_X64).execute(arguments, out), "exitCode").
 				withContext(bytes.toString(StandardCharsets.UTF_8), "output").isEqualTo(expectedExit);
 		}
@@ -13407,10 +13424,12 @@ public final class OptimizerCoreTest
 
 	/**
 	 * Verifies that a choice that no longer applies is rejected before it has any effect, and that the refusal shows
-	 * the campaign's current decision with the fields that it tells the host agent to show. A {@code decide} with a
-	 * choice that the campaign does not offer is refused with the command that presents the proposal that waits for
-	 * confirmation, and a confirmation that arrives again after the campaign was confirmed is refused with the
-	 * command that continues the campaign. Neither refusal changes a file of the campaign or starts a session.
+	 * the campaign's current decision without the campaign's report. A {@code decide} with a choice that the campaign
+	 * does not offer is refused with the command that presents the proposal that waits for confirmation, and a
+	 * confirmation that arrives again after the campaign was confirmed is refused with the command that continues the
+	 * campaign. Each current decision holds the campaign's status, its identifier and the continuation, and names no
+	 * field to show that it does not hold, so the whole refusal is shorter than the summary that {@code status}
+	 * returns for the campaign. Neither refusal changes a file of the campaign or starts a session.
 	 *
 	 * @throws IOException             if the repository cannot be written or read
 	 * @throws CommandRefusedException if a command that the test expects to succeed is refused
@@ -13432,7 +13451,12 @@ public final class OptimizerCoreTest
 			JsonNode waiting = staleChoice.path("current");
 			requireThat(command(waiting), "waitingCommand").withContext(staleChoice.toString(), "refusal").
 				isEqualTo(List.of("start", "CLAUDE.md"));
-			requireThat(shown(waiting), "waitingShown").isEqualTo(List.of("summary"));
+			requireThat(shown(waiting), "waitingShown").isEmpty();
+			requireThat(new HashSet<>(waiting.propertyNames()), "waitingFields").
+				isEqualTo(Set.of("status", "campaign", "continuation"));
+			String summary = output(repository, List.of("status", id)).get("summary").asString();
+			requireThat(staleChoice.toString().length(), "refusalLength").withContext(staleChoice.toString(), "refusal").
+				isLessThan(summary.length(), "summaryLength");
 			requireThat(contents(repository.directory(id)), "filesAfterChoice").isEqualTo(beforeChoice);
 			requireThat(repository.sessions().requests().size(), "sessionsAfterChoice").isEqualTo(sessionsBeforeChoice);
 
@@ -13447,7 +13471,9 @@ public final class OptimizerCoreTest
 			requireThat(operation(confirmed), "confirmedOperation").
 				withContext(staleConfirmation.toString(), "refusal").isEqualTo("run");
 			requireThat(command(confirmed), "confirmedCommand").isEqualTo(List.of("continue", id));
-			requireThat(shown(confirmed), "confirmedShown").isEqualTo(List.of("summary"));
+			requireThat(shown(confirmed), "confirmedShown").isEmpty();
+			requireThat(new HashSet<>(confirmed.propertyNames()), "confirmedFields").
+				isEqualTo(Set.of("status", "campaign", "continuation"));
 			requireThat(contents(repository.directory(id)), "filesAfterConfirmation").isEqualTo(beforeConfirmation);
 			requireThat(repository.sessions().requests().size(), "sessionsAfterConfirmation").
 				isEqualTo(sessionsBeforeConfirmation);
@@ -13542,6 +13568,75 @@ public final class OptimizerCoreTest
 			requireThat(command(output(repository, List.of("status", id))), "approvedStatusCommand").
 				isEqualTo(List.of("continue", id));
 			requireThat(repository.sessions().requests().size(), "sessionsAfterContinue").isEqualTo(approvedSessions);
+		}
+	}
+
+	/**
+	 * Verifies that a refusal whose reason lies outside the campaign's state shows no current decision. The campaign
+	 * is then still in the state that the host agent last saw, and the refusal's message says what to do, so a
+	 * current decision would only send the host agent back to a command or a question that it already had. The
+	 * cases are a confirmation from a session that has no sandbox, a confirmation with a certification scope that
+	 * the proposal does not support, and a revision request and the last resolution of a conflict while no request
+	 * server serves the session. Each is refused with its reason, starts no session and changes no file of the
+	 * campaign.
+	 *
+	 * @throws IOException             if the repository cannot be written or read
+	 * @throws CommandRefusedException if a command that the test expects to succeed is refused
+	 */
+	@Test
+	public void outsideRefusalShowsNoCurrentDecision() throws IOException, CommandRefusedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation());
+			String id = output(repository, List.of("start", "CLAUDE.md")).get("campaign").asString();
+			Map<String, String> proposed = contents(repository.directory(id));
+			int proposedSessions = repository.sessions().requests().size();
+			String noSandbox = "This session runs its commands outside a sandbox. Enable the sandbox, then run the " +
+				"command again.";
+			Map<String, Boolean> showsCurrent = new LinkedHashMap<>();
+
+			ObjectNode unsandboxed = output(repository.core(), () -> Optional.of(noSandbox), List.of("approve", id), 1);
+			ObjectNode unsupportedScope = output(repository, List.of("approve", id, "described"), 1);
+
+			requireThat(unsandboxed.get("message").asString(), "unsandboxedMessage").isEqualTo(noSandbox);
+			showsCurrent.put("approve without a sandbox", unsandboxed.has("current"));
+			requireThat(unsupportedScope.get("message").asString(), "scopeMessage").contains("revision feedback");
+			showsCurrent.put("approve with an unsupported scope", unsupportedScope.has("current"));
+			requireThat(contents(repository.directory(id)), "filesAfterConfirmations").isEqualTo(proposed);
+			requireThat(repository.sessions().requests().size(), "sessionsAfterConfirmations").
+				isEqualTo(proposedSessions);
+
+			output(repository, List.of("approve", id));
+			repository.scope().refuseLaunches(LAUNCH_REFUSAL);
+			Map<String, String> confirmed = contents(repository.directory(id));
+			int confirmedSessions = repository.sessions().requests().size();
+
+			ObjectNode revision = output(repository,
+				List.of("request-changes", id, "Exempt detailed safety explanations."), 1);
+
+			requireThat(revision.get("message").asString(), "revisionMessage").contains(LAUNCH_REFUSAL);
+			showsCurrent.put("request-changes without a request server", revision.has("current"));
+			requireThat(contents(repository.directory(id)), "filesAfterRevision").isEqualTo(confirmed);
+			requireThat(repository.sessions().requests().size(), "sessionsAfterRevision").isEqualTo(confirmedSessions);
+
+			repository.scope().allowLaunches();
+			pauseConflicts(repository, id);
+			output(repository, List.of("decide", id, "resolution_2"));
+			repository.scope().refuseLaunches(LAUNCH_REFUSAL);
+			Map<String, String> paused = contents(repository.directory(id));
+			int pausedSessions = repository.sessions().requests().size();
+
+			ObjectNode resolution = output(repository, List.of("decide", id, "resolution_1"), 1);
+
+			requireThat(resolution.get("message").asString(), "resolutionMessage").contains(LAUNCH_REFUSAL);
+			showsCurrent.put("last resolution without a request server", resolution.has("current"));
+			requireThat(contents(repository.directory(id)), "filesAfterResolution").isEqualTo(paused);
+			requireThat(repository.sessions().requests().size(), "sessionsAfterResolution").isEqualTo(pausedSessions);
+			// One comparison over every case, so that a failure names each refusal that shows a current decision
+			requireThat(showsCurrent, "showsCurrent").isEqualTo(Map.of("approve without a sandbox", false,
+				"approve with an unsupported scope", false, "request-changes without a request server", false,
+				"last resolution without a request server", false));
 		}
 	}
 

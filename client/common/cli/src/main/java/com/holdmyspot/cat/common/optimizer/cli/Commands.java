@@ -717,11 +717,7 @@ public final class Commands
 			if (e.reason() != null)
 				refusal.put("reason", e.reason().name().toLowerCase(Locale.ROOT));
 			if (e.current() != null)
-			{
-				ObjectNode current = currentDecision(e.current());
-				if (!runsAgain(current, args.getFirst()))
-					refusal.set("current", current);
-			}
+				refusal.set("current", currentDecision(e.current()));
 			out.println(json.writeValueAsString(refusal));
 			return 1;
 		}
@@ -871,8 +867,9 @@ public final class Commands
 
 	/**
 	 * Returns what a campaign permits now, as a refusal shows it: the campaign's {@code status}, identifier and
-	 * {@code continuation}, and the fields that the continuation tells the host agent to show, without the rest of
-	 * the report that {@code status} gives.
+	 * {@code continuation}, and the fields that the continuation tells the host agent to show, apart from the
+	 * {@code summary}. The summary is the campaign's whole report, which {@code status} returns to a caller that
+	 * needs it, so the continuation that the refusal shows names only the fields that the refusal holds.
 	 *
 	 * @param current the campaign's status
 	 * @return the JSON object
@@ -883,26 +880,18 @@ public final class Commands
 		ObjectNode decision = json.createObjectNode();
 		for (String field : List.of("status", "campaign"))
 			decision.set(field, status.path(field));
-		JsonNode continuation = status.path("continuation");
-		for (JsonNode field : continuation.path("show"))
-			decision.set(field.asString(), status.path(field.asString()));
+		ObjectNode continuation = ((ObjectNode) status.get("continuation")).deepCopy();
+		ArrayNode show = continuation.putArray("show");
+		for (JsonNode field : status.path("continuation").path("show"))
+		{
+			String name = field.asString();
+			if (name.equals("summary"))
+				continue;
+			decision.set(name, status.path(name));
+			show.add(name);
+		}
 		decision.set("continuation", continuation);
 		return decision;
-	}
-
-	/**
-	 * Returns whether what a campaign permits now is to run the command that was just refused. The refusal's reason
-	 * then lies outside the campaign's state, such as a request server that does not run, so a refusal that showed
-	 * this decision would tell the host agent to run the command again and be refused again for the same reason.
-	 *
-	 * @param current the campaign's current decision
-	 * @param refused the name of the refused command
-	 * @return {@code true} if the decision is to run a command of that name
-	 */
-	private static boolean runsAgain(JsonNode current, String refused)
-	{
-		// Only a continuation that runs a command names one
-		return current.path("continuation").path("command").path(0).asString("").equals(refused);
 	}
 
 	/**

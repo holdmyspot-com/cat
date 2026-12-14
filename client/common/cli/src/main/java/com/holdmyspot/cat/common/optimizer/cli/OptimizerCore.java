@@ -1432,23 +1432,24 @@ public final class OptimizerCore implements Core
 			scope.takeIgnoreNotice().ifPresent(notice -> notices.add(0, notice));
 			if (notices.isEmpty())
 				throw e;
-			throw new CommandRefusedException(e.getMessage() + "\n" + String.join("\n", notices), e, e.reason());
+			throw e.withNotices(notices);
 		}
 		scope.takeIgnoreNotice().ifPresent(notice -> notices.add(0, notice));
 		return result.withNotices(notices);
 	}
 
 	/**
-	 * Runs a command that changes a campaign, and adds the campaign's current decision to a refusal, so that the host
-	 * agent that sent a command which no longer applies follows what the campaign permits now instead of an earlier
-	 * result. The decision is read as {@code status} reads it, after the command released the campaign.
+	 * Runs a command that changes a campaign, and adds the campaign's current decision to a refusal that is a state
+	 * conflict, so that the host agent that sent a command which no longer applies follows what the campaign permits
+	 * now instead of an earlier result. The decision is read as {@code status} reads it, after the command released
+	 * the campaign.
 	 *
 	 * @param <E> the exception that the command throws besides refusals and I/O failures
 	 * @param subject the campaign's identifier, or the target of {@code start}
 	 * @param command the command
 	 * @return the command's result
 	 * @throws CommandRefusedException if the command is refused; the refusal carries the current decision of the
-	 *   campaign if the subject names one that this session can read
+	 *   campaign if it is a state conflict and the subject names a campaign that this session can read
 	 * @throws IOException if the command fails
 	 * @throws E if the command throws it
 	 */
@@ -1461,6 +1462,11 @@ public final class OptimizerCore implements Core
 		}
 		catch (CommandRefusedException e)
 		{
+			// After any other refusal, such as a request server that does not run, the campaign is as the host agent
+			// last saw it and still permits the refused command; its decision would send the host agent back to a
+			// command that is refused again for the same reason
+			if (!e.isStateConflict())
+				throw e;
 			Optional<CommandResult> current = currentDecision(subject, e);
 			if (current.isEmpty())
 				throw e;
@@ -1571,11 +1577,11 @@ public final class OptimizerCore implements Core
 		Header header = owner.header();
 		if (!owner.sessionId().equals(scope.sessionDirectory().sessionId()))
 		{
-			return new CommandRefusedException("Campaign " + header.id() + " for " + header.target() + " " +
+			return CommandRefusedException.stateConflict("Campaign " + header.id() + " for " + header.target() + " " +
 				ownership(owner) + " Use `status " + header.id() + "` to read it from here.");
 		}
 		String harness = header.harness().commandName();
-		return new CommandRefusedException("Campaign " + header.id() + " for " + header.target() +
+		return CommandRefusedException.stateConflict("Campaign " + header.id() + " for " + header.target() +
 			" was started by " + harness + " and can only be resumed there. Use `status " + header.id() +
 			"` to read it from here.");
 	}
@@ -2219,10 +2225,12 @@ public final class OptimizerCore implements Core
 		if (lock.isEmpty())
 		{
 			if (BackgroundDriver.owner(lockFile(id), scope.fileLocks(), scope.json()).isPresent())
-				throw new CommandRefusedException("A background driver holds campaign " + id +
+			{
+				throw CommandRefusedException.stateConflict("A background driver holds campaign " + id +
 					". Use `status` to see progress or `stop` to end it.");
-			throw new CommandRefusedException("Campaign " + id + " is running in another process. Wait for its " +
-				"slice to end, then try again, or use `status` and `stop`.");
+			}
+			throw CommandRefusedException.stateConflict("Campaign " + id + " is running in another process. Wait for " +
+				"its slice to end, then try again, or use `status` and `stop`.");
 		}
 		try
 		{
@@ -3947,8 +3955,8 @@ public final class OptimizerCore implements Core
 		requireActive(campaign);
 		if (campaign.isConfirmed() && !campaign.revisionRequested())
 		{
-			throw new CommandRefusedException("Campaign " + campaign.header().id() + " does not accept this command " +
-				"now: A contract is confirmed and no revision was requested");
+			throw CommandRefusedException.stateConflict("Campaign " + campaign.header().id() + " does not accept this " +
+				"command now: A contract is confirmed and no revision was requested");
 		}
 	}
 
@@ -3962,8 +3970,8 @@ public final class OptimizerCore implements Core
 	{
 		if (campaign.lifecycle() != Lifecycle.ACTIVE)
 		{
-			throw new CommandRefusedException("Campaign " + campaign.header().id() + " does not accept this command " +
-				"now: The campaign is " + campaign.lifecycle() + ", not ACTIVE");
+			throw CommandRefusedException.stateConflict("Campaign " + campaign.header().id() + " does not accept this " +
+				"command now: The campaign is " + campaign.lifecycle() + ", not ACTIVE");
 		}
 	}
 
@@ -3983,26 +3991,26 @@ public final class OptimizerCore implements Core
 	{
 		String campaign = loaded.header().id();
 		if (loaded.pending() instanceof PendingDecision.AssertionCheckFailure)
-			throw new CommandRefusedException(assertionChecksPaused(campaign));
+			throw CommandRefusedException.stateConflict(assertionChecksPaused(campaign));
 		if ((!loaded.isConfirmed() || loaded.revisionRequested()) && authorDraft(loaded).read().isPresent())
 		{
-			throw new CommandRefusedException("Run `start` to finish the proposal's assertion checks before " +
+			throw CommandRefusedException.stateConflict("Run `start` to finish the proposal's assertion checks before " +
 				"confirming it.");
 		}
 		if (loaded.pending() instanceof PendingDecision.PilotFailure)
 		{
-			throw new CommandRefusedException("Campaign " + campaign + " has no proposal to confirm yet. " +
+			throw CommandRefusedException.stateConflict("Campaign " + campaign + " has no proposal to confirm yet. " +
 				pilotPausedNotice(loaded));
 		}
 		if (loaded.pending() instanceof PendingDecision.ContractRevision)
 		{
-			throw new CommandRefusedException("Campaign " + campaign + " has no proposal to confirm yet. " +
+			throw CommandRefusedException.stateConflict("Campaign " + campaign + " has no proposal to confirm yet. " +
 				revisionPausedNotice(loaded));
 		}
 		if (loaded.pending() instanceof PendingDecision.LintPaused)
-			throw new CommandRefusedException(lintPausedNotice(loaded));
+			throw CommandRefusedException.stateConflict(lintPausedNotice(loaded));
 		ForkView fork = openFork(root, loaded);
-		DerivedProposal derived = stored(root, loaded).orElseThrow(() -> new CommandRefusedException(
+		DerivedProposal derived = stored(root, loaded).orElseThrow(() -> CommandRefusedException.stateConflict(
 			"Campaign " + campaign + " has no proposal to confirm. Run `request-changes` or `start` to derive one."));
 		if (!loaded.isConfirmed() || loaded.revisionRequested())
 		{
@@ -4010,8 +4018,8 @@ public final class OptimizerCore implements Core
 			if (lint.isEmpty() || !lint.get().passedAll(derived.contract().tests().stream().map(PromptTest::id).
 				toList()))
 			{
-				throw new CommandRefusedException("Campaign " + campaign + " cannot be confirmed until every prompt " +
-					"test passes lint. Run `start` to continue lint, which then runs the guard pilot.");
+				throw CommandRefusedException.stateConflict("Campaign " + campaign + " cannot be confirmed until every " +
+					"prompt test passes lint. Run `start` to continue lint, which then runs the guard pilot.");
 			}
 		}
 		List<String> missingExamples = derived.contract().tests().stream().
@@ -4346,13 +4354,13 @@ public final class OptimizerCore implements Core
 			PendingDecision.PromptCertificationUnavailable unavailable =
 				(PendingDecision.PromptCertificationUnavailable) loaded.pending();
 			String stop = new ChoiceItem(Choice.STOP, 0, false, 0).id();
-			throw new CommandRefusedException("Campaign " + campaign + " cannot be revised, because " +
+			throw CommandRefusedException.stateConflict("Campaign " + campaign + " cannot be revised, because " +
 				unavailable.outcome().label() + ", and its only choice is `" + stop + "`. To stop the campaign, run " +
 				"`decide " + campaign + " " + stop + "`.");
 		}
 		regressionScenarios(root);
 		ForkView fork = openFork(root, loaded);
-		DerivedProposal previous = stored(root, loaded).orElseThrow(() -> new CommandRefusedException(
+		DerivedProposal previous = stored(root, loaded).orElseThrow(() -> CommandRefusedException.stateConflict(
 			"Campaign " + campaign + " has no proposal to revise. Run `start` again to derive one."));
 		if (!loaded.isConfirmed())
 		{
@@ -4430,7 +4438,7 @@ public final class OptimizerCore implements Core
 		}
 		catch (IllegalStateException | IllegalArgumentException e)
 		{
-			throw new CommandRefusedException("Campaign " + id + " does not accept this command now: " +
+			throw CommandRefusedException.stateConflict("Campaign " + id + " does not accept this command now: " +
 				e.getMessage(), e);
 		}
 		return Optional.of(runHeld(root, id, lock, sliceStart));
@@ -4456,8 +4464,8 @@ public final class OptimizerCore implements Core
 	{
 		if (!campaign.choices().contains(choice))
 		{
-			throw new CommandRefusedException("Campaign " + campaign.header().id() + " does not accept this command " +
-				"now: The campaign does not offer " + choice + "; it offers " + campaign.choices());
+			throw CommandRefusedException.stateConflict("Campaign " + campaign.header().id() + " does not accept this " +
+				"command now: The campaign does not offer " + choice + "; it offers " + campaign.choices());
 		}
 	}
 
@@ -4686,7 +4694,8 @@ public final class OptimizerCore implements Core
 		if (loaded.lifecycle() != Lifecycle.ACTIVE ||
 			!(loaded.pending() instanceof PendingDecision.ConflictFound conflicts))
 		{
-			throw new CommandRefusedException("Campaign " + campaign + " does not offer a conflict resolution now.");
+			throw CommandRefusedException.stateConflict("Campaign " + campaign +
+				" does not offer a conflict resolution now.");
 		}
 		List<Integer> chosen;
 		try
@@ -4695,7 +4704,7 @@ public final class OptimizerCore implements Core
 		}
 		catch (IllegalArgumentException e)
 		{
-			throw new CommandRefusedException("Campaign " + campaign + " does not offer resolution_" +
+			throw CommandRefusedException.stateConflict("Campaign " + campaign + " does not offer resolution_" +
 				resolution + ": " + e.getMessage(), e);
 		}
 		if (chosen.size() == conflicts.conflicts().size())
@@ -4848,7 +4857,7 @@ public final class OptimizerCore implements Core
 		}
 		catch (IllegalStateException | IllegalArgumentException e)
 		{
-			throw new CommandRefusedException("Campaign " + id + " does not accept this command now: " +
+			throw CommandRefusedException.stateConflict("Campaign " + id + " does not accept this command now: " +
 				e.getMessage(), e);
 		}
 		Campaign applied = require(scope.store(), id, true);
