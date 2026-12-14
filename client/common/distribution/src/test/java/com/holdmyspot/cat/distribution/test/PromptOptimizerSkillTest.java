@@ -161,9 +161,10 @@ public final class PromptOptimizerSkillTest
 	}
 
 	/**
-	 * Verifies that the skill tells an agent whose {@code start} returns {@code running} before a lint repair round to
-	 * show the summary, which names the prompt test that the contract author is revising and why, and to run the same
-	 * command again, which starts the round, and to ask the user nothing until lint and the guard pilot end.
+	 * Verifies that the skill tells an agent whose result names no proposal and continues through {@code start}, as
+	 * before a lint repair round, to show the summary, which names the prompt test that the contract author is
+	 * revising and why, to run the command that the result names, which starts the round, and to ask the user nothing
+	 * until lint and the guard pilot end.
 	 *
 	 * @throws IOException if the skill cannot be read
 	 */
@@ -185,11 +186,11 @@ public final class PromptOptimizerSkillTest
 		requireThat(end, "confirmEnd").isGreaterThan(start);
 		String confirm = body.substring(start, end);
 		requireThat(confirm, "confirm").
-			contains("has `status` `running` and no `proposal_file`").
-			contains("lint or the guard pilot is not finished").
+			contains("When a result names no proposal and its `continuation` runs `start <target>`").
+			contains("that command continues lint or the guard pilot").
 			contains("before a lint repair round, which prompt test the contract author is revising and why").
-			contains("then run `start <target>` again with the same arguments").
-			contains("the proposal is shown once lint and the pilot end");
+			contains("then run `continuation.command` with the same tool timeout as `continue`").
+			contains("Ask the user nothing for such a result: the proposal is shown once lint and the pilot end");
 	}
 
 	/**
@@ -264,13 +265,14 @@ public final class PromptOptimizerSkillTest
 	}
 
 	/**
-	 * Verifies that the skill's run step says that a {@code running} result of a command that confirms the contract
-	 * is step 2's lint or guard pilot, which {@code start} continues.
+	 * Verifies that the skill's run step tells an agent to run the command that the result's continuation names,
+	 * which is {@code continue} for a confirmed campaign and {@code start} while the lint, guard pilot or proposal of
+	 * the confirmation step is unfinished, and not to replace one with the other.
 	 *
 	 * @throws IOException if the skill cannot be read
 	 */
 	@Test
-	public void runStepNamesLintAsUnfinishedStepTwo() throws IOException
+	public void runStepRunsNamedCommand() throws IOException
 	{
 		// Requirement: R-I98
 		List<URL> bodies = Collections.list(PromptOptimizerSkillTest.class.getClassLoader().
@@ -286,7 +288,10 @@ public final class PromptOptimizerSkillTest
 		int end = body.indexOf("4. **Decide.**", start);
 		requireThat(end, "runEnd").isGreaterThan(start);
 		requireThat(body.substring(start, end), "run").
-			contains("is step 2's lint or guard pilot, which `start` continues.");
+			contains("while the result's `continuation` names a command, run that command").
+			contains("`continue <campaign>` for a confirmed campaign and `start <target>` while step 2's lint, guard " +
+				"pilot or proposal is unfinished").
+			contains("Do not replace one with the other.");
 	}
 
 	/**
@@ -312,6 +317,151 @@ public final class PromptOptimizerSkillTest
 				"which prompt certification scope would you like to confirm?\"").
 			contains("The feedback question when confirmation is unavailable is \"What feedback, if any, would you " +
 				"like CAT to incorporate?\" Put it on its own final line");
+	}
+
+	/**
+	 * Verifies that the skill tells an agent to take what it does after every command from the latest result's
+	 * continuation: to show the fields that the continuation names, to run only the command that it names, and
+	 * otherwise to ask, wait, resume the owner or report. The skill no longer selects a step from a status, from the
+	 * absence of a proposal or from a summary's wording.
+	 *
+	 * @throws IOException if the skill cannot be read
+	 */
+	@Test
+	public void followsContinuationOfLatestResult() throws IOException
+	{
+		String body = firstUse();
+		String workflow = step(body, "## Workflow", "1. **Start.**");
+		requireThat(workflow, "workflow").
+			contains("After every command, do what the latest result's `continuation` says.").
+			contains("Never choose the next command from `status`, `summary`, `message` or a result that you remember").
+			contains("Show the user each field that `continuation.show` names, in that order").
+			contains("`\"run\"`: run `continuation.command` with exactly its arguments").
+			contains("In background mode, append `--background` and nothing else.").
+			contains("`\"ask\"` with `decision` `\"contract_confirmation\"` or `\"contract_feedback\"`: " +
+				"follow step 2.").
+			contains("`\"ask\"` with `decision` `\"choice\"` or `\"direction\"`: follow step 4.").
+			contains("`\"wait\"`: follow step 5.").
+			contains("`\"resume_owner\"`: another session owns the campaign.").
+			contains("Run no command that advances or changes the campaign from this session.").
+			contains("`\"report\"`: follow step 6.");
+		requireThat(body, "body").
+			contains("continue the campaign without the user's answer only by the command that the result's " +
+				"`continuation` names").
+			doesNotContain("that its `status` selects").
+			doesNotContain("the new result's `status`").
+			doesNotContain("Follow its status").
+			doesNotContain("has `status` `running` and no `proposal_file`").
+			doesNotContain("While the summary says");
+		requireThat(step(body, "5. **Busy.**", "6. **Report.**"), "busy").
+			contains("When the `continuation` says to wait, another process is running the campaign.").
+			contains("Run no command for the campaign except `status`, or `stop` when the user asks to stop it.");
+		requireThat(step(body, "6. **Report.**", "To stop a campaign"), "report").
+			contains("the campaign has reached an outcome and no command continues it");
+	}
+
+	/**
+	 * Verifies that the skill tells an agent that reads a campaign's state for the user to show it and stop, without
+	 * running the command that the result names.
+	 *
+	 * @throws IOException if the skill cannot be read
+	 */
+	@Test
+	public void statusRequestDoesNotAdvance() throws IOException
+	{
+		String body = firstUse();
+		requireThat(step(body, "## Workflow", "1. **Start.**"), "workflow").
+			contains("When a result answers the user's request for a campaign's state or progress, show the named " +
+				"fields and stop: do not run `continuation.command`.");
+		requireThat(body, "body").
+			contains("To show a campaign's state without advancing it, run `status <campaign>` or `status <target>`, " +
+				"which changes nothing, and stop after showing its fields");
+	}
+
+	/**
+	 * Verifies that the skill tells an agent whose command is refused with the campaign's current decision, as a
+	 * choice that the campaign no longer offers is, to show the refusal's message and to follow that decision instead
+	 * of sending the choice again, and to stop after a refusal that shows no current decision.
+	 *
+	 * @throws IOException if the skill cannot be read
+	 */
+	@Test
+	public void staleChoiceFollowsCurrentDecision() throws IOException
+	{
+		String body = firstUse();
+		requireThat(step(body, "## Workflow", "1. **Start.**"), "workflow").
+			contains("When that result holds `current`, `current` is the campaign's decision now: follow it as the " +
+				"latest result").
+			contains("Otherwise stop, unless this skill explicitly says how to continue after that result.");
+		requireThat(step(body, "4. **Decide.**", "5. **Busy.**"), "decide").
+			contains("A choice is stale when the campaign no longer offers it.").
+			contains("show the refusal's `message`, then follow `current` instead of sending the choice again").
+			contains("After `decide` or `request-changes`, follow the new result's `continuation`.");
+	}
+
+	/**
+	 * Verifies that the skill tells an agent that lost a campaign's latest result, such as after a compaction, to
+	 * read the campaign's state with {@code status} and follow its continuation, and never to act on a result, a
+	 * proposal or a question that it remembers.
+	 *
+	 * @throws IOException if the skill cannot be read
+	 */
+	@Test
+	public void recoversFromStatusAfterContextLoss() throws IOException
+	{
+		String body = firstUse();
+		String recovery = body.substring(body.indexOf("When the session that drove a campaign is gone"));
+		requireThat(recovery, "recovery").
+			contains("or this conversation no longer shows the campaign's latest result").
+			contains("including after a context reset, a compaction, a crash or a killed session, run " +
+				"`status <campaign>`, or `status <target>` when the campaign's identifier is lost, and follow its " +
+				"`continuation`").
+			contains("Do not act on a result, a proposal or a question that you remember").
+			contains("the `continuation` runs the command that shows it again").
+			contains("Never discard the campaign or start a new one for the same target merely because the earlier " +
+				"session ended.");
+	}
+
+	/**
+	 * Verifies that the skill tells an agent to take the question that ends a proposal reply from the result's
+	 * decision: the confirmation question with the prompt certification scopes when confirmation is offered, and the
+	 * feedback question, without an offer of confirmation, when it is unavailable.
+	 *
+	 * @throws IOException if the skill cannot be read
+	 */
+	@Test
+	public void finalQuestionFollowsDecision() throws IOException
+	{
+		String confirm = step(firstUse(), "2. **Confirm the contract.**", "3. **Run.**");
+		requireThat(confirm, "confirm").
+			contains("The result's `continuation.decision` says which question ends the reply").
+			contains("with `\"contract_confirmation\"`, confirmation is offered, so end with the prompt " +
+				"certification scope choices and their question below").
+			contains("with `\"contract_feedback\"`, confirmation is unavailable, so offer no confirmation and end " +
+				"with the feedback question below");
+	}
+
+	/**
+	 * Verifies that each harness's {@code SKILL.md} tells an agent whose background command ended to read the
+	 * campaign's state and follow its continuation.
+	 *
+	 * @throws IOException if the skill cannot be read
+	 */
+	@Test
+	public void wrappersFollowContinuationOnExitNotice() throws IOException
+	{
+		List<URL> wrappers = Collections.list(PromptOptimizerSkillTest.class.getClassLoader().
+			getResources("skills/prompt-optimizer/SKILL.md"));
+		requireThat(wrappers, "wrappers").size().isEqualTo(2);
+		for (URL wrapper : wrappers)
+		{
+			try (InputStream in = wrapper.openStream())
+			{
+				String text = new String(in.readAllBytes(), UTF_8).replaceAll("\\s+", " ");
+				requireThat(text, "text").withContext(wrapper, "wrapper").
+					contains("On the exit notice call `status` and follow its `continuation`.");
+			}
+		}
 	}
 
 	/**

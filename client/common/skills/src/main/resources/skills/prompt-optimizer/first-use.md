@@ -13,6 +13,10 @@
 	target unless the user chooses.
 - Start a new campaign with the user's choice of evaluation harnesses and continue an existing campaign with its
 	recorded choice. If the user has yet to choose for a new campaign, ask and wait for their answer before starting it.
+- After every launcher result, including one read after a pause, a refusal or a context reset, continue the
+	campaign without the user's answer only by the command that the result's `continuation` names, and otherwise
+	ask the user, wait, report or point to the owning session as it says, so that no command runs because of a
+	status, a summary or a result that the agent remembers.
 
 ## Evaluation harnesses
 
@@ -22,7 +26,7 @@ selected. For an existing campaign, use its recorded selection.
 
 If the user omitted the selection and the conversation leaves it unclear whether they are starting or continuing a
 campaign, call `status <target>`. A result with `lifecycle` `active` or `cancelled` identifies a campaign that
-can continue. Follow its status and any notice that directs you to resume its owning session. A result with
+can continue. Follow its `continuation` as the Workflow section describes. A result with
 `lifecycle` `finished` or `closed`, a prompt certification history with a null `campaign`, or a refusal with
 `reason` `no_campaign_or_certification_record` lets you proceed with the new campaign procedure. For any other
 refusal or error, show its `message` and stop.
@@ -56,8 +60,27 @@ as the end of this skill describes for a session that is gone.
 ## Workflow
 
 Run the launcher that this skill's `SKILL.md` names. Each command prints one JSON object. Exit code 0 means its `status`
-is the campaign's state. Exit code 1 or 2 means a refusal, an error or invalid input; show its `message` to the user
-and stop, unless this skill explicitly says how to continue after that result.
+is the campaign's state. Exit code 1 or 2 means a refusal, an error or invalid input; show its `message` to the user.
+When that result holds `current`, `current` is the campaign's decision now: follow it as the latest result, as the
+next paragraph describes. Otherwise stop, unless this skill explicitly says how to continue after that result.
+
+Every result with exit code 0 holds a `continuation`, which the launcher derives from the campaign's stored state
+and from the session that asks. After every command, do what the latest result's `continuation` says. Never choose
+the next command from `status`, `summary`, `message` or a result that you remember, and never repeat a command
+because an earlier result named it. Show the user each field that `continuation.show` names, in that order, as the
+step for its `operation` says, then act on the `operation`:
+
+- `"run"`: run `continuation.command` with exactly its arguments, in the execution mode below, and ask the user
+	nothing first. In background mode, append `--background` and nothing else. Step 3 describes these runs.
+- `"ask"` with `decision` `"contract_confirmation"` or `"contract_feedback"`: follow step 2.
+- `"ask"` with `decision` `"choice"` or `"direction"`: follow step 4.
+- `"wait"`: follow step 5.
+- `"resume_owner"`: another session owns the campaign. Show the named fields, which say how to resume that
+	session, and stop. Run no command that advances or changes the campaign from this session.
+- `"report"`: follow step 6.
+
+When a result answers the user's request for a campaign's state or progress, show the named fields and stop: do
+not run `continuation.command`.
 
 For requests about an existing campaign, use the status, stop or acceptance procedure below as the request
 requires. Do not start another campaign to answer such a request.
@@ -170,16 +193,19 @@ and start time, a second `continue` is `busy`, and a refusal of `request-changes
 	one-paragraph update shortens the proposal or comes before it. Asking the question is this skill's own procedure,
 	not an escalation of a choice and not an interruption of the skill, even when the proposal lists conflicts or says
 	that prompt certification is unavailable. When the result also holds a `message`, show the `message` after the proposal. If
-	the result holds a `message` but no `proposal_file`, show the `message`.
+	the result holds a `message` but no `proposal_file`, show the `message`. The result's `continuation.decision`
+	says which question ends the reply: with `"contract_confirmation"`, confirmation is offered, so end with the
+	prompt certification scope choices and their question below; with `"contract_feedback"`, confirmation is
+	unavailable, so offer no confirmation and end with the feedback question below. The bullets below say what to
+	explain in either case.
 	- The proposal's `Evaluated assertions` section explains why each assertion is left to the evaluator. If a built-in tool
 		could decide one, include that in the user's feedback for `request-changes`.
-	- When the result of `start`, `request-changes` or `decide <campaign> retry` has `status` `running` and no
-		`proposal_file`, lint or the guard pilot is not finished: each runs in slices, and this result ends one. Show its
-		`summary`, which says how many of their trials are decided or, before a lint repair round, which prompt test the
-		contract author is revising and why, then run `start <target>` again with the same arguments and the same tool
-		timeout as `continue`, and repeat this step with its result. The launcher keeps the trials that lint and the pilot
-		decided and runs only the others. Do not run `continue` for it. Ask the user nothing while `status` is `running`:
-		the proposal is shown once lint and the pilot end.
+	- When a result names no proposal and its `continuation` runs `start <target>`, that command continues lint or
+		the guard pilot, each of which runs in slices, or shows the proposal that waits. Show the result's `summary`,
+		which says how many of their trials are decided or, before a lint repair round, which prompt test the contract
+		author is revising and why, then run `continuation.command` with the same tool timeout as `continue`, and repeat
+		this step with its result. The launcher keeps the trials that lint and the pilot decided and runs only the
+		others. Ask the user nothing for such a result: the proposal is shown once lint and the pilot end.
 	- When the proposal has a "Blocked edits" section with entries, show each blocked edit after the proposal with its
 		requirements, `path`, resolved target, limit and edit, and say that CAT cannot make the edit, that confirming
 		does not make its file editable, and that no answer of the user's makes a file outside the project editable. Do
@@ -236,14 +262,17 @@ and start time, a second `continue` is `busy`, and a refusal of `request-changes
 		`latest_versions` or, for cells that the user described and confirmed, `described`. When the user confirms
 		without choosing, run `approve <campaign>`, which certifies `weakest_cell`.
 	- Never confirm on the user's behalf, and never choose cells other than `weakest_cell` on the user's behalf.
-3. **Run.** Use the execution mode above. `approve` always runs in the foreground, without `--background`. While the
-	`status` of the result of `approve` or `continue` is `running` in foreground mode, run `continue <campaign>` again.
-	After each run, show the user its `summary`, and its `message` when it has one: while a test revision's guard pilot
-	is unfinished, the `message` says how many of its trials are decided. (A `running` result of `start`,
-	`request-changes` or `decide <campaign> retry` is step 2's lint or guard pilot, which `start` continues.)
-4. **Decide.** When `status` is `awaiting_user` and `proposal_file` is null, show the `summary` and each choice's
+3. **Run.** Use the execution mode above. `approve` always runs in the foreground, without `--background`. In
+	foreground mode a command ends after one slice: while the result's `continuation` names a command, run that
+	command, which is `continue <campaign>` for a confirmed campaign and `start <target>` while step 2's lint, guard
+	pilot or proposal is unfinished. Do not replace one with the other. After each run, show the user its `summary`,
+	and its `message` when it has one: while a test revision's guard pilot is unfinished, the `message` says how many
+	of its trials are decided.
+4. **Decide.** When the `continuation` asks for a `"choice"` or a `"direction"`, show the `summary` and each choice's
 	`label` with its `description` when present, then ask the user to choose. Never choose on the user's behalf.
-	- When the pause offers no `choices`, such as an infrastructure failure, show the user its pending text verbatim, including the way forward that the text names, and act on that way forward only after the user answers.
+	- When the pause offers no `choices`, which the `decision` `"direction"` marks, such as an infrastructure failure,
+		show the user its pending text verbatim, including the way forward that the text names, and act on that way
+		forward only after the user answers.
 	- Pass the chosen entry of `choices` as `decide <campaign> <id>`. Add `--attempt <attempt>` when the entry has an
 		`attempt`. For `more_evidence`, ask the user for a review point above the entry's `review_point_above` and add
 		`--review-point <N>`. A review point is the trial count at which the campaign next pauses the entry's category
@@ -262,22 +291,22 @@ and start time, a second `continue` is `busy`, and a refusal of `request-changes
 		`continue_development`, which runs 5 more rounds for the stalled tests, `keep_improvement` only when `choices`
 		lists it (pass its `attempt` as `--attempt`), and `stop`. The user may also describe a change to the contract;
 		pass it as `request-changes <campaign> <feedback>`.
-	- When the chosen entry is `retry` on a guard pilot pause (the summary says a guard pilot trial ran without an
-		outcome), the result of `decide` names a proposal file or has `status` `running` while the guard pilot is
-		unfinished: continue with step 2.
 	- For a contract revision pause (the summary says the contract author could not derive the contract revision, or
 		that a contract revision is being derived from the feedback that the campaign kept), show the `summary` in full.
 		CAT already retried the derivation 3 times. The campaign kept the user's feedback, and the choices are `retry`,
 		which derives the revision again from that feedback, and `stop`. The user may also give other feedback; pass it
-		as `request-changes <campaign> <feedback>`. After `retry` or `request-changes`, continue with step 2. While the
-		summary says that a revised contract waits for confirmation, run `start <target>` to show its proposal, then ask
-		for confirmation or feedback as in step 2.
-	- Continue with the step that the new result's `status` selects.
-5. **Busy.** When `status` is `busy`, another process is running the campaign. Show the `summary` and stop.
-6. **Report.** For any other `status`, the campaign has reached an outcome. Show the `summary` in full, including its
-	outcome, claim and limitations, and any `delivery_result`. The user reviews delivered changes with Git; never commit
-	them. If `choices` lists `resume`, show that choice too; when the user selects it or has already asked to resume,
-	run `decide <campaign> resume` in the execution mode above and follow the new result's `status`.
+		as `request-changes <campaign> <feedback>`.
+	- A choice is stale when the campaign no longer offers it. The launcher refuses it and its refusal holds the
+		campaign's decision now in `current`: show the refusal's `message`, then follow `current` instead of sending the
+		choice again.
+	- After `decide` or `request-changes`, follow the new result's `continuation`.
+5. **Busy.** When the `continuation` says to wait, another process is running the campaign. Show the `summary` and
+	stop. Run no command for the campaign except `status`, or `stop` when the user asks to stop it.
+6. **Report.** When the `continuation` says to report, the campaign has reached an outcome and no command continues
+	it. Show the `summary` in full, including its outcome, claim and limitations, and any `delivery_result`. The user
+	reviews delivered changes with Git; never commit them. If `choices` lists `resume`, show that choice too; when the
+	user selects it or has already asked to resume, run `decide <campaign> resume` in the execution mode above and
+	follow the new result's `continuation`.
 
 To stop a campaign that the user asks to stop, run `stop <campaign>`. When the user asks to accept or apply the
 campaign's improved prompt without waiting for prompt certification, that request is the user's choice of
@@ -286,10 +315,13 @@ lists it, then run `decide <campaign> accept_without_prompt_certification`, and 
 the launcher's delivery writes a candidate into the target: never write one into it yourself, from the campaign's
 files or in any other way, and when `choices` lists no `accept_without_prompt_certification`, show the `summary` and tell the
 user that CAT offers no acceptance now. To show a campaign's state without advancing it, run `status <campaign>` or
-`status <target>`. For a target that has no resumable campaign, `status <target>`
+`status <target>`, which changes nothing, and stop after showing its fields as the Workflow section says. For a
+target that has no resumable campaign, `status <target>`
 reports the target's delivered prompt certification, if any, instead; show its `summary`.
 
-When the session that drove a campaign is gone, including after a context reset, crash or killed session, run
-`status <campaign>` and continue with the workflow step that its `status` selects. Show any notice that directs you
-to resume the campaign's owning session and follow it before advancing the campaign. Never discard the campaign or
-start a new one for the same target merely because the earlier session ended.
+When the session that drove a campaign is gone, or this conversation no longer shows the campaign's latest result,
+including after a context reset, a compaction, a crash or a killed session, run `status <campaign>`, or
+`status <target>` when the campaign's identifier is lost, and follow its `continuation`. Do not act on a result, a
+proposal or a question that you remember: when a proposal waits for the user, the `continuation` runs the command
+that shows it again. Never discard the campaign or start a new one for the same target merely because the earlier
+session ended.
