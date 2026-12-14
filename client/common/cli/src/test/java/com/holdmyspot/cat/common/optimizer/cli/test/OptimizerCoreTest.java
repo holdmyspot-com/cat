@@ -13618,7 +13618,7 @@ public final class OptimizerCoreTest
 	 * @throws InterruptedException    if the thread is interrupted while a command runs
 	 */
 	@Test(dataProvider = "commandsAfterCampaignEnds")
-	public void commandJudgedOnStateUnderLock(List<String> command, String reason)
+	public void commandRefusedOnStateUnderLock(List<String> command, String reason)
 		throws IOException, CommandRefusedException, InterruptedException
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories())
