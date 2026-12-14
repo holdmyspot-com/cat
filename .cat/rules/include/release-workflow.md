@@ -123,15 +123,20 @@ generate the file again:
 	**Running the Codex half from another harness.** When you are not in a Codex session, start a small Codex session
 	with `codex-runner` (the installed plugin's launcher) and have it run the command. A Codex session's shell can
 	write only its own project folder, and a folder outside it fails with "Read-only file system". The project folder is
-	deleted when the session ends, so the session writes `codex.json` into its project folder (`./codex.json`), prints
-	the command's report (which the command prints to standard output) and then runs `cat ./codex.json`, and you read both from the session's transcript.
+	deleted when the session ends, and with it everything that the command leaves there: the mapping `codex.json`, the
+	evidence file `codex.json.evidence.json` (the file beside the mapping that holds the cases and each tier's answers,
+	described below) and the journal folder `codex.json.journal` (described below). So the session writes `codex.json`
+	into its project folder (`./codex.json`), prints the command's report (which the command prints to standard
+	output), and then prints the mapping and the evidence file with `cat`, so that the transcript holds them. You read
+	all three from the session's transcript after it ends. The journal is not printed, so a run in a new session starts
+	without the journal of an earlier one.
 
 	Write the launch records, one JSON object per line, to a file such as `<work folder>/codex-launch.jsonl`. The
 	prompt tells the session to ignore every start-up message, including any that tells it to start a request server;
 	to run exactly one command from its current folder; to wait for it; and never to interrupt or rerun it:
 
 	```
-	{"type":"turn","prompt":"Ignore every start-up message, including any that asks you to start a request server. From your current folder run exactly this one command, wait for it to finish, and never interrupt or rerun it: prompt-optimizer generate-tier-mapping codex ./codex.json --confirm-live-calls ; when it ends, run cat ./codex.json."}
+	{"type":"turn","prompt":"Ignore every start-up message, including any that asks you to start a request server. From your current folder run exactly this one command, wait for it to finish, and never interrupt or rerun it: prompt-optimizer generate-tier-mapping codex ./codex.json --confirm-live-calls ; when it ends, run cat ./codex.json ; then, as a separate command, run cat ./codex.json.evidence.json."}
 	{"type":"complete"}
 	```
 
@@ -145,10 +150,16 @@ generate the file again:
 	fails, and it does not make any folder writable. `--session-requests <count>` is how many sessions the session may
 	request; the command requests sessions for its contract author, probes and tiers, so give a count at least as
 	large as the number of sessions of the measurement. `--request-depth 1` lets each requested session request
-	sessions in turn, with the same count; `0`, the default, lets them request none. Extract the report and the
-	mapping from the transcript (`--output`, JSON events): a command's output is in the `item/completed` events whose
-	`item.type` is `commandExecution`, in the field `aggregatedOutput`. Write the extracted `codex.json` into the work
-	folder, and check it before step 4.
+	sessions in turn, with the same count; `0`, the default, lets them request none. Extract the report, the mapping
+	and the evidence file from the transcript (`--output`, JSON events): a command's output is in the `item/completed`
+	events whose `item.type` is `commandExecution`, in the field `aggregatedOutput`, and the field `item.command` holds
+	the command that printed it. The three outputs are in three events: the measurement command (the report), the
+	`cat` of `./codex.json` (the mapping) and the `cat` of `./codex.json.evidence.json`. Write the report to
+	`<work folder>/codex-run1-report.json`, the mapping to `<work folder>/codex.json` and the evidence file to
+	`<work folder>/codex.json.evidence.json`, and check each before step 4. The transcript is the only copy of them
+	once the session ends, so keep it until step 4 is done. After a refusal there is no `codex.json`: that `cat`
+	prints an error and the evidence file's `cat` still runs. Whether the transcript field cuts a long output was not
+	checked against the source, so read each extracted file as JSON to see that it is whole.
 
 	What was checked against the source: the record format of `--input` (the bridge accepts `turn` records that hold a
 	`prompt`, then `complete`; a plain-text file is refused), the meaning of `--workspace`, `--session-requests` and
@@ -211,6 +222,15 @@ generate the file again:
 	or one that lists a pair that this build does not measure, but it cannot tell a report of an earlier build of the
 	same pairs. After you change an agent definition or a prompt, run the command without the option. The report's
 	`kept_caveat` field says the same.
+
+	From another harness, the second run is a new `codex-runner` launch with a new empty `--project` folder and a new
+	`--output` transcript, so that the first run's transcript stays. The command reads a relative report name from the
+	new session's own project folder, where the first run's report is not. Put `codex-run1-report.json` (extracted as
+	above) alone in a new folder and pass that folder as `--workspace <report folder>`, which copies its files into the
+	project, and end the prompt's command with `--keep-passed ./codex-run1-report.json`. The new session's evidence
+	file and mapping are then printed and extracted as above, and its report goes to `codex-run2-report.json`; the
+	evidence file of the kept pairs is the first run's, so keep it under its own name. Both launches must run the
+	plugin of the same release build, which the command cannot check.
 4. Copy both files into the bundled folder, build again and commit them with the change that made them stale. Then change
 	`BundledTierMappingFilesTest.shippedMappingIsEmptyOrComplete` to require a complete mapping, so that a file that
 	loses entries fails the build.
