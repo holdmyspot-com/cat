@@ -703,8 +703,12 @@ public final class Commands
 		}
 		try
 		{
-			CommandResult result = dispatch(command);
-			out.println(render(result));
+			ObjectNode result = node(dispatch(command));
+			// `status` only reads the campaign, so its caller did not ask to advance it: the host agent must be able to
+			// tell what the campaign permits from what the command it ran asks it to do next
+			if (command instanceof Command.Status)
+				((ObjectNode) result.get("continuation")).put("informational", true);
+			out.println(json.writeValueAsString(result));
 			return 0;
 		}
 		catch (CommandRefusedException e)
@@ -967,6 +971,9 @@ public final class Commands
 	 * Sets a result's {@code continuation}: the operation that the host agent may do next, the command that it runs
 	 * or the decision that it asks the user for, and under {@code show} the names of the result's fields that it shows
 	 * the user, in the order in which it shows them. A field that holds nothing to show is not named.
+	 * <p>
+	 * Its {@code informational} is {@code false}: the continuation is what the command that returns it asks the host
+	 * agent to do next. Only the result of {@code status}, which did not act on the campaign, reports {@code true}.
 	 *
 	 * @param root the result's JSON object, which holds the fields to show
 	 * @param continuation what the host agent may do next
@@ -984,6 +991,7 @@ public final class Commands
 			};
 		};
 		ObjectNode node = continuation.toJson(json);
+		node.put("informational", false);
 		ArrayNode show = node.putArray("show");
 		for (String field : fields)
 		{

@@ -13155,11 +13155,39 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Returns whether a result's continuation only informs the host agent of what the campaign permits, after
+	 * requiring that the continuation says so one way or the other.
+	 *
+	 * @param result a command's output, or the current decision that a refusal shows
+	 * @return {@code true} if the continuation is information, or {@code false} if it is what the host agent does next
+	 */
+	private static boolean informational(JsonNode result)
+	{
+		JsonNode informational = result.path("continuation").path("informational");
+		requireThat(informational.isBoolean(), "isBoolean").
+			withContext(result.path("continuation").toString(), "continuation").isTrue();
+		return informational.asBoolean();
+	}
+
+	/**
+	 * Returns the continuation that {@code status} gives for a campaign whose state a command left as its result
+	 * describes: the same operation, command, decision and fields to show, marked as information.
+	 *
+	 * @param advanced the output of a command that advances the campaign
+	 * @return the continuation
+	 */
+	private static JsonNode informationOf(ObjectNode advanced)
+	{
+		requireThat(informational(advanced), "advancedInformational").isFalse();
+		return ((ObjectNode) advanced.get("continuation")).deepCopy().put("informational", true);
+	}
+
+	/**
 	 * Verifies that two results that both report {@code running} name different commands, each derived from the
 	 * campaign's stored state: a slice of lint before confirmation continues through {@code start} with the target,
 	 * and a slice of a confirmed campaign continues through {@code continue} with the campaign. Running the named
-	 * command advances the campaign, and a {@code status} request names the same command while it changes nothing
-	 * and starts no session.
+	 * command advances the campaign, and a {@code status} request names the same command as information, not as
+	 * what the host agent does next, while it changes nothing and starts no session.
 	 * <p>
 	 * One campaign is taken through lint, confirmation and a development slice by the public commands, because the
 	 * two results are two states of the same stored campaign. A manual clock ends the slices without a wall-clock
@@ -13186,7 +13214,7 @@ public final class OptimizerCoreTest
 			Map<String, String> lintFiles = contents(repository.directory(id));
 			int lintSessions = repository.sessions().requests().size();
 			ObjectNode lintStatus = output(repository, List.of("status", id));
-			requireThat(lintStatus.get("continuation"), "lintStatusContinuation").isEqualTo(lint.get("continuation"));
+			requireThat(lintStatus.get("continuation"), "lintStatusContinuation").isEqualTo(informationOf(lint));
 			requireThat(contents(repository.directory(id)), "filesAfterLintStatus").isEqualTo(lintFiles);
 			requireThat(repository.sessions().requests().size(), "sessionsAfterLintStatus").isEqualTo(lintSessions);
 
@@ -13211,10 +13239,54 @@ public final class OptimizerCoreTest
 			int developmentSessions = repository.sessions().requests().size();
 			ObjectNode developmentStatus = output(repository, List.of("status", id));
 			requireThat(developmentStatus.get("continuation"), "developmentStatusContinuation").
-				isEqualTo(development.get("continuation"));
+				isEqualTo(informationOf(development));
 			requireThat(contents(repository.directory(id)), "filesAfterDevelopmentStatus").isEqualTo(developmentFiles);
 			requireThat(repository.sessions().requests().size(), "sessionsAfterDevelopmentStatus").
 				isEqualTo(developmentSessions);
+		}
+	}
+
+	/**
+	 * Verifies that {@code status} does not tell a host agent to run {@code start} for a campaign whose lint is
+	 * unfinished. The slice of {@code start} that left lint unfinished names {@code start} with the target as what the
+	 * host agent does next. {@code status}, by the campaign's identifier and by its target, names the same command only
+	 * as information about what the campaign permits, so a host agent that reads the campaign's state after it lost its
+	 * conversation is not instructed to advance lint. {@code status} changes no file of the campaign and starts no
+	 * session. The current decision that a refused choice shows is not information: the refused command asked to
+	 * advance the campaign.
+	 * <p>
+	 * A manual clock ends the slice without a wall-clock wait.
+	 *
+	 * @throws IOException             if the repository cannot be written or read
+	 * @throws CommandRefusedException if the project is not a Git repository
+	 */
+	@Test
+	public void statusInformsWithoutInstructing() throws IOException, CommandRefusedException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> derivation(output -> output.putArray("scope_conditions")));
+			repository.sessions().sessionDuration(Duration.ofSeconds(30));
+			ObjectNode lint = output(repository, List.of("start", "CLAUDE.md", "--max-concurrency", "1"));
+			String id = lint.get("campaign").asString();
+			requireThat(command(lint), "lintCommand").isEqualTo(List.of("start", "CLAUDE.md"));
+			requireThat(informational(lint), "lintInformational").isFalse();
+			Map<String, String> before = contents(repository.directory(id));
+			int sessions = repository.sessions().requests().size();
+
+			for (String subject : List.of(id, "CLAUDE.md"))
+			{
+				ObjectNode status = output(repository, List.of("status", subject));
+
+				requireThat(informational(status), "statusInformational").withContext(subject, "subject").isTrue();
+				requireThat(command(status), "statusCommand").withContext(subject, "subject").isEqualTo(command(lint));
+			}
+			ObjectNode stale = output(repository, List.of("decide", id, "retry"), 1);
+
+			requireThat(informational(stale.path("current")), "currentInformational").
+				withContext(stale.toString(), "refusal").isFalse();
+			requireThat(contents(repository.directory(id)), "files").isEqualTo(before);
+			requireThat(repository.sessions().requests().size(), "sessions").isEqualTo(sessions);
 		}
 	}
 
@@ -13386,8 +13458,9 @@ public final class OptimizerCoreTest
 	 * Verifies that a choice that no longer applies leaves the last response of a background driver in place. The
 	 * driver presented a proposal and ended, so its response is what {@code status} relays. A {@code decide} with a
 	 * choice that the campaign does not offer is refused with that proposal as the campaign's current decision, and
-	 * the next {@code status} still names the proposal and asks for its confirmation. The refusal changes no file of
-	 * the campaign and starts no session.
+	 * the next {@code status} still names the proposal and asks for its confirmation. {@code status} marks the
+	 * response that it relays as information, while the refusal's current decision is what the host agent does next.
+	 * The refusal changes no file of the campaign and starts no session.
 	 *
 	 * @throws IOException             if the repository cannot be written or read
 	 * @throws CommandRefusedException if a command that the test expects to succeed is refused
@@ -13414,8 +13487,10 @@ public final class OptimizerCoreTest
 				isEqualTo("contract_confirmation");
 			requireThat(shown(current), "currentShown").contains("proposal_file");
 			requireThat(current.path("proposal_file").asString(""), "currentProposalFile").isEqualTo(proposalFile);
+			requireThat(informational(current), "currentInformational").isFalse();
 			ObjectNode status = output(repository, List.of("status", id));
 			requireThat(operation(status), "statusOperation").isEqualTo("ask");
+			requireThat(informational(status), "statusInformational").isTrue();
 			requireThat(status.path("proposal_file").asString(""), "statusProposalFile").isEqualTo(proposalFile);
 			requireThat(contents(repository.directory(id)), "files").isEqualTo(before);
 			requireThat(repository.sessions().requests().size(), "sessions").isEqualTo(sessions);
