@@ -33,9 +33,9 @@ public final class SliceReports
 
 	/**
 	 * Returns a report with a different status and pending decision. The report's continuation follows the status and
-	 * never the words of {@code pending}: it is unchanged while the status is, and otherwise a status that waits for
-	 * the user asks the user, a busy campaign waits, and a campaign that a slice leaves running continues through
-	 * {@code continue}, because only a confirmed campaign runs in slices that report through this class.
+	 * never the words of {@code pending}. It is unchanged while the status is, and while the new status is
+	 * {@code running}, because only the campaign's stored state says which command advances it. Otherwise a status that
+	 * waits for the user asks the user, a busy campaign waits, and a campaign that ended is reported.
 	 *
 	 * @param report the report
 	 * @param status the status
@@ -61,7 +61,8 @@ public final class SliceReports
 	 *
 	 * @param report the report
 	 * @param status the status that replaces the report's
-	 * @return the report's own continuation if the status is unchanged, otherwise the continuation of the new status
+	 * @return the report's own continuation if the status is unchanged or the new status is {@code running},
+	 *   otherwise the continuation of the new status
 	 */
 	private static Continuation continuation(StatusReport report, ReportStatus status)
 	{
@@ -71,12 +72,30 @@ public final class SliceReports
 		{
 			case ReportStatus.Active active -> switch (active.status())
 			{
-				case RUNNING -> Continuation.continueCampaign(report.campaignId());
+				case RUNNING -> report.continuation();
 				case AWAITING_USER -> Continuation.ask(Continuation.decision(report.choices()));
 				case BUSY -> Continuation.WAIT;
 			};
 			case ReportStatus.Ended _, ReportStatus.Interrupted _ -> Continuation.REPORT;
 		};
+	}
+
+	/**
+	 * Returns the report of a slice that ended while trials of a confirmed campaign were still ending, although the
+	 * campaign's revised contract waits for confirmation. The report is {@code running} and waits for no decision, and
+	 * it continues through {@code continue}: the next slice lets those trials end, and only then does the proposal wait
+	 * for the user. The stored campaign does not record that trials are still ending, so its own continuation would
+	 * present the proposal too early.
+	 *
+	 * @param report the campaign's report
+	 * @return the report
+	 * @throws NullPointerException if {@code report} is null
+	 */
+	public static StatusReport draining(StatusReport report)
+	{
+		requireThat(report, "report").isNotNull();
+		return awaiting(report, new ReportStatus.Active(Status.RUNNING), null).
+			withContinuation(Continuation.continueCampaign(report.campaignId()));
 	}
 
 	/**

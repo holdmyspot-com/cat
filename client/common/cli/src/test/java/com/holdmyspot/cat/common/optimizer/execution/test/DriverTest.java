@@ -5182,8 +5182,8 @@ public final class DriverTest
 
 	/**
 	 * Verifies that a slice which ends with a revised contract waiting for confirmation names the command that
-	 * presents the proposal, as a later read of the same campaign's state does. The wait for confirmation is not a
-	 * pause that the campaign stores, so the slice asks the user for no choice or direction of its own.
+	 * presents the proposal. The wait for confirmation is not a pause that the campaign stores, so the slice asks the
+	 * user for no choice or direction of its own.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
@@ -5205,9 +5205,7 @@ public final class DriverTest
 				requireThat(result.status().pending(), "pending").isEqualTo(StatusReport.REVISION_PENDING);
 				Continuation continuation = result.status().continuation();
 				requireThat(continuation.operation(), "operation").isEqualTo(Continuation.Operation.RUN);
-				requireThat(continuation.command().getFirst(), "command").isEqualTo("start");
-				requireThat(continuation, "continuation").
-					isEqualTo(StatusReport.of(harness.campaign(), ReportEvidence.NONE).continuation());
+				requireThat(continuation.command(), "command").isEqualTo(List.of("start", "CLAUDE.md"));
 			}
 		}
 	}

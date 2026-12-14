@@ -3927,7 +3927,7 @@ public final class Driver implements AutoCloseable
 		if (revisionWaits && !isDrained() && StatusReport.REVISION_PENDING.equals(report.pending()))
 		{
 			// Trials that are still ending finish before the revision waits for the user, so the host calls again
-			report = SliceReports.awaiting(report, new ReportStatus.Active(Status.RUNNING), null);
+			report = SliceReports.draining(report);
 		}
 		if (infrastructureFailure != null && report.status().label().equals("running"))
 		{
