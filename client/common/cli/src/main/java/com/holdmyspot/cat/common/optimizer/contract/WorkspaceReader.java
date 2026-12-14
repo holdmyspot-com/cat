@@ -338,9 +338,9 @@ final class WorkspaceReader
 				expanding.push(target);
 				walk(file, target, workspacePath, expanding, link);
 				expanding.pop();
-				// A directory that gives no file would leave the prompt test with a workspace that looks as if it
-				// declared nothing
-				if (workspaceFiles.size() == before)
+				// A project directory that gives no file would leave the prompt test with a workspace that looks as if
+				// it declared nothing. A directory of a test root is a shared fixture whose emptiness the test owns.
+				if (workspaceFiles.size() == before && !isInTestRoot(target))
 				{
 					throw problem(link, "the link's target directory " + display(target) + " holds no file, so no " +
 						"trial receives a file through the link");

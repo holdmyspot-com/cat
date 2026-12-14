@@ -3350,9 +3350,10 @@ A link to a file or directory of the project outside every test root gives the t
 it, so a prompt test places project files, such as the sources an agent searches, at the paths where the agent should
 find them. A link is relative to its own directory. CAT refuses a link that is absolute, whose target is missing or
 lies outside the project, that forms a cycle, whose target directory holds the link, that reaches a prompt test
-directory, or whose target directory holds no file, because a test whose links give no file would run every trial
-with an empty workspace and fail every check that reads a report (D270), and confirmation refuses a link that copies a prompt file, because every trial receives the candidate's
-version of each prompt file.
+directory, or whose target is a project directory outside every test root that holds no file, because a test whose
+links give no file would run every trial with an empty workspace and fail every check that reads a report (D270), and
+confirmation refuses a link that copies a prompt file, because every trial receives the candidate's version of each
+prompt file.
 
 Git records a link as its target's path, and a checkout recreates it only where the platform lets Git create links. Git
 for Windows creates them only when `core.symlinks` is true and the process may create links, which Developer Mode
