@@ -131,6 +131,29 @@ public final class RuleRoutesGenerationTest
 	}
 
 	/**
+	 * Verifies that generating the eager index rejects a marker that is not exactly {@code {{route: id}}} on a line of
+	 * its own, so that it cannot be copied into the generated text: one with an extra space, one with a trailing space
+	 * and one inside a line of text.
+	 *
+	 * @throws IOException        if the table or the bundled rules cannot be read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void eagerGenerationRejectsMalformedMarkers() throws IOException, URISyntaxException
+	{
+		// Requirement: R-I152
+		RuleRoutes table = RuleRoutes.load();
+		String id = table.routes().stream().filter(route -> route.eager().isPresent()).findFirst().orElseThrow().id();
+		for (String marker : List.of("{{route:  " + id + "}}", "{{route: " + id + "}} ", "Text {{route: " + id + "}}"))
+		{
+			String template = "---\nagents: [\"main\"]\n---\n## Guidance\n\n" + marker + "\n";
+			IllegalArgumentException e = expectThrows(IllegalArgumentException.class,
+				() -> RuleRoutesGenerator.generateEager(table, template));
+			requireThat(e.getMessage(), "message").contains("{{route:").contains(marker.strip());
+		}
+	}
+
+	/**
 	 * Verifies that an edit of one route's trigger in the table, which indexes generated before the edit do not carry, is
 	 * reported for both indexes that carry the route and that the report gives the command that regenerates them. The
 	 * test compares generated text with generated text, so that it does not depend on the committed indexes, which a

@@ -128,8 +128,8 @@ final class RuleRoutesGenerator
 	 * @return the template with each marker replaced by its route's text and the comment that names the table and the
 	 *         template as the first comment after the frontmatter
 	 * @throws NullPointerException     if any argument is null
-	 * @throws IllegalArgumentException if the template has no frontmatter, or has a marker that names no eager route of
-	 *                                  the table
+	 * @throws IllegalArgumentException if the template has no frontmatter, has a marker that names no eager route of
+	 *                                  the table, or has text that begins a marker but is not one
 	 */
 	static String generateEager(RuleRoutes routes, String template)
 	{
@@ -161,6 +161,16 @@ final class RuleRoutesGenerator
 			matcher.appendReplacement(body, Matcher.quoteReplacement(text));
 		}
 		matcher.appendTail(body);
+		int malformed = body.indexOf("{{");
+		if (malformed != -1)
+		{
+			int lineStart = body.lastIndexOf("\n", malformed) + 1;
+			int lineEnd = body.indexOf("\n", malformed);
+			if (lineEnd == -1)
+				lineEnd = body.length();
+			throw new IllegalArgumentException("The template has a malformed marker, which must be '{{route: <id>}}' " +
+				"alone on a line: " + body.substring(lineStart, lineEnd));
+		}
 		return template.substring(0, bodyStart) + EAGER_COMMENT + "\n" + body;
 	}
 

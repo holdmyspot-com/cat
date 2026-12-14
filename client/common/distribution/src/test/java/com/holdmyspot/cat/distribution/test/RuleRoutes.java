@@ -31,7 +31,8 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
  * indexes, each with its {@code file} name, its {@code title} and its {@code design-goals}, a list of texts that the
  * generated index writes as bullets. {@code kinds} lists the kinds of next action that the class entries of the eager
  * index name, each with its {@code name}, its {@code entry}, the words that open the class entry item that names it,
- * and the {@code indexes} that the item names for it. {@code routes} lists the routes, each with an {@code id}, its
+ * the {@code indexes} that the item names for it, and optionally an {@code also} list of the other indexes that the
+ * item may name. {@code routes} lists the routes, each with an {@code id}, its
  * {@code text}, which keeps its line breaks and names each rule file that it loads as its index writes it, such as
  * {@code ../error-handling.md} in an area index and {@code ../include/common/error-handling.md} in the eager index,
  * and either the {@code indexes} that carry it or an {@code eager} reason, one of {@link #EAGER_REASONS}, which writes
@@ -76,7 +77,7 @@ record RuleRoutes(List<Index> indexes, List<Kind> kinds, List<Route> routes)
 	/**
 	 * The fields of an entry of {@code kinds}.
 	 */
-	private static final Set<String> KIND_FIELDS = Set.of("name", "entry", "indexes");
+	private static final Set<String> KIND_FIELDS = Set.of("name", "entry", "indexes", "also");
 	/**
 	 * The fields of an entry of {@code routes}.
 	 */
@@ -103,8 +104,10 @@ record RuleRoutes(List<Index> indexes, List<Kind> kinds, List<Route> routes)
 	 * @param name    the kind's name
 	 * @param entry   the words that open the item of the eager index's class entries that names the kind
 	 * @param indexes the file names of the area indexes that the item names for the kind
+	 * @param also    the file names of the area indexes that the item may also name, such as the build index in the
+	 *                item for a failure
 	 */
-	record Kind(String name, String entry, List<String> indexes)
+	record Kind(String name, String entry, List<String> indexes, List<String> also)
 	{
 	}
 
@@ -217,7 +220,10 @@ record RuleRoutes(List<Index> indexes, List<Kind> kinds, List<Route> routes)
 				throw new IllegalArgumentException("Two kinds have the name '" + name + "'");
 			String opening = string(field(entry, "entry", where), "the entry of " + where);
 			List<String> indexes = placement(field(entry, "indexes", where), where, indexFiles);
-			result.add(new Kind(name, opening, indexes));
+			List<String> also = List.of();
+			if (entry.has("also"))
+				also = placement(entry.get("also"), where + " also", indexFiles);
+			result.add(new Kind(name, opening, indexes, also));
 		}
 		return result;
 	}

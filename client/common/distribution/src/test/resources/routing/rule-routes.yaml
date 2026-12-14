@@ -105,6 +105,8 @@ kinds:
     entry: Handling a failure
     indexes:
       - failures.md
+    also:
+      - builds.md
 routes:
   - id: eager-prefer-reuse
     eager: conversation-state

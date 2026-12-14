@@ -13,7 +13,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import com.holdmyspot.cat.common.SourceOnlyContent;
 import com.holdmyspot.cat.common.TemporaryDirectories;
@@ -34,8 +36,8 @@ public final class RuleRoutesTest
 	 */
 	private static final Set<String> RULES = Set.of("include/common/error-handling.md", "include/common/tdd.md");
 	/**
-	 * The kinds of next action of the in-memory tables, which name the two indexes of {@link #HEAD}. A table lists them
-	 * between its indexes and its routes.
+	 * The kinds of next action of the in-memory tables, which name the two indexes of {@link #HEAD}. The entry for source
+	 * code may also name the test index. A table lists the kinds between its indexes and its routes.
 	 */
 	private static final String KINDS = """
 		kinds:
@@ -43,6 +45,8 @@ public final class RuleRoutesTest
 		    entry: source code
 		    indexes:
 		      - code.md
+		    also:
+		      - tests.md
 		  - name: test
 		    entry: a test
 		    indexes:
@@ -64,6 +68,10 @@ public final class RuleRoutesTest
 		    design-goals:
 		      - Route each decision about a test to its focused rule.
 		""" + KINDS + "routes:\n";
+	/**
+	 * Matches the line of a route in the committed table text that gives its eager reason, and captures the reason.
+	 */
+	private static final Pattern EAGER_LINE = Pattern.compile("^    eager: (\\S+)$", Pattern.MULTILINE);
 	/**
 	 * A route of the in-memory tables that is placed in the {@code code.md} index and names {@code error-handling.md}.
 	 */
@@ -208,8 +216,9 @@ public final class RuleRoutesTest
 	{
 		// Requirement: R-I152
 		RuleRoutes routes = RuleRoutes.read(HEAD + ERROR_HANDLING_ROUTE + EAGER_ROUTE, RULES);
-		requireThat(routes.kinds(), "kinds").isEqualTo(List.of(new Kind("source code", "source code", List.of("code.md")),
-			new Kind("test", "a test", List.of("tests.md"))));
+		requireThat(routes.kinds(), "kinds").isEqualTo(List.of(
+			new Kind("source code", "source code", List.of("code.md"), List.of("tests.md")),
+			new Kind("test", "a test", List.of("tests.md"), List.of())));
 		Route eager = routes.routes().get(1);
 		requireThat(eager.eager(), "eager").isEqualTo(Optional.of("reply"));
 		requireThat(eager.indexes(), "indexes").isEmpty();
@@ -236,7 +245,7 @@ public final class RuleRoutesTest
 
 	/**
 	 * Verifies that the reader rejects a table with no kinds, a kind that names an index that the table does not list,
-	 * and two kinds with one name, and names the problem.
+	 * a kind whose {@code also} list names such an index, and two kinds with one name, and names the problem.
 	 */
 	@Test
 	public void readerRejectsABadKind()
@@ -245,38 +254,58 @@ public final class RuleRoutesTest
 		IllegalArgumentException e = expectThrows(IllegalArgumentException.class,
 			() -> RuleRoutes.read(HEAD.replace(KINDS, "") + ERROR_HANDLING_ROUTE, RULES));
 		requireThat(e.getMessage(), "message").contains("kinds");
-		String unlisted = HEAD.replace("      - tests.md\n", "      - workflows.md\n") +
+		String unlisted = HEAD.replace("    indexes:\n      - tests.md\n", "    indexes:\n      - workflows.md\n") +
 			ERROR_HANDLING_ROUTE;
 		e = expectThrows(IllegalArgumentException.class, () -> RuleRoutes.read(unlisted, RULES));
 		requireThat(e.getMessage(), "message").contains("test").contains("workflows.md");
 		String duplicate = HEAD.replace("name: test", "name: source code") + ERROR_HANDLING_ROUTE;
 		e = expectThrows(IllegalArgumentException.class, () -> RuleRoutes.read(duplicate, RULES));
 		requireThat(e.getMessage(), "message").contains("source code");
+		String strayAlso = HEAD.replace("    also:\n      - tests.md\n", "    also:\n      - workflows.md\n") +
+			ERROR_HANDLING_ROUTE;
+		e = expectThrows(IllegalArgumentException.class, () -> RuleRoutes.read(strayAlso, RULES));
+		requireThat(e.getMessage(), "message").contains("source code").contains("workflows.md");
 	}
 
 	/**
-	 * Verifies that every route that no area index carries, which the eager index writes for every session, has one of
-	 * the listed reasons, and that the table holds exactly the direct routes of the committed eager index.
+	 * Verifies that the eager routes of the table are exactly the routes that the template marks, in the template's
+	 * order, that each has one of the listed reasons, and that the number of routes of each reason equals the number that
+	 * the committed table text gives. The expected identifiers and counts come from a line-by-line reading of the table
+	 * text, not from the reader.
 	 *
-	 * @throws IOException        if the table or the bundled rules cannot be read
+	 * @throws IOException        if the table or the template cannot be read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
 	 */
 	@Test
 	public void everyEagerRouteHasAReason() throws IOException, URISyntaxException
 	{
 		// Requirement: R-I152
-		List<String> eagerRoutes = new ArrayList<>();
-		List<String> withoutListedReason = new ArrayList<>();
+		List<String> expectedIds = new ArrayList<>();
+		Map<String, Integer> expectedCounts = new TreeMap<>();
+		for (String segment : RuleRoutes.tableText().split("\n  - id: "))
+		{
+			Matcher reason = EAGER_LINE.matcher(segment);
+			if (reason.find())
+			{
+				expectedIds.add(segment.substring(0, segment.indexOf('\n')));
+				expectedCounts.merge(reason.group(1), 1, Integer::sum);
+			}
+		}
+		List<String> ids = new ArrayList<>();
+		Map<String, Integer> counts = new TreeMap<>();
 		for (Route route : RuleRoutes.load().routes())
 		{
-			if (!route.indexes().isEmpty())
-				continue;
-			eagerRoutes.add(route.id());
-			if (route.eager().filter(RuleRoutes.EAGER_REASONS::contains).isEmpty())
-				withoutListedReason.add(route.id());
+			if (route.eager().isPresent())
+			{
+				ids.add(route.id());
+				counts.merge(route.eager().get(), 1, Integer::sum);
+			}
 		}
-		requireThat(withoutListedReason, "eagerRoutesWithoutAListedReason").isEmpty();
-		requireThat(eagerRoutes.size(), "eagerRoutes.size()").isEqualTo(RuleRoutingText.load().eagerRoutes.size());
+		requireThat(ids, "eagerIds").isEqualTo(expectedIds);
+		requireThat(ids, "eagerIds").isEqualTo(RuleRoutesGenerator.markers(RuleRoutes.templateText()));
+		requireThat(ids.size(), "eagerIds.size()").isEqualTo(RuleRoutingText.load().eagerRoutes.size());
+		requireThat(RuleRoutes.EAGER_REASONS.containsAll(counts.keySet()), "reasonsAreListed").isTrue();
+		requireThat(counts, "countOfEachReason").isEqualTo(expectedCounts);
 	}
 
 	/**
@@ -315,9 +344,8 @@ public final class RuleRoutesTest
 
 	/**
 	 * Verifies that the table lists each kind of next action with the area indexes that its class entry names, that
-	 * every area index belongs to a kind, and that the class entries of the eager index name each kind's indexes and
-	 * name no index that no kind lists. An entry may also name an index of another kind, as the failure entry names the
-	 * build index for a failed build.
+	 * every area index belongs to a kind, and that each class entry of the eager index names exactly the indexes of its
+	 * kind and the indexes that the kind lists as also allowed, such as the build index in the failure entry.
 	 *
 	 * @throws IOException        if the table or the bundled rules cannot be read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -329,28 +357,65 @@ public final class RuleRoutesTest
 		RuleRoutes table = RuleRoutes.load();
 		RuleRoutingText text = RuleRoutingText.load();
 		requireThat(table.kinds(), "kinds").isNotEmpty();
-		List<String> items = classEntryItems(text.eagerText);
 		Set<String> kindIndexes = new LinkedHashSet<>();
+		for (Kind kind : table.kinds())
+			kindIndexes.addAll(kind.indexes());
+		Set<String> tableIndexes = new LinkedHashSet<>();
+		for (RuleRoutes.Index index : table.indexes())
+			tableIndexes.add(index.file());
+		requireThat(classEntryProblems(table, text.eagerText), "kindProblems").isEmpty();
+		requireThat(kindIndexes, "indexesOfTheKinds").isEqualTo(tableIndexes);
+		requireThat(text.entryIndexes(), "indexesNamedByTheClassEntries").isEqualTo(kindIndexes);
+	}
+
+	/**
+	 * Verifies that a class entry that names an index beyond those of its kind and its also-allowed list is reported,
+	 * and that the report names the kind and the index.
+	 *
+	 * @throws IOException        if the table or the bundled rules cannot be read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void strayClassEntryIndexIsReported() throws IOException, URISyntaxException
+	{
+		// Requirement: R-I153
+		RuleRoutes table = RuleRoutes.load();
+		String test = "`../include/common/rule-routing/tests.md`";
+		String eagerText = RuleRoutingText.load().eagerText;
+		requireThat(eagerText, "eagerText").contains(test);
+		String stray = eagerText.replace(test, test + " and `../include/common/rule-routing/git.md`");
+		List<String> problems = classEntryProblems(table, stray);
+		requireThat(problems.size(), "problems.size()").isEqualTo(1);
+		requireThat(problems.getFirst(), "problem").contains("'test'").contains("git.md");
+	}
+
+	/**
+	 * Lists the class entries of the eager index that do not name exactly the indexes of their kind and the indexes that
+	 * the kind lists as also allowed.
+	 *
+	 * @param table     the route table
+	 * @param eagerText the eager index's text
+	 * @return a message for each kind whose entry is missing, repeated, or names other indexes
+	 */
+	private static List<String> classEntryProblems(RuleRoutes table, String eagerText)
+	{
+		List<String> items = classEntryItems(eagerText);
 		List<String> problems = new ArrayList<>();
 		for (Kind kind : table.kinds())
 		{
-			kindIndexes.addAll(kind.indexes());
 			List<String> opened = items.stream().filter(item -> item.startsWith(kind.entry())).toList();
 			if (opened.size() != 1)
 			{
 				problems.add("kind '" + kind.name() + "' is opened by " + opened.size() + " class entry items, not one");
 				continue;
 			}
+			Set<String> expected = new LinkedHashSet<>(kind.indexes());
+			expected.addAll(kind.also());
 			Set<String> named = indexesNamedBy(opened.getFirst());
-			if (!named.containsAll(kind.indexes()))
-				problems.add("the class entry of kind '" + kind.name() + "' names " + named + ", not " + kind.indexes());
+			if (!named.equals(expected))
+				problems.add("the class entry of kind '" + kind.name() + "' names " + named + ", but must name " + expected);
 		}
-		Set<String> tableIndexes = new LinkedHashSet<>();
-		for (RuleRoutes.Index index : table.indexes())
-			tableIndexes.add(index.file());
-		requireThat(problems, "kindProblems").isEmpty();
-		requireThat(kindIndexes, "indexesOfTheKinds").isEqualTo(tableIndexes);
-		requireThat(text.entryIndexes(), "indexesNamedByTheClassEntries").isEqualTo(kindIndexes);
+		return problems;
 	}
 
 	/**
