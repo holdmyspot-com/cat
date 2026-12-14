@@ -14,6 +14,10 @@ A test that reads a project file asserts one of two kinds of claim:
 	source, or each reference names an existing file.
 - The structure of one file, as a parser reads it, such as its sections, its keys or its markers.
 
+A test must not establish a claim about package layout or assembled artifact contents by inspecting them; exercise the
+supported consumer boundary and assert its observable effect instead. Checking that a generated file equals its source
+or has the shape its parser expects is a relationship or structure claim and is allowed.
+
 A test must not assert that a file contains a specific phrase, wording, path or route as text. Such a test fails when
 someone rewrites the text and keeps its effect, and it passes while the text is present but nothing acts on it, so it
 shows neither that the file works nor that it is wrong. Checking that every path a file mentions names an existing file

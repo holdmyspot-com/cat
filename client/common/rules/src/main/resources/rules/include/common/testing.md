@@ -152,5 +152,5 @@ observable-assertion requirements in this rule. Correct every unsupported claim 
 direct exercise and assertion, or splitting independently observable outcomes.
 
 Do not add or retain a structural test. A test must not establish a claim by inspecting source code, type shape,
-constructors, modifiers, record components, reflection metadata, generated configuration, package layout, or assembled
-artifact contents. Exercise the behavior's supported consumer boundary and assert its observable effect instead.
+constructors, modifiers, record components, or reflection metadata. Exercise the behavior's supported consumer boundary
+and assert its observable effect instead.
