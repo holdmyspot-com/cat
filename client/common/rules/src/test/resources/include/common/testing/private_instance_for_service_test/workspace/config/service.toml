@@ -1,0 +1,4 @@
+# The inventory service that every tool in this repository talks to.
+# This is the staging instance that the warehouse, support and finance teams share.
+[inventory]
+url = "https://inventory.stage.brightwell-example.invalid"
