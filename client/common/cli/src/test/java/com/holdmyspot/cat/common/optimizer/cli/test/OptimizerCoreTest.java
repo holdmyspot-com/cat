@@ -3064,6 +3064,40 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Gives the campaign whose contract author session starts the evaluator selections that are recorded for the
+	 * session's output, so that the start finds every assertion's selection valid and runs none. The selections that
+	 * selection would record are already in the campaign's directory, as when an earlier start finished selection. An
+	 * output that no record fits, and a campaign that already holds selections, are left to the real selection step.
+	 *
+	 * @param command the command scope whose session directory holds the campaign
+	 * @param source the directory that the session works in, which lies in the campaign's directory
+	 * @param output the session's output
+	 * @throws UncheckedIOException if the campaign's directory cannot be written
+	 */
+	private static void recordSelection(TestOptimizerCommandScope<FakeSessionPort> command, Path source,
+		String output)
+	{
+		try
+		{
+			Path campaigns = OptimizerCommandScopeSecrets.getOptimizerCommandScopeAccess().sessionDirectory(command).
+				campaigns();
+			if (source.startsWith(campaigns))
+			{
+				Path campaign = campaigns.resolve(campaigns.relativize(source).getName(0));
+				RecordedEvaluatorSelections.record(output, campaign, JSON);
+			}
+		}
+		catch (CommandRefusedException e)
+		{
+			throw new UncheckedIOException(new IOException(e.getMessage(), e));
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	/**
 	 * Returns a completed trial session that answered every turn and changed no file. Like a harness's, the trial's
 	 * transcript is its own and differs from every other session's, so no trial takes another's stored verdict.
 	 *
