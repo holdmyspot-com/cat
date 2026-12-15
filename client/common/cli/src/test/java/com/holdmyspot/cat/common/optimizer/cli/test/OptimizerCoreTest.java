@@ -1282,6 +1282,55 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * Returns the contract author outputs whose recorded evaluator selections the fixture supplies.
+	 *
+	 * @return the rows, each a description, the resource that holds the recorded selections, and the output
+	 */
+	@DataProvider
+	public Object[][] recordedSelections()
+	{
+		return new Object[][]
+		{
+			{"threeTests", RecordedEvaluatorSelections.THREE_TESTS, derivation(_ ->
+			{
+			})},
+			{"oneTest", RecordedEvaluatorSelections.ONE_TEST, singleTestDerivation()}
+		};
+	}
+
+	/**
+	 * Verifies that the evaluator selections that the fixture records for a contract author output are what the real
+	 * selection step records when a campaign starts on that output, run through the fake harness. A change to the
+	 * output, to the selection or to its file format that alters what is recorded fails this test, which shows the
+	 * file to record again, instead of leaving the fixture's recorded selections stale.
+	 *
+	 * @param description what the output holds
+	 * @param resource    the resource that holds the recorded selections
+	 * @param author      the contract author's output
+	 * @throws Exception if the campaign cannot start or the selections cannot be read
+	 */
+	@Test(dataProvider = "recordedSelections")
+	public void recordedSelectionIsWhatSelectionProduces(String description, String resource, String author)
+		throws Exception
+	{
+		// Requirement: R-I195
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> author);
+
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+
+			requireThat(repository.sessions().roles(), description + "-roles").
+				contains(SessionRole.EVALUATOR_TRIALS_AUTHOR);
+			List<RecordedSelection> produced = selections(repository, id).read();
+			String producedFile = Files.readString(repository.directory(id).resolve(SelectionFile.NAME));
+			requireThat(produced, description + "-produced").
+				withContext(producedFile, "replaceTheResourceWithThisFile").isNotEmpty().
+				isEqualTo(RecordedEvaluatorSelections.read(resource, JSON, scope));
+		}
+	}
+
+	/**
 	 * Verifies that the status of a campaign that another session started, with a missing or stale evaluator setting,
 	 * is refused with the message that names the owning session and the command that resumes it, and says that the
 	 * choices that the message offers can only be run there.

@@ -1,0 +1,43 @@
+{
+	"format_version": 1,
+	"selections": [
+		{
+			"harness": "claude",
+			"test_id": "formatting",
+			"assertion_id": "uses_requested_tone",
+			"identity": "8b484ceb228d720a8bf88dcda4dcdfe1c9f31ad0e339553b7eeb3f5576af9a2e",
+			"original_text": "The summary uses the requested tone.",
+			"agent": "assertion-evaluator-low",
+			"model": "low-model",
+			"effort": "low",
+			"tuned_text": "The summary uses the requested tone.",
+			"rewrites": [],
+			"changes": [],
+			"cache_uses": [
+				{
+					"agent": "assertion-evaluator-low",
+					"model": "low-model",
+					"effort": "low",
+					"reused": false,
+					"first_round_disagreements": 0,
+					"check": "PASSED"
+				}
+			],
+			"pilot_disagreements": [],
+			"validation": {
+				"trial_count": 59,
+				"weaker_check": false,
+				"attempts": [
+					{
+						"agent": "assertion-evaluator-low",
+						"model": "low-model",
+						"effort": "low",
+						"wording_sensitivity_check": "PASSED",
+						"trial_count": 59,
+						"mismatches": []
+					}
+				]
+			}
+		}
+	]
+}
