@@ -113,7 +113,7 @@ public final class EvaluatorTrialsProtocol
 		requireThat(directory, "directory").isNotNull();
 		requireThat(profile, "profile").isNotNull();
 		String turn = prompt.render(job, assertion, test, cases);
-		return authorRequest(directory, profile, turn, job, assertion, cases);
+		return authorRequest(directory, profile, turn, job, assertion, test, cases);
 	}
 
 	/**
@@ -137,7 +137,7 @@ public final class EvaluatorTrialsProtocol
 		requireThat(directory, "directory").isNotNull();
 		requireThat(profile, "profile").isNotNull();
 		String turn = prompt.renderReplacementSet(job, assertion, test, cases, unmoved);
-		return authorRequest(directory, profile, turn, job, assertion, cases);
+		return authorRequest(directory, profile, turn, job, assertion, test, cases);
 	}
 
 	/**
@@ -160,27 +160,30 @@ public final class EvaluatorTrialsProtocol
 		requireThat(directory, "directory").isNotNull();
 		requireThat(profile, "profile").isNotNull();
 		String turn = prompt.renderReplacement(assertion, test, cases, trialClass, kind);
-		return authorRequest(directory, profile, turn, EvaluatorTrialsJob.REPLACEMENT, assertion, cases);
+		return authorRequest(directory, profile, turn, EvaluatorTrialsJob.REPLACEMENT, assertion, test, cases);
 	}
 
 	/**
 	 * Builds the request of a session that writes evaluator trials. If CAT refuses the author's output, the request
 	 * sends the refusal as one more turn of the session. The refusal is the one that selection raises when it reads the
 	 * output, except that a trial of a job that sets repeated trials apart is never refused for repeating an earlier
-	 * trial, because the correction turn does not know the earlier trials.
+	 * trial, because the correction turn does not know the earlier trials. A trial that answers more or fewer turns than
+	 * the prompt test has is refused too, with every such trial named, because selection refuses it after it reads the
+	 * output and the author has only this one turn to correct them all.
 	 *
 	 * @param directory the existing, empty directory that the session works in
 	 * @param profile   the profile that the contract author's sessions run in
 	 * @param turn      the turn that asks for the trials
 	 * @param job       the job that the session does
 	 * @param assertion the evaluated assertion
+	 * @param test      the assertion's prompt test
 	 * @param cases     the development test cases
 	 * @return the request
 	 */
 	private SessionRequest authorRequest(Path directory, TrialProfile profile, String turn, EvaluatorTrialsJob job,
-		EvaluatedAssertion assertion, List<TestCase> cases)
+		EvaluatedAssertion assertion, PromptTest test, List<TestCase> cases)
 	{
-		FollowUp correct = correction.followUp(result -> checkTrials(result, job, assertion, cases));
+		FollowUp correct = correction.followUp(result -> checkTrials(result, job, assertion, test, cases));
 		return new SessionRequest(SessionRole.EVALUATOR_TRIALS_AUTHOR, Part.DEVELOPMENT, directory, List.of(turn),
 			List.of(), TIME_LIMIT, profile, TestWorkspace.NONE, List.of(), Optional.of(correct));
 	}
@@ -192,12 +195,13 @@ public final class EvaluatorTrialsProtocol
 	 * @param result    the completed session
 	 * @param job       the job that the session did
 	 * @param assertion the evaluated assertion
+	 * @param test      the assertion's prompt test
 	 * @param cases     the development test cases
 	 * @throws IOException if CAT refuses the output
 	 * @throws UncheckedIOException if the scratch directory cannot be created
 	 */
 	private void checkTrials(SessionResult.Completed result, EvaluatorTrialsJob job, EvaluatedAssertion assertion,
-		List<TestCase> cases) throws IOException
+		PromptTest test, List<TestCase> cases) throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -210,8 +214,36 @@ public final class EvaluatorTrialsProtocol
 			{
 				throw new UncheckedIOException(e);
 			}
-			readTrials(result, job, assertion, cases, scratch, new HashMap<>(), job != EvaluatorTrialsJob.TUNING);
+			Written written = readTrials(result, job, assertion, cases, scratch, new HashMap<>(),
+				job != EvaluatorTrialsJob.TUNING);
+			List<EvaluatorTrial> all = new ArrayList<>(written.trials());
+			all.addAll(written.repeats());
+			requireTurns(test, all);
 		}
+	}
+
+	/**
+	 * Requires each evaluator trial to answer every turn of the prompt test, and no other turn.
+	 *
+	 * @param test   the prompt test
+	 * @param trials the trials
+	 * @throws IOException if a trial's turns of trial_response are not the test's turns; the message names every such
+	 *                     trial
+	 */
+	static void requireTurns(PromptTest test, List<EvaluatorTrial> trials) throws IOException
+	{
+		int turns = test.turns().size();
+		List<String> refusals = new ArrayList<>();
+		for (EvaluatorTrial trial : trials)
+		{
+			if (trial.responses().size() != turns)
+			{
+				refusals.add("The evaluator trial '" + trial.id() + "' has " + trial.responses().size() +
+					" turns of trial_response, but the prompt test has " + turns);
+			}
+		}
+		if (!refusals.isEmpty())
+			throw new IOException(String.join("; ", refusals));
 	}
 
 	/**

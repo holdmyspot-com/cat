@@ -417,12 +417,7 @@ public final class EvaluatorSelection
 	 */
 	private static void requireTurns(PromptTest test, EvaluatorTrial trial) throws IOException
 	{
-		int turns = test.turns().size();
-		if (trial.responses().size() != turns)
-		{
-			throw new IOException("The evaluator trial '" + trial.id() + "' has " + trial.responses().size() +
-				" turns of trial_response, but the prompt test has " + turns);
-		}
+		EvaluatorTrialsProtocol.requireTurns(test, List.of(trial));
 	}
 
 	/**
