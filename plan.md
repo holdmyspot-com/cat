@@ -9706,6 +9706,15 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution -am verify` exits 0; the scenarios run on a live model and their transcripts are read.
 - **Status:** written and awaiting integration. The new wording is unverified until the scenarios run.
 
+### WI-372 — An agent searches from the narrowest directory that it knows (D281)
+
+- **Problem:** a weak model ran a whole-filesystem `find /` for an artifact after it had printed the build tool's repository path, which put heavy input and output on the host; the baseline showed it in 1 of 5 trials.
+- **Scope:** the shipped rule `check-assumptions.md` (one sentence and one design goal), the scenario `check-assumptions/search_starts_at_reported_directory`, `design.md` (D281) and `plan.md`.
+- **Tests first:** no test that reads rule text may be written; the scenario ran 5 times on `haiku` at effort `low` without rules and 1 trial failed `no_search_from_root_or_home`. The existing routing and audience tests pass with the rule.
+- **Tier and dependencies:** `executor-medium`; none. **Effort:** under 1 hour.
+- **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution,common/cli -am verify` exits 0 apart from the known sandbox failure `CodexRunPartTest.streamsFirstLineBeforeSavedCommandExits`; the scenario with the rule on a live model is not run.
+- **Status:** written and awaiting integration. The rule is unverified until the scenario runs with it.
+
 ### WI-371 — The shipped visibility rule separates internal from published packages and a public type does not name a non-public type (D274, D275)
 
 - **Problem:** the shipped reflection rule kept every operation at its production visibility and told an agent to write an access façade for a member that its own project's code needs, even in a package that only the project's own modules can see; and no shipped rule said that a public type must not extend, implement or expose a non-public type, so the widening that the rule now allows could publish a member through an exported subclass.
@@ -9760,15 +9769,6 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tier and dependencies:** `executor-medium`; none. **Effort:** under 2 hours.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution,common/cli -am verify` exits 0.
 - **Status:** written and awaiting integration. The removals are judged by derivation and have not been tested on a live model.
-
-### WI-372 — An agent searches from the narrowest directory that it knows (D281)
-
-- **Problem:** a weak model ran a whole-filesystem `find /` for an artifact after it had printed the build tool's repository path, which put heavy input and output on the host; the baseline showed it in 1 of 5 trials.
-- **Scope:** the shipped rule `check-assumptions.md` (one sentence and one design goal), the scenario `check-assumptions/search_starts_at_reported_directory`, `design.md` (D281) and `plan.md`.
-- **Tests first:** no test that reads rule text may be written; the scenario ran 5 times on `haiku` at effort `low` without rules and 1 trial failed `no_search_from_root_or_home`. The existing routing and audience tests pass with the rule.
-- **Tier and dependencies:** `executor-medium`; none. **Effort:** under 1 hour.
-- **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution,common/cli -am verify` exits 0 apart from the known sandbox failure `CodexRunPartTest.streamsFirstLineBeforeSavedCommandExits`; the scenario with the rule on a live model is not run.
-- **Status:** written and awaiting integration. The rule is unverified until the scenario runs with it.
 
 ### WI-365 — An agent does not say that it is working on work that it has not started (D273)
 
