@@ -52,7 +52,7 @@ public final class HarnessRunnerStubDirectoryOptionTest
 	@Test
 	public void parsesStubDirectory()
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		HarnessRunnerOptions with = HarnessRunnerOptions.parse(launch(RunnerArguments.STUB_DIRECTORY_OPTION,
 			".stubs/bin"), "harness", SESSION);
 		HarnessRunnerOptions without = HarnessRunnerOptions.parse(launch(), "harness", SESSION);
@@ -68,7 +68,7 @@ public final class HarnessRunnerStubDirectoryOptionTest
 	@Test
 	public void refusesInvalidStubDirectory()
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		InvalidArgumentsException escaping = expectThrows(InvalidArgumentsException.class, () ->
 			HarnessRunnerOptions.parse(launch(RunnerArguments.STUB_DIRECTORY_OPTION, "../bin"), "harness", SESSION));
 		requireThat(escaping.getMessage(), "escaping").contains(RunnerArguments.STUB_DIRECTORY_OPTION).contains("'..'");
@@ -90,7 +90,7 @@ public final class HarnessRunnerStubDirectoryOptionTest
 	@Test
 	public void usageListsStubDirectory()
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		requireThat(HarnessRunnerOptions.usage("launcher"), "usage").contains(RunnerArguments.STUB_DIRECTORY_OPTION);
 	}
 }

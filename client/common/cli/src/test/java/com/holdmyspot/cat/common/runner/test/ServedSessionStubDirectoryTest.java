@@ -85,7 +85,7 @@ public final class ServedSessionStubDirectoryTest
 	@Test(timeOut = 30_000)
 	public void launchNamesStubDirectory() throws IOException
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		try (TestJvmScope jvm = new TestJvmScope(); TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "served-")).toRealPath();
@@ -120,7 +120,7 @@ public final class ServedSessionStubDirectoryTest
 	@Test(timeOut = 30_000)
 	public void launchWithoutStubDirectoryHasNoOption() throws IOException
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		try (TestJvmScope jvm = new TestJvmScope(); TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "served-")).toRealPath();
@@ -146,7 +146,7 @@ public final class ServedSessionStubDirectoryTest
 	@Test(timeOut = 30_000)
 	public void refusesInvalidStubDirectory() throws IOException
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		try (TestJvmScope jvm = new TestJvmScope(); TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "served-")).toRealPath();

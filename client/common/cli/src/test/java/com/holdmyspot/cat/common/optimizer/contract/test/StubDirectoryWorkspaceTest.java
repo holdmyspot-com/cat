@@ -79,7 +79,7 @@ public final class StubDirectoryWorkspaceTest
 	@Test
 	public void trialWorkspaceCarriesStubDirectory()
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		PromptTest with = test(Optional.of("stubs/bin"), List.of(FIND, NOTES));
 		requireThat(TestWorkspace.of(with, TEST_CASE).stubDirectory(), "withStubs").isEqualTo(Optional.of("stubs/bin"));
 		requireThat(with.scenario().stubDirectory(), "scenario").isEqualTo(Optional.of("stubs/bin"));
@@ -97,7 +97,7 @@ public final class StubDirectoryWorkspaceTest
 	@Test
 	public void refusesStubDirectoryWithoutFiles()
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		IllegalArgumentException missing = expectThrows(IllegalArgumentException.class,
 			() -> test(Optional.of("stubs/other"), List.of(FIND, NOTES)));
 		requireThat(missing.getMessage(), "missing").contains("stubs/other").contains("holds no file");
@@ -119,7 +119,7 @@ public final class StubDirectoryWorkspaceTest
 	@Test
 	public void writeMakesStubProgramsRunnable() throws IOException
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path workspace = cleanup.add(Files.createTempDirectory("stub-workspace-"));
@@ -142,7 +142,7 @@ public final class StubDirectoryWorkspaceTest
 	@Test
 	public void writeKeepsFilesWithoutStubDirectory() throws IOException
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path workspace = cleanup.add(Files.createTempDirectory("stub-workspace-"));
@@ -162,7 +162,7 @@ public final class StubDirectoryWorkspaceTest
 	@Test
 	public void scenarioRendersStubDirectory() throws ScenarioFormatException
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		Scenario scenario = test(Optional.of("stubs/bin"), List.of(FIND, NOTES)).scenario();
 		requireThat(Scenario.parse(scenario.render()).stubDirectory(), "readBack").isEqualTo(Optional.of("stubs/bin"));
 	}

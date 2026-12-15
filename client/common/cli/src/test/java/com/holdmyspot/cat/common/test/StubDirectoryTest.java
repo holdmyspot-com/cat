@@ -30,7 +30,7 @@ public final class StubDirectoryTest
 	@Test
 	public void acceptsRelativePath()
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		requireThat(StubDirectory.problem("stubs"), "single").isNull();
 		requireThat(StubDirectory.problem(".stubs/bin"), "nested").isNull();
 		requireThat(StubDirectory.problem("a.b/c d"), "dotsAndSpaces").isNull();
@@ -43,7 +43,7 @@ public final class StubDirectoryTest
 	@Test
 	public void describesEachRefusedPath()
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		requireThat(StubDirectory.problem(""), "empty").contains("empty");
 		requireThat(StubDirectory.problem("   "), "blank").contains("empty");
 		requireThat(StubDirectory.problem("/usr/bin"), "rooted").contains("relative");
@@ -65,7 +65,7 @@ public final class StubDirectoryTest
 	@Test
 	public void checksAgainstWorkspaceEntries()
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		List<String> paths = List.of("docs/notes.md", "stubs/find", "stubs/nested/other", "tool");
 		requireThat(StubDirectory.problem("stubs", paths), "directory").isNull();
 		requireThat(StubDirectory.problem("stubs/nested", paths), "nested").isNull();
@@ -83,7 +83,7 @@ public final class StubDirectoryTest
 	@Test
 	public void resolvesDirectoryInsideRoot() throws IOException
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("stub-directory-"));
@@ -102,7 +102,7 @@ public final class StubDirectoryTest
 	@Test
 	public void refusesMissingDirectoryAndFile() throws IOException
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("stub-directory-"));
@@ -129,7 +129,7 @@ public final class StubDirectoryTest
 	@Test
 	public void refusesLinkThatLeavesRoot() throws IOException
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path base = cleanup.add(Files.createTempDirectory("stub-directory-"));

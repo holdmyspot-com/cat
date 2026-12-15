@@ -70,7 +70,7 @@ public final class ProposalStubDirectoryTest
 	@Test
 	public void storesAndReadsStubDirectory() throws InvalidProposalException
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		Contract contract = parse(proposal("stubs"));
 		requireThat(contract.tests().getFirst().stubDirectory(), "stubDirectory").isEqualTo(Optional.of("stubs"));
 		requireThat(contract.tests().get(1).stubDirectory(), "other").isEqualTo(Optional.empty());
@@ -91,7 +91,7 @@ public final class ProposalStubDirectoryTest
 	@Test
 	public void omitsAbsentStubDirectory() throws InvalidProposalException
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		Contract contract = parse(proposal(null));
 		requireThat(contract.tests().getFirst().stubDirectory(), "stubDirectory").isEqualTo(Optional.empty());
 		requireThat(new ProposalSchema(json).toJson(contract), "stored").doesNotContain("stub_directory");
@@ -104,7 +104,7 @@ public final class ProposalStubDirectoryTest
 	@Test
 	public void rejectsStubDirectoryWithoutFiles()
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		InvalidProposalException missing = expectThrows(InvalidProposalException.class,
 			() -> parse(proposal("other")));
 		requireThat(String.join(" | ", missing.problems()), "missing").contains("$.tests[0]").contains("other").

@@ -65,7 +65,7 @@ public final class CodexRunnerStubDirectoryTest
 	@Test
 	public void putsStubDirectoryFirst() throws IOException
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-codex-stub-")).toRealPath();
@@ -86,7 +86,7 @@ public final class CodexRunnerStubDirectoryTest
 	@Test
 	public void refusesRelativeStubDirectory() throws IOException
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-codex-stub-")).toRealPath();

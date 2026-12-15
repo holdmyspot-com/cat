@@ -89,7 +89,7 @@ public final class PromptTestFilesStubDirectoryTest
 	@Test
 	public void readsStubDirectoryOfWorkspace() throws IOException, ScenarioFormatException
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path parent = cleanup.add(Files.createTempDirectory("stub-prompt-test-"));
@@ -113,7 +113,7 @@ public final class PromptTestFilesStubDirectoryTest
 	@Test
 	public void readsPromptTestWithoutEnvironment() throws IOException, ScenarioFormatException
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path parent = cleanup.add(Files.createTempDirectory("stub-prompt-test-"));
@@ -132,7 +132,7 @@ public final class PromptTestFilesStubDirectoryTest
 	@Test
 	public void refusesMissingStubDirectory() throws IOException
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path parent = cleanup.add(Files.createTempDirectory("stub-prompt-test-"));
@@ -155,7 +155,7 @@ public final class PromptTestFilesStubDirectoryTest
 	@Test
 	public void refusesFileAndEmptyDirectory() throws IOException
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path parent = cleanup.add(Files.createTempDirectory("stub-prompt-test-"));
@@ -182,7 +182,7 @@ public final class PromptTestFilesStubDirectoryTest
 	@Test
 	public void refusesStubDirectoryOutsideWorkspace() throws IOException
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path parent = cleanup.add(Files.createTempDirectory("stub-prompt-test-"));

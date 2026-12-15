@@ -59,7 +59,7 @@ public final class ClaudeRunnerStubDirectoryTest
 	@Test
 	public void putsStubDirectoryFirst() throws IOException
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		try (HarnessRunnerScope scope = new TestHarnessRunnerScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -84,7 +84,7 @@ public final class ClaudeRunnerStubDirectoryTest
 	@Test
 	public void keepsStubDirectoryWhenNoOtherEntryExists() throws IOException
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		try (HarnessRunnerScope scope = new TestHarnessRunnerScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -105,7 +105,7 @@ public final class ClaudeRunnerStubDirectoryTest
 	@Test
 	public void leavesPathAloneWithoutStubDirectory() throws IOException
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		try (HarnessRunnerScope scope = new TestHarnessRunnerScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -132,7 +132,7 @@ public final class ClaudeRunnerStubDirectoryTest
 	@Test
 	public void refusesRelativeStubDirectory() throws IOException
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		try (HarnessRunnerScope scope = new TestHarnessRunnerScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{

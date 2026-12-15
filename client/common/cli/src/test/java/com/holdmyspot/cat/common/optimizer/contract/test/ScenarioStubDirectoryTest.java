@@ -86,7 +86,7 @@ public final class ScenarioStubDirectoryTest
 	@Test
 	public void readsAndRendersStubDirectory() throws ScenarioFormatException
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		Scenario scenario = Scenario.parse(withStubDirectory(".stubs/bin"));
 		requireThat(scenario.stubDirectory(), "stubDirectory").isEqualTo(Optional.of(".stubs/bin"));
 
@@ -107,7 +107,7 @@ public final class ScenarioStubDirectoryTest
 	@Test
 	public void absentEnvironmentLeavesScenarioUnchanged() throws ScenarioFormatException
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		Scenario scenario = Scenario.parse(BEFORE + AFTER.strip() + "\n");
 		requireThat(scenario.stubDirectory(), "stubDirectory").isEqualTo(Optional.empty());
 		requireThat(scenario.render(), "rendered").doesNotContain("Environment").doesNotContain("stub_directory");
@@ -120,7 +120,7 @@ public final class ScenarioStubDirectoryTest
 	@Test
 	public void refusesOtherKeysAndEmptyEnvironment()
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		requireThat(refusal(BEFORE + "## Environment\n\n- **path**: .stubs\n" + AFTER), "otherKey").
 			contains("the key path is not defined here").contains("stub_directory");
 		requireThat(refusal(BEFORE + "## Environment\n\nThe stubs are in .stubs\n" + AFTER), "prose").
@@ -165,7 +165,7 @@ public final class ScenarioStubDirectoryTest
 	@Test(dataProvider = "invalidValues")
 	public void refusesValueOutsideTheWorkspace(String value, String problem)
 	{
-		// Requirement: R-I181
+		// Requirement: R-I186
 		String refusal = refusal(withStubDirectory(value));
 		requireThat(refusal, "refusal").contains("Line ").contains("stub_directory").contains(problem);
 	}
