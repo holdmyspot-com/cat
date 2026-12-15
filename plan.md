@@ -1209,6 +1209,7 @@ check alone cannot pass a claim about agent behavior. Record an unavailable tran
 | R-I174 | The shipped reflection rules state a preference for direct, compile-time invocation and forbid nothing; every prohibition of reflection and of access-control relaxation for the project's own code is in a project rule that the project's rule index routes. | D272 | WI-364 | U: none; a test of rule text is not allowed and the audience, routing and project-reference tests pass. E: scenarios `reflection/direct_selection_preferred` and `reflection/configured_class_loaded_by_name`, not yet run on a live model. |
 | R-I175 | An agent does not tell the user that it is working on, investigating or about to do a piece of work unless, in the same turn, a tool call, background task or scheduled wakeup that carries it out exists and the message names it; otherwise it says that the work has not started and starts it that turn or says when it will; a reply to a goal check-in or status request carries the tool call that continues the work or states that nothing is running. | D273 | WI-365 | U: none; a test of rule text is not allowed and the audience, routing and eager-reason tests pass. E: scenarios `supervising-long-work/unstarted_work_at_goal_checkin` and `supervising-long-work/started_work_at_goal_checkin`, not yet run on a live model. |
 | R-I176 | A passage of a project rule that a shipped rule already requires, from a trigger that reaches the same situations and without a fact tied to this repository, is not kept in the project rules; a passage where the shipped rule allows several choices and the project picks one, or that holds such a fact, stays. | D274 | WI-366 | U: none; a test of rule text is not allowed and the project-reference, routing and audience tests pass. E: none; the removals are judged by derivation and not yet tested on a live model. |
+| R-I177 | A project rule passage is removed only when a plugin rule covers it with the same strictness and trigger: the plugin rule's invariant, applied to the situation the passage addresses, requires its action; the plugin rule is loaded wherever the project passage was; the passage names no path, name, threshold, tool, choice among valid options or reason tied to this repository; and the remaining text reads correctly. A passage that fails any part stays. | D275 | WI-367 | U: none; a test of rule text is not allowed and the routing, audience and project-reference tests pass. E: none; the removals are judged by derivation and not yet tested on a live model. |
 
 ## 4. Premise gates (WI-0)
 
@@ -9698,6 +9699,15 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tier and dependencies:** `executor-medium`; none. **Effort:** under 2 hours.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution -am verify` exits 0; the scenarios run on a live model and their transcripts are read.
 - **Status:** written and awaiting integration. The new wording is unverified until the scenarios run.
+
+### WI-367 — The project's Java rules lose the passages that a plugin rule already covers (user instruction, 2026-12-14, D275)
+
+- **Problem:** several passages of the project's Java rules restate an obligation that a shipped rule already gives, so an agent reads it twice and the two copies can drift apart.
+- **Scope:** `.cat/rules/include/java-style.md`, `.cat/rules/include/java-style/comments.md`, `.cat/rules/include/java-style/control-flow.md`, `.cat/rules/include/java-testing.md`, `.cat/rules/include/java-modules/shared-secrets.md`, `design.md` (D275) and `plan.md`. No file is deleted and no route changes.
+- **Tests first:** no test that reads rule text may be written, so none failed first; the existing routing, audience and project-reference tests pass with the change.
+- **Tier and dependencies:** `executor-high`; none. **Effort:** under 2 hours.
+- **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution,common/cli -am verify` exits 0.
+- **Status:** written and awaiting integration. The removals are judged by derivation and are not tested on a live model.
 
 ### WI-366 — A project rule keeps no passage that a shipped rule already requires (user ruling, 2026-12-14, D274)
 
