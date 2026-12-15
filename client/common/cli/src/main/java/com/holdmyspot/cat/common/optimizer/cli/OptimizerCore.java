@@ -74,6 +74,7 @@ import com.holdmyspot.cat.common.optimizer.evidence.EvidenceSection;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.optimizer.execution.CampaignLock;
 import com.holdmyspot.cat.common.optimizer.execution.CampaignTiers;
+import com.holdmyspot.cat.common.optimizer.execution.RateLimitRetries;
 import com.holdmyspot.cat.common.optimizer.execution.RecordedSessions;
 import com.holdmyspot.cat.common.optimizer.execution.SessionUsageRecorder;
 import com.holdmyspot.cat.common.optimizer.execution.Cleanup;
@@ -6300,9 +6301,9 @@ public final class OptimizerCore implements Core
 			else
 				tiers = scope.peerEvaluatorTiers(harness);
 			selecting.put(harness, new SelectionHarness(harness.commandName(), protocol, contract.evaluator(), tiers,
-				request -> selectionSession(port, request)));
+				retryingRateLimits(request -> selectionSession(port, request))));
 		}
-		SelectionSessions author = request -> selectionSession(owner, request);
+		SelectionSessions author = retryingRateLimits(request -> selectionSession(owner, request));
 		Overlay incumbent = new FileCandidateOverlays(campaignDirectory(id), fork.inventory(), fork::version,
 			scope.json(), scope.fileReplacer()).require(campaign.incumbent().snapshot());
 		// An assertion that this campaign has not tuned starts from what the project delivered after an earlier campaign
@@ -6316,6 +6317,23 @@ public final class OptimizerCore implements Core
 			() -> fork.workspace().stage(incumbent, Set.of()), this::currentTier);
 		unfinishedSelections = selected.unfinished();
 		return selected.notices();
+	}
+
+	/**
+	 * Returns sessions of evaluator selection that run again, after a backoff, when a session ends rate limited. A
+	 * request to stop the background driver ends the wait.
+	 *
+	 * @param sessions the sessions to run
+	 * @return the sessions with retries
+	 */
+	private SelectionSessions retryingRateLimits(SelectionSessions sessions)
+	{
+		return new RateLimitRetries(sessions, scope.clock(), scope.waiting(), scope.sliceSettings().pollInterval(),
+			scope.random(), () ->
+			{
+				if (background && stopRequested())
+					throw new IOException("The background driver was asked to stop.");
+			});
 	}
 
 	/**

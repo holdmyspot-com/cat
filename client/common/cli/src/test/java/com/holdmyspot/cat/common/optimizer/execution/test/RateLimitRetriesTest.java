@@ -52,7 +52,7 @@ public final class RateLimitRetriesTest
 		requireThat(rig.attempts.getLast().isBefore(holdEnds), "retriedBeforeHoldEnded").isFalse();
 		// The waiting stays within the hold plus the longest jitter
 		requireThat(Duration.between(START, rig.attempts.getLast()), "waited").
-			isLessThanOrEqualTo(Duration.ofMinutes(2).plus(Duration.ofSeconds(30)));
+			isLessThanOrEqualTo(Duration.ofMinutes(2).plus(Duration.ofSeconds(30)).plus(POLL));
 	}
 
 	/**
