@@ -27,7 +27,8 @@ import tools.jackson.databind.node.ObjectNode;
  * The file is named after the mapping file that the command writes, with {@value #SUFFIX} added, and lies beside it. It
  * holds the harness's command name and, for each problem type, the agent, whether a tier passed, the tier, and each
  * round's cases (the identifier, the correct answer and the input texts that the role's prompt takes) and each tier's
- * model, effort and answers (the case identifier, the correct answer, the session's answer and whether it was correct).
+ * model and effort, the model and effort that the harness reported for its sessions, and its answers (the case
+ * identifier, the correct answer, the session's answer and whether it was correct).
  * It holds no credential, no authentication evidence and no session transcript.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
@@ -177,6 +178,8 @@ final class TierMappingEvidence
 		node.put("tier", run.tier().suffix());
 		node.put("model", run.model());
 		node.put("effort", run.effort());
+		node.put("observed_model", run.observedModel());
+		node.put("observed_effort", run.observedEffort());
 		ArrayNode answers = node.putArray("answers");
 		for (ProblemTypeAnswer answer : run.answers())
 		{

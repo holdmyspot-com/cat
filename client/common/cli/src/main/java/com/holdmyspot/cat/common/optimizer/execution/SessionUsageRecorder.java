@@ -17,7 +17,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * Writes a campaign's session usage records for the nested sessions that its driver starts. A session's record is
  * written when the harness names the session, which is before the session produces output, and completed when the
  * session ends or is interrupted with what was observed: the session's token counts, the model requests whose own
- * counts the harness reported, the session's first action and its number of tool calls. What was not observed
+ * counts the harness reported, the session's first action, its number of tool calls and the model and effort that
+ * the harness reported for it. What was not observed
  * stays absent from the record. The two writes carry the same harness session ID, so the session counts once.
  * <p>
  * The writes happen on the session's own threads, where an exception would vanish. The recorder keeps the first
@@ -77,9 +78,13 @@ public final class SessionUsageRecorder
 		TokenUsage usage = null;
 		String firstAction = null;
 		Integer toolCalls = null;
+		String observedModel = null;
+		String observedEffort = null;
 		if (result instanceof SessionResult.Completed completed)
 		{
 			usage = completed.usage();
+			observedModel = completed.model();
+			observedEffort = completed.reasoning();
 			firstAction = firstAction(completed);
 			// The same evidence that names the first action shows that the result describes what the session did
 			if (firstAction != null)
@@ -91,10 +96,11 @@ public final class SessionUsageRecorder
 		SessionUsageRecord ended = template.withUsage(usage).withObserved(firstAction, requests);
 		if (toolCalls != null)
 			ended = ended.withToolCalls(toolCalls);
+		ended = ended.withObservedModel(observedModel, observedEffort);
 		if (id.isPresent())
 		{
 			// The record written when the session started already says everything but what was observed
-			if (usage != null || firstAction != null || !requests.isEmpty())
+			if (usage != null || firstAction != null || !requests.isEmpty() || observedModel != null)
 				write(ended.withSessionId(id.get()));
 			return;
 		}

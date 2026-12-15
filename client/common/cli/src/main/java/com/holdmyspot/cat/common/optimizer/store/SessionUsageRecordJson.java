@@ -28,14 +28,15 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * Reads and writes the file that holds one session usage record.
  * <p>
- * A file in a format that held no task, first action or model requests, or no number of tool calls, loads as a record
- * without them, so that a campaign that started under that format still reports its sessions.
+ * A file in a format that held no task, first action or model requests, no number of tool calls, or no observed model
+ * and effort, loads as a record without them, so that a campaign that started under that format still reports its
+ * sessions.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
 final class SessionUsageRecordJson
 {
-	private static final int FORMAT_VERSION = 3;
+	private static final int FORMAT_VERSION = 4;
 	/**
 	 * The format that held no task, first action or model requests.
 	 */
@@ -100,6 +101,8 @@ final class SessionUsageRecordJson
 			root.putNull("tool_calls");
 		else
 			root.put("tool_calls", record.toolCalls().intValue());
+		root.put("observed_model", record.observedModel());
+		root.put("observed_effort", record.observedEffort());
 		return root;
 	}
 
@@ -128,10 +131,10 @@ final class SessionUsageRecordJson
 	{
 		requireObject(root, "$");
 		int version = integer(root, VERSION);
-		if (version != FORMAT_VERSION && version != FORMAT_WITHOUT_TOOL_CALLS && version != FORMAT_WITHOUT_TASK)
+		if (version < FORMAT_WITHOUT_TASK || version > FORMAT_VERSION)
 		{
 			throw new IllegalArgumentException(VERSION + " is " + version + ", but this version of CAT reads " +
-				FORMAT_WITHOUT_TASK + ", " + FORMAT_WITHOUT_TOOL_CALLS + " and " + FORMAT_VERSION);
+				FORMAT_WITHOUT_TASK + " to " + FORMAT_VERSION);
 		}
 		String harnessName = text(root, "harness");
 		Harness harness = Harness.fromCommandName(harnessName).orElseThrow(() ->
@@ -154,16 +157,23 @@ final class SessionUsageRecordJson
 			for (JsonNode request : elements(root, "requests"))
 				requests.add(new RequestUsage(text(request, "id"), readCounts(request)));
 		}
-		if (version == FORMAT_VERSION)
+		if (version > FORMAT_WITHOUT_TOOL_CALLS)
 		{
 			JsonNode toolCallsNode = nullable(root, "tool_calls");
 			if (toolCallsNode != null)
 				toolCalls = toolCalls(toolCallsNode);
 		}
+		String observedModel = null;
+		String observedEffort = null;
+		if (version == FORMAT_VERSION)
+		{
+			observedModel = optionalText(root, "observed_model");
+			observedEffort = optionalText(root, "observed_effort");
+		}
 		return new SessionUsageRecord(harness, stage, currentRole(optionalText(root, "role")),
 			optionalText(root, "agent"),
 			optionalText(root, "session_id"), optionalText(root, "model"), optionalText(root, "effort"), usage, task,
-			firstAction, requests, toolCalls);
+			firstAction, requests, toolCalls, observedModel, observedEffort);
 	}
 
 	/**

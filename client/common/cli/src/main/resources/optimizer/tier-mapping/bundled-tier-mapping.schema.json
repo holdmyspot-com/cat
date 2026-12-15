@@ -1,7 +1,7 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"title": "Bundled tier mapping",
-	"description": "The tier that CAT ships for each problem type of the agents that have tiers, measured on one harness. It holds no model and no effort, because only the agent definitions of the shipped plugin bind them. A mapping with no entry makes a campaign measure every problem type locally.",
+	"description": "The tier that CAT ships for each problem type of the agents that have tiers, measured on one harness. An entry holds no model and no effort, because only the agent definitions of the shipped plugin bind them; the models that the harness reported for the tiers when they were measured are listed apart. A mapping with no entry makes a campaign measure every problem type locally.",
 	"type": "object",
 	"additionalProperties": false,
 	"required": ["format_version", "harness", "entries", "definition_digests", "prompt_digests"],
@@ -32,6 +32,20 @@
 				"properties": {
 					"name": {"description": "The name of the agent, such as assertion-linter-low.", "type": "string"},
 					"sha256": {"description": "The digest, as 64 lower-case hexadecimal digits.", "type": "string", "pattern": "^[0-9a-f]{64}$"}
+				}
+			}
+		},
+		"resolved_models": {
+			"description": "The model and the effort that the harness reported for the sessions of each tier agent that an entry names, when its tiers were measured, so that a session that runs on another model shows that the harness moved a model alias that the agent definition binds. A mapping generated before these were recorded lacks the list.",
+			"type": "array",
+			"items": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": ["name", "model", "effort"],
+				"properties": {
+					"name": {"description": "The name of the agent, such as assertion-linter-low.", "type": "string"},
+					"model": {"description": "The model that the harness reported.", "type": "string"},
+					"effort": {"description": "The reasoning effort that the harness reported, or null if it reports none.", "type": ["string", "null"]}
 				}
 			}
 		},

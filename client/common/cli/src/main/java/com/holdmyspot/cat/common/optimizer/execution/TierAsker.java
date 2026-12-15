@@ -62,12 +62,14 @@ final class TierAsker
 	 * @param probe       reads the answer of a completed session
 	 * @param pending     the cases to ask
 	 * @param answers     receives the answer of each case at the case's index
+	 * @param observed    receives the model and effort that the harness reported for each case's session at the case's
+	 *                    index, which stays null for a session whose events named neither
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException          if a session fails or does not complete, or the journal fails
 	 * @throws InterruptedException if the thread is interrupted, in which case the running sessions are interrupted
 	 */
 	void ask(TierProblemType problemType, AgentTier tier, String agent, ProblemTypeProbe probe, List<Ask> pending,
-		String[] answers) throws IOException, InterruptedException
+		String[] answers, Observed[] observed) throws IOException, InterruptedException
 	{
 		requireThat(problemType, "problemType").isNotNull();
 		requireThat(tier, "tier").isNotNull();
@@ -75,9 +77,10 @@ final class TierAsker
 		requireThat(probe, "probe").isNotNull();
 		requireThat(pending, "pending").isNotNull();
 		requireThat(answers, "answers").isNotNull();
+		requireThat(observed, "observed").isNotNull();
 		if (pending.isEmpty())
 			return;
-		Reader reader = new Reader(problemType, tier, probe, answers);
+		Reader reader = new Reader(problemType, tier, probe, answers, observed);
 		if (limit == 1 || pending.size() == 1)
 		{
 			for (Ask ask : pending)
@@ -226,6 +229,16 @@ final class TierAsker
 	}
 
 	/**
+	 * The model and the effort that the harness reported for a session.
+	 *
+	 * @param model  the model, or {@code null} if the harness's events named none
+	 * @param effort the effort, or {@code null} if the harness's events named none
+	 */
+	record Observed(String model, String effort)
+	{
+	}
+
+	/**
 	 * Reads the answers of completed sessions and records them.
 	 */
 	private final class Reader
@@ -234,6 +247,7 @@ final class TierAsker
 		private final AgentTier tier;
 		private final ProblemTypeProbe probe;
 		private final String[] answers;
+		private final Observed[] observed;
 
 		/**
 		 * Creates a reader.
@@ -242,13 +256,16 @@ final class TierAsker
 		 * @param tier        the tier
 		 * @param probe       reads an answer
 		 * @param answers     receives the answers
+		 * @param observed    receives the model and effort that the sessions ran on
 		 */
-		private Reader(TierProblemType problemType, AgentTier tier, ProblemTypeProbe probe, String[] answers)
+		private Reader(TierProblemType problemType, AgentTier tier, ProblemTypeProbe probe, String[] answers,
+			Observed[] observed)
 		{
 			this.problemType = problemType;
 			this.tier = tier;
 			this.probe = probe;
 			this.answers = answers;
+			this.observed = observed;
 		}
 
 		/**
@@ -268,8 +285,14 @@ final class TierAsker
 					" tier did not complete: " + other);
 			};
 			String answer = probe.answer(completed);
+			// The observation goes first: a journal that holds an answer without it would give the rerun no model
+			if (completed.model() != null)
+				journal.recordAnswer(TierMeasurement.observedModelKey(ask.key()), completed.model());
+			if (completed.reasoning() != null)
+				journal.recordAnswer(TierMeasurement.observedEffortKey(ask.key()), completed.reasoning());
 			journal.recordAnswer(ask.key(), answer);
 			answers[ask.index()] = answer;
+			observed[ask.index()] = new Observed(completed.model(), completed.reasoning());
 		}
 	}
 }

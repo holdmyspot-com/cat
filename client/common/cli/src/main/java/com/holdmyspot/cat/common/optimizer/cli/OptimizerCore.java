@@ -74,6 +74,7 @@ import com.holdmyspot.cat.common.optimizer.evidence.EvidenceSection;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.optimizer.execution.CampaignLock;
 import com.holdmyspot.cat.common.optimizer.execution.CampaignTiers;
+import com.holdmyspot.cat.common.optimizer.execution.ModelDrift;
 import com.holdmyspot.cat.common.optimizer.execution.RateLimitRetries;
 import com.holdmyspot.cat.common.optimizer.execution.RecordedSessions;
 import com.holdmyspot.cat.common.optimizer.execution.SessionUsageRecorder;
@@ -7564,7 +7565,12 @@ public final class OptimizerCore implements Core
 			notices.add(Files.readString(failure));
 		notices.addAll(StuckSlots.notices(lockFile(campaign.header().id())));
 		if (campaign.header().harness() == scope.harness())
+		{
 			CampaignTiers.aliasNotice(scope.bundledTierMapping(), scope.roleAgents()).ifPresent(notices::add);
+			String id = campaign.header().id();
+			CampaignStore store = new FileCampaignStore(campaignsOf(id), root, scope.json(), scope.fileReplacer());
+			ModelDrift.notice(scope.bundledTierMapping(), store.readSessionUsage(id)).ifPresent(notices::add);
+		}
 		return result.withNotices(notices);
 	}
 

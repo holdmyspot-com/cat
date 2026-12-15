@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -26,6 +27,11 @@ import tools.jackson.databind.json.JsonMapper;
  * the mapping only if every problem type has a tier that answered every problem type case correctly. Otherwise it
  * writes nothing and names each problem type that has none, with each tier's count of correct answers and the cases
  * that it answered wrongly. It never bundles the best-scoring tier. The release step runs it once for each harness.
+ * <p>
+ * The mapping also records the model and the effort that the harness reported for the sessions of each tier that an
+ * entry names, so that a later session that runs on another model shows that the harness moved a model alias that the
+ * tier's agent definition binds. A problem type that the caller keeps from an earlier measurement was not observed, so
+ * it records none.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -65,8 +71,9 @@ public final class BundledTierMappingGenerator
 	 * @return the mapping
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException          if a measurement fails, no tier of a problem type answered every problem type case
-	 *                              correctly, or a definition cannot be read. The message of the second case names each
-	 *                              such problem type.
+	 *                              correctly, a definition cannot be read, or the sessions of one tier agent ran on
+	 *                              different models for different problem types. The message of the second case names
+	 *                              each such problem type.
 	 * @throws InterruptedException if the thread is interrupted
 	 */
 	public static BundledTierMapping generate(String harness, Measurer measurer, Path agentsFolder, String extension)
@@ -91,8 +98,9 @@ public final class BundledTierMappingGenerator
 	 * @return the mapping
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException          if a measurement fails, no tier of a problem type answered every problem type case
-	 *                              correctly, or a definition cannot be read. The message of the second case names each
-	 *                              such problem type.
+	 *                              correctly, a definition cannot be read, or the sessions of one tier agent ran on
+	 *                              different models for different problem types. The message of the second case names
+	 *                              each such problem type.
 	 * @throws InterruptedException if the thread is interrupted
 	 */
 	public static BundledTierMapping generate(String harness, Map<TierProblemType, AgentTier> kept, Measurer measurer,
@@ -104,6 +112,7 @@ public final class BundledTierMappingGenerator
 		requireThat(agentsFolder, "agentsFolder").isNotNull();
 		requireThat(extension, "extension").isNotBlank();
 		Map<TierProblemType, AgentTier> tiers = new EnumMap<>(TierProblemType.class);
+		Map<String, ResolvedModel> models = new TreeMap<>();
 		List<String> failed = new ArrayList<>();
 		for (TierProblemType problemType : TierProblemType.values())
 		{
@@ -115,7 +124,10 @@ public final class BundledTierMappingGenerator
 			}
 			TierMappingEntry entry = measurer.measure(problemType);
 			if (entry.passed())
+			{
 				tiers.put(problemType, entry.tier());
+				record(models, entry);
+			}
 			else
 				failed.add(noPassNotice(entry));
 		}
@@ -125,7 +137,37 @@ public final class BundledTierMappingGenerator
 				String.join(" ", failed));
 		}
 		return new BundledTierMapping(harness, tiers, TierMappingDigests.definitionDigests(agentsFolder, extension),
-			TierMappingDigests.promptDigests());
+			TierMappingDigests.promptDigests(), models);
+	}
+
+	/**
+	 * Records the model and effort that the harness reported for the tier that an entry passed at.
+	 *
+	 * @param models the models recorded so far, by agent name
+	 * @param entry  an entry that passed
+	 * @throws IOException if the sessions of the same tier agent ran on another model or effort for another problem type
+	 */
+	private static void record(Map<String, ResolvedModel> models, TierMappingEntry entry) throws IOException
+	{
+		TierRun run = entry.measurement().lastRound().getLast();
+		if (run.observedModel() == null)
+			return;
+		String agent = entry.role().agentName(entry.tier());
+		ResolvedModel known = models.get(agent);
+		String effort = run.observedEffort();
+		if (known != null)
+		{
+			if (!known.model().equals(run.observedModel()) || known.effort() != null && effort != null &&
+				!known.effort().equals(effort))
+			{
+				throw new IOException("The sessions of " + agent + " ran on different models for different problem " +
+					"types: " + known.model() + " and " + run.observedModel() + ", so no one model describes the " +
+					"agent. A model alias may have moved during the measurement. Measure again.");
+			}
+			if (effort == null)
+				effort = known.effort();
+		}
+		models.put(agent, new ResolvedModel(run.observedModel(), effort));
 	}
 
 	/**

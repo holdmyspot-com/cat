@@ -45,10 +45,15 @@ import java.util.Map;
  * @param toolCalls   the number of tool calls that the session's root agent made, or {@code null} if the session has
  *                    not ended or its result does not show what it did. A session that answered without a tool call
  *                    has none, which is not the same as not knowing.
+ * @param observedModel the model that the harness reported the session ran on, which can be the concrete model that
+ *                    {@code model}, an alias, resolved to, or {@code null} if the session has not ended or the harness
+ *                    reported none
+ * @param observedEffort the reasoning effort that the harness reported the session ran on, or {@code null} if the
+ *                    session has not ended or the harness reported none
  */
 public record SessionUsageRecord(Harness harness, OptimizationStage stage, String role, String agent,
 	String sessionId, String model, String effort, TokenUsage usage, TrialKey task, String firstAction,
-	List<RequestUsage> requests, Integer toolCalls)
+	List<RequestUsage> requests, Integer toolCalls, String observedModel, String observedEffort)
 {
 	/**
 	 * The first action of a session that answered without calling a tool.
@@ -71,10 +76,15 @@ public record SessionUsageRecord(Harness harness, OptimizationStage stage, Strin
 	 * @param requests    the model requests whose token counts the harness reported
 	 * @param toolCalls   the number of tool calls that the session's root agent made, or {@code null} if the record does
 	 *                    not show it
+	 * @param observedModel the model that the harness reported the session ran on, or {@code null} if the record does
+	 *                    not show it
+	 * @param observedEffort the reasoning effort that the harness reported the session ran on, or {@code null} if the
+	 *                    record does not show it
 	 * @throws NullPointerException     if {@code harness}, {@code stage} or {@code requests} are null, or
 	 *                                  {@code requests} contains null
-	 * @throws IllegalArgumentException if {@code role}, {@code agent}, {@code sessionId}, {@code model}, {@code effort}
-	 *                                  or {@code firstAction} is blank, or {@code toolCalls} is negative
+	 * @throws IllegalArgumentException if {@code role}, {@code agent}, {@code sessionId}, {@code model}, {@code effort},
+	 *                                  {@code firstAction}, {@code observedModel} or {@code observedEffort} is blank, or
+	 *                                  {@code toolCalls} is negative
 	 */
 	public SessionUsageRecord
 	{
@@ -95,7 +105,40 @@ public record SessionUsageRecord(Harness harness, OptimizationStage stage, Strin
 		requireThat(requests, "requests").isNotNull();
 		if (toolCalls != null)
 			requireThat(toolCalls, "toolCalls").isNotNegative();
+		if (observedModel != null)
+			requireThat(observedModel, "observedModel").isNotBlank();
+		if (observedEffort != null)
+			requireThat(observedEffort, "observedEffort").isNotBlank();
 		requests = List.copyOf(requests);
+	}
+
+	/**
+	 * Creates a record that does not show which model its session ran on.
+	 *
+	 * @param harness     the harness that ran the session
+	 * @param stage       the stage that was running when the session started
+	 * @param role        the label of the session's role, or {@code null} if the record carries none
+	 * @param agent       the session's agent, or {@code null} if its role has none
+	 * @param sessionId   the harness's own ID of the session, or {@code null} if the harness reported none
+	 * @param model       the model that the session ran under, or {@code null} if the record does not show it
+	 * @param effort      the reasoning effort that the session ran under, or {@code null} if the record does not show it
+	 * @param usage       the token counts that the harness reported, or {@code null} if there are none
+	 * @param task        the trial that the session ran, or {@code null} if the record names none
+	 * @param firstAction the first thing that the session did, or {@code null} if the record does not show it
+	 * @param requests    the model requests whose token counts the harness reported
+	 * @param toolCalls   the number of tool calls that the session's root agent made, or {@code null} if the record does
+	 *                    not show it
+	 * @throws NullPointerException     if {@code harness}, {@code stage} or {@code requests} are null, or
+	 *                                  {@code requests} contains null
+	 * @throws IllegalArgumentException if {@code role}, {@code agent}, {@code sessionId}, {@code model}, {@code effort}
+	 *                                  or {@code firstAction} is blank, or {@code toolCalls} is negative
+	 */
+	public SessionUsageRecord(Harness harness, OptimizationStage stage, String role, String agent, String sessionId,
+		String model, String effort, TokenUsage usage, TrialKey task, String firstAction,
+		List<RequestUsage> requests, Integer toolCalls)
+	{
+		this(harness, stage, role, agent, sessionId, model, effort, usage, task, firstAction, requests, toolCalls,
+			null, null);
 	}
 
 	/**
@@ -120,7 +163,8 @@ public record SessionUsageRecord(Harness harness, OptimizationStage stage, Strin
 	public SessionUsageRecord(Harness harness, OptimizationStage stage, String role, String agent, String sessionId,
 		String model, String effort, TokenUsage usage, TrialKey task, String firstAction, List<RequestUsage> requests)
 	{
-		this(harness, stage, role, agent, sessionId, model, effort, usage, task, firstAction, requests, null);
+		this(harness, stage, role, agent, sessionId, model, effort, usage, task, firstAction, requests, null, null,
+			null);
 	}
 
 	/**
@@ -141,7 +185,7 @@ public record SessionUsageRecord(Harness harness, OptimizationStage stage, Strin
 	public SessionUsageRecord(Harness harness, OptimizationStage stage, String role, String agent, String sessionId,
 		String model, String effort, TokenUsage usage)
 	{
-		this(harness, stage, role, agent, sessionId, model, effort, usage, null, null, List.of(), null);
+		this(harness, stage, role, agent, sessionId, model, effort, usage, null, null, List.of(), null, null, null);
 	}
 
 	/**
@@ -153,7 +197,7 @@ public record SessionUsageRecord(Harness harness, OptimizationStage stage, Strin
 	public SessionUsageRecord withUsage(TokenUsage counts)
 	{
 		return new SessionUsageRecord(harness, stage, role, agent, sessionId, model, effort, counts, task, firstAction,
-			requests, toolCalls);
+			requests, toolCalls, observedModel, observedEffort);
 	}
 
 	/**
@@ -168,7 +212,7 @@ public record SessionUsageRecord(Harness harness, OptimizationStage stage, Strin
 	{
 		requireThat(id, "id").isNotBlank();
 		return new SessionUsageRecord(harness, stage, role, agent, id, model, effort, usage, task, firstAction,
-			requests, toolCalls);
+			requests, toolCalls, observedModel, observedEffort);
 	}
 
 	/**
@@ -182,7 +226,7 @@ public record SessionUsageRecord(Harness harness, OptimizationStage stage, Strin
 	{
 		requireThat(trial, "trial").isNotNull();
 		return new SessionUsageRecord(harness, stage, role, agent, sessionId, model, effort, usage, trial, firstAction,
-			requests, toolCalls);
+			requests, toolCalls, observedModel, observedEffort);
 	}
 
 	/**
@@ -197,7 +241,7 @@ public record SessionUsageRecord(Harness harness, OptimizationStage stage, Strin
 	public SessionUsageRecord withObserved(String action, List<RequestUsage> reported)
 	{
 		return new SessionUsageRecord(harness, stage, role, agent, sessionId, model, effort, usage, task, action,
-			reported, toolCalls);
+			reported, toolCalls, observedModel, observedEffort);
 	}
 
 	/**
@@ -210,7 +254,21 @@ public record SessionUsageRecord(Harness harness, OptimizationStage stage, Strin
 	public SessionUsageRecord withToolCalls(int count)
 	{
 		return new SessionUsageRecord(harness, stage, role, agent, sessionId, model, effort, usage, task, firstAction,
-			requests, count);
+			requests, count, observedModel, observedEffort);
+	}
+
+	/**
+	 * Returns this record with the model and effort that the harness reported for its session.
+	 *
+	 * @param reportedModel  the model that the session ran on, or {@code null} if the harness reported none
+	 * @param reportedEffort the reasoning effort that the session ran on, or {@code null} if the harness reported none
+	 * @return a copy of this record that holds {@code reportedModel} and {@code reportedEffort}
+	 * @throws IllegalArgumentException if {@code reportedModel} or {@code reportedEffort} are blank
+	 */
+	public SessionUsageRecord withObservedModel(String reportedModel, String reportedEffort)
+	{
+		return new SessionUsageRecord(harness, stage, role, agent, sessionId, model, effort, usage, task, firstAction,
+			requests, toolCalls, reportedModel, reportedEffort);
 	}
 
 	/**
@@ -233,7 +291,8 @@ public record SessionUsageRecord(Harness harness, OptimizationStage stage, Strin
 		return new SessionUsageRecord(harness, stage, first(role, other.role), first(agent, other.agent),
 			sessionId, first(model, other.model), first(effort, other.effort), first(other.usage, usage),
 			first(task, other.task), first(firstAction, other.firstAction), union(requests, other.requests),
-			first(other.toolCalls, toolCalls));
+			first(other.toolCalls, toolCalls), first(other.observedModel, observedModel),
+			first(other.observedEffort, observedEffort));
 	}
 
 	/**

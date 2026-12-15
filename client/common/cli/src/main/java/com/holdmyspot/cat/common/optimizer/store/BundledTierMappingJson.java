@@ -23,7 +23,9 @@ import tools.jackson.databind.node.ObjectNode;
  * <p>
  * Each document starts with {@code format_version}. Keys are snake_case and constants are written by name in lower
  * case. A reader rejects a document that has a field that the format does not define, so that a model or an effort
- * cannot be added to an entry without a new format version.
+ * cannot be added to an entry without a new format version. The models that the harness reported for the tier agents
+ * are a list of their own, {@code resolved_models}, which a document that was generated before they were recorded
+ * lacks.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -34,6 +36,9 @@ public final class BundledTierMappingJson
 	private static final String ENTRIES = "entries";
 	private static final String DEFINITION_DIGESTS = "definition_digests";
 	private static final String PROMPT_DIGESTS = "prompt_digests";
+	private static final String RESOLVED_MODELS = "resolved_models";
+	private static final String MODEL = "model";
+	private static final String EFFORT = "effort";
 	private static final String AGENT = "agent";
 	private static final String PROBLEM_TYPE = "problem_type";
 	private static final String TIER = "tier";
@@ -77,6 +82,9 @@ public final class BundledTierMappingJson
 		ArrayNode prompts = root.putArray(PROMPT_DIGESTS);
 		mapping.prompts().forEach((role, digest) -> prompts.addObject().put(AGENT, EnumNames.lowerCase(role)).
 			put(SHA256, digest.hex()));
+		ArrayNode models = root.putArray(RESOLVED_MODELS);
+		mapping.models().forEach((name, resolved) -> models.addObject().put(NAME, name).put(MODEL, resolved.model()).
+			put(EFFORT, resolved.effort()));
 		return root;
 	}
 
@@ -90,7 +98,8 @@ public final class BundledTierMappingJson
 	public static BundledTierMapping read(JsonNode root)
 	{
 		JsonFields.requireVersion(root, FORMAT_VERSION);
-		JsonFields.requireFields(root, Set.of(VERSION, HARNESS, ENTRIES, DEFINITION_DIGESTS, PROMPT_DIGESTS));
+		JsonFields.requireFields(root, Set.of(VERSION, HARNESS, ENTRIES, DEFINITION_DIGESTS, PROMPT_DIGESTS,
+			RESOLVED_MODELS));
 		Map<TierProblemType, AgentTier> tiers = new EnumMap<>(TierProblemType.class);
 		for (JsonNode entry : JsonFields.elements(root, ENTRIES))
 		{
@@ -116,7 +125,23 @@ public final class BundledTierMappingJson
 			if (prompts.put(role, new Sha256(JsonFields.text(digest, SHA256))) != null)
 				throw new IllegalArgumentException(PROMPT_DIGESTS + ": " + EnumNames.lowerCase(role) + " is listed twice");
 		}
-		return new BundledTierMapping(JsonFields.text(root, HARNESS), tiers, definitions, prompts);
+		Map<String, ResolvedModel> models = new TreeMap<>();
+		if (root.has(RESOLVED_MODELS))
+		{
+			for (JsonNode resolved : JsonFields.elements(root, RESOLVED_MODELS))
+			{
+				JsonFields.requireFields(resolved, Set.of(NAME, MODEL, EFFORT));
+				String name = JsonFields.text(resolved, NAME);
+				JsonNode effort = JsonFields.nullable(resolved, EFFORT);
+				String effortText = null;
+				if (effort != null)
+					effortText = JsonFields.stringValue(effort, EFFORT);
+				ResolvedModel model = new ResolvedModel(JsonFields.text(resolved, MODEL), effortText);
+				if (models.put(name, model) != null)
+					throw new IllegalArgumentException(RESOLVED_MODELS + ": " + name + " is listed twice");
+			}
+		}
+		return new BundledTierMapping(JsonFields.text(root, HARNESS), tiers, definitions, prompts, models);
 	}
 
 	/**

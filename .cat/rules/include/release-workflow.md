@@ -98,6 +98,13 @@ and `codex.json`, which holds the tier of each problem type of the assertion lin
 campaign reads only that file: it measures nothing and stores no mapping on the user's machine. A problem type that the
 file lacks runs at `high`. While a file lists no entry, every campaign on that harness runs every problem type at `high`.
 
+The file also records, for each tier agent that the measurement ran, the concrete model and effort that the harness
+reported for its sessions (the `resolved_models` list). A harness update can move the alias that an agent definition
+names, such as `haiku`, to another model without changing the definition, and no digest shows it. A campaign's status
+compares the model that each session reported with the recorded one and names each tier agent that ran on another
+model, so a moved alias needs no release step of its own: regenerate the file when status reports it, or when the
+build fails. A pair that `--keep-passed` keeps records no model, because the new run did not measure it.
+
 The build fails, in `BundledTierMappingStalenessTest` of `client/claude/cli` and `client/codex/cli`, when a file lists
 entries and the definition of a tier's agent or the prompt of an agent changed after the entries were generated. Then
 generate the file again:
@@ -188,7 +195,8 @@ generate the file again:
 	above), and names it as `evidence_file` in its report. It writes it when it writes the mapping and when it refuses
 	the mapping, replacing the file of an earlier run. For each problem type that it finished, the evidence file holds
 	the cases that each round ran (the identifier, the correct answer and the input texts) and, for each tier that ran,
-	its answer to each case and whether the answer was correct. It holds no credential and no session transcript. When
+	the model and effort that the harness reported for its sessions, its answer to each case and whether the answer was
+	correct. It holds no credential and no session transcript. When
 	the command refuses the mapping because no tier answered every case of a problem type, read that problem type's
 	entry there before deciding whether the tiers or a made-up case is wrong. If two tiers missed the same case, read
 	the case's text and its correct answer: a case that the correct answer does not fit is a defect of the case, not of

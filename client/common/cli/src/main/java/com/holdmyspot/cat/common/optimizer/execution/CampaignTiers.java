@@ -176,7 +176,8 @@ public final class CampaignTiers implements RoleTiers
 	 * <p>
 	 * A digest of an agent's definition cannot see a model alias move to a newer model, so a bundled tier that was
 	 * measured against the old model may no longer suit the new one. A model name that holds no digit is an alias; a
-	 * name that carries a version is not.
+	 * name that carries a version is not. A tier agent whose model the bundled mapping recorded is not named, because
+	 * {@link ModelDrift} compares the model that its sessions ran on with the recorded one.
 	 *
 	 * @param bundled the tier mapping that CAT bundles for the harness
 	 * @param agents  resolves the model and effort of each tier of each role
@@ -196,6 +197,9 @@ public final class CampaignTiers implements RoleTiers
 				continue;
 			for (AgentTier tier : AgentTier.values())
 			{
+				// The mapping recorded the model that this agent ran on, and a session on another model is reported
+				if (bundled.resolved(role, tier).isPresent())
+					continue;
 				try
 				{
 					String model = agents.resolve(role, tier).profile().model();

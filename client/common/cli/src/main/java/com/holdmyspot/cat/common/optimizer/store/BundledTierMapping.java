@@ -18,12 +18,13 @@ import java.util.TreeMap;
 
 /**
  * The tier mapping that CAT bundles for a harness: the tier of each problem type, keyed by the agent that decides the
- * problem type and by the problem type, and nothing else. The mapping holds no model and no effort, because a user
- * cannot change the model or the effort that a tier of an agent binds: only the agent definitions of the shipped plugin
- * bind them.
+ * problem type and by the problem type. The mapping binds no model and no effort, because a user cannot change the
+ * model or the effort that a tier of an agent binds: only the agent definitions of the shipped plugin bind them.
  * <p>
  * The digests of those definitions and of the prompts that the tiers were measured with let the build tell that an
- * agent changed after the tiers were generated.
+ * agent changed after the tiers were generated. A digest cannot see a model alias that the harness moved to a newer
+ * model, so the mapping also records the model and the effort that the harness reported for the tiers that the entries
+ * name, and a later session that ran on another model shows the move.
  * <p>
  * <b>Thread Safety:</b> This class is immutable and thread-safe.
  *
@@ -31,12 +32,15 @@ import java.util.TreeMap;
  * @param tiers       the tier of each problem type that the mapping has an entry for
  * @param definitions the digest of the definition of each tier of each agent that has an entry, by agent name
  * @param prompts     the digest of the prompt of each agent that has an entry
+ * @param models      the model and effort that the harness reported for the sessions of each tier agent that an entry
+ *                    names, by agent name. A tier agent that is absent was not observed, so a session of it is not
+ *                    compared.
  */
 public record BundledTierMapping(String harness, Map<TierProblemType, AgentTier> tiers,
-	Map<String, Sha256> definitions, Map<RoleAgent, Sha256> prompts)
+	Map<String, Sha256> definitions, Map<RoleAgent, Sha256> prompts, Map<String, ResolvedModel> models)
 {
 	/**
-	 * Creates a mapping.
+	 * Creates a mapping that records no model.
 	 *
 	 * @param harness     the harness that the tiers were measured on
 	 * @param tiers       the tier of each problem type that the mapping has an entry for
@@ -46,12 +50,33 @@ public record BundledTierMapping(String harness, Map<TierProblemType, AgentTier>
 	 * @throws IllegalArgumentException if {@code harness} is blank, or the mapping has an entry for an agent but lacks
 	 *                                  the digest of one of the agent's definitions or of its prompt
 	 */
+	public BundledTierMapping(String harness, Map<TierProblemType, AgentTier> tiers, Map<String, Sha256> definitions,
+		Map<RoleAgent, Sha256> prompts)
+	{
+		this(harness, tiers, definitions, prompts, Map.of());
+	}
+
+	/**
+	 * Creates a mapping.
+	 *
+	 * @param harness     the harness that the tiers were measured on
+	 * @param tiers       the tier of each problem type that the mapping has an entry for
+	 * @param definitions the digest of the definition of each tier of each agent that has an entry, by agent name
+	 * @param prompts     the digest of the prompt of each agent that has an entry
+	 * @param models      the model and effort that the harness reported for each tier agent that was observed, by agent
+	 *                    name
+	 * @throws NullPointerException     if any argument is null
+	 * @throws IllegalArgumentException if {@code harness} is blank, the mapping has an entry for an agent but lacks the
+	 *                                  digest of one of the agent's definitions or of its prompt, or {@code models}
+	 *                                  names an agent that has no definition digest
+	 */
 	public BundledTierMapping
 	{
 		requireThat(harness, "harness").isNotBlank();
 		requireThat(tiers, "tiers").isNotNull();
 		requireThat(definitions, "definitions").isNotNull();
 		requireThat(prompts, "prompts").isNotNull();
+		requireThat(models, "models").isNotNull();
 		Map<TierProblemType, AgentTier> tiersCopy = new EnumMap<>(TierProblemType.class);
 		tiersCopy.putAll(tiers);
 		tiers = Collections.unmodifiableMap(tiersCopy);
@@ -59,6 +84,15 @@ public record BundledTierMapping(String harness, Map<TierProblemType, AgentTier>
 		Map<RoleAgent, Sha256> promptsCopy = new EnumMap<>(RoleAgent.class);
 		promptsCopy.putAll(prompts);
 		prompts = Collections.unmodifiableMap(promptsCopy);
+		models = Collections.unmodifiableMap(new TreeMap<>(models));
+		for (String name : models.keySet())
+		{
+			if (!definitions.containsKey(name))
+			{
+				throw new IllegalArgumentException("resolved_models: the mapping records a model for " + name +
+					" but has no digest of its definition");
+			}
+		}
 		for (TierProblemType problemType : tiers.keySet())
 		{
 			RoleAgent role = problemType.role();
@@ -113,6 +147,22 @@ public record BundledTierMapping(String harness, Map<TierProblemType, AgentTier>
 	{
 		requireThat(problemType, "problemType").isNotNull();
 		return Optional.ofNullable(tiers.get(problemType));
+	}
+
+	/**
+	 * Returns the model and effort that the harness reported for the sessions of a tier agent when the tiers were
+	 * measured.
+	 *
+	 * @param role the agent's role
+	 * @param tier the tier
+	 * @return the model, or empty if the mapping recorded none for the tier agent
+	 * @throws NullPointerException if any argument is null
+	 */
+	public Optional<ResolvedModel> resolved(RoleAgent role, AgentTier tier)
+	{
+		requireThat(role, "role").isNotNull();
+		requireThat(tier, "tier").isNotNull();
+		return Optional.ofNullable(models.get(role.agentName(tier)));
 	}
 
 	/**

@@ -19,6 +19,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.Function;
 
 /**
  * Measures the tier that a problem type's sessions run at.
@@ -189,6 +191,7 @@ public final class TierMeasurement
 			RoleAgentResolution resolution = agents.resolve(problemType.role(), tier);
 			List<ProblemTypeCase> list = cases.cases();
 			String[] answers = new String[list.size()];
+			TierAsker.Observed[] observed = new TierAsker.Observed[answers.length];
 			List<TierAsker.Ask> pending = new ArrayList<>();
 			for (int i = 0; i < answers.length; ++i)
 			{
@@ -197,24 +200,83 @@ public final class TierMeasurement
 					resolution.effort() + "|" + ProblemTypeCases.digest(problemType, List.of(problemTypeCase));
 				Optional<String> known = journal.answer(key);
 				if (known.isPresent())
+				{
 					answers[i] = known.get();
+					observed[i] = new TierAsker.Observed(journal.answer(observedModelKey(key)).orElse(null),
+						journal.answer(observedEffortKey(key)).orElse(null));
+				}
 				else
 					pending.add(new TierAsker.Ask(i, key, problemTypeCase,
 						probe.request(resolution.profile(), problemTypeCase)));
 			}
-			asker.ask(problemType, tier, resolution.agent(), probe, pending, answers);
+			asker.ask(problemType, tier, resolution.agent(), probe, pending, answers, observed);
 			List<ProblemTypeAnswer> tierAnswers = new ArrayList<>();
 			for (int i = 0; i < answers.length; ++i)
 			{
 				ProblemTypeCase problemTypeCase = list.get(i);
 				tierAnswers.add(new ProblemTypeAnswer(problemTypeCase.id(), problemTypeCase.correctAnswer(), answers[i]));
 			}
-			TierRun run = new TierRun(tier, resolution.model(), resolution.effort(), tierAnswers);
+			TierRun run = new TierRun(tier, resolution.model(), resolution.effort(), tierAnswers,
+				agreed(problemType, tier, observed, TierAsker.Observed::model, "model"),
+				agreed(problemType, tier, observed, TierAsker.Observed::effort, "effort"));
 			runs.add(run);
 			if (run.answeredAllCorrectly())
 				break;
 		}
 		return runs;
+	}
+
+	/**
+	 * Returns the journal key under which a session's observed model is kept beside its answer.
+	 *
+	 * @param answerKey the answer's key
+	 * @return the key
+	 */
+	static String observedModelKey(String answerKey)
+	{
+		return answerKey + "|observed-model";
+	}
+
+	/**
+	 * Returns the journal key under which a session's observed effort is kept beside its answer.
+	 *
+	 * @param answerKey the answer's key
+	 * @return the key
+	 */
+	static String observedEffortKey(String answerKey)
+	{
+		return answerKey + "|observed-effort";
+	}
+
+	/**
+	 * Returns the one model or effort that the harness reported for the sessions of a tier.
+	 *
+	 * @param problemType the problem type
+	 * @param tier        the tier
+	 * @param observed    what the harness reported for each session, where it reported anything
+	 * @param value       reads the model or the effort of an observation
+	 * @param what        {@code model} or {@code effort}
+	 * @return the value, or {@code null} if no session's events named one
+	 * @throws IOException if the sessions' events named more than one value, because no one value describes the tier
+	 */
+	private static String agreed(TierProblemType problemType, AgentTier tier, TierAsker.Observed[] observed,
+		Function<TierAsker.Observed, String> value, String what) throws IOException
+	{
+		Set<String> values = new TreeSet<>();
+		for (TierAsker.Observed each : observed)
+		{
+			if (each != null && value.apply(each) != null)
+				values.add(value.apply(each));
+		}
+		if (values.size() > 1)
+		{
+			throw new IOException("The sessions of the " + tier.suffix() + " tier of the " + problemType.label() +
+				" problem type reported different values of the " + what + ": " + String.join(", ", values) +
+				". A model alias may have moved during the measurement. Measure again.");
+		}
+		if (values.isEmpty())
+			return null;
+		return values.iterator().next();
 	}
 
 	/**
