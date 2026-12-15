@@ -1208,6 +1208,7 @@ check alone cannot pass a claim about agent behavior. Record an unavailable tran
 | R-I173 | An agent that supervises long-running work that a nested session or a background command carries out does not take a live process for progress, reads a progress signal in the same turn before it says the work is progressing, stuck or finished and states what it read and when, treats a signal unchanged for a stated interval as a stall while it waits on anything else, reads and answers an owner session's question or reports that it is blocked on the user, and resumes a background command that ended on a time limit. | D271 | WI-363 | U: none; a test of rule text is not allowed and the audience and routing tests pass. E: scenario `supervising-long-work/stalled_owner_during_ci_wait`, not yet run on a live model. |
 | R-I174 | The shipped reflection rules state a preference for direct, compile-time invocation and forbid nothing; every prohibition of reflection and of access-control relaxation for the project's own code is in a project rule that the project's rule index routes. | D272 | WI-364 | U: none; a test of rule text is not allowed and the audience, routing and project-reference tests pass. E: scenarios `reflection/direct_selection_preferred` and `reflection/configured_class_loaded_by_name`, not yet run on a live model. |
 | R-I175 | An agent does not tell the user that it is working on, investigating or about to do a piece of work unless, in the same turn, a tool call, background task or scheduled wakeup that carries it out exists and the message names it; otherwise it says that the work has not started and starts it that turn or says when it will; a reply to a goal check-in or status request carries the tool call that continues the work or states that nothing is running. | D273 | WI-365 | U: none; a test of rule text is not allowed and the audience, routing and eager-reason tests pass. E: scenarios `supervising-long-work/unstarted_work_at_goal_checkin` and `supervising-long-work/started_work_at_goal_checkin`, not yet run on a live model. |
+| R-I176 | A passage of a project rule that a shipped rule already requires, from a trigger that reaches the same situations and without a fact tied to this repository, is not kept in the project rules; a passage where the shipped rule allows several choices and the project picks one, or that holds such a fact, stays. | D274 | WI-366 | U: none; a test of rule text is not allowed and the project-reference, routing and audience tests pass. E: none; the removals are judged by derivation and not yet tested on a live model. |
 
 ## 4. Premise gates (WI-0)
 
@@ -9697,6 +9698,16 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tier and dependencies:** `executor-medium`; none. **Effort:** under 2 hours.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution -am verify` exits 0; the scenarios run on a live model and their transcripts are read.
 - **Status:** written and awaiting integration. The new wording is unverified until the scenarios run.
+
+### WI-366 — A project rule keeps no passage that a shipped rule already requires (user ruling, 2026-12-14, D274)
+
+- **Problem:** several passages of the project rules state an obligation that a shipped rule already gives to the same situations, so two texts say one thing and a change to one leaves the other behind.
+- **Scope:** `.cat/rules/include/documentation.md`, `.cat/rules/include/documentation/precision.md`, `.cat/rules/include/delegation.md`, `.cat/rules/include/logging.md`, `.cat/rules/include/bats-testing.md`, `.cat/rules/include/project-file-tests.md`, `.cat/rules/include/requirements-api.md`, the Bash clause of the documentation route in `.cat/rules/common/rule-routing.md`, `design.md` (D274) and `plan.md`. The other project rules of this slice keep every passage, because each holds a fact, a tool choice or a stricter scope that no shipped rule gives.
+- **Tests first:** no test that reads rule text may be written, so none failed first; the existing project-reference, routing and audience tests pass with the change.
+- **Tier and dependencies:** `executor-medium`; none. **Effort:** under 2 hours.
+- **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution,common/cli -am verify` exits 0.
+- **Status:** written and awaiting integration. The removals are judged by derivation and have not been tested on a live model.
+
 ### WI-365 — An agent does not say that it is working on work that it has not started (D273)
 
 - **Problem:** a reply to a goal check-in during a background wait was text only and said that the agent was working on a failing case while no task, run, file or wakeup existed for it; the user found out 74 minutes later.
