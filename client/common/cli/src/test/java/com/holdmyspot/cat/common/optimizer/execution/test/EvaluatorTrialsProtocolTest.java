@@ -331,6 +331,51 @@ public final class EvaluatorTrialsProtocolTest
 	}
 
 	/**
+	 * Verifies that an author whose trial answers more turns than the prompt test has receives one correction turn that
+	 * names every such trial, and that the corrected output is the one that CAT reads. The correction names every trial
+	 * because one correction turn is all that the author gets.
+	 *
+	 * @param name    the request's name
+	 * @param request the request
+	 * @param job     the job that the request asks for
+	 * @param count   the number of trials that a valid answer holds
+	 * @throws IOException if a directory fails
+	 */
+	@Test(dataProvider = "authorRequests")
+	public void wrongTurnCountGetsCorrectionTurn(String name, SessionRequest request, EvaluatorTrialsJob job,
+		int count) throws IOException
+	{
+		// Requirement: R-I192
+		ObjectNode wrong = fixture.trials(count, cases.size());
+		ArrayNode trials = (ArrayNode) wrong.get("trials");
+		addSecondTurn((ObjectNode) trials.get(0));
+		String lastId = trials.get(count - 1).get("id").asString();
+		if (count > 1)
+			addSecondTurn((ObjectNode) trials.get(count - 1));
+		String valid = fixture.json.writeValueAsString(fixture.trials(count, cases.size()));
+
+		ScriptedAuthor.Session session = ScriptedAuthor.run(request,
+			List.of(fixture.json.writeValueAsString(wrong), valid));
+
+		requireThat(session.sent().size(), name).isEqualTo(1);
+		String turn = session.sent().getFirst();
+		requireThat(turn, name).contains("The evaluator trial 't0' has 2 turns of trial_response, but the prompt test " +
+			"has 1").contains("complete corrected output");
+		requireThat(turn, name).contains("'" + lastId + "'");
+		requireThat(read(session.result(), job).size(), name).isEqualTo(count);
+	}
+
+	/**
+	 * Adds a second turn to a trial's response.
+	 *
+	 * @param trial the trial
+	 */
+	private void addSecondTurn(ObjectNode trial)
+	{
+		((ArrayNode) trial.get("trial_response")).addArray().add("A second turn.");
+	}
+
+	/**
 	 * Returns an output whose trial 20 writes its trial_response as a flat list of strings.
 	 *
 	 * @param count the number of trials
