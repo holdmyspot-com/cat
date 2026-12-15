@@ -145,6 +145,20 @@ cat_sha256()
 	fi
 }
 
+# Checks that the release lists a plugin archive for this script's harness and a platform.
+#
+# Arguments:
+#   $1 - Platform identifier.
+#
+# Exit status:
+#   Returns zero when the embedded SHA-256 list names the harness's plugin archive for the platform; otherwise nonzero.
+cat_release_lists_plugin()
+{
+	printf '%s\n' "${CAT_SHA256SUMS}" |
+		awk -v cat_name="cat-${CAT_HARNESS}-$1-${CAT_RELEASE_TAG}.tar.gz" \
+			'$2 == cat_name { cat_found = 1 } END { exit !cat_found }'
+}
+
 # Downloads one of this release's assets and verifies it against the digest that this script embeds.
 #
 # Arguments:
@@ -251,6 +265,17 @@ cat_run_install()
 cat_harness_home "${CAT_HARNESS}"
 CAT_HARNESS_HOME="${CAT_HARNESS_VALUE:-${HOME:?HOME must be set}/${CAT_HARNESS_DEFAULT}}"
 CAT_PLATFORM="$(cat_detect_platform)"
+# A release made while the macOS builds are disabled has no macOS package, and naming that is clearer than a missing
+# asset
+case "${CAT_PLATFORM}" in
+	macos-*)
+		cat_release_lists_plugin "${CAT_PLATFORM}" || {
+			echo "No CAT package is published for macOS in this release; macOS builds are temporarily disabled," \
+				"so CAT changed nothing." >&2
+			exit 1
+		}
+		;;
+esac
 # The Windows Codex plugin has only PowerShell launchers, so its installer cannot run from this shell
 if [ "${CAT_HARNESS}" = codex ] && [ "${CAT_PLATFORM}" = windows-x64 ]; then
 	echo "On Windows, CAT installs Codex from PowerShell, so it changed nothing. In PowerShell, run:" >&2
