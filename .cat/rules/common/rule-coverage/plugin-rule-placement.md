@@ -15,5 +15,4 @@ meaningful.
 
 Generalize bundled rules across programming languages whenever the decision does not require one language's syntax,
 standard library, or toolchain. When a language-specific rule remains necessary, keep it out of `rules/common/` and
-place it at `rules/include/<language>/<rule>.md` in the bundled rule tree. A language-neutral direct rule must state the
-observable condition that requires that companion and tell the reader when to lazy load it.
+place it at `rules/include/<language>/<rule>.md` in the bundled rule tree.
