@@ -10,6 +10,9 @@
 - Keep evidence gathering within the reader's usable context by requesting the smallest authoritative observation that
 	establishes each premise, while retaining a full artifact outside the reader context only when later deterministic
 	inspection needs it.
+- Keep a search for a file or directory from walking the whole filesystem or the home folder, which costs the host
+	heavy input and output that a search of the directory that the task or a tool names avoids. This goal concerns the
+	cost of the search to the host, not the evidence or context size that the goals above concern.
 - Ensure a claim that a callable capability is absent is based on the complete authoritative interface for the current
 	environment, not on an abbreviated display or the absence of one local executable.
 <!-- Agents previously treated an `exec`-sandbox tool catalog as the authoritative delegation interface and converted
@@ -106,7 +109,8 @@ return the relevant observation. Do not treat a truncated, unbounded, or broad o
 member or condition. This does not prohibit reading a small complete artifact when every part is needed to establish
 the premise.
 
-Before a broad discovery search, decide whether the next decision needs only matching locations or also their contents.
+Before a broad discovery search, start it from the narrowest directory that the task names or a tool reports, such as
+a build tool's repository path, and never from `/` or `~`. Then decide whether the next decision needs only matching locations or also their contents.
 For locations, return a bounded path inventory or count rather than every matching line, and exclude generated output,
 retained captures, caches, and other artifact directories unless the authorized scope makes them evidence. Select a
 candidate from that inventory before requesting its contents. For a selected candidate, return only the needed fields or
