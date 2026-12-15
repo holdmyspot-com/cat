@@ -22,9 +22,9 @@ output is itself required evidence; state that output and why the command exit s
 prove it before invoking Maven. A build artifact, installer result, later tool result, or general confirmation that a
 build succeeded is not such an exception.
 
-Keep the Maven build cache extension enabled for routine builds, focused checks, and complete quality gates. It is
-enabled by default; omit the enabling property. Uncommitted changes or newly created files alone are not a reason to
-disable caching. Reuse previously passed operations when their determining inputs are unchanged.
+The Maven build cache extension is enabled by default; omit the enabling property. Uncommitted changes or newly
+created files alone are not a reason to disable caching. Reuse previously passed operations when their
+determining inputs are unchanged.
 
 Disable result reuse only for a concrete reason: the required evidence needs an operation to run again despite an
 earlier pass, or an observed cache limitation omits a determining input or supplies a stale result. Examples include
