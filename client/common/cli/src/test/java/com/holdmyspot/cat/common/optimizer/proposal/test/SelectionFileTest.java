@@ -15,11 +15,13 @@ import com.holdmyspot.cat.common.optimizer.proposal.PilotDisagreement;
 import com.holdmyspot.cat.common.optimizer.proposal.RecordedSelection;
 import com.holdmyspot.cat.common.optimizer.proposal.RecordedValidation;
 import com.holdmyspot.cat.common.optimizer.proposal.SelectionFile;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -60,6 +62,48 @@ public final class SelectionFileTest
 
 			requireThat(new SelectionFile(directory, JsonMapper.builder().build(), Yielding.fileReplacer()).read(),
 				"read").isEqualTo(stored);
+		}
+	}
+
+	/**
+	 * Returns the stored files that are not an evaluator selection file of the current format.
+	 *
+	 * @return the rows, each a description of what is wrong and the file's text
+	 */
+	@DataProvider(name = "unusableFiles")
+	public static Object[][] unusableFiles()
+	{
+		return new Object[][]
+			{
+				{"a later format version", "{\"format_version\": 2, \"selections\": []}"},
+				{"no format version", "{\"selections\": []}"},
+				{"selections that are no array", "{\"format_version\": 1, \"selections\": {}}"}
+			};
+	}
+
+	/**
+	 * Verifies that a stored file whose format version is not the current one, or whose selections are not a list, is
+	 * refused with a message that says to delete it, instead of being read as selections that its campaign never
+	 * recorded.
+	 *
+	 * @param description what is wrong with the file
+	 * @param text        the file's text
+	 * @throws IOException if the file cannot be written, or, as expected, is refused
+	 */
+	@Test(dataProvider = "unusableFiles", expectedExceptions = IOException.class,
+		expectedExceptionsMessageRegExp = "(?s).* is not a valid evaluator selection file: .*" +
+			"Delete it so that the next confirmation selects the evaluators again\\.")
+	public void unusableFileIsRefused(String description, String text) throws IOException
+	{
+		// Requirement: R-I195
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "selection"));
+			Files.writeString(directory.resolve(SelectionFile.NAME), text, StandardCharsets.UTF_8);
+			SelectionFile file = new SelectionFile(directory, JsonMapper.builder().build(), Yielding.fileReplacer());
+
+			file.read();
 		}
 	}
 
