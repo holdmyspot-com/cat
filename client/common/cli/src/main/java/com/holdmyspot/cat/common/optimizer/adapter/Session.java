@@ -64,8 +64,10 @@ import tools.jackson.databind.json.JsonMapper;
  *   {@link SessionResult.Failed}, because the provider never answered the turn and the trial must be retried;</li>
  *   <li>the harness failed or ended early: {@link SessionResult.Failed};</li>
  *   <li>otherwise {@link SessionResult.Completed}. A trial session that exceeded its time limit in a turn that had
- *   model output or a running hook is completed with the replies it had, because exceeding the time limit is trial
- *   behavior to evaluate rather than retry.</li>
+ *   model output or a running hook is completed with the replies it had and {@code timedOut} set, because exceeding the
+ *   time limit is a trial outcome to record rather than retry. CAT asks the harness to interrupt the turn, and when the
+ *   turn does not end within {@link #GRACE} it stops the runner, which stops the harness and every process that the
+ *   harness started.</li>
  * </ol>
  * <p>
  * A rejection or a refusal sets the harness's shared hold in its {@link HarnessCapacity}, and a turn that completes
@@ -574,7 +576,8 @@ final class Session implements SessionHandle
 	 */
 	private void stopRunner(Thread runner, Outcome outcome) throws IOException
 	{
-		if (ended == null && outcome != Outcome.STUCK && outcome != Outcome.STARTUP_TIMEOUT)
+		if (ended == null && outcome != Outcome.STUCK && outcome != Outcome.STARTUP_TIMEOUT &&
+			outcome != Outcome.TIME_LIMIT_STOPPED)
 		{
 			// An explicit terminal command lets the broker distinguish a clean stop from a lost requester.
 			if (outcome == Outcome.SUSPEND)
@@ -604,6 +607,7 @@ final class Session implements SessionHandle
 		}
 		if (ended == null)
 		{
+			// Stopping the runner closes its harness, which ends the harness and every process that it started
 			if (failure == null)
 				failure = "The runner did not stop within " + GRACE.toSeconds() + " seconds";
 			runner.interrupt();
@@ -681,6 +685,10 @@ final class Session implements SessionHandle
 			if (graceDeadline != null && now.isAfter(graceDeadline))
 			{
 				failure = "The runner did not stop within " + GRACE.toSeconds() + " seconds of an interrupt";
+				// A turn that ignores the interrupt at the time limit, such as one that waits for a command that
+				// searches the whole filesystem, is stopped, and its result is the time limit rather than a failure
+				if (timedOut && !interruptRequested.get())
+					return Outcome.TIME_LIMIT_STOPPED;
 				return Outcome.STUCK;
 			}
 		}
@@ -803,7 +811,7 @@ final class Session implements SessionHandle
 		return new SessionResult.Completed(artifacts.resolve(EventSink.TRANSCRIPT), responses,
 			sessionFolder().resolve("project"), sessionFolder().resolve("initial-project"), events.model(),
 			events.reasoning(), events.usage(), events.windows(), sink.promptSources(),
-			events.toolCalls(), Math.max(requestedTurns(), responses.size()), endedEarly, settledAssertions);
+			events.toolCalls(), Math.max(requestedTurns(), responses.size()), endedEarly, settledAssertions, timedOut);
 	}
 
 	/**
@@ -990,6 +998,11 @@ final class Session implements SessionHandle
 		 * The runner did not start in time.
 		 */
 		STARTUP_TIMEOUT,
+		/**
+		 * A trial's turn reached its time limit and ignored the interrupt, so the runner is stopped without waiting for
+		 * it to end the turn.
+		 */
+		TIME_LIMIT_STOPPED,
 		/**
 		 * The runner did not respond to an interrupt in time.
 		 */

@@ -4842,8 +4842,8 @@ public final class ProposalTest
 		{
 			requireThat(e.problems(), "problems").isEqualTo(List.of(DraftDirectory.NAME +
 				"/.cat/tests/CLAUDE/formatting/scenario.md: the scenario has no ## Expected Behavior section. Add one " +
-				"between ## Scenario and ## Assertions with a description of what a compliant reply does and its " +
-				"time_limit_seconds."));
+				"between ## Scenario and ## Assertions with a description of what a compliant reply does and, if the " +
+				"default time limit does not fit, its time_limit_seconds."));
 		}
 	}
 

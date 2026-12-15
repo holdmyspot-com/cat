@@ -27,8 +27,8 @@ public sealed interface SessionResult
 	 * The session ran to the end of its turns, or to its time limit.
 	 * <p>
 	 * A trial that the time limit cut off in a turn with model output or a running hook is completed with the replies
-	 * it gave so far, because CAT evaluates the timeout evidence instead of retrying the trial. {@code responses} then
-	 * holds fewer entries than the request had turns.
+	 * it gave so far and {@code timedOut} set, because CAT records the time limit as the trial's outcome instead of
+	 * retrying the trial. {@code responses} then holds fewer entries than the request had turns.
 	 * <p>
 	 * <b>Thread Safety:</b> This class is thread-safe.
 	 *
@@ -49,10 +49,12 @@ public sealed interface SessionResult
 	 * @param requestedTurns the number of turns requested for the session
 	 * @param endedEarly whether the session ended before all requested turns
 	 * @param settledAssertions the first completed turn at which each assertion became settled
+	 * @param timedOut whether CAT stopped the session at its time limit, which leaves the turn that reached the limit
+	 *   without a response
 	 */
 	record Completed(Path transcript, List<List<String>> responses, Path effects, Path initialProject, String model,
 		String reasoning, TokenUsage usage, List<RateLimitWindow> windows, String promptSources, List<ToolCall> toolCalls,
-		int requestedTurns, boolean endedEarly, Map<String, Integer> settledAssertions)
+		int requestedTurns, boolean endedEarly, Map<String, Integer> settledAssertions, boolean timedOut)
 		implements SessionResult
 	{
 		/**
@@ -73,10 +75,12 @@ public sealed interface SessionResult
 		 * @param requestedTurns the number of turns requested for the session
 		 * @param endedEarly whether the session ended before all requested turns
 		 * @param settledAssertions the first completed turn at which each assertion became settled
+		 * @param timedOut whether CAT stopped the session at its time limit
 		 * @throws NullPointerException if {@code transcript}, {@code responses}, {@code effects},
 		 *   {@code initialProject}, {@code windows}, {@code promptSources} or {@code toolCalls} are null, or a response
 		 *   list, message or {@code toolCalls} element is null
-		 * @throws IllegalArgumentException if {@code promptSources} is blank
+		 * @throws IllegalArgumentException if {@code promptSources} is blank, or a session that ended early also timed
+		 *   out
 		 */
 		public Completed
 		{
@@ -94,6 +98,35 @@ public sealed interface SessionResult
 			settledAssertions = Map.copyOf(settledAssertions);
 			if (endedEarly && requestedTurns == responses.size())
 				throw new IllegalArgumentException("An early end must leave at least one turn not run");
+			if (endedEarly && timedOut)
+				throw new IllegalArgumentException("A session that ended early did not reach its time limit");
+		}
+
+		/**
+		 * Creates a completed result that did not reach its time limit.
+		 *
+		 * @param transcript the retained harness event archive
+		 * @param responses each turn's assistant messages in order, ending with its final response
+		 * @param effects the directory that holds the session's project effects
+		 * @param initialProject a copy of the session's project as it was before the first turn, with the files that
+		 *   the request added to the source
+		 * @param model the model observed in harness events, or {@code null} if the events did not name one
+		 * @param reasoning the reasoning configuration observed in harness events, or {@code null} if the events did
+		 *   not name one
+		 * @param usage the reported token usage, or {@code null} if the harness did not report it
+		 * @param windows the rate-limit windows that the harness reported during the session
+		 * @param promptSources the {@code PROMPT_SOURCES} measurement value that the harness was observed loading
+		 * @param toolCalls the root agent's calls in invocation order, with absent commands and exit statuses left null
+		 * @param requestedTurns the number of turns requested for the session
+		 * @param endedEarly whether the session ended before all requested turns
+		 * @param settledAssertions the first completed turn at which each assertion became settled
+		 */
+		public Completed(Path transcript, List<List<String>> responses, Path effects, Path initialProject, String model,
+			String reasoning, TokenUsage usage, List<RateLimitWindow> windows, String promptSources, List<ToolCall> toolCalls,
+			int requestedTurns, boolean endedEarly, Map<String, Integer> settledAssertions)
+		{
+			this(transcript, responses, effects, initialProject, model, reasoning, usage, windows, promptSources, toolCalls,
+				requestedTurns, endedEarly, settledAssertions, false);
 		}
 
 		/**

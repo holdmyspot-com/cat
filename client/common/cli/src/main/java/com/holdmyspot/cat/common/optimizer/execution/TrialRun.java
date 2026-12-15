@@ -888,6 +888,11 @@ public final class TrialRun
 	{
 		TrialBatch batch = trial.batch();
 		DrawnTestCase testCase = trial.testCase();
+		if (completed.timedOut())
+		{
+			batch.failed(trial.position(), completed, TrialLimits.timeLimitRecord(batch.test().timeLimit(), completed));
+			return;
+		}
 		List<BuiltInToolResult> results;
 		String section = "";
 		try

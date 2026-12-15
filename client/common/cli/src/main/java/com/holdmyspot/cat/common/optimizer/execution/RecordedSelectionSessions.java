@@ -160,6 +160,7 @@ public final class RecordedSelectionSessions implements SelectionSessions
 		}
 		node.put("requested_turns", completed.requestedTurns());
 		node.put("ended_early", completed.endedEarly());
+		node.put("timed_out", completed.timedOut());
 		ObjectNode settled = node.putObject("settled_assertions");
 		for (Map.Entry<String, Integer> entry : new TreeMap<>(completed.settledAssertions()).entrySet())
 			settled.put(entry.getKey(), entry.getValue());
@@ -217,7 +218,8 @@ public final class RecordedSelectionSessions implements SelectionSessions
 		return new SessionResult.Completed(Path.of(node.path("transcript").asString()), responses,
 			Path.of(node.path("effects").asString()), Path.of(node.path("initial_project").asString()),
 			text(node, "model"), text(node, "reasoning"), usage, windows, node.path("prompt_sources").asString(), calls,
-			node.path("requested_turns").asInt(), node.path("ended_early").asBoolean(), settled);
+			node.path("requested_turns").asInt(), node.path("ended_early").asBoolean(), settled,
+			node.path("timed_out").asBoolean(false));
 	}
 
 	/**

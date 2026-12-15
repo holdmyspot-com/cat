@@ -200,6 +200,68 @@ public final class ScenarioTest
 	}
 
 	/**
+	 * Verifies that an {@code ## Expected Behavior} section without {@code time_limit_seconds} gets the default time
+	 * limit, and that a stated limit replaces it.
+	 *
+	 * @throws ScenarioFormatException if the scenario is refused
+	 */
+	@Test
+	public void appliesDefaultTimeLimitWhenNoneStated() throws ScenarioFormatException
+	{
+		// Requirement: R-I178
+		String withoutLimit = "## Expected Behavior\n\n- **description**: The agent summarizes the notes.\n";
+		Scenario defaulted = Scenario.parse(VARIABLES + TURN + withoutLimit + ASSERTIONS);
+		ExpectedBehavior expected = defaulted.expectedBehavior().orElseThrow();
+		requireThat(expected.timeLimit(), "defaultedLimit").isEqualTo(ExpectedBehavior.DEFAULT_TIME_LIMIT);
+		requireThat(expected.timeLimit(), "defaultedLimit").isGreaterThan(Duration.ofMinutes(1)).
+			isLessThanOrEqualTo(Duration.ofMinutes(10));
+
+		Scenario overridden = Scenario.parse(VARIABLES + TURN + EXPECTED_BEHAVIOR + ASSERTIONS);
+		requireThat(overridden.expectedBehavior().orElseThrow().timeLimit(), "overriddenLimit").
+			isEqualTo(Duration.ofSeconds(120));
+	}
+
+	/**
+	 * Verifies that the default time limit is written out when a scenario that stated none is rendered, so that the
+	 * rendered scenario reads back with the same limit.
+	 *
+	 * @throws ScenarioFormatException if the rendered scenario is refused
+	 */
+	@Test
+	public void rendersDefaultTimeLimit() throws ScenarioFormatException
+	{
+		// Requirement: R-I178
+		Scenario defaulted = Scenario.parse(VARIABLES + TURN +
+			"## Expected Behavior\n\n- **description**: The agent summarizes the notes.\n" + ASSERTIONS);
+		Scenario reread = Scenario.parse(defaulted.render());
+		requireThat(reread, "reread").isEqualTo(defaulted);
+		requireThat(reread.expectedBehavior().orElseThrow().timeLimit(), "limit").
+			isEqualTo(ExpectedBehavior.DEFAULT_TIME_LIMIT);
+	}
+
+	/**
+	 * Verifies that an expected behavior refuses a time limit that is not positive or has fractional seconds.
+	 */
+	@Test
+	public void refusesNonPositiveTimeLimit()
+	{
+		// Requirement: R-I178
+		for (Duration invalid : List.of(Duration.ZERO, Duration.ofSeconds(-1), Duration.ofMillis(1500)))
+		{
+			boolean refused = false;
+			try
+			{
+				new ExpectedBehavior("The agent summarizes the notes.", invalid);
+			}
+			catch (IllegalArgumentException _)
+			{
+				refused = true;
+			}
+			requireThat(refused, "refused").withContext(invalid, "limit").isTrue();
+		}
+	}
+
+	/**
 	 * Verifies that a scenario without a {@code ## Expected Behavior} section, as recorded before the section existed,
 	 * is still read, without an expected behavior.
 	 *
@@ -733,8 +795,6 @@ public final class ScenarioTest
 		String heading = VARIABLES + TURN + "## Expected Behavior\n\n";
 		String description = "- **description**: The agent summarizes the notes.\n";
 		String limit = "- **time_limit_seconds**: 120\n";
-		requireThat(refusal(heading + description + ASSERTIONS), "noTimeLimit").startsWith("Line 7:").
-			contains("time_limit_seconds");
 		requireThat(refusal(heading + limit + ASSERTIONS), "noDescription").startsWith("Line 7:").
 			contains("description");
 		requireThat(refusal(heading + "The agent summarizes the notes.\n" + ASSERTIONS), "prose").
@@ -747,6 +807,10 @@ public final class ScenarioTest
 			startsWith("Line 10:");
 		requireThat(refusal(heading + description + "- **time_limit_seconds**: 1.5\n" + ASSERTIONS), "fraction").
 			startsWith("Line 10:");
+		requireThat(refusal(heading + description + "- **time_limit_seconds**: -30\n" + ASSERTIONS), "negative").
+			startsWith("Line 10:").contains("-30").contains("positive whole number of seconds");
+		requireThat(refusal(heading + description + "- **time_limit_seconds**:\n" + ASSERTIONS), "empty").
+			startsWith("Line 10:").contains("time_limit_seconds").contains("positive whole number of seconds");
 		requireThat(refusal(heading + "- **description**:\n" + limit + ASSERTIONS), "emptyDescription").
 			startsWith("Line 9:");
 		requireThat(refusal(heading + "- **description**: The agent reads {{file}}.\n" + limit + ASSERTIONS),

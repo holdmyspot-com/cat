@@ -82,6 +82,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -2196,6 +2197,7 @@ public final class RunnerSessionsTest
 				SessionResult result = await(handle);
 				requireThat(result, "result").isInstanceOf(SessionResult.Completed.class);
 				requireThat(((SessionResult.Completed) result).responses(), "responses").isEqualTo(List.of(List.of("first")));
+				requireThat(((SessionResult.Completed) result).timedOut(), "timedOut").isTrue();
 			}
 		}
 	}
@@ -2448,6 +2450,91 @@ public final class RunnerSessionsTest
 		SessionResult result = timeOutTrial(List.of(), events);
 
 		requireThat(result, "result").isInstanceOf(SessionResult.Completed.class);
+		requireThat(((SessionResult.Completed) result).timedOut(), "timedOut").isTrue();
+	}
+
+	/**
+	 * Verifies that a trial that finishes all of its turns before the time limit does not report a time limit.
+	 *
+	 * @throws IOException if a fixture cannot be created or read
+	 * @throws InterruptedException if the wait is interrupted
+	 * @throws ExecutionException if the session cannot determine a result
+	 * @throws TimeoutException if the session does not finish
+	 */
+	@Test(timeOut = 120_000)
+	public void doesNotReportTimeLimitForFinishedTrial()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		// Requirement: R-I178
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-sessions-"));
+			Path source = Files.createDirectories(root.resolve("source"));
+			TestSessions sessions = port(jvm, root.resolve("results"), HarnessCapacity.unlimited(),
+				new ManualClock(START), new CopyOnWriteArrayList<>(), List.of(Turn.replies("first")));
+
+			SessionResult result = await(sessions.start(request(source, List.of(), "one")));
+
+			requireThat(result, "result").isInstanceOf(SessionResult.Completed.class);
+			requireThat(((SessionResult.Completed) result).timedOut(), "timedOut").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a trial turn that ignores the interrupt at the time limit is stopped, with the runner and so the
+	 * harness and its processes closed, and ends as a trial that reached its time limit rather than as a failure that
+	 * the driver would retry.
+	 *
+	 * @throws IOException if a fixture cannot be created or read
+	 * @throws InterruptedException if the wait is interrupted
+	 * @throws ExecutionException if the session cannot determine a result
+	 * @throws TimeoutException if the session does not finish
+	 */
+	@Test(timeOut = 120_000)
+	public void stopsTurnThatIgnoresTheInterrupt()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		// Requirement: R-I178
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-sessions-"));
+			Path source = Files.createDirectories(root.resolve("source"));
+			ManualClock clock = new ManualClock(START);
+			CountDownLatch entered = new CountDownLatch(1);
+			List<Turn> script = List.of(Turn.blocksUntilInterrupted(TestSessions.OUTPUT_EVENT).announcing(entered));
+			Path results = root.resolve("results");
+			RunnerSessions.Settings settings = new RunnerSessions.Settings(jvm, results, results, List::of, false,
+				Map.of(), results, HarnessCapacity.unlimited(), clock, Yielding.fileReplacer());
+			TestSessions sessions = new TestSessions(settings, (options, input, output) ->
+				ScriptedHarness.serve(Path.of(ScriptedHarness.optionValue(options, "--results")), TestSessions.HARNESS,
+					script, input, output, new CopyOnWriteArrayList<>(), ScriptedProcess.InterruptedTurn.IGNORED));
+			SessionHandle handle = startPollingOften(sessions, request(source, List.of(), "one"));
+			requireThat(entered.await(60, TimeUnit.SECONDS), "entered").isTrue();
+
+			clock.advance(LIMIT.plusSeconds(1));
+			CompletableFuture<SessionResult> completion = handle.completion().toCompletableFuture();
+			SessionResult result = null;
+			for (int attempt = 0; result == null && attempt < 600; ++attempt)
+			{
+				try
+				{
+					result = completion.get(100, TimeUnit.MILLISECONDS);
+				}
+				catch (TimeoutException _)
+				{
+					// The interrupt went out at the time that the clock showed when the limit passed, so a further
+					// advance moves past the time that the harness has to end the turn
+					clock.advance(Duration.ofSeconds(31));
+				}
+			}
+
+			requireThat(result, "result").isNotNull().isInstanceOf(SessionResult.Completed.class);
+			SessionResult.Completed completed = (SessionResult.Completed) result;
+			requireThat(completed.timedOut(), "timedOut").isTrue();
+			requireThat(completed.responses(), "responses").isEmpty();
+		}
 	}
 
 	/**

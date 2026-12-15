@@ -1123,6 +1123,11 @@ public final class Driver implements AutoCloseable
 	{
 		DrawnTestCase testCase = trial.testCase();
 		PromptTest test = campaign.contract().findTest(testCase.testId()).orElseThrow();
+		if (completed.timedOut())
+		{
+			failTimedOut(trial, test, completed, now);
+			return;
+		}
 		new Generator(campaign.contract(), campaign.developmentTestCases()).validate(testCase);
 		TrialEvidence evidence = TrialEvidence.read(trialPort(trial.key().cell()), completed);
 		List<BuiltInToolResult> results;
@@ -1152,6 +1157,34 @@ public final class Driver implements AutoCloseable
 		}
 		queueEvaluating(new Pending(trial.key(), testCase, completed, section, evaluated, results, trial.concurrency()),
 			now);
+	}
+
+	/**
+	 * Records a trial that CAT stopped at its time limit as a failed trial that names the time limit, without running
+	 * its built-in tools or an evaluator on the partial evidence. The trial is an outcome, so it does not rerun. A failed
+	 * development or race trial waits for its classifier before the failure is recorded.
+	 *
+	 * @param trial the trial session
+	 * @param test the trial's prompt test
+	 * @param completed the trial session's result, which the time limit ended
+	 * @param now the current time
+	 * @throws IOException if retained trial evidence, the store or the worktree cannot be read or written
+	 */
+	private void failTimedOut(InFlight.Trial trial, PromptTest test, SessionResult.Completed completed, Instant now)
+		throws IOException
+	{
+		String record = TrialLimits.timeLimitRecord(test.timeLimit(), completed);
+		if (trial.key().purpose() != Purpose.DEVELOPMENT && trial.key().purpose() != Purpose.RACE)
+		{
+			complete(trial.key(), trial.testCase(), trial.concurrency(), completed, Verdict.FAIL, record, List.of(), null);
+			return;
+		}
+		Optional<String> section = renderEvidence(trial.key(), completed, now);
+		if (section.isPresent())
+		{
+			classifierQueue.add(new Classifying(trial.key(), trial.testCase(), completed, section.get(), List.of(), record,
+				List.of(), 1, trial.concurrency(), Optional.empty()));
+		}
 	}
 
 	/**

@@ -545,9 +545,10 @@ public final class ScenarioParser
 	 * @param section the {@code ## Expected Behavior} section
 	 * @return the expected behavior
 	 * @throws ScenarioFormatException if the section holds prose or a key other than {@code description} and
-	 *                                 {@code time_limit_seconds}, lacks either of them, has an empty
+	 *                                 {@code time_limit_seconds}, lacks {@code description}, has an empty
 	 *                                 {@code description}, or has a time limit that is not a positive whole number of
-	 *                                 seconds
+	 *                                 seconds. A section without {@code time_limit_seconds} gets
+	 *                                 {@link ExpectedBehavior#DEFAULT_TIME_LIMIT}.
 	 */
 	private ExpectedBehavior expectedBehavior(Section section) throws ScenarioFormatException
 	{
@@ -566,14 +567,12 @@ public final class ScenarioParser
 
 		Pair timeLimit = find(pairs, TIME_LIMIT_SECONDS);
 		if (timeLimit == null)
-		{
-			throw error(section.heading(), "the ## Expected Behavior section has no time_limit_seconds; add " +
-				"- **time_limit_seconds**: followed by how long a compliant agent needs, with margin");
-		}
+			return new ExpectedBehavior(description.value());
 		if (!WHOLE_SECONDS.matcher(timeLimit.value()).matches())
 		{
+			long defaultSeconds = ExpectedBehavior.DEFAULT_TIME_LIMIT.toSeconds();
 			throw error(timeLimit.line(), "the time_limit_seconds " + timeLimit.value() + " must be a positive whole " +
-				"number of seconds, such as 120");
+				"number of seconds, such as 120. Omit the key to use the default of " + defaultSeconds + " seconds");
 		}
 		return new ExpectedBehavior(description.value(), Duration.ofSeconds(Long.parseLong(timeLimit.value())));
 	}

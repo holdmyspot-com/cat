@@ -64,7 +64,13 @@ continues on lines indented by two spaces.
 - `## Scenario`: the complete prewritten user turn, or, when the test has several turns, one `### Turn <n>` subsection
 	per turn, numbered from 1.
 - `## Expected Behavior`: the pairs `description`, what a compliant response does, observable in text, file effects or
-	tool effects, and `time_limit_seconds`, how long a compliant agent needs, with margin.
+	tool effects, and optionally `time_limit_seconds`, a positive whole number of seconds that bounds the trial. CAT
+	stops a trial that runs past its limit, together with every process that the trial started, and records the trial
+	as failed without evaluating its assertions or rerunning it, unless the trial had produced no output, which CAT
+	reruns as an infrastructure failure. Without `time_limit_seconds` the limit is 300 seconds,
+	which fits a typical compliant trial and ends a runaway search within a few minutes. State the key only when a
+	compliant agent needs more, such as a scenario that waits on a slow command, or to bound a short trial more
+	tightly, with margin over how long a compliant agent needs.
 - `## Assertions`: one `### <id>` subsection per assertion, holding its pairs as Assertions below describes.
 
 Where a variable's value is inserted, write `{{` and `}}` around the variable's name, as in `{{tone}}`. A placeholder

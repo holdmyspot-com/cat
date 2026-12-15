@@ -1498,8 +1498,8 @@ public final class ProposalCheck
 			if (behaviorMissing)
 			{
 				problems.add(display(scenarioFile) + ": the scenario has no ## Expected Behavior section. Add one " +
-					"between ## Scenario and ## Assertions with a description of what a compliant reply does and its " +
-					"time_limit_seconds.");
+					"between ## Scenario and ## Assertions with a description of what a compliant reply does and, if the " +
+					"default time limit does not fit, its time_limit_seconds.");
 			}
 
 			List<TestCase> committedTestCases = new ArrayList<>();

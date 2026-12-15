@@ -159,7 +159,8 @@ public final class ScriptedProcess implements HarnessProcess
 	 * that fails and runs fails with the turn's exit status and its cause on standard error, and the harness stays
 	 * alive; and a turn that blocks
 	 * waits until the caller interrupts it, during the turn or after preparing it, and then completes with no messages
-	 * or throws, as the process's {@link InterruptedTurn} says.
+	 * or throws, as the process's {@link InterruptedTurn} says. A process whose interrupted turns are ignored keeps the
+	 * turn blocked until its thread is interrupted.
 	 *
 	 * @param request  the non-blank user prompt
 	 * @param listener receives each harness event line
@@ -224,7 +225,12 @@ public final class ScriptedProcess implements HarnessProcess
 					turn.messages().getFirst(), false, true);
 				case BLOCKS_UNTIL_INTERRUPTED ->
 				{
-					await(interrupt);
+					// A turn that ignores the interrupt, as a harness waiting on a long command does, ends only when
+					// its thread is interrupted
+					if (interruptedTurn == InterruptedTurn.IGNORED)
+						await(new CountDownLatch(1));
+					else
+						await(interrupt);
 					if (interruptedTurn == InterruptedTurn.FAILS)
 						throw new IOException("The harness failed the turn that the caller interrupted");
 					yield new HarnessProcessResult(0, output.toString(), "", true, "", List.of());
@@ -405,6 +411,11 @@ public final class ScriptedProcess implements HarnessProcess
 		/**
 		 * The turn fails, as Claude ends an interrupted turn with an {@code error_during_execution} result.
 		 */
-		FAILS
+		FAILS,
+		/**
+		 * The turn does not end when the caller interrupts it, as a harness that waits for a long-running command does,
+		 * and ends only when its thread is interrupted.
+		 */
+		IGNORED
 	}
 }

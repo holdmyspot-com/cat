@@ -381,7 +381,7 @@ final class PeerTrialProtocol
 			put("effects", completed.effects().toString()).put("initial_project", completed.initialProject().toString()).
 			put("model", completed.model()).put("reasoning", completed.reasoning()).
 			put("prompt_sources", completed.promptSources()).put("requested_turns", completed.requestedTurns()).
-			put("ended_early", completed.endedEarly());
+			put("ended_early", completed.endedEarly()).put("timed_out", completed.timedOut());
 		value.set("responses", json.valueToTree(completed.responses()));
 		value.set("usage", json.valueToTree(completed.usage()));
 		value.set("tool_calls", json.valueToTree(completed.toolCalls()));
@@ -404,7 +404,8 @@ final class PeerTrialProtocol
 			absolute(text(node, "initial_project")), node.path("model").stringValue(null),
 			node.path("reasoning").stringValue(null), json.treeToValue(node.path("usage"), TokenUsage.class), windows,
 			text(node, "prompt_sources"), json.convertValue(node.path("tool_calls"), TOOLS), number(node, "requested_turns"),
-			flag(node, "ended_early"), json.convertValue(node.path("settled_assertions"), SETTLEMENTS));
+			flag(node, "ended_early"), json.convertValue(node.path("settled_assertions"), SETTLEMENTS),
+			node.path("timed_out").asBoolean(false));
 	}
 
 	/**

@@ -531,6 +531,7 @@ final class LintStateJson
 		node.set("tool_calls", json.valueToTree(session.toolCalls()));
 		node.put("requested_turns", session.requestedTurns());
 		node.put("ended_early", session.endedEarly());
+		node.put("timed_out", session.timedOut());
 		ObjectNode settled = node.putObject("settled_assertions");
 		session.settledAssertions().forEach(settled::put);
 		return node;
@@ -563,7 +564,8 @@ final class LintStateJson
 			MAPPER.convertValue(field(node, "responses"), RESPONSES), Path.of(text(node, "effects")),
 			Path.of(text(node, "initial_project")), optionalText(node, "model"), optionalText(node, "reasoning"),
 			usage, windows, text(node, "prompt_sources"), MAPPER.convertValue(field(node, "tool_calls"), TOOLS),
-			integer(node, "requested_turns"), bool(node, "ended_early"), settled);
+			integer(node, "requested_turns"), bool(node, "ended_early"), settled,
+			node.path("timed_out").asBoolean(false));
 	}
 
 	/**
