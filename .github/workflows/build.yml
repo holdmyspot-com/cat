@@ -46,8 +46,11 @@ jobs:
       - name: Install test tools on Linux
         if: runner.os == 'Linux'
         run: .github/scripts/install-linux-test-tools.sh
+      # A hung brew install otherwise holds the job until GitHub's 6-hour limit, so the step fails after 20 minutes and
+      # the job can be rerun.
       - name: Install test tools on macOS
         if: runner.os == 'macOS'
+        timeout-minutes: 20
         run: brew install bats-core jq parallel shellcheck
       # Chocolatey's community feed can be unavailable to GitHub's runners, and choco then reports success without
       # installing anything, so ShellCheck comes from its own GitHub release, pinned by checksum.
