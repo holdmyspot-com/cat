@@ -35,6 +35,11 @@ When writing or changing a file under `client/common/` or `.cat/rules/common/`, 
 for one harness, designing common or harness-specific modules, or deciding whether code should be shared, lazy load
 `${CAT_PROJECT_ROOT}/.cat/rules/include/architecture.md`.
 
+When writing or changing code, a build file or a launch option of this project, including a test, that looks up or
+invokes a type, function, method, field, or module by a name at runtime, overrides access control to reach a
+non-public member, adds an `opens` directive or a `--add-opens` option, or needs non-public behavior of another
+package or module, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/java-modules/reflection.md`.
+
 When deciding whether guidance that a confirmed failure involves is user-owned, treat the plugin source in this
 repository as user-owned guidance, because its user is that plugin's developer.
 

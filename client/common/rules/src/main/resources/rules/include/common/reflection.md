@@ -5,8 +5,7 @@
 - Code that an agent writes, including a test, reaches a type, function, method, field, or module directly whenever
 	direct code gives the same behavior, so the compiler, type checker, and refactoring tools see every use and a
 	renamed or removed member fails at build time rather than at runtime.
-- Code that keeps reflection uses it only where no direct equivalent exists, and states at the reflective call why
-	direct code cannot give that behavior.
+- Code that uses reflection does so only where no direct equivalent exists.
 - When the project's own code in another package or module, such as a test, needs behavior that the language's
 	visibility rules hide from it, it reaches that behavior through a narrow, typed access point owned by the package
 	that owns the behavior, and the behavior keeps the visibility that its production callers need.
@@ -29,17 +28,14 @@ Before writing such code, determine whether direct code gives the same behavior.
 - the platform's service-discovery facility, such as Java's `ServiceLoader`, when the code discovers implementations
 	that are not known when the code is written but implement a type that is.
 
-When direct code gives the same behavior, write it and do not use reflection. Keep reflection only when no direct
+When direct code gives the same behavior, prefer it to reflection. Reserve reflection for the case where no direct
 equivalent exists, for example when a persisted configuration or published plugin contract names a class that is not
-available at build time, or when the language or framework provides the needed operation only reflectively. Then keep
-the reflective code to that one operation and write a comment at it that states why direct code cannot give the same
-behavior.
+available at build time, or when the language or framework provides the needed operation only reflectively.
 
-Do not use reflection to read or change non-public state, call a non-public member, or replace an implementation,
-including in a test. Reach the behavior through its public or package-level API, or through a method that production
-code itself uses. First check whether a focused refactor of the owning code can expose the behavior at the visibility
-its production callers already need. When the caller is the project's own code in another package or module, such as a
-test, and visibility still keeps it from that behavior:
+Direct code reaches non-public behavior too. Reach the behavior through its public or package-level API, or through a
+method that production code itself uses. First check whether a focused refactor of the owning code can expose the
+behavior at the visibility its production callers already need. When the caller is the project's own code in another
+package or module, such as a test, and visibility still keeps it from that behavior:
 
 - Give the package that owns the behavior a narrow, typed access point that only the project's own code can reach,
 	and make it delegate to the existing operation.

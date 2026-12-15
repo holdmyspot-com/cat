@@ -6,7 +6,8 @@ depends-on:
 
 ## Design Goals
 
-- An agent recognizes each Java reflection form as reflection, so the common reflection rule governs it.
+- An agent recognizes each Java reflection form as reflection, so the common reflection rule's preference for direct
+	invocation applies to it.
 - Java code of the project, including a test, that needs another package's non-public behavior reaches it through a
 	SharedSecrets façade owned by that package, and no other code can reach that behavior through the façade or through
 	reflection.
@@ -28,7 +29,7 @@ non-public behavior, use a SharedSecrets façade:
 	static setter and a static getter for that field. Give each topic its own interface and façade; do not use a
 	generic registry that callers query by type token or name.
 - Put the interface and the façade in a package that the module does not export. When another named module must use
-	them, add a qualified `exports … to` directive for that module only. Do not add `opens` for them.
+	them, add a qualified `exports … to` directive for that module only.
 - In the class that owns the behavior, register the implementation from its static initializer by passing a lambda,
 	method reference, or nested class that calls the existing operation. That code may call the class's private
 	members, so the operation keeps its visibility.
@@ -37,5 +38,4 @@ non-public behavior, use a SharedSecrets façade:
 	names the owning class when it is still unset. Put that call in one private helper of the façade that every getter
 	uses. The owning class must be accessible from the façade's package so the getter can name it with a class literal.
 
-That `ensureInitialized` call is the one reflective operation a façade needs; no other reflection is allowed in it or
-its callers.
+That `ensureInitialized` call is the one reflective operation a façade needs.
