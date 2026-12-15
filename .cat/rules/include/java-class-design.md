@@ -31,12 +31,6 @@ package it as a test-JAR and depend on it with test scope.
 
 ### Visibility and Dead Code
 
-A package is non-exported when its module's `module-info.java` does not export it, or exports it only to that module's
-own test module. In such a package, make every top-level type `public`. Make a method or nested type `public` when code
-outside its enclosing type should invoke or use it, and `private` otherwise. Do not use package-private access for
-methods or types. Keep `protected` for a real subclass hook when the existing subclass-access rules require it. These
-type rules cover classes, interfaces, enums, records, and annotation interfaces.
-
 For methods and types in packages exported to any other module, and for constructors and fields in all packages, use
 the most restrictive visibility that permits the required callers:
 
@@ -47,7 +41,7 @@ the most restrictive visibility that permits the required callers:
 | package-private | Only package peers need access |
 | `private` | Only this class needs access |
 
-`protected` is meaningless in a `final` class. Choose its replacement using the rules above. After reducing visibility,
+`protected` is meaningless in a `final` class. Choose its replacement using the table above. After reducing visibility,
 remove methods that have no remaining callers.
 
 ### Declaration Types
