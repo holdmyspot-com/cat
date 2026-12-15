@@ -25,10 +25,12 @@ jobs:
             runner: ubuntu-26.04
           - platform: linux-arm64
             runner: ubuntu-26.04-arm
-          - platform: macos-x64
-            runner: macos-26-intel
-          - platform: macos-arm64
-            runner: macos-26
+          # The macOS platforms are disabled until GitHub resolves its macOS runner capacity problem
+          # (https://github.com/orgs/community/discussions/211885#discussioncomment-20363545). Revisit in January 2027.
+          # - platform: macos-x64
+          #   runner: macos-26-intel
+          # - platform: macos-arm64
+          #   runner: macos-26
           - platform: windows-x64
             runner: windows-2025
     runs-on: ${{ matrix.runner }}

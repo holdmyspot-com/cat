@@ -37,6 +37,12 @@ their changes easier to understand in review.
 - **Install with confidence.** CAT provides native distributions for supported Linux and macOS platforms, including
 	authenticated routine updates and an uninstall path.
 
+> **Note: macOS builds are temporarily disabled.** GitHub's hosted macOS runners are not being assigned to jobs because
+> of a capacity problem (see the
+> [GitHub discussion](https://github.com/orgs/community/discussions/211885#discussioncomment-20363545)), so jobs wait in
+> the queue and are then cancelled. CAT's build and tests therefore run on Linux and Windows only, and the macOS
+> platforms stay disabled until GitHub resolves the problem. We will revisit this in January 2027.
+
 ## How CAT checks its rules
 
 CAT tests and certifies its optimized rules against agent tasks. A rule is certified only when repeated tests support,
