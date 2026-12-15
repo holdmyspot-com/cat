@@ -6,6 +6,8 @@
 	interval, so that it does not sit idle for hours behind a process that is still alive.
 - Every statement that such work is progressing, stuck or finished rests on a reading taken in the same turn, so that
 	an old reading is not repeated as if it were current.
+- A message that says you are working on a piece of work names the task, command, file or wakeup that carries it out,
+	so that the user can find the work and a promise of work that nobody started is never sent.
 
 ## Guidance
 
@@ -35,3 +37,20 @@ check it, then answer it, or tell the user that it is blocked on the user, with 
 
 A background command that ended on a time limit has not finished its work. Resume it from its last verified progress,
 or have the owner session resume it, as `background-commands.md` directs for interrupted work. Do not leave it.
+
+## Claiming Work Without Starting It
+
+This part applies to every message in which you say that you are working on, investigating or about to do a piece of
+work, such as "while those finish, I'm working on the Windows case". It applies in particular to a reply to a goal
+check-in (a system notice that asks for the state of an active goal) and to a reply to any request for status, and it
+applies while a background command or a wait runs.
+
+Say that you are working on, investigating or about to do a piece of work only when, in that same turn, a tool call, a
+background task or a scheduled wakeup that carries out that work exists, and the message names it: a task id, the
+command, a file or the wakeup time. A background wait for something else is not that work. When no such thing exists,
+say plainly that you have not started the work, and either start it in that turn with a tool call or say when it will
+start.
+
+A reply to a goal check-in or to a status request either carries the tool call that continues the work or states that
+nothing is running. A turn that ends with text alone after promising work "while those finish" is this failure: the
+user finds out only by asking where the work is.

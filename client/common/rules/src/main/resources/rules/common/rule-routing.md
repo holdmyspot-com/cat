@@ -113,6 +113,10 @@ including a question to the user, a report to a delegating agent or a document, 
 reader will not receive.
 <!-- eager: reply -->
 
+Before telling the user that you are working on, investigating or about to do a piece of work, including in a reply
+to a goal check-in or a status request, lazy load `../include/common/supervising-long-work.md`.
+<!-- eager: reply -->
+
 Before writing or reviewing labels for user-facing dates, estimates, metrics, or statuses, lazy load
 `../include/common/write-clearly/value-labels.md`. Before writing or reviewing two or more names, labels, headings or
 terms that a reader will see together or that name members of one category, in any text, interface or code, such as
