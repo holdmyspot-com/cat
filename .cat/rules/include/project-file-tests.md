@@ -24,10 +24,6 @@ shows neither that the file works nor that it is wrong. Checking that every path
 is a relationship claim and is allowed; checking that the file mentions one particular path is a claim about its text
 and is not.
 
-Do not prove that a behavior is observable, such as a consumer, integration, lifecycle, installation, registration or
-execution claim, by reading source files or generated configuration text, or by asserting literal fragments of them.
-Run the boundary that produces the behavior and assert its result.
-
 Allowed: a test collects each rule path that the routing files name and asserts that every one exists on disk. It
 passes when a route is added, moved or reworded, and fails only for a reference to a missing file.
 

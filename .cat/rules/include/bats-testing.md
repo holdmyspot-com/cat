@@ -25,7 +25,5 @@ in the program's place that reports the exit status and output the real program 
 it receives, and does nothing else. The test then checks how the script responds to that result, and, where it matters,
 which arguments and input the stub received.
 
-Do not write a Bats test about implementation details, such as a script's text or its internal functions.
-
 A Bats test of a symbolic link runs on Windows like any other: this project treats Windows as supporting symbolic
 links, as `${CAT_PROJECT_ROOT}/.cat/rules/include/java-testing.md` states.

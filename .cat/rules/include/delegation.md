@@ -28,9 +28,6 @@ every place where the changed behavior occurs, and which modules' tests check it
 rule text. Give the delegate gates that cover every affected module. When the task adds or changes tests, require the
 test-runtime report that `${CAT_PROJECT_ROOT}/.cat/rules/include/build.md` describes.
 
-When delegates that draft design or plan text run in parallel, reserve in each brief the identifiers it may use, such as
-decision, requirement, work-item and question numbers, so that two delegates do not claim the same one.
-
 State these practices in every brief for this project:
 
 - Start each behavior change with a failing test, and describe the outcome in the commit message.

@@ -16,8 +16,7 @@ documentation or a code comment that describes an earlier contract, lazy load
 `${CAT_PROJECT_ROOT}/.cat/rules/include/contract-maintenance.md`.
 
 When writing or editing documentation for a function or method, command, configuration entry, or user-facing workflow,
-or writing or changing Bash source code, including a function, a Bats test, or a Bats file, lazy load
-`${CAT_PROJECT_ROOT}/.cat/rules/include/documentation.md`.
+lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/documentation.md`.
 
 When writing or changing code, comments, tests, commit messages or shipped text, lazy load
 `${CAT_PROJECT_ROOT}/.cat/rules/include/plan-references.md`.
