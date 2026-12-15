@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.StringJoiner;
 import java.util.TreeMap;
 
 /**
@@ -72,23 +73,102 @@ public final class SelectionRun
 	 * What a run recorded.
 	 *
 	 * @param selections every selection that the campaign has recorded after the run
-	 * @param notices    one notice for each assertion whose selection could not finish
+	 * @param unfinished the assertions whose selection could not finish
 	 */
-	public record Result(List<RecordedSelection> selections, List<String> notices)
+	public record Result(List<RecordedSelection> selections, List<Unfinished> unfinished)
 	{
 		/**
 		 * Creates a result.
 		 *
 		 * @param selections every selection that the campaign has recorded after the run
-		 * @param notices    one notice for each assertion whose selection could not finish
+		 * @param unfinished the assertions whose selection could not finish
 		 * @throws NullPointerException if any argument is null
 		 */
 		public Result
 		{
 			requireThat(selections, "selections").isNotNull();
-			requireThat(notices, "notices").isNotNull();
+			requireThat(unfinished, "unfinished").isNotNull();
 			selections = List.copyOf(selections);
-			notices = List.copyOf(notices);
+			unfinished = List.copyOf(unfinished);
+		}
+
+		/**
+		 * Returns one notice for each assertion whose selection could not finish.
+		 *
+		 * @return the notices
+		 */
+		public List<String> notices()
+		{
+			return unfinished.stream().map(Unfinished::notice).toList();
+		}
+	}
+
+	/**
+	 * An assertion whose selection could not finish.
+	 *
+	 * @param testId      the identifier of the assertion's prompt test
+	 * @param assertionId the assertion's identifier
+	 * @param cause       why the selection could not finish
+	 */
+	public record Unfinished(String testId, String assertionId, String cause)
+	{
+		private static final int SHOWN = 3;
+		private static final int CAUSE_LENGTH = 120;
+
+		/**
+		 * Creates an unfinished selection.
+		 *
+		 * @param testId      the identifier of the assertion's prompt test
+		 * @param assertionId the assertion's identifier
+		 * @param cause       why the selection could not finish
+		 * @throws NullPointerException     if any argument is null
+		 * @throws IllegalArgumentException if any argument is blank
+		 */
+		public Unfinished
+		{
+			requireThat(testId, "testId").isNotBlank();
+			requireThat(assertionId, "assertionId").isNotBlank();
+			requireThat(cause, "cause").isNotBlank();
+		}
+
+		/**
+		 * Returns the notice that says why the selection could not finish.
+		 *
+		 * @return the notice
+		 */
+		public String notice()
+		{
+			return "Evaluator selection for `" + testId + "` / `" + assertionId + "` could not finish: " + cause +
+				" The assertion is not evaluated until a later `start` selects its evaluator; the sessions that " +
+				"already completed are kept, so that run repeats none of them.";
+		}
+
+		/**
+		 * Summarizes unfinished selections in a few lines: the first three, each with the start of its cause, and the
+		 * number of the others.
+		 *
+		 * @param unfinished the unfinished selections
+		 * @return the summary, or {@code null} if no selection is unfinished
+		 * @throws NullPointerException if {@code unfinished} is null
+		 */
+		public static String summarize(List<Unfinished> unfinished)
+		{
+			requireThat(unfinished, "unfinished").isNotNull();
+			if (unfinished.isEmpty())
+				return null;
+			StringJoiner shown = new StringJoiner("; ");
+			for (Unfinished item : unfinished.subList(0, Math.min(SHOWN, unfinished.size())))
+			{
+				String cause = item.cause().strip();
+				if (cause.length() > CAUSE_LENGTH)
+					cause = cause.substring(0, CAUSE_LENGTH) + "...";
+				shown.add("`" + item.testId() + "` / `" + item.assertionId() + "`: " + cause);
+			}
+			String summary = unfinished.size() + " evaluator selection checks could not finish, so the proposal cannot " +
+				"be confirmed and waits for the user's feedback: " + shown;
+			if (unfinished.size() > SHOWN)
+				summary += "; and " + (unfinished.size() - SHOWN) + " more";
+			return summary;
 		}
 	}
 
@@ -171,14 +251,14 @@ public final class SelectionRun
 		SelectionPlan plan = SelectionPlan.of(contract, harnesses.keySet(), recorded, tiers);
 		List<Target> targets = targets(contract, plan);
 		Pass pass = new Pass(contract, author, harnesses, project, file, recorded, new ParallelWindow(window));
-		List<ParallelWindow.Work<Optional<String>>> work = new ArrayList<>(targets.size());
+		List<ParallelWindow.Work<Optional<Unfinished>>> work = new ArrayList<>(targets.size());
 		for (int i = 0; i < targets.size(); ++i)
 		{
 			int index = i;
 			work.add(() -> () -> pass.select(index, targets.get(index)));
 		}
-		List<String> notices = new ParallelWindow(window).runAll(work).stream().flatMap(Optional::stream).toList();
-		return new Result(pass.kept(), notices);
+		List<Unfinished> unfinished = new ParallelWindow(window).runAll(work).stream().flatMap(Optional::stream).toList();
+		return new Result(pass.kept(), unfinished);
 	}
 
 	/**
@@ -298,10 +378,10 @@ public final class SelectionRun
 		 *
 		 * @param index  the assertion's place in the plan
 		 * @param target the assertion
-		 * @return the notice that says why the selection could not finish, or empty if it finished
+		 * @return why the selection could not finish, or empty if it finished
 		 * @throws InterruptedException if the operation is interrupted
 		 */
-		private Optional<String> select(int index, Target target) throws InterruptedException
+		private Optional<Unfinished> select(int index, Target target) throws InterruptedException
 		{
 			PromptTest test = target.test();
 			Assertion assertion = target.assertion();
@@ -318,9 +398,10 @@ public final class SelectionRun
 			}
 			catch (IOException e)
 			{
-				return Optional.of("Evaluator selection for `" + test.id() + "` / `" + assertion.id() + "` could not " +
-					"finish: " + e.getMessage() + " The assertion is not evaluated until a later `start` selects " +
-					"its evaluator; the sessions that already completed are kept, so that run repeats none of them.");
+				String cause = e.getMessage();
+				if (cause == null || cause.isBlank())
+					cause = e.getClass().getSimpleName();
+				return Optional.of(new Unfinished(test.id(), assertion.id(), cause));
 			}
 		}
 

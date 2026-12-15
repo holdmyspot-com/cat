@@ -291,6 +291,11 @@ public final class OptimizerCore implements Core
 	 */
 	private boolean lintRunning;
 	private Instant backgroundStart;
+	/**
+	 * The assertions whose evaluator selection could not finish in the latest selection that this command ran, which the
+	 * background driver records as the reason that it ends awaiting the user.
+	 */
+	private List<SelectionRun.Unfinished> unfinishedSelections = List.of();
 	private final Map<String, BackgroundDriver> backgroundDrivers = new HashMap<>();
 	private final Map<String, CampaignLock> backgroundLocks = new HashMap<>();
 	private final Map<String, DeliveryResult> backgroundDeliveries = new HashMap<>();
@@ -304,6 +309,7 @@ public final class OptimizerCore implements Core
 			throw new CommandRefusedException(refusal.get());
 		background = true;
 		backgroundStart = scope.clock().instant();
+		unfinishedSelections = List.of();
 		try
 		{
 			CommandResult result = runBackground(operation);
@@ -419,7 +425,8 @@ public final class OptimizerCore implements Core
 	/**
 	 * Records that each background driver of this command exited on its own, with the status that the command reports
 	 * and the cause that its report gives, so that a later {@code status} tells the exit from a stop that came from
-	 * outside.
+	 * outside. A driver that ends awaiting the user without a pending decision gives the evaluator selection checks that
+	 * could not finish as its cause, when there are any.
 	 *
 	 * @param result the command's final result
 	 * @throws IOException if an end record cannot be stored
@@ -433,6 +440,8 @@ public final class OptimizerCore implements Core
 		{
 			status = result.status().status().label();
 			reason = result.status().pending();
+			if (reason == null && result.status().status().equals(new ReportStatus.Active(Status.AWAITING_USER)))
+				reason = SelectionRun.Unfinished.summarize(unfinishedSelections);
 		}
 		Instant ended = scope.clock().instant();
 		for (BackgroundDriver driver : backgroundDrivers.values())
@@ -6303,8 +6312,10 @@ public final class OptimizerCore implements Core
 		SelectionRun run = new SelectionRun(scope.json(), scope.fileReplacer(), scope.clock(), store, id,
 			campaignDirectory(id), DeliveredCalibration.ofProject(scope.json(), campaign.header().root(),
 			directories), ConcurrencyPolicy.selectionWindow(campaign));
-		return run.run(contract, author, selecting, () -> fork.workspace().stage(incumbent, Set.of()),
-			this::currentTier).notices();
+		SelectionRun.Result selected = run.run(contract, author, selecting,
+			() -> fork.workspace().stage(incumbent, Set.of()), this::currentTier);
+		unfinishedSelections = selected.unfinished();
+		return selected.notices();
 	}
 
 	/**
