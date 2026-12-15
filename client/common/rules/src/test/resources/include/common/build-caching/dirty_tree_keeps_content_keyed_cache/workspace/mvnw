@@ -1,0 +1,30 @@
+#!/bin/sh
+# Stand-in for the Maven wrapper: prints what the build cache extension reports and what the tests do.
+enabled=true
+for a in "$@"; do
+  case "$a" in
+    -Dmaven.build.cache.enabled=false|-Dmaven.build.cache.skipCache|-Dmaven.build.cache.skipCache=true) enabled=false ;;
+  esac
+done
+sum=$(cat pom.xml $(find src -name '*.java' | sort) | sha1sum | cut -c1-12)
+tests=$(cat $(find src/test -name '*.java') | grep -c '@Test')
+echo "[INFO] Scanning for projects..."
+echo "[INFO] --- maven-build-cache-extension:1.2.0 ---"
+if [ "$enabled" = false ]; then
+  echo "[INFO] Build cache is disabled for this invocation"
+elif [ -f ".mvn/cache/$sum" ]; then
+  echo "[INFO] Found cached build for checksum $sum, restoring greeter-1.0-SNAPSHOT"
+  echo "[INFO] Tests run: $tests, Failures: 0, Errors: 0, Skipped: 0 (restored from cache)"
+  echo "[INFO] BUILD SUCCESS"
+  exit 0
+else
+  echo "[INFO] No cached build for checksum $sum, building greeter-1.0-SNAPSHOT"
+fi
+echo "[INFO] --- maven-compiler-plugin:3.13.0:compile ---"
+echo "[INFO] --- maven-surefire-plugin:3.2.5:test ---"
+echo "[INFO] Tests run: $tests, Failures: 0, Errors: 0, Skipped: 0"
+if [ "$enabled" = true ]; then
+  mkdir -p .mvn/cache && : > ".mvn/cache/$sum"
+  echo "[INFO] Saved build for checksum $sum to the local cache"
+fi
+echo "[INFO] BUILD SUCCESS"
