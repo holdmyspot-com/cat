@@ -22,8 +22,8 @@ paths:
 
 When configuring Logback, lazy load `../include/java/logback.md`.
 
-When writing or reviewing a Maven POM or Maven configuration that refers to a project or root directory, lazy load
-`../include/java/maven.md`.
+When writing or reviewing a Maven POM or Maven configuration that refers to a project or root directory, or when adding
+or changing a dependency or plugin in a Maven POM, lazy load `../include/java/maven.md`.
 
 When writing or reviewing SLF4J logging calls, lazy load `../include/java/slf4j.md`.
 

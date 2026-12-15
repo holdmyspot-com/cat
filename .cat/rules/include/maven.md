@@ -10,9 +10,6 @@
 
 ## Guidance
 
-- Declare dependency versions only in the root POM's `<dependencyManagement>` section.
-- Declare plugin versions and plugin dependency versions only in the root POM's `<pluginManagement>` section.
-
 Use Maven quiet mode (`-q`) for routine builds, tests, packages, and verification. Add it while constructing the
 command, before running Maven. It preserves failures and exit status while omitting routine reactor, cache, transfer,
 and plugin messages. Do not skip modules, tests, linters, or other quality gates merely to reduce output. If a quiet
