@@ -1,0 +1,1 @@
+<project><modelVersion>4.0.0</modelVersion><groupId>com.acme</groupId><artifactId>rates-data</artifactId><version>{{version}}</version></project>
