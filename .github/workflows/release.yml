@@ -48,8 +48,9 @@ jobs:
           github-token: ${{ github.token }}
           pattern: cat-*
           path: native
-      # The archives must be the five platforms' ten, built from the tag's version and commit, holding the public half
-      # of this release's signing key, so that CAT can check the manifest that this job signs
+      # The archives must be those of the release platforms that release-packages.sh lists, built from the tag's version
+      # and commit, holding the public half of this release's signing key, so that CAT can check the manifest that this
+      # job signs
       - name: Verify the Build's packages
         env:
           CAT_RELEASE_SIGNING_KEY: ${{ secrets.CAT_RELEASE_SIGNING_KEY }}
@@ -59,14 +60,15 @@ jobs:
             "${public_key}"
       - name: Assemble release
         run: |
+          archives="$(.github/scripts/release-packages.sh count archives)"
           mkdir release
           find native -type f -name 'cat-*-*.tar.gz' -exec cp '{}' release/ \;
           find native -type f -name SHA256SUMS.txt -exec cat '{}' \; | LC_ALL=C sort > release/SHA256SUMS.txt
-          test "$(find release -type f -name 'cat-*-*.tar.gz' | wc -l)" -eq 10
-          test "$(wc -l < release/SHA256SUMS.txt)" -eq 10
+          test "$(find release -type f -name 'cat-*-*.tar.gz' | wc -l)" -eq "${archives}"
+          test "$(wc -l < release/SHA256SUMS.txt)" -eq "${archives}"
           mkdir fragments
           find native -type f -name 'cat-release-assets-*.json' -exec cp '{}' fragments/ \;
-          test "$(find fragments -type f | wc -l)" -eq 5
+          test "$(find fragments -type f | wc -l)" -eq "$(.github/scripts/release-packages.sh count fragments)"
       # The manifest lists every platform's archives, sorted by name, under the release's tag, release commit and
       # publication time. Every platform must have built the archives from the same commit.
       - name: Write release manifest
@@ -78,7 +80,8 @@ jobs:
                 published: $published, assets: (map(.assets) | add | sort_by(.name))}
             else error("A platform built its archives from another commit than " + $build) end' \
             fragments/*.json > release/cat-release-manifest.json
-          test "$(jq '.assets | length' release/cat-release-manifest.json)" -eq 10
+          test "$(jq '.assets | length' release/cat-release-manifest.json)" -eq \
+            "$(.github/scripts/release-packages.sh count archives)"
       - name: Sign release manifest
         env:
           CAT_RELEASE_SIGNING_KEY: ${{ secrets.CAT_RELEASE_SIGNING_KEY }}
@@ -114,8 +117,8 @@ jobs:
             sh "${release_sources}/generate-installer.sh" "${release_sources}/installer.ps1" "${harness}" \
               "${GITHUB_REF_NAME}" release/SHA256SUMS.txt "release/${harness}-installer.ps1"
           done
-          # 10 archives, SHA256SUMS.txt, the manifest, its signature, and each harness's .sh and .ps1 entry scripts
-          test "$(find release -type f | wc -l)" -eq 17
+          # The archives, SHA256SUMS.txt, the manifest, its signature, and each harness's .sh and .ps1 entry scripts
+          test "$(find release -type f | wc -l)" -eq "$(.github/scripts/release-packages.sh count release-files)"
       # The notes start with the agent pointer and this release's install commands, followed by the notes that GitHub
       # generates, which end with the link to the full changelog
       - name: Write release notes

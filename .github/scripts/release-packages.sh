@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Decides which packages the Release workflow publishes. A release publishes the archives that the Build workflow built
-# and tested for the release commit, so this script finds that Build run, checks that its artifacts are the five
+# and tested for the release commit, so this script finds that Build run, checks that its artifacts are the release
 # platforms' packages, and verifies the downloaded archives against the release tag, the release commit and the release
-# public key. It reads files and archives only; the workflow runs gh and downloads the artifacts.
+# public key. It also tells the workflow how many archives, fragments and files the release platforms make, so that the
+# workflow holds no count of its own. It reads files and archives only; the workflow runs gh and downloads the artifacts.
 #
 #   release-packages.sh public-key
 #   release-packages.sh select-run COMMIT REPOSITORY RUNS_JSON
 #   release-packages.sh check-artifacts RUN_ID ARTIFACTS_JSON
 #   release-packages.sh verify-packages NATIVE_DIRECTORY TAG BUILD PUBLIC_KEY
+#   release-packages.sh count archives|fragments|release-files
 #
 # COMMIT is the release commit's full object name and BUILD its first 12 hexadecimal digits. RUNS_JSON and
 # ARTIFACTS_JSON are the GitHub API's lists of the Build workflow's runs and of one run's artifacts. NATIVE_DIRECTORY
@@ -15,8 +17,18 @@
 
 set -euo pipefail
 
-RELEASE_PLATFORMS=(linux-x64 linux-arm64 macos-x64 macos-arm64 windows-x64)
+# The platforms that a release publishes, which are the platforms that the Build workflow's matrix builds. This is the
+# one list that the Release workflow and its checks read.
+#
+# macos-x64 and macos-arm64 are left out while the Build skips them, because GitHub does not assign its macOS runners
+# to jobs. Revisit this in January 2027: when .github/workflows/build.yml builds the macOS platforms again, add
+# macos-x64 and macos-arm64 here, after linux-arm64.
+RELEASE_PLATFORMS=(linux-x64 linux-arm64 windows-x64)
 RELEASE_HARNESSES=(claude codex)
+# The files of a release besides its archives and its entry scripts: SHA256SUMS.txt, the manifest and its signature
+RELEASE_SUMMARY_FILES=3
+# The entry scripts of each harness: one for POSIX shells and one for PowerShell
+ENTRY_SCRIPTS_PER_HARNESS=2
 
 # Prints a message to standard error.
 # Arguments: the message.
@@ -103,19 +115,19 @@ select_build_run()
 		else
 			echo "No Build run was started for it."
 		fi
-		echo "Push the commit to a branch, wait until the Build workflow passes on all five platforms, then run" \
+		echo "Push the commit to a branch, wait until the Build workflow passes on every release platform, then run" \
 			"Release again. Release does not rebuild the packages."
 	} >&2
 	return 1
 }
 
-# Checks that a Build run holds the five platforms' packages and nothing else of the release.
+# Checks that a Build run holds the release platforms' packages and nothing else of the release.
 # Arguments:
 #   $1 - The Build run's id.
 #   $2 - The file that holds the API's list of the run's artifacts.
 # Errors: names each platform artifact that is missing or expired and each other artifact whose name starts with cat-,
 #   and says how to rebuild them. An artifact whose name does not start with cat-, such as a test report, is ignored.
-# Exit status: 0 when the run holds exactly the five artifacts, or 1 otherwise.
+# Exit status: 0 when the run holds exactly one artifact for each release platform, or 1 otherwise.
 check_build_artifacts()
 {
 	local run_id="$1" artifacts_file="$2"
@@ -257,7 +269,7 @@ verify_archive_release()
 	fi
 }
 
-# Verifies the downloaded packages of the five platforms: every platform's files and checksums, and every archive's
+# Verifies the downloaded packages of the release platforms: every platform's files and checksums, and every archive's
 # build stamp and release public key, against the release tag, the release commit and the release public key.
 # Arguments:
 #   $1 - The folder that holds one folder per platform artifact, each named cat-<platform>.
@@ -285,6 +297,34 @@ verify_packages()
 	done
 }
 
+# Prints how many of a kind of file the release holds, from the release platforms and harnesses.
+# Arguments:
+#   $1 - What to count: archives, the plugin archives of every platform and harness; fragments, the release assets
+#     fragments, one for each platform; or release-files, every file that the release publishes, which are the
+#     archives, the checksum list, the manifest and its signature, and the entry scripts of each harness.
+# Output: the number.
+# Errors: reports the usage for any other kind.
+# Exit status: 0 for a kind that it counts; otherwise ends the script with status 2.
+print_count()
+{
+	local archives=$((${#RELEASE_PLATFORMS[@]} * ${#RELEASE_HARNESSES[@]}))
+
+	case "$1" in
+	archives)
+		echo "${archives}"
+		;;
+	fragments)
+		echo "${#RELEASE_PLATFORMS[@]}"
+		;;
+	release-files)
+		echo $((archives + RELEASE_SUMMARY_FILES + ENTRY_SCRIPTS_PER_HARNESS * ${#RELEASE_HARNESSES[@]}))
+		;;
+	*)
+		print_usage
+		;;
+	esac
+}
+
 # Prints the script's usage and ends the script.
 # Errors: writes the usage to standard error.
 # Exit status: ends the script with status 2.
@@ -294,6 +334,7 @@ print_usage()
 	echo "       $0 select-run COMMIT REPOSITORY RUNS_JSON" >&2
 	echo "       $0 check-artifacts RUN_ID ARTIFACTS_JSON" >&2
 	echo "       $0 verify-packages NATIVE_DIRECTORY TAG BUILD PUBLIC_KEY" >&2
+	echo "       $0 count archives|fragments|release-files" >&2
 	exit 2
 }
 
@@ -320,6 +361,10 @@ main()
 	verify-packages)
 		[[ $# -eq 5 ]] || print_usage
 		verify_packages "$2" "$3" "$4" "$5"
+		;;
+	count)
+		[[ $# -eq 2 ]] || print_usage
+		print_count "$2"
 		;;
 	*)
 		print_usage
