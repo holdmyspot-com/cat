@@ -45,6 +45,9 @@ member through `java.lang.reflect` or a `MethodHandles` lookup, calls `setAccess
 package for reflection within the project, or needs non-public behavior across packages or modules, lazy load
 `../include/java/reflection.md`.
 
+When declaring a public or protected Java type that extends or implements another type, or a public or protected
+member whose parameter, return, field, or thrown type is not public, lazy load `../include/java/public-api-types.md`.
+
 When adding or changing a public or protected declaration in a package that a `module-info.java` exports, changing a
 module's `exports` or `requires transitive` directives, or resolving a warning that a type is not exported from a
 module, lazy load `../include/java/module-exports.md`.

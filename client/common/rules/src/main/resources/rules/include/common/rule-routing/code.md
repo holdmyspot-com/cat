@@ -55,7 +55,8 @@ a patch targets, lazy load `../external-workarounds.md`.
 
 When writing or changing code, including a test, that looks up or invokes a type, function, method, field, or module by
 a name at runtime or overrides access control to reach a non-public member, or that needs non-public behavior of
-another package or module of the same project, lazy load `../reflection.md`.
+another package or module of the same project, including by widening a member or type or adding a member for that
+caller, lazy load `../reflection.md`.
 
 When writing or changing code that reads, copies, parses, or transforms a file, stream, or process output whose size the
 operation does not bound, such as a log, export, journal, or user-supplied data, lazy load

@@ -30,4 +30,5 @@ Do not add `opens` for a SharedSecrets façade or its access interface. The `ens
 reflective operation a façade needs; no other reflection is allowed in it or its callers.
 
 When code needs non-public behavior of another package or module, lazy load
-`${CAT_PROJECT_ROOT}/.cat/rules/include/java-modules/shared-secrets.md`.
+`${CAT_PROJECT_ROOT}/.cat/rules/include/java-modules.md` and follow its Tests section. When the class is in a published
+package, also lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/java-modules/shared-secrets.md`.

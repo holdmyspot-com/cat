@@ -37,7 +37,7 @@ Retain the costly fixture only for a distinct claim those checks cannot prove; n
 claim requires. Preserve separate retry, recovery, and failure claims when deciding what can be removed.
 When a focused claim is buried in a larger, expensive production flow, extract its real production responsibility into
 an operation that accepts the inputs needed for that decision, then test that operation directly. If only visibility
-prevents direct access, use a narrow test-access boundary instead of widening the public API. Keep a separate test of
+prevents direct access, lazy load `../reflection.md` before choosing how the test reaches it. Keep a separate test of
 the larger flow when its integration is itself a claimed behavior; do not replace that check with the focused one or
 create a test-only alternate implementation.
 If production code causes the delay, look for redundant processing or other straightforward inefficiencies and try to

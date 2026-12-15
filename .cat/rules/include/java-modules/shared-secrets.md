@@ -2,18 +2,19 @@
 
 ## Design Goals
 
-- Preserve the Java module rule's direct test access. Route other cross-module access to non-public behavior through
-	a narrow typed façade controlled by the owning module, without reflective member access.
+- Route access to non-public behavior of a class in a published package through a narrow typed façade controlled by the
+	owning module, without reflective member access, and leave a class in an internal package to direct widening.
 
 ## Guidance
 
-When a test needs access beyond the module's accessible behavior or a test fake needs to override a non-public hook,
-lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/java-modules.md` if you have not already loaded it. Follow its Tests
-section for direct access through an own-test-only qualified export and for fake override hooks.
+A SharedSecrets façade serves a class in a published package, which the shipped Java reflection rule defines. When the
+class is in an internal package, do not write a façade: widen or add to the class, as the Tests section of
+`${CAT_PROJECT_ROOT}/.cat/rules/include/java-modules.md` says; load that file if you have not already. That section also
+covers a test fake that must override a non-public hook.
 
-When another module needs non-public behavior outside those direct test-access cases, use a topic-specific
-SharedSecrets façade in the module that owns the behavior. Place every public access interface and `<Topic>Secrets`
-façade in that module's unexported `<module-base-package>.secrets` package, such as
+When a published class must expose non-public behavior to another class of this project, whether that class is public or
+not, use a topic-specific SharedSecrets façade in the module that owns the behavior. Place every public access interface
+and `<Topic>Secrets` façade in that module's unexported `<module-base-package>.secrets` package, such as
 `com.holdmyspot.cat.distribution.secrets`. Do not open a module to another module solely to initialize or access a
 shared secret.
 

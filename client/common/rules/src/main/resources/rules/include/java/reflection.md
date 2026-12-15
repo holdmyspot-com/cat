@@ -8,9 +8,12 @@ depends-on:
 
 - An agent recognizes each Java reflection form as reflection, so the common reflection rule's preference for direct
 	invocation applies to it.
-- Java code of the project, including a test, that needs another package's non-public behavior reaches it through a
-	SharedSecrets façade owned by that package, and no other code can reach that behavior through the façade or through
-	reflection.
+- Java code of the project, including a test, that needs non-public behavior of a class in an internal package, which a
+	`module-info.java` does not export or exports only to modules that the project owns, widens that class or adds a member
+	to it, and builds no SharedSecrets façade for it.
+- Java code of the project, including a test, that needs non-public behavior of a class in a published package reaches
+	it through a SharedSecrets façade owned by that package, and no other code can reach that behavior through the façade
+	or through reflection.
 
 ## Guidance
 
@@ -20,9 +23,25 @@ In Java, reflection includes `Class.forName` and `ClassLoader.loadClass` used to
 `setAccessible` or `trySetAccessible`. An `opens` directive or `--add-opens` option that lets the project's own code
 reflect into another of its packages relaxes the platform's access control for that code.
 
-A test whose package has the same name as the production package reaches its package-private members directly; it
-needs no façade. When Java code in a different package, or in another module of the same project, needs the
-non-public behavior, use a SharedSecrets façade:
+In Java, the module system that makes a package internal or published is `module-info.java`. A package is internal when
+the module's `module-info.java` does not export it, or exports it with `exports … to` only to modules that the project
+owns, such as the module's own test module. A package that is exported to every module, or with `exports … to` a
+third-party module, is published. A project or module without a `module-info.java` has no internal package, because the
+classpath enforces no boundary.
+
+A test whose package has the same name as the production package reaches its package-private members directly; it needs
+no widening and no façade. When the caller is in another package, widening a member of a class in an internal package
+means `public`, because `protected` reaches only subclasses and package-private only the same package. Make the class
+`public` too when the caller names it. A caller in another module also needs `exports … to` that module. Do not write a
+SharedSecrets façade for a class in an internal package.
+
+A member that is `public` or `protected` in a class of an internal package becomes public API of each exported class
+that extends it, and callers of an exported method that returns the class can call it as well. Widen the member only
+when no exported type does either; otherwise use a SharedSecrets façade, as for a class in a published package, unless
+you restructure the exported type first.
+
+When a class in a published package needs to expose non-public members to another class of the project, whether that
+class is public or not, use a SharedSecrets façade:
 
 - In the module that owns the behavior, declare a public access interface that has only the typed operations the
 	caller needs, and a public façade class that holds one implementation of it in a private static field and has a

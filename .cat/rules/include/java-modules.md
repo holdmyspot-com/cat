@@ -56,29 +56,35 @@ module com.holdmyspot.cat.codex.cli
 }
 ```
 
-Use `opens` only when a runtime library genuinely requires deep reflection. Do not widen exports to other modules or add
-test-only production APIs merely to test implementation details; a qualified export to the module's own test module
-follows the rules under Tests.
+Use `opens` only when a runtime library genuinely requires deep reflection. Do not widen exports to other modules merely
+to test implementation details; a qualified export to a module that this project owns, such as the module's own test
+module, follows the rules under Tests.
 
-When editing a module's exports or opens, giving a test or another module access to a member that it cannot reach,
-or writing code that uses reflection, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/java-modules/shared-secrets.md`.
+When giving a test or another module access to a member that it cannot reach, follow the Tests section below. When the
+member's class is in a published package, or when you write code that uses reflection, also lazy load
+`${CAT_PROJECT_ROOT}/.cat/rules/include/java-modules/shared-secrets.md`.
 
 ### Tests
 
-Test through accessible behavior when it proves the required contract. When a test must directly exercise behavior that
-its test module cannot reach, decide by what other modules can see:
+Test through accessible behavior when it proves the required contract. When a test, or code in another package, must
+directly exercise behavior that it cannot reach, lazy load
+`${CAT_PLUGIN_ROOT}/rules/include/java/reflection.md` if you have not already loaded it, and decide by what code outside
+this project can see. A package is internal when its module does not export it, or exports it only to modules that this
+repository builds, such as the module's own test module; an export to a module that this repository does not build makes
+the package published, as does an unqualified export.
 
-- A package that the main module exports to no module other than its test module, through a qualified export, may make
-	public the types and members its tests need. Widening them changes no other module's view. When choosing method or
-	type visibility, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/java-class-design.md`.
-- A package that other modules can see keeps its members at their production-required visibility. Expose each member
-	the tests need through a narrow, typed SharedSecrets façade that delegates to it, and export the secrets package only
-	to the test module. A type in such a package that the tests name may become public.
+- In an internal package, widen or add as the test needs: make the type and the member `public` when the caller is in
+	another package or module, or add a member that delegates to the existing operation. Write no façade. Check first that
+	no exported type extends the class or returns it; the shipped rule says what to do when one does. When choosing method
+	or type visibility, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/java-class-design.md`.
+- In a published package, keep each member at its production-required visibility. Expose the member the tests need
+	through a narrow, typed SharedSecrets façade that delegates to it, and export the secrets package only to the test
+	module. A type in such a package that the tests name may become public.
 - A test fake that must override a non-public hook cannot use a façade. Make the hook `protected` if its package is
-	exported to other modules, or `public` if only the test module can see it.
+	published, or `public` if the package is internal.
 
-Do not add a test-only production API, adapter, or mutable seam, and do not export a package to the test module unless
-its tests need it.
+In every package, do not add a mutable seam, such as a setter or hook that replaces behavior, or a second implementation
+of the behavior, and do not export a package to the test module unless its tests need it.
 
 Tests use Maven and TestNG. Keep them under `src/test/java`, named as described under Test Module and Package Names.
 Run the complete quality gate with `client/mvnw -q -f client/pom.xml verify`; `test` and `compile` do not run every
