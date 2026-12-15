@@ -9701,6 +9701,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tier and dependencies:** `executor-medium`; none. **Effort:** under 2 hours.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution -am verify` exits 0; the scenarios run on a live model and their transcripts are read.
 - **Status:** written and awaiting integration. The new wording is unverified until the scenarios run.
+
 ### WI-369 — An agent runs routine builds in the tool's quiet mode (user ruling, 2026-12-14, D277)
 
 - **Problem:** the shipped rules told an agent to rerun a quiet build with normal output when it needed diagnostics, but none told it to use quiet mode first, and the route to that rule fired only for a failed build or a build script, so routine Maven output filled the agent's context.
