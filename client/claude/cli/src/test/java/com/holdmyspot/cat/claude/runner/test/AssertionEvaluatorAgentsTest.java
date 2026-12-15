@@ -44,7 +44,7 @@ public final class AssertionEvaluatorAgentsTest
 	 */
 	private static final Map<String, List<String>> EVALUATORS = Map.of(
 		"assertion-evaluator-low", List.of("haiku", "medium"), "assertion-evaluator-medium", List.of("sonnet", "medium"),
-		"assertion-evaluator-high", List.of("sonnet", "high"), "assertion-evaluator-xhigh", List.of("fable", "high"));
+		"assertion-evaluator-high", List.of("sonnet", "high"), "assertion-evaluator-xhigh", List.of("opus", "high"));
 
 	/**
 	 * Creates the test.

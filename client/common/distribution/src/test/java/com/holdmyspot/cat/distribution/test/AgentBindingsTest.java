@@ -70,16 +70,17 @@ public final class AgentBindingsTest
 	}
 
 	/**
-	 * Verifies that Claude's {@code executor-xhigh} agent runs its strongest model, {@code fable}, at high effort,
-	 * as Codex's {@code executor-xhigh} agent runs its strongest model.
+	 * Verifies that Claude's {@code executor-xhigh} agent runs {@code opus} at high effort, the same effort as
+	 * its {@code high} tier.
 	 *
 	 * @throws IOException if the agent definition cannot be read
 	 */
 	@Test
-	public void claudeExecutorXhighRunsFableAtHighEffort() throws IOException
+	public void claudeExecutorXhighRunsOpusAtHighEffort() throws IOException
 	{
 		// Requirement: R-I120
-		requireBinding("executor-xhigh.md", List.of("fable", "high"));
+		// Requirement: R-I188
+		requireBinding("executor-xhigh.md", List.of("opus", "high"));
 	}
 
 	/**
@@ -96,7 +97,7 @@ public final class AgentBindingsTest
 		requireBinding("assertion-evaluator-low.md", List.of("haiku", "medium"));
 		requireBinding("assertion-evaluator-medium.md", List.of("sonnet", "medium"));
 		requireBinding("assertion-evaluator-high.md", List.of("sonnet", "high"));
-		requireBinding("assertion-evaluator-xhigh.md", List.of("fable", "high"));
+		requireBinding("assertion-evaluator-xhigh.md", List.of("opus", "high"));
 		requireBinding("assertion-evaluator-low.toml", List.of("gpt-6-luna", "low"));
 		requireBinding("assertion-evaluator-medium.toml", List.of("gpt-6.1-terra", "medium"));
 		requireBinding("assertion-evaluator-high.toml", List.of("gpt-6.2-sol", "high"));
