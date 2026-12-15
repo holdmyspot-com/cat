@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.optimizer.port.contract.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.holdmyspot.cat.common.test.TextSearch;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -106,6 +107,8 @@ public final class OldWordScan
 	 */
 	private static void addIdentifiers(Path file, String source, List<String> findings)
 	{
+		if (!TextSearch.containsIgnoreCase(source, OLD_WORD))
+			return;
 		Matcher matcher = IDENTIFIER.matcher(code(source));
 		while (matcher.find())
 			findings.add(file.toString().replace('\\', '/') + ": " + matcher.group());

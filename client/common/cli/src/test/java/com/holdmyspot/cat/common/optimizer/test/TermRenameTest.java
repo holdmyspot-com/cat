@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.optimizer.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.holdmyspot.cat.common.test.TextSearch;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.CharacterCodingException;
@@ -137,8 +138,10 @@ public final class TermRenameTest
 				findings.add(path + ": file name holds impact");
 			if (text == null)
 				continue;
-			report(path, text, text, IMPACT, null, IMPACT_ALLOWED, used, findings);
-			if (!path.contains(RECORDED_SESSIONS) && !file.toString().endsWith(".jsonl"))
+			if (TextSearch.containsIgnoreCase(text, "impact"))
+				report(path, text, text, IMPACT, null, IMPACT_ALLOWED, used, findings);
+			if (!path.contains(RECORDED_SESSIONS) && !file.toString().endsWith(".jsonl") &&
+				TextSearch.containsIgnoreCase(text, "split"))
 			{
 				String prose = text;
 				if (path.endsWith(".java"))

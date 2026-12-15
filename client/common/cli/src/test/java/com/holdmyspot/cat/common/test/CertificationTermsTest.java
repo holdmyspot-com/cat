@@ -3,8 +3,11 @@ package com.holdmyspot.cat.common.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import java.io.IOException;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -132,13 +135,29 @@ public final class CertificationTermsTest
 		List<Path> files = new ArrayList<>();
 		files.add(project.resolve("design.md"));
 		files.add(project.resolve("plan.md"));
-		try (Stream<Path> tree = Files.walk(project.resolve("client")))
+		Files.walkFileTree(project.resolve("client"), new SimpleFileVisitor<>()
 		{
-			tree.filter(Files::isRegularFile).
-				filter(path -> project.relativize(path).toString().replace('\\', '/').contains("/src/main/resources/")).
-				filter(path -> path.toString().endsWith(".md") || path.toString().endsWith(".schema.json")).
-				forEach(files::add);
-		}
+			@Override
+			public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attributes)
+			{
+				// The build output holds no source, and it is most of the files under the client folder
+				if (directory.getFileName().toString().equals("target"))
+					return FileVisitResult.SKIP_SUBTREE;
+				return FileVisitResult.CONTINUE;
+			}
+
+			@Override
+			public FileVisitResult visitFile(Path path, BasicFileAttributes attributes)
+			{
+				String relative = project.relativize(path).toString().replace('\\', '/');
+				if (relative.contains("/src/main/resources/") &&
+					(relative.endsWith(".md") || relative.endsWith(".schema.json")))
+				{
+					files.add(path);
+				}
+				return FileVisitResult.CONTINUE;
+			}
+		});
 		Path rules = project.resolve(".cat/rules");
 		if (Files.isDirectory(rules))
 		{
@@ -185,6 +204,8 @@ public final class CertificationTermsTest
 	private static List<String> violations(String text)
 	{
 		List<String> messages = new ArrayList<>();
+		if (!TextSearch.containsIgnoreCase(text, "certif"))
+			return messages;
 		String line = text;
 		for (String allowed : ALLOWED)
 			line = line.replace(allowed, " ".repeat(allowed.length()));
