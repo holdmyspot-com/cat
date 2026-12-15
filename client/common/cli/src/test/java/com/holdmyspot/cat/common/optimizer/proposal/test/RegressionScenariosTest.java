@@ -57,7 +57,8 @@ public final class RegressionScenariosTest
 		// Requirement: R-I3
 		Path root = project();
 		List<String> recorded = new ArrayList<>();
-		// Build output is skipped: the build writes into it while this test runs, and it holds no recorded scenario
+		// Build output is skipped: the build writes into it while this test runs, and it holds no recorded scenario.
+		// The workspace of a scenario is skipped too: a scenario.md there is a file that the trial gives its agent
 		Files.walkFileTree(root.resolve("client"), new SimpleFileVisitor<>()
 		{
 			@Override
@@ -65,6 +66,11 @@ public final class RegressionScenariosTest
 			{
 				if (directory.getFileName().toString().equals("target"))
 					return FileVisitResult.SKIP_SUBTREE;
+				if (directory.getFileName().toString().equals("workspace") &&
+					Files.isRegularFile(directory.resolveSibling("scenario.md")))
+				{
+					return FileVisitResult.SKIP_SUBTREE;
+				}
 				return FileVisitResult.CONTINUE;
 			}
 
