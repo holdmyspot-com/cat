@@ -14,6 +14,7 @@ import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.ProjectRuleLoader;
+import com.holdmyspot.cat.common.StubDirectory;
 import com.holdmyspot.cat.common.Waiting;
 import com.holdmyspot.cat.common.runner.AbstractHarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.HarnessArtifact;
@@ -262,8 +263,57 @@ public final class ClaudeRunner
 	}
 
 	/**
-	 * Starts a session as the overload without {@code harnessHome} does, in a harness home of the caller's choice when
-	 * {@code harnessHome} is not {@code null}: Claude Code's configuration directory is that folder, and the runner
+	 * Starts a session without a stub directory, as the overload with {@code stubDirectory} does when it is
+	 * {@code null}.
+	 *
+	 * @param artifact the complete Claude artifact
+	 * @param project the project
+	 * @param workspace the optional directory whose files are copied into the project on top of {@code project}
+	 * @param trialPlugins the trial plugins, which must be empty with a harness home
+	 * @param manager the nested-session manager
+	 * @param executable the Claude executable
+	 * @param environment the isolated environment
+	 * @param model the requested model
+	 * @param effort the requested reasoning effort
+	 * @param agent the optional CAT agent selected for the session, which must be {@code null} with a harness home
+	 * @param installCat whether CAT is installed, which must be {@code false} with a harness home
+	 * @param readOnlyEvidence the validated run's evidence, exposed through added directories
+	 * @param deniedReads the files and directories that the session must not read
+	 * @param instructionFilesMode the choice of which instruction files load
+	 * @param sessionTranscripts whether the nested session copies the session's transcripts
+	 * @param sessionRequests how many sessions the session may request
+	 * @param bound the policy that bounds the session's sandbox policy, or {@code null} if nothing bounds it
+	 * @param policyListener receives the session's sandbox policy before its Claude Code process starts
+	 * @param extraPermissions the writes and hosts that the session's commands need beyond what Claude Code needs
+	 * @param role the session's role, or {@code null} to keep Claude Code's defaults
+	 * @param resumedSession the session that the runner continues, or {@code null} to start a new one
+	 * @param authentication the session's authentication
+	 * @param readOnlyLinks whether every target of the project's links outside it is read-only for the session
+	 * @param harnessHome the absolute folder that is Claude Code's configuration directory, or {@code null} for an
+	 *   isolated one
+	 * @return the live nested session
+	 * @throws SessionRefusedException as the overload without {@code readOnlyLinks} does
+	 * @throws IOException if startup fails
+	 */
+	public LiveNestedSession start(Path artifact, Path project, Path workspace, List<Path> trialPlugins,
+		NestedSessionManager manager, String executable, Map<String, String> environment, String model, String effort,
+		ClaudeAgentDefinition agent, boolean installCat, List<Path> readOnlyEvidence,
+		List<Path> deniedReads, String instructionFilesMode, boolean sessionTranscripts, int sessionRequests,
+		ChildPolicy bound, Consumer<ChildPolicy> policyListener,
+		ExtraPermissions extraPermissions, ClaudeSessionRole role, String resumedSession,
+		ClaudeAuthentication authentication, boolean readOnlyLinks, Path harnessHome) throws IOException
+	{
+		return start(artifact, project, workspace, trialPlugins, manager, executable, environment, model, effort, agent,
+			installCat, readOnlyEvidence, deniedReads, instructionFilesMode, sessionTranscripts, sessionRequests, bound,
+			policyListener, extraPermissions, role, resumedSession, authentication, readOnlyLinks, harnessHome, null);
+	}
+
+	/**
+	 * Starts a session as the overload without {@code stubDirectory} does, with the programs of a directory of the
+	 * workspace copy first on the command search path of the session's Claude Code process, whose commands inherit it.
+	 * <p>
+	 * Without {@code harnessHome}, the session runs in an isolated harness home. With {@code harnessHome}, which is not
+	 * {@code null}: Claude Code's configuration directory is that folder, and the runner
 	 * writes, moves and deletes nothing in it. The session's settings that the runner adds reach Claude Code through
 	 * {@code --settings}, from a file in the nested session's isolated home, and the folder's own settings are the
 	 * source of the permission restrictions that the session keeps. The runner installs no plugin, writes no key file and
@@ -295,9 +345,14 @@ public final class ClaudeRunner
 	 * @param readOnlyLinks whether every target of the project's links outside it is read-only for the session
 	 * @param harnessHome the absolute folder that is Claude Code's configuration directory, or {@code null} for an
 	 *   isolated one
+	 * @param stubDirectory the directory of {@code workspace}, relative to its root and written with {@code /}, whose
+	 *   programs the session's commands find before the same-named programs of the rest of the command search path, or
+	 *   {@code null} to leave the command search path as it is
 	 * @return the live nested session
-	 * @throws SessionRefusedException as the overload without {@code harnessHome} does
-	 * @throws IOException if startup fails, or if {@code harnessHome} is set with an agent, CAT or a trial plugin
+	 * @throws SessionRefusedException as the overload without {@code readOnlyLinks} does
+	 * @throws IllegalArgumentException if {@code stubDirectory} is not a valid relative path
+	 * @throws IOException if startup fails, if {@code harnessHome} is set with an agent, CAT or a trial plugin, or if
+	 *   {@code stubDirectory} names no directory of the workspace copy that lies inside it
 	 */
 	@SuppressWarnings("PMD.CloseResource")
 	public LiveNestedSession start(Path artifact, Path project, Path workspace, List<Path> trialPlugins,
@@ -306,7 +361,8 @@ public final class ClaudeRunner
 		List<Path> deniedReads, String instructionFilesMode, boolean sessionTranscripts, int sessionRequests,
 		ChildPolicy bound, Consumer<ChildPolicy> policyListener,
 		ExtraPermissions extraPermissions, ClaudeSessionRole role, String resumedSession,
-		ClaudeAuthentication authentication, boolean readOnlyLinks, Path harnessHome) throws IOException
+		ClaudeAuthentication authentication, boolean readOnlyLinks, Path harnessHome, String stubDirectory)
+		throws IOException
 	{
 		requireThat(policyListener, "policyListener").isNotNull();
 		requireThat(authentication, "authentication").isNotNull();
@@ -322,6 +378,14 @@ public final class ClaudeRunner
 		requireThat(instructionFilesMode, "instructionFilesMode").isNotNull();
 		if (agent != null && !installCat)
 			throw new IOException("A direct CAT agent requires --install-cat");
+		if (stubDirectory != null)
+		{
+			String problem = StubDirectory.problem(stubDirectory);
+			if (problem != null)
+				throw new IllegalArgumentException("The stub directory \"" + stubDirectory + "\" is invalid: " + problem);
+			if (workspace == null)
+				throw new IllegalArgumentException("The stub directory \"" + stubDirectory + "\" needs a workspace");
+		}
 		if (harnessHome != null && (installCat || !trialPlugins.isEmpty() || agent != null))
 		{
 			throw new IOException("A harness home takes no CAT, trial plugin or agent that the runner would install " +
@@ -362,6 +426,10 @@ public final class ClaudeRunner
 				HarnessProjectRepository.initialize(project, nestedSession.directory().resolve("project"),
 					nestedSession.directory(), environment, executables);
 			}
+			// The workspace copy holds the stub directory, in a resumed nested session as the session left it
+			Path stubPath = null;
+			if (stubDirectory != null)
+				stubPath = stubDirectory(nestedSession.directory().resolve("project"), stubDirectory);
 			Path hostConfiguration;
 			if (harnessHome != null)
 				hostConfiguration = harnessHome;
@@ -393,7 +461,7 @@ public final class ClaudeRunner
 				Platform.current(), SessionRequestAccess.Shell.POSIX).orElse(null);
 			Map<String, String> isolatedEnvironment = processEnvironment(scope, environment, caches,
 				hostConfiguration.resolve("settings.json"), isolatedProcessHome, configurationDirectory, requestAccess,
-				authentication);
+				authentication, stubPath);
 			Path worktree = nestedSession.directory().resolve("project");
 			ChildPolicy policy = ClaudeConnectionSettings.writeIsolatedSettings(scope,
 				hostConfiguration.resolve("settings.json"), settingsFile,
@@ -949,6 +1017,57 @@ public final class ClaudeRunner
 		HarnessDependencyCaches caches, Path hostSettings, Path processHome, Path configurationDirectory,
 		SessionRequestAccess requestAccess, ClaudeAuthentication authentication) throws IOException
 	{
+		return processEnvironment(scope, environment, caches, hostSettings, processHome, configurationDirectory,
+			requestAccess, authentication, null);
+	}
+
+	/**
+	 * Returns the stub directory of a session's workspace copy.
+	 *
+	 * @param project       the nested session's project, which holds the workspace copy
+	 * @param stubDirectory the directory, relative to the project and written with {@code /}
+	 * @return the absolute directory
+	 * @throws IOException if the project holds no such directory, or it leaves the project
+	 */
+	private static Path stubDirectory(Path project, String stubDirectory) throws IOException
+	{
+		try
+		{
+			return StubDirectory.resolve(project.toAbsolutePath().normalize(), stubDirectory);
+		}
+		catch (IllegalArgumentException e)
+		{
+			throw new IOException(e.getMessage(), e);
+		}
+	}
+
+	/**
+	 * Returns the environment of a session's Claude process as the overload without {@code stubDirectory} does, with
+	 * {@code stubDirectory} first on the command search path, after the entries that the environment drops because
+	 * they name no directory. The Claude Code commands of the session inherit the search path, so a command that they
+	 * run by the name of a program in the directory runs that program.
+	 *
+	 * @param scope                  services shared for the runner process lifetime
+	 * @param environment            the caller's environment
+	 * @param caches                 the shared dependency caches
+	 * @param hostSettings           the Claude settings file that the environment copies
+	 * @param processHome            the nested session's isolated home, which is the home directory
+	 * @param configurationDirectory Claude Code's configuration directory
+	 * @param requestAccess          the session's access to requested sessions, or {@code null} if it may request none
+	 * @param authentication         the session's authentication
+	 * @param stubDirectory          the absolute directory whose programs the session's commands find first, or
+	 *                               {@code null} to leave the search path as it is
+	 * @return the environment, which the caller may change
+	 * @throws NullPointerException     if any of the arguments other than {@code requestAccess} and
+	 *                                  {@code stubDirectory} are null
+	 * @throws IllegalArgumentException if {@code stubDirectory} is not absolute
+	 * @throws IOException              if the settings file cannot be read
+	 */
+	public static Map<String, String> processEnvironment(HarnessRunnerScope scope, Map<String, String> environment,
+		HarnessDependencyCaches caches, Path hostSettings, Path processHome, Path configurationDirectory,
+		SessionRequestAccess requestAccess, ClaudeAuthentication authentication, Path stubDirectory)
+		throws IOException
+	{
 		requireThat(configurationDirectory, "configurationDirectory").isNotNull();
 		requireThat(scope, "scope").isNotNull();
 		requireThat(environment, "environment").isNotNull();
@@ -976,6 +1095,9 @@ public final class ClaudeRunner
 		// Claude Code passes these to the commands that it starts
 		if (requestAccess != null)
 			isolatedEnvironment.putAll(requestAccess.environment());
+		// After the entries that name no directory are dropped, so that the filter cannot drop it
+		if (stubDirectory != null)
+			HarnessEnvironment.putFirstOnPath(isolatedEnvironment, stubDirectory);
 		return isolatedEnvironment;
 	}
 

@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.optimizer.contract;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.Identifier;
+import com.holdmyspot.cat.common.StubDirectory;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -24,14 +25,16 @@ public final class ScenarioParser
 {
 	private static final String VARIABLES = "Variables";
 	private static final String SCENARIO = "Scenario";
+	private static final String ENVIRONMENT = "Environment";
+	private static final String STUB_DIRECTORY = "stub_directory";
 	private static final String EXPECTED_BEHAVIOR = "Expected Behavior";
 	private static final String ASSERTIONS = "Assertions";
 	private static final String DESIGN_GOALS = "Design Goals";
 	/**
 	 * The level-2 sections that a scenario may have.
 	 */
-	private static final Set<String> SECTIONS = Set.of(DESIGN_GOALS, VARIABLES, SCENARIO, EXPECTED_BEHAVIOR,
-		ASSERTIONS);
+	private static final Set<String> SECTIONS = Set.of(DESIGN_GOALS, VARIABLES, SCENARIO, ENVIRONMENT,
+		EXPECTED_BEHAVIOR, ASSERTIONS);
 	private static final String KIND = "kind";
 	private static final String TOOL = "tool";
 	private static final String ON_TOOL_FAILURE = "on_tool_failure";
@@ -238,10 +241,14 @@ public final class ScenarioParser
 		Optional<ExpectedBehavior> expectedBehavior = Optional.empty();
 		if (expectedSection != null)
 			expectedBehavior = Optional.of(expectedBehavior(expectedSection));
+		Optional<String> stubDirectory = Optional.empty();
+		Section environmentSection = sections.get(ENVIRONMENT);
+		if (environmentSection != null)
+			stubDirectory = Optional.of(stubDirectory(environmentSection));
 		List<Assertion> assertions = assertions(sections.get(ASSERTIONS), names, recorded);
 		try
 		{
-			return new Scenario(variables, turns, expectedBehavior, assertions);
+			return new Scenario(variables, turns, expectedBehavior, assertions, stubDirectory);
 		}
 		catch (IllegalArgumentException e)
 		{
@@ -313,7 +320,7 @@ public final class ScenarioParser
 				if (!SECTIONS.contains(name))
 				{
 					throw error(i, "the section ## " + name + " is not part of the scenario format. Sections: ## Design " +
-						"Goals, ## Variables, ## Scenario, ## Expected Behavior and ## Assertions");
+						"Goals, ## Variables, ## Scenario, ## Environment, ## Expected Behavior and ## Assertions");
 				}
 				if (sections.containsKey(name) || name.equals(current))
 					throw error(i, "the section ## " + name + " appears twice");
@@ -537,6 +544,38 @@ public final class ScenarioParser
 		if (description.value().isEmpty())
 			throw error(description.line(), "the key description has no value; write the turn after it");
 		return description.value();
+	}
+
+	/**
+	 * Parses the stub directory of the environment.
+	 *
+	 * @param section the {@code ## Environment} section
+	 * @return the stub directory
+	 * @throws ScenarioFormatException if the section holds prose or a key other than {@code stub_directory}, lacks
+	 *                                 it, has an empty value, or has a value that is not a relative path of
+	 *                                 directory names written with {@code /}
+	 */
+	private String stubDirectory(Section section) throws ScenarioFormatException
+	{
+		List<Pair> pairs = pairs(section.heading() + 1, section.end(), "the ## Environment section holds only " +
+			"key-value pairs, such as - **stub_directory**: .stubs/bin");
+		requireKeys(pairs, Set.of(STUB_DIRECTORY), STUB_DIRECTORY);
+
+		Pair stubDirectory = find(pairs, STUB_DIRECTORY);
+		if (stubDirectory == null)
+		{
+			throw error(section.heading(), "the ## Environment section has no stub_directory; add " +
+				"- **stub_directory**: followed by a directory of the workspace that holds the stub programs");
+		}
+		if (stubDirectory.value().isEmpty())
+			throw error(stubDirectory.line(), "the key stub_directory has no value");
+		String problem = StubDirectory.problem(stubDirectory.value());
+		if (problem != null)
+		{
+			throw error(stubDirectory.line(), "the key stub_directory " + stubDirectory.value() + " is invalid: " +
+				problem);
+		}
+		return stubDirectory.value();
 	}
 
 	/**

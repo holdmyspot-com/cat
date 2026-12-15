@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.optimizer.contract;
 import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Path;
+import java.util.Optional;
 
 /**
  * The files that a session's workspace receives on top of its staged source before the first turn.
@@ -15,6 +16,18 @@ public interface WorkspaceFiles
 	 * @return {@code true} if there are no files
 	 */
 	boolean isEmpty();
+
+	/**
+	 * Returns the directory of the workspace whose files are stub programs that the session puts first on its agent's
+	 * command search path.
+	 *
+	 * @return the directory, relative to the workspace root and written with {@code /}, or empty if the session keeps
+	 *   the agent's command search path
+	 */
+	default Optional<String> stubDirectory()
+	{
+		return Optional.empty();
+	}
 
 	/**
 	 * Writes every file below a directory, creating the directories that it needs. Nothing is replaced: a path that

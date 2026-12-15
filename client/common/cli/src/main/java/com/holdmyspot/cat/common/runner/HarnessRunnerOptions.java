@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.HomeProject;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.StubDirectory;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.RealPaths;
@@ -76,6 +77,9 @@ import tools.jackson.databind.json.JsonMapper;
  * @param harnessHome the existing folder that the session uses as its harness home in place of the isolated home's
  *   harness folder, or {@code null} for a session that uses the isolated home's. The runner writes nothing into it and
  *   never removes it.
+ * @param stubDirectory the directory of {@code workspace}, relative to its root and written with {@code /}, whose
+ *   programs the session puts first on its agent's command search path, or {@code null} for a session that keeps the
+ *   command search path that its runner gives it
  */
 public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFolder, String model, String effort,
 	Path output, Path receipt, boolean sessionTranscripts, boolean installCat, int maximumConcurrency,
@@ -83,7 +87,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	Duration capacityWait, int requestDepth, Path input, Path conversation, Path policyBound,
 	Path extraPermissions, Path turnCopy, boolean continueAfterFailedTurn,
 	String slotId, String resumeSlot, List<TrialPluginInput> pluginInputs, Path resultProjectLinks,
-	AuthenticationOptions authentication, boolean readOnlyLinks, Path harnessHome)
+	AuthenticationOptions authentication, boolean readOnlyLinks, Path harnessHome, String stubDirectory)
 {
 	/**
 	 * The reasoning effort that selects no reasoning, for every model. Each runner passes it to its harness as that
@@ -124,7 +128,8 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		ExtraPermissions.OPTION, Conversation.OPTION, "--turn-copy", TrialPluginInput.ID_OPTION,
 		RunnerArguments.RESULT_PROJECT_LINKS_OPTION,
 		RunnerArguments.SLOT_ID_OPTION, RunnerArguments.RESUME_SLOT_OPTION, RunnerArguments.STARTUP_PERMIT_OPTION,
-		RunnerArguments.INHERITED_DENY_READ_OPTION, RunnerArguments.HARNESS_HOME_OPTION);
+		RunnerArguments.INHERITED_DENY_READ_OPTION, RunnerArguments.HARNESS_HOME_OPTION,
+		RunnerArguments.STUB_DIRECTORY_OPTION);
 	/**
 	 * The name that a candidate CAT's manifest gives it.
 	 */
@@ -142,7 +147,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			maximumConcurrency, deniedReads, readOnlyEvidence, workspace, sessionRequests, capacityWait, requestDepth,
 			input, conversation, policyBound, extraPermissions, turnCopy,
 			continueAfterFailedTurn, slotId, resumeSlot, TrialPluginInput.unbound(plugins), null,
-			AuthenticationOptions.DEFAULT, false, null);
+			AuthenticationOptions.DEFAULT, false, null, null);
 	}
 
 	/**
@@ -350,6 +355,16 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			}
 			else if (option.equals(RunnerArguments.HARNESS_HOME_OPTION))
 				options.harnessHome = Path.of(value);
+			else if (option.equals(RunnerArguments.STUB_DIRECTORY_OPTION))
+			{
+				String problem = StubDirectory.problem(value);
+				if (problem != null)
+				{
+					throw new InvalidArgumentsException(option + " must name a directory of the workspace by a " +
+						"relative path, but " + problem + ": " + value);
+				}
+				options.stubDirectory = value;
+			}
 			else if (option.equals(RunnerArguments.STARTUP_PERMIT_OPTION))
 			{
 				if (!SlotStartup.isGeneration(value))
@@ -383,6 +398,11 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		requireProfile(harness, model, effort);
 		AuthenticationOptions authentication = AuthenticationOptions.parse(args);
 		Path resultsFolder = temporaryRoot.resultsFolder(explicitResultsFolder);
+		if (options.stubDirectory != null && options.workspace == null)
+		{
+			throw new InvalidArgumentsException(RunnerArguments.STUB_DIRECTORY_OPTION + " requires --workspace, " +
+				"whose copy holds the stub directory");
+		}
 		if (options.harnessHome != null)
 			requireHarnessHome(options.harnessHome, resultsFolder, options.installCat, options.plugins, authentication);
 		return new HarnessRunnerOptions(options.artifact, project, resultsFolder, model, effort, options.output,
@@ -391,7 +411,8 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			options.capacityWait, options.requestDepth, options.input, options.conversation, options.policyBound,
 			options.extraPermissions,
 			options.turnCopy, options.continueAfterFailedTurn, options.slotId, options.resumeSlot, options.plugins,
-			options.resultProjectLinks, authentication, options.readOnlyLinks, options.harnessHome);
+			options.resultProjectLinks, authentication, options.readOnlyLinks, options.harnessHome,
+			options.stubDirectory);
 	}
 
 	/**
@@ -1067,13 +1088,17 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			"[--deny-read <path>]... [--read-only-evidence <path>]... [--workspace <path>] [--plugin <path>]... " +
 			"[--session-requests <count>] [--request-depth <levels>] [--input <file> | --conversation <folder>] " +
 			"[--capacity-wait <seconds>] [--extra-permissions <file>] [--slot-id <id>] [--harness-home <dir>] " +
-			"[--home <dir>]\n       " + launcherName + " " + RESOLVE_PROFILE_OPTION + " --artifact <path> --agent <name>" +
+			"[--stub-directory <path>] [--home <dir>]\n       " + launcherName + " " + RESOLVE_PROFILE_OPTION +
+			" --artifact <path> --agent <name>" +
 			"\n\n--input <file>: a JSON Lines file with one record per line, one " +
 			"{\"type\":\"turn\",\"prompt\":\"<text>\"} record for each prompt, then {\"type\":\"complete\"}. " +
 			"A plain-text file is refused." +
 			"\n--workspace <path>: a directory whose files are copied into the project on top of --project; a path that " +
 			"the project already holds is refused, so it cannot name the project itself. It does not make a folder " +
-			"writable.";
+			"writable." +
+			"\n--stub-directory <path>: a directory of the --workspace copy, written relative to the workspace with /, " +
+			"whose programs the session puts first on its agent's command search path, so that a command of the agent " +
+			"runs a stub of that name. It requires --workspace.";
 	}
 
 	/**
@@ -1114,6 +1139,8 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	 * @param authentication the launch's choice of the source home
 	 * @param readOnlyLinks whether every link of the project that leads outside it is read-only for the session
 	 * @param harnessHome the existing folder that the session uses as its harness home, or {@code null}
+	 * @param stubDirectory the directory of the workspace whose programs the session puts first on its agent's command
+	 *   search path, or {@code null}
 	 * @throws NullPointerException if any of the arguments are null, other than {@code output}, {@code receipt},
 	 *   {@code workspace}, {@code capacityWait}, {@code input}, {@code conversation}, {@code policyBound},
 	 *   {@code extraPermissions}, {@code turnCopy}, {@code slotId} and
@@ -1150,6 +1177,14 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		pluginInputs = List.copyOf(pluginInputs);
 		if (harnessHome != null && !harnessHome.isAbsolute())
 			throw new IllegalArgumentException("harnessHome must be absolute: " + harnessHome);
+		if (stubDirectory != null)
+		{
+			String problem = StubDirectory.problem(stubDirectory);
+			if (problem != null)
+				throw new IllegalArgumentException("stubDirectory is invalid: " + problem + ": " + stubDirectory);
+			if (workspace == null)
+				throw new IllegalArgumentException("stubDirectory requires workspace");
+		}
 		requireThat(authentication, "authentication").isNotNull();
 		requireThat(sessionRequests, "sessionRequests").isNotNegative();
 		if (capacityWait != null)
@@ -1186,7 +1221,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			sessionTranscripts, installCat, maximumConcurrency, List.copyOf(all), readOnlyEvidence, workspace,
 			sessionRequests, capacityWait, requestDepth, input, conversation, policyBound,
 			extraPermissions, turnCopy, continueAfterFailedTurn, slotId, resumeSlot, pluginInputs, resultProjectLinks,
-			authentication, readOnlyLinks, harnessHome);
+			authentication, readOnlyLinks, harnessHome, stubDirectory);
 	}
 
 	/**
@@ -1299,6 +1334,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		private boolean installCat;
 		private boolean readOnlyLinks;
 		private Path harnessHome;
+		private String stubDirectory;
 		private final List<Path> deniedReads = new ArrayList<>();
 		private final List<Path> readOnlyEvidence = new ArrayList<>();
 		private Path workspace;

@@ -16,6 +16,7 @@ import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.HarnessExecutable;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.PluginInfo;
+import com.holdmyspot.cat.common.StubDirectory;
 import com.holdmyspot.cat.common.Waiting;
 import com.holdmyspot.cat.common.runner.AbstractHarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.HarnessArtifact;
@@ -270,6 +271,50 @@ public final class CodexRunner
 	}
 
 	/**
+	 * Starts a session without a stub directory, as the overload with {@code stubDirectory} does when it is
+	 * {@code null}.
+	 *
+	 * @param artifact the complete Codex artifact that the session installs as CAT
+	 * @param project the project
+	 * @param workspace the optional directory whose files are copied into the project on top of {@code project}
+	 * @param trialPlugins the trial plugins
+	 * @param manager the nested-session manager
+	 * @param executable the Codex executable
+	 * @param environment the isolated environment
+	 * @param model the requested model
+	 * @param effort the requested reasoning effort
+	 * @param installCat whether CAT is installed
+	 * @param agent the optional CAT agent selected for the session
+	 * @param readOnlyEvidence the completed evidence that the session may read but not change
+	 * @param deniedReads the files and directories that the session must not read
+	 * @param toolOutputTokenLimit the session's tool output token limit
+	 * @param sessionTranscripts whether the nested session copies the session's transcripts
+	 * @param sessionRequests how many sessions the session may request
+	 * @param bound the policy that bounds the session's sandbox
+	 * @param policyListener receives the session's sandbox policy before its Codex process starts
+	 * @param extraPermissions the writes and hosts that the session's commands need beyond what Codex needs
+	 * @param resumedSession the thread that the runner continues, or {@code null} to start a new one
+	 * @param login the opened login that the session takes from its launch's source home
+	 * @param readOnlyLinks whether every target of the project's links outside it is read-only for the session
+	 * @param harnessHome the absolute folder that is the session's Codex home, or {@code null} for the nested session's
+	 *   own
+	 * @return the live owned Codex run session
+	 * @throws SessionRefusedException as the overload without {@code readOnlyLinks} does
+	 * @throws IOException             if validation, copying, or process startup fails
+	 */
+	public LiveNestedSession start(Path artifact, Path project, Path workspace, List<TrialPluginInput> trialPlugins,
+		NestedSessionManager manager, String executable, Map<String, String> environment, String model, String effort,
+		boolean installCat, CodexAgentDefinition agent, List<Path> readOnlyEvidence, List<Path> deniedReads,
+		int toolOutputTokenLimit, boolean sessionTranscripts, int sessionRequests, ChildPolicy bound,
+		Consumer<ChildPolicy> policyListener, ExtraPermissions extraPermissions,
+		String resumedSession, CodexSessionLogin login, boolean readOnlyLinks, Path harnessHome) throws IOException
+	{
+		return start(artifact, project, workspace, trialPlugins, manager, executable, environment, model, effort,
+			installCat, agent, readOnlyEvidence, deniedReads, toolOutputTokenLimit, sessionTranscripts, sessionRequests,
+			bound, policyListener, extraPermissions, resumedSession, login, readOnlyLinks, harnessHome, null);
+	}
+
+	/**
 	 * Starts a session as the overload without {@code harnessHome} does, in a harness home of the caller's choice when
 	 * {@code harnessHome} is not null. The session's Codex then uses that folder as its Codex home, so that it
 	 * reads the folder's login, configuration, rules, hooks and plugins as the user's own Codex does. The runner writes
@@ -306,10 +351,15 @@ public final class CodexRunner
 	 * @param readOnlyLinks whether every target of the project's links outside it is read-only for the session
 	 * @param harnessHome the absolute folder that is the session's Codex home, or {@code null} for the nested session's
 	 *   own
+	 * @param stubDirectory the directory of {@code workspace}, relative to its root and written with {@code /}, whose
+	 *   programs the session's commands find before the same-named programs of the rest of the command search path, or
+	 *   {@code null} to leave the command search path as it is
 	 * @return the live owned Codex run session
+	 * @throws IllegalArgumentException if {@code stubDirectory} is not a valid relative path
 	 * @throws SessionRefusedException as the overload without {@code harnessHome} does, or if a harness home comes with
 	 *   a setting that the runner can pass only through a file in the folder
-	 * @throws IOException             if validation, copying, or process startup fails
+	 * @throws IOException             if validation, copying, or process startup fails, or if {@code stubDirectory} names
+	 *   no directory of the workspace copy that lies inside it
 	 */
 	@SuppressWarnings("PMD.CloseResource")
 	public LiveNestedSession start(Path artifact, Path project, Path workspace, List<TrialPluginInput> trialPlugins,
@@ -317,7 +367,8 @@ public final class CodexRunner
 		boolean installCat, CodexAgentDefinition agent, List<Path> readOnlyEvidence, List<Path> deniedReads,
 		int toolOutputTokenLimit, boolean sessionTranscripts, int sessionRequests, ChildPolicy bound,
 		Consumer<ChildPolicy> policyListener, ExtraPermissions extraPermissions,
-		String resumedSession, CodexSessionLogin login, boolean readOnlyLinks, Path harnessHome) throws IOException
+		String resumedSession, CodexSessionLogin login, boolean readOnlyLinks, Path harnessHome, String stubDirectory)
+		throws IOException
 	{
 		requireThat(artifact, "artifact").isNotNull();
 		requireThat(project, "project").isNotNull();
@@ -335,6 +386,14 @@ public final class CodexRunner
 		requireThat(login, "login").isNotNull();
 		if (agent != null && !installCat)
 			throw new IOException("A direct CAT agent requires --install-cat");
+		if (stubDirectory != null)
+		{
+			String problem = StubDirectory.problem(stubDirectory);
+			if (problem != null)
+				throw new IllegalArgumentException("The stub directory \"" + stubDirectory + "\" is invalid: " + problem);
+			if (workspace == null)
+				throw new IllegalArgumentException("The stub directory \"" + stubDirectory + "\" needs a workspace");
+		}
 		requireHarnessHomeCompatible(harnessHome, installCat, trialPlugins, agent);
 		artifact = artifactCheck.check(artifact);
 		boolean resumes = resumedSession != null;
@@ -476,8 +535,12 @@ public final class CodexRunner
 			{
 				Files.deleteIfExists(stagedConfiguration);
 			}
+			// The workspace copy holds the stub directory, in a resumed nested session as the session left it
+			Path stubPath = null;
+			if (stubDirectory != null)
+				stubPath = stubDirectory(nestedSession.directory().resolve("project"), stubDirectory);
 			Map<String, String> isolatedEnvironment = processEnvironment(environment, caches, isolatedHome,
-				nestedSession.directory(), temporaryDirectory, Platform.current(), login, codexHome);
+				nestedSession.directory(), temporaryDirectory, Platform.current(), login, codexHome, stubPath);
 			codex.applyTo(isolatedEnvironment);
 			if (policy.sandboxed())
 			{
@@ -872,6 +935,54 @@ public final class CodexRunner
 		HarnessDependencyCaches caches, Path sessionHome, Path sessionFolder, Path temporaryDirectory,
 		Platform platform, CodexSessionLogin login, Path codexHome)
 	{
+		return processEnvironment(environment, caches, sessionHome, sessionFolder, temporaryDirectory, platform, login,
+			codexHome, null);
+	}
+
+	/**
+	 * Returns the stub directory of a session's workspace copy.
+	 *
+	 * @param project       the nested session's project, which holds the workspace copy
+	 * @param stubDirectory the directory, relative to the project and written with {@code /}
+	 * @return the absolute directory
+	 * @throws IOException if the project holds no such directory, or it leaves the project
+	 */
+	private static Path stubDirectory(Path project, String stubDirectory) throws IOException
+	{
+		try
+		{
+			return StubDirectory.resolve(project.toAbsolutePath().normalize(), stubDirectory);
+		}
+		catch (IllegalArgumentException e)
+		{
+			throw new IOException(e.getMessage(), e);
+		}
+	}
+
+	/**
+	 * Returns the environment of a session's app-server as the overload without {@code stubDirectory} does, with
+	 * {@code stubDirectory} first on the command search path. The commands that the session's Codex runs inherit the
+	 * app-server's environment, apart from the credentials that the configuration excludes, so a command that they run
+	 * by the name of a program in the directory runs that program.
+	 *
+	 * @param environment        the caller's environment
+	 * @param caches             the shared dependency caches
+	 * @param sessionHome        the nested session's isolated home
+	 * @param sessionFolder      the nested session's folder
+	 * @param temporaryDirectory the session's temporary directory
+	 * @param platform           the platform
+	 * @param login              the opened login
+	 * @param codexHome          the Codex home
+	 * @param stubDirectory      the absolute directory whose programs the session's commands find first, or
+	 *                           {@code null} to leave the command search path as it is
+	 * @return the environment, which the caller may change
+	 * @throws NullPointerException     if any of the arguments other than {@code stubDirectory} are null
+	 * @throws IllegalArgumentException if {@code stubDirectory} is not absolute
+	 */
+	public static Map<String, String> processEnvironment(Map<String, String> environment,
+		HarnessDependencyCaches caches, Path sessionHome, Path sessionFolder, Path temporaryDirectory,
+		Platform platform, CodexSessionLogin login, Path codexHome, Path stubDirectory)
+	{
 		requireThat(codexHome, "codexHome").isNotNull();
 		requireThat(environment, "environment").isNotNull();
 		requireThat(caches, "caches").isNotNull();
@@ -896,6 +1007,8 @@ public final class CodexRunner
 			// different file, removes a running command's directory and makes that command fail before it starts.
 			isolatedEnvironment.put("TMPDIR", temporaryDirectory.toString());
 		}
+		if (stubDirectory != null)
+			HarnessEnvironment.putFirstOnPath(isolatedEnvironment, stubDirectory);
 		return isolatedEnvironment;
 	}
 

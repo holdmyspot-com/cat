@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.common.optimizer.contract;
 
+import com.holdmyspot.cat.common.StubDirectory;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
@@ -23,9 +24,12 @@ import java.util.Set;
  * @param turns            the user turns, in order
  * @param expectedBehavior the {@code ## Expected Behavior} section, or empty for a scenario recorded without it
  * @param assertions       the declared assertions in order
+ * @param stubDirectory    the directory of stub programs that the trial puts first on its agent's command search
+ *                         path, as a path relative to the workspace written with {@code /}, or empty for a scenario
+ *                         without the {@code ## Environment} section
  */
 public record Scenario(List<VariableDeclaration> variables, List<String> turns,
-	Optional<ExpectedBehavior> expectedBehavior, List<Assertion> assertions)
+	Optional<ExpectedBehavior> expectedBehavior, List<Assertion> assertions, Optional<String> stubDirectory)
 {
 	/**
 	 * Creates a scenario.
@@ -34,11 +38,12 @@ public record Scenario(List<VariableDeclaration> variables, List<String> turns,
 	 * @param turns            the user turns, in order
 	 * @param expectedBehavior the {@code ## Expected Behavior} section, or empty for a scenario recorded without it
 	 * @param assertions       the assertions, in order
+	 * @param stubDirectory    the stub directory, or empty for a scenario without one
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if a list is empty, a turn is blank, two variables share a name, two assertions
-	 *                                  share an identifier, or a turn, the expected behavior's description, an
+	 *                                  share an identifier, a turn, the expected behavior's description, an
 	 *                                  assertion statement or an assertion's {@code tool} has a placeholder for an
-	 *                                  undeclared variable
+	 *                                  undeclared variable, or the stub directory is not a valid relative path
 	 */
 	public Scenario
 	{
@@ -46,6 +51,16 @@ public record Scenario(List<VariableDeclaration> variables, List<String> turns,
 		requireThat(turns, "turns").isNotEmpty();
 		requireThat(expectedBehavior, "expectedBehavior").isNotNull();
 		requireThat(assertions, "assertions").isNotEmpty();
+		requireThat(stubDirectory, "stubDirectory").isNotNull();
+		if (stubDirectory.isPresent())
+		{
+			String problem = StubDirectory.problem(stubDirectory.get());
+			if (problem != null)
+			{
+				throw new IllegalArgumentException("The stub directory \"" + stubDirectory.get() + "\" is invalid: " +
+					problem);
+			}
+		}
 		variables = List.copyOf(variables);
 		turns = List.copyOf(turns);
 		assertions = List.copyOf(assertions);
@@ -78,6 +93,25 @@ public record Scenario(List<VariableDeclaration> variables, List<String> turns,
 	}
 
 	/**
+	 * Creates a scenario without a stub directory.
+	 *
+	 * @param variables        the declared variables, in order
+	 * @param turns            the user turns, in order
+	 * @param expectedBehavior the {@code ## Expected Behavior} section, or empty for a scenario recorded without it
+	 * @param assertions       the assertions, in order
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if a list is empty, a turn is blank, two variables share a name, two assertions
+	 *                                  share an identifier, or a turn, the expected behavior's description, an
+	 *                                  assertion statement or an assertion's {@code tool} has a placeholder for an
+	 *                                  undeclared variable
+	 */
+	public Scenario(List<VariableDeclaration> variables, List<String> turns,
+		Optional<ExpectedBehavior> expectedBehavior, List<Assertion> assertions)
+	{
+		this(variables, turns, expectedBehavior, assertions, Optional.empty());
+	}
+
+	/**
 	 * Creates a scenario without an expected behavior.
 	 *
 	 * @param variables  the declared variables, in order
@@ -90,7 +124,7 @@ public record Scenario(List<VariableDeclaration> variables, List<String> turns,
 	 */
 	public Scenario(List<VariableDeclaration> variables, List<String> turns, List<Assertion> assertions)
 	{
-		this(variables, turns, Optional.empty(), assertions);
+		this(variables, turns, Optional.empty(), assertions, Optional.empty());
 	}
 
 	/**
@@ -173,6 +207,12 @@ public record Scenario(List<VariableDeclaration> variables, List<String> turns,
 				text.append("### Turn ").append(i + 1).append("\n\n");
 				appendTurn(text, turns.get(i));
 			}
+		}
+
+		if (stubDirectory.isPresent())
+		{
+			text.append("\n## Environment\n\n");
+			appendPair(text, "stub_directory", stubDirectory.get());
 		}
 
 		if (expectedBehavior.isPresent())

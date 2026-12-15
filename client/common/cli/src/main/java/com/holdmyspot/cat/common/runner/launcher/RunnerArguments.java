@@ -57,6 +57,12 @@ public final class RunnerArguments
 	 */
 	public static final String HARNESS_HOME_OPTION = "--harness-home";
 	/**
+	 * The launch option that names a directory of the {@code --workspace} copy, by its path relative to the workspace
+	 * written with {@code /}, whose programs the session puts first on its agent's command search path. Without it,
+	 * the agent keeps the command search path that the session would give it.
+	 */
+	public static final String STUB_DIRECTORY_OPTION = "--stub-directory";
+	/**
 	 * The launch option that selects one project directory whose link declarations are returned as result data.
 	 */
 	public static final String RESULT_PROJECT_LINKS_OPTION = "--result-project-links";

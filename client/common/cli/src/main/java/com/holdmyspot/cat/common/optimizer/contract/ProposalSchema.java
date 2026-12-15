@@ -125,6 +125,10 @@ public final class ProposalSchema
 	 */
 	public static final String RECORDED_WORKSPACE_FILES = "recorded_workspace_files";
 	/**
+	 * The property of a prompt test that names the directory of its workspace that holds its stub programs.
+	 */
+	public static final String STUB_DIRECTORY = "stub_directory";
+	/**
 	 * The property of a recorded workspace file that is {@code true} when the file is not text and its {@code content}
 	 * holds its bytes in Base64. A text file or link lacks it, so a contract stored before files that are not text
 	 * reached trials reads as it did.
@@ -1149,6 +1153,8 @@ public final class ProposalSchema
 		test.regressionScenarios().forEach(scenarios::add);
 		// A test without a draft directory keeps the identity that it had before the property existed
 		test.draft().ifPresent(draft -> writeDraft(draft, node.putObject(DRAFT)));
+		// A test without a stub directory keeps the identity that it had before the property existed
+		test.stubDirectory().ifPresent(stubDirectory -> node.put(STUB_DIRECTORY, stubDirectory));
 		ArrayNode workspaceFiles = node.putArray("workspace_files");
 		ArrayNode recorded = null;
 		for (WorkspaceFile workspaceFile : test.workspaceFiles())
@@ -1601,7 +1607,8 @@ public final class ProposalSchema
 				strings(node.get("absent_triggers")), text(node, "applicability"), strings(node.get("turns")),
 				Duration.ofSeconds(node.get("time_limit_seconds").asLong()), text(node, "expected_behavior"),
 				strings(node.get("uncovered_interactions")), variables, committed, testCases, assertions,
-				strings(node.get(REGRESSION_SCENARIOS)), workspaceFiles, draft));
+				strings(node.get(REGRESSION_SCENARIOS)), workspaceFiles, draft,
+				Optional.ofNullable(node.get(STUB_DIRECTORY)).map(stubNode -> text(node, STUB_DIRECTORY))));
 			if (test == null)
 				return null;
 			// Delivery writes every prompt test as a scenario.md

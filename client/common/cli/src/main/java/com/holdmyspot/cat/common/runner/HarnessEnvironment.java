@@ -270,6 +270,30 @@ public final class HarnessEnvironment
 	}
 
 	/**
+	 * Puts a directory first on the command search path of an environment, so that a command that the session runs by
+	 * name finds a program of that name in the directory before any other. The directory is not checked: the caller
+	 * decides it, and it must exist when a command runs.
+	 *
+	 * @param environment the mutable isolated environment
+	 * @param directory   the absolute directory of the programs that shadow the others
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code directory} is not absolute
+	 */
+	public static void putFirstOnPath(Map<String, String> environment, Path directory)
+	{
+		requireThat(environment, "environment").isNotNull();
+		requireThat(directory, "directory").isNotNull();
+		if (!directory.isAbsolute())
+			throw new IllegalArgumentException("The stub directory must be absolute: " + directory);
+		String first = directory.toString();
+		String path = environment.get("PATH");
+		if (path == null || path.isBlank())
+			environment.put("PATH", first);
+		else if (!path.equals(first) && !path.startsWith(first + File.pathSeparator))
+			environment.put("PATH", first + File.pathSeparator + path);
+	}
+
+	/**
 	 * Returns the first executable regular file of a name in the directories of a {@code PATH}. An empty entry, a
 	 * directory that does not exist, a directory of that name and a file that is not executable are skipped.
 	 *

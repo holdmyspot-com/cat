@@ -724,7 +724,7 @@ public final class CodexRunnerCli
 							options.effort(), options.installCat(), agent, options.readOnlyEvidence(),
 							options.deniedReads(), toolOutputTokenLimit, options.sessionTranscripts(),
 							options.sessionRequests(), bound, policy::set, extraPermissions, options.resumeSlot(), login,
-							options.readOnlyLinks(), options.harnessHome()),
+							options.readOnlyLinks(), options.harnessHome(), options.stubDirectory()),
 							manager, options, scope.json(), replacer, input, output, (harness, arguments, directory) ->
 							requestedRunner(scope, options.artifact(), harness, environment).start(PolicyBoundFile.
 								boundArguments(scope.json(), arguments, directory, policy.get()), directory,

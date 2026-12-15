@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.optimizer.contract;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.PortablePaths;
+import com.holdmyspot.cat.common.StubDirectory;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -497,7 +498,8 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 	 * @throws IllegalArgumentException if {@code directory} does not lie at or below {@code root}, or {@code root}
 	 *                                  does not lie at or below {@code tree}
 	 * @throws IOException              if a file cannot be read
-	 * @throws ScenarioFormatException  if the scenario, workspace or examples are invalid
+	 * @throws ScenarioFormatException  if the scenario, workspace or examples are invalid, or the scenario's stub
+	 *                                  directory is not a directory that holds a workspace file
 	 */
 	private static PromptTestFiles readScenario(Path project, Path tree, Path root, Path directory, boolean recorded)
 		throws IOException, ScenarioFormatException
@@ -525,6 +527,16 @@ public record PromptTestFiles(Path root, Path directory, Scenario scenario,
 
 		WorkspaceReader reader = new WorkspaceReader(project, tree, root, declared);
 		reader.read(directory);
+		if (scenario.stubDirectory().isPresent())
+		{
+			List<String> workspacePaths = reader.workspaceFiles().stream().map(WorkspaceEntry::path).toList();
+			String problem = StubDirectory.problem(scenario.stubDirectory().get(), workspacePaths);
+			if (problem != null)
+			{
+				throw new ScenarioFormatException(location + "The stub_directory " + scenario.stubDirectory().get() +
+					" is invalid: " + problem + ". Put the stub programs in a directory of " + WORKSPACE);
+			}
+		}
 		Map<String, Path> exampleSources = new HashMap<>();
 		Set<String> exampleDirectories = new HashSet<>();
 		readExamples(project, directory.resolve(EXAMPLES), exampleSources, exampleDirectories);

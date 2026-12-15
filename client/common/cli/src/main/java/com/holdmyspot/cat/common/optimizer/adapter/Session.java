@@ -884,7 +884,11 @@ final class Session implements SessionHandle
 		if (request.controlSource())
 			arguments.addAll(sessions.controlSourceArguments());
 		if (workspace != null)
+		{
 			arguments.addAll(List.of("--workspace", workspace.toString()));
+			request.files().stubDirectory().ifPresent(stubDirectory ->
+				arguments.addAll(List.of(RunnerArguments.STUB_DIRECTORY_OPTION, stubDirectory)));
+		}
 		if (permissions != null)
 			arguments.addAll(List.of(ExtraPermissions.OPTION, permissions.toString()));
 		arguments.addAll(sessions.readOnlyArguments(request.readOnly()));

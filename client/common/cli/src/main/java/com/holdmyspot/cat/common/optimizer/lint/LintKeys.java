@@ -87,8 +87,11 @@ public final class LintKeys
 		for (Map.Entry<String, WorkspaceFile> file : files.entrySet())
 			encode(encoder, file.getKey(), file.getValue());
 		// A workspace file can name the expected outcome, so it shapes what the session receives only through them
-		return encoder.text(workspace.expectedOutcome()).text(plugins).number(timeLimit.toMillis()).text(measurement).
-			digest();
+		encoder.text(workspace.expectedOutcome()).text(plugins).number(timeLimit.toMillis()).text(measurement);
+		// A trial without a stub directory keeps the key that it had before the property existed
+		if (workspace.stubDirectory().isPresent())
+			encoder.text("stub_directory").text(workspace.stubDirectory().get());
+		return encoder.digest();
 	}
 
 	/**

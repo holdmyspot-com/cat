@@ -1550,6 +1550,8 @@ public final class SessionRequestBroker implements Closeable
 		for (Path denied : request.deniedReads())
 			arguments.addAll(List.of("--deny-read", denied.toString()));
 		request.workspace().ifPresent(workspace -> arguments.addAll(List.of("--workspace", workspace.toString())));
+		request.stubDirectory().ifPresent(stubDirectory ->
+			arguments.addAll(List.of(RunnerArguments.STUB_DIRECTORY_OPTION, stubDirectory)));
 		for (Path evidence : request.readOnlyEvidence())
 			arguments.addAll(List.of("--read-only-evidence", evidence.toString()));
 		request.instructionFiles().ifPresent(files -> arguments.addAll(List.of("--instruction-files", files)));

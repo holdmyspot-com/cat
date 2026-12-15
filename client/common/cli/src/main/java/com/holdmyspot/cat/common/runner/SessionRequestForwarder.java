@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.common.runner;
 
 import com.holdmyspot.cat.common.Pause;
+import com.holdmyspot.cat.common.StubDirectory;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
@@ -117,7 +118,7 @@ public final class SessionRequestForwarder
 		"--model", "--effort", "--input", "--output", "--receipt", ExtraPermissions.OPTION, Conversation.OPTION,
 		"--deny-read", "--workspace", "--read-only-evidence", "--instruction-files", "--session-role",
 		"--tool-output-token-limit", RunnerArguments.RESUME_OPTION, TrialPluginInput.ID_OPTION,
-		RunnerArguments.RESULT_PROJECT_LINKS_OPTION);
+		RunnerArguments.RESULT_PROJECT_LINKS_OPTION, RunnerArguments.STUB_DIRECTORY_OPTION);
 
 	/**
 	 * Forwards one launch and waits for its requested session to end.
@@ -865,6 +866,16 @@ public final class SessionRequestForwarder
 					request.withArray("read_only_evidence").add(Path.of(value).toAbsolutePath().toString());
 				case "--workspace" -> request.put("workspace", Path.of(value).toAbsolutePath().toString());
 				case RunnerArguments.RESULT_PROJECT_LINKS_OPTION -> request.put(ResultProjectLinks.FIELD, value);
+				case RunnerArguments.STUB_DIRECTORY_OPTION ->
+				{
+					String problem = StubDirectory.problem(value);
+					if (problem != null)
+					{
+						throw new InvalidArgumentsException(option + " must name a directory of the workspace by a " +
+							"relative path, but " + problem + ": " + value);
+					}
+					request.put(RequestArchive.STUB_DIRECTORY, value);
+				}
 				case "--instruction-files" -> request.put("instruction_files", value);
 				case "--session-role" -> request.put("session_role", value);
 				case "--tool-output-token-limit" -> request.put("tool_output_token_limit", tokenLimit(value));
@@ -893,6 +904,11 @@ public final class SessionRequestForwarder
 			List<String> fixed = NestedSessionLaunch.fixedArguments(args);
 			if (!fixed.isEmpty())
 				throw fixedAtStart(fixed.getFirst());
+		}
+		if (request.has(RequestArchive.STUB_DIRECTORY) && !request.has("workspace"))
+		{
+			throw new InvalidArgumentsException(RunnerArguments.STUB_DIRECTORY_OPTION + " names a directory of the " +
+				"--workspace copy, so the launch must name --workspace");
 		}
 		HarnessRunnerOptions.requireProfile(harness, request.path("model").asString(""),
 			request.path("effort").asString(""));

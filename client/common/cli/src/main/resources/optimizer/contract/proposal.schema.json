@@ -95,6 +95,7 @@
 					"expected_behavior": {"description": "What a compliant response does.", "type": "string", "pattern": "\\S"},
 					"uncovered_interactions": {"description": "Material interactions that this test cannot cover. Empty if none.", "type": "array", "items": {"type": "string", "pattern": "\\S"}},
 					"regression_scenarios": {"description": "Recorded regression scenario paths covered by this test, exactly as CAT presents them. Empty if none.", "type": "array", "items": {"type": "string", "pattern": "\\S"}},
+					"stub_directory": {"description": "The directory of the workspace that holds the stub programs that each trial puts first on its agent's command search path, relative to the workspace root, using / as the separator. Absent if the trial keeps the agent's command search path.", "type": "string", "pattern": "\\S"},
 					"draft": {
 						"description": "The test directory and files that CAT copies from the draft for delivery.",
 						"type": "object",

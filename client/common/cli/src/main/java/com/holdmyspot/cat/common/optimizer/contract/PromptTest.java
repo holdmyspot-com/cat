@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.contract;
 
 import com.holdmyspot.cat.common.Identifier;
 import com.holdmyspot.cat.common.PortablePaths;
+import com.holdmyspot.cat.common.StubDirectory;
 import com.holdmyspot.cat.common.optimizer.inventory.FileContent;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
@@ -48,12 +49,15 @@ import java.util.regex.Pattern;
  *   contents
  * @param draft the test's directory in the contract author's draft directory and the {@value PromptTestFiles#SCENARIO}
  *   that it holds, which delivery writes; empty for a test that the contract author wrote into the proposal itself
+ * @param stubDirectory the directory of the workspace that holds the stub programs that a trial puts first on its
+ *   agent's command search path, as a path relative to the workspace written with {@code /}; empty for a test whose
+ *   trials keep the agent's command search path
  */
 public record PromptTest(String id, RiskRank riskRank, List<String> requirementIds, List<String> absentTriggers,
 	String applicability, List<String> turns, Duration timeLimit, String expectedBehaviour,
 	List<String> uncoveredInteractions, List<VariableDeclaration> variables, List<TestCase> committedTestCases,
 	List<TestCase> testCases, List<MappedAssertion> assertions, List<String> regressionScenarios,
-	List<WorkspaceFile> workspaceFiles, Optional<PromptTest.Draft> draft)
+	List<WorkspaceFile> workspaceFiles, Optional<PromptTest.Draft> draft, Optional<String> stubDirectory)
 {
 	/**
 	 * The failure behavior recorded for the retired assertion in earlier trial history.
@@ -203,6 +207,8 @@ public record PromptTest(String id, RiskRank riskRank, List<String> requirementI
 	 * @param draft the test's directory in the contract author's draft directory and the
 	 *   {@value PromptTestFiles#SCENARIO} that it holds, which delivery writes; empty for a test that the contract
 	 *   author wrote into the proposal itself
+	 * @param stubDirectory the directory of the workspace that holds the stub programs that a trial puts first on its
+	 *   agent's command search path, or empty for a test whose trials keep the agent's command search path
 	 * @throws NullPointerException if any argument is null
 	 * @throws IllegalArgumentException if {@code id}, a requirement identifier or an absent trigger is not lowercase
 	 *   words joined by underscores, a text is blank, a list that must not be empty is empty, {@code timeLimit} is not
@@ -214,7 +220,8 @@ public record PromptTest(String id, RiskRank riskRank, List<String> requirementI
 	 *   {@value TestCase#EXPECTED_OUTCOME}, an assertion checks a requirement that the test does not check, a requirement
 	 *   has no assertion, an assertion's statement or {@code tool} names a placeholder that is neither a variable nor
 	 *   {@value TestCase#EXPECTED_OUTCOME}, a {@code tool} examines a turn that the test does not have, or a test
-	 *   case's values make a {@code tool} invalid
+	 *   case's values make a {@code tool} invalid, or {@code stubDirectory} is not a relative path of directory names
+	 *   that holds a workspace file
 	 */
 	public PromptTest
 	{
@@ -235,6 +242,7 @@ public record PromptTest(String id, RiskRank riskRank, List<String> requirementI
 		requireThat(regressionScenarios, "regressionScenarios").isNotNull();
 		requireThat(workspaceFiles, "workspaceFiles").isNotNull();
 		requireThat(draft, "draft").isNotNull();
+		requireThat(stubDirectory, "stubDirectory").isNotNull();
 		requirementIds = List.copyOf(requirementIds);
 		absentTriggers = List.copyOf(absentTriggers);
 		turns = List.copyOf(turns);
@@ -282,6 +290,15 @@ public record PromptTest(String id, RiskRank riskRank, List<String> requirementI
 			{
 				throw new IllegalArgumentException("Test '" + id + "' lists the workspace file '" + workspaceFile.path() +
 					"' twice");
+			}
+		}
+		if (stubDirectory.isPresent())
+		{
+			String problem = StubDirectory.problem(stubDirectory.get(), workspaceFilePaths);
+			if (problem != null)
+			{
+				throw new IllegalArgumentException("The stub directory \"" + stubDirectory.get() + "\" of test '" + id +
+					"' is invalid: " + problem);
 			}
 		}
 		Set<String> inText = namedInText(turns, assertions);
@@ -366,7 +383,42 @@ public record PromptTest(String id, RiskRank riskRank, List<String> requirementI
 	{
 		this(id, riskRank, requirementIds, absentTriggers, applicability, turns, timeLimit, expectedBehaviour,
 			uncoveredInteractions, variables, committedTestCases, testCases, assertions, regressionScenarios, workspaceFiles,
-			Optional.empty());
+			Optional.empty(), Optional.empty());
+	}
+
+	/**
+	 * Creates a prompt test whose trials keep the agent's command search path.
+	 *
+	 * @param id the identifier that is unique within the contract
+	 * @param riskRank the rank that breaks allocation ties
+	 * @param requirementIds the identifiers of the requirements that this test checks
+	 * @param absentTriggers the identifiers of the requirements whose trigger this test leaves absent, so that a
+	 *   compliant response does not take the action that they oblige
+	 * @param applicability the conditions under which the checked requirements apply to a trial
+	 * @param turns the complete prewritten user turns, which may contain {@code {{variable}}} placeholders
+	 * @param timeLimit the positive whole-second duration a trial may run before it is evaluated on the behaviour it has
+	 *   shown
+	 * @param expectedBehaviour what a compliant response does
+	 * @param uncoveredInteractions the material interactions that this test cannot cover
+	 * @param variables the variables that every test case gives a value
+	 * @param committedTestCases the test cases that an earlier campaign committed with the prompt
+	 * @param testCases the test cases that the contract author wrote for this campaign
+	 * @param assertions the assertions that the contract author declared, each with the requirement that it checks
+	 * @param regressionScenarios the recorded scenario paths covered by this test
+	 * @param workspaceFiles the files that each trial's workspace receives
+	 * @param draft the test's directory in the contract author's draft directory, or empty
+	 * @throws NullPointerException if any argument is null
+	 * @throws IllegalArgumentException if the canonical constructor rejects the arguments
+	 */
+	public PromptTest(String id, RiskRank riskRank, List<String> requirementIds, List<String> absentTriggers,
+		String applicability, List<String> turns, Duration timeLimit, String expectedBehaviour,
+		List<String> uncoveredInteractions, List<VariableDeclaration> variables, List<TestCase> committedTestCases,
+		List<TestCase> testCases, List<MappedAssertion> assertions, List<String> regressionScenarios,
+		List<WorkspaceFile> workspaceFiles, Optional<PromptTest.Draft> draft)
+	{
+		this(id, riskRank, requirementIds, absentTriggers, applicability, turns, timeLimit, expectedBehaviour,
+			uncoveredInteractions, variables, committedTestCases, testCases, assertions, regressionScenarios, workspaceFiles,
+			draft, Optional.empty());
 	}
 
 	/**
@@ -555,7 +607,7 @@ public record PromptTest(String id, RiskRank riskRank, List<String> requirementI
 		for (MappedAssertion mapped : assertions)
 			declared.add(mapped.assertion());
 		return new Scenario(variables, turns, Optional.of(new ExpectedBehavior(expectedBehaviour, timeLimit)),
-			declared);
+			declared, stubDirectory);
 	}
 
 	/**

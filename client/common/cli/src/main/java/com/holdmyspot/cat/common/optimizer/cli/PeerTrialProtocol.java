@@ -106,6 +106,8 @@ final class PeerTrialProtocol
 		files.set("files", json.valueToTree(workspace.files()));
 		files.put("expected_outcome", workspace.expectedOutcome());
 		TestValueJson.write(workspace.values(), files.putArray("values"));
+		// A trial without a stub directory is written as it was before the property existed
+		workspace.stubDirectory().ifPresent(stubDirectory -> files.put("stub_directory", stubDirectory));
 		if (launch.claim() != null)
 		{
 			RetainedTrialClaim claim = launch.claim();
@@ -453,7 +455,18 @@ final class PeerTrialProtocol
 			// Validate the resolved path, which may differ from the file's template.
 			files.put(key, new WorkspaceFile(key, file.content(), file.source(), file.link(), file.binary()));
 		}
-		return new TestWorkspace(files, TestValueJson.read(node.path("values")), text(node, "expected_outcome"));
+		Optional<String> stubDirectory = Optional.empty();
+		if (node.has("stub_directory"))
+			stubDirectory = Optional.of(text(node, "stub_directory"));
+		try
+		{
+			return new TestWorkspace(files, TestValueJson.read(node.path("values")), text(node, "expected_outcome"),
+				stubDirectory);
+		}
+		catch (IllegalArgumentException e)
+		{
+			throw new IOException("Expected a valid harness trial workspace: " + e.getMessage(), e);
+		}
 	}
 
 	/**

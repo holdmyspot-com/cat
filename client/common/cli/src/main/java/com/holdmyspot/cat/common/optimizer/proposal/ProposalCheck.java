@@ -106,7 +106,7 @@ public final class ProposalCheck
 	 * The fields of a completed prompt test whose values come from its {@value PromptTestFiles#SCENARIO}.
 	 */
 	private static final Set<String> SCENARIO_FIELDS = Set.of(".turns", ".variables", ".expected_behavior",
-		".time_limit_seconds");
+		".time_limit_seconds", "." + ProposalSchema.STUB_DIRECTORY);
 	/**
 	 * The file name suffix of a scenario in an earlier format.
 	 */
@@ -1557,6 +1557,7 @@ public final class ProposalCheck
 			ExpectedBehavior expected = scenario.expectedBehavior().get();
 			test.put("time_limit_seconds", expected.timeLimit().toSeconds());
 			test.put("expected_behavior", expected.description());
+			scenario.stubDirectory().ifPresent(stubDirectory -> test.put(ProposalSchema.STUB_DIRECTORY, stubDirectory));
 			test.set("uncovered_interactions", item.get("uncovered_interactions"));
 			ArrayNode citations = test.putArray("regression_scenarios");
 			if (recordedTest != null)

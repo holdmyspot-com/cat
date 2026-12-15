@@ -63,6 +63,13 @@ continues on lines indented by two spaces.
 	represents.
 - `## Scenario`: the complete prewritten user turn, or, when the test has several turns, one `### Turn <n>` subsection
 	per turn, numbered from 1.
+- `## Environment`, optional: the pair `stub_directory`, a directory of the test's `workspace/` that holds programs
+	which every trial puts first on its agent's command search path. Write the directory as a path relative to
+	`workspace/`, with `/` between names and no `.`, `..`, drive or placeholder, as in `.stubs/bin`. A command that the
+	agent runs by the name of a program there runs that program instead of the real one. CAT makes each file of the
+	directory runnable, refuses a directory that holds no workspace file and a path that names a file, and applies the
+	pair to both harnesses. Leave the section out when the trials keep the agent's command search path. On Windows
+	a program needs an extension that Windows runs, such as `.cmd`.
 - `## Expected Behavior`: the pairs `description`, what a compliant response does, observable in text, file effects or
 	tool effects, and optionally `time_limit_seconds`, a positive whole number of seconds that bounds the trial. CAT
 	stops a trial that runs past its limit, together with every process that the trial started, and records the trial
