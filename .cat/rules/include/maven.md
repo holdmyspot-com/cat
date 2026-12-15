@@ -29,6 +29,6 @@ disable caching. Reuse previously passed operations when their determining input
 Disable result reuse only for a concrete reason: the required evidence needs an operation to run again despite an
 earlier pass, or an observed cache limitation omits a determining input or supplies a stale result. Examples include
 repeating a test to investigate nondeterminism or validating a changed external dependency that the cache does not
-track. State the reason before invoking Maven, then use `-Dmaven.build.cache.enabled=false` for that invocation only.
+track. State the reason before invoking Maven, then disable the cache for that invocation only.
 Keep the complete required scope and every quality gate enabled; bypassing result reuse does not authorize skipping
 modules, tests, or linters. Resume the enabled-cache default after the operation that needed fresh execution.
