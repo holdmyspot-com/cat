@@ -20,8 +20,7 @@ and use this project's real classes for everything else.
 A test states the outcome that its requirement demands and survives any correct reimplementation: it asserts no library
 call, call order or call count. Never replace one of this project's own classes with a double; a test may use a
 test-specific method of the class instead. A double stands in only for a slow third-party program, such as Git, a
-harness or GitHub. A test of a decision calls the method that makes it and checks its output; it does not drive a launch
-or hand the output to a harness, fake or real.
+harness or GitHub.
 
 ### Exceptions
 

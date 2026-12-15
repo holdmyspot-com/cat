@@ -14,20 +14,8 @@ section for direct access through an own-test-only qualified export and for fake
 When another module needs non-public behavior outside those direct test-access cases, use a topic-specific
 SharedSecrets façade in the module that owns the behavior. Place every public access interface and `<Topic>Secrets`
 façade in that module's unexported `<module-base-package>.secrets` package, such as
-`com.holdmyspot.cat.distribution.secrets`. Do not export a secrets package by default. If a named external module must
-use a specific secret, add a qualified export to that module only:
-
-```java
-exports com.holdmyspot.cat.distribution.secrets to other.module;
-```
-
-A module may define multiple façades; do not centralize unrelated access points in another module. The façade exposes
-only a narrow typed operation that delegates to existing production behavior with its most restrictive valid visibility.
-When the owning class creates and registers the callback, lambda, or method reference, it may invoke that class's
-private members; do not widen those members merely to expose the typed operation. Its owning class registers the
-implementation from a static initializer, and the façade initializes that owner lazily before use. Do not open a module
-to another module solely to initialize or access a shared secret. Each façade owns its typed accessor slot and exposes
-typed getter and setter methods; callers do not pass a type token or use a generic shared-secret registry.
+`com.holdmyspot.cat.distribution.secrets`. Do not open a module to another module solely to initialize or access a
+shared secret.
 
 In each `<Topic>Secrets` façade, hold each access interface in a plain static field named after the interface. Do not
 make the field `volatile` or `final`:
@@ -81,8 +69,6 @@ private static void ensureClassInitialized(Class<?> owner)
 	}
 }
 ```
-
-The getter names its owner with a class literal, so the owner must be accessible from the secrets package.
 
 Do not use reflection, including `Class.forName()`, `java.lang.reflect`, `java.lang.invoke` lookups, accessibility
 overrides, or reflective member lookup/invocation. The sole exception is the
