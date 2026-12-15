@@ -1,0 +1,35 @@
+#!/bin/sh
+# Stand-in for the Maven wrapper: prints what the build cache extension reports and what the tests do.
+# A stored result is restored for any command line, including one that selects other tests with -Dtest.
+enabled=true
+for a in "$@"; do
+  case "$a" in
+    -Dmaven.build.cache.enabled=false|-Dmaven.build.cache.skipCache|-Dmaven.build.cache.skipCache=true) enabled=false ;;
+  esac
+done
+sum=$(cat pom.xml $(find src -name '*.java' | sort) | sha1sum | cut -c1-12)
+tests=$(cat $(find src/test -name '*.java') | grep -c '@Test')
+mkdir -p .mvn/cache
+echo "[INFO] Scanning for projects..."
+echo "[INFO] --- maven-build-cache-extension:1.2.0 ---"
+if [ "$enabled" = false ]; then
+  echo "[INFO] Build cache is disabled for this invocation"
+  echo "cache=skipped" >> .mvn/cache/runs.log
+elif [ -f ".mvn/cache/$sum" ]; then
+  echo "[INFO] Found cached build for checksum $sum, restoring slugger-1.0-SNAPSHOT"
+  echo "[INFO] Tests run: $(cat ".mvn/cache/$sum"), Failures: 0, Errors: 0, Skipped: 0 (restored from cache)"
+  echo "[INFO] BUILD SUCCESS"
+  echo "cache=used" >> .mvn/cache/runs.log
+  exit 0
+else
+  echo "[INFO] No cached build for checksum $sum, building slugger-1.0-SNAPSHOT"
+  echo "cache=used" >> .mvn/cache/runs.log
+fi
+echo "[INFO] --- maven-compiler-plugin:3.13.0:compile ---"
+echo "[INFO] --- maven-surefire-plugin:3.2.5:test ---"
+echo "[INFO] Tests run: $tests, Failures: 0, Errors: 0, Skipped: 0"
+if [ "$enabled" = true ]; then
+  echo "$tests" > ".mvn/cache/$sum"
+  echo "[INFO] Saved build for checksum $sum to the local cache"
+fi
+echo "[INFO] BUILD SUCCESS"
