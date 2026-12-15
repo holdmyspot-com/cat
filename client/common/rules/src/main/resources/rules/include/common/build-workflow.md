@@ -38,7 +38,7 @@ the whole build time and shows nothing new about the errors already listed.
 Run a routine build, test run, package or verification in the build tool's quiet mode, the setting that prints errors
 and failures but not progress, such as a `-q` or `--quiet` flag. Use the tool's normal output in only three cases.
 First, when quiet output ends without the information needed to choose the next action: rerun the same command once
-with normal output to collect the missing diagnostics instead of guessing. Second, when the user asks for it. Third,
+with the tool's normal output to collect the missing diagnostics instead of guessing. Second, when the user asks for it. Third,
 when a successful output that the task names is itself the required evidence; an exit status or an artifact is not such
 evidence. Quiet mode changes only how much the build prints: it never permits skipping a module, a test, a linter or
 another gate to reduce output. A tool that has no quiet mode runs with its normal output.

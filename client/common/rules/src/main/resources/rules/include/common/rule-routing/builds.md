@@ -53,8 +53,8 @@ When writing or changing a build or job step that downloads dependencies, packag
 lazy load `../upstream-fallbacks.md`.
 
 When creating, updating, or debugging a build script, pipeline, or multi-step build, introducing or repairing an
-expensive many-unit workflow, when a build run fails with errors to fix, or before running a build, a test run, a
-package or a verification command, lazy load `../build-workflow.md`.
+expensive many-unit workflow, or when a build run fails with errors to fix, lazy load `../build-workflow.md`. Also lazy
+load it before running a build, a test run, a package or a verification command.
 
 When writing or changing a CI step that deletes preinstalled tools, caches or other files to free disk space on a
 runner, or when a job failed for lack of disk space, lazy load `../runner-disk-space.md`.
