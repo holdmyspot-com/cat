@@ -47,6 +47,8 @@ Write `scenario.md` with these sections and no others:
 	different values lead to different expected outcomes.
 - `## Scenario`: the turn's text, or `### Turn <n>` subsections numbered from 1 when there are several turns. State the
 	situation that the agent faces in the turn itself.
+- `## Environment`, only when the turn's agent might run a costly command, such as a search of the whole filesystem, a
+	large download or a long build: lazy load `testing/trial-stubs.md` before writing it.
 - `## Assertions`: one `### <id>` subsection per assertion, with a snake_case id, holding `- **kind**: effect`, or
 	`- **kind**: guard` for behavior that holds without the corrected guidance, then `- **description**: ` and the
 	statement.

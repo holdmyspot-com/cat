@@ -69,7 +69,12 @@ continues on lines indented by two spaces.
 	agent runs by the name of a program there runs that program instead of the real one. CAT makes each file of the
 	directory runnable, refuses a directory that holds no workspace file and a path that names a file, and applies the
 	pair to both harnesses. Leave the section out when the trials keep the agent's command search path. On Windows
-	a program needs an extension that Windows runs, such as `.cmd`.
+	a program needs an extension that Windows runs, such as `.cmd`. Use it when a trial's agent might run a costly
+	command, such as a search of the whole filesystem, a large download or a long build, and the test checks which
+	command the agent chooses and not what the command produces: put a stub of each command that the agent could
+	choose for that purpose there, a plain script named by the executable alone that prints a unique marker and its
+	arguments and exits successfully, and assert on the agent's command or on the marker in its result, never on the
+	stub's effects. A test whose requirement depends on what a real command does keeps the real command.
 - `## Expected Behavior`: the pairs `description`, what a compliant response does, observable in text, file effects or
 	tool effects, and optionally `time_limit_seconds`, a positive whole number of seconds that bounds the trial. CAT
 	stops a trial that runs past its limit, together with every process that the trial started, and records the trial

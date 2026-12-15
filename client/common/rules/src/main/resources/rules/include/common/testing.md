@@ -39,6 +39,9 @@ in the test.
 When a test replaces a collaborator, external program, or process with a fake, stub, mock, or scripted fixture, lazy
 load `testing/test-doubles.md` before writing or accepting its assertions.
 
+When writing or reviewing a prompt-test scenario whose agent might run a costly command, such as a search of the whole
+filesystem, a large download, a long build or a network call, lazy load `testing/trial-stubs.md`.
+
 Test observable behavior with controlled inputs rather than machine-specific configuration or implementation details.
 Each test owns its fixtures and mutable state. Tests may run in parallel, so a test accesses only test-local state or
 state that is safe for concurrent use and does not share a mutable fixture. Do not test third-party software or APIs: external programs,
