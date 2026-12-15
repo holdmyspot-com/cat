@@ -10,8 +10,8 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.HarnessDependencyCaches;
-import java.io.BufferedWriter;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.channels.FileChannel;
@@ -649,8 +649,7 @@ public final class CodexMultiAgentInheritanceTest
 	 * The inherited state precedes more than 64 MiB of included events so that a reader limited to the segment's tail
 	 * would lose it. This case writes and reads that segment, then checks the copied feature configuration; a small
 	 * history would not distinguish a complete reader from a tail-only reader.
-	 * Writing and reading the 65 MiB of events takes over a second; a smaller segment would not exceed the old
-	 * reader's window.
+	 * A smaller segment would not exceed the old reader's window.
 	 *
 	 * @throws IOException if fixture I/O fails
 	 */
@@ -666,11 +665,12 @@ public final class CodexMultiAgentInheritanceTest
 			// Included non-state events push the inherited state beyond the former tail reader's 64-MiB window
 			String filler = "{\"ordinal\":2,\"type\":\"event_msg\",\"payload\":{\"text\":\"" +
 				"x".repeat(1000) + "\"}}\n";
-			try (BufferedWriter writer = Files.newBufferedWriter(parent, UTF_8,
-				StandardOpenOption.APPEND))
+			// The same lines are encoded once and written in blocks of 1,024 lines
+			byte[] block = filler.repeat(1024).getBytes(UTF_8);
+			try (OutputStream output = Files.newOutputStream(parent, StandardOpenOption.APPEND))
 			{
-				for (long written = 0; written < 65L * 1024 * 1024; written += filler.length())
-					writer.write(filler);
+				for (long written = 0; written < 65L * 1024 * 1024; written += block.length)
+					output.write(block);
 			}
 			long inheritedBytes = Files.size(parent);
 			writeForkWithBase(codexHome, ",\"end_byte_offset\":" + inheritedBytes);
