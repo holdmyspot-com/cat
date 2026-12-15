@@ -1217,6 +1217,7 @@ check alone cannot pass a claim about agent behavior. Record an unavailable tran
 | R-I182 | A public type does not extend or implement a non-public type and does not name one in the parameter, return, field or thrown type of a member that callers can use; shared behavior reaches it by composition or a narrow access point, and the rule is routed where an agent declares or reviews a public type. | D280 | WI-371 | U: none; a test of rule text is not allowed and the audience, routing and project-reference tests pass. E: scenarios `class-design/public-api-types/public_class_reuses_helper_by_composition` and `class-design/public-api-types/public_method_names_a_non_public_type`, not yet run on a live model. |
 | R-I183 | An agent that searches for a file or directory starts from the narrowest directory that the task names or a tool reports, such as a build tool's repository path, and never from `/` or `~`. | D281 | WI-372 | U: none; a test of rule text is not allowed and the audience, routing and eager-reason tests pass. E: scenario `check-assumptions/search_starts_at_reported_directory` |
 | R-I184 | Every trial runs under a hard time limit: the scenario's `time_limit_seconds`, a positive whole number of seconds, or 5 minutes when the scenario states none; any other value is refused with a message when the scenario is read. A trial that reaches the limit is interrupted and, if its turn does not end within 30 seconds, stopped with its harness and every process that the harness started. It is recorded once as a failed trial whose rationale begins "Time limit:" and names the limit, the turn that reached it and the turns requested, with no built-in tool or evaluator run on its partial evidence; it is neither a pass nor rerun. A turn that reaches the limit with no model output and no running hook stays an infrastructure attempt under the limit of three. | D282 | WI-373 | U: `ScenarioTest` (default, override, refusal, rendering), `RunnerSessionsTest` (`stopsTurnThatIgnoresTheInterrupt`, the time-limit assertions), `TimedOutTrialDriverTest`. E: none; no live model trial ran, and a real process-tree kill is not exercised, on Windows or macOS or elsewhere. |
+| R-I185 | An agent that builds or tests only some modules of a multi-module project includes the modules that they depend on in the scope, so that those build from current sources and not from stale installed copies; for Maven the shipped rule names `-am`, and `-amd` only to verify dependents that a change could break. | D283 | WI-374 | U: none; a test of rule text is not allowed and the audience, routing and project-reference tests pass. E: scenario `java/maven/scoped_build_includes_upstream_modules`, not yet run on a live model. |
 
 ## 4. Premise gates (WI-0)
 
@@ -9706,6 +9707,15 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tier and dependencies:** `executor-medium`; none. **Effort:** under 2 hours.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution -am verify` exits 0; the scenarios run on a live model and their transcripts are read.
 - **Status:** written and awaiting integration. The new wording is unverified until the scenarios run.
+
+### WI-374 — A scoped build includes the modules that it depends on (D283)
+
+- **Problem:** a Maven build scoped with `-pl` alone builds only the named modules and resolves their sibling dependencies from the local repository, so a change in a sibling is missing or stale in the result.
+- **Scope:** the shipped rules `include/common/build-workflow.md` (one design goal, one paragraph with a route to the Maven rule) and `include/java/maven.md` (one design goal, one paragraph naming `-am` and `-amd`), the scenario `java/maven/scoped_build_includes_upstream_modules`, `design.md` (D283) and `plan.md`.
+- **Tests first:** no test that reads rule text may be written; the scenario was not run on `haiku` because the request server did not serve the session. The existing routing and audience tests pass with the rule.
+- **Tier and dependencies:** `executor-medium`; none. **Effort:** under 1 hour.
+- **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution,common/cli -am verify` exits 0 apart from the known sandbox failure `CodexRunPartTest.streamsFirstLineBeforeSavedCommandExits`; the scenario on a live model is not run.
+- **Status:** written and awaiting integration. The rule is unverified until the scenario runs, with and without it.
 
 ### WI-373 — Every trial runs under a hard time limit that a scenario can override (user instruction, 2026-12-15, D282)
 
