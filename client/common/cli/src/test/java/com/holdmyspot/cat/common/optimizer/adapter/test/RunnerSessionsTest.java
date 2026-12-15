@@ -2465,7 +2465,7 @@ public final class RunnerSessionsTest
 	public void doesNotReportTimeLimitForFinishedTrial()
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
-		// Requirement: R-I178
+		// Requirement: R-I184
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -2495,7 +2495,7 @@ public final class RunnerSessionsTest
 	public void stopsTurnThatIgnoresTheInterrupt()
 		throws IOException, InterruptedException, ExecutionException, TimeoutException
 	{
-		// Requirement: R-I178
+		// Requirement: R-I184
 		try (TestJvmScope jvm = new TestJvmScope();
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{

@@ -61,7 +61,7 @@ public final class TimedOutTrialDriverTest
 	@Test
 	public void timedOutTrialFailsWithoutRetry() throws IOException
 	{
-		// Requirement: R-I178
+		// Requirement: R-I184
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			DriverHarness harness = new DriverHarness(cleanup.add(Files.createTempDirectory("timed-out-driver")),

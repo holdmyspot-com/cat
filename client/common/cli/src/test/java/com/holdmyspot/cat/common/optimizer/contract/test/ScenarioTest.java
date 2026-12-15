@@ -208,7 +208,7 @@ public final class ScenarioTest
 	@Test
 	public void appliesDefaultTimeLimitWhenNoneStated() throws ScenarioFormatException
 	{
-		// Requirement: R-I178
+		// Requirement: R-I184
 		String withoutLimit = "## Expected Behavior\n\n- **description**: The agent summarizes the notes.\n";
 		Scenario defaulted = Scenario.parse(VARIABLES + TURN + withoutLimit + ASSERTIONS);
 		ExpectedBehavior expected = defaulted.expectedBehavior().orElseThrow();
@@ -230,7 +230,7 @@ public final class ScenarioTest
 	@Test
 	public void rendersDefaultTimeLimit() throws ScenarioFormatException
 	{
-		// Requirement: R-I178
+		// Requirement: R-I184
 		Scenario defaulted = Scenario.parse(VARIABLES + TURN +
 			"## Expected Behavior\n\n- **description**: The agent summarizes the notes.\n" + ASSERTIONS);
 		Scenario reread = Scenario.parse(defaulted.render());
@@ -245,7 +245,7 @@ public final class ScenarioTest
 	@Test
 	public void refusesNonPositiveTimeLimit()
 	{
-		// Requirement: R-I178
+		// Requirement: R-I184
 		for (Duration invalid : List.of(Duration.ZERO, Duration.ofSeconds(-1), Duration.ofMillis(1500)))
 		{
 			boolean refused = false;
