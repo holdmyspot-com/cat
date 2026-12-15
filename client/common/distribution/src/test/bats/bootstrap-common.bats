@@ -123,7 +123,6 @@ ${RELEASE_DOWNLOAD_URL}/$(plugin_name "${harness}").tar.gz" ]
 	host_platform="$(current_platform)"
 	export PATH="${FAKE_BIN}:${PATH}"
 	for case in "Linux x86_64 linux-x64" "Linux amd64 linux-x64" "Linux aarch64 linux-arm64" "Linux arm64 linux-arm64" \
-		"Darwin x86_64 macos-x64" "Darwin arm64 macos-arm64" "Darwin aarch64 macos-arm64" \
 		"MINGW64_NT-10.0-26100 x86_64 windows-x64" "MSYS_NT-10.0-26100 x86_64 windows-x64"; do
 		read -r system processor platform <<< "${case}"
 		[ "${platform}" != "${host_platform}" ] || continue
@@ -136,6 +135,44 @@ ${RELEASE_DOWNLOAD_URL}/$(plugin_name "${harness}").tar.gz" ]
 		[[ "${output}" == *"publishes no asset named cat-claude-${platform}-v1.0.tar.gz"* ]]
 	done
 	[ -z "$(ls -A "${TMPDIR}")" ]
+}
+
+# Requirement: R-I189
+@test "entry script on macOS says that the release publishes no macOS package, without downloading anything" {
+	create_fake_release
+	export PATH="${FAKE_BIN}:${PATH}"
+	expected="No CAT package is published for macOS in this release; macOS builds are temporarily disabled"
+	for harness in claude codex; do
+		for case in "Darwin x86_64" "Darwin amd64" "Darwin arm64" "Darwin aarch64"; do
+			read -r system processor <<< "${case}"
+			create_fake_uname "${system}" "${processor}"
+			: > "${URL_LOG}"
+
+			run single_command "${harness}"
+
+			[ "${status}" -eq 1 ]
+			[[ "${output}" == *"${expected}"* ]]
+			[[ "${output}" != *"publishes no asset named"* ]]
+			[ "$(cat "${URL_LOG}")" = "$(entry_url "${harness}")" ]
+			[ ! -e "${INSTALL_ARGUMENTS}" ]
+		done
+	done
+	[ -z "$(ls -A "${TMPDIR}")" ]
+}
+
+# Requirement: R-I189
+@test "entry script on macOS installs from a release that does publish a macOS package" {
+	create_fake_uname Darwin arm64
+	# The fake uname must be found first when the release is created, so that the release's archives name macOS
+	export PATH="${FAKE_BIN}:${PATH}"
+	create_fake_release
+
+	run single_command claude
+
+	[ "${status}" -eq 0 ]
+	[ "${output}" = '{"result":"installed"}' ]
+	grep -Fxq "${RELEASE_DOWNLOAD_URL}/cat-claude-macos-arm64-v1.0.tar.gz" "${URL_LOG}"
+	expect_install_ran_for claude "${CLAUDE_CONFIG_DIR}"
 }
 
 @test "entry script refuses an unsupported operating system or processor before downloading the plugin" {
