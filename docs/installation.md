@@ -9,6 +9,8 @@ your own terminal, or at a Claude Code prompt after `! `. An AI agent follows th
 - Claude Code 2.1.277 or later (earlier versions run a command chained after CAT's installer outside the sandbox), or
   Codex.
 - Linux x64 or ARM64, macOS x64 or ARM64, or Windows x64 (not Windows ARM64).
+  *Temporary:* while CAT's macOS builds are disabled (revisit in January 2027), a release publishes no macOS package,
+  and its installer on macOS says so and changes nothing. Install CAT on Linux or Windows until macOS packages return.
 - The harness's program on your `PATH`: check with `claude --version` or `codex --version`.
 - Linux and macOS: `curl`, `tar`, and `sha256sum` or `shasum`. Windows: PowerShell 5.1 or later.
 - On native Windows, CAT's runners start sessions in both harnesses, each in the same type of sandbox as the session
