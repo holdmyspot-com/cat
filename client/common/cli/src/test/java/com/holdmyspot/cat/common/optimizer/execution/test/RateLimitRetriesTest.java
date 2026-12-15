@@ -40,7 +40,7 @@ public final class RateLimitRetriesTest
 	@Test
 	public void retriesAfterTheHoldEnds() throws IOException, InterruptedException
 	{
-		// Requirement: R-I192
+		// Requirement: R-I191
 		Rig rig = new Rig(new Random(7), () ->
 		{
 		});
@@ -62,7 +62,7 @@ public final class RateLimitRetriesTest
 	@Test
 	public void waitsAtLeastTheBackoff() throws IOException, InterruptedException
 	{
-		// Requirement: R-I192
+		// Requirement: R-I191
 		Rig rig = new Rig(new Random(7), () ->
 		{
 		});
@@ -79,7 +79,7 @@ public final class RateLimitRetriesTest
 	@Test
 	public void jitterSpreadsTheRetries() throws IOException, InterruptedException
 	{
-		// Requirement: R-I192
+		// Requirement: R-I191
 		List<Duration> waits = new ArrayList<>();
 		for (long seed = 1; seed <= 5; ++seed)
 		{
@@ -103,7 +103,7 @@ public final class RateLimitRetriesTest
 	@Test
 	public void givesUpAfterTheRetries() throws IOException, InterruptedException
 	{
-		// Requirement: R-I192
+		// Requirement: R-I191
 		Rig rig = new Rig(new Random(7), () ->
 		{
 		});
@@ -126,7 +126,7 @@ public final class RateLimitRetriesTest
 	@Test
 	public void otherResultsPassThrough() throws IOException, InterruptedException
 	{
-		// Requirement: R-I192
+		// Requirement: R-I191
 		Rig rig = new Rig(new Random(7), () ->
 		{
 		});
@@ -145,7 +145,7 @@ public final class RateLimitRetriesTest
 	@Test
 	public void stopRequestEndsTheWait()
 	{
-		// Requirement: R-I192
+		// Requirement: R-I191
 		Rig[] holder = new Rig[1];
 		Rig rig = new Rig(new Random(7), () ->
 		{

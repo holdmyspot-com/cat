@@ -345,7 +345,7 @@ public final class EvaluatorTrialsProtocolTest
 	public void wrongTurnCountGetsCorrectionTurn(String name, SessionRequest request, EvaluatorTrialsJob job,
 		int count) throws IOException
 	{
-		// Requirement: R-I192
+		// Requirement: R-I191
 		ObjectNode wrong = fixture.trials(count, cases.size());
 		ArrayNode trials = (ArrayNode) wrong.get("trials");
 		addSecondTurn((ObjectNode) trials.get(0));

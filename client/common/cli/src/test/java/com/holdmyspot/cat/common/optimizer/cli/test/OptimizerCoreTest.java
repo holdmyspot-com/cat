@@ -12652,7 +12652,7 @@ public final class OptimizerCoreTest
 	@Test
 	public void rateLimitedSelectionAuthorIsRetried() throws Exception
 	{
-		// Requirement: R-I192
+		// Requirement: R-I191
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Repository repository = repository(cleanup, _ -> singleTestDerivation());
@@ -12688,7 +12688,7 @@ public final class OptimizerCoreTest
 	@Test
 	public void backgroundEndNamesUnfinishedSelection() throws Exception
 	{
-		// Requirement: R-I192
+		// Requirement: R-I191
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Repository repository = repository(cleanup, _ -> derivation(_ ->
