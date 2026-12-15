@@ -12632,6 +12632,41 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * A background driver that ends awaiting the user because evaluator selection could not finish records the checks
+	 * that could not finish, and why, as the cause of its end, so that a later {@code status} names them in a few
+	 * lines and does not say that no reason was recorded. Starting the campaign creates a real Git repository and
+	 * worktrees, which makes the case last about a second. The test keeps that boundary because it asserts the files
+	 * that the real background command writes.
+	 *
+	 * @throws Exception if the fixture cannot be used
+	 */
+	@Test
+	public void backgroundEndNamesUnfinishedSelection() throws Exception
+	{
+		// Requirement: R-I192
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Repository repository = repository(cleanup, _ -> derivation(_ ->
+			{
+			}));
+			repository.selection().set(false);
+			CommandResult result = repository.core().background(() -> repository.core().start(Path.of("CLAUDE.md")));
+			String id = result.status().campaignId();
+			requireThat(result.status().status().label(), "status").isEqualTo("awaiting_user");
+			Path lockFile = FileCampaignStore.lockFile(repository.campaigns(), id);
+
+			String reason = BackgroundDriver.ended(lockFile, JSON).orElseThrow().reason();
+
+			requireThat(reason, "reason").isNotNull().contains("`formatting` / `uses_requested_tone`").
+				contains("`plain_list` / `keeps_requested_tone`").contains("could not finish");
+			requireThat(reason.length(), "length").isLessThan(1_000);
+			String summary = repository.core().status(id).summary(ZoneOffset.UTC);
+			requireThat(summary, "status").contains("The background driver ended with status awaiting_user: ").
+				contains("`formatting` / `uses_requested_tone`").doesNotContain("no reason recorded");
+		}
+	}
+
+	/**
 	 * A background driver that dies of an uncaught exception records its end with the exception as the cause, so that
 	 * a later {@code status} names the exception and does not call the driver killed from outside. The exception
 	 * still reaches the caller. Starting the campaign creates a real Git repository and worktrees, which makes the
