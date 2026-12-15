@@ -18,7 +18,9 @@ setup()
 	RUNS="${BATS_TEST_TMPDIR}/runs.json"
 	ARTIFACTS="${BATS_TEST_TMPDIR}/artifacts.json"
 	NATIVE="${BATS_TEST_TMPDIR}/native"
-	FIVE_PLATFORMS=(linux-x64 linux-arm64 macos-x64 macos-arm64 windows-x64)
+	# The platforms that a release publishes while the Build skips the macOS platforms; restoring them means adding
+	# macos-x64 and macos-arm64 here and to the script's own list, and changing the tests that name macOS
+	ENABLED_PLATFORMS=(linux-x64 linux-arm64 windows-x64)
 }
 
 # Prints the SHA-256 digest of a file, with the tool that the machine has.
@@ -102,11 +104,11 @@ refresh_platform()
 	done | jq -s --arg commit "${commit}" '{build: $commit, assets: .}' > "${directory}/cat-release-assets-${platform}.json"
 }
 
-# Creates the artifacts of all five platforms, as their Build jobs upload them.
+# Creates the artifacts of every enabled platform, as their Build jobs upload them.
 make_native()
 {
 	local platform
-	for platform in "${FIVE_PLATFORMS[@]}"; do
+	for platform in "${ENABLED_PLATFORMS[@]}"; do
 		make_archive "${NATIVE}/cat-${platform}" claude "${platform}" "1.0+b${COMMIT}" "${KEY}"
 		make_archive "${NATIVE}/cat-${platform}" codex "${platform}" "1.0+b${COMMIT}" "${KEY}"
 		refresh_platform "${platform}" "${COMMIT}"
@@ -171,33 +173,48 @@ make_native()
 
 # Requirement: R-I20
 @test "test reports of a failed attempt are not counted among the platform artifacts" {
-	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-macos-x64 cat-macos-arm64 cat-windows-x64 \
-		test-reports-windows-x64
+	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-windows-x64 test-reports-windows-x64
 	run "${SCRIPT}" check-artifacts 7 "${ARTIFACTS}"
 	[ "${status}" -eq 0 ]
 }
 
-# Requirement: R-I20
-@test "an expired platform artifact is refused with advice to re-run the Build" {
-	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-macos-x64:expired cat-macos-arm64 cat-windows-x64
+# Requirement: R-I189
+@test "a Build run without any macOS artifact is accepted while the macOS builds are disabled" {
+	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-windows-x64
+	run "${SCRIPT}" check-artifacts 7 "${ARTIFACTS}"
+	[ "${status}" -eq 0 ]
+	[[ "${output}" != *"macos"* ]]
+}
+
+# Requirement: R-I189
+@test "a macOS artifact is refused as a platform that this release does not publish" {
+	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-windows-x64 cat-macos-arm64
 	run "${SCRIPT}" check-artifacts 7 "${ARTIFACTS}"
 	[ "${status}" -eq 1 ]
-	[[ "${output}" == *"The artifact cat-macos-x64 has expired."* ]]
+	[[ "${output}" == *"The artifact cat-macos-arm64 is not a platform that CAT releases."* ]]
+}
+
+# Requirement: R-I20
+@test "an expired platform artifact is refused with advice to re-run the Build" {
+	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-windows-x64:expired
+	run "${SCRIPT}" check-artifacts 7 "${ARTIFACTS}"
+	[ "${status}" -eq 1 ]
+	[[ "${output}" == *"The artifact cat-windows-x64 has expired."* ]]
 	[[ "${output}" == *"Re-run Build run 7"* ]]
 }
 
 # Requirement: R-I20
 @test "a platform whose Build job uploaded nothing is refused by name" {
-	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-macos-arm64 cat-windows-x64
+	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-windows-x64
 	run "${SCRIPT}" check-artifacts 7 "${ARTIFACTS}"
 	[ "${status}" -eq 1 ]
-	[[ "${output}" == *"The artifact cat-macos-x64 does not exist."* ]]
+	[[ "${output}" == *"The artifact cat-linux-arm64 does not exist."* ]]
 	[[ "${output}" == *"CAT_RELEASE_SIGNING_KEY"* ]]
 }
 
 # Requirement: R-I20
 @test "an artifact of a platform that CAT does not release is refused" {
-	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-macos-x64 cat-macos-arm64 cat-windows-x64 cat-freebsd-x64
+	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-windows-x64 cat-freebsd-x64
 	run "${SCRIPT}" check-artifacts 7 "${ARTIFACTS}"
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"cat-freebsd-x64"* ]]
@@ -213,11 +230,11 @@ make_native()
 # Requirement: R-I20
 @test "an archive stamped with another commit is refused naming its platform and harness" {
 	make_native
-	make_archive "${NATIVE}/cat-macos-arm64" codex macos-arm64 "1.0+bfedcba987654" "${KEY}"
-	refresh_platform macos-arm64 "${COMMIT}"
+	make_archive "${NATIVE}/cat-windows-x64" codex windows-x64 "1.0+bfedcba987654" "${KEY}"
+	refresh_platform windows-x64 "${COMMIT}"
 	run "${SCRIPT}" verify-packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
 	[ "${status}" -eq 1 ]
-	[[ "${output}" == *"cat-codex-macos-arm64-v1.0.tar.gz"* ]]
+	[[ "${output}" == *"cat-codex-windows-x64-v1.0.tar.gz"* ]]
 	[[ "${output}" == *"1.0+bfedcba987654"* ]]
 	[[ "${output}" == *"1.0+b${COMMIT}"* ]]
 }
@@ -252,10 +269,10 @@ make_native()
 # Requirement: R-I20
 @test "a platform that the Build did not upload is refused" {
 	make_native
-	rm -rf -- "${NATIVE}/cat-macos-x64"
+	rm -rf -- "${NATIVE}/cat-windows-x64"
 	run "${SCRIPT}" verify-packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
 	[ "${status}" -eq 1 ]
-	[[ "${output}" == *"cat-macos-x64"* ]]
+	[[ "${output}" == *"cat-windows-x64"* ]]
 }
 
 # Requirement: R-I20
@@ -292,14 +309,14 @@ make_native()
 # Requirement: R-I20
 @test "an artifact that lacks one of its four files is refused" {
 	make_native
-	rm -- "${NATIVE}/cat-macos-arm64/cat-codex-macos-arm64-v1.0.tar.gz"
+	rm -- "${NATIVE}/cat-windows-x64/cat-codex-windows-x64-v1.0.tar.gz"
 	run "${SCRIPT}" verify-packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
 	[ "${status}" -eq 1 ]
-	[[ "${output}" == *"cat-macos-arm64"* ]]
+	[[ "${output}" == *"cat-windows-x64"* ]]
 	[[ "${output}" == *"but it holds:"* ]]
 	# The archive's name appears once, in the list of the files that the artifact must hold, and not in the list of
 	# the files that it holds
-	[ "$(grep -c 'cat-codex-macos-arm64-v1.0.tar.gz' <<< "${output}")" -eq 1 ]
+	[ "$(grep -c 'cat-codex-windows-x64-v1.0.tar.gz' <<< "${output}")" -eq 1 ]
 }
 
 # Requirement: R-I20
@@ -363,4 +380,27 @@ make_native()
 	CAT_RELEASE_SIGNING_KEY="not a key" run "${SCRIPT}" public-key
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"holds no private key that openssl can read"* ]]
+}
+
+# Requirement: R-I189
+@test "the script reports how many archives, fragments and release files its platform list makes" {
+	run --separate-stderr "${SCRIPT}" count archives
+	[ "${status}" -eq 0 ]
+	[ "${output}" = "$((${#ENABLED_PLATFORMS[@]} * 2))" ]
+
+	run --separate-stderr "${SCRIPT}" count fragments
+	[ "${status}" -eq 0 ]
+	[ "${output}" = "${#ENABLED_PLATFORMS[@]}" ]
+
+	# The archives, SHA256SUMS.txt, the manifest, its signature, and the .sh and .ps1 entry script of each harness
+	run --separate-stderr "${SCRIPT}" count release-files
+	[ "${status}" -eq 0 ]
+	[ "${output}" = "$((${#ENABLED_PLATFORMS[@]} * 2 + 3 + 4))" ]
+}
+
+# Requirement: R-I189
+@test "a count of something that the release does not hold is refused with the usage" {
+	run "${SCRIPT}" count tarballs
+	[ "${status}" -eq 2 ]
+	[[ "${output}" == *"Usage:"* ]]
 }
