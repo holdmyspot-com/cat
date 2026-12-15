@@ -26,7 +26,8 @@ jobs:
           - platform: linux-arm64
             runner: ubuntu-26.04-arm
           # The macOS platforms are disabled until GitHub resolves its macOS runner capacity problem
-          # (https://github.com/orgs/community/discussions/211885#discussioncomment-20363545). Revisit in January 2027.
+          # (https://github.com/orgs/community/discussions/211885#discussioncomment-20363545). Revisit in January 2027,
+          # and add both platforms back to RELEASE_PLATFORMS in .github/scripts/release-packages.sh with them.
           # - platform: macos-x64
           #   runner: macos-26-intel
           # - platform: macos-arm64

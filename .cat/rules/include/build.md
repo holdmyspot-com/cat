@@ -53,10 +53,11 @@ so that one failure names its cause and no second run is needed only to learn it
 The macOS platforms (`macos-x64` and `macos-arm64`) are disabled in `.github/workflows/build.yml` until GitHub resolves
 its macOS runner capacity problem, whose jobs wait in the queue for hours and are then cancelled
 (https://github.com/orgs/community/discussions/211885#discussioncomment-20363545). Revisit this in January 2027: if the
-discussion is resolved, restore both matrix entries, and if it is not, say so to the user.
+discussion is resolved, restore both matrix entries and add the two platforms to the platform list of
+`.github/scripts/release-packages.sh`, which the Release workflow reads, and if it is not, say so to the user.
 
 While they are disabled, the Build runs on linux-x64, linux-arm64 and windows-x64 only, so tests that only a macOS
-runner runs go unrun. Say so when reporting a Build result.
+runner runs go unrun, and releases ship without macOS packages. Say so when reporting a Build result.
 
 ### Starting hosted builds
 
