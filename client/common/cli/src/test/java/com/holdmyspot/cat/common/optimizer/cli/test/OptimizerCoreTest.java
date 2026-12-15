@@ -2640,10 +2640,14 @@ public final class OptimizerCoreTest
 	 *   contract author sessions that the script started, counted from 0; {@code null} lets the session complete
 	 * @param selection {@code true} while the sessions of evaluator selection complete, so that the cheapest tier is
 	 *   certified for every assertion; {@code false} if they fail, so that no assertion gets a selection
+	 * @param selectionEnd how a contract author session of evaluator selection ends instead of completing, by the
+	 *   session's position among all such sessions that the script started, counted from 0; {@code null} lets the
+	 *   session complete
 	 */
 	private record Repository(Path root, TestOptimizerCommandScope<FakeSessionPort> scope, SessionScript sessions,
 		OptimizerCore core, AtomicReference<IntFunction<SessionResult>> trialEnd,
-		AtomicReference<IntFunction<SessionResult>> authorEnd, AtomicBoolean selection)
+		AtomicReference<IntFunction<SessionResult>> authorEnd, AtomicBoolean selection,
+		AtomicReference<IntFunction<SessionResult>> selectionEnd)
 	{
 		/**
 		 * Returns the forks.
@@ -2849,6 +2853,8 @@ public final class OptimizerCoreTest
 		AtomicReference<IntFunction<SessionResult>> trialEnd = new AtomicReference<>(_ -> null);
 		AtomicReference<IntFunction<SessionResult>> authorEnd = new AtomicReference<>(_ -> null);
 		AtomicBoolean selection = new AtomicBoolean(true);
+		AtomicReference<IntFunction<SessionResult>> selectionEnd = new AtomicReference<>(_ -> null);
+		AtomicInteger selectionAuthors = new AtomicInteger();
 		EvaluatorSelectionScript selecting = new EvaluatorSelectionScript(JSON);
 		Function<SessionRequest, SessionResult> script = request -> switch (request.role())
 		{
@@ -2900,6 +2906,9 @@ public final class OptimizerCoreTest
 			{
 				if (!selection.get())
 					yield new SessionResult.Failed("Evaluator selection is not scripted in this fixture", List.of());
+				SessionResult ended = selectionEnd.get().apply(selectionAuthors.getAndIncrement());
+				if (ended != null)
+					yield ended;
 				yield new SessionResult.Completed(transcript, List.of(List.of(selecting.author(request.turns().getFirst()))),
 					effects, initialProject, "model", null, null, List.of(), "CLAUDE.md", List.of());
 			}
@@ -2931,7 +2940,7 @@ public final class OptimizerCoreTest
 		// A harness defines all four assertion evaluator agents, so that evaluator selection can run
 		defineCheaperTiers(command.evaluatorTiers());
 		return new Repository(root, command, sessions.get(), new OptimizerCore(command), trialEnd,
-			authorEnd, selection);
+			authorEnd, selection, selectionEnd);
 	}
 
 	/**
@@ -5802,7 +5811,8 @@ public final class OptimizerCoreTest
 			requireThat(peer.requests(SessionRole.TRIAL).size(), "peerTrials").isGreaterThan(20);
 			requireThat(repository.sessions().requests(SessionRole.TRIAL).size(), "ownerTrials").isGreaterThan(20);
 			Repository reopened = new Repository(repository.root(), repository.scope(), repository.sessions(),
-				new OptimizerCore(repository.scope()), repository.trialEnd(), repository.authorEnd(), repository.selection());
+				new OptimizerCore(repository.scope()), repository.trialEnd(), repository.authorEnd(), repository.selection(),
+				repository.selectionEnd());
 			resumeSharedCampaign(reopened, target, peer, measured);
 			sharedTrialPlugins(reopened, peer, id);
 			peer.port().sessionEnvironmentVersion(peer.port().sessionEnvironmentVersion() + 1);
@@ -5859,7 +5869,8 @@ public final class OptimizerCoreTest
 			requireThat(repository.sessions().requests(SessionRole.TRIAL), "ownerTrials").isEmpty();
 
 			Repository reopened = new Repository(repository.root(), repository.scope(), repository.sessions(),
-				new OptimizerCore(repository.scope()), repository.trialEnd(), repository.authorEnd(), repository.selection());
+				new OptimizerCore(repository.scope()), repository.trialEnd(), repository.authorEnd(), repository.selection(),
+				repository.selectionEnd());
 			resumeSharedCampaign(reopened, target, peer, campaign);
 			requireThat(JSON.readTree(Files.readString(pilotFile)), "resumedPilot").isEqualTo(pilots);
 			output(reopened, List.of("approve", id));
@@ -12628,6 +12639,40 @@ public final class OptimizerCoreTest
 			}
 			requireThat(repository.core().status(id).summary(ZoneOffset.UTC), "noreason").
 				contains("The background driver ended with status running: no reason recorded.");
+		}
+	}
+
+	/**
+	 * A contract author session of evaluator selection that ends rate limited runs again after a backoff, so that
+	 * the check is selected in the same {@code start} instead of waiting for a later one. The waiting moves the test's
+	 * clock and does not block the thread.
+	 *
+	 * @throws Exception if the fixture cannot be used
+	 */
+	@Test
+	public void rateLimitedSelectionAuthorIsRetried() throws Exception
+	{
+		// Requirement: R-I192
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Repository repository = repository(cleanup, _ -> singleTestDerivation());
+			Instant before = repository.scope().clock().instant();
+			repository.scope().controlledWaiting = interval -> () -> repository.scope().clock().advance(interval);
+			repository.selectionEnd().set(number ->
+			{
+				if (number != 0)
+					return null;
+				return new SessionResult.RateLimited(new Hold(before.plusSeconds(10), 0), List.of());
+			});
+
+			ObjectNode started = output(repository, List.of("start", "CLAUDE.md"));
+
+			List<List<String>> turns = repository.sessions().requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).stream().
+				map(SessionRequest::turns).toList();
+			requireThat(turns.size() - Set.copyOf(turns).size(), "repeatedRequests").isEqualTo(1);
+			requireThat(started.get("message").asString(), "message").doesNotContain("could not finish");
+			requireThat(Duration.between(before, repository.scope().clock().instant()), "waited").
+				isGreaterThanOrEqualTo(Duration.ofSeconds(30));
 		}
 	}
 
