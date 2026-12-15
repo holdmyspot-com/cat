@@ -47,11 +47,33 @@ jobs:
         if: runner.os == 'Linux'
         run: .github/scripts/install-linux-test-tools.sh
       # A hung brew install otherwise holds the job until GitHub's 6-hour limit, so the step fails after 20 minutes and
-      # the job can be rerun.
+      # the job can be rerun. Homebrew builds no bottles for Intel Macs, so its shellcheck builds ghc, cabal and pandoc
+      # from source and outlasts that limit. ShellCheck therefore comes from its own GitHub release, pinned by
+      # checksum, as on Windows.
       - name: Install test tools on macOS
         if: runner.os == 'macOS'
         timeout-minutes: 20
-        run: brew install bats-core jq parallel shellcheck
+        run: |
+          brew install bats-core jq parallel
+          case "$(uname -m)" in
+            arm64)
+              architecture=aarch64
+              checksum=56affdd8de5527894dca6dc3d7e0a99a873b0f004d7aabc30ae407d3f48b0a79
+              ;;
+            *)
+              architecture=x86_64
+              checksum=3c89db4edcab7cf1c27bff178882e0f6f27f7afdf54e859fa041fca10febe4c6
+              ;;
+          esac
+          shellcheck_directory="${RUNNER_TEMP}/shellcheck"
+          archive="${shellcheck_directory}/shellcheck.tar.xz"
+          mkdir -p "${shellcheck_directory}"
+          curl -fsSL --retry 3 --retry-all-errors -o "${archive}" \
+            "https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.darwin.${architecture}.tar.xz"
+          echo "${checksum}  ${archive}" | shasum --algorithm 256 --check --strict
+          tar -xJf "${archive}" -C "${shellcheck_directory}" --strip-components=1
+          echo "${shellcheck_directory}" >> "${GITHUB_PATH}"
+          "${shellcheck_directory}/shellcheck" --version
       # Chocolatey's community feed can be unavailable to GitHub's runners, and choco then reports success without
       # installing anything, so ShellCheck comes from its own GitHub release, pinned by checksum.
       - name: Install test tools on Windows
