@@ -98,6 +98,30 @@ public final class TierMappingFixture
 	}
 
 	/**
+	 * Builds the entry that a measurement that passed at a tier would have stored, whose tiers' sessions the harness
+	 * reported to run on the given model and effort.
+	 *
+	 * @param harness        the harness
+	 * @param cases          the cases that the measurement ran
+	 * @param tier           the tier that passed
+	 * @param agents         resolves the model and effort of each tier
+	 * @param observedModel  the model that the harness reported, or {@code null} if it reported none
+	 * @param observedEffort the effort that the harness reported, or {@code null} if it reported none
+	 * @return the entry
+	 * @throws IOException if an agent cannot be resolved
+	 */
+	public static TierMappingEntry observedEntry(String harness, ProblemTypeCases cases, AgentTier tier,
+		RoleAgents agents, String observedModel, String observedEffort) throws IOException
+	{
+		TierMappingEntry entry = passedEntry(harness, cases, tier, agents);
+		List<TierRun> runs = new ArrayList<>();
+		for (TierRun run : entry.measurement().lastRound())
+			runs.add(new TierRun(run.tier(), run.model(), run.effort(), run.answers(), observedModel, observedEffort));
+		return new TierMappingEntry(entry.problemType(), harness, tier, entry.model(), entry.effort(),
+			new TierMeasurementRecord(List.of(runs), List.of(), cases.digest()));
+	}
+
+	/**
 	 * Builds the entry that a measurement that found no passing tier would have stored: every tier answers the first
 	 * case wrongly.
 	 *

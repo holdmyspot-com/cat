@@ -26,9 +26,11 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -51,6 +53,9 @@ final class TierRig
 	private final Map<TierProblemType, ProblemTypeCases> cases = new EnumMap<>(TierProblemType.class);
 	private final Map<TierProblemType, List<ProblemTypeCase>> replacements = new EnumMap<>(TierProblemType.class);
 	private final Map<String, String> answers = new HashMap<>();
+	private final Map<String, String> observedModels = new HashMap<>();
+	private final Set<String> unobserved = new HashSet<>();
+	private int movedAfter = Integer.MAX_VALUE;
 	private int casesPerProblemType = ProblemTypeCases.MINIMUM;
 
 	/**
@@ -112,6 +117,45 @@ final class TierRig
 	TierRig casesPerProblemType(int count)
 	{
 		this.casesPerProblemType = count;
+		return this;
+	}
+
+	/**
+	 * Makes the harness report another model for the sessions of a tier than the one that the tier's agent names, as it
+	 * does when a model alias resolves to a concrete model.
+	 *
+	 * @param tier  the tier
+	 * @param model the model that the harness reports
+	 * @return this rig
+	 */
+	TierRig observed(AgentTier tier, String model)
+	{
+		observedModels.put(model(tier), model);
+		return this;
+	}
+
+	/**
+	 * Makes the harness events of the sessions of a tier name no model.
+	 *
+	 * @param tier the tier
+	 * @return this rig
+	 */
+	TierRig unobserved(AgentTier tier)
+	{
+		unobserved.add(model(tier));
+		return this;
+	}
+
+	/**
+	 * Makes the harness report another model than the usual one for every session that starts after the first
+	 * {@code count} sessions, as it does when a model alias moves while the measurement runs.
+	 *
+	 * @param count the number of sessions that report the usual model
+	 * @return this rig
+	 */
+	TierRig movedAfter(int count)
+	{
+		this.movedAfter = count;
 		return this;
 	}
 
@@ -245,7 +289,17 @@ final class TierRig
 				correctAnswer();
 		}
 		Path none = Path.of("none");
-		return new SessionResult.Completed(none, List.of(List.of(answer)), none, none, request.profile().model(), null,
+		String configured = request.profile().model();
+		String observed = observedModels.getOrDefault(configured, configured);
+		String reasoning = request.profile().effort();
+		if (sessions.size() > movedAfter)
+			observed += "-moved";
+		if (unobserved.contains(configured))
+		{
+			observed = null;
+			reasoning = null;
+		}
+		return new SessionResult.Completed(none, List.of(List.of(answer)), none, none, observed, reasoning,
 			null, List.of(), "none", List.of());
 	}
 

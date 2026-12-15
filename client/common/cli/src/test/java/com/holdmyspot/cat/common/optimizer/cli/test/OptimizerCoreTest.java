@@ -140,6 +140,7 @@ import com.holdmyspot.cat.common.optimizer.lint.TrialCheckFailure;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.FileCampaignStore;
 import com.holdmyspot.cat.common.optimizer.store.FileCandidateOverlays;
+import com.holdmyspot.cat.common.optimizer.store.ResolvedModel;
 import com.holdmyspot.cat.common.optimizer.statistics.CapCalibrationException;
 import com.holdmyspot.cat.common.optimizer.statistics.ComparisonBoundaries;
 import com.holdmyspot.cat.common.optimizer.statistics.DecisionBoundaries;
@@ -4481,6 +4482,55 @@ public final class OptimizerCoreTest
 			TrialProfile bundled = new TrialProfile("haiku", "linter-medium-effort");
 			for (SessionRequest lint : lints(repository))
 				requireThat(lint.profile(), "profile").isEqualTo(bundled);
+		}
+	}
+
+	/**
+	 * Checks that the report of a campaign names a tier agent whose sessions ran on another model than the one that the
+	 * bundled mapping recorded for it, and says nothing when they ran on the recorded model.
+	 *
+	 * @throws Exception if the model-free command or campaign fixture fails
+	 */
+	@Test
+	public void reportWarnsThatAModelMoved() throws Exception
+	{
+		// Requirement: R-I197
+		String agent = RoleAgent.ASSERTION_LINTER.agentName(AgentTier.MEDIUM);
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation());
+			defineLinterAgents(repository);
+			repository.scope().bundledModels(Map.of(agent, new ResolvedModel("recorded-model", null)));
+
+			CommandResult paused = repository.core().start(Path.of("CLAUDE.md"));
+
+			String notices = String.join("\n", paused.notices());
+			requireThat(notices, "notices").contains(agent).contains("recorded-model").contains("no longer suit");
+		}
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation());
+			defineLinterAgents(repository);
+			repository.scope().bundledModels(Map.of(agent, new ResolvedModel("model", null)));
+
+			CommandResult paused = repository.core().start(Path.of("CLAUDE.md"));
+
+			requireThat(String.join("\n", paused.notices()), "notices").doesNotContain("no longer suit");
+		}
+	}
+
+	/**
+	 * Defines the agent of every tier of the assertion linter with a model that carries a version.
+	 *
+	 * @param repository the repository
+	 */
+	private static void defineLinterAgents(Repository repository)
+	{
+		FakeRoleAgents agents = repository.scope().roleAgents();
+		for (AgentTier tier : AgentTier.values())
+		{
+			agents.define(new RoleAgentResolution(RoleAgent.ASSERTION_LINTER.agentName(tier),
+				"linter-" + tier.suffix() + "-model-1", "linter-" + tier.suffix() + "-effort"));
 		}
 	}
 

@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
 import com.holdmyspot.cat.common.optimizer.execution.CampaignTiers;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.store.BundledTierMapping;
+import com.holdmyspot.cat.common.optimizer.store.ResolvedModel;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -320,6 +321,42 @@ public final class BundledTierLookupTest
 
 			requireThat(notice.isPresent(), "present").isTrue();
 			requireThat(notice.get(), "notice").contains("haiku").contains("sonnet").contains("no longer suit");
+		}
+	}
+
+	/**
+	 * An alias whose tier agent the bundled mapping recorded the model for is checked against that model when sessions
+	 * run, so the notice that the alias may have moved names only the aliases of the agents that recorded no model.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void recordedAliasGetsNoStaleNotice() throws IOException
+	{
+		// Requirement: R-I197
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-mapping")));
+			rig.defineTiers("-1");
+			rig.agents.define(new RoleAgentResolution(RoleAgent.ASSERTION_LINTER.agentName(AgentTier.LOW), "haiku",
+				"low"));
+			rig.agents.define(new RoleAgentResolution(RoleAgent.ASSERTION_LINTER.agentName(AgentTier.MEDIUM), "sonnet",
+				"medium"));
+			BundledTierMapping plain = bundled(allOf(RoleAgent.ASSERTION_LINTER, AgentTier.LOW));
+			Map<String, ResolvedModel> models = new TreeMap<>();
+			models.put(RoleAgent.ASSERTION_LINTER.agentName(AgentTier.LOW), new ResolvedModel("claude-haiku-4-5", "low"));
+			BundledTierMapping recorded = new BundledTierMapping(TierRig.HARNESS, plain.tiers(), plain.definitions(),
+				plain.prompts(), models);
+
+			Optional<String> notice = CampaignTiers.aliasNotice(recorded, rig.agents);
+
+			requireThat(notice.isPresent(), "present").isTrue();
+			requireThat(notice.get(), "notice").contains("alias sonnet").doesNotContain("haiku");
+			models.put(RoleAgent.ASSERTION_LINTER.agentName(AgentTier.MEDIUM), new ResolvedModel("claude-sonnet-5",
+				"medium"));
+			BundledTierMapping allRecorded = new BundledTierMapping(TierRig.HARNESS, plain.tiers(), plain.definitions(),
+				plain.prompts(), models);
+			requireThat(CampaignTiers.aliasNotice(allRecorded, rig.agents), "allRecorded").isEqualTo(Optional.empty());
 		}
 	}
 

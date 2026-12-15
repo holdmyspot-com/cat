@@ -8,6 +8,7 @@ import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
 import com.holdmyspot.cat.common.optimizer.contract.ProblemTypeCase;
 import com.holdmyspot.cat.common.optimizer.contract.TierProblemType;
+import com.holdmyspot.cat.common.optimizer.contract.TierRun;
 import com.holdmyspot.cat.common.optimizer.execution.FileTierJournal;
 import com.holdmyspot.cat.common.optimizer.execution.TierJournal;
 import com.holdmyspot.cat.common.optimizer.execution.TierMeasurement.Measured;
@@ -142,6 +143,53 @@ public final class TierJournalTest
 			requireThat(rerun.authorReplacements.get(), "replacements").isEqualTo(0);
 			// The sessions of the round that failed: the low and medium tier ask each of the six cases again
 			requireThat(rerun.asked.size(), "sessions").isEqualTo(12);
+		}
+	}
+
+	/**
+	 * A rerun that takes the answers of a tier from the journal still gives the model and the effort that the harness
+	 * reported for that tier's sessions, which the journal kept beside the answers.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if a measurement is interrupted
+	 */
+	@Test
+	public void rerunKeepsTheObservedModel() throws IOException, InterruptedException
+	{
+		// Requirement: R-I197
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("tier-journal")).resolve("journal");
+			ScriptedTiers interrupted = scripted().intercept(request ->
+			{
+				if (ScriptedTiers.name(request).equals("medium/case-6"))
+					return new SessionResult.Failed("scripted failure", List.of());
+				return null;
+			});
+			try
+			{
+				interrupted.measurement(new FileTierJournal(TierRig.JSON, REPLACER, directory, "release"), 1).
+					measure(PROBLEM_TYPE, TierRig.HARNESS);
+				throw new AssertionError("Expected the first measurement to fail");
+			}
+			catch (IOException e)
+			{
+				requireThat(e.getMessage(), "message").contains("'case-6'");
+			}
+			ScriptedTiers rerun = scripted();
+
+			Measured actual = rerun.measurement(new FileTierJournal(TierRig.JSON, REPLACER, directory, "release"), 1).
+				measure(PROBLEM_TYPE, TierRig.HARNESS);
+
+			requireThat(rerun.asked.contains("low/case-1"), "lowRanAgain").isFalse();
+			for (List<TierRun> round : actual.entry().measurement().rounds())
+			{
+				for (TierRun run : round)
+				{
+					requireThat(run.observedModel(), run.tier().suffix() + "Model").isEqualTo(run.model());
+					requireThat(run.observedEffort(), run.tier().suffix() + "Effort").isEqualTo(run.effort());
+				}
+			}
 		}
 	}
 

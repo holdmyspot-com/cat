@@ -23,6 +23,7 @@ import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 import com.holdmyspot.cat.common.optimizer.port.test.FakeSessionPort;
 import com.holdmyspot.cat.common.optimizer.store.BundledTierMapping;
 import com.holdmyspot.cat.common.optimizer.store.BundledTierMappingJson;
+import com.holdmyspot.cat.common.optimizer.store.ResolvedModel;
 import com.holdmyspot.cat.common.optimizer.store.TierMappingDigests;
 import com.holdmyspot.cat.common.optimizer.store.test.TierMappingFixture;
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
@@ -39,6 +40,7 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CountDownLatch;
@@ -424,6 +426,55 @@ public final class TierMappingReleaseTest
 				requireThat(run.report().path("sessions").asInt(), "sessions").isEqualTo(sessions.sessions().size());
 				requireThat(run.report().path("tokens").path("input").asLong(), "input").
 					isEqualTo(USAGE.input() * sessions.sessions().size());
+			}
+		}
+	}
+
+	/**
+	 * The command records, in the file that it writes, the model and effort that the harness reported for the tier that
+	 * each agent's problem types passed at, and in the evidence file the model and effort that each tier's sessions ran
+	 * on, so that a later campaign can tell that the harness moved a model alias.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void recordsTheModelsThatTheTiersRanOn() throws IOException
+	{
+		// Requirement: R-I197
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("tier-release-"));
+			Path agents = cleanup.add(Files.createTempDirectory(project, "agents-"));
+			writeDefinitions(agents, "md");
+			Path output = project.resolve("claude.json");
+			Map<TierProblemType, AgentTier> passesAt = new EnumMap<>(TierProblemType.class);
+			for (TierProblemType problemType : TierProblemType.values())
+				passesAt.put(problemType, AgentTier.LOW);
+			passesAt.put(TierProblemType.BLOCKING, AgentTier.MEDIUM);
+			try (TestOptimizerCommandScope<FakeSessionPort> scope = TestOptimizerCommandScope.of(Harness.CLAUDE, project))
+			{
+				FakeSessionPort sessions = scope.sessions();
+				script(scope, sessions, passesAt);
+				scope.agentsFolder(agents);
+				sessions.supplyAuthentication(new AuthenticationEvidence(project.toAbsolutePath(),
+					List.of("CLAUDE_CODE_OAUTH_TOKEN")));
+
+				Run run = run(scope, COMMAND, "claude", output.toString(), CONFIRMATION);
+
+				requireThat(run.exit(), "exit").isEqualTo(0);
+				BundledTierMapping mapping = BundledTierMappingJson.read(JSON.readTree(Files.readString(output)));
+				requireThat(mapping.models().keySet(), "recordedAgents").isEqualTo(Set.of("assertion-linter-low",
+					"trial-failure-classifier-low", "trial-failure-classifier-medium"));
+				requireThat(mapping.resolved(RoleAgent.TRIAL_FAILURE_CLASSIFIER, AgentTier.MEDIUM), "medium").
+					isEqualTo(Optional.of(new ResolvedModel("model-medium", "effort-medium")));
+				JsonNode evidence = JSON.readTree(Files.readString(evidenceFile(output)));
+				JsonNode tiers = problemTypeEvidence(evidence, TierProblemType.BLOCKING).path("rounds").get(0).
+					path("tiers");
+				requireThat(tiers.get(0).path("observed_model").asString(), "lowObservedModel").isEqualTo("model-low");
+				requireThat(tiers.get(1).path("observed_model").asString(), "mediumObservedModel").
+					isEqualTo("model-medium");
+				requireThat(tiers.get(1).path("observed_effort").asString(), "mediumObservedEffort").
+					isEqualTo("effort-medium");
 			}
 		}
 	}
@@ -1479,7 +1530,7 @@ public final class TierMappingReleaseTest
 				answer = wrongAnswer(problemType, turn[1]);
 			Path none = Path.of("none");
 			ending.end(session, new SessionResult.Completed(none, List.of(List.of(answer)), none, none,
-				request.profile().model(), null, USAGE, List.of(), "none", List.of()));
+				request.profile().model(), request.profile().effort(), USAGE, List.of(), "none", List.of()));
 		});
 	}
 

@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.common.optimizer.execution.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
@@ -58,6 +59,81 @@ public final class TierMeasurementTest
 			requireThat(rig.sessionsAt(AgentTier.LOW), "lowSessions").isEqualTo(6L);
 			requireThat(rig.sessionsAt(AgentTier.MEDIUM), "mediumSessions").isEqualTo(6L);
 			requireThat(rig.sessionsAt(AgentTier.HIGH), "highSessions").isEqualTo(0L);
+		}
+	}
+
+	/**
+	 * The run of the tier that decided the entry records the model and the effort that the harness reported for its
+	 * sessions, apart from the model and effort that the tier's agent names, because an alias resolves to a concrete
+	 * model that only the harness's events show.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the measurement is interrupted
+	 */
+	@Test
+	public void runRecordsTheObservedModel() throws IOException, InterruptedException
+	{
+		// Requirement: R-I197
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-measurement")));
+			rig.wrong(PROBLEM_TYPE, AgentTier.LOW, "case-1").observed(AgentTier.LOW, "concrete-low").
+				observed(AgentTier.MEDIUM, "concrete-medium");
+
+			TierMappingEntry entry = rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS).entry();
+
+			List<TierRun> runs = entry.measurement().lastRound();
+			requireThat(runs.size(), "runs").isEqualTo(2);
+			requireThat(runs.get(0).observedModel(), "lowObserved").isEqualTo("concrete-low");
+			requireThat(runs.get(1).observedModel(), "mediumObserved").isEqualTo("concrete-medium");
+			requireThat(runs.get(1).observedEffort(), "mediumEffort").isEqualTo(TierRig.effort(AgentTier.MEDIUM));
+			requireThat(entry.model(), "configuredModel").isEqualTo(TierRig.model(AgentTier.MEDIUM));
+		}
+	}
+
+	/**
+	 * A tier whose sessions' harness events name no model records none, and the measurement still finds its tier.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the measurement is interrupted
+	 */
+	@Test
+	public void unobservedTierRecordsNoModel() throws IOException, InterruptedException
+	{
+		// Requirement: R-I197
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-measurement")));
+			rig.unobserved(AgentTier.LOW);
+
+			TierMappingEntry entry = rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS).entry();
+
+			requireThat(entry.tier(), "tier").isEqualTo(AgentTier.LOW);
+			requireThat(entry.measurement().lastRound().getLast().observedModel(), "observedModel").isNull();
+			requireThat(entry.measurement().lastRound().getLast().observedEffort(), "observedEffort").isNull();
+		}
+	}
+
+	/**
+	 * Sessions of one tier that report different models, which is what a moved alias looks like when it moves during the
+	 * measurement, fail the measurement, because no one model describes the tier.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void sessionsOnDifferentModelsFail() throws IOException
+	{
+		// Requirement: R-I197
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			TierRig rig = new TierRig(cleanup.add(Files.createTempDirectory("tier-measurement")));
+			rig.movedAfter(3);
+
+			IOException thrown = expectThrows(IOException.class, () ->
+				rig.measurement().measure(PROBLEM_TYPE, TierRig.HARNESS));
+
+			requireThat(thrown.getMessage(), "message").contains("low").contains(TierRig.model(AgentTier.LOW)).
+				contains(TierRig.model(AgentTier.LOW) + "-moved");
 		}
 	}
 

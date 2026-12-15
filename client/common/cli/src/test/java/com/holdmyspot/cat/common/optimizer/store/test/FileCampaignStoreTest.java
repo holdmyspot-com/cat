@@ -3365,14 +3365,16 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			store.appendSessionUsage(ID, record);
 			Path file = list(campaignDirectory(campaigns).resolve("session_usage")).getFirst();
 			ObjectNode current = (ObjectNode) JSON.readTree(Files.readString(file, UTF_8));
-			requireThat(current.get("format_version").asInt(), "formatVersion").isEqualTo(3);
+			requireThat(current.get("format_version").asInt(), "formatVersion").isEqualTo(4);
+			requireThat(current.get("observed_model").isNull(), "observedModelIsNull").isTrue();
+			requireThat(current.get("observed_effort").isNull(), "observedEffortIsNull").isTrue();
 			requireThat(current.get("tool_calls").isNull(), "toolCallsIsNull").isTrue();
 			requireThat(current.get("task").isNull(), "taskIsNull").isTrue();
 			requireThat(current.get("first_action").isNull(), "firstActionIsNull").isTrue();
 			requireThat(current.get("requests").isEmpty(), "requestsIsEmpty").isTrue();
 
 			ObjectNode withoutToolCalls = current.deepCopy();
-			withoutToolCalls.remove("tool_calls");
+			withoutToolCalls.remove(List.of("tool_calls", "observed_model", "observed_effort"));
 			Files.writeString(file, JSON.writeValueAsString(withoutToolCalls), UTF_8);
 			boolean toolCallsRequired = true;
 			try
@@ -3390,7 +3392,8 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			requireThat(store.readSessionUsage(ID), "loadedWithoutToolCalls").isEqualTo(List.of(record));
 
 			ObjectNode withoutTask = current.deepCopy();
-			withoutTask.remove(List.of("task", "first_action", "requests", "tool_calls"));
+			withoutTask.remove(List.of("task", "first_action", "requests", "tool_calls", "observed_model",
+				"observed_effort"));
 			Files.writeString(file, JSON.writeValueAsString(withoutTask), UTF_8);
 			boolean rejected = true;
 			try
@@ -3407,6 +3410,55 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			withoutTask.put("format_version", 1);
 			Files.writeString(file, JSON.writeValueAsString(withoutTask), UTF_8);
 			requireThat(store.readSessionUsage(ID), "loaded").isEqualTo(List.of(record));
+		}
+	}
+
+	/**
+	 * Verifies that a usage record keeps the model and effort that its session was observed to run under, that a record
+	 * of the format that held no observation loads as a record without one, and that a record of the current format
+	 * that lacks the fields is rejected.
+	 *
+	 * @throws IOException if a record cannot be stored or loaded
+	 */
+	@Test
+	public void keepsObservedModelOfUsageRecord() throws IOException
+	{
+		// Requirement: R-I197
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path campaigns = cleanup.add(Files.createTempDirectory("cat-usage-observed-"));
+			FileCampaignStore store = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
+			store.replaceSnapshot(start());
+			SessionUsageRecord record = new SessionUsageRecord(Harness.CLAUDE, OptimizationStage.DEVELOPMENT,
+				"evaluator", "assertion-evaluator-low", "session-1", "haiku", "low", new TokenUsage(1_000, 400, 200, 50)).
+				withObservedModel("claude-haiku-4-5", "low").withToolCalls(0);
+			store.appendSessionUsage(ID, record);
+
+			requireThat(store.readSessionUsage(ID), "stored").isEqualTo(List.of(record));
+			Path file = list(campaignDirectory(campaigns).resolve("session_usage")).getFirst();
+			ObjectNode current = (ObjectNode) JSON.readTree(Files.readString(file, UTF_8));
+			requireThat(current.get("observed_model").asString(), "observedModel").isEqualTo("claude-haiku-4-5");
+			requireThat(current.get("observed_effort").asString(), "observedEffort").isEqualTo("low");
+
+			ObjectNode earlier = current.deepCopy();
+			earlier.remove(List.of("observed_model", "observed_effort"));
+			Files.writeString(file, JSON.writeValueAsString(earlier), UTF_8);
+			boolean rejected = true;
+			try
+			{
+				store.readSessionUsage(ID);
+				rejected = false;
+			}
+			catch (IOException _)
+			{
+				// Expected: the current format requires the observed model and effort
+			}
+			requireThat(rejected, "currentFormatWithoutObservationRejected").isTrue();
+
+			earlier.put("format_version", 3);
+			Files.writeString(file, JSON.writeValueAsString(earlier), UTF_8);
+			requireThat(store.readSessionUsage(ID), "loaded").
+				isEqualTo(List.of(record.withObservedModel(null, null)));
 		}
 	}
 

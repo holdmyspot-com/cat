@@ -20,6 +20,7 @@ import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.store.BundledTierMapping;
+import com.holdmyspot.cat.common.optimizer.store.ResolvedModel;
 import com.holdmyspot.cat.common.optimizer.cli.HarnessVersion;
 import com.holdmyspot.cat.common.optimizer.cli.OptimizerCommandScope;
 import com.holdmyspot.cat.common.optimizer.cli.OwnerSandbox;
@@ -104,6 +105,7 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 	private final FakeAssertionEvaluatorTiers evaluatorTiers = new FakeAssertionEvaluatorTiers();
 	private final FakeRoleAgents roleAgents = new FakeRoleAgents();
 	private Map<TierProblemType, AgentTier> bundledTiers;
+	private Map<String, ResolvedModel> bundledModels = Map.of();
 	private TierMeasurements tierMeasurements;
 	private Path agentsFolder;
 	private String userLoaderSettings;
@@ -553,6 +555,19 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 		this.bundledTiers.putAll(tiers);
 	}
 
+	/**
+	 * Sets the models that the bundled tier mapping records for its tier agents.
+	 *
+	 * @param models the model of each recorded tier agent, by the agent's name
+	 * @throws NullPointerException if {@code models} is null
+	 */
+	void bundledModels(Map<String, ResolvedModel> models)
+	{
+		requireThat(models, "models").isNotNull();
+		ensureOpen();
+		this.bundledModels = Map.copyOf(models);
+	}
+
 	@Override
 	protected BundledTierMapping bundledTierMapping()
 	{
@@ -573,7 +588,7 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 			for (AgentTier tier : AgentTier.values())
 				definitions.put(role.agentName(tier), Sha256.of(role.agentName(tier).getBytes(StandardCharsets.UTF_8)));
 		}
-		return new BundledTierMapping(harness.commandName(), tiers, definitions, prompts);
+		return new BundledTierMapping(harness.commandName(), tiers, definitions, prompts, bundledModels);
 	}
 
 	/**

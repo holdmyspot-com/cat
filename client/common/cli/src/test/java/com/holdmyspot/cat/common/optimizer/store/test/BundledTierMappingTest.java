@@ -10,6 +10,7 @@ import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
 import com.holdmyspot.cat.common.optimizer.store.BundledTierMapping;
 import com.holdmyspot.cat.common.optimizer.store.BundledTierMappingJson;
+import com.holdmyspot.cat.common.optimizer.store.ResolvedModel;
 
 import java.nio.charset.StandardCharsets;
 import java.util.EnumMap;
@@ -69,6 +70,26 @@ public final class BundledTierMappingTest
 			}
 		}
 		return new BundledTierMapping(HARNESS, tiers, definitions, prompts);
+	}
+
+	/**
+	 * Builds the complete mapping with the model that each tier agent of the assertion linter resolved to when the tiers
+	 * were measured, and the effort that the harness reported for the first of them.
+	 *
+	 * @return the mapping
+	 */
+	static BundledTierMapping completeWithModels()
+	{
+		BundledTierMapping base = complete();
+		Map<String, ResolvedModel> models = new TreeMap<>();
+		for (AgentTier tier : AgentTier.values())
+		{
+			String effort = null;
+			if (tier == AgentTier.LOW)
+				effort = "low";
+			models.put(RoleAgent.ASSERTION_LINTER.agentName(tier), new ResolvedModel("concrete-" + tier.suffix(), effort));
+		}
+		return new BundledTierMapping(HARNESS, base.tiers(), base.definitions(), base.prompts(), models);
 	}
 
 	/**
@@ -219,6 +240,109 @@ public final class BundledTierMappingTest
 			BundledTierMappingJson.read(document));
 
 		requireThat(thrown.getMessage(), "message").contains("assertion-linter-high");
+	}
+
+	/**
+	 * A mapping gives the model and the effort that a tier agent resolved to when its tiers were measured, and none for
+	 * a tier agent that it did not record.
+	 */
+	@Test
+	public void mappingGivesTheResolvedModel()
+	{
+		// Requirement: R-I197
+		BundledTierMapping mapping = completeWithModels();
+
+		requireThat(mapping.resolved(RoleAgent.ASSERTION_LINTER, AgentTier.LOW), "low").
+			isEqualTo(Optional.of(new ResolvedModel("concrete-low", "low")));
+		requireThat(mapping.resolved(RoleAgent.ASSERTION_LINTER, AgentTier.HIGH), "high").
+			isEqualTo(Optional.of(new ResolvedModel("concrete-high", null)));
+		requireThat(mapping.resolved(RoleAgent.TRIAL_FAILURE_CLASSIFIER, AgentTier.LOW), "classifier").
+			isEqualTo(Optional.empty());
+		requireThat(complete().resolved(RoleAgent.ASSERTION_LINTER, AgentTier.LOW), "unrecorded").
+			isEqualTo(Optional.empty());
+	}
+
+	/**
+	 * The resolved models survive the JSON form, which names each by its agent definition, as the digests do.
+	 */
+	@Test
+	public void resolvedModelsRoundTripThroughJson()
+	{
+		// Requirement: R-I197
+		BundledTierMapping mapping = completeWithModels();
+
+		ObjectNode document = BundledTierMappingJson.write(JSON, mapping);
+
+		requireThat(BundledTierMappingJson.read(document), "roundTrip").isEqualTo(mapping);
+		ArrayNode models = (ArrayNode) document.get("resolved_models");
+		requireThat(models.size(), "models").isEqualTo(AgentTier.values().length);
+		requireThat(models.get(0).propertyNames().stream().sorted().toList(), "fields").
+			isEqualTo(List.of("effort", "model", "name"));
+		requireThat(models.get(0).path("name").asString(), "name").isEqualTo("assertion-linter-high");
+		requireThat(models.get(0).path("model").asString(), "model").isEqualTo("concrete-high");
+		requireThat(models.get(0).path("effort").isNull(), "effortIsNull").isTrue();
+	}
+
+	/**
+	 * A document that predates the resolved models is read as a mapping that recorded none, so that a mapping that was
+	 * generated before the models were recorded still loads.
+	 */
+	@Test
+	public void documentWithoutResolvedModelsIsRead()
+	{
+		// Requirement: R-I197
+		ObjectNode document = BundledTierMappingJson.write(JSON, complete());
+		document.remove("resolved_models");
+
+		BundledTierMapping mapping = BundledTierMappingJson.read(document);
+
+		requireThat(mapping, "mapping").isEqualTo(complete());
+		requireThat(mapping.models(), "models").isEmpty();
+	}
+
+	/**
+	 * A resolved model of an agent that has no definition digest is refused, because the build could not tell which
+	 * definition the model belongs to.
+	 */
+	@Test
+	public void modelOfAnUnknownAgentIsRefused()
+	{
+		// Requirement: R-I197
+		ObjectNode document = BundledTierMappingJson.write(JSON, completeWithModels());
+		((ObjectNode) document.get("resolved_models").get(0)).put("name", "assertion-linter-xhigh");
+
+		IllegalArgumentException thrown = expectThrows(IllegalArgumentException.class, () ->
+			BundledTierMappingJson.read(document));
+
+		requireThat(thrown.getMessage(), "message").contains("assertion-linter-xhigh");
+	}
+
+	/**
+	 * An agent listed twice is refused, because one of the two models would silently win.
+	 */
+	@Test
+	public void modelListedTwiceIsRefused()
+	{
+		// Requirement: R-I197
+		ObjectNode document = BundledTierMappingJson.write(JSON, completeWithModels());
+		ArrayNode models = (ArrayNode) document.get("resolved_models");
+		models.add(models.get(0).deepCopy());
+
+		IllegalArgumentException thrown = expectThrows(IllegalArgumentException.class, () ->
+			BundledTierMappingJson.read(document));
+
+		requireThat(thrown.getMessage(), "message").contains("assertion-linter-high").contains("twice");
+	}
+
+	/**
+	 * A resolved model that names no model is refused.
+	 */
+	@Test
+	public void blankModelIsRefused()
+	{
+		// Requirement: R-I197
+		expectThrows(IllegalArgumentException.class, () -> new ResolvedModel(" ", "low"));
+		expectThrows(IllegalArgumentException.class, () -> new ResolvedModel("concrete", " "));
 	}
 
 	/**

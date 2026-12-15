@@ -266,4 +266,35 @@ public final class SessionUsageRecordTest
 		new SessionUsageRecord(Harness.CLAUDE, OptimizationStage.DEVELOPMENT, "trial", null, "session-1", "model-a",
 			"effort-a", null).withToolCalls(-1);
 	}
+
+	/**
+	 * Verifies that the model and the effort that a session was observed to run under are kept when the records of the
+	 * session merge, that a record that shows none does not erase them, and that a blank value is rejected.
+	 */
+	@Test
+	public void observedModelSurvivesMerge()
+	{
+		// Requirement: R-I197
+		SessionUsageRecord started = started(Harness.CLAUDE, "session-1");
+		SessionUsageRecord observed = started.withObservedModel("concrete-model", "high");
+		SessionUsageRecord interrupted = started.withUsage(new TokenUsage(10, 0, 5, 0));
+
+		SessionUsageRecord merged = SessionUsageLog.EMPTY.with(started).with(observed).with(interrupted).records().
+			getFirst();
+
+		requireThat(started.observedModel(), "startedModel").isNull();
+		requireThat(merged.observedModel(), "model").isEqualTo("concrete-model");
+		requireThat(merged.observedEffort(), "effort").isEqualTo("high");
+		requireThat(merged.model(), "configuredModel").isEqualTo("model-a");
+		requireThat(started.withObservedModel(null, null).observedModel(), "none").isNull();
+	}
+
+	/**
+	 * Verifies that a blank observed model is rejected.
+	 */
+	@Test(expectedExceptions = IllegalArgumentException.class)
+	public void blankObservedModelIsRejected()
+	{
+		started(Harness.CLAUDE, "session-1").withObservedModel(" ", null);
+	}
 }

@@ -189,7 +189,67 @@ public final class SessionUsageRecorderTest
 	}
 
 	/**
-	 * Verifies that a session that ends without reporting counts keeps its record without counts.
+	 * Verifies that a completed session's record keeps the model and the effort that the harness reported for it, apart
+	 * from the model and effort that the session was asked to run under, because a model alias can resolve to another
+	 * model than the one that a bundled tier was measured on.
+	 *
+	 * @throws IOException if the store cannot be read
+	 */
+	@Test
+	public void completedSessionRecordsObservedModel() throws IOException
+	{
+		// Requirement: R-I197
+		InMemoryCampaignStore store = new InMemoryCampaignStore();
+		SessionUsageRecorder recorder = new SessionUsageRecorder(store, CAMPAIGN);
+		ControlledHandle handle = new ControlledHandle();
+		recorder.track(handle, template());
+		handle.name("session-1");
+
+		handle.end(new SessionResult.Completed(Path.of("transcript"), List.of(List.of("reply")), Path.of("effects"),
+			Path.of("project"), "concrete-model-1", "medium", USAGE, List.of(), "sources", List.of()));
+
+		List<SessionUsageRecord> merged = merged(store);
+		requireThat(merged.size(), "sessions").isEqualTo(1);
+		SessionUsageRecord record = merged.getFirst();
+		requireThat(record.model(), "model").isEqualTo("model-a");
+		requireThat(record.effort(), "effort").isEqualTo("effort-a");
+		requireThat(record.observedModel(), "observedModel").isEqualTo("concrete-model-1");
+		requireThat(record.observedEffort(), "observedEffort").isEqualTo("medium");
+		recorder.check();
+	}
+
+	/**
+	 * Verifies that a session whose harness events name no model keeps a record that shows none, and that a session
+	 * that did not complete shows none.
+	 *
+	 * @throws IOException if the store cannot be read
+	 */
+	@Test
+	public void unobservedModelStaysAbsent() throws IOException
+	{
+		// Requirement: R-I197
+		InMemoryCampaignStore store = new InMemoryCampaignStore();
+		SessionUsageRecorder recorder = new SessionUsageRecorder(store, CAMPAIGN);
+		ControlledHandle named = new ControlledHandle();
+		recorder.track(named, template());
+		named.name("session-1");
+		ControlledHandle interrupted = new ControlledHandle();
+		recorder.track(interrupted, template());
+		interrupted.name("session-2");
+
+		named.end(completed(USAGE));
+		interrupted.end(new SessionResult.Interrupted(List.of()));
+
+		for (SessionUsageRecord record : merged(store))
+		{
+			requireThat(record.observedModel(), "observedModel").isNull();
+			requireThat(record.observedEffort(), "observedEffort").isNull();
+		}
+		recorder.check();
+	}
+
+	/**
+	 * Verifies that a session that ended without reporting counts keeps its record without counts.
 	 *
 	 * @throws IOException if the store cannot be read
 	 */

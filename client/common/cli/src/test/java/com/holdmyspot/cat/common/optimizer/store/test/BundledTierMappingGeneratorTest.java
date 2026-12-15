@@ -14,6 +14,7 @@ import com.holdmyspot.cat.common.optimizer.port.test.FakeRoleAgents;
 import com.holdmyspot.cat.common.optimizer.store.BundledTierMapping;
 import com.holdmyspot.cat.common.optimizer.store.BundledTierMappingGenerator;
 import com.holdmyspot.cat.common.optimizer.store.BundledTierMappingJson;
+import com.holdmyspot.cat.common.optimizer.store.ResolvedModel;
 import com.holdmyspot.cat.common.optimizer.store.TierMappingDigests;
 
 import java.io.IOException;
@@ -21,8 +22,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -138,6 +142,129 @@ public final class BundledTierMappingGeneratorTest
 			requireThat(bundled.definitions(), "definitions").isEqualTo(TierMappingDigests.definitionDigests(folder, "md"));
 			requireThat(bundled.prompts(), "prompts").isEqualTo(TierMappingDigests.promptDigests());
 			requireThat(TierMappingDigests.staleness(bundled, folder, "md"), "staleness").isEmpty();
+		}
+	}
+
+	/**
+	 * The mapping records the model and the effort that the harness reported for the tier that each problem type
+	 * passed at, once for each tier agent, so that a later session on another model can be noticed.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the generator is interrupted
+	 */
+	@Test
+	public void bundleRecordsTheObservedModels() throws IOException, InterruptedException
+	{
+		// Requirement: R-I197
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path folder = cleanup.add(Files.createTempDirectory("agents"));
+			writeDefinitions(folder);
+			FakeRoleAgents agents = agents();
+
+			BundledTierMapping bundled = BundledTierMappingGenerator.generate(HARNESS, problemType ->
+			{
+				AgentTier tier = AgentTier.LOW;
+				if (problemType == TierProblemType.BLOCKING)
+					tier = AgentTier.MEDIUM;
+				String model = "concrete-" + problemType.role().agentName(tier);
+				return TierMappingFixture.observedEntry(HARNESS, cases(problemType), tier, agents, model, "high");
+			}, folder, "md");
+
+			requireThat(bundled.resolved(RoleAgent.ASSERTION_LINTER, AgentTier.LOW), "linterLow").
+				isEqualTo(Optional.of(new ResolvedModel("concrete-assertion-linter-low", "high")));
+			requireThat(bundled.resolved(RoleAgent.TRIAL_FAILURE_CLASSIFIER, AgentTier.LOW), "classifierLow").
+				isEqualTo(Optional.of(new ResolvedModel("concrete-trial-failure-classifier-low", "high")));
+			requireThat(bundled.resolved(RoleAgent.TRIAL_FAILURE_CLASSIFIER, AgentTier.MEDIUM), "classifierMedium").
+				isEqualTo(Optional.of(new ResolvedModel("concrete-trial-failure-classifier-medium", "high")));
+			requireThat(bundled.resolved(RoleAgent.ASSERTION_LINTER, AgentTier.HIGH), "unused").
+				isEqualTo(Optional.empty());
+			requireThat(bundled.models().keySet(), "recordedAgents").isEqualTo(Set.of("assertion-linter-low",
+				"trial-failure-classifier-low", "trial-failure-classifier-medium"));
+			requireThat(TierMappingDigests.staleness(bundled, folder, "md"), "staleness").isEmpty();
+		}
+	}
+
+	/**
+	 * A tier whose sessions the harness reported no model for has no recorded model, and the mapping is still bundled.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the generator is interrupted
+	 */
+	@Test
+	public void unobservedTierIsLeftUnrecorded() throws IOException, InterruptedException
+	{
+		// Requirement: R-I197
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path folder = cleanup.add(Files.createTempDirectory("agents"));
+			writeDefinitions(folder);
+			FakeRoleAgents agents = agents();
+
+			BundledTierMapping bundled = BundledTierMappingGenerator.generate(HARNESS, problemType ->
+				passed(problemType, AgentTier.LOW, agents), folder, "md");
+
+			requireThat(bundled.missing(), "missing").isEmpty();
+			requireThat(bundled.models(), "models").isEmpty();
+		}
+	}
+
+	/**
+	 * Two problem types of one agent whose tier's sessions ran on different models cannot both describe the tier, so the
+	 * generator writes no mapping and names the agent and both models.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void disagreeingModelsRefuseTheBundle() throws IOException
+	{
+		// Requirement: R-I197
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path folder = cleanup.add(Files.createTempDirectory("agents"));
+			writeDefinitions(folder);
+			FakeRoleAgents agents = agents();
+
+			IOException thrown = expectThrows(IOException.class, () -> BundledTierMappingGenerator.generate(HARNESS,
+				problemType ->
+				{
+					String model = "concrete-a";
+					if (problemType == TierProblemType.ACTION_DECIDABLE_BY_TOOL)
+						model = "concrete-b";
+					return TierMappingFixture.observedEntry(HARNESS, cases(problemType), AgentTier.LOW, agents, model,
+						null);
+				}, folder, "md"));
+
+			requireThat(thrown.getMessage(), "message").contains("assertion-linter-low").contains("concrete-a").
+				contains("concrete-b");
+		}
+	}
+
+	/**
+	 * A problem type that is kept from an earlier measurement was not observed, so the agent that only kept problem types
+	 * use has no recorded model, while an agent that a measured problem type used keeps its model.
+	 *
+	 * @throws IOException          if the test directory cannot be used
+	 * @throws InterruptedException if the generator is interrupted
+	 */
+	@Test
+	public void keptProblemTypesRecordNoModel() throws IOException, InterruptedException
+	{
+		// Requirement: R-I197
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path folder = cleanup.add(Files.createTempDirectory("agents"));
+			writeDefinitions(folder);
+			FakeRoleAgents agents = agents();
+			Map<TierProblemType, AgentTier> kept = new EnumMap<>(TierProblemType.class);
+			for (TierProblemType problemType : TierProblemType.of(RoleAgent.TRIAL_FAILURE_CLASSIFIER))
+				kept.put(problemType, AgentTier.LOW);
+
+			BundledTierMapping bundled = BundledTierMappingGenerator.generate(HARNESS, kept, problemType ->
+				TierMappingFixture.observedEntry(HARNESS, cases(problemType), AgentTier.LOW, agents, "concrete", null),
+				folder, "md");
+
+			requireThat(bundled.models().keySet(), "recordedAgents").isEqualTo(Set.of("assertion-linter-low"));
 		}
 	}
 

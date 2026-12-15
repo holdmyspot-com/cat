@@ -102,12 +102,15 @@ public final class BundledTierMappingFilesTest
 			requireThat(stream, "schema").isNotNull();
 			schema = JSON.readTree(stream);
 		}
-		JsonNode document = BundledTierMappingJson.write(JSON, BundledTierMappingTest.complete());
+		JsonNode document = BundledTierMappingJson.write(JSON, BundledTierMappingTest.completeWithModels());
+		// A mapping generated before the models were recorded lacks them, so the schema does not require them
+		Set<String> required = fieldNames(document);
+		required.remove("resolved_models");
 
 		requireThat(schema.path("additionalProperties").asBoolean(true), "additionalProperties").isFalse();
-		requireThat(names(schema.path("required")), "required").isEqualTo(fieldNames(document));
+		requireThat(names(schema.path("required")), "required").isEqualTo(required);
 		requireThat(fieldNames(schema.path("properties")), "properties").isEqualTo(fieldNames(document));
-		for (String array : List.of("entries", "definition_digests", "prompt_digests"))
+		for (String array : List.of("entries", "definition_digests", "prompt_digests", "resolved_models"))
 		{
 			JsonNode items = schema.path("properties").path(array).path("items");
 			requireThat(items.path("additionalProperties").asBoolean(true), array + "AdditionalProperties").isFalse();

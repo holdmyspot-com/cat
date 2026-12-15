@@ -182,8 +182,8 @@ final class ScriptedTiers
 				answer = problemType.otherAnswer();
 		}
 		Path none = Path.of("none");
-		return new SessionResult.Completed(none, List.of(List.of(answer)), none, none, request.profile().model(), null,
-			null, List.of(), "none", List.of());
+		return new SessionResult.Completed(none, List.of(List.of(answer)), none, none, request.profile().model(),
+			request.profile().effort(), null, List.of(), "none", List.of());
 	}
 
 	/**
