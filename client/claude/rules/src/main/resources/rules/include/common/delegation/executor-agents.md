@@ -16,4 +16,4 @@ questions select the tier; the table names what Claude Code runs for it.
 | `low` | Question 1 yes | `haiku` | `medium` | Apply a ready patch to three named files |
 | `medium` | Question 1 no, question 2 yes | `sonnet` | `medium` | Update every caller of a decided interface |
 | `high` | Questions 1 and 2 no, question 3 yes | `sonnet` | `high` | Add an option whose output and test cases the contract lists |
-| `xhigh` | Questions 1, 2 and 3 no | `fable` | `high` | Make eviction safe when a read races a write and no test reproduces the race |
+| `xhigh` | Questions 1, 2 and 3 no | `opus` | `high` | Make eviction safe when a read races a write and no test reproduces the race |

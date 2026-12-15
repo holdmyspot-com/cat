@@ -1,7 +1,7 @@
 ---
 name: assertion-evaluator-xhigh
 description: "Xhigh-tier CAT assertion evaluator of one trial against one assertion."
-model: fable
+model: opus
 effort: high
 tools: Read, Grep, Glob
 ---
