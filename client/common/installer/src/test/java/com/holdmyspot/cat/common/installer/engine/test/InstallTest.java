@@ -100,6 +100,33 @@ public final class InstallTest
 	}
 
 	/**
+	 * An install on a platform for which the release publishes no plugin, such as macOS while its builds are disabled,
+	 * is refused with a message that says that the release has no plugin for the platform, and installs nothing.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if the test policy is invalid
+	 */
+	@Test
+	public void refusesPlatformThatReleaseDoesNotPublish() throws IOException, TrustException
+	{
+		// Requirement: R-I189
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			EngineFixture fixture = new EngineFixture(cleanup.add(testDirectory("install-no-platform-")),
+				new ReleaseCatalog("1.1", NO_MIGRATION));
+
+			UpdateResult result = fixture.macosEngine().install("v1.1",
+				fixture.request(Files.createDirectories(fixture.root.resolve("download/plugin"))));
+
+			requireThat(result.result(), "result").withContext(result.message(), "message").
+				isEqualTo(Result.REFUSED);
+			requireThat(result.message(), "message").isEqualTo(
+				"The approved release has no plugin for this harness and platform.");
+			requireThat(fixture.provider.installed(fixture.home).version(), "installed").isEqualTo(Optional.empty());
+		}
+	}
+
+	/**
 	 * An update that needs a change that the user does not allow changes nothing, and its refusal is the question
 	 * that the integration asked, so that the user can decide.
 	 *

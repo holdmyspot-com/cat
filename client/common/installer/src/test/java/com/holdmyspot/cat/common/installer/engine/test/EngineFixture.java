@@ -369,6 +369,19 @@ final class EngineFixture
 	}
 
 	/**
+	 * Returns the engine of the harness for the platform that Apple silicon Macs run on.
+	 *
+	 * @return the engine
+	 * @throws TrustException if the test policy is invalid
+	 */
+	UpdateEngine macosEngine() throws TrustException
+	{
+		return engine("macos-arm64", catalog.source(), Clock.systemUTC(), interval -> () ->
+		{
+		}, Duration.ZERO, () -> false);
+	}
+
+	/**
 	 * Returns an engine of the harness over its catalog for a platform.
 	 *
 	 * @param platform  the release platform identifier
