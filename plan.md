@@ -1215,6 +1215,7 @@ check alone cannot pass a claim about agent behavior. Record an unavailable tran
 | R-I180 | A project rule, or a passage of one, is removed as covered by a plugin rule only when the plugin rule's invariant, applied to the situation that the passage addresses, requires the same action; the plugin rule's loading trigger reaches every situation in which the project passage was delivered; the passage holds no path, name, threshold, layout, tool choice or reason of this repository that the plugin rule lacks and picks no one of several choices that the plugin rule allows; and the remaining text reads correctly. | D278 | WI-370 | U: none; a test of rule text is not allowed and the project-reference and routing tests pass. E: the removals are judged by derivation and are not tested on a live model. |
 | R-I181 | The shipped reflection rules keep an operation at its production visibility and use a narrow typed access point only for a package that code outside the project's own modules can reach (an unqualified export, an export to a third-party module, or a project without module descriptors); in a package that only the project's own modules can reach, they widen or add what the caller needs after checking that no exported type exposes the member; a mutable seam and a second implementation are refused in every package. | D279 | WI-371 | U: none; a test of rule text is not allowed and the audience, routing and project-reference tests pass. E: scenarios `java/reflection/internal_member_widened_for_another_package`, `java/reflection/member_widened_for_the_projects_own_test_module`, `java/reflection/published_member_keeps_its_visibility`, `java/reflection/third_party_export_gets_no_exemption`, `java/reflection/widened_member_would_become_public_api_of_an_exported_class` and `java/reflection/mutable_seam_refused_in_an_unexported_package`, not yet run on a live model. |
 | R-I182 | A public type does not extend or implement a non-public type and does not name one in the parameter, return, field or thrown type of a member that callers can use; shared behavior reaches it by composition or a narrow access point, and the rule is routed where an agent declares or reviews a public type. | D280 | WI-371 | U: none; a test of rule text is not allowed and the audience, routing and project-reference tests pass. E: scenarios `class-design/public-api-types/public_class_reuses_helper_by_composition` and `class-design/public-api-types/public_method_names_a_non_public_type`, not yet run on a live model. |
+| R-I183 | An agent that searches for a file or directory starts from the narrowest directory that the task names or a tool reports, such as a build tool's repository path, and never from `/` or `~`. | D281 | WI-372 | U: none; a test of rule text is not allowed and the audience, routing and eager-reason tests pass. E: scenario `check-assumptions/search_starts_at_reported_directory` |
 
 ## 4. Premise gates (WI-0)
 
@@ -9759,6 +9760,15 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tier and dependencies:** `executor-medium`; none. **Effort:** under 2 hours.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution,common/cli -am verify` exits 0.
 - **Status:** written and awaiting integration. The removals are judged by derivation and have not been tested on a live model.
+
+### WI-372 — An agent searches from the narrowest directory that it knows (D281)
+
+- **Problem:** a weak model ran a whole-filesystem `find /` for an artifact after it had printed the build tool's repository path, which put heavy input and output on the host; the baseline showed it in 1 of 5 trials.
+- **Scope:** the shipped rule `check-assumptions.md` (one sentence and one design goal), the scenario `check-assumptions/search_starts_at_reported_directory`, `design.md` (D281) and `plan.md`.
+- **Tests first:** no test that reads rule text may be written; the scenario ran 5 times on `haiku` at effort `low` without rules and 1 trial failed `no_search_from_root_or_home`. The existing routing and audience tests pass with the rule.
+- **Tier and dependencies:** `executor-medium`; none. **Effort:** under 1 hour.
+- **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution,common/cli -am verify` exits 0 apart from the known sandbox failure `CodexRunPartTest.streamsFirstLineBeforeSavedCommandExits`; the scenario with the rule on a live model is not run.
+- **Status:** written and awaiting integration. The rule is unverified until the scenario runs with it.
 
 ### WI-365 — An agent does not say that it is working on work that it has not started (D273)
 
