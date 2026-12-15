@@ -8,6 +8,8 @@
 - Follow incremental success with verification of the same revision from a clean start before claiming the build passes.
 - Let each run of a failing build show new information, by fixing every error that a run reports before the next run
 	and by collecting missing diagnostics once instead of guessing.
+- Keep the output of routine builds out of the agent's context, and get full output only for a diagnostic need that
+	quiet output left unmet.
 - Fail a CI run in minutes on a defect that a cheap check catches, instead of after its expensive build steps.
 
 ## Guidance
@@ -31,9 +33,15 @@ build steps, or in a fast job that the expensive jobs depend on, so a defect the
 
 When a build run fails with errors, read every error that its output reports and fix all of them before running the
 build again; an error that only follows from an earlier one needs no fix of its own. A run after each single fix repeats
-the whole build time and shows nothing new about the errors already listed. When quiet output ends without the
-information needed to choose the next action, rerun the same command once with the tool's normal output to collect the
-missing diagnostics instead of guessing.
+the whole build time and shows nothing new about the errors already listed.
+
+Run a routine build, test run, package or verification in the build tool's quiet mode, the setting that prints errors
+and failures but not progress, such as a `-q` or `--quiet` flag. Use the tool's normal output in only three cases.
+First, when quiet output ends without the information needed to choose the next action: rerun the same command once
+with normal output to collect the missing diagnostics instead of guessing. Second, when the user asks for it. Third,
+when a successful output that the task names is itself the required evidence; an exit status or an artifact is not such
+evidence. Quiet mode changes only how much the build prints: it never permits skipping a module, a test, a linter or
+another gate to reduce output. A tool that has no quiet mode runs with its normal output.
 
 Record each diagnostic stage's actual scope and result; neither a subset pass nor a cached full pass replaces required
 clean full acceptance. A small stage may prove workflow behavior without producing artifacts reusable under the full
