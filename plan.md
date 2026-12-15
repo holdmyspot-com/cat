@@ -9715,7 +9715,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** no test that reads rule text may be written; the scenario was not run on `haiku` because the request server did not serve the session. The existing routing and audience tests pass with the rule.
 - **Tier and dependencies:** `executor-medium`; none. **Effort:** under 1 hour.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution,common/cli -am verify` exits 0 apart from the known sandbox failure `CodexRunPartTest.streamsFirstLineBeforeSavedCommandExits`; the scenario on a live model is not run.
-- **Status:** written and awaiting integration. The rule is unverified until the scenario runs, with and without it.
+- **Status:** written and awaiting integration. The baseline without rules ran 5 trials (2 recovered only after a failed run, 1 never ran the dependent module, 2 included the upstream module at once); the arm with the rule has not run.
 
 ### WI-373 — Every trial runs under a hard time limit that a scenario can override (user instruction, 2026-12-15, D282)
 
