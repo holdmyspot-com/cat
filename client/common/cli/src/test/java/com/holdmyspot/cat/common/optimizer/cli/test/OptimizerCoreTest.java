@@ -1262,6 +1262,8 @@ public final class OptimizerCoreTest
 			Repository repository = repository(scope, _ -> derivation(_ ->
 			{
 			}));
+			// This test is about the selection step itself, so the start must run it, not find it recorded
+			repository.recordedSelection().set(false);
 
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 
@@ -1317,6 +1319,7 @@ public final class OptimizerCoreTest
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
 			Repository repository = repository(scope, _ -> author);
+			repository.recordedSelection().set(false);
 
 			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
 
@@ -1328,6 +1331,61 @@ public final class OptimizerCoreTest
 				withContext(producedFile, "replaceTheResourceWithThisFile").isNotEmpty().
 				isEqualTo(RecordedEvaluatorSelections.read(resource, JSON, scope));
 		}
+	}
+
+	/**
+	 * Verifies that a campaign that starts on a contract author output with recorded evaluator selections finds each
+	 * assertion's selection valid: the start runs no session of evaluator selection, keeps the recorded selections as
+	 * they are, and confirmation records the evaluator that each one certified.
+	 *
+	 * @param description what the output holds
+	 * @param resource    the resource that holds the recorded selections
+	 * @param author      the contract author's output
+	 * @throws Exception if the campaign cannot start or confirm
+	 */
+	@Test(dataProvider = "recordedSelections")
+	public void recordedSelectionRunsNoSelectionSession(String description, String resource, String author)
+		throws Exception
+	{
+		// Requirement: R-I195
+		try (TemporaryDirectories scope = new TemporaryDirectories())
+		{
+			Repository repository = repository(scope, _ -> author);
+
+			String id = repository.core().start(Path.of("CLAUDE.md")).status().campaignId();
+
+			requireThat(repository.sessions().requests().stream().filter(OptimizerCoreTest::isSelectionSession).count(),
+				description + "-selectionSessions").isEqualTo(0L);
+			List<RecordedSelection> recorded = RecordedEvaluatorSelections.read(resource, JSON, scope);
+			requireThat(selections(repository, id).read(), description + "-kept").isNotEmpty().isEqualTo(recorded);
+			repository.core().approve(id, PromptCertificationScope.LATEST_VERSIONS);
+			Contract confirmed = repository.load(id).contract();
+			for (RecordedSelection selection : recorded)
+			{
+				requireThat(confirmed.evaluatorSetting(selection.harness(), selection.testId(), selection.assertionId()).
+					orElseThrow().resolution(), description + "-" + selection.assertionId() + "-evaluator").
+					isEqualTo(selection.resolution());
+			}
+		}
+	}
+
+	/**
+	 * Indicates whether a session belongs to evaluator selection: the contract author's sessions that write the
+	 * assertion tuning and certification trials, the altered texts and the rewrites, and the assertion evaluators that
+	 * decide those trials.
+	 *
+	 * @param request the session's request
+	 * @return {@code true} for a session of evaluator selection
+	 */
+	private static boolean isSelectionSession(SessionRequest request)
+	{
+		return switch (request.role())
+		{
+			case ALTERED_TEXT_AUTHOR, ASSERTION_REWRITER -> true;
+			case EVALUATOR_TRIALS_AUTHOR -> request.turns().getFirst().contains("### Assertion");
+			case EVALUATOR -> EvaluatorSelectionScript.decidesTrial(request.turns().getFirst());
+			default -> false;
+		};
 	}
 
 	/**
@@ -2692,11 +2750,16 @@ public final class OptimizerCoreTest
 	 * @param selectionEnd how a contract author session of evaluator selection ends instead of completing, by the
 	 *   session's position among all such sessions that the script started, counted from 0; {@code null} lets the
 	 *   session complete
+	 * @param recordedSelection {@code true} while a campaign whose contract author output has recorded evaluator
+	 *   selections (see {@link RecordedEvaluatorSelections}) starts with them already in its directory, so that the
+	 *   start runs no session of evaluator selection; {@code false} for a test of what the selection step does, which
+	 *   needs the real step to run. It has no effect while {@code selection} is {@code false}, which leaves every
+	 *   assertion without a selection
 	 */
 	private record Repository(Path root, TestOptimizerCommandScope<FakeSessionPort> scope, SessionScript sessions,
 		OptimizerCore core, AtomicReference<IntFunction<SessionResult>> trialEnd,
 		AtomicReference<IntFunction<SessionResult>> authorEnd, AtomicBoolean selection,
-		AtomicReference<IntFunction<SessionResult>> selectionEnd)
+		AtomicReference<IntFunction<SessionResult>> selectionEnd, AtomicBoolean recordedSelection)
 	{
 		/**
 		 * Returns the forks.
@@ -2904,6 +2967,8 @@ public final class OptimizerCoreTest
 		AtomicBoolean selection = new AtomicBoolean(true);
 		AtomicReference<IntFunction<SessionResult>> selectionEnd = new AtomicReference<>(_ -> null);
 		AtomicInteger selectionAuthors = new AtomicInteger();
+		AtomicBoolean recordedSelection = new AtomicBoolean(true);
+		AtomicReference<TestOptimizerCommandScope<FakeSessionPort>> started = new AtomicReference<>();
 		EvaluatorSelectionScript selecting = new EvaluatorSelectionScript(JSON);
 		Function<SessionRequest, SessionResult> script = request -> switch (request.role())
 		{
@@ -2917,8 +2982,13 @@ public final class OptimizerCoreTest
 				SessionResult ended = authorEnd.get().apply(number);
 				if (ended != null)
 					yield ended;
-				yield Objects.requireNonNullElseGet(contractAuthorEnd, () -> contractAuthorResult(request, scratch,
-					transcript, initialProject, contractAuthor.apply(number)));
+				yield Objects.requireNonNullElseGet(contractAuthorEnd, () ->
+				{
+					String output = contractAuthor.apply(number);
+					if (recordedSelection.get() && selection.get())
+						recordSelection(started.get(), request.source(), output);
+					return contractAuthorResult(request, scratch, transcript, initialProject, output);
+				});
 			}
 			case TRIAL ->
 			{
@@ -2986,10 +3056,11 @@ public final class OptimizerCoreTest
 			}
 		}
 		scope.add(command.home());
+		started.set(command);
 		// A harness defines all four assertion evaluator agents, so that evaluator selection can run
 		defineCheaperTiers(command.evaluatorTiers());
 		return new Repository(root, command, sessions.get(), new OptimizerCore(command), trialEnd,
-			authorEnd, selection, selectionEnd);
+			authorEnd, selection, selectionEnd, recordedSelection);
 	}
 
 	/**
@@ -4417,6 +4488,8 @@ public final class OptimizerCoreTest
 		try (TemporaryDirectories scope = new TemporaryDirectories())
 		{
 			Repository repository = repository(scope, _ -> singleTestDerivation());
+			// The test asserts that the selection step runs sessions, so the start must not skip it
+			repository.recordedSelection().set(false);
 			FakeRoleAgents agents = repository.scope().roleAgents();
 			for (AgentTier tier : AgentTier.values())
 			{
@@ -5861,7 +5934,7 @@ public final class OptimizerCoreTest
 			requireThat(repository.sessions().requests(SessionRole.TRIAL).size(), "ownerTrials").isGreaterThan(20);
 			Repository reopened = new Repository(repository.root(), repository.scope(), repository.sessions(),
 				new OptimizerCore(repository.scope()), repository.trialEnd(), repository.authorEnd(), repository.selection(),
-				repository.selectionEnd());
+				repository.selectionEnd(), repository.recordedSelection());
 			resumeSharedCampaign(reopened, target, peer, measured);
 			sharedTrialPlugins(reopened, peer, id);
 			peer.port().sessionEnvironmentVersion(peer.port().sessionEnvironmentVersion() + 1);
@@ -5919,7 +5992,7 @@ public final class OptimizerCoreTest
 
 			Repository reopened = new Repository(repository.root(), repository.scope(), repository.sessions(),
 				new OptimizerCore(repository.scope()), repository.trialEnd(), repository.authorEnd(), repository.selection(),
-				repository.selectionEnd());
+				repository.selectionEnd(), repository.recordedSelection());
 			resumeSharedCampaign(reopened, target, peer, campaign);
 			requireThat(JSON.readTree(Files.readString(pilotFile)), "resumedPilot").isEqualTo(pilots);
 			output(reopened, List.of("approve", id));

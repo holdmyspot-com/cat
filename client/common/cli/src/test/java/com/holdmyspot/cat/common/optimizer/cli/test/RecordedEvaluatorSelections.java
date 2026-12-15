@@ -7,13 +7,17 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.optimizer.proposal.RecordedSelection;
 import com.holdmyspot.cat.common.optimizer.proposal.SelectionFile;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * The evaluator selections that a campaign records when it starts on one of the contract author outputs of
@@ -44,6 +48,56 @@ final class RecordedEvaluatorSelections
 	 */
 	private RecordedEvaluatorSelections()
 	{
+	}
+
+	/**
+	 * Records, in a campaign's directory, the evaluator selections that fit a contract author output: those of the
+	 * resource whose prompt tests are the output's, so that a start on the output finds each assertion's selection
+	 * valid. Nothing is written if no resource fits, if the output is no JSON, or if the campaign's directory already
+	 * holds selections.
+	 * <p>
+	 * A recorded selection is valid only while its assertion's identity is the one that it recorded, so an output that
+	 * edits an assertion that a resource records gets selection for that assertion alone, from the real step.
+	 *
+	 * @param output   the contract author's output
+	 * @param campaign the campaign's directory
+	 * @param json     the JSON mapper
+	 * @return {@code true} if selections were recorded
+	 * @throws NullPointerException if an argument is null
+	 * @throws IOException          if a resource cannot be read or the campaign's directory cannot be written
+	 */
+	static boolean record(String output, Path campaign, JsonMapper json) throws IOException
+	{
+		requireThat(output, "output").isNotNull();
+		requireThat(campaign, "campaign").isNotNull();
+		requireThat(json, "json").isNotNull();
+		Path file = campaign.resolve(SelectionFile.NAME);
+		if (Files.exists(file))
+			return false;
+		Set<String> tests = new HashSet<>();
+		try
+		{
+			for (JsonNode test : json.readTree(output).path("tests"))
+				tests.add(test.path("id").asString());
+		}
+		catch (JacksonException _)
+		{
+			// A test that makes the contract author answer with text that is no derivation has no selections to record
+			return false;
+		}
+		for (String resource : List.of(THREE_TESTS, ONE_TEST))
+		{
+			String text = text(resource);
+			Set<String> recorded = new HashSet<>();
+			for (JsonNode selection : json.readTree(text).path("selections"))
+				recorded.add(selection.path("test_id").asString());
+			if (recorded.equals(tests))
+			{
+				Files.writeString(file, text, UTF_8);
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
