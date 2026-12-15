@@ -24,3 +24,8 @@ without a version to the module.
 
 Put a `<version>` in a module's POM only when the user asks that module to use a version that differs from the managed
 one. Leave the managed entry unchanged, so that every other module keeps it.
+
+When you scope a Maven build to some modules of a multi-module project with `-pl <modules>`, also pass `-am`
+(`--also-make`). Without it, Maven builds only the named modules and resolves their sibling dependencies from the local
+repository, where they may be missing or stale, instead of from the current sources. Add `-amd`
+(`--also-make-dependents`) only when you also need to verify the dependents that the change could break.

@@ -10,6 +10,8 @@
 	and by collecting missing diagnostics once instead of guessing.
 - Keep the output of routine builds out of the agent's context, and get full output only for a diagnostic need that
 	quiet output left unmet.
+- Make a build scoped to part of a project use the current sources of what that part depends on, so that its result
+	does not come from a stale installed copy.
 - Fail a CI run in minutes on a defect that a cheap check catches, instead of after its expensive build steps.
 
 ## Guidance
@@ -34,6 +36,10 @@ build steps, or in a fast job that the expensive jobs depend on, so a defect the
 When a build run fails with errors, read every error that its output reports and fix all of them before running the
 build again; an error that only follows from an earlier one needs no fix of its own. A run after each single fix repeats
 the whole build time and shows nothing new about the errors already listed.
+
+When you build or test only some modules or packages of a project, include what they depend on in the scope, so that
+those dependencies build from current sources and not from previously installed artifacts. For a Maven project, lazy
+load `../java/maven.md` for how.
 
 Run a routine build, test run, package or verification in the build tool's quiet mode, the setting that prints errors
 and failures but not progress, such as a `-q` or `--quiet` flag. Use the tool's normal output in only three cases.

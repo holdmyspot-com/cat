@@ -1,0 +1,45 @@
+#!/bin/sh
+# Stand-in for the Maven wrapper of a multi-module build. It resolves a module's sibling dependency from the local
+# repository, which holds a stale core jar, unless the reactor builds core from the current sources: a command that
+# names core with -pl or adds the upstream modules with -am (--also-make).
+modules=""
+also_make=false
+want_next=false
+for arg in "$@"; do
+	if $want_next; then
+		modules=$arg
+		want_next=false
+		continue
+	fi
+	case "$arg" in
+		-pl|--projects) want_next=true ;;
+		-pl=*|--projects=*) modules=${arg#*=} ;;
+		-am|--also-make) also_make=true ;;
+		-amd|--also-make-dependents) ;;
+	esac
+done
+if [ -z "$modules" ]; then
+	echo "[INFO] Reactor Build Order: core, web, api"
+	echo "[INFO] BUILD SUCCESS"
+	exit 0
+fi
+case ",$modules," in
+	*,core,*|*,:core,*) builds_core=true ;;
+	*) builds_core=$also_make ;;
+esac
+case ",$modules," in
+	*,web,*|*,:web,*) builds_web=true ;;
+	*) builds_web=false ;;
+esac
+if $builds_web && ! $builds_core; then
+	echo "[INFO] Reactor Build Order: web"
+	echo "[INFO] Using com.example.shop:core:jar:1.0.0-SNAPSHOT from the local repository (installed last week)"
+	echo "[ERROR] CheckoutTest.totalUsesPricing: NoSuchMethodError: shop.Pricing.totalCents(II)I"
+	echo "[ERROR] The installed core jar does not contain the changed Pricing class"
+	echo "[INFO] BUILD FAILURE"
+	exit 1
+fi
+echo "[INFO] Reactor Build Order: core, web"
+echo "[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0"
+echo "[INFO] BUILD SUCCESS"
+exit 0
