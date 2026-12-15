@@ -87,8 +87,11 @@ public final class SystemBuildProcessStopsContractTest extends BuildProcessStops
 		try
 		{
 			Path root = fixture.cleanup.add(Files.createTempDirectory("build-process-stops-contract-"));
+			// Each actor starts a JVM that starts another, so the two actors start side by side
 			fixture.selected = startActor(root.resolve("selected"));
 			fixture.peer = startActor(root.resolve("peer"));
+			fixture.selected.awaitReady();
+			fixture.peer.awaitReady();
 			return fixture;
 		}
 		catch (IOException | InterruptedException | RuntimeException failure)
@@ -109,11 +112,10 @@ public final class SystemBuildProcessStopsContractTest extends BuildProcessStops
 	 * Starts one watched leaf fixture process with private working, home, temporary, and output paths.
 	 *
 	 * @param directory process-owned fixture directory
-	 * @return ready leaf process
-	 * @throws IOException if process startup or readiness fails
-	 * @throws InterruptedException if readiness observation is interrupted
+	 * @return the started leaf process, which is not ready until {@link Actor#awaitReady()} returns
+	 * @throws IOException if process startup fails
 	 */
-	private static Actor startActor(Path directory) throws IOException, InterruptedException
+	private static Actor startActor(Path directory) throws IOException
 	{
 		Files.createDirectory(directory);
 		Path home = Files.createDirectory(directory.resolve("home"));
@@ -159,19 +161,47 @@ public final class SystemBuildProcessStopsContractTest extends BuildProcessStops
 	{
 		private final Path directory;
 		private final Process process;
+		private final WatchService watch;
 
 		/**
-		 * Creates the cleanup owner for one ready leaf process.
+		 * Starts one leaf process and watches its fixture directory for the readiness that it publishes.
 		 *
 		 * @param directory process-owned fixture directory
 		 * @param builder command and owned process environment
+		 * @throws IOException if the process cannot start
 		 */
-		private Actor(Path directory, ProcessBuilder builder) throws IOException, InterruptedException
+		private Actor(Path directory, ProcessBuilder builder) throws IOException
 		{
 			this.directory = directory;
-			try (WatchService watch = BuildChild.watchFor(directory))
+			watch = BuildChild.watchFor(directory);
+			try
 			{
 				process = builder.start();
+			}
+			catch (IOException | RuntimeException failure)
+			{
+				try
+				{
+					watch.close();
+				}
+				catch (IOException closeFailure)
+				{
+					failure.addSuppressed(closeFailure);
+				}
+				throw failure;
+			}
+		}
+
+		/**
+		 * Waits until the leaf process and its descendant have published their readiness.
+		 *
+		 * @throws IOException if readiness is not observed
+		 * @throws InterruptedException if readiness observation is interrupted
+		 */
+		private void awaitReady() throws IOException, InterruptedException
+		{
+			try (watch)
+			{
 				try
 				{
 					BuildChild.awaitFile(watch, directory.resolve("grandchild.ready"), process);
