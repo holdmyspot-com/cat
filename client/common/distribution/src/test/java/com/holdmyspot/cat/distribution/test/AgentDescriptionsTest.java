@@ -45,6 +45,20 @@ public final class AgentDescriptionsTest
 	 */
 	private static final List<String> ROLE_FAMILIES = List.of("assertion-linter", "trial-failure-classifier");
 	/**
+	 * What a Claude agent's description adds when the agent reads and reports only, so that a parent that picks an
+	 * agent from the agent list gives a review and its fix to two different agents.
+	 */
+	private static final String READS_ONLY = "; it reads and reports only, with no tool that writes or runs. " +
+		"Launch it first for the review part of a job that also fixes what it finds, and launch an executor-* agent " +
+		"after it returns for the fix.";
+	/**
+	 * What a Claude executor agent's description adds, so that a parent that picks an agent from the agent list sends
+	 * only the fix to an executor.
+	 */
+	private static final String WRITES_AND_RUNS = "; it writes files and runs commands. Launch it only for the " +
+		"fix part of a job, after the review has returned the findings to apply, and never to review or to do the " +
+		"review and the fix together.";
+	/**
 	 * The shared body that an agent's wrapper includes.
 	 */
 	private static final Pattern BODY = Pattern.compile("<!-- cat:include common/([a-z-]+)\\.md -->");
@@ -75,8 +89,11 @@ public final class AgentDescriptionsTest
 				String definition = agents.get(name);
 				requireThat(definition, harness + "-" + name).isNotNull();
 				String capitalized = Character.toUpperCase(tier.charAt(0)) + tier.substring(1);
+				String expected = capitalized + "-tier CAT researcher of the web or a local codebase.";
+				if (harness.equals("claude"))
+					expected = capitalized + "-tier CAT researcher of the web or a local codebase" + READS_ONLY;
 				requireThat(description(definition, harness + "-" + name), harness + "-" + name + ".description").
-					isEqualTo(capitalized + "-tier CAT researcher of the web or a local codebase.");
+					isEqualTo(expected);
 			}
 		}
 	}
@@ -100,8 +117,11 @@ public final class AgentDescriptionsTest
 				String definition = agents.get(name);
 				requireThat(definition, harness + "-" + name).isNotNull();
 				String capitalized = Character.toUpperCase(tier.charAt(0)) + tier.substring(1);
+				String expected = capitalized + "-tier CAT design and plan drafter.";
+				if (harness.equals("claude"))
+					expected = capitalized + "-tier CAT design and plan drafter" + READS_ONLY;
 				requireThat(description(definition, harness + "-" + name), harness + "-" + name + ".description").
-					isEqualTo(capitalized + "-tier CAT design and plan drafter.");
+					isEqualTo(expected);
 				requireThat(definition, harness + "-" + name).contains("Drafter tier: " + tier + ".").
 					doesNotContain("Reviewer tier");
 			}
@@ -299,6 +319,34 @@ public final class AgentDescriptionsTest
 				boolean reviews = body.group(1).startsWith("stakeholder-");
 				requireThat(description(agent.getValue(), context).contains("reviewer"), context + ".reviewer").
 					withContext(body.group(1), "body").isEqualTo(reviews);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that each tier of the Claude executor agents and of the Claude reviewer agents says when to launch it:
+	 * an executor only for the fix of a job, after its review, and a reviewer first, for the review.
+	 *
+	 * @throws IOException        if an agent definition cannot be read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void claudeAgentsSayWhenToLaunch() throws IOException, URISyntaxException
+	{
+		Map<String, String> agents = agents("claude");
+		for (String tier : List.of("low", "medium", "high", "xhigh"))
+		{
+			String name = "executor-" + tier;
+			requireThat(description(agents.get(name), name), name + ".description").
+				endsWith(WRITES_AND_RUNS);
+		}
+		for (String family : List.of("requirements", "architecture", "business", "deployment", "design", "legal",
+			"performance", "security", "testing", "ux"))
+		{
+			for (String tier : List.of("low", "medium", "high"))
+			{
+				String name = family + "-" + tier;
+				requireThat(description(agents.get(name), name), name + ".description").endsWith(READS_ONLY);
 			}
 		}
 	}
