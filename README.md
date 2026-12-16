@@ -34,7 +34,8 @@ their changes easier to understand in review.
 	in later sessions.
 - **Use the coding harness you prefer.** CAT supports both Claude Code and Codex while keeping project guidance in one
 	place.
-- **Install with confidence.** CAT provides native distributions for supported Linux and macOS platforms, including
+- **Install with confidence.** CAT provides native distributions for Linux, macOS and Windows on x64 and ARM64
+	(Windows ARM64 runs the native ARM64 package, not the x64 one under emulation), including
 	authenticated routine updates and an uninstall path.
 
 > **Note: macOS builds are temporarily disabled.** GitHub's hosted macOS runners are not being assigned to jobs because

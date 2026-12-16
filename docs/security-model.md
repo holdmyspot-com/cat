@@ -784,7 +784,7 @@ requests elevation"
 	outside the session's folders through a file symlink or a junction.
 - Every observation above came from a command that `codex sandbox` ran under the profile of a session that CAT starts,
 	or from `codex exec` against a stub model, not from a session that CAT started.
-- Untested under `mxc`: a session that CAT starts, with its writes, reads, network and nested launches; `mxc` on x64 Windows, the only Windows platform CAT supports, because all the evidence above
+- Untested under `mxc`: a session that CAT starts, with its writes, reads, network and nested launches; `mxc` on x64 Windows, because all the evidence above
 	comes from ARM64; CAT's launchers and Java runtime running inside it, and the request server, which runs outside
 	the sandbox through the installer's rule; two sessions at once, a standard local user and the end
 	of the harness; which sandbox Codex applies

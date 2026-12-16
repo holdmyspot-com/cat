@@ -50,10 +50,11 @@ root is the user's goal statement and stays out of commits and releases.
 The user authorizes publishing a release whenever its Build has passed on every platform that the Build runs, without
 asking first (ruling of 2026-11-27). The question about files that the release leaves out still applies.
 
-While the macOS builds are disabled, those platforms are linux-x64, linux-arm64 and windows-x64, and releases ship
-without macOS packages (ruling of 2026-12-15). Restore macOS in January 2027, together with the Build's macOS matrix
-entries (see `${CAT_PROJECT_ROOT}/.cat/rules/include/build.md`): add `macos-x64` and `macos-arm64` to the platform list
-of `.github/scripts/release-packages.sh`, the one list that the Release workflow's checks and counts read.
+While the macOS builds are disabled, those platforms are linux-x64, linux-arm64, windows-x64 and windows-arm64, and
+releases ship without macOS packages (ruling of 2026-12-15). windows-arm64 is a native build on the `windows-11-arm`
+runner (ruling of 2026-12-15). Restore macOS in January 2027, together with the Build's macOS matrix entries (see
+`${CAT_PROJECT_ROOT}/.cat/rules/include/build.md`): add `macos-x64` and `macos-arm64` to the platform list of
+`.github/scripts/release-packages.sh`, the one list that the Release workflow's checks and counts read.
 
 The release tag is `v1.0`, which is also the name of the branch. To replace the published release of
 `holdmyspot-com/cat`:
@@ -69,9 +70,9 @@ The release tag is `v1.0`, which is also the name of the branch. To replace the 
 4. Wait for the run's usual length, about 6 minutes, then check its status once, or run
 	`gh run watch <id> --exit-status --interval 60`; its 3-second default trips GitHub's rate limit, and after a 403 you
 	stop until the reset time.
-5. Verify that the release holds 6 tarballs, a Claude and a Codex package each for linux-x64, linux-arm64 and
-	windows-x64, and a `SHA256SUMS.txt` of 6 lines. With the macOS platforms restored, it holds 10 tarballs and 10 lines,
-	which also include macos-x64 and macos-arm64.
+5. Verify that the release holds 8 tarballs, a Claude and a Codex package each for linux-x64, linux-arm64, windows-x64
+	and windows-arm64, and a `SHA256SUMS.txt` of 8 lines. With the macOS platforms restored, it holds 12 tarballs and 12
+	lines, which also include macos-x64 and macos-arm64.
 
 Push the branch as `git push origin HEAD:refs/heads/v1.0`: a bare `v1.0` refspec fails with "matches more than one"
 while a local tag of that name exists.

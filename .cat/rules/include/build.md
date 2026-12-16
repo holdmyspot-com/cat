@@ -56,8 +56,8 @@ its macOS runner capacity problem, whose jobs wait in the queue for hours and ar
 discussion is resolved, restore both matrix entries and add the two platforms to the platform list of
 `.github/scripts/release-packages.sh`, which the Release workflow reads, and if it is not, say so to the user.
 
-While they are disabled, the Build runs on linux-x64, linux-arm64 and windows-x64 only, so tests that only a macOS
-runner runs go unrun, and releases ship without macOS packages. Say so when reporting a Build result.
+While they are disabled, the Build runs on linux-x64, linux-arm64, windows-x64 and windows-arm64 only, so tests that
+only a macOS runner runs go unrun, and releases ship without macOS packages. Say so when reporting a Build result.
 
 ### Starting hosted builds
 
