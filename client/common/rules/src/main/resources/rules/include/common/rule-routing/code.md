@@ -38,6 +38,9 @@ either its type or an inference keyword such as `var` or `auto`, lazy load `../l
 When writing or changing code that passes a resource it created to a constructor, or a constructor that receives or
 creates a resource that must be released, lazy load `../construction-failure-cleanup.md`.
 
+When writing or changing a script, build step, or workflow definition that needs scratch space, staged files, or a
+backup, lazy load `../temporary-resources.md`.
+
 When creating, moving, or renaming a top-level implementation or test type, lazy load `../type-organization.md`.
 
 When writing or changing code that chooses between behaviours from a probe command's result, lazy load

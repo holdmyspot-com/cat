@@ -4,6 +4,8 @@
 
 - Ensure temporary files and directories have one bounded owner and are removed when their final owner is done.
 - Keep CAT-controlled temporary workflow state isolated under CAT_TEMP instead of a shared system temporary location.
+- Keep a script, build step, or workflow definition written for a project from choosing a temporary location of its own,
+  so that its caller decides where its temporary state goes.
 
 ## Guidance
 
@@ -23,6 +25,13 @@ not CAT workflow state may use the test framework's isolated temporary directory
 up. Classify by the resource's consumer, not by the source file that creates it: a unit-test fixture may use the test
 framework's directory, while a test that starts a CAT runner, harness, nested harness, or other CAT workflow must give
 that workflow a fresh CAT_TEMP child.
+
+A script, build step, or workflow definition that you write for a project, and that needs scratch space, staged
+files, or a backup, does not choose its own location for that temporary state. It takes the directory from its caller,
+as a required argument or from the CAT_TEMP value, and exits with a failure, before it changes anything, when it has no
+directory or the directory does not exist. That the script cannot know the session's directory is a reason to take the
+directory as an argument, not to give it a default of its own, such as a folder in the project, the operating system's
+temporary directory, or a cache folder. When you run the script, pass it a fresh child of CAT_TEMP.
 
 Do not rely on process exit, operating-system cleanup, a successful run, or an unspecified later operation to remove
 temporary state. A temporary resource may outlive its creator only through an explicit handoff that identifies the next

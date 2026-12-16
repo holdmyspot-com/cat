@@ -18,3 +18,6 @@ paths:
 
 When writing, changing, or reviewing Bash source code, including a function, a Bats test, or a Bats file, or documenting
 Bash functions, Bats tests, or Bash source code, lazy load `../include/bash/documentation.md`.
+
+When writing or changing a Bash script that needs scratch space, staged files, or a backup, lazy load
+`../include/common/temporary-resources.md`.
