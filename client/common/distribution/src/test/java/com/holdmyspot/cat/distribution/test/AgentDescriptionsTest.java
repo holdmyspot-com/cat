@@ -59,6 +59,16 @@ public final class AgentDescriptionsTest
 		"fix part of a job, after the review has returned the findings to apply, and never to review or to do the " +
 		"review and the fix together.";
 	/**
+	 * The rule that a Claude executor agent's description sends a parent to, so that a parent that picks an executor
+	 * from the agent list reads the questions that choose its tier before it launches one.
+	 */
+	private static final String TIER_QUESTIONS = "rules/include/common/delegation/executor-tier-questions.md";
+	/**
+	 * What a Claude executor agent's description ends with, after what it says about when to launch the agent.
+	 */
+	private static final String CHOOSE_TIER = " Before you choose an executor-* agent, lazy load `${CAT_PLUGIN_ROOT}/" +
+		TIER_QUESTIONS + "`.";
+	/**
 	 * The shared body that an agent's wrapper includes.
 	 */
 	private static final Pattern BODY = Pattern.compile("<!-- cat:include common/([a-z-]+)\\.md -->");
@@ -325,7 +335,8 @@ public final class AgentDescriptionsTest
 
 	/**
 	 * Verifies that each tier of the Claude executor agents and of the Claude reviewer agents says when to launch it:
-	 * an executor only for the fix of a job, after its review, and a reviewer first, for the review.
+	 * an executor only for the fix of a job, after its review, and a reviewer first, for the review. Each executor also
+	 * names the rule whose questions choose its tier, which a parent must read before it launches one.
 	 *
 	 * @throws IOException        if an agent definition cannot be read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -338,8 +349,10 @@ public final class AgentDescriptionsTest
 		{
 			String name = "executor-" + tier;
 			requireThat(description(agents.get(name), name), name + ".description").
-				endsWith(WRITES_AND_RUNS);
+				endsWith(WRITES_AND_RUNS + CHOOSE_TIER);
 		}
+		requireThat(AgentDescriptionsTest.class.getClassLoader().getResource(TIER_QUESTIONS), "tierQuestions").
+			isNotNull();
 		for (String family : List.of("requirements", "architecture", "business", "deployment", "design", "legal",
 			"performance", "security", "testing", "ux"))
 		{
