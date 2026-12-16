@@ -951,6 +951,10 @@ public final class Markdown
 				else
 					text.append(assertion.evaluatorReason());
 				text.append('\n');
+				if (assertion.rubric() != null)
+					text.append("    - Rubric: ").append(assertion.rubric()).append('\n');
+				if (assertion.decisionRule() != null)
+					text.append("    - Decision rule: ").append(assertion.decisionRule()).append('\n');
 				findings.stream().filter(finding -> warnsAbout(finding, assertion)).forEach(this::reviewWarning);
 				any = true;
 			}

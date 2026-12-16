@@ -99,6 +99,14 @@ public final class ProposalCheck
 	 */
 	private static final Pattern TEST_CASE_PATH = Pattern.compile("^\\.test_cases\\[(\\d+)](.*)$");
 	/**
+	 * The key of the criteria that an evaluator applies, to every assertion or to one.
+	 */
+	private static final String RUBRIC = "rubric";
+	/**
+	 * The key of when an evaluator passes and fails an assertion, for every assertion or for one.
+	 */
+	private static final String DECISION_RULE = "decision_rule";
+	/**
 	 * Matches the JSON path of an assertion of a completed prompt test: its index and the rest of the path.
 	 */
 	private static final Pattern ASSERTION_PATH = Pattern.compile("^\\.assertions\\[(\\d+)](.*)$");
@@ -212,6 +220,47 @@ public final class ProposalCheck
 			List<AssertionChecks.PreparedExample> examples)
 		{
 			this(proposal, problems, examples, Optional.empty());
+		}
+
+		/**
+		 * Returns this assessment of a proposal that its contract author wrote whole, which also refuses an evaluator
+		 * rubric or decision rule that names an assertion. Every evaluator session receives that text, also a session
+		 * that does not decide the named assertion. A test revision or a lint repair is not assessed this way, because
+		 * it cannot change the evaluator of the confirmed contract.
+		 *
+		 * @return the assessment with a problem for each evaluator text that names an assertion
+		 */
+		public Assessment asWholeProposal()
+		{
+			if (proposal.isEmpty())
+				return this;
+			Contract contract = proposal.get().contract();
+			Set<String> ids = new TreeSet<>();
+			for (PromptTest test : contract.tests())
+			{
+				for (Assertion assertion : test.allAssertions())
+					ids.add(assertion.id());
+			}
+			AssertionEvaluatorProfile evaluator = contract.evaluator();
+			List<String> found = new ArrayList<>(problems);
+			Map<String, String> textByName = new LinkedHashMap<>();
+			textByName.put(RUBRIC, evaluator.rubric());
+			textByName.put(DECISION_RULE, evaluator.decisionRule());
+			for (Map.Entry<String, String> text : textByName.entrySet())
+			{
+				Set<String> named = namedAssertions(text.getValue(), ids);
+				if (!named.isEmpty())
+				{
+					found.add("$.evaluator." + text.getKey() + ": the evaluator's " + text.getKey().replace('_', ' ') +
+						" names the assertions " + named + ", but every evaluator session receives it, also one that " +
+						"decides none of them. Keep in it only what applies to every evaluated assertion, and move " +
+						"what applies to one assertion to that assertion's own " + text.getKey() + " in its item of " +
+						"the test's assertions.");
+				}
+			}
+			if (found.size() == problems.size())
+				return this;
+			return new Assessment(proposal, found, examples, evaluatorInputs);
 		}
 
 		/**
@@ -344,15 +393,17 @@ public final class ProposalCheck
 	 *                                  whose scenario has no expected behavior or whose assertions it does not map
 	 *                                  one to one, leaves a bare expected outcome to an evaluator without a tool that
 	 *                                  checks the value, declares an assertion whose built-in tool needs exit statuses
-	 *                                  that the harness does not report, or breaks a rule of the contract model. The
-	 *                                  exception lists every problem found.
+	 *                                  that the harness does not report, names an assertion in the evaluator's rubric
+	 *                                  or decision rule, or breaks a rule of the contract model. The exception lists
+	 *                                  every problem found.
 	 * @throws UncheckedIOException     if a file cannot be read
 	 */
 	public DerivedProposal check(ObjectNode proposalFile, Path project, Path draft, String observedSources,
 		ProfileEvidence profiles, long salt) throws InvalidProposalException
 	{
 		requireThat(project, "project").isNotNull();
-		return inspect(proposalFile, project, draft, observedSources, profiles, salt, Map.of()).requireValid();
+		return inspect(proposalFile, project, draft, observedSources, profiles, salt, Map.of()).asWholeProposal().
+			requireValid();
 	}
 
 	/**
@@ -373,7 +424,8 @@ public final class ProposalCheck
 	 * @return the proposal, without derived sources and without its prompt tests' changes
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws InvalidProposalException if the proposal breaks a rule that
-	 *                                  {@link #check(ObjectNode, Path, Path, String, ProfileEvidence, long)} lists
+	 *                                  {@link #check(ObjectNode, Path, Path, String, ProfileEvidence, long)} lists,
+	 *                                  apart from naming an assertion in the evaluator's rubric or decision rule
 	 * @throws UncheckedIOException     if a file cannot be read
 	 */
 	public DerivedProposal check(ObjectNode proposalFile, Path project, Path draft, String observedSources,
@@ -922,6 +974,30 @@ public final class ProposalCheck
 			}
 		}
 		return refused;
+	}
+
+	/**
+	 * Returns the assertions that a text names. A text names an assertion when it holds the assertion's identifier as
+	 * a whole word, or in backticks for an identifier of one word, which prose may also use as a plain word.
+	 *
+	 * @param text the text
+	 * @param ids  the identifiers of the assertions
+	 * @return the identifiers that the text names, in order
+	 */
+	private static Set<String> namedAssertions(String text, Set<String> ids)
+	{
+		Set<String> named = new TreeSet<>();
+		for (String id : ids)
+		{
+			String pattern;
+			if (id.contains("_"))
+				pattern = "(?<![A-Za-z0-9_])" + Pattern.quote(id) + "(?![A-Za-z0-9_])";
+			else
+				pattern = "`" + Pattern.quote(id) + "`";
+			if (Pattern.compile(pattern).matcher(text).find())
+				named.add(id);
+		}
+		return named;
 	}
 
 	/**
@@ -1922,6 +1998,29 @@ public final class ProposalCheck
 						"what the agent does, needs both or is unclear");
 					continue;
 				}
+				JsonNode assertionItem = items.get(k);
+				if (!evaluated && (assertionItem.has(RUBRIC) || assertionItem.has(DECISION_RULE)))
+				{
+					problems.add(location + ".assertions[" + k + "]: the assertion `" + id + "` is decided by its tool, " +
+						"so no evaluator applies a rubric or a decision rule to it. Remove its rubric and decision_rule, " +
+						"or set its on_tool_failure to evaluator in " + scenarioFile + ".");
+					continue;
+				}
+				Set<String> others = new TreeSet<>(declared.keySet());
+				others.remove(id);
+				for (String criterion : List.of(RUBRIC, DECISION_RULE))
+				{
+					if (!assertionItem.has(criterion))
+						continue;
+					Set<String> named = namedAssertions(assertionItem.get(criterion).asString(), others);
+					if (!named.isEmpty())
+					{
+						problems.add(location + ".assertions[" + k + "]." + criterion + ": the " +
+							criterion.replace('_', ' ') + " of the assertion `" + id + "` names the other assertions " +
+							named + ", whose evaluator may be another session that never receives this text. State " +
+							"what decides `" + id + "` without naming another assertion.");
+					}
+				}
 				ObjectNode full = assertions.addObject();
 				files.assertionIds().add(id);
 				full.put("id", id);
@@ -1933,7 +2032,12 @@ public final class ProposalCheck
 					full.put("evaluator_reason", assertion.evaluatorReason());
 				if (evaluated && assertion.evidenceScope() != null)
 					full.put("evidence_scope", EnumNames.lowerCase(assertion.evidenceScope()));
-				full.put("requirement_id", items.get(k).get("requirement_id").asString());
+				for (String criterion : List.of(RUBRIC, DECISION_RULE))
+				{
+					if (assertionItem.has(criterion))
+						full.put(criterion, assertionItem.get(criterion).asString());
+				}
+				full.put("requirement_id", assertionItem.get("requirement_id").asString());
 			}
 			for (String id : declared.keySet())
 			{

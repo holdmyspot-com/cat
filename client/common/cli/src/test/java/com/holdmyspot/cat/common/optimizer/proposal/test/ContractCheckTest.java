@@ -327,6 +327,29 @@ public final class ContractCheckTest
 	}
 
 	/**
+	 * Verifies that {@code contract check} refuses an evaluator rubric that names an assertion, since every evaluator
+	 * session receives it, and names the assertion.
+	 *
+	 * @throws IOException if a file cannot be read or written
+	 */
+	@Test
+	public void refusesSharedRubricNamingAnAssertion() throws IOException
+	{
+		// Requirement: R-I203
+		Path project = directories.add(Files.createTempDirectory("contract-check-"));
+		Path contextFile = ContractToolSessions.write(json, contractAuthor, PROFILES,
+			ContractToolSessions.derivation(json, proposal -> ((ObjectNode) proposal.get("evaluator")).
+				put("rubric", "For uses_requested_tone, every reply keeps the requested tone.")),
+			project);
+
+		Report report = ContractToolSessions.check(json, contextFile);
+
+		requireThat(report.exitCode(), "exitCode").isEqualTo(1);
+		requireThat(report.output(), "output").contains("`contract check` found 1 problem(s):").
+			contains("evaluator").contains("uses_requested_tone");
+	}
+
+	/**
 	 * Verifies that {@code contract check} refuses a prompt test's directory that starts at a root, including one that
 	 * names the draft directory's prompt test through its root alone.
 	 *

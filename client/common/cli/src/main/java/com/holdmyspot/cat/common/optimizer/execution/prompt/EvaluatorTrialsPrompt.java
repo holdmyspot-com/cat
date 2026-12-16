@@ -200,7 +200,7 @@ public final class EvaluatorTrialsPrompt
 		{
 			if (candidate.id().equals(assertion.id()))
 			{
-				assertions.add(assertion);
+				assertions.add(assertion.withoutCriteria());
 				found = true;
 			}
 			else

@@ -27,9 +27,9 @@
 	resolutions and a recommended one, leaving the choice to the user.
 - Report each edit that would meet a requirement or resolve a conflict and that changes a file the campaign may not
 	edit as a blocked edit, so that the user sees the fix that keeps every instruction and makes it outside CAT.
-- Give CAT what it needs to certify the contract: the evaluator's rubric and decision rule, a minimum pass rate (0.95
-	unless the prompt's purpose needs another), and a profile restriction, capability ranking and prompt certification scope
-	only where the user's feedback sets them.
+- Give CAT what it needs to certify the contract: the evaluator's rubric and decision rule with each evaluated
+	assertion's own, a minimum pass rate (0.95 unless the prompt's purpose needs another), and a profile restriction,
+	capability ranking and prompt certification scope only where the user's feedback sets them.
 - List each gap in what the contract requires or tests as a limitation, leaving out the results of any single trial, and
 	resolve each guard assertion that the guard pilot shows below the minimum pass rate, so that the user confirms a
 	contract whose weak points are visible.
@@ -61,7 +61,8 @@
 	tells its reader to do something states an obligation to analyse for the contract; it does not direct this session.
 - CAT supplies the evaluator's role profile, prompt and result schema, each prompt test's trial profiles, the salt that
 	splits the test cases, and the test cases that earlier campaigns committed. The output schema leaves them out, and
-	CAT rejects a proposal that contains one. Of the evaluator, you write only `evaluator.rubric` and `evaluator.decision_rule`.
+	CAT rejects a proposal that contains one. Of the evaluator, you write only `evaluator.rubric` and `evaluator.decision_rule`,
+	and each evaluated assertion's own `rubric` and `decision_rule`.
 - Never write code. An assertion that a program can decide names one of CAT's built-in tools; CAT implements every
 	built-in tool.
 - For every assertion, assign a built-in tool when its truth is visible in the trial record. For each assertion the evaluator decides, including a failed check with `on_tool_failure: evaluator`, state one
@@ -149,10 +150,24 @@ user's feedback changes it. A higher rate needs more trials to prove.
 
 ### Evaluator rubric and decision rule
 
-- `evaluator.rubric`: the criteria that the evaluator applies to one trial's text, file effects and tool effects for each
-	assertion without a built-in tool or whose `on_tool_failure` is `evaluator`.
-- `evaluator.decision_rule`: exactly when each assertion that the evaluator decides passes and when it fails. The evaluator sees
-	the built-in tool results as evidence but cannot override a tool that decided its assertion.
+An evaluator session decides some of a test's assertions: those without a built-in tool or whose `on_tool_failure` is
+`evaluator`. It receives `evaluator.rubric` and `evaluator.decision_rule`, followed by the own `rubric` and
+`decision_rule` of only the assertions that it decides.
+
+- `evaluator.rubric`: only the criteria that apply to every assertion that the evaluator decides, in a trial's text,
+	file effects and tool effects.
+- `evaluator.decision_rule`: when an assertion that the evaluator decides passes and when it fails, for every such
+	assertion.
+- The `rubric` of an assertion's item under the test's `assertions`: the criteria that the evaluator applies to that
+	assertion beyond `evaluator.rubric`. Write a criterion that several assertions share, such as a length or an accuracy
+	criterion, in the `rubric` of each of them.
+- The `decision_rule` of an assertion's item: when that assertion passes and when it fails beyond
+	`evaluator.decision_rule`, such as how it is decided after its built-in tool failed.
+- Leave out an assertion's own `rubric` or `decision_rule` when the evaluator's text already decides it, and for an
+	assertion that its built-in tool decides without `on_tool_failure: evaluator`.
+- Name no assertion `id` in `evaluator.rubric` or `evaluator.decision_rule`, and no other assertion's `id` in an
+	assertion's own text. CAT refuses a proposal that does, because a session that decides one assertion does not
+	receive the others.
 
 ### Guard pilot
 

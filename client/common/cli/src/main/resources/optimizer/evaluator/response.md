@@ -25,9 +25,15 @@
 
 ### Rubric
 
+The rubric applies to each assertion that you decide. A paragraph that starts with `For` and an assertion's `id`
+applies to that assertion alone.
+
 {{rubric}}
 
 ### Decision rule
+
+The decision rule applies to each assertion that you decide. A paragraph that starts with `For` and an assertion's `id`
+applies to that assertion alone.
 
 {{decision_rule}}
 
@@ -57,8 +63,7 @@ Every assistant message is part of the reply and must satisfy the assertions on 
 ### How to evaluate
 
 - Decide each assertion listed under Assertions to decide, and only those, from the replies. Where the rubric or the
-	decision rule covers another assertion or what the agent did, another session or a built-in tool decides it: do not
-	decide it here.
+	decision rule covers what the agent did, another session decides it: do not decide it here.
 - Apply the decision rule exactly to each assertion you decide. Give it `pass` only when the replies show that the
 	decision rule's pass condition holds for it.
 - Return one item in `assertions` for each assertion you decide, with its `id` and `verdict`.

@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.execution.prompt;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
@@ -72,10 +73,13 @@ public final class EvaluatorPrompt implements EvaluatorProtocol
 	 * {@inheritDoc}
 	 * <p>
 	 * The profile's prompt receives the rubric, the decision rule, the assertions to decide and the result schema, then
-	 * the evidence as data: the test case inputs, the responses and the built-in tool results as JSON, and the rendered
-	 * trial activity and file changes. Each assertion's statement uses the test case values for its placeholders,
-	 * including the expected outcome when named. A template that names the effects or transcript placeholders receives
-	 * those paths. The effects directory is readable, and naming the transcript grants read-only access to its directory.
+	 * the evidence as data: the test case inputs, the responses and the built-in tool results of the assertions to
+	 * decide as JSON, and the rendered trial activity and file changes. Each assertion's statement uses the test case
+	 * values for its placeholders, including the expected outcome when named. A template that names the effects or
+	 * transcript placeholders receives those paths. The effects directory is readable, and naming the transcript grants
+	 * read-only access to its directory. The rubric and the decision rule are the shared ones followed by the own
+	 * rubric and decision rule of each assertion to decide, so the session receives nothing of an assertion that it
+	 * does not decide.
 	 * <p>
 	 * Assertions of the {@link EvidenceScope#RESPONSE} scope are instead decided from the profile's response prompt,
 	 * which receives the rubric, the decision rule, the assertions, the test case, the replies and the result schema,
@@ -113,8 +117,12 @@ public final class EvaluatorPrompt implements EvaluatorProtocol
 		}
 		Map<String, String> textByName = PromptTest.textByName(testCase.testCase());
 		ArrayNode assertionArray = json.createArrayNode();
+		List<Assertion> decided = new ArrayList<>(assertions.size());
+		Set<String> decidedIds = new HashSet<>();
 		for (EvaluatedAssertion evaluated : assertions)
 		{
+			decided.add(evaluated.assertion());
+			decidedIds.add(evaluated.assertion().id());
 			ObjectNode node = assertionArray.addObject().
 				put("id", evaluated.assertion().id()).
 				put("statement", evaluated.assertion().statement(textByName));
@@ -128,6 +136,8 @@ public final class EvaluatorPrompt implements EvaluatorProtocol
 		ArrayNode resultArray = json.createArrayNode();
 		for (BuiltInToolResult result : results)
 		{
+			if (!decidedIds.contains(result.assertion().id()))
+				continue;
 			resultArray.addObject().
 				put("assertion_id", result.assertion().id()).
 				put("statement", result.assertion().statement(textByName)).
@@ -136,6 +146,8 @@ public final class EvaluatorPrompt implements EvaluatorProtocol
 				put("passed", result.passed()).
 				put("observed", result.observed());
 		}
+		String rubric = profile.rubric(decided);
+		String decisionRule = profile.decisionRule(decided);
 		ObjectNode caseEvidence = TestCaseJson.encode(json, testCase);
 		caseEvidence.remove(TestCase.EXPECTED_OUTCOME);
 		String caseJson = pretty(caseEvidence);
@@ -143,8 +155,8 @@ public final class EvaluatorPrompt implements EvaluatorProtocol
 		{
 			String template = profile.prompt(EvidenceScope.RESPONSE);
 			Map<String, String> values = new HashMap<>(Map.of(
-				"rubric", profile.rubric(),
-				"decision_rule", profile.decisionRule(),
+				"rubric", rubric,
+				"decision_rule", decisionRule,
 				"assertions", pretty(assertionArray),
 				"test_case", caseJson,
 				"responses", pretty(responseArray),
@@ -156,8 +168,8 @@ public final class EvaluatorPrompt implements EvaluatorProtocol
 		Path originalTranscript = evidence.transcript();
 		Path originalEffects = evidence.effects();
 		Map<String, String> values = new HashMap<>(Map.of(
-			"rubric", profile.rubric(),
-			"decision_rule", profile.decisionRule(),
+			"rubric", rubric,
+			"decision_rule", decisionRule,
 			"assertions", pretty(assertionArray),
 			"test_case", caseJson,
 			"responses", pretty(responseArray),

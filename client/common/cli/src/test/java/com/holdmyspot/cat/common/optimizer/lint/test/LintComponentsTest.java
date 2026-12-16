@@ -2,7 +2,10 @@ package com.holdmyspot.cat.common.optimizer.lint.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
+import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
@@ -382,6 +385,47 @@ public final class LintComponentsTest
 			base.evaluatorVersion());
 		requireThat(changed(base, otherRubric), "rubric").isEqualTo(List.of("rubric"));
 		requireThat(changed(base, otherRule), "rule").isEqualTo(List.of("rubric"));
+	}
+
+	/**
+	 * Verifies that an evaluated assertion's own rubric and its own decision rule each change only the rubric's
+	 * component, since the evaluator sessions of the test receive them with the evaluator's rubric and decision rule.
+	 */
+	@Test
+	public void ownCriteriaChangeRubric()
+	{
+		// Requirement: R-I203
+		LintInputs base = baseline();
+		LintInputs ownRubric = inputsOf(withOwnCriteria("A formal summary has no contractions.", null));
+		LintInputs ownRule = inputsOf(withOwnCriteria(null, "A formal summary has no contractions."));
+		requireThat(changed(base, ownRubric), "ownRubric").isEqualTo(List.of("rubric"));
+		requireThat(changed(base, ownRule), "ownRule").isEqualTo(List.of("rubric"));
+		requireThat(changed(ownRubric, ownRule), "rubricOrRule").isEqualTo(List.of("rubric"));
+	}
+
+	/**
+	 * Returns the {@code formatting} test whose evaluated assertions have their own rubric and decision rule.
+	 *
+	 * @param rubric       each evaluated assertion's own rubric, or {@code null} for none
+	 * @param decisionRule each evaluated assertion's own decision rule, or {@code null} for none
+	 * @return the test
+	 */
+	private static PromptTest withOwnCriteria(String rubric, String decisionRule)
+	{
+		Contract contract = ContractFixtures.contract();
+		PromptTest plain = contract.findTest("formatting").orElseThrow();
+		List<MappedAssertion> assertions = new ArrayList<>();
+		for (MappedAssertion mapped : plain.assertions())
+		{
+			Assertion assertion = mapped.assertion();
+			if (assertion.tool() == null || assertion.onToolFailure() == OnToolFailure.EVALUATOR)
+			{
+				assertion = new Assertion(assertion.id(), assertion.kind(), assertion.tool(), assertion.onToolFailure(),
+					assertion.statement(), assertion.evaluatorReason(), assertion.evidenceScope(), rubric, decisionRule);
+			}
+			assertions.add(new MappedAssertion(assertion, mapped.requirementId()));
+		}
+		return formatting(ContractFixtures.withAssertions(contract, Map.of("formatting", assertions)));
 	}
 
 	/**

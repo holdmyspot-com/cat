@@ -19,6 +19,7 @@ import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 
 /**
@@ -164,8 +165,8 @@ public record VerdictKey(Sha256 digest)
 	}
 
 	/**
-	 * Adds one evaluated assertion: its identifier, its statement with the test case's values, its scope, its requirement
-	 * and the failure behaviors that it admits.
+	 * Adds one evaluated assertion: its identifier, its statement with the test case's values, its scope, its own rubric
+	 * and decision rule, its requirement and the failure behaviors that it admits.
 	 *
 	 * @param encoder    the encoder
 	 * @param assertion  the assertion
@@ -174,7 +175,8 @@ public record VerdictKey(Sha256 digest)
 	private static void writeAssertion(Encoder encoder, EvaluatedAssertion assertion, Map<String, String> textByName)
 	{
 		encoder.text(assertion.assertion().id()).text(assertion.assertion().statement(textByName)).
-			text(EnumNames.lowerCase(assertion.scope()));
+			text(EnumNames.lowerCase(assertion.scope())).text(Objects.requireNonNullElse(assertion.assertion().rubric(),
+			"")).text(Objects.requireNonNullElse(assertion.assertion().decisionRule(), ""));
 		Requirement requirement = assertion.requirement();
 		encoder.text(requirement.id()).text(requirement.description()).text(requirement.source());
 		List<String> behaviors = assertion.behaviors();

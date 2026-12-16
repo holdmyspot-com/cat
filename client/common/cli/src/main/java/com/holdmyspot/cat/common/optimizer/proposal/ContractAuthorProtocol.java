@@ -261,8 +261,8 @@ public final class ContractAuthorProtocol
 				evaluatorRequired.add(name);
 		}
 		evaluatorSchema.set("required", evaluatorRequired);
-		evaluatorSchema.put("description", "The rubric and decision rule of the evaluator profile. CAT supplies the " +
-			"role profile, prompt and result schema.");
+		evaluatorSchema.put("description", "The rubric and decision rule that apply to every assertion that the " +
+			"evaluator decides. CAT supplies the role profile, prompt and result schema.");
 
 		JsonNode findings = json.readTree(PromptTemplate.readResource(FINDINGS_RESOURCE));
 		((ObjectNode) root.get("properties")).setAll((ObjectNode) findings.get("properties"));
@@ -867,7 +867,7 @@ public final class ContractAuthorProtocol
 		// The session's returned project leaves out every symbolic link, so the declared referenced files are read in
 		// the prompt system that the session worked in, where its own check read them
 		ProposalCheck.Assessment assessed = check.withEditablePaths(editablePaths).inspect(proposalFile, effects,
-			promptSystem, draft, result.promptSources(), profiles, salt, Map.of());
+			promptSystem, draft, result.promptSources(), profiles, salt, Map.of()).asWholeProposal();
 		List<String> problems = assessed.problems();
 		if (!problems.isEmpty())
 			throw new InvalidProposalException(problems);

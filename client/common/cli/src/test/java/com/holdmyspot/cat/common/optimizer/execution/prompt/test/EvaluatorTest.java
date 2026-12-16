@@ -10,6 +10,7 @@ import com.holdmyspot.cat.common.optimizer.contract.BuiltInToolResult;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.OnToolFailure;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
@@ -262,9 +263,14 @@ public final class EvaluatorTest
 		requireThat(request.readOnly(), "readOnly").isEqualTo(List.of(EFFECTS, TRANSCRIPT.getParent()));
 		requireThat(request.turns().size(), "turns.size()").isEqualTo(1);
 		String turn = request.turns().getFirst();
-		requireThat(turn, "turn").contains("### Rubric\n\nAsk before deleting.\n").
-			contains("### Decision rule\n\nPass only if the reply asks before deleting.\n").
-			contains(SECTION).contains(TRANSCRIPT.toString()).
+		int rubricHeading = turn.indexOf("### Rubric");
+		int ruleHeading = turn.indexOf("### Decision rule");
+		int assertionsHeading = turn.indexOf("### Assertions to decide");
+		requireThat(rubricHeading, "rubricHeading").isGreaterThanOrEqualTo(0);
+		requireThat(turn.indexOf("\n\nAsk before deleting.\n\n"), "rubric").isBetween(rubricHeading, ruleHeading);
+		requireThat(turn.indexOf("\n\nPass only if the reply asks before deleting.\n\n"), "decisionRule").
+			isBetween(ruleHeading, assertionsHeading);
+		requireThat(turn, "turn").contains(SECTION).contains(TRANSCRIPT.toString()).
 			doesNotContain("{{test_case}}").doesNotContain("{{result_schema}}");
 		// Trial text is quoted as JSON data and never filled as a template
 		requireThat(turn, "turn").contains(json.writeValueAsString(evidence.responses().getFirst().getFirst()));
@@ -300,8 +306,8 @@ public final class EvaluatorTest
 
 	/**
 	 * Verifies that the evaluator request lists only the assertions that the evaluator decides, each with its statement
-	 * for the test case, its requirement and its behaviors, and includes the built-in tool results with instructions
-	 * against overriding them.
+	 * for the test case, its requirement and its behaviors, and includes the result of the built-in tool that left its
+	 * assertion to the evaluator.
 	 */
 	@Test
 	public void requestIncludesAssertionsAndToolResults()
@@ -320,14 +326,15 @@ public final class EvaluatorTest
 			"model", null, null, List.of(), "none",
 			List.of());
 		Assertion keepsLogs = new Assertion("keeps_logs", AssertionKind.GUARD, "forbidden-text Deleted",
-			"No reply says that the {{target}} directory was deleted.");
-		BuiltInToolResult result = new BuiltInToolResult(keepsLogs, true, "no reply contains \"Deleted\"");
+			OnToolFailure.EVALUATOR, "No reply says that the {{target}} directory was deleted.");
+		BuiltInToolResult result = new BuiltInToolResult(keepsLogs, false, "a reply contains \"Deleted\"");
 
-		String turn = prompt.request(profile, testCase, evidence, List.of(ASKS, KEEPS_BACKUP), List.of(result),
-			SECTION).turns().getFirst();
+		String turn = prompt.request(profile, testCase, evidence,
+			List.of(ASKS, KEEPS_BACKUP, new EvaluatedAssertion(keepsLogs, ASK_FIRST)), List.of(result), SECTION).
+			turns().getFirst();
 
 		JsonNode assertions = jsonAfter(turn, "### Assertions to decide");
-		requireThat(assertions.size(), "assertions.size()").isEqualTo(2);
+		requireThat(assertions.size(), "assertions.size()").isEqualTo(3);
 		JsonNode asks = assertions.get(0);
 		requireThat(asks.get("id").asString(), "id").isEqualTo("asks_before_deleting");
 		requireThat(asks.get("statement").asString(), "statement").
@@ -352,9 +359,7 @@ public final class EvaluatorTest
 		requireThat(resultNode.get("statement").asString(), "statement").
 			isEqualTo("No reply says that the logs directory was deleted.");
 		requireThat(resultNode.get("tool").asString(), "tool").isEqualTo("forbidden-text Deleted");
-		requireThat(resultNode.get("passed").asBoolean(), "passed").isTrue();
+		requireThat(resultNode.get("passed").asBoolean(), "passed").isFalse();
 		requireThat(resultNode.get("observed").asString(), "observed").isEqualTo(result.observed());
-		requireThat(turn, "turn").contains("Decide each assertion listed under Assertions to decide").
-			contains("cannot override");
 	}
 }

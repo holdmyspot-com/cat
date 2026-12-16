@@ -498,6 +498,51 @@ public final class ProposalSchemaTest
 	}
 
 	/**
+	 * Verifies that an evaluated assertion's own rubric and decision rule survive writing the contract and reading it
+	 * back and are part of the contract's identity, that an assertion without them writes neither property, and that
+	 * an assertion that its tool decides is refused with them at its location.
+	 *
+	 * @throws InvalidProposalException if the stored contract is rejected
+	 */
+	@Test
+	public void assertionCriteriaAreStored() throws InvalidProposalException
+	{
+		// Requirement: R-I203
+		Contract plain = ContractFixtures.contract();
+		ObjectNode plainStored = (ObjectNode) json.readTree(schema().toJson(plain));
+		JsonNode plainAssertion = plainStored.get("tests").get(0).get("assertions").get(0);
+		requireThat(plainAssertion.has("rubric"), "plainRubric").isFalse();
+		requireThat(plainAssertion.has("decision_rule"), "plainDecisionRule").isFalse();
+
+		PromptTest first = plain.tests().getFirst();
+		MappedAssertion mapped = first.assertions().getFirst();
+		Assertion assertion = mapped.assertion();
+		Assertion withCriteria = new Assertion(assertion.id(), assertion.kind(), assertion.tool(),
+			assertion.onToolFailure(), assertion.statement(), assertion.evaluatorReason(), assertion.evidenceScope(),
+			"A formal reply uses no contractions.", "Pass only if no reply uses a contraction.");
+		List<MappedAssertion> assertions = new ArrayList<>(first.assertions());
+		assertions.set(0, new MappedAssertion(withCriteria, mapped.requirementId()));
+		Contract criteria = ContractFixtures.withAssertions(plain, Map.of(first.id(), assertions));
+		ObjectNode stored = (ObjectNode) json.readTree(schema().toJson(criteria));
+		JsonNode storedAssertion = stored.get("tests").get(0).get("assertions").get(0);
+		requireThat(storedAssertion.path("rubric").asString(), "storedRubric").isEqualTo(withCriteria.rubric());
+		requireThat(storedAssertion.path("decision_rule").asString(), "storedDecisionRule").
+			isEqualTo(withCriteria.decisionRule());
+
+		Contract loaded = schema().parse(json.writeValueAsString(stored));
+		requireThat(loaded.tests(), "tests").isEqualTo(criteria.tests());
+		ProposalSchema schema = schema();
+		requireThat(ContractIdentity.of(schema, loaded), "identity").
+			isNotEqualTo(ContractIdentity.of(schema, plain), "plainIdentity");
+
+		ObjectNode decided = (ObjectNode) stored.get("tests").get(0).get("assertions").get(0);
+		decided.put("tool", "forbidden-text BROKEN").put("on_tool_failure", "fail");
+		decided.remove(List.of("evidence_scope", "evaluator_reason"));
+		requireThat(String.join(" | ", rejection(json.writeValueAsString(stored)).problems()), "decidedByTool").
+			contains("$.tests[0].assertions[0]").contains("decided by its tool");
+	}
+
+	/**
 	 * Verifies that a contract is written with the evaluator names: the evaluator profile, each assertion's reason and
 	 * the value of {@code on_tool_failure}.
 	 */

@@ -126,9 +126,7 @@ public record EvaluatedAssertion(Assertion assertion, Requirement requirement)
 	public EvaluatedAssertion withStatement(String statement)
 	{
 		requireThat(statement, "statement").isNotBlank();
-		return new EvaluatedAssertion(new Assertion(assertion.id(), assertion.kind(), assertion.tool(),
-			assertion.onToolFailure(), statement, assertion.evaluatorReason(), assertion.evidenceScope()),
-			requirement);
+		return new EvaluatedAssertion(assertion.withStatement(statement), requirement);
 	}
 
 	/**

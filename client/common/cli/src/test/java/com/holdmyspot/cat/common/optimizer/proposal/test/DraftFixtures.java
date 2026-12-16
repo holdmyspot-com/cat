@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.optimizer.contract.PromptTestLocations;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -224,6 +225,12 @@ public final class DraftFixtures
 					ObjectNode assertionItem = assertions.addObject();
 					assertionItem.set("id", assertion.get("id"));
 					assertionItem.set("requirement_id", assertion.get("requirement_id"));
+					// The criteria of an assertion alone are part of the proposal file, not of the scenario
+					for (String criterion : List.of("rubric", "decision_rule"))
+					{
+						if (assertion.has(criterion))
+							assertionItem.set(criterion, assertion.get(criterion));
+					}
 				}
 			}
 			else

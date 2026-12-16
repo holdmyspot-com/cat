@@ -595,7 +595,8 @@ public record PromptTest(String id, RiskRank riskRank, List<String> requirementI
 
 	/**
 	 * Returns this test as a {@value PromptTestFiles#SCENARIO} describes it: its variables, its turns, its expected
-	 * behavior with its time limit, and the assertions that the contract author declared.
+	 * behavior with its time limit, and the assertions that the contract author declared, without the rubric and the
+	 * decision rule that only the contract states for an assertion.
 	 *
 	 * @return the scenario
 	 * @throws IllegalArgumentException if the test declares no variable, which a scenario requires, or its expected
@@ -605,7 +606,7 @@ public record PromptTest(String id, RiskRank riskRank, List<String> requirementI
 	{
 		List<Assertion> declared = new ArrayList<>(assertions.size());
 		for (MappedAssertion mapped : assertions)
-			declared.add(mapped.assertion());
+			declared.add(mapped.assertion().withoutCriteria());
 		return new Scenario(variables, turns, Optional.of(new ExpectedBehavior(expectedBehaviour, timeLimit)),
 			declared, stubDirectory);
 	}

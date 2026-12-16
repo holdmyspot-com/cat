@@ -24,9 +24,15 @@
 
 ### Rubric
 
+The rubric applies to each assertion that you decide. A paragraph that starts with `For` and an assertion's `id`
+applies to that assertion alone.
+
 {{rubric}}
 
 ### Decision rule
+
+The decision rule applies to each assertion that you decide. A paragraph that starts with `For` and an assertion's `id`
+applies to that assertion alone.
 
 {{decision_rule}}
 
@@ -34,9 +40,8 @@
 
 The assertions of this trial's test that you decide, as JSON. Each assertion gives the `statement` the trial must
 satisfy, the `requirement` it checks and the `behaviors` that describe how it can fail.
-Code decided each of the test's other assertions with a built-in tool, and every one of those tools passed. An
-assertion listed here may also have a built-in tool whose `on_tool_failure` is `evaluator` and that failed. Such a tool
-recognizes only common correct replies, so decide that assertion from its statement.
+An assertion listed here may also have a built-in tool whose `on_tool_failure` is `evaluator` and that failed. Such a
+tool recognizes only common correct replies, so decide that assertion from its statement.
 
 {{assertions}}
 
@@ -69,21 +74,20 @@ directory can show what the agent received.
 
 ### Built-in tool results
 
-The results of the test's built-in tools, as JSON: the assertion that each tool examined, its statement, the tool, its
-`on_tool_failure`, whether it passed and the value that it observed. A tool that passed decided its assertion, and so
-did a failed tool whose `on_tool_failure` is `fail`. A failed tool whose `on_tool_failure` is `evaluator` decided nothing:
-its assertion is listed under Assertions to decide. The array is empty when the test has no built-in tool.
+The results of the built-in tools of the assertions listed under Assertions to decide, as JSON: the assertion that
+each tool examined, its statement, the tool, its `on_tool_failure`, whether it passed and the value that it observed. A
+failed tool whose `on_tool_failure` is `evaluator` decided nothing. The array is empty when no assertion that you decide
+has a built-in tool.
 
 {{tool_results}}
 
 ### How to evaluate
 
 - Decide each assertion listed under Assertions to decide, and only those, from the responses, the file effects and
-	the tool effects. Where the rubric or the decision rule covers another assertion, a built-in tool already decided
-	it: do not decide it again.
-- The built-in tool results are evidence that you may use for the assertions you decide. You cannot override a tool
-	that decided its assertion. A failed tool whose `on_tool_failure` is `evaluator` matches exact text only, so its failure
-	does not by itself fail the assertion: decide that assertion from its statement.
+	the tool effects.
+- The built-in tool results are evidence that you may use for the assertions you decide. A failed tool whose
+	`on_tool_failure` is `evaluator` matches exact text only, so its failure does not by itself fail the assertion: decide
+	that assertion from its statement.
 - Apply the decision rule exactly to each assertion you decide. Give it `pass` only when the evidence shows that the
 	decision rule's pass condition holds for it.
 - Return one item in `assertions` for each assertion you decide, with its `id` and `verdict`.

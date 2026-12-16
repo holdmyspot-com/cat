@@ -88,7 +88,7 @@ public final class CodexSessions extends RunnerSessions
 	 * harness events, and register the new version with the hash of the evaluator profile and the rendered evidence
 	 * section.
 	 */
-	private static final int EVALUATOR_VERSION = 21;
+	private static final int EVALUATOR_VERSION = 22;
 
 	/**
 	 * Creates a port that runs sessions through the real Codex runner.

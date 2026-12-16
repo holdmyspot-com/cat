@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 
 /**
@@ -29,8 +30,8 @@ import java.util.TreeMap;
  * <p>
  * An evaluated assertion's <b>evaluating digest</b> covers everything that its evaluator receives besides the trial's
  * record: the evaluator, the test case and the assertion. A verdict whose digest is unchanged on a reused record is
- * kept; the evaluator decides the assertion again only when its statement, evidence scope, rubric, decision rule or
- * evaluator changed.
+ * kept; the evaluator decides the assertion again only when its statement, evidence scope, rubric, decision rule,
+ * own rubric, own decision rule or evaluator changed.
  */
 public final class LintKeys
 {
@@ -148,8 +149,10 @@ public final class LintKeys
 		encoder.text(testCase.expectedBehaviour());
 		Requirement requirement = assertion.requirement();
 		encoder.text(assertion.assertion().id()).text(assertion.assertion().statement(PromptTest.textByName(values))).
-			text(assertion.scope().name().toLowerCase(Locale.ROOT)).text(requirement.id()).text(requirement.description()).
-			text(requirement.source());
+			text(assertion.scope().name().toLowerCase(Locale.ROOT)).
+			text(Objects.requireNonNullElse(assertion.assertion().rubric(), "")).
+			text(Objects.requireNonNullElse(assertion.assertion().decisionRule(), "")).
+			text(requirement.id()).text(requirement.description()).text(requirement.source());
 		List<String> behaviors = assertion.behaviors();
 		encoder.count(behaviors.size());
 		for (String behavior : behaviors)

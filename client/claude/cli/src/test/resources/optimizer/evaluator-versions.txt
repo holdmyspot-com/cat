@@ -25,3 +25,5 @@
 18 03144cdfdb58d29c1a46bf45e6b7732ecd10111e41521887451112e2634935b9
 # The evaluator prompts and the on_tool_failure value now use the word evaluator for the role.
 19 70507d1bc4b12fe8c14c37485e3ca104ed76d87752450250c7dc8dd3196c2246
+# An evaluator session receives only the rubric, decision rule and tool results of the assertions that it decides.
+20 5277ec1b18da0253d93a3440b71b4d985efa2144036910f4f7962e78ce6e93d3

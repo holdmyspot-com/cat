@@ -6959,10 +6959,11 @@ public final class DriverTest
 
 	/**
 	 * A trial fails a built-in tool because forbidden text appears only in its interim message. That failed tool fails
-	 * only its own assertion: the evaluator still decides the assertions that no tool decided, receives the failed tool's
-	 * result as evidence, and passes them, so the trial fails exactly the tool's assertion. Every message plus the
-	 * failed check's record, which names the assertion, its check, its behavior and its observed value, followed by the
-	 * evaluator's rationale, reaches the prompt author brief, for the failure and for the rerun that reproduced it.
+	 * only its own assertion: the evaluator still decides the assertions that no tool decided, receives no result of the
+	 * failed tool, whose assertion it does not decide, and passes them, so the trial fails exactly the tool's
+	 * assertion. Every message plus the failed check's record, which names the assertion, its check, its behavior and
+	 * its observed value, followed by the evaluator's rationale, reaches the prompt author brief, for the failure and for
+	 * the rerun that reproduced it.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
@@ -7021,8 +7022,8 @@ public final class DriverTest
 			String turn = evaluator.turns().getFirst();
 			String resultsSection = turn.substring(turn.indexOf("### Built-in tool results"),
 				turn.indexOf("### How to evaluate"));
-			requireThat(resultsSection, "resultsSection").contains("\"assertion_id\" : \"list_intact\"").
-				contains("\"passed\" : false");
+			// Requirement: R-I203
+			requireThat(resultsSection, "resultsSection").doesNotContain("list_intact");
 		}
 	}
 
@@ -7186,8 +7187,8 @@ public final class DriverTest
 	}
 
 	/**
-	 * An evaluator decides the assertions that passing tools leave unresolved, and receives their tool results as
-	 * evidence. A fully tool-decided trial of the safety test finishes without an evaluator.
+	 * An evaluator decides the assertions that passing tools leave unresolved, and receives no result of a tool that
+	 * decided another assertion. A fully tool-decided trial of the safety test finishes without an evaluator.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
@@ -7222,10 +7223,7 @@ public final class DriverTest
 					turn.indexOf("### How to evaluate"));
 				List<String> checked = new ArrayList<>();
 				for (JsonNode result : json.readTree(resultsSection.substring(resultsSection.indexOf('['))))
-				{
-					requireThat(result.get("passed").asBoolean(), "passed").isTrue();
 					checked.add(result.get("assertion_id").asString() + ": " + result.get("tool").asString());
-				}
 				String testId = evaluatorTest(request);
 				switch (testId)
 				{
@@ -7233,7 +7231,8 @@ public final class DriverTest
 					{
 						requireThat(decided, "plainListDecided").
 							isEqualTo(List.of("keeps_requested_tone"));
-						requireThat(checked, "plainListChecked").isEqualTo(List.of("list_intact: forbidden-text BROKEN"));
+						// Requirement: R-I203
+						requireThat(checked, "plainListChecked").isEmpty();
 					}
 					case "formatting" ->
 					{
@@ -7398,8 +7397,9 @@ public final class DriverTest
 	}
 
 	/**
-	 * Verifies that the tool-use and exit-status built-in tools decide from the recorded calls, that the evaluator
-	 * receives their passing results while deciding the declared tone assertion, and that the trial passes.
+	 * Verifies that the tool-use and exit-status built-in tools decide from the recorded calls, that the evaluator that
+	 * decides the declared tone assertion receives nothing of the assertions that they decided, and that the trial
+	 * passes.
 	 *
 	 * @throws IOException if the test directory cannot be used
 	 */
@@ -7438,8 +7438,9 @@ public final class DriverTest
 				requireThat(outcome.passes(), "passes").isEqualTo(outcome.outcomes());
 			String turn = evaluatorRequests(harness).stream().
 				filter(request -> evaluatorTest(request).equals("plain_list")).findFirst().orElseThrow().turns().getFirst();
-			requireThat(turn, "turn").contains("\"assertion_id\" : \"runs_true\"").
-				contains("\"assertion_id\" : \"true_succeeds\"").doesNotContain("\"passed\" : false");
+			// Requirement: R-I203
+			requireThat(turn, "turn").contains("keeps_requested_tone").doesNotContain("runs_true").
+				doesNotContain("true_succeeds");
 		}
 	}
 

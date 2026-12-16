@@ -90,7 +90,7 @@ public final class ClaudeSessions extends RunnerSessions
 	 * harness events, and register the new version with the hash of the evaluator profile and the rendered evidence
 	 * section.
 	 */
-	private static final int EVALUATOR_VERSION = 19;
+	private static final int EVALUATOR_VERSION = 20;
 	/**
 	 * The managed settings files that an administrator installs on Linux and on macOS.
 	 */

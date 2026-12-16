@@ -2,6 +2,9 @@ package com.holdmyspot.cat.common.optimizer.contract;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import java.util.List;
+import java.util.function.Function;
+
 /**
  * The model, effort and instructions of the assertion evaluator that decides a test's assertions that no built-in tool
  * decides.
@@ -114,6 +117,55 @@ public record AssertionEvaluatorProfile(TrialProfile profile, String prompt, Str
 				yield responsePrompt;
 			}
 		};
+	}
+
+	/**
+	 * Returns the rubric that a session receives which decides some assertions: the shared rubric, then the rubric of
+	 * each of those assertions that has one, after its identifier.
+	 *
+	 * @param decided the assertions that the session decides, in order
+	 * @return the rubric of the session
+	 * @throws NullPointerException if {@code decided} is null or holds null
+	 */
+	public String rubric(List<Assertion> decided)
+	{
+		return withOwnText(rubric, decided, Assertion::rubric);
+	}
+
+	/**
+	 * Returns the decision rule that a session receives which decides some assertions: the shared decision rule, then
+	 * the decision rule of each of those assertions that has one, after its identifier.
+	 *
+	 * @param decided the assertions that the session decides, in order
+	 * @return the decision rule of the session
+	 * @throws NullPointerException if {@code decided} is null or holds null
+	 */
+	public String decisionRule(List<Assertion> decided)
+	{
+		return withOwnText(decisionRule, decided, Assertion::decisionRule);
+	}
+
+	/**
+	 * Appends the text that each assertion states for itself to the shared text.
+	 *
+	 * @param shared  the text that applies to every assertion
+	 * @param decided the assertions, in order
+	 * @param own     returns an assertion's own text, or {@code null} if it has none
+	 * @return {@code shared} if no assertion has its own text, otherwise {@code shared} followed by each own text after
+	 *   the identifier of its assertion
+	 * @throws NullPointerException if {@code decided} is null or holds null
+	 */
+	private static String withOwnText(String shared, List<Assertion> decided, Function<Assertion, String> own)
+	{
+		requireThat(decided, "decided").isNotNull();
+		StringBuilder text = new StringBuilder(shared);
+		for (Assertion assertion : decided)
+		{
+			String ownText = own.apply(assertion);
+			if (ownText != null)
+				text.append("\n\nFor `").append(assertion.id()).append("`: ").append(ownText);
+		}
+		return text.toString();
 	}
 
 	/**

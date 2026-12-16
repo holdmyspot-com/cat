@@ -93,7 +93,7 @@ public final class ClaudeEvaluatorVersionTest
 				AssertionEvaluatorProfile evaluator = new EvaluatorTemplate(JsonMapper.builder().build(),
 					new TrialProfile("fable", "high")).profile("The reply is brief.", "Pass only if every rubric item holds.");
 				// The evaluator version increments when the evaluator prompt text changes.
-				requireThat(sessions.evaluatorVersion(), "evaluatorVersion").isEqualTo(19);
+				requireThat(sessions.evaluatorVersion(), "evaluatorVersion").isEqualTo(20);
 				String child = sessions.readEvidence(CHILD).render();
 				VersionRegistry.requireRegistered(REGISTRY, "evaluator", sessions.evaluatorVersion(),
 					VersionRegistry.hash(EvaluatorVersionContent.of(evaluator, section + child)));

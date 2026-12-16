@@ -25,8 +25,8 @@ import java.util.TreeMap;
  * @param testCases     the test cases that the record covers, in the order that the test lists them, which decides
  *                      the test case that fills each example: when the test passes lint, the test cases that its
  *                      lint trials ran; when a record is compared, the test's current test cases
- * @param rubric        the evaluator's rubric
- * @param decisionRule  the evaluator's decision rule
+ * @param rubric        the evaluator's rubric, followed by the own rubric of each evaluated assertion of the test
+ * @param decisionRule  the evaluator's decision rule, followed by that of each evaluated assertion of the test
  * @param toolVersions  the version of each built-in tool that the test uses, by the tool's name
  * @param evaluatorVersion  the lint harness's evaluator version
  */
@@ -69,7 +69,8 @@ public record LintInputs(String scenario, List<WorkspaceFile> workspaceFiles, Ma
 	 * @param testCases    the test cases that the record covers
 	 * @param evaluator        the evaluator that decides the test's evaluated assertions
 	 * @param evaluatorVersion the lint harness's evaluator version
-	 * @return the inputs, whose tool versions are those of the built-in tools that the test's assertions use
+	 * @return the inputs, whose rubric and decision rule are the evaluator's followed by those of the test's evaluated
+	 *   assertions, and whose tool versions are those of the built-in tools that the test's assertions use
 	 * @throws NullPointerException if any of the arguments are null
 	 */
 	public static LintInputs of(PromptTest test, Map<String, FileContent> exampleFiles, List<TestCase> testCases,
@@ -84,7 +85,8 @@ public record LintInputs(String scenario, List<WorkspaceFile> workspaceFiles, Ma
 			if (tool != null)
 				toolVersions.put(tool.name(), tool.version());
 		}
-		return new LintInputs(test.scenario().render(), test.workspaceFiles(), exampleFiles, testCases, evaluator.rubric(),
-			evaluator.decisionRule(), toolVersions, evaluatorVersion);
+		List<Assertion> evaluated = test.evaluatedAssertions();
+		return new LintInputs(test.scenario().render(), test.workspaceFiles(), exampleFiles, testCases,
+			evaluator.rubric(evaluated), evaluator.decisionRule(evaluated), toolVersions, evaluatorVersion);
 	}
 }

@@ -103,7 +103,7 @@ public final class CodexEvaluatorVersionTest
 					new TrialProfile("gpt-6.3-astra", "high")).
 					profile("The reply is brief.", "Pass only if every rubric item holds.");
 				// The evaluator version increments when the evaluator prompt text changes.
-				requireThat(sessions.evaluatorVersion(), "evaluatorVersion").isEqualTo(21);
+				requireThat(sessions.evaluatorVersion(), "evaluatorVersion").isEqualTo(22);
 				String children = sessions.readEvidence(CHILDREN).render() + sessions.readEvidence(RUNNING).render();
 				VersionRegistry.requireRegistered(REGISTRY, "evaluator", sessions.evaluatorVersion(),
 					VersionRegistry.hash(EvaluatorVersionContent.of(evaluator, section + children)));

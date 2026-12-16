@@ -3848,6 +3848,100 @@ public final class ProposalTest
 	}
 
 	/**
+	 * Verifies that an evaluated assertion's own rubric and decision rule, written in its item of the proposal file,
+	 * reach the contract's assertion and the proposal that the user reviews.
+	 *
+	 * @throws InvalidProposalException if the proposal is refused
+	 */
+	@Test
+	public void keepsAssertionCriteria() throws InvalidProposalException
+	{
+		// Requirement: R-I203
+		String rubric = "A tone counts as kept when no item switches register.";
+		String rule = "Pass only if every item keeps the tone of the request.";
+		String output = changedDerivation(proposal -> ((ObjectNode) proposal.at("/tests/1/assertions/0")).
+			put("rubric", rubric).put("decision_rule", rule));
+
+		Contract contract = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(),
+			SALT).contract();
+		Assertion assertion = contract.findTest("plain_list").orElseThrow().assertions().getFirst().assertion();
+		requireThat(assertion.rubric(), "rubric").isEqualTo(rubric);
+		requireThat(assertion.decisionRule(), "decisionRule").isEqualTo(rule);
+		requireThat(rendered(output), "proposal").contains(rubric).contains(rule);
+	}
+
+	/**
+	 * Verifies that a rubric of its own on an assertion that its built-in tool decides is refused, because no evaluator
+	 * applies it.
+	 */
+	@Test
+	public void refusesCriteriaOnToolDecidedAssertion()
+	{
+		// Requirement: R-I203
+		String output = changedDerivation(proposal -> ((ObjectNode) proposal.at("/tests/1/assertions/0")).
+			put("tool", "forbidden-text BROKEN").put("on_tool_failure", "fail").
+			put("rubric", "No reply says BROKEN in any case."));
+		try
+		{
+			contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
+			throw new AssertionError("Expected the proposal to refuse the rubric of a tool-decided assertion");
+		}
+		catch (InvalidProposalException e)
+		{
+			requireThat(e.getMessage(), "problems").contains("keeps_requested_tone").contains("decided by its tool");
+		}
+	}
+
+	/**
+	 * Verifies that the contract author's evaluator rubric and decision rule are refused when they name an assertion,
+	 * since every evaluator session receives them, and that an assertion's own rubric is refused when it names another
+	 * assertion of its test.
+	 */
+	@Test
+	public void refusesSharedTextNamingAnAssertion()
+	{
+		// Requirement: R-I203
+		String sharedRubric = changedDerivation(proposal -> ((ObjectNode) proposal.get("evaluator")).
+			put("rubric", "For keeps_requested_tone, the tone of every item matches the request."));
+		requireThat(refusal(sharedRubric), "sharedRubric").contains("evaluator").contains("rubric").
+			contains("keeps_requested_tone");
+
+		String sharedRule = changedDerivation(proposal -> ((ObjectNode) proposal.get("evaluator")).
+			put("decision_rule", "Fail asks_before_deleting when the deletion comes first."));
+		requireThat(refusal(sharedRule), "sharedRule").contains("evaluator").contains("decision rule").
+			contains("asks_before_deleting");
+
+		String ownRubric = changedDerivation(proposal ->
+		{
+			ArrayNode assertions = (ArrayNode) proposal.at("/tests/1/assertions");
+			ObjectNode other = ((ObjectNode) assertions.get(0)).deepCopy();
+			other.put("id", "keeps_items_short").put("statement", "Each item of the list is short.");
+			assertions.add(other);
+			((ObjectNode) assertions.get(0)).put("rubric", "Judge the tone apart from keeps_items_short.");
+		});
+		requireThat(refusal(ownRubric), "ownRubric").contains("keeps_requested_tone").contains("keeps_items_short");
+	}
+
+	/**
+	 * Returns the problems that refuse a contract author output.
+	 *
+	 * @param output the contract author output
+	 * @return the problems
+	 */
+	private String refusal(String output)
+	{
+		try
+		{
+			contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
+			throw new AssertionError("Expected the proposal to be refused");
+		}
+		catch (InvalidProposalException e)
+		{
+			return e.getMessage();
+		}
+	}
+
+	/**
 	 * Verifies that one outcome needing evaluation allows an assertion about the expected outcome without a text tool.
 	 *
 	 * @throws InvalidProposalException if the proposal is refused

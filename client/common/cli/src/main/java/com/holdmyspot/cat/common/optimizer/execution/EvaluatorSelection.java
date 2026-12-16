@@ -3,7 +3,6 @@ package com.holdmyspot.cat.common.optimizer.execution;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
-import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionExamples;
@@ -1518,10 +1517,7 @@ public final class EvaluatorSelection
 		 */
 		EvaluatedAssertion current(String other)
 		{
-			Assertion assertion = declared.assertion();
-			return new EvaluatedAssertion(new Assertion(assertion.id(), assertion.kind(), assertion.tool(),
-				assertion.onToolFailure(), other, assertion.evaluatorReason(), assertion.evidenceScope()),
-				declared.requirement());
+			return new EvaluatedAssertion(declared.assertion().withStatement(other), declared.requirement());
 		}
 
 		/**

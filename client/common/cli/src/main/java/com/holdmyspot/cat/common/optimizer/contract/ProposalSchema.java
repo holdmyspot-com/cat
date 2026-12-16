@@ -103,6 +103,16 @@ public final class ProposalSchema
 	 */
 	private static final String ON_TOOL_FAILURE = "on_tool_failure";
 	/**
+	 * The key of the criteria that an evaluator applies: those of every assertion under the evaluator, those of one
+	 * assertion under that assertion.
+	 */
+	private static final String RUBRIC = "rubric";
+	/**
+	 * The key of when an evaluator passes and fails an assertion: for every assertion under the evaluator, for one
+	 * assertion under that assertion.
+	 */
+	private static final String DECISION_RULE = "decision_rule";
+	/**
 	 * The property that earlier versions of CAT stored on a test, which stored contracts may still hold and which
 	 * reading ignores.
 	 */
@@ -930,8 +940,8 @@ public final class ProposalSchema
 		// A contract confirmed before replies were evaluated on their own keeps the identity that it had
 		if (evaluator.responsePrompt() != null)
 			node.put("response_prompt", evaluator.responsePrompt());
-		node.put("rubric", evaluator.rubric());
-		node.put("decision_rule", evaluator.decisionRule());
+		node.put(RUBRIC, evaluator.rubric());
+		node.put(DECISION_RULE, evaluator.decisionRule());
 		node.set("result_schema", json.readTree(evaluator.resultSchema()));
 	}
 
@@ -1203,6 +1213,11 @@ public final class ProposalSchema
 			// An assertion that declares no scope keeps the identity that its contract had before scopes existed
 			if (assertion.evidenceScope() != null)
 				assertionNode.put("evidence_scope", EnumNames.lowerCase(assertion.evidenceScope()));
+			// An assertion without its own criteria keeps the identity that its contract had before they existed
+			if (assertion.rubric() != null)
+				assertionNode.put(RUBRIC, assertion.rubric());
+			if (assertion.decisionRule() != null)
+				assertionNode.put(DECISION_RULE, assertion.decisionRule());
 			assertionNode.put("requirement_id", mapped.requirementId());
 		}
 	}
@@ -1403,7 +1418,7 @@ public final class ProposalSchema
 		private AssertionEvaluatorProfile evaluator(JsonNode node)
 		{
 			return attempt("$.evaluator", () -> new AssertionEvaluatorProfile(sessionProfile(node), text(node, "prompt"),
-				text(node, "rubric"), text(node, "decision_rule"), node.get("result_schema").toString(),
+				text(node, RUBRIC), text(node, DECISION_RULE), node.get("result_schema").toString(),
 				optionalText(node, "response_prompt")));
 		}
 
@@ -1714,8 +1729,8 @@ public final class ProposalSchema
 			return attempt(location, () -> new MappedAssertion(new Assertion(text(node, "id"),
 				EnumNames.parse(text(node, "kind"), AssertionKind.class), optionalText(node, "tool"),
 				EnumNames.parse(text(node, "on_tool_failure"), OnToolFailure.class), text(node, "statement"),
-				optionalText(node, EVALUATOR_REASON), evidenceScope(node)),
-				text(node, "requirement_id")));
+				optionalText(node, EVALUATOR_REASON), evidenceScope(node), optionalText(node, RUBRIC),
+				optionalText(node, DECISION_RULE)), text(node, "requirement_id")));
 		}
 
 		/**

@@ -1316,10 +1316,7 @@ public final class Driver implements AutoCloseable
 		Optional<String> tuned = evaluators.tunedText(contract, testId, assertion.assertion().id());
 		if (tuned.isEmpty())
 			return assertion;
-		Assertion declared = assertion.assertion();
-		return new EvaluatedAssertion(new Assertion(declared.id(), declared.kind(), declared.tool(),
-			declared.onToolFailure(), tuned.get(), declared.evaluatorReason(), declared.evidenceScope()),
-			assertion.requirement());
+		return new EvaluatedAssertion(assertion.assertion().withStatement(tuned.get()), assertion.requirement());
 	}
 
 	/**

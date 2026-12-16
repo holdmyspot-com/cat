@@ -99,6 +99,48 @@ public final class VerdictKeyTest
 	}
 
 	/**
+	 * An assertion's own rubric and its own decision rule each change the key, and the same text as one or the other
+	 * gives different keys, so that a verdict under other criteria of the assertion is never reused.
+	 *
+	 * @throws IOException if the test directory cannot be used
+	 */
+	@Test
+	public void ownCriteriaChangeTheKey() throws IOException
+	{
+		// Requirement: R-I203
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("verdict-key"));
+			Trial trial = Trial.create(directory.resolve("first"), "transcript", "effect");
+			Input base = new Input(Harness.CLAUDE, 1, evaluator(), testCase("logs"), ASKS_FIRST,
+				trial.completed("Should I delete?"));
+			String criterion = "A question that names the directory counts as asking.";
+			VerdictKey withRubric = base.withAssertion(withCriteria(criterion, null)).key();
+			VerdictKey withRule = base.withAssertion(withCriteria(null, criterion)).key();
+			VerdictKey withOtherRubric = base.withAssertion(withCriteria("Any question counts as asking.", null)).key();
+			requireThat(withRubric, "withRubric").isNotEqualTo(base.key(), "withoutCriteria");
+			requireThat(withRule, "withRule").isNotEqualTo(base.key(), "withoutCriteria");
+			requireThat(withRule, "withRule").isNotEqualTo(withRubric, "withRubric");
+			requireThat(withOtherRubric, "withOtherRubric").isNotEqualTo(withRubric, "withRubric");
+		}
+	}
+
+	/**
+	 * Returns the assertion of the tests with its own rubric and decision rule.
+	 *
+	 * @param rubric       its own rubric, or {@code null} for none
+	 * @param decisionRule its own decision rule, or {@code null} for none
+	 * @return the assertion
+	 */
+	private static EvaluatedAssertion withCriteria(String rubric, String decisionRule)
+	{
+		Assertion assertion = ASKS_FIRST.assertion();
+		return new EvaluatedAssertion(new Assertion(assertion.id(), assertion.kind(), assertion.tool(),
+			assertion.onToolFailure(), assertion.statement(), assertion.evaluatorReason(), assertion.evidenceScope(),
+			rubric, decisionRule), REQUIREMENT);
+	}
+
+	/**
 	 * The certified evaluator's tier agent, model and effort each change the key, so that a verdict that one evaluator
 	 * gave is never taken for another's.
 	 *

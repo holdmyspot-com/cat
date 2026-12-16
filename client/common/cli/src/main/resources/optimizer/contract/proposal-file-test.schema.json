@@ -15,7 +15,9 @@
 				"required": ["id", "requirement_id"],
 				"properties": {
 					"id": {"description": "The assertion's id, the ### heading of its subsection in scenario.md.", "type": "string", "pattern": "^[a-z0-9]+(_[a-z0-9]+)*$"},
-					"requirement_id": {"description": "The requirement whose compliance the assertion shows. The test must prove it.", "type": "string", "pattern": "^[a-z0-9]+(_[a-z0-9]+)*$"}
+					"requirement_id": {"description": "The requirement whose compliance the assertion shows. The test must prove it.", "type": "string", "pattern": "^[a-z0-9]+(_[a-z0-9]+)*$"},
+					"rubric": {"description": "The criteria that the evaluator applies to this assertion beyond evaluator.rubric. The session that decides the assertion receives evaluator.rubric and the rubric of each assertion that it decides, never another assertion's, so a criterion that several assertions share, such as a length or an accuracy criterion, is written in the rubric of each of them. It names no other assertion. Omit it when evaluator.rubric states every criterion of the assertion, and for an assertion that its built-in tool decides without on_tool_failure evaluator.", "type": "string", "pattern": "\\S"},
+					"decision_rule": {"description": "When this assertion passes and when it fails beyond evaluator.decision_rule, such as how its evaluator decides it after its built-in tool failed. It names no other assertion. Omit it when evaluator.decision_rule decides the assertion, and for an assertion that its built-in tool decides without on_tool_failure evaluator.", "type": "string", "pattern": "\\S"}
 				}
 			}
 		}
