@@ -20,9 +20,11 @@ import java.nio.file.Path;
 import java.nio.file.WatchKey;
 import java.nio.file.WatchService;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -42,9 +44,12 @@ import org.testng.annotations.Test;
 public final class ExitDeletionTest
 {
 	/**
-	 * The longest time that the test waits for a process or a deletion.
+	 * The longest time that the test waits for a process or a deletion. A deletion needs several starts of Windows
+	 * PowerShell one after another, and the first start of Windows PowerShell on the hosted Windows ARM64 runner took
+	 * 27 seconds, while the next ones took less than one second, so a limit of the same size as one slow start would
+	 * fail a correct deletion.
 	 */
-	private static final Duration LIMIT = Duration.ofSeconds(30);
+	private static final Duration LIMIT = Duration.ofMinutes(2);
 
 	/**
 	 * Creates the test.
@@ -63,7 +68,9 @@ public final class ExitDeletionTest
 	@Test
 	public void deletesAfterExitAndClose() throws IOException, InterruptedException
 	{
-		if (!Platform.current().isWindows())
+		// Requirement: R-I198
+		Platform platform = Platform.current();
+		if (!platform.isWindows())
 			throw new SkipException("Only Windows PowerShell on Windows runs the commands");
 		String systemRoot = System.getenv("SystemRoot");
 		requireThat(systemRoot, "systemRoot").isNotNull();
@@ -90,19 +97,32 @@ public final class ExitDeletionTest
 				BufferedReader holderOutput = holder.inputReader(UTF_8))
 			{
 				root.register(watcher, ENTRY_DELETE);
+				long holderStarting = System.nanoTime();
 				requireThat(holderOutput.readLine(), "holderSays").isEqualTo("ready");
+				Duration holderStarted = elapsedSince(holderStarting);
 
 				ByteArrayOutputStream stderr = new ByteArrayOutputStream();
 				DetachedProcessStarter starter = new DetachedProcessStarter();
-				ExitDeletion deletion = new ExitDeletion(Platform.WINDOWS_X64, Map.of("SystemRoot", systemRoot),
+				ExitDeletion deletion = new ExitDeletion(platform, Map.of("SystemRoot", systemRoot),
 					command -> starter.start(waitForStandIn(command, installer.pid())), new PrintStream(stderr, true, UTF_8));
+				long deleting = System.nanoTime();
 				deletion.delete(List.of(folder));
 				installer.getOutputStream().close();
 				holder.getOutputStream().close();
 
-				requireThat(installer.waitFor(LIMIT.toSeconds(), TimeUnit.SECONDS), "installerExited").isTrue();
+				boolean installerExited = installer.waitFor(LIMIT.toSeconds(), TimeUnit.SECONDS);
+				Duration installerExitedAfter = elapsedSince(deleting);
+				requireThat(installerExited, "installerExited").
+					withContext(installerExitedAfter, "installerExitedAfterDeletionStarted").
+					withContext(powerShellProcesses(), "powerShellProcesses").isTrue();
 				boolean deleted = awaitDeletion(watcher, folder);
-				requireThat(deleted, "folderDeleted").withContext(stderr.toString(UTF_8), "stderr").isTrue();
+				Duration deletedAfter = elapsedSince(deleting);
+				requireThat(deleted, "folderDeleted").
+					withContext(stderr.toString(UTF_8), "stderr").
+					withContext(holderStarted, "holderStarted").
+					withContext(installerExitedAfter, "installerExitedAfterDeletionStarted").
+					withContext(deletedAfter, "waitedForDeletion").
+					withContext(powerShellProcesses(), "powerShellProcesses").isTrue();
 				requireThat(stderr.toString(UTF_8), "stderr").isEmpty();
 			}
 		}
@@ -121,7 +141,9 @@ public final class ExitDeletionTest
 	@Test
 	public void deleterDoesNotHoldStarterOutput() throws IOException, InterruptedException, ExecutionException
 	{
-		if (!Platform.current().isWindows())
+		// Requirement: R-I198
+		Platform platform = Platform.current();
+		if (!platform.isWindows())
 			throw new SkipException("Only Windows PowerShell on Windows runs the commands");
 		String systemRoot = System.getenv("SystemRoot");
 		requireThat(systemRoot, "systemRoot").isNotNull();
@@ -153,7 +175,7 @@ public final class ExitDeletionTest
 				root.register(watcher, ENTRY_DELETE);
 				List<List<String>> started = new ArrayList<>();
 				ByteArrayOutputStream stderr = new ByteArrayOutputStream();
-				ExitDeletion deletion = new ExitDeletion(Platform.WINDOWS_X64, Map.of("SystemRoot", systemRoot),
+				ExitDeletion deletion = new ExitDeletion(platform, Map.of("SystemRoot", systemRoot),
 					command -> started.add(waitForStandIn(command, installer.pid())), new PrintStream(stderr, true, UTF_8));
 				deletion.delete(List.of(folder));
 				requireThat(started, "started").size().isEqualTo(1);
@@ -166,25 +188,35 @@ public final class ExitDeletionTest
 				{
 					// The output ends when the stand-in for the installer and the starter have exited, while the deleter
 					// is still waiting for the process of the other stand-in, unless the deleter holds the pipe too
+					long waiting = System.nanoTime();
 					CompletableFuture<String> output = CompletableFuture.supplyAsync(() ->
 						starterOutput.lines().collect(Collectors.joining("\n")));
 					String text = null;
+					String processes = "";
 					try
 					{
 						text = output.get(LIMIT.toSeconds(), TimeUnit.SECONDS);
 					}
 					catch (TimeoutException _)
 					{
-						// text stays null, which the assertion below reports
+						// text stays null, which the assertion below reports; the processes that are still running show
+						// whether the starter, the command or the deleter holds the pipe, or has not yet started
+						processes = powerShellProcesses();
 					}
 					requireThat(text, "outputOfStarter").
 						withContext("the output of the starter's process ends only when the deleter does not hold its pipe",
-							"reason").isEqualTo("started");
+							"reason").
+						withContext(elapsedSince(waiting), "waited").
+						withContext(processes, "powerShellProcessesAtTimeout").isEqualTo("started");
 					requireThat(installer.isAlive(), "installerAlive").isTrue();
 				}
 				installer.getOutputStream().close();
+				long deleting = System.nanoTime();
 				boolean deleted = awaitDeletion(watcher, folder);
-				requireThat(deleted, "folderDeleted").withContext(stderr.toString(UTF_8), "stderr").isTrue();
+				requireThat(deleted, "folderDeleted").
+					withContext(stderr.toString(UTF_8), "stderr").
+					withContext(elapsedSince(deleting), "waitedForDeletion").
+					withContext(powerShellProcesses(), "powerShellProcesses").isTrue();
 				requireThat(stderr.toString(UTF_8), "stderr").isEmpty();
 			}
 		}
@@ -266,6 +298,48 @@ public final class ExitDeletionTest
 		builder.redirectOutput(output);
 		builder.redirectError(Redirect.DISCARD);
 		return builder.start();
+	}
+
+	/**
+	 * Returns the time that has passed since a reading of {@link System#nanoTime()}.
+	 *
+	 * @param startNanos the reading
+	 * @return the time that has passed
+	 */
+	private static Duration elapsedSince(long startNanos)
+	{
+		return Duration.ofNanos(System.nanoTime() - startNanos);
+	}
+
+	/**
+	 * Describes the Windows PowerShell processes that are running, so that a failed wait shows which of the processes
+	 * that the commands start still run and whether they use the processor, or have not started.
+	 *
+	 * @return a line for each process, or an empty string if none runs
+	 */
+	private static String powerShellProcesses()
+	{
+		return ProcessHandle.allProcesses().
+			filter(process -> process.info().command().
+				map(command -> command.toLowerCase(Locale.ROOT).endsWith("\\powershell.exe")).orElse(false)).
+			map(ExitDeletionTest::describe).
+			collect(Collectors.joining("\n"));
+	}
+
+	/**
+	 * Describes a process by its identifier, its parent's, its age and the processor time that it has used.
+	 *
+	 * @param process the process
+	 * @return the description
+	 */
+	private static String describe(ProcessHandle process)
+	{
+		String parent = process.parent().map(handle -> Long.toString(handle.pid())).orElse("unknown");
+		String age = process.info().startInstant().
+			map(started -> Duration.between(started, Instant.now()).toString()).orElse("unknown");
+		String processorTime = process.info().totalCpuDuration().map(Duration::toString).orElse("unknown");
+		return "process " + process.pid() + ", parent " + parent + ", running for " + age + ", processor time " +
+			processorTime;
 	}
 
 	/**
