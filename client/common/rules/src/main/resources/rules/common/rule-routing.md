@@ -268,6 +268,8 @@ whose condition holds. Writing text for the user is not a kind: its routes are a
 - When designing, recommending, reviewing or auditing, even without an edit, use the file kinds below for the
 	artifacts involved. For a proposed interface, component or feature, use the interface index even before a file
 	exists.
+- Writing, changing or running a test or its fixture, such as when asked to add a test for a method and run it: read
+	`../include/common/rule-routing/tests.md`, besides the indexes for the file kinds below when you write a file.
 - When creating, editing, moving or removing a file, use every index that matches its path and purpose.
 	- source code, a script or configuration, test code included: `../include/common/rule-routing/code.md`,
 		`../include/common/rule-routing/interfaces.md` and `../include/common/rule-routing/values.md`;

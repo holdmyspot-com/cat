@@ -1,6 +1,6 @@
 ---
 name: requirements-low
-description: "Low-tier CAT Requirements reviewer."
+description: "Low-tier CAT Requirements reviewer; it reads and reports only, with no tool that writes or runs. Launch it first for the review part of a job that also fixes what it finds, and launch an executor-* agent after it returns for the fix."
 model: haiku
 effort: low
 tools: Read, Grep, Glob, WebSearch, WebFetch
