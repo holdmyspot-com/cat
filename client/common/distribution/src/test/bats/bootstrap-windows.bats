@@ -112,6 +112,11 @@ function Invoke-WebRequest
 	$name = $Uri.Substring($Uri.LastIndexOf("/") + 1)
 	Copy-Item -LiteralPath (Join-Path $env:FAKE_RELEASE_DIRECTORY $name) -Destination $OutFile -ErrorAction Stop
 }
+# Git Bash does not pass an override of the processor variables to PowerShell, so the test names the processor in
+# its own variables and the script sets the ones that the entry script reads
+$env:PROCESSOR_ARCHITECTURE = $env:TEST_PROCESSOR_ARCHITECTURE
+if ($env:TEST_PROCESSOR_ARCHITEW6432 -eq "-") { Remove-Item Env:PROCESSOR_ARCHITEW6432 -ErrorAction SilentlyContinue }
+else { $env:PROCESSOR_ARCHITEW6432 = $env:TEST_PROCESSOR_ARCHITEW6432 }
 $global:LASTEXITCODE = 0
 $functionsBefore = @{}
 # Functions that PowerShell imports when the script first uses a command of a module belong to that module, not to the
@@ -163,7 +168,7 @@ finally
 			"INSTALL_ARGUMENTS=$(cygpath -w "${INSTALL_ARGUMENTS}")" \
 			"INSTALL_LOCATION=$(cygpath -w "${INSTALL_LOCATION}")" \
 			"URL_LOG=$(cygpath -w "${URL_LOG}")" \
-			"PROCESSOR_ARCHITECTURE=${architecture}" PROCESSOR_ARCHITEW6432= \
+			"TEST_PROCESSOR_ARCHITECTURE=${architecture}" TEST_PROCESSOR_ARCHITEW6432=- \
 			"$@" < /dev/null
 	)
 }
@@ -343,14 +348,13 @@ $1" ]
 	for case in "native-arm64 ARM64 - windows-arm64" "emulated-x64-on-arm64 AMD64 ARM64 windows-arm64" \
 		"x86-on-arm64 x86 ARM64 windows-arm64" "native-x64 AMD64 - windows-x64" "x86-on-x64 x86 AMD64 windows-x64"; do
 		read -r case_name architecture machine platform <<< "${case}"
-		[ "${machine}" != - ] || machine=
-		rm -rf -- "${FAKE_RELEASE_DIRECTORY}" "${TEST_ROOT}/release staging"
+				rm -rf -- "${FAKE_RELEASE_DIRECTORY}" "${TEST_ROOT}/release staging"
 		export PLUGIN_PLATFORM="${platform}"
 		create_windows_release
 
 		for harness in claude codex; do
-			run --separate-stderr run_entry "${harness}" "PROCESSOR_ARCHITECTURE=${architecture}" \
-				"PROCESSOR_ARCHITEW6432=${machine}"
+			run --separate-stderr run_entry "${harness}" "TEST_PROCESSOR_ARCHITECTURE=${architecture}" \
+				"TEST_PROCESSOR_ARCHITEW6432=${machine}"
 
 			[ "${status}" -eq 0 ] || { echo "${case_name}: ${harness} exited with ${status}: ${output}" >&2; false; }
 			[ "$(tr -d '\r' < "${URL_LOG}")" = "${RELEASE_DOWNLOAD_URL}/cat-${harness}-${platform}-v1.0.tar.gz" ] ||
@@ -363,7 +367,7 @@ $1" ]
 @test "a PowerShell entry script refuses a processor that CAT publishes no plugin for, naming it, before downloading anything" {
 	create_windows_release
 
-	run --separate-stderr run_entry claude PROCESSOR_ARCHITECTURE=x86 PROCESSOR_ARCHITEW6432=
+	run --separate-stderr run_entry claude TEST_PROCESSOR_ARCHITECTURE=x86 TEST_PROCESSOR_ARCHITEW6432=-
 
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"error: Unsupported platform: Windows x86."* ]]
