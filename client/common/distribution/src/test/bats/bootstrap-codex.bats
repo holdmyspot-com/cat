@@ -57,6 +57,22 @@ load windows-helpers
 	[ -z "$(ls -A "${TMPDIR}")" ]
 }
 
+# Requirement: R-I198
+@test "entry script refuses Codex on Windows ARM64 as on x64, before downloading, and gives the PowerShell command" {
+	create_fake_release
+	export PATH="${FAKE_BIN}:${PATH}"
+	create_fake_uname MINGW64_NT-10.0-26100 aarch64
+
+	run single_command codex
+
+	[ "${status}" -eq 1 ]
+	[[ "${output}" == *"On Windows, CAT installs Codex from PowerShell"* ]]
+	[[ "${output}" == *"  \$env:CODEX_HOME='${CODEX_HOME}'; irm ${RELEASE_DOWNLOAD_URL}/codex-installer.ps1 | iex"* ]]
+	[ "$(cat "${URL_LOG}")" = "$(entry_url codex)" ]
+	[ ! -e "${INSTALL_ARGUMENTS}" ]
+	[ -z "$(ls -A "${TMPDIR}")" ]
+}
+
 # The commands that the entry script prints are for a terminal that may have another environment than this process
 # These tests refuse Codex on Windows, where the script prints a command, and read the command from the refusal
 refuse_codex_on_windows()

@@ -123,7 +123,9 @@ ${RELEASE_DOWNLOAD_URL}/$(plugin_name "${harness}").tar.gz" ]
 	host_platform="$(current_platform)"
 	export PATH="${FAKE_BIN}:${PATH}"
 	for case in "Linux x86_64 linux-x64" "Linux amd64 linux-x64" "Linux aarch64 linux-arm64" "Linux arm64 linux-arm64" \
-		"MINGW64_NT-10.0-26100 x86_64 windows-x64" "MSYS_NT-10.0-26100 x86_64 windows-x64"; do
+		"MINGW64_NT-10.0-26100 x86_64 windows-x64" "MSYS_NT-10.0-26100 x86_64 windows-x64" \
+		"MINGW64_NT-10.0-26100 aarch64 windows-arm64" "MINGW64_NT-10.0-26100 arm64 windows-arm64" \
+		"MSYS_NT-10.0-26100 aarch64 windows-arm64" "CLANGARM64_NT-10.0-26100 aarch64 windows-arm64"; do
 		read -r system processor platform <<< "${case}"
 		[ "${platform}" != "${host_platform}" ] || continue
 		create_fake_uname "${system}" "${processor}"
@@ -134,6 +136,33 @@ ${RELEASE_DOWNLOAD_URL}/$(plugin_name "${harness}").tar.gz" ]
 		[ "${status}" -eq 1 ]
 		[[ "${output}" == *"publishes no asset named cat-claude-${platform}-v1.0.tar.gz"* ]]
 	done
+	[ -z "$(ls -A "${TMPDIR}")" ]
+}
+
+# Git Bash on a Windows ARM64 machine reports the processor as aarch64, and its programs read Windows paths, so the
+# installer of the plugin receives the harness home in its Windows form, as on x64
+# Requirement: R-I198
+@test "entry script on Windows ARM64 installs the windows-arm64 plugin and gives its installer the Windows form of the harness home" {
+	create_fake_uname MINGW64_NT-10.0-26100 aarch64
+	cat > "${FAKE_BIN}/cygpath" <<'SCRIPT'
+#!/usr/bin/env sh
+printf 'C:\\converted%s\n' "$2"
+SCRIPT
+	chmod +x "${FAKE_BIN}/cygpath"
+	# The fake uname must be found first when the release is created, so that the release's archives name Windows ARM64
+	export PATH="${FAKE_BIN}:${PATH}"
+	create_fake_release
+
+	run single_command claude
+
+	[ "${status}" -eq 0 ]
+	[ "${output}" = '{"result":"installed"}' ]
+	grep -Fxq "${RELEASE_DOWNLOAD_URL}/cat-claude-windows-arm64-v1.0.tar.gz" "${URL_LOG}"
+	[ "$(cat "${INSTALL_ARGUMENTS}")" = "--home
+C:\\converted${CLAUDE_CONFIG_DIR}
+install
+--harness
+claude" ]
 	[ -z "$(ls -A "${TMPDIR}")" ]
 }
 

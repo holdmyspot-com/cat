@@ -98,6 +98,10 @@ run_entry()
 	local harness="$1"
 	shift
 	: > "${URL_LOG}"
+	# The processor that Windows PowerShell reports is the host's, whichever shell runs the test, so a test that names no
+	# processor gets the one of the platform that the host's plugin archives are for
+	local architecture=AMD64
+	[ "$(current_platform)" != windows-arm64 ] || architecture=ARM64
 	local script='$ErrorActionPreference = "Continue"
 $ProgressPreference = "Continue"
 Set-StrictMode -Off
@@ -159,6 +163,7 @@ finally
 			"INSTALL_ARGUMENTS=$(cygpath -w "${INSTALL_ARGUMENTS}")" \
 			"INSTALL_LOCATION=$(cygpath -w "${INSTALL_LOCATION}")" \
 			"URL_LOG=$(cygpath -w "${URL_LOG}")" \
+			"PROCESSOR_ARCHITECTURE=${architecture}" PROCESSOR_ARCHITEW6432= \
 			"$@" < /dev/null
 	)
 }
@@ -325,6 +330,44 @@ $1" ]
 	[[ "${output}" == *"does not match the SHA-256 digest"* ]]
 	[ ! -e "${TEST_ROOT}/outside-marker" ]
 	[ ! -e "${TEST_ROOT}/absolute-marker" ]
+	[ ! -e "${INSTALL_ARGUMENTS}" ]
+	[ -z "$(ls -A "${TMPDIR}")" ]
+}
+
+# Windows reports the processor of the machine in PROCESSOR_ARCHITEW6432 to a process that runs under WOW64 or under
+# emulation, and the processor of the process itself in PROCESSOR_ARCHITECTURE. A Windows ARM64 machine gets the
+# native plugin whichever process runs the script, and an x64 machine gets the x64 plugin as before.
+# Requirement: R-I198
+@test "a PowerShell entry script downloads the plugin of the machine's processor, and the native one on Windows ARM64 whether or not its PowerShell is emulated" {
+	local case_name architecture machine platform harness
+	for case in "native-arm64 ARM64 - windows-arm64" "emulated-x64-on-arm64 AMD64 ARM64 windows-arm64" \
+		"x86-on-arm64 x86 ARM64 windows-arm64" "native-x64 AMD64 - windows-x64" "x86-on-x64 x86 AMD64 windows-x64"; do
+		read -r case_name architecture machine platform <<< "${case}"
+		[ "${machine}" != - ] || machine=
+		rm -rf -- "${FAKE_RELEASE_DIRECTORY}" "${TEST_ROOT}/release staging"
+		export PLUGIN_PLATFORM="${platform}"
+		create_windows_release
+
+		for harness in claude codex; do
+			run --separate-stderr run_entry "${harness}" "PROCESSOR_ARCHITECTURE=${architecture}" \
+				"PROCESSOR_ARCHITEW6432=${machine}"
+
+			[ "${status}" -eq 0 ] || { echo "${case_name}: ${harness} exited with ${status}: ${output}" >&2; false; }
+			[ "$(tr -d '\r' < "${URL_LOG}")" = "${RELEASE_DOWNLOAD_URL}/cat-${harness}-${platform}-v1.0.tar.gz" ] ||
+				{ echo "${case_name}: ${harness} downloaded $(cat "${URL_LOG}")" >&2; false; }
+		done
+	done
+}
+
+# Requirement: R-I198
+@test "a PowerShell entry script refuses a processor that CAT publishes no plugin for, naming it, before downloading anything" {
+	create_windows_release
+
+	run --separate-stderr run_entry claude PROCESSOR_ARCHITECTURE=x86 PROCESSOR_ARCHITEW6432=
+
+	[ "${status}" -eq 1 ]
+	[[ "${output}" == *"error: Unsupported platform: Windows x86."* ]]
+	[ ! -s "${URL_LOG}" ]
 	[ ! -e "${INSTALL_ARGUMENTS}" ]
 	[ -z "$(ls -A "${TMPDIR}")" ]
 }

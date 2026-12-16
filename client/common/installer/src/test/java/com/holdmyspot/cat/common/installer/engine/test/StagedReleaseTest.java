@@ -404,14 +404,30 @@ public final class StagedReleaseTest
 	}
 
 	/**
+	 * Returns the Windows platforms that CAT releases.
+	 *
+	 * @return the platform identifiers
+	 */
+	@DataProvider
+	public Object[][] windowsPlatforms()
+	{
+		return new Object[][]
+		{
+			{"windows-x64"}, {"windows-arm64"}
+		};
+	}
+
+	/**
 	 * Windows staging accepts plugin-info.cmd without a POSIX launcher or POSIX execute permissions.
 	 *
+	 * @param platform the Windows platform of the staged release
 	 * @throws IOException if fixture files cannot be written or read
 	 * @throws TrustException if the Windows release is refused
 	 */
-	@Test
-	public void acceptsWindowsCommandLauncher() throws IOException, TrustException
+	@Test(dataProvider = "windowsPlatforms")
+	public void acceptsWindowsCommandLauncher(String platform) throws IOException, TrustException
 	{
+		// Requirement: R-I198
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path tree = cleanup.add(ReleaseFixtures.testDirectory("staged-release-windows-"));
@@ -419,24 +435,27 @@ public final class StagedReleaseTest
 			Files.delete(tree.resolve("bin/plugin-info"));
 			Files.writeString(tree.resolve("bin/plugin-info.cmd"), "@exit /b 0\r\n", UTF_8);
 			PortableFiles.setMode(tree.resolve("bin/plugin-info.cmd"), PosixFilePermissions.fromString("rw-------"));
-			StagedRelease.validate(tree, "1.1", "plugin.json", "windows-x64");
+			StagedRelease.validate(tree, "1.1", "plugin.json", platform);
 		}
 	}
 
 	/**
 	 * Windows staging refuses a POSIX launcher when the required command launcher is absent.
 	 *
+	 * @param platform the Windows platform of the staged release
 	 * @throws IOException if fixture files cannot be written or read
 	 * @throws TrustException expected refusal for the missing Windows launcher
 	 */
-	@Test(expectedExceptions = TrustException.class, expectedExceptionsMessageRegExp = ".*plugin-info.cmd.*")
-	public void refusesPosixLauncherForWindows() throws IOException, TrustException
+	@Test(dataProvider = "windowsPlatforms", expectedExceptions = TrustException.class,
+		expectedExceptionsMessageRegExp = ".*plugin-info.cmd.*")
+	public void refusesPosixLauncherForWindows(String platform) throws IOException, TrustException
 	{
+		// Requirement: R-I198
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path tree = cleanup.add(ReleaseFixtures.testDirectory("staged-release-windows-"));
 			writeRelease(tree);
-			StagedRelease.validate(tree, "1.1", "plugin.json", "windows-x64");
+			StagedRelease.validate(tree, "1.1", "plugin.json", platform);
 		}
 	}
 
@@ -449,6 +468,7 @@ public final class StagedReleaseTest
 	@Test(expectedExceptions = TrustException.class, expectedExceptionsMessageRegExp = ".*plugin-info.*")
 	public void refusesWindowsLauncherForPosix() throws IOException, TrustException
 	{
+		// Requirement: R-I198
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path tree = cleanup.add(ReleaseFixtures.testDirectory("staged-release-windows-"));

@@ -147,6 +147,8 @@ current_platform()
 		Darwin:x86_64|Darwin:amd64) printf '%s\n' macos-x64 ;;
 		Darwin:aarch64|Darwin:arm64) printf '%s\n' macos-arm64 ;;
 		MINGW64_NT*:x86_64|MINGW64_NT*:amd64|MSYS_NT*:x86_64|MSYS_NT*:amd64) printf '%s\n' windows-x64 ;;
+		MINGW64_NT*:aarch64|MINGW64_NT*:arm64|MSYS_NT*:aarch64|MSYS_NT*:arm64|CLANGARM64_NT*:aarch64|CLANGARM64_NT*:arm64)
+			printf '%s\n' windows-arm64 ;;
 		*) return 1 ;;
 	esac
 }
@@ -208,13 +210,16 @@ pack_escaping_archive()
 	rm -- "${TEST_ROOT}/absolute-marker"
 }
 
-# Writes the name of the fake release's plugin archive for a harness on the current platform, without its extension.
+# Writes the name of the fake release's plugin archive for a harness, without its extension.
 #
 # Arguments:
 #   $1 - The harness, claude or codex.
+#
+# Environment:
+#   PLUGIN_PLATFORM - The platform that the archive is for, such as windows-arm64; the current platform when unset.
 plugin_name()
 {
-	printf '%s\n' "cat-$1-$(current_platform)-v1.0"
+	printf '%s\n' "cat-$1-${PLUGIN_PLATFORM:-$(current_platform)}-v1.0"
 }
 
 # Writes the release's POSIX entry script of each harness into FAKE_RELEASE_DIRECTORY, filled with the digests in

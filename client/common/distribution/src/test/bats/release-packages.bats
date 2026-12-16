@@ -20,7 +20,7 @@ setup()
 	NATIVE="${BATS_TEST_TMPDIR}/native"
 	# The platforms that a release publishes while the Build skips the macOS platforms; restoring them means adding
 	# macos-x64 and macos-arm64 here and to the script's own list, and changing the tests that name macOS
-	ENABLED_PLATFORMS=(linux-x64 linux-arm64 windows-x64)
+	ENABLED_PLATFORMS=(linux-x64 linux-arm64 windows-x64 windows-arm64)
 }
 
 # Prints the SHA-256 digest of a file, with the tool that the machine has.
@@ -173,14 +173,14 @@ make_native()
 
 # Requirement: R-I20
 @test "test reports of a failed attempt are not counted among the platform artifacts" {
-	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-windows-x64 test-reports-windows-x64
+	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-windows-x64 cat-windows-arm64 test-reports-windows-x64
 	run "${SCRIPT}" check-artifacts 7 "${ARTIFACTS}"
 	[ "${status}" -eq 0 ]
 }
 
 # Requirement: R-I189
 @test "a Build run without any macOS artifact is accepted while the macOS builds are disabled" {
-	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-windows-x64
+	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-windows-x64 cat-windows-arm64
 	run "${SCRIPT}" check-artifacts 7 "${ARTIFACTS}"
 	[ "${status}" -eq 0 ]
 	[[ "${output}" != *"macos"* ]]
@@ -188,7 +188,7 @@ make_native()
 
 # Requirement: R-I189
 @test "a macOS artifact is refused as a platform that this release does not publish" {
-	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-windows-x64 cat-macos-arm64
+	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-windows-x64 cat-windows-arm64 cat-macos-arm64
 	run "${SCRIPT}" check-artifacts 7 "${ARTIFACTS}"
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"The artifact cat-macos-arm64 is not a platform that CAT releases."* ]]
@@ -196,7 +196,7 @@ make_native()
 
 # Requirement: R-I20
 @test "an expired platform artifact is refused with advice to re-run the Build" {
-	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-windows-x64:expired
+	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-windows-x64:expired cat-windows-arm64
 	run "${SCRIPT}" check-artifacts 7 "${ARTIFACTS}"
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"The artifact cat-windows-x64 has expired."* ]]
@@ -212,9 +212,17 @@ make_native()
 	[[ "${output}" == *"CAT_RELEASE_SIGNING_KEY"* ]]
 }
 
+# Requirement: R-I198
+@test "a Build run without the native Windows ARM64 artifact is refused by name" {
+	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-windows-x64
+	run "${SCRIPT}" check-artifacts 7 "${ARTIFACTS}"
+	[ "${status}" -eq 1 ]
+	[[ "${output}" == *"The artifact cat-windows-arm64 does not exist."* ]]
+}
+
 # Requirement: R-I20
 @test "an artifact of a platform that CAT does not release is refused" {
-	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-windows-x64 cat-freebsd-x64
+	artifacts_to "${ARTIFACTS}" cat-linux-x64 cat-linux-arm64 cat-windows-x64 cat-windows-arm64 cat-freebsd-x64
 	run "${SCRIPT}" check-artifacts 7 "${ARTIFACTS}"
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"cat-freebsd-x64"* ]]
@@ -273,6 +281,19 @@ make_native()
 	run "${SCRIPT}" verify-packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
 	[ "${status}" -eq 1 ]
 	[[ "${output}" == *"cat-windows-x64"* ]]
+}
+
+# Requirement: R-I198
+@test "the native Windows ARM64 packages are verified and a missing one is refused" {
+	make_native
+	run "${SCRIPT}" verify-packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
+	[ "${status}" -eq 0 ]
+	[ -f "${NATIVE}/cat-windows-arm64/cat-claude-windows-arm64-v1.0.tar.gz" ]
+
+	rm -- "${NATIVE}/cat-windows-arm64/cat-codex-windows-arm64-v1.0.tar.gz"
+	run "${SCRIPT}" verify-packages "${NATIVE}" "${TAG}" "${COMMIT}" "${KEY}"
+	[ "${status}" -eq 1 ]
+	[[ "${output}" == *"cat-windows-arm64"* ]]
 }
 
 # Requirement: R-I20
@@ -382,7 +403,7 @@ make_native()
 	[[ "${output}" == *"holds no private key that openssl can read"* ]]
 }
 
-# Requirement: R-I189
+# Requirement: R-I189, R-I198
 @test "the script reports how many archives, fragments and release files its platform list makes" {
 	run --separate-stderr "${SCRIPT}" count archives
 	[ "${status}" -eq 0 ]
