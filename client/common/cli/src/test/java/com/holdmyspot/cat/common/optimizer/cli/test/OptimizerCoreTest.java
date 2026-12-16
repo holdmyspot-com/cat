@@ -12862,6 +12862,8 @@ public final class OptimizerCoreTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Repository repository = repository(cleanup, _ -> singleTestDerivation());
+			// The test is about the evaluator selection step, so the step must run and not start recorded
+			repository.recordedSelection().set(false);
 			Instant before = repository.scope().clock().instant();
 			repository.scope().controlledWaiting = interval -> () -> repository.scope().clock().advance(interval);
 			repository.selectionEnd().set(number ->
