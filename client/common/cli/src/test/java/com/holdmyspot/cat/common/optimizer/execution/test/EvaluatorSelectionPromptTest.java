@@ -176,6 +176,41 @@ public final class EvaluatorSelectionPromptTest
 	}
 
 	/**
+	 * Verifies that the prompt for an actions assertion names every field that CAT's activity writer gives a question
+	 * of an assistant entry, so that an author does not write a question as a plain string, which CAT refuses.
+	 *
+	 * @throws IOException if the activity cannot be written or read
+	 */
+	@Test
+	public void actionsPromptNamesEveryQuestionField() throws IOException
+	{
+		// Requirement: R-I201
+		SessionEvidence evidence = new SessionEvidence(List.of(
+			new SessionEvidence.Assistant(1, "child", 1, "Which queue?",
+				List.of(new SessionEvidence.Question("Which queue?", List.of("billing"))))), List.of());
+		Path file = Files.createTempFile("question-entry", ".json");
+		List<String> fields = new ArrayList<>();
+		try
+		{
+			ActivityFile.write(fixture.json, file, evidence);
+			JsonNode question = fixture.json.readTree(Files.readString(file)).get("entries").get(0).get("entry").
+				get("questions").get(0);
+			question.propertyNames().forEach(fields::add);
+		}
+		finally
+		{
+			Files.deleteIfExists(file);
+		}
+		requireThat(fields, "fields").contains("title").contains("options");
+
+		String prompt = new EvaluatorTrialsPrompt(fixture.json).render(EvaluatorTrialsJob.TUNING,
+			fixture.evaluated(SelectionFixture.ORIGINAL_TEXT, EvidenceScope.ACTIONS), fixture.test,
+			fixture.developmentCases());
+		for (String field : fields)
+			requireThat(prompt, "prompt").contains("`" + field + "`");
+	}
+
+	/**
 	 * Verifies that the prompt for an actions assertion says that {@code trial_response} is an array of arrays of
 	 * strings, and that the result schema says so.
 	 */

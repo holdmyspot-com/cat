@@ -314,7 +314,9 @@ another form can fail every trial. Every record's `entry` has the one-based `tur
 	Codex message with no text takes a position without an element. So the final reply is the last message of the turn's
 	array, and a reply's text is in `replies.json`, never in an entry of `root`. A child's `assistant` entries carry the
 	message's complete text. `questions` lists the questions that the message asked the user, and Claude Code always
-	records it as empty.
+	records it as empty. Each question is an object with a `title`, the question's text, and `options`, an array of
+	the answers that the message offered, which is empty when it offered none. CAT refuses a question that is a plain
+	string.
 - **Tool entries.** A record of `type` `tool` has an `entry` with all of these fields, and CAT refuses an entry that
 	lacks one: the one-based `turn`, the `agent`, the `tool`, the `input`, the boolean `command`, the `exit_status`, which
 	is an integer or null, the `output`, and `running`, an array of strings. `running` lists each result that the agent
