@@ -74,9 +74,17 @@
 		return $entries[0].FullName
 	}
 
+	# PROCESSOR_ARCHITEW6432 names the machine's processor when this process runs under WOW64 or under emulation, such as
+	# an x64 PowerShell on Windows ARM64, and PROCESSOR_ARCHITECTURE names the process's own processor otherwise. A
+	# Windows ARM64 machine gets the native plugin, whichever process runs this script.
 	$architecture = $env:PROCESSOR_ARCHITEW6432
 	if (-not $architecture) { $architecture = $env:PROCESSOR_ARCHITECTURE }
-	if ($architecture -ne 'AMD64') { throw "Unsupported platform: Windows $architecture." }
+	switch ($architecture)
+	{
+		'AMD64' { $CatPlatform = 'windows-x64' }
+		'ARM64' { $CatPlatform = 'windows-arm64' }
+		default { throw "Unsupported platform: Windows $architecture." }
+	}
 	if (-not $env:TEMP) { throw 'TEMP must name a directory for the downloaded plugin.' }
 
 	# Each harness moves its home with its own variable
@@ -99,14 +107,14 @@
 	New-Item -ItemType Directory -Path $work | Out-Null
 	try
 	{
-		$name = "cat-$CatHarness-windows-x64-$CatReleaseTag"
+		$name = "cat-$CatHarness-$CatPlatform-$CatReleaseTag"
 		$archive = Get-CatVerifiedAsset "$name.tar.gz" $work
 		$plugin = Expand-CatVerifiedAsset $archive (Join-Path $work 'extracted') $name
 		# The plugin's launcher runs the Java runtime in the plugin's own bin folder
 		$launcher = Join-Path $plugin 'bin\installer.ps1'
 		if (-not (Test-Path -LiteralPath $launcher -PathType Leaf))
 		{
-			throw "CAT's $CatHarness plugin $CatReleaseTag has no installer for windows-x64 at $launcher."
+			throw "CAT's $CatHarness plugin $CatReleaseTag has no installer for $CatPlatform at $launcher."
 		}
 		$powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 		# Windows PowerShell treats native standard error as errors when it is redirected, so let it pass and keep the

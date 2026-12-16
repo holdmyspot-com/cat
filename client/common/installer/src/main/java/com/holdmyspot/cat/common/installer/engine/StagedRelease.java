@@ -148,7 +148,7 @@ public final class StagedRelease
 			throw refusal("The staged plugin manifest version must equal " + required + ": " + manifest);
 		if (!Files.isRegularFile(runtimeVersion) || !readVersion(runtimeVersion).equals(version))
 			throw refusal("The staged " + PortablePaths.text(PluginDirectory.VERSION) + " must equal " + required);
-		boolean windows = platform.equals("windows-x64");
+		boolean windows = platform.startsWith("windows-");
 		String launcher = "bin/plugin-info";
 		if (windows)
 			launcher = "bin/plugin-info.cmd";

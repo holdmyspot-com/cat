@@ -119,6 +119,8 @@ cat_detect_platform()
 		Darwin:x86_64|Darwin:amd64) echo "macos-x64" ;;
 		Darwin:aarch64|Darwin:arm64) echo "macos-arm64" ;;
 		MINGW64_NT*:x86_64|MINGW64_NT*:amd64|MSYS_NT*:x86_64|MSYS_NT*:amd64) echo "windows-x64" ;;
+		MINGW64_NT*:aarch64|MINGW64_NT*:arm64|MSYS_NT*:aarch64|MSYS_NT*:arm64|CLANGARM64_NT*:aarch64|CLANGARM64_NT*:arm64)
+			echo "windows-arm64" ;;
 		*) echo "Unsupported platform: ${cat_os} ${cat_architecture}" >&2; return 1 ;;
 	esac
 }
@@ -222,11 +224,10 @@ cat_extract()
 #   Writes the Windows form of the path on Windows, and the path unchanged elsewhere.
 cat_native_path()
 {
-	if [ "$1" = windows-x64 ]; then
-		cygpath -w "$2"
-	else
-		printf '%s\n' "$2"
-	fi
+	case "$1" in
+		windows-*) cygpath -w "$2" ;;
+		*) printf '%s\n' "$2" ;;
+	esac
 }
 
 # Downloads, verifies and extracts this release's plugin for a harness, then runs the install of the plugin's installer
@@ -277,12 +278,14 @@ case "${CAT_PLATFORM}" in
 		;;
 esac
 # The Windows Codex plugin has only PowerShell launchers, so its installer cannot run from this shell
-if [ "${CAT_HARNESS}" = codex ] && [ "${CAT_PLATFORM}" = windows-x64 ]; then
-	echo "On Windows, CAT installs Codex from PowerShell, so it changed nothing. In PowerShell, run:" >&2
-	echo >&2
-	echo "  $(cat_powershell_environment)irm ${CAT_DOWNLOAD_URL}/codex-installer.ps1 | iex" >&2
-	exit 1
-fi
+case "${CAT_HARNESS}:${CAT_PLATFORM}" in
+	codex:windows-*)
+		echo "On Windows, CAT installs Codex from PowerShell, so it changed nothing. In PowerShell, run:" >&2
+		echo >&2
+		echo "  $(cat_powershell_environment)irm ${CAT_DOWNLOAD_URL}/codex-installer.ps1 | iex" >&2
+		exit 1
+		;;
+esac
 trap cat_cleanup EXIT
 trap 'exit 1' HUP INT TERM
 CAT_TEMP_ROOT="${TMPDIR:-/tmp}"

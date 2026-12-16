@@ -23,7 +23,7 @@ set -euo pipefail
 # macos-x64 and macos-arm64 are left out while the Build skips them, because GitHub does not assign its macOS runners
 # to jobs. Revisit this in January 2027: when .github/workflows/build.yml builds the macOS platforms again, add
 # macos-x64 and macos-arm64 here, after linux-arm64.
-RELEASE_PLATFORMS=(linux-x64 linux-arm64 windows-x64)
+RELEASE_PLATFORMS=(linux-x64 linux-arm64 windows-x64 windows-arm64)
 RELEASE_HARNESSES=(claude codex)
 # The files of a release besides its archives and its entry scripts: SHA256SUMS.txt, the manifest and its signature
 RELEASE_SUMMARY_FILES=3
