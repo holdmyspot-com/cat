@@ -107,7 +107,7 @@ public final class VerdictKeyTest
 	@Test
 	public void ownCriteriaChangeTheKey() throws IOException
 	{
-		// Requirement: R-I203
+		// Requirement: R-I204
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path directory = cleanup.add(Files.createTempDirectory("verdict-key"));

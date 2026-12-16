@@ -394,7 +394,7 @@ public final class LintComponentsTest
 	@Test
 	public void ownCriteriaChangeRubric()
 	{
-		// Requirement: R-I203
+		// Requirement: R-I204
 		LintInputs base = baseline();
 		LintInputs ownRubric = inputsOf(withOwnCriteria("A formal summary has no contractions.", null));
 		LintInputs ownRule = inputsOf(withOwnCriteria(null, "A formal summary has no contractions."));

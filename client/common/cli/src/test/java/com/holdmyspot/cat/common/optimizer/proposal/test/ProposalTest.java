@@ -3856,7 +3856,7 @@ public final class ProposalTest
 	@Test
 	public void keepsAssertionCriteria() throws InvalidProposalException
 	{
-		// Requirement: R-I203
+		// Requirement: R-I204
 		String rubric = "A tone counts as kept when no item switches register.";
 		String rule = "Pass only if every item keeps the tone of the request.";
 		String output = changedDerivation(proposal -> ((ObjectNode) proposal.at("/tests/1/assertions/0")).
@@ -3877,7 +3877,7 @@ public final class ProposalTest
 	@Test
 	public void refusesCriteriaOnToolDecidedAssertion()
 	{
-		// Requirement: R-I203
+		// Requirement: R-I204
 		String output = changedDerivation(proposal -> ((ObjectNode) proposal.at("/tests/1/assertions/0")).
 			put("tool", "forbidden-text BROKEN").put("on_tool_failure", "fail").
 			put("rubric", "No reply says BROKEN in any case."));
@@ -3900,7 +3900,7 @@ public final class ProposalTest
 	@Test
 	public void refusesSharedTextNamingAnAssertion()
 	{
-		// Requirement: R-I203
+		// Requirement: R-I204
 		String sharedRubric = changedDerivation(proposal -> ((ObjectNode) proposal.get("evaluator")).
 			put("rubric", "For keeps_requested_tone, the tone of every item matches the request."));
 		requireThat(refusal(sharedRubric), "sharedRubric").contains("evaluator").contains("rubric").

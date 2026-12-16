@@ -335,7 +335,7 @@ public final class ContractCheckTest
 	@Test
 	public void refusesSharedRubricNamingAnAssertion() throws IOException
 	{
-		// Requirement: R-I203
+		// Requirement: R-I204
 		Path project = directories.add(Files.createTempDirectory("contract-check-"));
 		Path contextFile = ContractToolSessions.write(json, contractAuthor, PROFILES,
 			ContractToolSessions.derivation(json, proposal -> ((ObjectNode) proposal.get("evaluator")).

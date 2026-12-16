@@ -507,7 +507,7 @@ public final class ProposalSchemaTest
 	@Test
 	public void assertionCriteriaAreStored() throws InvalidProposalException
 	{
-		// Requirement: R-I203
+		// Requirement: R-I204
 		Contract plain = ContractFixtures.contract();
 		ObjectNode plainStored = (ObjectNode) json.readTree(schema().toJson(plain));
 		JsonNode plainAssertion = plainStored.get("tests").get(0).get("assertions").get(0);

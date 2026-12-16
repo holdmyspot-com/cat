@@ -7022,7 +7022,7 @@ public final class DriverTest
 			String turn = evaluator.turns().getFirst();
 			String resultsSection = turn.substring(turn.indexOf("### Built-in tool results"),
 				turn.indexOf("### How to evaluate"));
-			// Requirement: R-I203
+			// Requirement: R-I204
 			requireThat(resultsSection, "resultsSection").doesNotContain("list_intact");
 		}
 	}
@@ -7231,7 +7231,7 @@ public final class DriverTest
 					{
 						requireThat(decided, "plainListDecided").
 							isEqualTo(List.of("keeps_requested_tone"));
-						// Requirement: R-I203
+						// Requirement: R-I204
 						requireThat(checked, "plainListChecked").isEmpty();
 					}
 					case "formatting" ->
@@ -7438,7 +7438,7 @@ public final class DriverTest
 				requireThat(outcome.passes(), "passes").isEqualTo(outcome.outcomes());
 			String turn = evaluatorRequests(harness).stream().
 				filter(request -> evaluatorTest(request).equals("plain_list")).findFirst().orElseThrow().turns().getFirst();
-			// Requirement: R-I203
+			// Requirement: R-I204
 			requireThat(turn, "turn").contains("keeps_requested_tone").doesNotContain("runs_true").
 				doesNotContain("true_succeeds");
 		}

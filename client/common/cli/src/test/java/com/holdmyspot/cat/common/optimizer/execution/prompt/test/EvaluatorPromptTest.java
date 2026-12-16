@@ -192,7 +192,7 @@ public final class EvaluatorPromptTest
 	public void requestListsToolFailureHandling()
 	{
 		// Requirement: R-C9
-		// Requirement: R-I203
+		// Requirement: R-I204
 		AssertionEvaluatorProfile frozen = profile();
 		AssertionEvaluatorProfile profile = new AssertionEvaluatorProfile(frozen.profile(), "{{tool_results}}",
 			frozen.rubric(), frozen.decisionRule(), frozen.resultSchema());
@@ -224,7 +224,7 @@ public final class EvaluatorPromptTest
 	@Test
 	public void actionsRequestHoldsOnlyDecidedAssertion()
 	{
-		// Requirement: R-I203
+		// Requirement: R-I204
 		FourAssertions test = new FourAssertions(EvidenceScope.ACTIONS);
 		String turn = prompt.request(profile(), testCase(), completed(List.of(List.of("Should I delete?"))),
 			List.of(test.asksFirst), test.results, SECTION).turns().getFirst();
@@ -239,7 +239,7 @@ public final class EvaluatorPromptTest
 	@Test
 	public void responseRequestHoldsOnlyDecidedAssertion()
 	{
-		// Requirement: R-I203
+		// Requirement: R-I204
 		FourAssertions test = new FourAssertions(EvidenceScope.RESPONSE);
 		AssertionEvaluatorProfile profile = responseProfile();
 		String turn = prompt.request(profile, testCase(), completed(List.of(List.of("Should I delete?"))),
@@ -254,7 +254,7 @@ public final class EvaluatorPromptTest
 	@Test
 	public void requestAddsEachDecidedAssertionsCriteria()
 	{
-		// Requirement: R-I203
+		// Requirement: R-I204
 		FourAssertions test = new FourAssertions(EvidenceScope.ACTIONS);
 		AssertionEvaluatorProfile frozen = profile();
 		AssertionEvaluatorProfile profile = new AssertionEvaluatorProfile(frozen.profile(),
@@ -291,7 +291,7 @@ public final class EvaluatorPromptTest
 	@Test
 	public void requestKeepsSharedTextWithoutOwnCriteria()
 	{
-		// Requirement: R-I203
+		// Requirement: R-I204
 		AssertionEvaluatorProfile frozen = profile();
 		AssertionEvaluatorProfile profile = new AssertionEvaluatorProfile(frozen.profile(),
 			"{{rubric}}\n----\n{{decision_rule}}", frozen.rubric(), frozen.decisionRule(), frozen.resultSchema());
