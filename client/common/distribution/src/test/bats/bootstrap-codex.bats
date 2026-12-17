@@ -4,8 +4,9 @@
 # Codex in any shell to choosing Codex's home as the harness home, how it refuses Windows, where PowerShell installs
 # Codex, and the PowerShell command that it prints for that, that each command of the plugin's hooks manifest starts its
 # hook, that the PostToolUse command passes on only the events of run-part and read-part, and that the Codex plugin's
-# own POSIX hook launcher gives its program the caller's environment and passes its exit status through. A stub stands
-# in for each program that a hook launcher starts, whose own behavior is tested in Java.
+# own POSIX hook launcher gives its program the caller's environment and passes its exit status through, and that the
+# session-start hook launcher gives the user Codex's entry command when its program fails. A stub stands in for each
+# program that a hook launcher starts, whose own behavior is tested in Java.
 
 bats_require_minimum_version 1.5.0
 
@@ -309,4 +310,31 @@ replace_codex_program()
 	run "${plugin}/hooks/post-tool-use.sh" <<<"${PART_EVENT}"
 
 	[ "${status}" -eq 7 ]
+}
+
+# A broken installation cannot load CAT's rules, so the user needs the command that repairs it without asking an agent
+# Requirement: R-I215
+@test "the session-start hook launcher gives the user Codex's entry command only when its program fails" {
+	case "$(current_platform)" in
+		windows-*) skip "the Windows Codex plugin starts its hooks through batch launchers" ;;
+	esac
+	plugin="${TEST_ROOT}/cat plugin hooks"
+	install_plugin_hooks codex "${plugin}"
+	printf '#!/bin/sh\necho started\nexit 3\n' > "${plugin}/bin/session-start"
+	chmod +x "${plugin}/bin/session-start"
+
+	run --separate-stderr "${plugin}/hooks/session-start.sh" < /dev/null
+
+	[ "${status}" -eq 3 ]
+	[ "${output}" = "started" ]
+	printf '%s\n' "${stderr}" | grep -Fxq \
+		"curl -fsSL https://github.com/holdmyspot-com/cat/releases/latest/download/codex-installer.sh | sh"
+
+	printf '#!/bin/sh\necho started\n' > "${plugin}/bin/session-start"
+
+	run --separate-stderr "${plugin}/hooks/session-start.sh" < /dev/null
+
+	[ "${status}" -eq 0 ]
+	[ "${output}" = "started" ]
+	[ -z "${stderr}" ]
 }

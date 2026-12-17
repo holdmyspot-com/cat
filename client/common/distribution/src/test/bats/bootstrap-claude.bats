@@ -3,8 +3,11 @@
 # Tests how the release's entry script claude-installer.sh runs the installer's install for Claude Code, from installing
 # for Claude Code in any shell to choosing Claude Code's configuration directory as the harness home, that the plugin's
 # hook launchers reach their own programs with the caller's standard input and environment and pass the programs'
-# output and exit status through, and that each command of the hooks' manifest starts its hook. A stub stands in for
-# each program that a hook launcher starts, whose own behavior is tested in Java.
+# output and exit status through, that the session-start hook launcher gives the user the entry command that repairs CAT
+# when its program fails, and that each command of the hooks' manifest starts its hook. A stub stands in for each
+# program that a hook launcher starts, whose own behavior is tested in Java.
+
+bats_require_minimum_version 1.5.0
 
 load bootstrap-helpers
 
@@ -52,11 +55,35 @@ exit 7
 SCRIPT
 		chmod +x "${plugin}/bin/${program}"
 
-		run sh -c 'printf "%s\n" "$1" | "$2"' sh "${HOOK_EVENT}" "${plugin}/hooks/${program}.sh"
+		run --separate-stderr sh -c 'printf "%s\n" "$1" | "$2"' sh "${HOOK_EVENT}" "${plugin}/hooks/${program}.sh"
 
 		[ "${status}" -eq 7 ]
 		[ "${output}" = "install=${plugin}"$'\n'"${HOOK_EVENT}" ]
 	done
+}
+
+# A broken installation cannot load CAT's rules, so the user needs the command that repairs it without asking an agent
+# Requirement: R-I215
+@test "the session-start hook launcher gives the user Claude Code's entry command only when its program fails" {
+	plugin="${TEST_ROOT}/cat plugin's hooks"
+	install_plugin_hooks claude "${plugin}"
+	printf '#!/bin/sh\necho started\nexit 3\n' > "${plugin}/bin/session-start"
+	chmod +x "${plugin}/bin/session-start"
+
+	run --separate-stderr "${plugin}/hooks/session-start.sh" < /dev/null
+
+	[ "${status}" -eq 3 ]
+	[ "${output}" = "started" ]
+	printf '%s\n' "${stderr}" | grep -Fxq \
+		"curl -fsSL https://github.com/holdmyspot-com/cat/releases/latest/download/claude-installer.sh | sh"
+
+	printf '#!/bin/sh\necho started\n' > "${plugin}/bin/session-start"
+
+	run --separate-stderr "${plugin}/hooks/session-start.sh" < /dev/null
+
+	[ "${status}" -eq 0 ]
+	[ "${output}" = "started" ]
+	[ -z "${stderr}" ]
 }
 
 @test "each Claude hook command starts its hook from a path with a space and a quote" {

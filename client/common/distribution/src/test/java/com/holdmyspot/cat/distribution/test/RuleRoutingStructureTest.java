@@ -83,6 +83,17 @@ public final class RuleRoutingStructureTest
 		"include/documentation/source-comments.md", "include/documentation/standalone-documents.md",
 		"include/java/standard-apis.md");
 	/**
+	 * The rules that hold CAT's own procedures, such as committing, updating CAT or reviewing a change's code flow,
+	 * relative to the bundled {@code rules} directory. Each of them stays reachable from the eager index.
+	 */
+	private static final List<String> PROCEDURE_RULES = List.of(
+		"include/common/git-amend.md", "include/common/git-commit.md", "include/common/git-merge-linear.md",
+		"include/common/git-rebase.md", "include/common/git-rewrite-history.md", "include/common/git-squash.md",
+		"include/common/cat-help.md", "include/common/cat-update.md", "include/common/cat-uninstall.md",
+		"include/common/sandbox-status.md", "include/common/prompt-optimizer.md",
+		"include/common/code-flow-review.md", "include/common/question-plan.md",
+		"include/common/remote-runner-session.md");
+	/**
 	 * The rule files whose decision no single action shows, or that apply to any reply, relative to the bundled
 	 * {@code rules} directory. The eager index routes each of them directly.
 	 */
@@ -134,8 +145,9 @@ public final class RuleRoutingStructureTest
 	}
 
 	/**
-	 * Verifies that every rule file that a route named before the restructuring is still reachable from the eager
-	 * index, through a direct route or through a class entry and the area index that it names.
+	 * Verifies that every rule file that a route named before the restructuring, and every rule that holds one of
+	 * CAT's procedures, is reachable from the eager index, through a direct route or through a class entry and the area
+	 * index that it names.
 	 *
 	 * @throws IOException        if the bundled rules cannot be read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -144,6 +156,7 @@ public final class RuleRoutingStructureTest
 	public void everyRoutedRuleIsReachable() throws IOException, URISyntaxException
 	{
 		// Requirement: R-I137
+		// Requirement: R-I215
 		RuleRoutingText text = RuleRoutingText.load();
 		Set<String> reachable = new LinkedHashSet<>(text.directTargets());
 		for (String index : text.entryIndexes())
@@ -155,7 +168,9 @@ public final class RuleRoutingStructureTest
 			}
 		}
 		List<String> unreachable = new ArrayList<>();
-		for (String rule : ROUTED_RULES)
+		List<String> required = new ArrayList<>(ROUTED_RULES);
+		required.addAll(PROCEDURE_RULES);
+		for (String rule : required)
 		{
 			if (!reachable.contains(rule))
 				unreachable.add(rule);
@@ -315,8 +330,9 @@ public final class RuleRoutingStructureTest
 	public void classEntriesNameKindsOnly() throws IOException, URISyntaxException
 	{
 		// Requirement: R-I136
+		// Requirement: R-I215
 		RuleRoutingText text = RuleRoutingText.load();
-		requireThat(text.entries.size(), "entries.size()").isBetween(5, true, 7, true);
+		requireThat(text.entries.size(), "entries.size()").isBetween(5, true, 8, true);
 		List<String> problems = new ArrayList<>();
 		for (String entry : text.entries)
 		{
