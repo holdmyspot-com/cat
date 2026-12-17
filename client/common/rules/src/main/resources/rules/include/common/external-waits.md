@@ -77,8 +77,9 @@ bound the whole script:
 - To end a process that the script started in the background, send it its stop signal, such as the file or signal that
 	its documentation names, then wait for it to exit with a `wait-until` whose `--deadline` is short, such as
 	`wait-until --deadline 1m --check "kill -0 $pid 2>/dev/null && exit 75 || exit 0"`, and terminate it by its process
-	ID if it still runs. Never wait for it with a bare `wait` or `wait <pid>`: when the stop signal does not reach it, for
-	example because the script wrote the stop file to the wrong folder, that wait never returns.
+	ID if it still runs. Never wait for it with a bare `wait` or `wait <pid>`, not even to reap it after the kill: when
+	the stop signal does not reach it, for example because the script wrote the stop file to the wrong folder, that wait
+	never returns.
 - Start the script under `timeout <limit>`, where the limit is the sum of every `--deadline` in the script plus five
 	minutes, and write that sum in a comment at the top of the script. For example, deadlines of `30m`, `1m` for the
 	helper's exit and `10m` give `# limit: 30m + 1m + 10m + 5m = 46m` and `timeout 46m sh script.sh`. When you end your
