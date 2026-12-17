@@ -44,11 +44,11 @@ public final class NamingAuditTest
 	@DataProvider
 	public Object[][] shippedFolders()
 	{
-		return new Object[][]{{"skills"}, {"rules"}};
+		return new Object[][]{{"rules"}};
 	}
 
 	/**
-	 * Verifies that no shipped skill or rule calls the installer "the updater".
+	 * Verifies that no shipped rule calls the installer "the updater".
 	 *
 	 * @param folder the class-path folder whose files to read
 	 * @throws IOException        if a file cannot be read

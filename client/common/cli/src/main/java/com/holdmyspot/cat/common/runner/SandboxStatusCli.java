@@ -24,7 +24,7 @@ import java.util.Optional;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The {@code sandbox-status} command, which the {@code sandbox-status} skill runs: it asks the request server of the
+ * The {@code sandbox-status} command, which CAT's {@code sandbox-status} rule runs: it asks the request server of the
  * session that runs it what the session's sandbox lets its commands do with each folder on {@code PATH}, and prints the
  * server's report. The server reads the session from outside its sandbox, and runs the write test of each folder that
  * the session's settings leave uncertain there.
@@ -145,8 +145,8 @@ public final class SandboxStatusCli
 			{
 				if (tools.sessionDirectory().isEmpty())
 				{
-					throw new IOException("No harness session runs this command, so it has no sandbox to report. Run " +
-						"the sandbox-status skill in a Claude Code or Codex session.");
+					throw new IOException("No harness session runs this command, so it has no sandbox to report. Ask " +
+						"a Claude Code or Codex session for the sandbox status of that session.");
 				}
 				Optional<Path> requests = RequestServer.servedRequests(tools);
 				return requests.map(path -> new ServerChannel(path, scopes));

@@ -73,10 +73,6 @@
 		</dependency>
 		<dependency>
 			<groupId>com.holdmyspot.cat</groupId>
-			<artifactId>client-common-skills</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>com.holdmyspot.cat</groupId>
 			<artifactId>client-common-rules</artifactId>
 		</dependency>
 		<dependency>
@@ -93,15 +89,7 @@
 		</dependency>
 		<dependency>
 			<groupId>com.holdmyspot.cat</groupId>
-			<artifactId>client-claude-skills</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>com.holdmyspot.cat</groupId>
 			<artifactId>client-codex-cli</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>com.holdmyspot.cat</groupId>
-			<artifactId>client-codex-skills</artifactId>
 		</dependency>
 		<dependency>
 			<groupId>com.holdmyspot.cat</groupId>

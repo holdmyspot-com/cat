@@ -2,14 +2,14 @@
 
 ## Design Goals
 
-- Keep each plugin-facing skill description, hook response, launcher result, and command output valid for the
-	documented metadata, schema, permitted values, and event semantics of its target harness.
+- Keep each plugin manifest, hook response, launcher result, and command output valid for the documented metadata,
+	schema, permitted values, and event semantics of its target harness.
 
 ## Guidance
 
-When changing a plugin-facing skill description or a hook, launcher, or command's harness-visible result, identify the
-target harness and its applicable documented contract. Validate the description's required metadata and routing form;
-validate a response or result's required schema, permitted values, and event-specific meaning. Do not reuse a contract
+When changing a plugin manifest or a hook, launcher, or command's harness-visible result, identify the target harness
+and its applicable documented contract. Validate a manifest's required metadata, and a response or result's required
+schema, permitted values, and event-specific meaning. Do not reuse a contract
 from another harness or infer one from a successful local invocation.
 
 For a harness-specific hook, launcher, or command, use only exit codes whose meaning is assigned by that harness's

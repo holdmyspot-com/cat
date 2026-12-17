@@ -1424,7 +1424,8 @@ public final class CommandsTest
 	}
 
 	/**
-	 * Verifies that the default slice leaves room under the skill's 10-minute tool timeout.
+	 * Verifies that the default slice leaves room under the 10-minute tool timeout that CAT's prompt optimizer rule
+	 * sets.
 	 */
 	@Test
 	public void defaultSliceFitsToolTimeout()

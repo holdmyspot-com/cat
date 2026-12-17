@@ -49,10 +49,19 @@ public final class RunnerLaunchersTest
 	 */
 	private static final String AUTO_APPROVAL_RULE = "rules/include/common/auto-approval.md";
 	/**
-	 * A launcher that a skill names in its plugin's {@code bin/}, whose first group is the launcher's name.
+	 * A launcher that a rule names in its plugin's {@code bin} folder, whose first group is the launcher's name without
+	 * a Windows extension.
 	 */
 	private static final Pattern BIN_LAUNCHER = Pattern.compile(
-		"(?<![A-Za-z0-9_.>/-])bin/([A-Za-z0-9][A-Za-z0-9._-]*)");
+		"\\$\\{CAT_PLUGIN_ROOT}[/\\\\]bin[/\\\\]([A-Za-z0-9][A-Za-z0-9_-]*)(?:\\.cmd|\\.ps1)?");
+	/**
+	 * The procedures that CAT offers on request, each a rule in {@code rules/include/common} whose companions lie in the
+	 * folder of the same name.
+	 */
+	private static final List<String> PROCEDURES = List.of("cat-help", "cat-uninstall", "cat-update",
+		"code-flow-review", "get-history", "git-amend", "git-commit", "git-merge-linear", "git-rebase",
+		"git-rewrite-history", "git-squash", "prompt-optimizer", "question-plan", "remote-runner-session",
+		"sandbox-status");
 
 	/** Creates a test instance. */
 	public RunnerLaunchersTest()
@@ -145,8 +154,8 @@ public final class RunnerLaunchersTest
 	}
 
 	/**
-	 * Verifies that each plugin's {@code bin/} holds {@code sandbox-status}, the command that the
-	 * {@code sandbox-status} skill runs to ask the session's request server for the report of its sandbox.
+	 * Verifies that each plugin's {@code bin/} holds {@code sandbox-status}, the command that CAT's sandbox status
+	 * procedure runs to ask the session's request server for the report of its sandbox.
 	 */
 	@Test
 	public void bothPluginsHoldSandboxStatus()
@@ -172,99 +181,102 @@ public final class RunnerLaunchersTest
 	}
 
 	/**
-	 * Verifies that following any skill that a plugin holds can run every launcher that it names: each
-	 * {@code bin/<launcher>} named in the skill's manifest or in its shared body is in that plugin's {@code bin/}.
-	 * Besides the launchers of its modules, every plugin's {@code bin/} holds the {@code installer} launcher.
+	 * Verifies that following any of CAT's procedures can run every launcher that it names: each
+	 * {@code ${CAT_PLUGIN_ROOT}/bin/<launcher>} named in a procedure's rule or in its companions is in that plugin's
+	 * {@code bin} folder. Besides the launchers of its modules, every plugin's {@code bin} folder holds the
+	 * {@code installer} launcher.
 	 *
 	 * @param harness        the harness whose plugin to check
-	 * @param imageLaunchers the launchers in the plugin's {@code bin/}
-	 * @throws IOException        if a skill cannot be read
+	 * @param imageLaunchers the launchers in the plugin's {@code bin} folder
+	 * @throws IOException        if a rule cannot be read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
 	 */
 	@Test(dataProvider = "plugins")
-	public void pluginHoldsEveryLauncherItsSkillsName(String harness, List<Launcher> imageLaunchers)
+	public void pluginHoldsLaunchersProceduresName(String harness, List<Launcher> imageLaunchers)
 		throws IOException, URISyntaxException
 	{
 		Set<String> imageNames = new TreeSet<>(names(imageLaunchers));
 		imageNames.add("installer");
 		List<String> missing = new ArrayList<>();
-		List<String> skills = new ArrayList<>();
-		forEachSkillTree(harness, harnessSkills ->
-		{
-			try (Stream<Path> entries = Files.list(harnessSkills))
-			{
-				// A directory's name in a JAR file system ends with "/"
-				for (Path skill : entries.filter(Files::isDirectory).toList())
-					skills.add(skill.getFileName().toString().replace("/", ""));
-			}
-		});
-		requireThat(skills, "skills").isNotEmpty();
-		for (String skill : skills)
+		Set<String> found = new TreeSet<>();
+		for (String procedure : PROCEDURES)
 		{
 			Set<String> named = new TreeSet<>();
-			forEachSkillTree(harness, tree -> collectLaunchers(tree.resolve(skill), named));
-			forEachSkillTree("common", tree -> collectLaunchers(tree.resolve(skill), named));
+			for (String module : List.of(harness, "common"))
+			{
+				forEachRuleTree(module, tree ->
+				{
+					Path common = tree.resolve("include/common");
+					if (collectLaunchers(common.resolve(procedure + ".md"), named))
+						found.add(procedure);
+					collectLaunchers(common.resolve(procedure), named);
+				});
+			}
 			for (String launcher : named)
 			{
 				if (!imageNames.contains(launcher))
-					missing.add(skill + " names bin/" + launcher);
+					missing.add(procedure + " names bin/" + launcher);
 			}
 		}
+		requireThat(found, "found").containsExactly(PROCEDURES);
 		requireThat(missing, "missing").withContext(harness, "harness").isEmpty();
 	}
 
 	/**
-	 * Adds the launchers that the Markdown files of one skill name in {@code bin/}.
+	 * Adds the launchers that a rule, or the Markdown files of a folder of companions, name in the plugin's
+	 * {@code bin} folder.
 	 *
-	 * @param skill the skill's directory, which need not exist
+	 * @param path  the rule or the folder, which need not exist
 	 * @param named receives the launchers' names
+	 * @return {@code true} if {@code path} exists
 	 * @throws IOException if a file cannot be read
 	 */
-	private static void collectLaunchers(Path skill, Set<String> named) throws IOException
+	private static boolean collectLaunchers(Path path, Set<String> named) throws IOException
 	{
-		if (!Files.isDirectory(skill))
-			return;
-		try (Stream<Path> files = Files.walk(skill))
+		if (!Files.exists(path))
+			return false;
+		try (Stream<Path> files = Files.walk(path))
 		{
-			for (Path file : files.filter(path -> path.toString().endsWith(".md")).toList())
+			for (Path file : files.filter(candidate -> candidate.toString().endsWith(".md")).toList())
 			{
 				Matcher matcher = BIN_LAUNCHER.matcher(Files.readString(file));
 				while (matcher.find())
 					named.add(matcher.group(1));
 			}
 		}
+		return true;
 	}
 
 	/**
-	 * Visits a module's {@code skills} tree on the class path.
+	 * Visits a module's {@code rules} tree on the class path.
 	 */
 	@FunctionalInterface
-	private interface SkillTreeVisitor
+	private interface RuleTreeVisitor
 	{
-	/**
+		/**
 		 * Visits the tree.
 		 *
-		 * @param skills the {@code skills} directory
+		 * @param rules the {@code rules} directory
 		 * @throws IOException if the tree cannot be read
 		 */
-		void visit(Path skills) throws IOException;
+		void visit(Path rules) throws IOException;
 	}
 
 	/**
-	 * Visits the {@code skills} tree of one skill module on the class path, whether a directory or a JAR.
+	 * Visits the {@code rules} tree of one rule module on the class path, whether a directory or a JAR.
 	 *
 	 * @param module  the module's harness, {@code claude}, {@code codex} or {@code common}
 	 * @param visitor the visitor
 	 * @throws IOException        if the tree cannot be read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
 	 */
-	private static void forEachSkillTree(String module, SkillTreeVisitor visitor) throws IOException,
+	private static void forEachRuleTree(String module, RuleTreeVisitor visitor) throws IOException,
 		URISyntaxException
 	{
 		int visited = 0;
-		for (URL url : resources("skills"))
+		for (URL url : resources("rules"))
 		{
-			if (!url.toString().matches(".*" + module + "[-/]skills.*"))
+			if (!url.toString().matches(".*" + module + "[-/]rules.*"))
 				continue;
 			++visited;
 			URI root = url.toURI();
@@ -277,7 +289,7 @@ public final class RunnerLaunchersTest
 			Path jar = Path.of(new URI(location.substring(0, location.indexOf("!/"))));
 			try (FileSystem contents = FileSystems.newFileSystem(jar))
 			{
-				visitor.visit(contents.getPath("/skills"));
+				visitor.visit(contents.getPath("/rules"));
 			}
 		}
 		requireThat(visited, "visited").withContext(module, "module").isEqualTo(1);
@@ -294,30 +306,6 @@ public final class RunnerLaunchersTest
 			requireThat(List.of(CLAUDE_MODULE, COMMON_MODULE), "modules").contains(launcher.module(), launcher.name());
 		for (Launcher launcher : access.codexLaunchers())
 			requireThat(List.of(CODEX_MODULE, COMMON_MODULE), "modules").contains(launcher.module(), launcher.name());
-	}
-
-	/**
-	 * Verifies that neither plugin offers a skill for running a harness, since agents follow the bundled rule instead.
-	 *
-	 * @throws IOException        if a skill tree cannot be read
-	 * @throws URISyntaxException if the class path returns a malformed resource location
-	 */
-	@Test
-	public void noPluginOffersRunnerSkill() throws IOException, URISyntaxException
-	{
-		List<String> found = new ArrayList<>();
-		for (String module : List.of("claude", "codex", "common"))
-		{
-			forEachSkillTree(module, tree ->
-			{
-				for (String skill : List.of("claude-runner", "codex-runner"))
-				{
-					if (Files.exists(tree.resolve(skill)))
-						found.add(module + ": " + skill);
-				}
-			});
-		}
-		requireThat(found, "found").isEmpty();
 	}
 
 	/**

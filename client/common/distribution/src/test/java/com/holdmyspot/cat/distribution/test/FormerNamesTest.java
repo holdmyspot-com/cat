@@ -20,7 +20,7 @@ import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
- * Tests that no shipped rule, skill or agent definition names a former agent, body, rule or skill.
+ * Tests that no shipped rule or agent definition names a former agent, body, rule or skill.
  */
 public final class FormerNamesTest
 {
@@ -44,7 +44,7 @@ public final class FormerNamesTest
 	@DataProvider
 	public Object[][] shippedFolders()
 	{
-		return new Object[][]{{"rules"}, {"skills"}, {"agents"}};
+		return new Object[][]{{"rules"}, {"agents"}};
 	}
 
 	/**

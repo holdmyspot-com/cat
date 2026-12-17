@@ -13,8 +13,8 @@
 
 Use this rule only after Failure Prevention has produced its attribution record and the routing condition established
 that the affected guidance is user-owned. The confirmed first failure initiates this procedure: make the correction and
-record its regression scenarios yourself before resuming dependent work. Do not invoke `cat:prompt-optimizer` for the
-failure, because a campaign needs a clean worktree, a confirmed contract and many trials, and would halt the user's
+record its regression scenarios yourself before resuming dependent work. Do not start a prompt optimizer campaign for
+the failure, because a campaign needs a clean worktree, a confirmed contract and many trials, and would halt the user's
 task. Preserve the reported observable failure, governing instruction or contract, earliest divergent decision,
 available delivery evidence, and direct regression case.
 
@@ -75,5 +75,5 @@ regression scenario outside a campaign. Periodically merge scenarios that prove 
 independently observable boundary.
 
 A correction made this way is recorded, not tested: its scenarios are tested only when the user starts a
-`cat:prompt-optimizer` campaign whose prompt system includes the corrected guidance. When you report the correction, say
+prompt optimizer campaign whose prompt system includes the corrected guidance. When you report the correction, say
 so; you may suggest such a campaign, and start one only at the user's request.

@@ -114,11 +114,6 @@
 			</dependency>
 			<dependency>
 				<groupId>com.holdmyspot.cat</groupId>
-				<artifactId>client-common-skills</artifactId>
-				<version>${project.version}</version>
-			</dependency>
-			<dependency>
-				<groupId>com.holdmyspot.cat</groupId>
 				<artifactId>client-common-rules</artifactId>
 				<version>${project.version}</version>
 			</dependency>
@@ -159,22 +154,12 @@
 			</dependency>
 			<dependency>
 				<groupId>com.holdmyspot.cat</groupId>
-				<artifactId>client-claude-skills</artifactId>
-				<version>${project.version}</version>
-			</dependency>
-			<dependency>
-				<groupId>com.holdmyspot.cat</groupId>
 				<artifactId>client-codex-installer</artifactId>
 				<version>${project.version}</version>
 			</dependency>
 			<dependency>
 				<groupId>com.holdmyspot.cat</groupId>
 				<artifactId>client-codex-cli</artifactId>
-				<version>${project.version}</version>
-			</dependency>
-			<dependency>
-				<groupId>com.holdmyspot.cat</groupId>
-				<artifactId>client-codex-skills</artifactId>
 				<version>${project.version}</version>
 			</dependency>
 			<dependency>

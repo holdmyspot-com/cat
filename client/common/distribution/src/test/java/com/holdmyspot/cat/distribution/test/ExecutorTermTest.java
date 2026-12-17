@@ -48,11 +48,11 @@ public final class ExecutorTermTest
 	@DataProvider
 	public Object[][] shippedFolders()
 	{
-		return new Object[][]{{"rules"}, {"skills"}, {"agents"}};
+		return new Object[][]{{"rules"}, {"agents"}};
 	}
 
 	/**
-	 * Verifies that every use of "executor" in a shipped rule, skill or agent definition is an {@code executor-<tier>}
+	 * Verifies that every use of "executor" in a shipped rule or agent definition is an {@code executor-<tier>}
 	 * or {@code executor-*} agent name, a file name {@code executor.md} or {@code executor-agents.md}, "executor
 	 * agent(s)", a title of the executor agents, or a capitalized {@code Executor} in a code span.
 	 *

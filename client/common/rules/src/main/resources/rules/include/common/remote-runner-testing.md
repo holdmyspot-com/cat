@@ -29,10 +29,9 @@ acceptance with unchanged commands need no session when the required result is t
 When a project command failed on another machine, lazy load `ci-debugging.md` before choosing the reproduction
 boundary. Use its local-first procedure and its branch for hosted-only boundaries that remote sessions cannot exercise.
 
-Use the `cat:remote-runner-session` skill, whose instructions are in
-`${CAT_PLUGIN_ROOT}/skills/remote-runner-session/SKILL.md`, for the procedure. Before dispatch, verify from the
-workflow and its integration that you can connect while the worker runs, that the relevant step waits for the
-connection or runs through it, and that teardown waits for the session to end even if the step fails. If that path is
+Before arranging the session, lazy load `./remote-runner-session.md`. Before dispatch, verify from the workflow and
+its integration that you can connect while the worker runs, that the relevant step waits for the connection or runs
+through it, and that teardown waits for the session to end even if the step fails. If that path is
 missing, reuse or repair the integration within the task's authority before dispatching the diagnostic run. Keep any
 archived evidence and report the missing capability if you cannot arrange the session.
 
@@ -42,8 +41,8 @@ it. A failure-only connection opens after those commands have already run and ca
 
 When a command under test fails on the worker, lazy load `build-workflow.md` before you choose where to resume, and apply
 it on the same worker and in the same workspace: keep its valid outputs and the original failure's evidence. The
-skill's "Diagnose and retry" and "Shut down and verify" sections direct keeping the session open, reconnecting, ending
-the session, observing cleanup, and reporting an expired or idle-ended session.
+"Diagnose and retry" and "Shut down and verify" sections of `./remote-runner-session.md` direct keeping the session
+open, reconnecting, ending the session, observing cleanup, and reporting an expired or idle-ended session.
 
 Record the live connection, the commands you ran, their results, and the state that the worker retained. Report the
 original failure and a later successful retry as separate results. Starting a session, publishing its connection

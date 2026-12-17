@@ -37,7 +37,7 @@ For teams that need advanced delivery and collaboration capabilities.
 | Research | Multi-stakeholder research before implementation |
 | Token tracking | Visibility into token use |
 | Task decomposition | Break oversized work into manageable tasks |
-| Commands and skills | Full access to CAT capabilities |
+| Procedures | Full access to CAT capabilities |
 | Collision prevention | Prevent two developers from selecting the same task |
 | Team pulse | See current team activity |
 | Shared guidance | Apply team conventions consistently |

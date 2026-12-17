@@ -19,7 +19,6 @@
 		<module>installer</module>
 		<module>plugin</module>
 		<module>rules</module>
-		<module>skills</module>
 		<module>lifecycle</module>
 		<module>distribution</module>
 	</modules>

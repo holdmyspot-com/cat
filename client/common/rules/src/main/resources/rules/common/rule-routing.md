@@ -285,12 +285,15 @@ whose condition holds. Writing text for the user is not a kind: its routes are a
 	`../include/common/rule-routing/builds.md`.
 - Delegating or continuing work: moving work to another agent, session or later time, such as delegating to or
 	messaging an agent, starting a session, planning work for agents, running work units in parallel or in sequence,
-	waiting for or resuming work, installing, updating or uninstalling CAT or a plugin, creating, using or handing off
-	temporary files or directories, or creating a clone, worktree or branch: read
+	waiting for or resuming work, installing, updating or uninstalling CAT or a plugin, checking for a newer CAT release,
+	creating, using or handing off temporary files or directories, or creating a clone, worktree or branch: read
 	`../include/common/rule-routing/workflows.md`. Ending your turn is not this kind.
 - Git and publishing: choosing a commit or file history, creating or amending a commit or its message, staging files,
-	writing commands that change Git's identity, setting Git's identity, or pushing, tagging or publishing: read
-	`../include/common/rule-routing/git.md`.
+	merging, rebasing or squashing commits, rewriting history, writing commands that change Git's identity, setting
+	Git's identity, or pushing, tagging or publishing: read `../include/common/rule-routing/git.md`.
+- Using a CAT procedure: when the user asks for CAT help, the sandbox status of this session, a prompt optimizer
+	campaign, a code-flow review of a change, a review of a design and implementation plan, or a remote runner session:
+	read `../include/common/rule-routing/cat-procedures.md`.
 - Handling a failure: when a failure, warning, finding, refusal, apparent limitation, scope violation, misapplied
 	instruction, rejected output or skipped gate arises or is reported, including a gate that was substituted or
 	weakened, read `../include/common/rule-routing/failures.md` before you act on it. For a failed build, test or CI run,

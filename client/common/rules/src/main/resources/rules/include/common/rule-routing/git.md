@@ -4,6 +4,8 @@
 
 - Route each Git history, commit-message, commit-identity and publishing-run decision to its focused rule before the
 	reader selects, writes, sets or starts it.
+- Route each Git operation that the user asks for, such as a commit, an amend, a squash, a rebase, a linear merge or a
+	history rewrite, to CAT's procedure for it before the reader starts that operation.
 
 ## Guidance
 
@@ -18,3 +20,18 @@ command, including in a test fixture or throwaway repository.
 
 Before starting a run of a workflow that publishes, such as by pushing a release tag or dispatching a deployment, lazy
 load `../publishing-workflows.md`.
+
+When the user asks you to commit changes or create a Git commit, lazy load `../git-commit.md`.
+
+When the user asks you to amend the latest Git commit, such as to change its message or add a forgotten change, lazy
+load `../git-amend.md`.
+
+When the user asks you to squash or combine selected Git commits, lazy load `../git-squash.md`.
+
+When the user asks you to rebase a Git branch onto another base, lazy load `../git-rebase.md`.
+
+When the user asks you to merge a Git branch with linear history, fast-forwarding without a merge commit, lazy load
+`../git-merge-linear.md`.
+
+When the user asks you to rewrite Git history across paths or content, such as removing a file or secret from every
+commit, or to use `git-filter-repo`, lazy load `../git-rewrite-history.md`.

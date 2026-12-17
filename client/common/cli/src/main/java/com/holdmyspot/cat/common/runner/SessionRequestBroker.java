@@ -151,7 +151,7 @@ public final class SessionRequestBroker implements Closeable
 	 */
 	static final String NESTED_SANDBOX_STATUS = "The sandbox status is reported only for the session that the user " +
 		"runs, through its request server, and this command runs in a nested session, whose sandbox its runner " +
-		"applies. Run the sandbox-status skill from the session that the user runs.";
+		"applies. Ask for the sandbox status in the session that the user runs.";
 	/**
 	 * Why a session whose commands run without a sandbox cannot run what needs one, such as a prompt optimizer's trials.
 	 */

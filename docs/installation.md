@@ -146,7 +146,7 @@ reason. A home with neither a policy nor the runner's marker still refuses every
 entry command again.
 
 Every installer command prints a report for you to read. Give `--json` as its last argument to get the result as one
-line of JSON instead, as your agent's skills do.
+line of JSON instead, as your agent's rules do.
 
 Linux and macOS:
 
@@ -199,9 +199,8 @@ can and cannot do.
 
 Run the uninstall in a terminal outside your harness, after you end every session of that harness. A session that is
 running while its plugin is removed keeps using the removed files and fails on them, so no agent runs the uninstall
-and the installer adds no entry that lets one run it. Ask your agent to uninstall CAT in the harness you use: the
-`uninstall` skill asks whether to also delete CAT's plugin data, which is kept by default, and then gives you the exact
-command. Or use the `installer` variable from step 3 (on Windows,
+and the installer adds no entry that lets one run it. Ask your agent to "uninstall CAT" in the harness you use: it asks
+whether to also delete CAT's plugin data, which is kept by default, and then gives you the exact command. Or use the `installer` variable from step 3 (on Windows,
 `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $installer` in place of `"$installer"`):
 
 ```bash

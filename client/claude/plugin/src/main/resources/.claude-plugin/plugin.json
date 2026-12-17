@@ -7,6 +7,5 @@
 	},
 	"repository": "https://github.com/holdmyspot-com/cat",
 	"license": "CAT Commercial License",
-	"skills": "./skills/",
 	"hooks": "./hooks/hooks.json"
 }

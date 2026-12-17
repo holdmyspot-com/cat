@@ -342,7 +342,7 @@ public final class CodexParentSession
 	}
 
 	/**
-	 * Returns the report that the session's request server gives the {@code sandbox-status} skill, for a session
+	 * Returns the report that the session's request server gives the {@code sandbox-status} command, for a session
 	 * whose commands have a given {@code PATH}.
 	 *
 	 * @param searchPath the {@code PATH} of the session's commands
@@ -356,7 +356,7 @@ public final class CodexParentSession
 	}
 
 	/**
-	 * Returns the report that the session's request server gives the {@code sandbox-status} skill, as
+	 * Returns the report that the session's request server gives the {@code sandbox-status} command, as
 	 * {@link #sandboxStatus(String, CodexPathCheck.Tester, String...)} does, for a command whose sandbox probe had an
 	 * outcome.
 	 *

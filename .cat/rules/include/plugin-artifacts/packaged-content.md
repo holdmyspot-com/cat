@@ -9,7 +9,7 @@
 ## Guidance
 
 When a file ships in a harness artifact, reference only paths that also ship in that artifact. Do not reference
-repository-only `.cat/rules`, source files, tests, or documentation from installed plugin code, skills, hooks, or
+repository-only `.cat/rules`, source files, tests, or documentation from installed plugin code, rules, hooks, or
 launchers.
 
 Treat `.cat/rules/**` as repository development guidance. Distribution assembly must not copy, include, route, or

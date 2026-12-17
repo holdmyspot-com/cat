@@ -79,12 +79,12 @@ harness on the installer's `PATH` instead, confirm it as a first install does, a
 result says which program replaced which. A recorded program that exists but cannot start, or no longer identifies
 itself as the harness's program, still refuses the install. So a process that can both remove the recorded program and
 change the `PATH` of an installer run could choose the program that a later install runs outside the sandbox; CAT warns
-you about the folders that could let a sandboxed command do that. When you run the `sandbox-status` skill
-(`/cat:sandbox-status` in Claude Code, the same skill in Codex), CAT checks whether a folder on `PATH` is writable by
+you about the folders that could let a sandboxed command do that. When you ask your agent for the sandbox status of
+the session, CAT checks whether a folder on `PATH` is writable by
 the session's sandbox, meaning that the sandbox lets its commands write the folder or a folder above it. CAT runs no
-check of the sandbox when a session starts. The skill's `sandbox-status` command asks the session's request server,
+check of the sandbox when a session starts. CAT's `sandbox-status` command asks the session's request server,
 which runs outside the sandbox, to read the session and run the write test below, so neither needs an approval prompt;
-when no request server serves the session, the skill starts it in the background, as a launch does, and runs the
+when no request server serves the session, the agent starts it in the background, as a launch does, and runs the
 command again. The server reads the session that runs it, not one that the command names, and the command refuses in a
 nested session, whose sandbox its runner applies. The check reads the sandbox's write grants more widely than the policy that bounds a child session
 does: it overestimates. For Claude Code it reads the managed, command-line, local, project and user settings, and for
@@ -115,7 +115,7 @@ and Codex's page says "The default permissions mode applies sandboxing automatic
 ([Codex sandboxing](https://learn.chatgpt.com/docs/sandboxing)). It reports no
 folder at all then, including the working folder and the temporary folders that a sandbox would let a command write,
 unless the layers disagree on whether a sandbox applies, in which case it still reports what may be writable. The
-skill's report names each folder and the setting
+report names each folder and the setting
 that grants the write, and the session continues. When CAT cannot read part of the policy, such as a settings file that is
 not valid, a setting of the wrong type, or the command line of the session's process, the report says what it could not
 check, and the session continues. The report states that it covers only the commands that run inside the sandbox: a
@@ -736,7 +736,7 @@ that checks whether a machine runs it: `codex -c windows.sandbox=mxc sandbox --i
 --permission-profile :workspace -- cmd.exe /d /c echo MXC_OK`.
 
 On native Windows, when the sandbox that Codex applies is not `mxc`, or CAT cannot tell which it is, the install's
-message and the `sandbox-status` skill's report recommend `mxc`, and CAT continues with the sandbox that
+message and the `sandbox-status` report recommend `mxc`, and CAT continues with the sandbox that
 Codex applies. A session start recommends nothing. CAT reads the sandbox for that recommendation from the configuration
 that Codex applies and does not probe the machine for it: the
 requirements' `[windows] require_mxc`, which CAT's own code reads as `mxc` (Codex's Windows page names only

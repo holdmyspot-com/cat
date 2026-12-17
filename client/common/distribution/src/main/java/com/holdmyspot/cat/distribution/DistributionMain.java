@@ -207,12 +207,9 @@ public final class DistributionMain
 		DependencyJar oshi = findThirdParty(moduleDirectory, "com.github.oshi", "oshi-common");
 		Path commonAgents = findDependencyJar(moduleDirectory, "client-common-agents");
 		Path commonPlugin = findDependencyJar(moduleDirectory, "client-common-plugin");
-		Path commonSkills = findDependencyJar(moduleDirectory, "client-common-skills");
 		Path commonRules = findDependencyJar(moduleDirectory, "client-common-rules");
 		Path claudePlugin = findDependencyJar(moduleDirectory, "client-claude-plugin");
 		Path claudeRules = findDependencyJar(moduleDirectory, "client-claude-rules");
-		Path claudeSkills = findDependencyJar(moduleDirectory, "client-claude-skills");
-		Path codexSkills = findDependencyJar(moduleDirectory, "client-codex-skills");
 		Path codexPlugin = findDependencyJar(moduleDirectory, "client-codex-plugin");
 		Path codexRules = findDependencyJar(moduleDirectory, "client-codex-rules");
 		DependencyJar jacksonCore = findThirdParty(moduleDirectory, "tools.jackson.core", "jackson-core");
@@ -327,7 +324,6 @@ public final class DistributionMain
 		Path claudeRoot = artifactBuilder.build(List.of(new ArtifactLayer("common-agents", commonAgents),
 			new ArtifactLayer("common-plugin", commonPlugin, Set.of(), Set.of("hooks/session-start.sh",
 				"hooks/subagent-start.sh")),
-			new ArtifactLayer("common-skills", commonSkills), new ArtifactLayer("claude-skills", claudeSkills),
 			new ArtifactLayer("common-rules", commonRules),
 			new ArtifactLayer("claude-plugin", claudePlugin, Set.of(), Set.of("hooks/session-end.sh")),
 			new ArtifactLayer("claude-rules", claudeRules)),
@@ -336,13 +332,8 @@ public final class DistributionMain
 		Path codexRoot = artifactBuilder.build(List.of(new ArtifactLayer("common-agents", commonAgents),
 			new ArtifactLayer("common-plugin", commonPlugin, Set.of(), Set.of("hooks/session-start.sh",
 				"hooks/subagent-start.sh")),
-			new ArtifactLayer("common-skills", commonSkills),
-			new ArtifactLayer("common-rules", commonRules), new ArtifactLayer("codex-skills", codexSkills, Set.of(
-				"skills/get-history/SKILL.md",
-				"skills/git-amend/SKILL.md", "skills/git-commit/SKILL.md", "skills/git-merge-linear/SKILL.md",
-				"skills/git-rebase/SKILL.md", "skills/git-rewrite-history/SKILL.md", "skills/git-squash/SKILL.md",
-				"skills/help/SKILL.md")),
-			codexPluginLayer(codexPlugin), new ArtifactLayer("codex-rules", codexRules)), codexBin, legalMaterials,
+			new ArtifactLayer("common-rules", commonRules), codexPluginLayer(codexPlugin),
+			new ArtifactLayer("codex-rules", codexRules)), codexBin, legalMaterials,
 			List.of(commonInstallers, codexInstallers),
 			runtimeDirectory.resolve("codex"));
 		validateRuleDependencies(claudeRoot, codexRoot, projectRoot, scope.yaml());
@@ -513,7 +504,7 @@ public final class DistributionMain
 
 	/**
 	 * Writes the launchers of the Codex plugin's {@code bin} folder. On Windows, the plugin holds only the batch
-	 * launchers: Codex runs commands there in PowerShell, and CAT's skills name each launcher by its path without an
+	 * launchers: Codex runs commands there in PowerShell, and CAT's rules name each launcher by its path without an
 	 * extension, which PowerShell resolves to the POSIX launcher whenever it exists. The Claude plugin keeps both,
 	 * because Claude Code runs commands in Git Bash.
 	 *

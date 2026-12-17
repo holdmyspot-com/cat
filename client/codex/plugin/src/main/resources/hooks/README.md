@@ -6,7 +6,8 @@ For this hook, Codex sets the environment variable `PLUGIN_ROOT` to the director
 locates the shared `$PLUGIN_ROOT/hooks/session-start.sh` launcher. Codex also writes that directory into a hook's
 command in place of `${PLUGIN_ROOT}`, but the shell would then read a `$`, a quote or a backtick in the directory's
 name as syntax, so each command reads the environment variable instead. The launcher derives CAT's installation directory from its own
-location before it runs CAT's `bin/session-start` command.
+location before it runs CAT's `bin/session-start` command. When that command fails, the launcher passes its exit status
+through and writes to standard error the command, read from `hooks/entry-command`, that installs CAT again.
 
 The hook writes the session's rules to `.cat/sessions/<session_id>/rules.md` in the session's project directory. That
 directory is the session's CAT session directory: it also holds `temp/`, the session's `CAT_TEMP`, which the rules

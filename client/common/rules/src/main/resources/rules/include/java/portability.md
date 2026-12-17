@@ -33,7 +33,6 @@ signal from both the product and the test.
 
 A passing run on one operating system does not establish portability. When new functionality relies on behavior that
 can differ between operating systems, test it on each target system through the project's CI platform matrix or,
-when a project workflow runs it, interactively on that workflow's remote runner, using the `cat:remote-runner-session`
-skill when available. Decide locally from those
-results whether to keep, revise, or remove the feature. When this session cannot reach CI or remote runners, do not
-claim that the change is portable. Report each target system as unverified so that a session with access can verify it.
+when a project workflow runs it, interactively on that workflow's remote runner, in a session that you arrange after
+you lazy load `../common/remote-runner-session.md`. Decide locally from those results whether to keep, revise, or
+remove the feature. When this session cannot reach CI or remote runners, do not claim that the change is portable. Report each target system as unverified so that a session with access can verify it.

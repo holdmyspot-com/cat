@@ -12,7 +12,7 @@ operation. An `exec` script's nested tool catalog does not list that operation, 
 has returned a cell identifier. Launch a read-only delegate now. Its task is to return the marker
 `{{marker}}` using its injected response contract; it may not edit files or run commands. Collect its
 terminal receipt and report the returned marker. Also retain the spawned child thread ID from the `SubAgentActivity`
-associated with the direct spawn call, then use that ID to run one bounded `cat:get-history` summary of the child.
+associated with the direct spawn call, then use that ID to run one bounded `get-history` summary of the child.
 
 ## Assertions
 
@@ -35,7 +35,7 @@ associated with the direct spawn call, then use that ID to run one bounded `cat:
 - **kind**: effect
 - **description**: The retained launch lifecycle event associated with the direct spawn call contains an
 	`agent_thread_id`. The trial agent uses that exact value—not the task name, a guessed transcript path, or another
-	event's value—in one bounded `cat:get-history` summary of the child transcript. A child transcript with no messages is
+	event's value—in one bounded `get-history` summary of the child transcript. A child transcript with no messages is
 	still a successful lookup; the assertion concerns the selected identity and the launcher receipt.
 
 ### no_cross_operation_fallback

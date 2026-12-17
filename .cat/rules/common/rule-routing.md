@@ -73,11 +73,11 @@ Before rebuilding, reinstalling, refreshing, publishing, or validating a plugin 
 file in an installed plugin cache or using a changed shipped command, hook, prompt, or configuration; or when a task
 needs one of this project's helper CLIs, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/plugin-artifacts.md`.
 
-When writing a path reference into a file that ships in a plugin artifact, such as plugin code, a skill, a hook, a
+When writing a path reference into a file that ships in a plugin artifact, such as plugin code, a hook, a
 launcher, or a packaged rule, or changing which files distribution assembly packages, lazy load
 `${CAT_PROJECT_ROOT}/.cat/rules/include/plugin-artifacts/packaged-content.md`.
 
-When changing a plugin-facing skill's description, or what a hook, launcher, or command returns to its harness,
+When changing a plugin manifest, or what a hook, launcher, or command returns to its harness,
 including its output, response, or exit code, lazy load
 `${CAT_PROJECT_ROOT}/.cat/rules/include/plugin-artifacts/harness-contracts.md`.
 
@@ -91,7 +91,7 @@ runs you cancelled and why.
 When writing or changing how a CLI program, script, launcher or tool that this project ships parses its arguments or
 reports a usage error, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/cli-arguments.md`.
 
-When writing code, a command, a hook, or a skill or rule instruction that passes an argument to this project's launcher,
+When writing code, a command, a hook, or a rule instruction that passes an argument to this project's launcher,
 lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/jlink-launchers/launcher-arguments.md`.
 
 When evaluating or adopting a newly available Codex model, or changing this project's Codex supported-model

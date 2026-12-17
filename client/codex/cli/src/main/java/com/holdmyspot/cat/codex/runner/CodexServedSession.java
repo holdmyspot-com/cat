@@ -281,8 +281,8 @@ public final class CodexServedSession
 		{
 			case INSTALL -> "CAT's install adds these denials as read entries to the permission profile that " + file +
 				" selects, and keeps the paths that you let the sandbox write. To add them back, install CAT on top " +
-				"of the installed version: ask Codex to update CAT, which runs CAT's update skill, or run `" + command +
-				"` in a terminal. Then start a new session";
+				"of the installed version: ask Codex to update CAT, which follows CAT's update rule, or run `" +
+				command + "` in a terminal. Then start a new session";
 			case INSTALL_WITH_PROFILE -> file + " selects a permission profile that is built into Codex, which CAT " +
 				"cannot change. CAT's install adds these denials as read entries to a permission profile of CAT's that " +
 				"extends it, once you allow install to create that profile, and keeps the paths that you let the " +

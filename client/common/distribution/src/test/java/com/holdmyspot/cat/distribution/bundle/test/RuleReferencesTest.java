@@ -65,22 +65,22 @@ public final class RuleReferencesTest
 	}
 
 	/**
-	 * Verifies a packaged skill that names a rule relative to the skill's directory ships naming it through the plugin
-	 * directory, while its reference to a file of its own directory stays as written.
+	 * Verifies a packaged file outside the rules folder that names a rule relative to its own directory ships naming it
+	 * through the plugin directory, while its reference to a file of its own directory stays as written.
 	 */
 	@Test
-	public void skillNamesRuleThroughPluginRoot() throws IOException
+	public void outsideFileNamesRuleThroughPluginRoot() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
 		{
 			Path artifact = cleanup.add(Files.createTempDirectory("cat-rule-references-"));
 			write(artifact, "rules/include/common/tdd.md", "TDD\n");
-			write(artifact, "skills/review/java.md", "Java review\n");
-			write(artifact, "skills/review/first-use.md", "Read `../../rules/include/common/tdd.md`, then `java.md`.\n");
+			write(artifact, "agents/review/java.md", "Java review\n");
+			write(artifact, "agents/review/reviewer.md", "Read `../../rules/include/common/tdd.md`, then `java.md`.\n");
 
 			RuleArtifactRouter.route(artifact, scope.yaml());
 
-			requireThat(Files.readString(artifact.resolve("skills/review/first-use.md")), "firstUse").
+			requireThat(Files.readString(artifact.resolve("agents/review/reviewer.md")), "reviewer").
 				isEqualTo("Read `${CAT_PLUGIN_ROOT}/rules/include/common/tdd.md`, then `java.md`.\n");
 		}
 	}

@@ -59,8 +59,9 @@ and can start no process.
 <!-- An agent updated CAT while its own session ran from the old version. The update deleted that version's folder, its
      request server then started no process, and when the agent next loaded a skill, the skill named the deleted folder
      as its base directory, so the launcher it pointed to did not exist. -->
-After an install or update in this session, the session still runs from the version it started with: the base directory
-that a skill reports, the hooks, and the request server may name a folder that the install deleted. Before you run a
-launcher that a skill or rule names by that folder, check that it exists. When it does not, use the same launcher in the
-installed version's folder, which the installer's result or `status` names, and replace the request server and any
-launcher session that ran from the deleted folder before you start new sessions.
+After an install or update in this session, the session still runs from the version it started with: the plugin
+folder that rule paths and launchers name, the hooks, and the request server may name a folder that the install
+deleted. Before you lazy load a rule or run a launcher that a rule names by that folder, check that it exists. When it
+does not, read the same rule or use the same launcher in the installed version's folder, which the installer's result
+or `status` names, and replace the request server and any launcher session that ran from the deleted folder before
+you start new sessions.

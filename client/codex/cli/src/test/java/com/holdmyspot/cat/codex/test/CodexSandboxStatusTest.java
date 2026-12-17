@@ -25,7 +25,7 @@ import java.util.Optional;
 import org.testng.annotations.Test;
 
 /**
- * Verifies the report that a Codex session's request server gives the {@code sandbox-status} skill.
+ * Verifies the report that a Codex session's request server gives the {@code sandbox-status} command.
  */
 public final class CodexSandboxStatusTest
 {

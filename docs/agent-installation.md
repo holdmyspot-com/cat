@@ -2,8 +2,8 @@
 
 If you are a person, follow the [getting-started guide](installation.md) instead.
 
-If CAT's `update` skill is installed, use it. Otherwise leave the installation to the user. For a standard
-installation, point them to the command for their harness and shell in the [getting-started guide](installation.md).
+If CAT is installed in your session, follow its rule for updating CAT. Otherwise leave the installation to the user.
+For a standard installation, point them to the command for their harness and shell in the [getting-started guide](installation.md).
 
 When the target session uses a different home or harness configuration directory, have code select the command from
 that guide, read the required session paths, and write a runnable command file with values quoted for the receiving

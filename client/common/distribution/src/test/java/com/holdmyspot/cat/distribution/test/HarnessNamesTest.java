@@ -18,12 +18,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 import java.util.jar.JarEntry;
-import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -34,8 +31,7 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * Tests that the plugin that CAT ships for a harness names none of its features after that harness: Claude Code and
- * Codex show the folder that holds an agent, a skill's name and a hook's command to the user, so none of them may hold
- * a harness name.
+ * Codex show the folder that holds an agent and a hook's command to the user, so none of them may hold a harness name.
  */
 public final class HarnessNamesTest
 {
@@ -44,7 +40,7 @@ public final class HarnessNamesTest
 	 */
 	private static final List<String> HARNESS_NAMES = List.of("claude", "codex");
 	/**
-	 * The {@code name} entry of a skill's or Claude Code agent's frontmatter, or a Codex agent's {@code name} field.
+	 * The {@code name} entry of a Claude Code agent's frontmatter, or a Codex agent's {@code name} field.
 	 */
 	private static final Pattern DECLARED_NAME = Pattern.compile("(?m)^name\\s*[:=]\\s*\"?([^\"\\s]+)\"?\\s*$");
 
@@ -69,7 +65,7 @@ public final class HarnessNamesTest
 
 	/**
 	 * Verifies that a harness's plugin holds its agent definitions directly in {@code agents}, with no folder there, and
-	 * that no agent, skill or hook command that the plugin declares has a name that contains a harness name.
+	 * that no agent or hook command that the plugin declares has a name that contains a harness name.
 	 *
 	 * @param harness        the harness whose plugin to assemble
 	 * @param extension      the extension of the harness's agent definitions
@@ -86,14 +82,8 @@ public final class HarnessNamesTest
 		{
 			Path temporary = cleanup.add(Files.createTempDirectory("cat-harness-names-"));
 			Path jar = layerJar(harness, manifestFolder, temporary.resolve("plugin.jar"));
-			Path commonSkills = temporary.resolve("common-skills.jar");
-			skillJar("common", commonSkills);
-			Path harnessSkills = temporary.resolve(harness + "-skills.jar");
-			Set<String> overrides = skillJar(harness, harnessSkills);
 			Path plugin = new PluginArtifactBuilder(PluginVersion.parse("1.0+b0123456789ab")).build(
-				List.of(new ArtifactLayer("common-skills", commonSkills),
-					new ArtifactLayer(harness + "-skills", harnessSkills, overrides),
-					new ArtifactLayer(harness + "-plugin", jar)), Files.createDirectories(temporary.resolve("bin")),
+				List.of(new ArtifactLayer(harness + "-plugin", jar)), Files.createDirectories(temporary.resolve("bin")),
 				Files.createDirectories(temporary.resolve("legal")), List.of(), temporary.resolve("artifact"));
 
 			Path agents = plugin.resolve("agents");
@@ -129,17 +119,6 @@ public final class HarnessNamesTest
 					}
 				}
 			}
-			Path skills = plugin.resolve("skills");
-			try (Stream<Path> entries = Files.list(skills))
-			{
-				for (Path skill : entries.filter(Files::isDirectory).toList())
-				{
-					names.add(skill.getFileName().toString());
-					Path manifest = skill.resolve("SKILL.md");
-					if (Files.isRegularFile(manifest) && !declaredName(manifest).isEmpty())
-						names.add(declaredName(manifest));
-				}
-			}
 			requireThat(names, "names").size().isGreaterThan(agentNames.size());
 			for (String name : names)
 			{
@@ -150,34 +129,11 @@ public final class HarnessNamesTest
 	}
 
 	/**
-	 * Writes a JAR that holds the skills of one skill module on the class path.
-	 *
-	 * @param module the module's name, {@code common} or a harness
-	 * @param jar    the JAR to write
-	 * @return the artifact-relative path of each file that the JAR holds
-	 * @throws IOException        if a resource cannot be read or the JAR cannot be written
-	 * @throws URISyntaxException if the class path returns a malformed resource location
-	 */
-	private static Set<String> skillJar(String module, Path jar) throws IOException, URISyntaxException
-	{
-		try (OutputStream output = Files.newOutputStream(jar); JarOutputStream out = new JarOutputStream(output))
-		{
-			addTree(out, "skills", module + "[-/]skills", "");
-		}
-		Set<String> entries = new HashSet<>();
-		try (JarFile file = new JarFile(jar.toFile()))
-		{
-			file.stream().filter(entry -> !entry.isDirectory()).forEach(entry -> entries.add(entry.getName()));
-		}
-		return entries;
-	}
-
-	/**
-	 * Returns the value of a declared name in an agent definition or a skill manifest: the {@code name:} entry of
-	 * Markdown frontmatter, or the {@code name} field of a TOML file.
+	 * Returns the value of a declared name in an agent definition: the {@code name:} entry of Markdown frontmatter, or
+	 * the {@code name} field of a TOML file.
 	 *
 	 * @param file the file
-	 * @return the name, or an empty string if the file declares none, as a skill may, which then takes its folder's name
+	 * @return the name, or an empty string if the file declares none
 	 * @throws IOException if the file cannot be read
 	 */
 	private static String declaredName(Path file) throws IOException

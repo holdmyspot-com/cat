@@ -59,7 +59,7 @@ public final class PluginArtifactBuilderTest
 		{
 			Path temporary = cleanup.add(Files.createTempDirectory("cat-artifact-"));
 			Path common = jar(temporary.resolve("common.jar"), "common.txt", "common");
-			Path harness = jar(temporary.resolve("harness.jar"), "skills/help/SKILL.md", "harness");
+			Path harness = jar(temporary.resolve("harness.jar"), "hooks/session-start.sh", "harness");
 			Path bin = Files.createDirectories(temporary.resolve("bin"));
 			PluginLaunchers.write(List.of(new Launcher("plugin-info", "app", "example.Main"),
 				new Launcher("session-start", "app", "example.Hook")), Platform.LINUX_X64, true, bin);
@@ -78,10 +78,10 @@ public final class PluginArtifactBuilderTest
 
 			Path output = new PluginArtifactBuilder(VERSION).build(
 				List.of(new ArtifactLayer("common", common),
-					new ArtifactLayer("harness", harness, Set.of("skills/help/SKILL.md"))), bin, legal,
+					new ArtifactLayer("harness", harness, Set.of("hooks/session-start.sh"))), bin, legal,
 				List.of(installers), temporary.resolve("output"));
 
-			requireThat(Files.readString(output.resolve("skills/help/SKILL.md")), "harnessSkill").isEqualTo("harness");
+			requireThat(Files.readString(output.resolve("hooks/session-start.sh")), "harnessHook").isEqualTo("harness");
 			requireThat(Files.readString(output.resolve("bin/VERSION")), "versionFile").isEqualTo(
 				VERSION + "\n");
 			requireThat(Files.readString(output.resolve("bin/plugin-info")), "pluginInfoLauncher").
@@ -122,7 +122,7 @@ public final class PluginArtifactBuilderTest
 				{
 					"name": "cat",
 					"version": "1.0",
-					"skills": "./skills/"
+					"description": "Example plugin"
 				}
 				""");
 			Path bin = Files.createDirectories(temporary.resolve("bin"));
@@ -145,55 +145,12 @@ public final class PluginArtifactBuilderTest
 
 			JsonNode manifest = scope.json().readTree(output.resolve(".harness-plugin/plugin.json"));
 			requireThat(manifest.path("version").asString(), "manifestVersion").isEqualTo(VERSION.toString());
-			requireThat(manifest.path("skills").asString(), "manifestSkills").isEqualTo("./skills/");
+			requireThat(manifest.path("description").asString(), "manifestDescription").isEqualTo("Example plugin");
 			requireThat(Files.readString(output.resolve("bin/VERSION")), "versionFile").isEqualTo(VERSION + "\n");
 			JsonNode marketplace = scope.json().readTree(output.resolve("install/harness-marketplace.json"));
 			JsonNode entry = marketplace.path("plugins").path(0);
 			requireThat(entry.path("version").asString(), "marketplaceVersion").isEqualTo(VERSION.toString());
 			requireThat(entry.path("source").asString(), "marketplaceSource").isEqualTo("./plugins/cat");
-		}
-	}
-
-	/**
-	 * Verifies each harness-specific skill header is combined with its shared body before the artifact is installed.
-	 * <p>
-	 * This test can take over one second: it assembles both harness variants from their layer JARs. Both
-	 * assemblies are needed to check that each header reaches its artifact with the shared body and that a
-	 * harness-specific header field does not reach the other artifact.
-	 */
-	@Test
-	public void assemblesHarnessSpecificSkillHeaders() throws IOException
-	{
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path temporary = cleanup.add(Files.createTempDirectory("cat-skill-assembly-"));
-			Path common = jar(temporary.resolve("common.jar"),
-				"skills/shared-first-use-route.md", """
-					If you have not already read this skill's `first-use.md` in the current
-					conversation context, read it now and follow it exactly. Otherwise, reuse its guidance.
-					Read `first-use.md` again after the context resets or is compacted.
-					""");
-			Path claude = jar(temporary.resolve("claude.jar"), List.of(
-				new JarResource("skills/example/SKILL.md", "---\ndescription: Shared skill\nallowed-tools: [Bash]\n---\n\n" +
-					"<!-- cat:include ../shared-first-use-route.md -->\n")));
-			Path codex = jar(temporary.resolve("codex.jar"), List.of(
-				new JarResource("skills/example/SKILL.md", "---\ndescription: Shared skill\n---\n\n" +
-					"<!-- cat:include ../shared-first-use-route.md -->\n")));
-
-			Path claudeArtifact = buildMinimal(temporary.resolve("claude"), List.of(new ArtifactLayer("common", common),
-				new ArtifactLayer("claude", claude, Set.of("skills/example/SKILL.md"))));
-			Path codexArtifact = buildMinimal(temporary.resolve("codex"), List.of(new ArtifactLayer("common", common),
-				new ArtifactLayer("codex", codex, Set.of("skills/example/SKILL.md"))));
-
-			requireThat(Files.readString(claudeArtifact.resolve("skills/example/SKILL.md")), "claudeSkill").
-				contains("allowed-tools: [Bash]").contains("Read `first-use.md`").doesNotContain("cat:include");
-			requireThat(Files.readString(codexArtifact.resolve("skills/example/SKILL.md")), "codexSkill").
-				contains("description: Shared skill").contains("Read `first-use.md`").
-				doesNotContain("allowed-tools").doesNotContain("cat:include");
-			requireThat(Files.exists(claudeArtifact.resolve("skills/shared-first-use-route.md")), "claudeSourceOnlyBody").
-				isFalse();
-			requireThat(Files.exists(codexArtifact.resolve("skills/shared-first-use-route.md")), "codexSourceOnlyBody").
-				isFalse();
 		}
 	}
 
@@ -225,8 +182,8 @@ public final class PluginArtifactBuilderTest
 
 	/**
 	 * Verifies the artifact ships no design goals or maintainer comments in any Markdown file that a model reads,
-	 * whether a rule is injected or loaded lazily, a skill's body or an agent's shared body, while keeping directives,
-	 * code examples and the source-only text's neighbors.
+	 * whether a rule is injected or loaded lazily or an agent's shared body, while keeping directives, code examples and
+	 * the source-only text's neighbors.
 	 */
 	@Test
 	public void removesSourceOnlyContent() throws IOException
@@ -243,10 +200,6 @@ public final class PluginArtifactBuilderTest
 					"Plugin root `<!-- cat:plugin-root -->` stays.\n\n" +
 					"```markdown\n## Design Goals\n\n<!-- example comment -->\n```\n\n" +
 					"Write `<!-- comment -->` to add a note.\n"),
-				new JarResource("skills/example/SKILL.md", "---\ndescription: Example\n---\n\n" +
-					"<!-- cat:include ../shared-route.md -->\n"),
-				new JarResource("skills/shared-route.md", "# Route\n\n" + goals + "## Route\n\nRead it.\n"),
-				new JarResource("skills/example/first-use.md", "# First Use\n\n" + goals + "## Steps\n\nRun it.\n"),
 				new JarResource("agents/common/body.md", "# Body\n\n" + goals + "## Guidance\n\nReview it.\n"),
 				new JarResource("agents/reviewer.toml", "developer_instructions = \'\'\'\n" +
 					"<!-- cat:include common/body.md -->\n\'\'\'\n")));
@@ -259,10 +212,6 @@ public final class PluginArtifactBuilderTest
 				"# Lazy\n\n## Guidance\n\nLazy guidance  stays.\nPlugin root `<!-- cat:plugin-root -->` stays.\n\n" +
 					"```markdown\n## Design Goals\n\n<!-- example comment -->\n```\n\n" +
 					"Write `<!-- comment -->` to add a note.\n");
-			requireThat(Files.readString(artifact.resolve("skills/example/first-use.md")), "firstUse").
-				isEqualTo("# First Use\n\n## Steps\n\nRun it.\n");
-			requireThat(Files.readString(artifact.resolve("skills/example/SKILL.md")), "skill").
-				doesNotContain("Design Goals").doesNotContain("Maintainer goal").contains("Read it.");
 			requireThat(Files.readString(artifact.resolve("agents/reviewer.toml")), "agent").
 				doesNotContain("Design Goals").doesNotContain("Maintainer goal").doesNotContain("Why the goal").
 				contains("Review it.");
@@ -302,8 +251,8 @@ public final class PluginArtifactBuilderTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path temporary = cleanup.add(Files.createTempDirectory("cat-collision-"));
-			Path first = jar(temporary.resolve("first.jar"), "skills/help/SKILL.md", "first");
-			Path second = jar(temporary.resolve("second.jar"), "skills/help/SKILL.md", "second");
+			Path first = jar(temporary.resolve("first.jar"), "hooks/session-start.sh", "first");
+			Path second = jar(temporary.resolve("second.jar"), "hooks/session-start.sh", "second");
 			try
 			{
 				buildMinimal(temporary, List.of(new ArtifactLayer("first", first), new ArtifactLayer("second", second)));
@@ -311,7 +260,7 @@ public final class PluginArtifactBuilderTest
 			}
 			catch (IOException failure)
 			{
-				requireThat(failure.getMessage(), "failureMessage").contains("skills/help/SKILL.md").contains("second");
+				requireThat(failure.getMessage(), "failureMessage").contains("hooks/session-start.sh").contains("second");
 			}
 		}
 	}
@@ -348,7 +297,7 @@ public final class PluginArtifactBuilderTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path temporary = cleanup.add(Files.createTempDirectory("cat-alias-"));
-			Path malicious = jar(temporary.resolve("malicious.jar"), "alias/../skills/help/SKILL.md", "bad");
+			Path malicious = jar(temporary.resolve("malicious.jar"), "alias/../hooks/session-start.sh", "bad");
 			try
 			{
 				buildMinimal(temporary, List.of(new ArtifactLayer("malicious", malicious)));
@@ -357,7 +306,7 @@ public final class PluginArtifactBuilderTest
 			catch (IOException failure)
 			{
 				requireThat(failure.getMessage(), "failureMessage").contains("Resource layer \"malicious\"").
-					contains("\"alias/../skills/help/SKILL.md\"").contains("must not contain \"..\"").
+					contains("\"alias/../hooks/session-start.sh\"").contains("must not contain \"..\"").
 					contains("Rebuild or replace");
 			}
 		}
@@ -386,8 +335,8 @@ public final class PluginArtifactBuilderTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path temporary = cleanup.add(Files.createTempDirectory("cat-backslash-entry-"));
-			Path malicious = jar(temporary.resolve("malicious.jar"), "skills\\help\\SKILL.md", "bad");
-			assertInvalidEntry(malicious, "skills\\help\\SKILL.md", "must use forward slashes");
+			Path malicious = jar(temporary.resolve("malicious.jar"), "hooks\\session-start.sh", "bad");
+			assertInvalidEntry(malicious, "hooks\\session-start.sh", "must use forward slashes");
 		}
 	}
 
@@ -400,8 +349,8 @@ public final class PluginArtifactBuilderTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path temporary = cleanup.add(Files.createTempDirectory("cat-empty-segment-"));
-			Path malicious = jar(temporary.resolve("malicious.jar"), "skills//help/SKILL.md", "bad");
-			assertInvalidEntry(malicious, "skills//help/SKILL.md", "must not contain an empty path segment");
+			Path malicious = jar(temporary.resolve("malicious.jar"), "hooks//session-start.sh", "bad");
+			assertInvalidEntry(malicious, "hooks//session-start.sh", "must not contain an empty path segment");
 		}
 	}
 

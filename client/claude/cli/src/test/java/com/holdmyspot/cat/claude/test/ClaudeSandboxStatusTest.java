@@ -26,7 +26,7 @@ import java.util.Optional;
 import org.testng.annotations.Test;
 
 /**
- * Verifies the report that a Claude Code session's request server gives the {@code sandbox-status} skill.
+ * Verifies the report that a Claude Code session's request server gives the {@code sandbox-status} command.
  */
 public final class ClaudeSandboxStatusTest
 {

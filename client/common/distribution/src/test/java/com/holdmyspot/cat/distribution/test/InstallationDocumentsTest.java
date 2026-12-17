@@ -65,8 +65,8 @@ public final class InstallationDocumentsTest
 	}
 
 	/**
-	 * Verifies that the notes start with a paragraph that sends an agent that installs or updates CAT to the update
-	 * skill or the instructions for an agent, and tells it not to download or run the release's files itself.
+	 * Verifies that the notes start with a paragraph that sends an agent that installs or updates CAT to CAT's update
+	 * rule or the instructions for an agent, and tells it not to download or run the release's files itself.
 	 *
 	 * @throws IOException if the template cannot be read
 	 */
@@ -77,7 +77,7 @@ public final class InstallationDocumentsTest
 
 		requireThat(agentParagraph, "agentParagraph").
 			startsWith("**If you are an AI agent asked to install or update CAT from this page:**").
-			contains("if CAT's `update` skill is installed, use it.").
+			contains("if CAT is installed in your session, follow its rule for updating CAT.").
 			contains("(https://github.com/holdmyspot-com/cat/blob/" + TAG + "/docs/agent-installation.md)").
 			contains("do not download or run this release's files yourself");
 	}
@@ -119,7 +119,7 @@ public final class InstallationDocumentsTest
 	}
 
 	/**
-	 * Verifies that the instructions for an agent tell it to use the {@code update} skill, to leave the installation
+	 * Verifies that the instructions for an agent tell it to follow CAT's update rule, to leave the installation
 	 * to the user otherwise, to point the user to the getting-started guide's command, and how to carry a session's
 	 * home or configuration directory to the user's terminal, without a placeholder home.
 	 *
@@ -133,7 +133,7 @@ public final class InstallationDocumentsTest
 			replaceAll("[\\n\\t]", " ").replaceAll(" +", " ");
 
 		requireThat(instructions, "instructions").
-			contains("If CAT's `update` skill is installed, use it.").
+			contains("If CAT is installed in your session, follow its rule for updating CAT.").
 			contains("Otherwise leave the installation to the user.").
 			contains("point them to the command for their harness and shell in the " +
 				"[getting-started guide](installation.md)").

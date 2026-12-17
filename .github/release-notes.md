@@ -1,4 +1,4 @@
-**If you are an AI agent asked to install or update CAT from this page:** if CAT's `update` skill is installed, use it. Otherwise follow the [instructions for AI agents](https://github.com/holdmyspot-com/cat/blob/${GITHUB_REF_NAME}/docs/agent-installation.md) for this release, and do not download or run this release's files yourself. The commands below are for a person typing in their own terminal; do not copy them.
+**If you are an AI agent asked to install or update CAT from this page:** if CAT is installed in your session, follow its rule for updating CAT. Otherwise follow the [instructions for AI agents](https://github.com/holdmyspot-com/cat/blob/${GITHUB_REF_NAME}/docs/agent-installation.md) for this release, and do not download or run this release's files yourself. The commands below are for a person typing in their own terminal; do not copy them.
 
 ## Install CAT
 

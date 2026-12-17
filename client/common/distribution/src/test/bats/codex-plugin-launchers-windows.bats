@@ -2,7 +2,7 @@
 
 # Tests the batch launchers that the build writes into a Windows plugin, which has no POSIX launchers, generated from
 # their template, with a fake java.exe in place of the plugin's Java runtime: PowerShell, in which Codex runs commands on
-# Windows, runs each launcher by the absolute path without an extension that CAT's skills name, such as
+# Windows, runs each launcher by the absolute path without an extension that CAT's rules name, such as
 # <plugin>\bin\plugin-info. The launchers preserve the caller's environment while dropping JVM options in the Java
 # child, and the plugin's java.cmd wrapper passes the plugin's startup cache when the cache exists. What Java does with
 # the cache, and the programs' own behavior, are tested in Java.

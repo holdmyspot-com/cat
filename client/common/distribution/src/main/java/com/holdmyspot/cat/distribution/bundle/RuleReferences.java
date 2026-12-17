@@ -59,8 +59,7 @@ public final class RuleReferences
 	 * Rewrites every relative reference in an assembled plugin's Markdown files that names a packaged rule into the
 	 * form {@code ${CAT_PLUGIN_ROOT}/rules/<path>}, which an agent resolves without knowing the file that holds the
 	 * reference. A relative reference resolves against the directory of the file that holds it. A reference that does
-	 * not name a packaged rule stays as written, such as an example path in a rule's prose or a skill's reference to a
-	 * file of its own directory.
+	 * not name a packaged rule stays as written, such as an example path in a rule's prose.
 	 *
 	 * @param artifact the assembled plugin
 	 * @throws IOException if a Markdown file cannot be read or written

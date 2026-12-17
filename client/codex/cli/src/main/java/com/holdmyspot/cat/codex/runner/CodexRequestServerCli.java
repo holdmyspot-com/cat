@@ -52,7 +52,7 @@ public final class CodexRequestServerCli
 	 */
 	private static final String HARNESS_NAME = "Codex";
 	/**
-	 * How long the write test of the {@code sandbox-status} skill waits for {@code codex sandbox}, which calls no
+	 * How long the write test of the {@code sandbox-status} command waits for {@code codex sandbox}, which calls no
 	 * model.
 	 */
 	private static final Duration WRITE_TEST_TIMEOUT = Duration.ofMinutes(1);
@@ -121,10 +121,10 @@ public final class CodexRequestServerCli
 	}
 
 	/**
-	 * Returns the report that the server gives the {@code sandbox-status} skill: at each request it finds the Codex
+	 * Returns the report that the server gives the {@code sandbox-status} command: at each request it finds the Codex
 	 * session that runs the server, reads what its sandbox lets its commands do with each folder on {@code PATH}, and
 	 * settles each folder that the reading leaves uncertain with {@code codex sandbox}, which the server starts with
-	 * the session's permissions profile and the {@code write-probe} command of this plugin. The probe of the skill's
+	 * the session's permissions profile and the {@code write-probe} command of this plugin. The probe of that
 	 * command decides first whether a sandbox confines the command, as it decides for a child that the same command
 	 * would ask for, so that the report matches that child.
 	 *

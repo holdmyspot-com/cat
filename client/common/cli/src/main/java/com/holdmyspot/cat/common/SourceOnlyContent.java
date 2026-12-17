@@ -15,8 +15,8 @@ import java.util.stream.Stream;
  * Removes the content of packaged Markdown files that is written for maintainers rather than for models: the
  * {@code ## Design Goals} section and HTML comments.
  * <p>
- * Agents read many packaged files directly, such as lazily loaded rules and a skill's {@code first-use.md}, so the
- * plugin must not ship this content; removing it only where CAT injects rules would leave every other path exposed.
+ * Agents read many packaged files directly, such as lazily loaded rules, so the plugin must not ship this content;
+ * removing it only where CAT injects rules would leave every other path exposed.
  * Comments that start with {@code cat:} are directives that later build or runtime steps replace, so they stay. Text
  * inside fenced code blocks and code spans is an example for the reader and stays as written.
  * <p>

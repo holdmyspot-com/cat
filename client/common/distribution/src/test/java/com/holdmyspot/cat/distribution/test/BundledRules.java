@@ -21,10 +21,11 @@ import java.util.stream.Stream;
 public final class BundledRules
 {
 	/**
-	 * The paths, relative to a plugin's {@code rules} directory, of the tier rules that each harness supplies with its
-	 * own content.
+	 * The paths, relative to a plugin's {@code rules} directory, of the rules that each harness supplies with its own
+	 * content: the tier rules and the {@code harness.md} companion of a common rule.
 	 */
-	private static final Pattern HARNESS_TIER_RULES = Pattern.compile("include/common/delegation/[a-z]+-agents\\.md");
+	private static final Pattern HARNESS_RULES = Pattern.compile(
+		"include/common/delegation/[a-z]+-agents\\.md|include/common/[a-z-]+/harness\\.md");
 	/**
 	 * A pattern that matches no path.
 	 */
@@ -38,11 +39,11 @@ public final class BundledRules
 	}
 
 	/**
-	 * Copies every bundled rule tree on the test class path into one plugin rule directory, without the tier rules
-	 * that each harness supplies with its own content at one path, so routing leaves a reference to a tier rule
-	 * unresolved; a test that reads a tier rule, or a resolved reference to one, uses {@link #copy(Path, String)} for
-	 * each harness. Any other rule that two trees supply at the same path is copied once when both supply the same
-	 * content, and the copy fails when their content differs.
+	 * Copies every bundled rule tree on the test class path into one plugin rule directory, without the tier rules and
+	 * the companions that each harness supplies with its own content at one path, so routing leaves a reference to one
+	 * of them unresolved; a test that reads one of them, or a resolved reference to one, uses
+	 * {@link #copy(Path, String)} for each harness. Any other rule that two trees supply at the same path is copied
+	 * once when both supply the same content, and the copy fails when their content differs.
 	 *
 	 * @param target the plugin's {@code rules} directory
 	 * @throws NullPointerException if {@code target} is null
@@ -53,7 +54,7 @@ public final class BundledRules
 	public static void copy(Path target) throws IOException, URISyntaxException
 	{
 		requireThat(target, "target").isNotNull();
-		copyRoots(target, ".*", HARNESS_TIER_RULES);
+		copyRoots(target, ".*", HARNESS_RULES);
 	}
 
 	/**

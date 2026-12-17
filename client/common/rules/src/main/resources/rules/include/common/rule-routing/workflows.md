@@ -4,6 +4,8 @@
 
 - Route each planning, delegation, waiting, resumption, and workflow-state decision to its focused rule before the
 	reader commits to that action.
+- Route each request to install, update, inspect or remove CAT to CAT's procedure for it before the reader runs an
+	installer or gives the user a command.
 
 ## Guidance
 
@@ -26,6 +28,11 @@ separate session, including from inside a nested session, lazy load `../harness-
 
 Before installing, updating or uninstalling CAT or any plugin, lazy load `../install-running-work.md`. Include
 repairs and reinstalls that can replace an installation.
+
+When the user asks you to install, update, upgrade or downgrade CAT, to install a CAT version or release, or whether a
+newer CAT release is available, lazy load `../cat-update.md`.
+
+When the user asks you to uninstall or remove CAT, or to delete CAT's data, lazy load `../cat-uninstall.md`.
 
 When a task needs a state change that something else produces, such as a hosted build finishing, a background process
 exiting, a subagent returning, another session's turn ending, or a file or log gaining an expected line, lazy load

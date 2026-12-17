@@ -225,7 +225,7 @@ public final class PluginArtifactBuilder
 	}
 
 	/**
-	 * Removes source-only content from a staged prompt bundle and expands its agent and skill includes.
+	 * Removes source-only content from a staged prompt bundle and expands its agent includes.
 	 *
 	 * <p>
 	 * Prompt-only repackaging copies current model-facing resources into a staging directory without rebuilding the
@@ -233,7 +233,7 @@ public final class PluginArtifactBuilder
 	 * design goals, maintainer comments, source-only bodies or unresolved directives. Source-only content is removed
 	 * before includes expand, while each file's own headings still delimit it.
 	 *
-	 * @param artifactDirectory the staged plugin directory containing agents and skills
+	 * @param artifactDirectory the staged plugin directory containing agents
 	 * @throws NullPointerException if {@code artifactDirectory} is null
 	 * @throws IOException if a Markdown file contains a comment that never ends, or an include is ambiguous, unsafe,
 	 *         or unreadable
@@ -242,40 +242,7 @@ public final class PluginArtifactBuilder
 	{
 		requireThat(artifactDirectory, "artifactDirectory").isNotNull();
 		SourceOnlyContent.removeFromTree(artifactDirectory);
-		resolveSkillIncludes(artifactDirectory);
 		resolveAgentIncludes(artifactDirectory);
-	}
-
-	/**
-	 * Expands one skill-body include in each assembled skill and removes the source-only body files.
-	 *
-	 * @param artifactDirectory the assembled plugin directory
-	 * @throws IOException if a skill include is ambiguous, unsafe, or unreadable
-	 */
-	private static void resolveSkillIncludes(Path artifactDirectory) throws IOException
-	{
-		Path skills = artifactDirectory.resolve("skills");
-		if (!Files.isDirectory(skills, NOFOLLOW_LINKS))
-			return;
-		Set<Path> sourceOnlyBodies = new HashSet<>();
-		try (Stream<Path> paths = Files.walk(skills))
-		{
-			for (Path skill : paths.filter(path -> path.getFileName().toString().equals("SKILL.md")).sorted().toList())
-			{
-				String template = BoundedInput.readUtf8(skill, MAXIMUM_PROMPT_FILE_BYTES, "Skill template");
-				MatchResult include = findOnlyInclude(template, skill, "Skill");
-				if (include == null)
-					continue;
-				Path body = MarkdownIncludes.resolve(skill, include.group(1), "Skill include", skills);
-				String expanded = template.substring(0, include.start()) + BoundedInput.readUtf8(body,
-					MAXIMUM_PROMPT_FILE_BYTES, "Skill body") +
-					template.substring(include.end());
-				Files.writeString(skill, expanded);
-				sourceOnlyBodies.add(body);
-			}
-		}
-		for (Path sourceOnlyBody : sourceOnlyBodies)
-			Files.delete(sourceOnlyBody);
 	}
 
 	/**
@@ -339,7 +306,7 @@ public final class PluginArtifactBuilder
 	 *
 	 * @param template the prompt file's content
 	 * @param file the prompt file, named in the error message
-	 * @param kind the kind of prompt file named in the error message, such as {@code "Skill"}
+	 * @param kind the kind of prompt file named in the error message, such as {@code "Agent"}
 	 * @return the directive, or {@code null} if {@code template} contains none
 	 * @throws IOException if {@code template} contains more than one directive
 	 */

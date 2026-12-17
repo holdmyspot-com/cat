@@ -26,7 +26,7 @@ import java.util.Optional;
 
 /**
  * Checks the folders on {@code PATH} against the sandbox of a Codex session, for the report that the session's request
- * server gives the {@code sandbox-status} skill.
+ * server gives the {@code sandbox-status} command.
  */
 public final class CodexPathCheck
 {

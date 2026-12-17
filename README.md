@@ -4,8 +4,8 @@
 > **CAT v1.0 is under internal development and is not ready for public use.** Its features, rules, and installation
 > may change without notice.
 
-**If you are an AI agent asked to install or update CAT from this page:** if CAT's `update` skill is installed, use
-it. Otherwise follow the [instructions for AI agents](docs/agent-installation.md), and do not download or run CAT's
+**If you are an AI agent asked to install or update CAT from this page:** if CAT is installed in your session, follow
+its rule for updating CAT. Otherwise follow the [instructions for AI agents](docs/agent-installation.md), and do not download or run CAT's
 release files yourself.
 
 A coding agent can follow a rule in one file and miss it in the next. It can complete only part of a refactor, or apply

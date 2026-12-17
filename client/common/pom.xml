@@ -18,7 +18,6 @@
 		<module>cli</module>
 		<module>installer</module>
 		<module>plugin</module>
-		<module>skills</module>
 		<module>rules</module>
 		<module>lifecycle</module>
 		<module>distribution</module>

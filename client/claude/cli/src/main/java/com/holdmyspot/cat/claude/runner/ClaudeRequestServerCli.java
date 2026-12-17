@@ -151,7 +151,7 @@ public final class ClaudeRequestServerCli
 
 	/**
 	 * Returns what reports the sandbox of the Claude Code session that runs the server, for the {@code sandbox-status}
-	 * skill: for each request it finds the session as the server found it, takes from the probe of the skill's command
+	 * command: for each request it finds the session as the server found it, takes from the probe of that command
 	 * whether a sandbox confines the session's commands, reads its settings and command line, and settles each uncertain
 	 * folder on the server's {@code PATH}, which is that of the session's commands, by running {@code claude -p} in the
 	 * session's sandbox with the plugin's write-probe command. The test's {@code claude}
@@ -277,7 +277,7 @@ public final class ClaudeRequestServerCli
 	/**
 	 * Returns the folders of Codex's CAT installation whose writes CAT's install denies in Claude Code's settings,
 	 * and the fix that tells the user why CAT requires the denials and how to add them again: by installing CAT on
-	 * top of the installed version, from the session through CAT's update skill or from a terminal with the
+	 * top of the installed version, from the session through CAT's update rule or from a terminal with the
 	 * installer of the session's plugin. The terminal command sets {@code CLAUDE_CONFIG_DIR} and {@code CODEX_HOME}
 	 * when the session's environment sets them, so that it repairs the settings that the session reads and denies the
 	 * folders that the session's Codex runners use. The command is written for the platform's shell: a POSIX shell, or
@@ -323,7 +323,7 @@ public final class ClaudeRequestServerCli
 			"uses, and CAT trusts that plugin and runs it outside this sandbox when this session asks for a Codex " +
 			"session. CAT's install adds these denials to Claude Code's settings and keeps the paths that you let the " +
 			"sandbox write. To add them back, install CAT on top of the installed version: ask Claude to " +
-			"update CAT, which runs CAT's update skill, or run `" + command + "` in a terminal. " +
+			"update CAT, which follows CAT's update rule, or run `" + command + "` in a terminal. " +
 			"Then start a new session";
 		return Optional.of(new RequiredWriteDenials(folders, fix));
 	}

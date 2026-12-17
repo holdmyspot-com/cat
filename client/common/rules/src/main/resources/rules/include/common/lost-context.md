@@ -17,7 +17,7 @@ longer shows: a summary names something without its content, a reference points 
 cannot say what a term, request or earlier ruling meant.
 
 Before you ask the user about it, guess at it or report it as unknown, read the conversation before the compaction:
-invoke the `get-history` skill, run its launcher with this session's identifier and search for the term, the user's
+lazy load `./get-history.md`, run its launcher with this session's identifier and search for the term, the user's
 words or the name of the item. Read the matching records and the records around them, and use what they say. Ask the
 user only when the history does not hold the information, and then say what you searched for.
 

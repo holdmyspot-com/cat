@@ -64,8 +64,8 @@ public final class TermRenameTest
 			"a shipped rule that uses the generic word for the observed effect of a broken instruction"),
 		new Allowed("common/rules/src/main/resources/rules/include/common/design-quality.md", null,
 			"a shipped rule that lists impact among the evidence for choosing an approach"),
-		new Allowed("common/skills/src/main/resources/skills/question-plan/first-use.md", null,
-			"the question-plan skill that lists impact among the evidence for ranking a plan's elements"),
+		new Allowed("common/rules/src/main/resources/rules/include/common/question-plan.md", null,
+			"the question-plan rule that lists impact among the evidence for ranking a plan's elements"),
 		new Allowed("common/cli/src/test/java/com/holdmyspot/cat/common/optimizer/test/TermRenameTest.java", null,
 			"this test names the word that it searches for"),
 		new Allowed("common/cli/src/test/java/com/holdmyspot/cat/common/optimizer/execution/prompt/test/" +

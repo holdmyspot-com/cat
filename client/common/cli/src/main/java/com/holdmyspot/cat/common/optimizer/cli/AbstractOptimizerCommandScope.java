@@ -638,8 +638,8 @@ public abstract class AbstractOptimizerCommandScope extends AbstractJvmScope imp
 	}
 
 	/**
-	 * Returns the slice's time budget: the 8-minute budget plus the 1-minute grace period that fits the skill's
-	 * 10-minute tool timeout.
+	 * Returns the slice's time budget: the 8-minute budget plus the 1-minute grace period that fits the
+	 * 10-minute tool timeout that CAT's prompt optimizer rule sets.
 	 *
 	 * @return the budget
 	 * @throws IllegalStateException if this scope is closed

@@ -27,7 +27,7 @@ import java.util.Optional;
 
 /**
  * Checks the folders on {@code PATH} against the sandbox of a Claude Code session, for the report that the session's
- * request server gives the {@code sandbox-status} skill.
+ * request server gives the {@code sandbox-status} command.
  * <p>
  * The check overestimates: it reads every setting that may apply to the session, reports a grant that it cannot
  * interpret for certain as possibly writable, and tells the user what it could not read.

@@ -98,7 +98,7 @@ quotes every assignment of a folder, as in `set "CLIENT=%%~fI"`, because an unqu
 user's name, ends the command there. Keep both launchers' JVM options in one constant.
 
 On Windows, the Codex plugin holds only the batch launchers. Codex runs commands in PowerShell, and this project's
-skills name a launcher by its absolute path without an extension; PowerShell resolves that path to the POSIX launcher
+rules name a launcher by its absolute path without an extension; PowerShell resolves that path to the POSIX launcher
 whenever it exists, cannot run it, and hands it to the program that Windows associates with the file.
 `DistributionMain.writeCodexLaunchers` therefore writes no POSIX launchers there, and `CodexImageLaunchersTest` checks
 which launchers the generated Windows plugin holds, and `codex-plugin-launchers-windows.bats` runs batch launchers

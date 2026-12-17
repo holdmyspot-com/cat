@@ -611,7 +611,7 @@ public final class UpdateEntriesTest
 	}
 
 	/**
-	 * The installer of the active version's folder, run without a release as CAT's update skill runs it, installs the
+	 * The installer of the active version's folder, run without a release as CAT's update rule runs it, installs the
 	 * latest release, which is the active one, on top of itself: it adds the entry that the configuration lost and
 	 * reports a repair of that version. Run again, it finds nothing to add and reports that CAT is up to date.
 	 *
