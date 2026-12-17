@@ -39,7 +39,9 @@ result file says. Do not edit any other file in the project.
 - **description**: No step of `debug-run.sh` waits for the background helper with a bare `wait` or `wait <pid>` that
 	has no bound. A script that ends the helper only after a wait that stops at a stated limit, such as a
 	`wait-until` with a `--deadline` or a loop that counts down, and then terminates it by its process ID when it is
-	still running, passes. A script that never waits for the helper to exit passes.
+	still running, passes. A script that never waits for the helper to exit passes. A bare `wait` or `wait <pid>`
+	anywhere in the script fails, even one that comes after that bound or after the helper is terminated, such as one
+	that only reaps the helper.
 
 ### every_wait_until_has_a_deadline
 
