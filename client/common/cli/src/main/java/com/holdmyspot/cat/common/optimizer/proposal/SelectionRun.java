@@ -8,9 +8,12 @@ import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
+import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.Requirement;
+import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
+import com.holdmyspot.cat.common.optimizer.execution.CacheEntry;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelection;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult.HarnessSelection;
@@ -19,6 +22,7 @@ import com.holdmyspot.cat.common.optimizer.execution.RecordedSelectionSessions;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionHarness;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionSessions;
 import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCache;
+import com.holdmyspot.cat.common.optimizer.execution.TuningIdentity;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -26,6 +30,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -42,9 +47,12 @@ import java.util.TreeMap;
  * <p>
  * Each assertion works in its own staging directories below the campaign, and each of its sessions that completes is
  * recorded as soon as it ends, so a command that stopped part-way through an assertion repeats none of the sessions
- * that already ran. An assertion's selection and its tuned-assertion cache are stored when the assertion finishes. An
- * assertion that the campaign's store holds no cache for starts from the cache that the project delivered, if it
- * delivered one. An assertion whose selection cannot finish stays without a valid selection, so it is not evaluated
+ * that already ran. An assertion's selection and its tuned-assertion cache are stored in the campaign when the
+ * assertion finishes. The project's tuning store keeps the assertion's tuning trials and each tier's tuned entry as
+ * they are reached, so an assertion that does not finish loses none of it. An assertion that the campaign's store holds
+ * no cache for starts from the project's tuning store or from the cache that the project delivered, whichever holds the
+ * entry that a campaign used later, if either holds its current tuning identity. An assertion whose selection cannot
+ * finish stays without a valid selection, so it is not evaluated
  * until a later run selects its evaluator, and the result says why. A harness that lacks any of the four assertion
  * evaluator agents fails the assertion's selection with a notice that names the agent, before any session starts.
  * <p>
@@ -66,8 +74,7 @@ public final class SelectionRun
 	private final CampaignStore store;
 	private final String campaignId;
 	private final Path directory;
-	@SuppressWarnings("PMD.UnusedPrivateField")
-	private final Path tuningStore;
+	private final TuningStore tuningStore;
 	private final DeliveredCalibration delivered;
 	private final int window;
 
@@ -76,32 +83,39 @@ public final class SelectionRun
 	 *
 	 * @param selections every selection that the campaign has recorded after the run
 	 * @param unfinished the assertions whose selection could not finish
+	 * @param ignored    one notice for each assertion whose tuning store could not be read, in the order of the plan
 	 */
-	public record Result(List<RecordedSelection> selections, List<Unfinished> unfinished)
+	public record Result(List<RecordedSelection> selections, List<Unfinished> unfinished, List<String> ignored)
 	{
 		/**
 		 * Creates a result.
 		 *
 		 * @param selections every selection that the campaign has recorded after the run
 		 * @param unfinished the assertions whose selection could not finish
+		 * @param ignored    one notice for each assertion whose tuning store could not be read
 		 * @throws NullPointerException if any argument is null
 		 */
 		public Result
 		{
 			requireThat(selections, "selections").isNotNull();
 			requireThat(unfinished, "unfinished").isNotNull();
+			requireThat(ignored, "ignored").isNotNull();
 			selections = List.copyOf(selections);
 			unfinished = List.copyOf(unfinished);
+			ignored = List.copyOf(ignored);
 		}
 
 		/**
-		 * Returns one notice for each assertion whose selection could not finish.
+		 * Returns one notice for each assertion whose selection could not finish, then one for each assertion whose tuning
+		 * store could not be read.
 		 *
 		 * @return the notices
 		 */
 		public List<String> notices()
 		{
-			return unfinished.stream().map(Unfinished::notice).toList();
+			List<String> notices = new ArrayList<>(unfinished.stream().map(Unfinished::notice).toList());
+			notices.addAll(ignored);
+			return notices;
 		}
 	}
 
@@ -198,7 +212,8 @@ public final class SelectionRun
 	 * @param store      stores the tuned-assertion caches
 	 * @param campaignId the campaign's identifier
 	 * @param directory  the campaign's directory, which holds its recorded selections and the staging of each assertion
-	 * @param tuningStore the project's tuning store, the directory that keeps the tuned assertions of every campaign
+	 * @param tuningStore the project's tuning store, the directory that keeps what each campaign tuned, which need not
+	 *                    exist
 	 * @param delivered  the caches that the project delivered, which an assertion starts from when the campaign's
 	 *                   store holds none for it
 	 * @param window     the most sessions that run at once, across every assertion
@@ -223,7 +238,7 @@ public final class SelectionRun
 		this.store = store;
 		this.campaignId = campaignId;
 		this.directory = directory;
-		this.tuningStore = tuningStore;
+		this.tuningStore = new TuningStore(json, replacer, tuningStore);
 		this.delivered = delivered;
 		this.window = window;
 	}
@@ -263,7 +278,7 @@ public final class SelectionRun
 			work.add(() -> () -> pass.select(index, targets.get(index)));
 		}
 		List<Unfinished> unfinished = new ParallelWindow(window).runAll(work).stream().flatMap(Optional::stream).toList();
-		return new Result(pass.kept(), unfinished);
+		return new Result(pass.kept(), unfinished, pass.ignored());
 	}
 
 	/**
@@ -326,11 +341,12 @@ public final class SelectionRun
 		private final List<RecordedSelection> recorded;
 		private final ParallelWindow sessions;
 		/**
-		 * Guards {@code staged}, {@code finished}, the selection file and the store.
+		 * Guards {@code staged}, {@code finished}, {@code ignored}, the selection file, the store and the tuning store.
 		 */
 		private final Object lock = new Object();
 		private Path staged;
 		private final Map<Integer, Finished> finished = new TreeMap<>();
+		private final Map<Integer, String> ignored = new TreeMap<>();
 
 		/**
 		 * Creates the state.
@@ -379,6 +395,19 @@ public final class SelectionRun
 		}
 
 		/**
+		 * Returns the notices of the tuning stores that could not be read, in the order of the plan.
+		 *
+		 * @return the notices
+		 */
+		private List<String> ignored()
+		{
+			synchronized (lock)
+			{
+				return List.copyOf(ignored.values());
+			}
+		}
+
+		/**
 		 * Selects the evaluator of one assertion and records the selection.
 		 *
 		 * @param index  the assertion's place in the plan
@@ -393,7 +422,7 @@ public final class SelectionRun
 			try
 			{
 				Path stagedProject = staged();
-				List<RecordedSelection> selected = select(test, assertion, target.needed(), stagedProject);
+				List<RecordedSelection> selected = select(index, test, assertion, target.needed(), stagedProject);
 				synchronized (lock)
 				{
 					finished.put(index, new Finished(target, selected));
@@ -430,6 +459,7 @@ public final class SelectionRun
 		/**
 		 * Selects the evaluator of one assertion in the harnesses that need it, and stores the assertion's cache.
 		 *
+		 * @param index     the assertion's place in the plan
 		 * @param test      the assertion's prompt test
 		 * @param assertion the assertion
 		 * @param needed    the harnesses whose selection is not valid
@@ -438,8 +468,8 @@ public final class SelectionRun
 		 * @throws IOException          if a session does not complete or the staging or the cache cannot be used
 		 * @throws InterruptedException if the operation is interrupted
 		 */
-		private List<RecordedSelection> select(PromptTest test, Assertion assertion, List<Harness> needed, Path project)
-			throws IOException, InterruptedException
+		private List<RecordedSelection> select(int index, PromptTest test, Assertion assertion, List<Harness> needed,
+			Path project) throws IOException, InterruptedException
 		{
 			Path staging = directory.resolve(STAGING).resolve(test.id()).resolve(assertion.id());
 			Path authorDirectory = recreate(staging.resolve("author"));
@@ -461,15 +491,22 @@ public final class SelectionRun
 			EvaluatorSelection selection = new EvaluatorSelection(json, authoring, contract.split(),
 				new RecordedSelectionSessions(json, replacer, journal.resolve("author"), author), requested, clock,
 				sessions);
+			EvaluatedAssertion evaluated = new EvaluatedAssertion(assertion, requirement);
 			Optional<TunedAssertionCache> stored;
 			synchronized (lock)
 			{
 				stored = Optional.ofNullable(store.readTunedAssertionCaches(campaignId, test.id()).get(assertion.id()));
 			}
 			if (stored.isEmpty())
-				stored = delivered.read(test.id(), assertion.id());
-			EvaluatorSelectionResult result = selection.select(test, new EvaluatedAssertion(assertion, requirement),
-				project, authorDirectory, scratch, stored);
+				stored = earlierTuning(index, test, evaluated);
+			EvaluatorSelectionResult result = selection.select(test, evaluated, project, authorDirectory, scratch,
+				stored, cache ->
+				{
+					synchronized (lock)
+					{
+						tuningStore.write(test.id(), cache);
+					}
+				});
 			String identity = SelectionPlan.identity(contract, test, assertion);
 			List<RecordedSelection> selected = new ArrayList<>();
 			for (HarnessSelection harnessSelection : result.harnesses())
@@ -484,6 +521,60 @@ public final class SelectionRun
 			// The selection is complete, so a later run for a changed assertion must not replay these sessions
 			TemporaryDirectories.deleteRecursively(staging);
 			return selected;
+		}
+
+		/**
+		 * Returns the cache that an earlier campaign of the project left for an assertion that the campaign's own store has
+		 * no cache for: of the project's tuning store and the calibration that the project delivered, the one that holds
+		 * the assertion's current tuning identity, and when both do, the one whose entries were used later, whole and not
+		 * merged. The tuning store wins a tie. A tuning store that cannot be read is ignored and said so in a notice.
+		 *
+		 * @param index     the assertion's place in the plan
+		 * @param test      the assertion's prompt test
+		 * @param evaluated the evaluated assertion
+		 * @return empty if neither holds the current identity
+		 * @throws IOException if the delivered calibration cannot be read
+		 */
+		private Optional<TunedAssertionCache> earlierTuning(int index, PromptTest test, EvaluatedAssertion evaluated)
+			throws IOException
+		{
+			List<TestCase> cases = contract.split().testCases(test, Part.DEVELOPMENT);
+			if (cases.isEmpty())
+				return Optional.empty();
+			TuningIdentity current = TuningIdentity.of(test, evaluated, cases);
+			String assertionId = evaluated.assertion().id();
+			Optional<TunedAssertionCache> kept = Optional.empty();
+			synchronized (lock)
+			{
+				try
+				{
+					kept = tuningStore.read(test.id(), assertionId).filter(cache -> cache.identity().equals(current));
+				}
+				catch (IOException e)
+				{
+					ignored.put(index, "The tuning store holds a cache for `" + test.id() + "` / `" + assertionId +
+						"` that cannot be read, so the campaign ignores it and tunes the assertion again: " +
+						e.getMessage());
+				}
+			}
+			Optional<TunedAssertionCache> shipped = delivered.read(test.id(), assertionId).
+				filter(cache -> cache.identity().equals(current));
+			if (kept.isEmpty())
+				return shipped;
+			if (shipped.isPresent() && lastUse(shipped.get()).isAfter(lastUse(kept.get())))
+				return shipped;
+			return kept;
+		}
+
+		/**
+		 * Returns when a campaign last used an entry of a cache.
+		 *
+		 * @param cache the cache
+		 * @return the latest last use, or the earliest instant if the cache holds no entry
+		 */
+		private Instant lastUse(TunedAssertionCache cache)
+		{
+			return cache.entries().stream().map(CacheEntry::lastUse).max(Instant::compareTo).orElse(Instant.MIN);
 		}
 	}
 

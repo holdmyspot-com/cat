@@ -221,12 +221,47 @@ public final class EvaluatorSelection
 	public EvaluatorSelectionResult select(PromptTest test, EvaluatedAssertion assertion, Path project,
 		Path authorDirectory, Path scratch, Optional<TunedAssertionCache> stored) throws IOException, InterruptedException
 	{
+		return select(test, assertion, project, authorDirectory, scratch, stored, TunedAssertionCacheSink.discarding());
+	}
+
+	/**
+	 * Selects the certified evaluator of an evaluated assertion in each harness, as {@link #select(PromptTest,
+	 * EvaluatedAssertion, Path, Path, Path, Optional)} does, and hands the assertion's cache to a sink each time what the
+	 * cache holds changes, so that the tuning survives a selection that does not finish. The sink receives the cache once
+	 * the assertion tuning trials are checked and before any evaluator session reads them, and again after each of these:
+	 * a tier's tuning ends and its wording sensitivity check result is recorded, a replacement set of assertion tuning
+	 * trials replaces the set, mismatched trials of assertion certification join the set, a reused entry's last use
+	 * changes, and a validation attempt fails an entry's wording sensitivity check. The trials of assertion
+	 * certification that are in progress are never handed over, except the mismatched trials that joined the assertion
+	 * tuning trials.
+	 *
+	 * @param test            the assertion's prompt test
+	 * @param assertion       the evaluated assertion, with the text that the user wrote
+	 * @param project         the staged project that the evaluator trials of an actions assertion change
+	 * @param authorDirectory the existing, empty directory that the contract author's sessions work in
+	 * @param scratch         an existing, private directory for the files that the evaluator sessions read
+	 * @param stored          the tuned-assertion cache of the assertion that earlier campaigns stored, or empty if
+	 *                        there is none
+	 * @param sink            receives the cache each time it changes
+	 * @return the assertion tuning trials that remain, each harness's certified evaluator, the text that it reads and the
+	 *   cache entries that it used, and the cache to store
+	 * @throws NullPointerException if any argument is null
+	 * @throws IOException          if a session does not complete, the contract author's output or an evaluator's
+	 *                              verdict is invalid, an evaluator trial cannot be staged, a harness defines no agent
+	 *                              for one of the four tiers, or the sink cannot keep the cache
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	public EvaluatorSelectionResult select(PromptTest test, EvaluatedAssertion assertion, Path project,
+		Path authorDirectory, Path scratch, Optional<TunedAssertionCache> stored, TunedAssertionCacheSink sink)
+		throws IOException, InterruptedException
+	{
 		requireThat(test, "test").isNotNull();
 		requireThat(assertion, "assertion").isNotNull();
 		requireThat(project, "project").isNotNull();
 		requireThat(authorDirectory, "authorDirectory").isNotNull();
 		requireThat(scratch, "scratch").isNotNull();
 		requireThat(stored, "stored").isNotNull();
+		requireThat(sink, "sink").isNotNull();
 		List<Member> members = new ArrayList<>(harnesses.size());
 		for (SelectionHarness harness : harnesses)
 			members.add(new Member(harness, new AssertionExampleEvidence(json, harness.protocol()), resolveTiers(harness)));
@@ -235,7 +270,7 @@ public final class EvaluatorSelection
 			throw new IOException("The prompt test '" + test.id() + "' has no development test case");
 		String id = assertion.assertion().id();
 		TuningIdentity identity = TuningIdentity.of(test, assertion, cases);
-		State state = new State(test, cases, project, scratch, assertion);
+		State state = new State(test, cases, project, scratch, assertion, identity, sink);
 		if (stored.isPresent() && stored.get().assertionId().equals(id) && stored.get().identity().equals(identity))
 		{
 			requireStoredTurns(test, stored.get());
@@ -249,23 +284,13 @@ public final class EvaluatorSelection
 		}
 		if (state.live.isEmpty())
 			state.live.addAll(writeTrials(state, assertion, authorDirectory));
+		// The trials are checked, so a selection that stops from here on keeps them
+		state.keep();
 
 		List<EvaluatorSelectionResult.HarnessSelection> selections = new ArrayList<>(members.size());
 		for (Member member : members)
 			selections.add(certify(state.fork(), member, members, authorDirectory));
-		List<CacheEntry> entries = new ArrayList<>(state.entries.values());
-		while (entries.size() > TunedAssertionCache.MAXIMUM_ENTRIES)
-		{
-			CacheEntry oldest = entries.getFirst();
-			for (CacheEntry entry : entries)
-			{
-				if (entry.lastUse().isBefore(oldest.lastUse()))
-					oldest = entry;
-			}
-			entries.remove(oldest);
-		}
-		return new EvaluatorSelectionResult(state.live, selections,
-			new TunedAssertionCache(id, identity, state.live, entries));
+		return new EvaluatorSelectionResult(state.live, selections, state.cache());
 	}
 
 	/**
@@ -529,6 +554,8 @@ public final class EvaluatorSelection
 			}
 			if (remaining.isEmpty())
 				remaining = checkEntry(lane, member, tier, directory);
+			// The tier's tuning ended and its check result is recorded, or the entry's last use changed
+			lane.keep();
 			CacheEntry used = lane.entries.get(State.key(name, tier));
 			uses.add(new EvaluatorSelectionResult.CacheUse(tier, reused, used.firstRoundDisagreements(), used.check()));
 			start = lane.text;
@@ -640,15 +667,21 @@ public final class EvaluatorSelection
 				if (!mismatch.faulty())
 					lane.live.add(mismatch.trial());
 			}
+			// The mismatched trials joined the assertion tuning trials, which the entries stay valid for
+			lane.keep();
 			if (number == MAXIMUM_ATTEMPTS)
 				break;
 			List<TuningRecord> remaining = disagreeing(tune(lane, member, tier, directory, true).records());
 			String name = member.harness().name();
 			lane.store(name, tier, remaining.isEmpty(), clock.instant());
 			if (!remaining.isEmpty())
+			{
+				lane.keep();
 				return remaining;
+			}
 			// A rewritten text is checked again, because the altered texts are altered versions of the text before it
 			remaining = checkEntry(lane, member, tier, directory);
+			lane.keep();
 			if (!remaining.isEmpty())
 				return remaining;
 			WordingSensitivityCheckResult rechecked = lane.entries.get(State.key(name, tier)).check();
@@ -695,6 +728,7 @@ public final class EvaluatorSelection
 			if (altered.result() == WordingSensitivityCheckResult.FAILED)
 			{
 				lane.entries.put(key, lane.entries.get(key).withWordingSensitivityCheck(texts, altered.result()));
+				lane.keep();
 				return new EvaluatorSelectionResult.Attempt(tier, List.of(), List.of(), altered.result(), null);
 			}
 			List<EvaluatorTrial> evaluated = new ArrayList<>(set.trials().size());
@@ -717,6 +751,7 @@ public final class EvaluatorSelection
 			if (replacements == MAXIMUM_REPLACEMENT_SETS)
 			{
 				lane.entries.put(key, lane.entries.get(key).withWordingSensitivityCheck(texts, altered.result()));
+				lane.keep();
 				return new EvaluatorSelectionResult.Attempt(tier, evaluated, mismatches, altered.result(), null);
 			}
 		}
@@ -986,6 +1021,8 @@ public final class EvaluatorSelection
 		lane.live.clear();
 		lane.live.addAll(named);
 		lane.cached.clear();
+		// The replacement set is the assertion tuning trials from here on, and no entry was tuned on it
+		lane.keep();
 	}
 
 	/**
@@ -1360,6 +1397,8 @@ public final class EvaluatorSelection
 		private final Path project;
 		private final Path scratch;
 		private final EvaluatedAssertion declared;
+		private final TuningIdentity identity;
+		private final TunedAssertionCacheSink sink;
 		private final List<EvaluatorTrial> live;
 		private final Map<String, CacheEntry> entries;
 		private final AtomicInteger authorSessions;
@@ -1380,14 +1419,19 @@ public final class EvaluatorSelection
 		 * @param project   the staged project
 		 * @param scratch   the scratch directory
 		 * @param declared  the evaluated assertion with the text that the user wrote
+		 * @param identity  the assertion's tuning identity
+		 * @param sink      receives the cache each time it changes
 		 */
-		State(PromptTest test, List<TestCase> cases, Path project, Path scratch, EvaluatedAssertion declared)
+		State(PromptTest test, List<TestCase> cases, Path project, Path scratch, EvaluatedAssertion declared,
+			TuningIdentity identity, TunedAssertionCacheSink sink)
 		{
 			this.test = test;
 			this.cases = cases;
 			this.project = project;
 			this.scratch = scratch;
 			this.declared = declared;
+			this.identity = identity;
+			this.sink = sink;
 			this.live = new ArrayList<>();
 			this.entries = new LinkedHashMap<>();
 			this.authorSessions = new AtomicInteger();
@@ -1407,6 +1451,8 @@ public final class EvaluatorSelection
 			this.project = other.project;
 			this.scratch = other.scratch;
 			this.declared = other.declared;
+			this.identity = other.identity;
+			this.sink = other.sink;
 			this.live = other.live;
 			this.entries = other.entries;
 			this.authorSessions = other.authorSessions;
@@ -1422,6 +1468,39 @@ public final class EvaluatorSelection
 		State fork()
 		{
 			return new State(this);
+		}
+
+		/**
+		 * Returns the assertion's cache as the selection has it now: the shared assertion tuning trials and the entries,
+		 * without the least recently used entries beyond the {@value TunedAssertionCache#MAXIMUM_ENTRIES} that a cache
+		 * keeps.
+		 *
+		 * @return the cache
+		 */
+		TunedAssertionCache cache()
+		{
+			List<CacheEntry> kept = new ArrayList<>(entries.values());
+			while (kept.size() > TunedAssertionCache.MAXIMUM_ENTRIES)
+			{
+				CacheEntry oldest = kept.getFirst();
+				for (CacheEntry entry : kept)
+				{
+					if (entry.lastUse().isBefore(oldest.lastUse()))
+						oldest = entry;
+				}
+				kept.remove(oldest);
+			}
+			return new TunedAssertionCache(declared.assertion().id(), identity, live, kept);
+		}
+
+		/**
+		 * Hands the assertion's cache as the selection has it now to the sink.
+		 *
+		 * @throws IOException if the sink cannot keep the cache
+		 */
+		void keep() throws IOException
+		{
+			sink.write(cache());
 		}
 
 		/**
