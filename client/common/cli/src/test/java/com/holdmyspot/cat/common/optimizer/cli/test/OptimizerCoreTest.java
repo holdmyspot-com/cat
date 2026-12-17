@@ -2747,7 +2747,8 @@ public final class OptimizerCoreTest
 	 * @param authorEnd how a contract author session ends instead of completing, by the session's position among all
 	 *   contract author sessions that the script started, counted from 0; {@code null} lets the session complete
 	 * @param selection {@code true} while the sessions of evaluator selection complete, so that the cheapest tier is
-	 *   certified for every assertion; {@code false} if they fail, so that no assertion gets a selection
+	 *   certified for every assertion; {@code false} if the contract author's output is refused, which ends the
+	 *   selection of each assertion on its own, so that no assertion gets a selection
 	 * @param selectionEnd how a contract author session of evaluator selection ends instead of completing, by the
 	 *   session's position among all such sessions that the script started, counted from 0; {@code null} lets the
 	 *   session complete
@@ -3024,8 +3025,13 @@ public final class OptimizerCoreTest
 				List.of(), "CLAUDE.md", List.of());
 			case EVALUATOR_TRIALS_AUTHOR, ALTERED_TEXT_AUTHOR ->
 			{
+				// Output that CAT refuses ends only the selection of its own assertion, so every assertion still runs
 				if (!selection.get())
-					yield new SessionResult.Failed("Evaluator selection is not scripted in this fixture", List.of());
+				{
+					yield new SessionResult.Completed(transcript, List.of(List.of(
+						"Evaluator selection is not scripted in this fixture")), effects, initialProject, "model", null,
+						null, List.of(), "CLAUDE.md", List.of());
+				}
 				SessionResult ended = selectionEnd.get().apply(selectionAuthors.getAndIncrement());
 				if (ended != null)
 					yield ended;

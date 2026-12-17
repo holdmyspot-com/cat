@@ -26,6 +26,7 @@ import com.holdmyspot.cat.common.optimizer.proposal.SelectionRun;
 import com.holdmyspot.cat.common.optimizer.store.FileCampaignStore;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -40,7 +41,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -54,6 +58,14 @@ public final class SelectionRunTest
 {
 	private static final String CAMPAIGN = "campaign";
 	private static final Pattern CERTIFICATION_ID = Pattern.compile("c\\d+-t\\d+");
+	/**
+	 * A final message of the contract author that holds no trials, which CAT refuses.
+	 */
+	private static final String REFUSED_TRIALS = "The trials are not ready.";
+	/**
+	 * How long a session that waits for another assertion's step waits before the test fails.
+	 */
+	private static final int PATIENCE_SECONDS = 10;
 	private final SelectionFixture fixture = new SelectionFixture();
 
 	/**
@@ -669,7 +681,8 @@ public final class SelectionRunTest
 	/**
 	 * Assertions whose selections run side by side end with the selections, the notices and the stored file that they
 	 * end with when the assertions run one after another, in the order of the plan, whichever assertion finishes first.
-	 * The first and the third assertion cannot finish, and the second one can.
+	 * The first and the third assertion cannot finish because CAT refuses the trials that the contract author wrote for
+	 * them, which ends only their own selection, and the second one can.
 	 *
 	 * @throws IOException          if a directory cannot be used
 	 * @throws InterruptedException if the test is interrupted
@@ -690,7 +703,8 @@ public final class SelectionRunTest
 	}
 
 	/**
-	 * Runs selection for three assertions, of which the first and the third cannot finish.
+	 * Runs selection for three assertions, of which the first and the third cannot finish because CAT refuses the
+	 * trials that the contract author wrote for them.
 	 *
 	 * @param root   an existing directory that holds the campaign
 	 * @param window the most sessions that run at once
@@ -706,11 +720,8 @@ public final class SelectionRunTest
 		Rig rig = new Rig(root, script, tests, window);
 		SelectionSessions failing = request ->
 		{
-			if (request.role() == SessionRole.EVALUATOR && !request.turns().getFirst().contains(
-				tests.get(1).evaluatedAssertions().getFirst().statement(Map.of())))
-			{
-				return new SessionResult.Failed("The provider is unavailable.", List.of());
-			}
+			if (request.role() == SessionRole.EVALUATOR_TRIALS_AUTHOR && laneOf(tests, request) != tests.get(1))
+				return SelectionFixture.completed(REFUSED_TRIALS);
 			return script.run(request);
 		};
 
@@ -725,6 +736,306 @@ public final class SelectionRunTest
 		lines.add("stored " + new SelectionFile(rig.directory, fixture.json, Yielding.fileReplacer()).read().equals(
 			result.selections()));
 		return lines;
+	}
+
+	/**
+	 * When CAT refuses the evaluator's verdict in the selection of one assertion, no further session of any other
+	 * assertion starts: the session of the second assertion that runs at that moment finishes and is recorded, and the
+	 * second and third assertions are reported as stopped by the first one instead of as unable to finish.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void refusedVerdictStopsTheOthers() throws IOException, InterruptedException
+	{
+		// Requirement: R-I206
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript script = new SelectionScript(fixture, _ -> "pass",
+				rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
+			List<PromptTest> tests = assertionTests();
+			Rig rig = new Rig(root, script, tests, 2);
+			Overlap overlap = new Overlap(script, tests, SessionRole.EVALUATOR,
+				SelectionFixture.completed(failWithoutBehavior()));
+
+			SelectionRun.Result result = rig.run(overlap, overlap.delivered());
+
+			requireThat(result.unfinished().stream().map(SelectionRun.Unfinished::testId).toList(), "unfinished").
+				isEqualTo(List.of(tests.getFirst().id()));
+			requireThat(result.unfinished().getFirst().cause(), "cause").contains("does not decide the assertion");
+			requireThat(result.stopped().stream().map(SelectionRun.Stopped::testId).toList(), "stopped").
+				isEqualTo(List.of(tests.get(1).id(), tests.get(2).id()));
+			for (SelectionRun.Stopped stopped : result.stopped())
+				requireThat(stopped.endedBy(), "endedBy").isEqualTo(result.unfinished().getFirst());
+			requireThat(result.selections(), "selections").isEmpty();
+			requireThat(overlap.later(), "laterSessions").isEqualTo(0);
+			requireThat(records(rig, tests.get(1), "author").size(), "secondRecorded").isEqualTo(1);
+		}
+	}
+
+	/**
+	 * When CAT refuses the trials that the contract author wrote in the selection of one assertion, the selections of
+	 * the other assertions are not stopped and finish.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void refusedAuthorOutputStopsOnlyItsOwn() throws IOException, InterruptedException
+	{
+		// Requirement: R-I206
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript script = new SelectionScript(fixture, _ -> "pass",
+				rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
+			List<PromptTest> tests = assertionTests();
+			Rig rig = new Rig(root, script, tests, 2);
+			Overlap overlap = new Overlap(script, tests, SessionRole.EVALUATOR_TRIALS_AUTHOR,
+				SelectionFixture.completed(REFUSED_TRIALS));
+
+			SelectionRun.Result result = rig.run(overlap, overlap.delivered());
+
+			requireThat(result.unfinished().stream().map(SelectionRun.Unfinished::testId).toList(), "unfinished").
+				isEqualTo(List.of(tests.getFirst().id()));
+			requireThat(result.stopped(), "stopped").isEmpty();
+			requireThat(result.selections().stream().map(RecordedSelection::testId).toList(), "selections").
+				isEqualTo(List.of(tests.get(1).id(), tests.get(2).id()));
+		}
+	}
+
+	/**
+	 * A selection that stopped because the provider ended a session of another assertion resumes in the next run at its
+	 * first session that is not recorded: the session that finished while the selections stopped does not run again, and
+	 * every assertion finishes.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void stoppedSelectionResumes() throws IOException, InterruptedException
+	{
+		// Requirement: R-I206
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript script = new SelectionScript(fixture, _ -> "pass",
+				rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
+			List<PromptTest> tests = assertionTests();
+			Rig rig = new Rig(root, script, tests, 2);
+			Overlap overlap = new Overlap(script, tests, SessionRole.EVALUATOR,
+				new SessionResult.Failed("The provider ended the session.", List.of()));
+			SelectionRun.Result first = rig.run(overlap, overlap.delivered());
+			requireThat(first.unfinished().getFirst().cause(), "cause").contains("The provider ended the session.");
+			requireThat(first.stopped().size(), "stopped").isEqualTo(2);
+
+			SelectionRun.Result second = rig.run(script);
+
+			requireThat(second.notices(), "notices").isEmpty();
+			requireThat(second.stopped(), "secondStopped").isEmpty();
+			requireThat(second.selections().size(), "selections").isEqualTo(3);
+			List<SessionRequest> secondAuthors = script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).stream().
+				filter(request -> laneOf(tests, request) == tests.get(1)).toList();
+			requireThat(secondAuthors.size(), "secondAuthorSessions").isEqualTo(1);
+		}
+	}
+
+	/**
+	 * The summary that a run gives when it ends awaiting the user names the selection that could not finish, the
+	 * record of the session whose verdict CAT refused, and the selections that stopped because of it.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void summaryNamesRefusedRecordAndStopped() throws IOException, InterruptedException
+	{
+		// Requirement: R-I206
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript script = new SelectionScript(fixture, _ -> "pass",
+				rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
+			List<PromptTest> tests = assertionTests();
+			Rig rig = new Rig(root, script, tests, 2);
+			Overlap overlap = new Overlap(script, tests, SessionRole.EVALUATOR,
+				SelectionFixture.completed(failWithoutBehavior()));
+
+			SelectionRun.Result result = rig.run(overlap, overlap.delivered());
+
+			List<Path> refused = records(rig, tests.getFirst(), "claude");
+			requireThat(refused.size(), "refusedRecords").isEqualTo(1);
+			String record = refused.getFirst().getFileName().toString();
+			requireThat(result.summary(), "summary").isNotNull().
+				contains("`" + tests.getFirst().id() + "` / `" + SelectionFixture.ASSERTION_ID + "`").contains(record).
+				contains("`" + tests.get(1).id() + "`").contains("`" + tests.get(2).id() + "`").contains("stopped");
+			requireThat(result.unfinished().getFirst().notice(), "notice").contains(refused.getFirst().toString());
+			String second = "`" + tests.get(1).id() + "` / `" + SelectionFixture.ASSERTION_ID + "`";
+			requireThat(result.notices().get(1), "stoppedNotice").contains(second).
+				contains("`" + tests.getFirst().id() + "`").contains("stopped").
+				doesNotContain(second + " could not finish");
+		}
+	}
+
+	/**
+	 * Returns the final message of an assertion evaluator that fails the assertion without naming a behavior, which
+	 * CAT refuses.
+	 *
+	 * @return the message
+	 */
+	private String failWithoutBehavior()
+	{
+		ObjectNode item = fixture.json.createObjectNode().put("id", SelectionFixture.ASSERTION_ID).put("verdict", "fail").
+			put("rationale", "The answer is too long.").putNull("behavior");
+		ObjectNode message = fixture.json.createObjectNode();
+		message.putArray("assertions").add(item);
+		return fixture.json.writeValueAsString(message);
+	}
+
+	/**
+	 * Returns the recorded sessions of one assertion's selection that one journal holds.
+	 *
+	 * @param rig     the campaign
+	 * @param test    the assertion's prompt test
+	 * @param journal the journal: {@code author}, or the name of a harness
+	 * @return the record files
+	 * @throws IOException if the campaign's directory cannot be read
+	 */
+	private static List<Path> records(Rig rig, PromptTest test, String journal) throws IOException
+	{
+		try (Stream<Path> files = Files.walk(rig.directory))
+		{
+			return files.filter(Files::isRegularFile).filter(file ->
+			{
+				List<String> names = new ArrayList<>();
+				for (Path name : rig.directory.relativize(file))
+					names.add(name.toString());
+				return names.contains(test.id()) && names.contains("sessions") &&
+					names.get(names.size() - 2).equals(journal);
+			}).toList();
+		}
+	}
+
+	/**
+	 * Returns the prompt test whose assertion a session of the contract author writes trials for, which its working
+	 * directory names.
+	 *
+	 * @param tests   the prompt tests of the run
+	 * @param request the session's request
+	 * @return the prompt test
+	 */
+	private static PromptTest laneOf(List<PromptTest> tests, SessionRequest request)
+	{
+		for (Path name : request.source())
+		{
+			for (PromptTest test : tests)
+			{
+				if (name.toString().equals(test.id()))
+					return test;
+			}
+		}
+		throw new AssertionError("The session works on no assertion of the run: " + request.source());
+	}
+
+	/**
+	 * Sessions of three assertions, with a window of two, in which the first assertion's selection ends while a session
+	 * of the second one runs. The contract author's first session for the second assertion runs until the third
+	 * assertion's selection begins, which needs the place that the first assertion's selection frees when it ends. The
+	 * first assertion's contract author session waits until that session runs, so every other session that starts
+	 * before the third assertion's selection begins is one of the first assertion, and each of those that has a given
+	 * role ends with a given result.
+	 * <p>
+	 * <b>Thread Safety:</b> This class is thread-safe.
+	 */
+	private static final class Overlap implements SelectionSessions
+	{
+		private final SelectionScript script;
+		private final List<PromptTest> tests;
+		private final SessionRole ending;
+		private final SessionResult result;
+		private final CountDownLatch secondRunning = new CountDownLatch(1);
+		private final CountDownLatch thirdBegan = new CountDownLatch(1);
+		private final AtomicInteger later = new AtomicInteger();
+
+		/**
+		 * Creates the sessions.
+		 *
+		 * @param script runs every other session
+		 * @param tests  the three prompt tests, in the order of the plan
+		 * @param ending the role of the first assertion's sessions that end with {@code result}
+		 * @param result how those sessions end
+		 */
+		Overlap(SelectionScript script, List<PromptTest> tests, SessionRole ending, SessionResult result)
+		{
+			this.script = script;
+			this.tests = tests;
+			this.ending = ending;
+			this.result = result;
+		}
+
+		@Override
+		public SessionResult run(SessionRequest request) throws InterruptedException
+		{
+			if (thirdBegan.getCount() == 0)
+			{
+				later.incrementAndGet();
+				return script.run(request);
+			}
+			boolean authoring = request.role() == SessionRole.EVALUATOR_TRIALS_AUTHOR;
+			if (authoring && laneOf(tests, request) == tests.get(1))
+			{
+				secondRunning.countDown();
+				await(thirdBegan, "The third assertion's selection did not begin");
+				return script.run(request);
+			}
+			if (authoring)
+				await(secondRunning, "The second assertion's first session did not start");
+			if (request.role() == ending)
+				return result;
+			return script.run(request);
+		}
+
+		/**
+		 * Returns the calibration that the project delivered, which holds none and notes when the third assertion's
+		 * selection begins.
+		 *
+		 * @return the calibration
+		 */
+		DeliveredCalibration delivered()
+		{
+			return (testId, _) ->
+			{
+				if (testId.equals(tests.get(2).id()))
+					thirdBegan.countDown();
+				return Optional.empty();
+			};
+		}
+
+		/**
+		 * Returns the number of sessions that started after the third assertion's selection began, which is after the
+		 * first assertion's selection ended.
+		 *
+		 * @return the number
+		 */
+		int later()
+		{
+			return later.get();
+		}
+
+		/**
+		 * Waits until a step of another assertion happened.
+		 *
+		 * @param step    counts down when the step happens
+		 * @param missing the failure when the step does not happen
+		 * @throws InterruptedException if the thread is interrupted
+		 */
+		private static void await(CountDownLatch step, String missing) throws InterruptedException
+		{
+			if (!step.await(PATIENCE_SECONDS, TimeUnit.SECONDS))
+				throw new AssertionError(missing);
+		}
 	}
 
 	/**
