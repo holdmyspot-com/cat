@@ -80,6 +80,7 @@ public final class ClaudeEvaluatorVersionTest
 		{
 			// Requirement: R-M1
 			// Requirement: R-L25
+			// Requirement: R-I210
 			try (TemporaryDirectories cleanup = new TemporaryDirectories())
 			{
 				Path root = cleanup.add(Files.createTempDirectory("cat-claude-evaluator-version-"));
@@ -102,7 +103,7 @@ public final class ClaudeEvaluatorVersionTest
 				AssertionEvaluatorProfile evaluator = new EvaluatorTemplate(JsonMapper.builder().build(),
 					new TrialProfile("fable", "high")).profile("The reply is brief.", "Pass only if every rubric item holds.");
 				// The evaluator version increments when the evaluator prompt text changes.
-				requireThat(sessions.evaluatorVersion(), "evaluatorVersion").isEqualTo(21);
+				requireThat(sessions.evaluatorVersion(), "evaluatorVersion").isEqualTo(22);
 				String child = sessions.readEvidence(CHILD).render();
 				TrialStory story = TrialStoryReader.read(JsonMapper.builder().build().readTree(
 					Files.readString(STORY, UTF_8)), "The story ");

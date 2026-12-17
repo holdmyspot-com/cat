@@ -85,6 +85,7 @@ public final class CodexEvaluatorVersionTest
 		{
 			// Requirement: R-M1
 			// Requirement: R-L25
+			// Requirement: R-I210
 			try (TemporaryDirectories cleanup = new TemporaryDirectories())
 			{
 				Path root = cleanup.add(Files.createTempDirectory("cat-codex-evaluator-version-"));
@@ -111,7 +112,7 @@ public final class CodexEvaluatorVersionTest
 					new TrialProfile("gpt-6.3-astra", "high")).
 					profile("The reply is brief.", "Pass only if every rubric item holds.");
 				// The evaluator version increments when the evaluator prompt text changes.
-				requireThat(sessions.evaluatorVersion(), "evaluatorVersion").isEqualTo(23);
+				requireThat(sessions.evaluatorVersion(), "evaluatorVersion").isEqualTo(24);
 				String children = sessions.readEvidence(CHILDREN).render() + sessions.readEvidence(RUNNING).render();
 				TrialStory story = TrialStoryReader.read(JsonMapper.builder().build().readTree(
 					Files.readString(STORY, UTF_8)), "The story ");

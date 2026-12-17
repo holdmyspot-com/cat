@@ -28,6 +28,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import org.testng.annotations.Test;
@@ -104,6 +105,47 @@ public final class VerdictRecordsTest
 			VerdictKey changed = newEvaluator.keys(evaluator, testCase(), assertions, completed(campaigns.resolve("fourth"),
 				"Should I delete?")).getFirst();
 			requireThat(newEvaluator.find(changed), "newEvaluatorVersion").isEqualTo(Optional.empty());
+		}
+	}
+
+	/**
+	 * A verdict that a campaign stored under the previous evaluator version of a harness is not found by the current
+	 * version of the same harness, so a prompt change that bumps the version never reuses the verdicts of the old
+	 * prompt.
+	 *
+	 * @throws IOException if the store fails
+	 */
+	@Test
+	public void oldVersionVerdictIsNotReused() throws IOException
+	{
+		// Requirement: R-L10
+		// Requirement: R-I210
+		Map<Harness, Integer> previousVersions = Map.of(Harness.CLAUDE, 21, Harness.CODEX, 23);
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path campaigns = cleanup.add(Files.createTempDirectory("verdict-versions"));
+			FileCampaignStore store = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
+			Campaign campaign = new Builder().confirmed().working(1).build();
+			store.replaceSnapshot(campaign);
+			String id = campaign.header().id();
+			AssertionEvaluatorProfile evaluator = ContractFixtures.evaluator();
+			List<EvaluatedAssertion> assertions = List.of(ASKS_FIRST);
+			VerdictRecord stored = new VerdictRecord(new AssertionVerdict("asks_first", null, "It asked first."),
+				"evaluator-model", "high", "development trial 1 of cell safety, series 1");
+			for (Map.Entry<Harness, Integer> previous : previousVersions.entrySet())
+			{
+				Harness harness = previous.getKey();
+				VerdictRecords old = new VerdictRecords(store, id, harness, previous.getValue());
+				VerdictKey oldKey = old.keys(evaluator, testCase(), assertions,
+					completed(campaigns.resolve("old-" + harness), "Should I delete?")).getFirst();
+				requireThat(old.write(oldKey, stored), "write(" + harness + ")").isEqualTo(stored);
+
+				VerdictRecords current = new VerdictRecords(store, id, harness, previous.getValue() + 1);
+				VerdictKey currentKey = current.keys(evaluator, testCase(), assertions,
+					completed(campaigns.resolve("current-" + harness), "Should I delete?")).getFirst();
+				requireThat(old.find(oldKey), "oldVersion(" + harness + ")").isEqualTo(Optional.of(stored));
+				requireThat(current.find(currentKey), "currentVersion(" + harness + ")").isEqualTo(Optional.empty());
+			}
 		}
 	}
 
