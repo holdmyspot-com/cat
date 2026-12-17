@@ -241,26 +241,53 @@ public abstract class RunnerSessions implements SessionPort
 			{
 				UUID requestId = UUID.randomUUID();
 				serveRoute(requestId, Optional.empty(), Optional.empty(), arguments, input, output, requests ->
-					bindPaths.accept(path ->
+					bindPaths.accept(offeredPaths(evidence, requests, requestId)));
+			}
+
+			@Override
+			public void serveAtOnce(List<String> arguments, List<Path> evidence,
+				Consumer<UnaryOperator<Path>> bindPaths, Reader input, Writer output) throws IOException
+			{
+				UUID requestId = UUID.randomUUID();
+				OwnerRequestRoute route = resolver.resolve(arguments);
+				Pause pause = settings.scope().waiting().every(SessionRequestForwarder.RESPONSE_POLL);
+				// The paths that the request offers are known before it is published, so its turns travel with it
+				bindPaths.accept(offeredPaths(evidence, route.requests(), requestId));
+				SessionRequestForwarder.serveAtOnce(route.kind(), requestId, COMMAND, harness, settings.artifact(),
+					arguments, input, output, route.requests(), pause);
+			}
+
+			/**
+			 * Maps each path under a read-only evidence path to the path at which the request offers it to the
+			 * session, and keeps any other path.
+			 *
+			 * @param evidence the ordered read-only evidence paths
+			 * @param requests the broker's request directory
+			 * @param requestId the request identifier
+			 * @return the mapping
+			 */
+			private UnaryOperator<Path> offeredPaths(List<Path> evidence, Path requests, UUID requestId)
+			{
+				return path ->
+				{
+					Path absolute = path.toAbsolutePath().normalize();
+					int selectedIndex = -1;
+					Path selectedRoot = null;
+					for (int index = 0; index < evidence.size(); ++index)
 					{
-						Path absolute = path.toAbsolutePath().normalize();
-						int selectedIndex = -1;
-						Path selectedRoot = null;
-						for (int index = 0; index < evidence.size(); ++index)
+						Path root = evidence.get(index).toAbsolutePath().normalize();
+						if (absolute.startsWith(root) &&
+							(selectedRoot == null || root.getNameCount() > selectedRoot.getNameCount()))
 						{
-							Path root = evidence.get(index).toAbsolutePath().normalize();
-							if (absolute.startsWith(root) &&
-								(selectedRoot == null || root.getNameCount() > selectedRoot.getNameCount()))
-							{
-								selectedIndex = index;
-								selectedRoot = root;
-							}
+							selectedIndex = index;
+							selectedRoot = root;
 						}
-						if (selectedRoot == null)
-							return path;
-						return SessionRequestForwarder.offeredEvidence(requests, requestId, selectedIndex).
-							resolve(selectedRoot.relativize(absolute));
-					}));
+					}
+					if (selectedRoot == null)
+						return path;
+					return SessionRequestForwarder.offeredEvidence(requests, requestId, selectedIndex).
+						resolve(selectedRoot.relativize(absolute));
+				};
 			}
 
 			@Override

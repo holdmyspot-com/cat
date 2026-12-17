@@ -52,6 +52,11 @@ public final class HarnessRunnerBridge
 	 */
 	private static final Duration HEARTBEAT_PERIOD = Duration.ofSeconds(1);
 	/**
+	 * How often the request broker of a session looks for the session's launches and their records, the pace at which
+	 * a host session's request server looks for its own.
+	 */
+	private static final Duration REQUEST_SCAN_PERIOD = Duration.ofMillis(100);
+	/**
 	 * How often the bridge checks a conversation for the asking session's next message.
 	 */
 	private static final Duration CONVERSATION_POLL = Duration.ofMillis(100);
@@ -868,6 +873,7 @@ public final class HarnessRunnerBridge
 	/**
 	 * Starts request discovery for a session whose runner gave it access to session requests, so that each runner
 	 * launch that the session's commands make is answered, with a refusal when the options allow no session request.
+	 * The broker looks for launches and their records every {@link #REQUEST_SCAN_PERIOD}, apart from the heartbeat.
 	 *
 	 * @param session the parent session
 	 * @param manager the nested session's lifecycle manager, which is not null when {@code options} is not null
@@ -894,7 +900,7 @@ public final class HarnessRunnerBridge
 			broker.onAdmission(() -> lastAdmittedAt.set(session.scope().clock().instant()));
 			if (options.resumeSlot() != null)
 				broker.endUnanswered();
-			broker.start(session.scope().tickerEvery(HEARTBEAT_PERIOD));
+			broker.start(session.scope().tickerEvery(REQUEST_SCAN_PERIOD));
 		}
 		catch (IOException | RuntimeException e)
 		{

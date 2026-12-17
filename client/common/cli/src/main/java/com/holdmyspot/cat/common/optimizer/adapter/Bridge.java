@@ -57,6 +57,26 @@ public interface Bridge
 	}
 
 	/**
+	 * Serves a session whose every turn is known before it starts, as
+	 * {@link #serveWithEvidence(List, List, Consumer, Reader, Writer)} does, except that {@code bindPaths} sends every
+	 * record to {@code input}, ending with {@code complete}, before it returns, so that a bridge that sends the session
+	 * to a runner may send the turns with the launch. Such a session's turns cannot be interrupted by an
+	 * {@code interrupt} record: the caller stops the session by interrupting the thread that serves it.
+	 *
+	 * @param arguments the runner's command-line options
+	 * @param evidence the ordered read-only evidence paths also included in the runner's options
+	 * @param bindPaths receives the mapping from original paths to paths the session can read, and sends the records
+	 * @param input the records
+	 * @param output the streamed replies
+	 * @throws IOException if the runner or its harness fails
+	 */
+	default void serveAtOnce(List<String> arguments, List<Path> evidence, Consumer<UnaryOperator<Path>> bindPaths,
+		Reader input, Writer output) throws IOException
+	{
+		serveWithEvidence(arguments, evidence, bindPaths, input, output);
+	}
+
+	/**
 	 * Serves a trial identified by its original launch or guards its resume at the specified checkpoint.
 	 *
 	 * @param requestId the original request ID written by the optimizer before launch

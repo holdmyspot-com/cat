@@ -24,6 +24,7 @@ import com.holdmyspot.cat.common.runner.launcher.RunnerArguments;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -50,7 +51,9 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>
  * A session has two threads. The runner thread runs the bridge, which blocks reading requests from a
  * {@link LineFeed} and writes responses to an {@link EventSink}. The driver thread holds the session's capacity
- * permit, sends one turn at a time, and decides the result.
+ * permit, sends one turn at a time, and decides the result. An evaluator session's only turn is sent with the launch,
+ * before the runner starts the session, so that the runner gives it to the harness at once; such a turn cannot be
+ * interrupted, so an interrupt or the time limit stops the runner without waiting for the turn to end.
  * <p>
  * The driver classifies the end of a session in this order:
  * <ol>
@@ -90,6 +93,11 @@ final class Session implements SessionHandle
 	private final SessionRequest request;
 	private final Optional<UUID> requestId;
 	private final Optional<RetainedTrialClaim> retained;
+	/**
+	 * Whether the session's only turn is sent with its launch, so that the runner does not wait for the turn after it
+	 * starts the session.
+	 */
+	private final boolean atOnce;
 	private final int priorAuthorTurns;
 	private final Clock clock;
 	/**
@@ -106,6 +114,10 @@ final class Session implements SessionHandle
 	private final CompletableFuture<Optional<String>> reportedSessionId = new CompletableFuture<>();
 	private final List<List<String>> responses = new ArrayList<>();
 	private volatile UnaryOperator<Path> evidencePaths = UnaryOperator.identity();
+	/**
+	 * Why the prompt of a session whose turn is sent with its launch could not be written, or {@code null}.
+	 */
+	private volatile Exception promptFailure;
 	private String sessionId;
 	private Message.Ended ended;
 	private boolean timedOut;
@@ -148,6 +160,11 @@ final class Session implements SessionHandle
 		this.request = request;
 		this.requestId = requestId;
 		this.retained = retained;
+		// An evaluator asks one question and needs no reply before it ends, so its runner can receive the question
+		// with the launch
+		this.atOnce = request.role() == SessionRole.EVALUATOR && request.turns().size() == 1 &&
+			request.followUp().isEmpty() && request.turnObserver().isEmpty() && requestId.isEmpty() &&
+			retained.isEmpty();
 		if (request.role() == SessionRole.CONTRACT_AUTHOR && retained.isPresent())
 			priorAuthorTurns = retained.get().completedTurns();
 		else
@@ -287,51 +304,67 @@ final class Session implements SessionHandle
 			brief = RoleRules.fill(settings.artifact(), request.role(), sessions.ruleVariables(settings.artifact()),
 				brief);
 
-		Thread runner = Thread.ofPlatform().daemon().name("optimizer-runner").start(this::serve);
+		String firstPrompt = brief;
+		if (atOnce)
+		{
+			// The turn's output can arrive before the driver reads that the runner started
+			events.startTurn();
+		}
+		Thread runner = Thread.ofPlatform().daemon().name("optimizer-runner").start(() -> serve(firstPrompt));
 		startupDeadline = clock.instant().plus(STARTUP_LIMIT);
 		Outcome outcome = awaitOutcome(0);
+		throwPromptFailure();
 		if (outcome == Outcome.STARTED)
 		{
 			try
 			{
 				limitDeadline = clock.instant().plus(request.timeLimit());
-				int turn = restoredTurns();
-				if (turn > 0)
-					outcome = Outcome.TURN_COMPLETED;
-				while (turn < requestedTurns() && !isStopping() && !endedEarly)
+				if (atOnce)
 				{
-					turn += 1;
-					String prompt = request.turns().get(turn - 1 - priorAuthorTurns);
-					if (turn == 1)
-					{
-						if (request.evidencePrompt().isPresent())
-						{
-						String rendered = request.evidencePrompt().get().render(evidencePaths);
-							prompt = RoleRules.fill(settings.artifact(), request.role(),
-								sessions.ruleVariables(settings.artifact()), rendered);
-						}
-						else
-							prompt = brief;
-					}
-					outcome = sendTurn(turn, prompt);
-					if (outcome != Outcome.TURN_COMPLETED)
-						break;
-					if (turn < requestedTurns() && request.turnObserver().isPresent())
-						observeTurn(request.turnObserver().get(), turn);
+					outcome = awaitOutcome(1);
+					if (outcome == Outcome.TURN_COMPLETED && isTurnClean())
+						settings.capacity().completeTurn();
 				}
-				if (request.followUp().isPresent())
+				else
 				{
-					FollowUp followUp = request.followUp().get();
-					for (int sent = 0; sent < followUp.maxTurns() && outcome == Outcome.TURN_COMPLETED &&
-						!isStopping() && isTurnClean(); ++sent)
+					int turn = restoredTurns();
+					if (turn > 0)
+						outcome = Outcome.TURN_COMPLETED;
+					while (turn < requestedTurns() && !isStopping() && !endedEarly)
 					{
-						Optional<String> next = followUp.next(completed());
-						if (next.isEmpty())
-							break;
-						// A follow-up turn answers the replies so far, so it gets a time limit of its own
-						limitDeadline = clock.instant().plus(request.timeLimit());
 						turn += 1;
-						outcome = sendTurn(turn, next.get());
+						String prompt = request.turns().get(turn - 1 - priorAuthorTurns);
+						if (turn == 1)
+						{
+							if (request.evidencePrompt().isPresent())
+							{
+								String rendered = request.evidencePrompt().get().render(evidencePaths);
+								prompt = RoleRules.fill(settings.artifact(), request.role(),
+									sessions.ruleVariables(settings.artifact()), rendered);
+							}
+							else
+								prompt = brief;
+						}
+						outcome = sendTurn(turn, prompt);
+						if (outcome != Outcome.TURN_COMPLETED)
+							break;
+						if (turn < requestedTurns() && request.turnObserver().isPresent())
+							observeTurn(request.turnObserver().get(), turn);
+					}
+					if (request.followUp().isPresent())
+					{
+						FollowUp followUp = request.followUp().get();
+						for (int sent = 0; sent < followUp.maxTurns() && outcome == Outcome.TURN_COMPLETED &&
+							!isStopping() && isTurnClean(); ++sent)
+						{
+							Optional<String> next = followUp.next(completed());
+							if (next.isEmpty())
+								break;
+							// A follow-up turn answers the replies so far, so it gets a time limit of its own
+							limitDeadline = clock.instant().plus(request.timeLimit());
+							turn += 1;
+							outcome = sendTurn(turn, next.get());
+						}
 					}
 				}
 			}
@@ -361,6 +394,22 @@ final class Session implements SessionHandle
 		}
 		stopRunner(runner, outcome);
 		return result();
+	}
+
+	/**
+	 * Throws the failure to write the prompt of a session whose turn is sent with its launch, as a failure to write the
+	 * prompt of a turn sent after the session started is thrown.
+	 *
+	 * @throws IOException if the prompt could not be read or written
+	 */
+	private void throwPromptFailure() throws IOException
+	{
+		Exception problem = promptFailure;
+		if (problem == null)
+			return;
+		if (problem instanceof IOException io)
+			throw io;
+		throw (RuntimeException) problem;
 	}
 
 	/**
@@ -462,8 +511,10 @@ final class Session implements SessionHandle
 
 	/**
 	 * Runs the bridge on the runner thread and reports how it ended.
+	 *
+	 * @param brief the first turn's prompt, unless the session renders its evidence prompt
 	 */
-	private void serve()
+	private void serve(String brief)
 	{
 		IOException problem = null;
 		Path workspace = null;
@@ -477,6 +528,8 @@ final class Session implements SessionHandle
 			List<String> options = arguments(workspace, permissions);
 			if (requestId.isPresent())
 				sessions.bridge().serveTrial(requestId.get(), retained, request.source(), options, feed, sink);
+			else if (atOnce)
+				sessions.bridge().serveAtOnce(options, request.readOnly(), paths -> sendAtOnce(paths, brief), feed, sink);
 			else if (request.evidencePrompt().isPresent())
 				sessions.bridge().serveWithEvidence(options, request.readOnly(), paths -> evidencePaths = paths, feed, sink);
 			else
@@ -511,6 +564,42 @@ final class Session implements SessionHandle
 			}
 			messages.add(new Message.Ended(problem));
 		}
+	}
+
+	/**
+	 * Sends the only turn of a session whose turn travels with its launch, followed by {@code complete}, once the paths
+	 * at which the session reads its evidence are known.
+	 *
+	 * @param paths maps each original path to the path that the session can read
+	 * @param brief the turn's prompt, unless the session renders its evidence prompt
+	 * @throws UncheckedIOException if the prompt cannot be written; the driver throws its cause
+	 */
+	private void sendAtOnce(UnaryOperator<Path> paths, String brief)
+	{
+		evidencePaths = paths;
+		String prompt = brief;
+		try
+		{
+			if (request.evidencePrompt().isPresent())
+			{
+				String rendered = request.evidencePrompt().get().render(paths);
+				prompt = RoleRules.fill(settings.artifact(), request.role(), sessions.ruleVariables(settings.artifact()),
+					rendered);
+			}
+		}
+		catch (IOException e)
+		{
+			promptFailure = e;
+			throw new UncheckedIOException(e);
+		}
+		catch (RuntimeException e)
+		{
+			promptFailure = e;
+			throw e;
+		}
+		feed.send(turnRequest(prompt));
+		feed.send("{\"type\":\"complete\"}");
+		feed.end();
 	}
 
 	/**
@@ -579,10 +668,11 @@ final class Session implements SessionHandle
 		if (ended == null && outcome != Outcome.STUCK && outcome != Outcome.STARTUP_TIMEOUT &&
 			outcome != Outcome.TIME_LIMIT_STOPPED)
 		{
-			// An explicit terminal command lets the broker distinguish a clean stop from a lost requester.
+			// An explicit terminal command lets the broker distinguish a clean stop from a lost requester. A session
+			// whose turn travelled with its launch received its complete record with it.
 			if (outcome == Outcome.SUSPEND)
 				feed.send(json.createObjectNode().put("type", "suspend").put("completed_turns", responses.size()).toString());
-			else
+			else if (!atOnce)
 				feed.send("{\"type\":\"complete\"}");
 			feed.end();
 			graceDeadline = clock.instant().plus(GRACE);
@@ -669,7 +759,12 @@ final class Session implements SessionHandle
 			}
 			Instant now = clock.instant();
 			if (interruptRequested.get() && !interruptSent)
+			{
 				requestStop(now, turn);
+				// No interrupt record reaches a turn that travelled with its launch, so the runner is stopped at once
+				if (atOnce)
+					return Outcome.STUCK;
+			}
 			if (turn == 0 && now.isAfter(startupDeadline))
 			{
 				failure = "The harness did not start within " + STARTUP_LIMIT.toMinutes() + " minutes";
@@ -681,6 +776,8 @@ final class Session implements SessionHandle
 				timedOutTurn = turn;
 				timedOutWithoutOutput = !events.outputProduced() && !events.hookRunning();
 				requestStop(now, turn);
+				if (atOnce)
+					return Outcome.TIME_LIMIT_STOPPED;
 			}
 			if (graceDeadline != null && now.isAfter(graceDeadline))
 			{
@@ -705,7 +802,7 @@ final class Session implements SessionHandle
 		interruptSent = true;
 		graceDeadline = now.plus(GRACE);
 		// A request served through a nested session's runner refuses an interrupt record that holds anything but its type
-		if (turn > 0)
+		if (turn > 0 && !atOnce)
 			feed.send("{\"type\":\"interrupt\"}");
 	}
 

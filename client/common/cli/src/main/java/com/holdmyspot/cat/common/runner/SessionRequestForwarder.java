@@ -534,11 +534,13 @@ public final class SessionRequestForwarder
 	 * @param clock       times a copy of the session's results and how long its response stays unreadable
 	 * @param mover       renames the session's results out of the response outside a nested session
 	 * @param retained    the checkpoint and original project of a guarded resume
+	 * @param atOnce      {@code true} if the request carries every turn of {@code input}, which ends with
+	 *                    {@code complete}, or {@code false} if the turns follow the request as records
 	 * @throws IOException if forwarding fails
 	 */
 	private static void serveInternal(Route route, UUID requestId, String command, String harness, Path ownArtifact,
 		List<String> arguments, Reader input, Writer output, Path requests, Pause pause, InstantSource clock,
-		ResultsCopy.Mover mover, Optional<RetainedLaunch> retained) throws IOException
+		ResultsCopy.Mover mover, Optional<RetainedLaunch> retained, boolean atOnce) throws IOException
 	{
 		requireThat(route, "route").isNotNull();
 		requireThat(requestId, "requestId").isNotNull();
@@ -565,8 +567,16 @@ public final class SessionRequestForwarder
 				throw new LaunchRefusedException(SessionRequestAccess.refusalMessage(command, refusal.get()));
 		}
 		String id = requestId.toString();
-		ObjectNode request = launch.request().put(StreamedRequest.INPUT_FIELD, StreamedRequest.STREAM).
-			put("turn_copy", true);
+		ObjectNode request = launch.request();
+		List<String> prompts;
+		if (atOnce)
+			prompts = prompts(json, input);
+		else
+		{
+			prompts = List.of();
+			request.put(StreamedRequest.INPUT_FIELD, StreamedRequest.STREAM);
+		}
+		request.put("turn_copy", true);
 		stampProbe(route, request, requests, id, json);
 		Optional<RetainedTrialClaim> claim = retained.map(RetainedLaunch::claim);
 		if (claim.isPresent())
@@ -590,17 +600,25 @@ public final class SessionRequestForwarder
 		Path responses = responses(requests, id);
 		try (RecordCopy copy = new RecordCopy(json, output, launch.resultsFolder().resolve(harness),
 			     responses.resolve(SessionRequestBroker.TURN_COPY), claim);
-		     TurnFeed records = new TurnFeed(input);
+		     TurnFeed records = streamedRecords(input, atOnce);
 		     StreamedRequest.Sender sender = new StreamedRequest.Sender(requests.toAbsolutePath(), id))
 		{
+			// The sender's lock is held while the request is served whether or not its turns follow it, so that the
+			// runner stops a session whose requester ended
 			RequestArchive.pack(json, requests.toAbsolutePath().resolve(id + RequestArchive.EXTENSION), request,
-				List.of(), RequestArchive.NULL_DEVICE, route.limits());
-			Pause sending = () ->
+				prompts, RequestArchive.NULL_DEVICE, route.limits());
+			Pause sending;
+			if (records == null)
+				sending = pause;
+			else
 			{
-				for (Optional<String> next = records.poll(); next.isPresent(); next = records.poll())
-					sender.send(next.get());
-				pause.pause();
-			};
+				sending = () ->
+				{
+					for (Optional<String> next = records.poll(); next.isPresent(); next = records.poll())
+						sender.send(next.get());
+					pause.pause();
+				};
+			}
 			response = await(json, responses, clock, sending, copy);
 			// The nested session's copy replaces the copies of the turns, which the copy of the nested session would
 			// otherwise collide with
@@ -698,7 +716,50 @@ public final class SessionRequestForwarder
 		ResultsCopy.Mover mover) throws IOException
 	{
 		serveInternal(route, requestId, command, harness, ownArtifact, arguments, input, output, requests, pause,
-			clock, mover, Optional.empty());
+			clock, mover, Optional.empty(), false);
+	}
+
+	/**
+	 * Serves one session whose turns are all known before it starts, as
+	 * {@link #serve(Route, UUID, String, String, Path, List, Reader, Writer, Path, Pause)} does, except that the request
+	 * carries the turns, so that the runner gives them to the session as soon as it starts it, instead of in the scans
+	 * that follow. Such a session cannot be interrupted between its turns: a requester that ends, or whose thread is
+	 * interrupted, stops it.
+	 *
+	 * @param route       the runner that serves the request
+	 * @param requestId   the caller-allocated identifier of this request
+	 * @param command     names the command in a refusal
+	 * @param harness     the harness of the session
+	 * @param ownArtifact the CAT artifact that the command runs from
+	 * @param arguments   the runner's options, which name {@code --results}
+	 * @param input       the {@code turn} records, one per line, followed by {@code complete}
+	 * @param output      receives the session's records, one per line, and the progress of a copy that takes long
+	 * @param requests    the directory into which the command writes its request
+	 * @param pause       paces checks for the session's progress
+	 * @throws NullPointerException if any argument is null
+	 * @throws IOException          if the records hold another type, do not end with {@code complete}, or hold a prompt
+	 *                              that is too large to send with the request, or if the session did not complete or
+	 *                              its files cannot be read or written
+	 */
+	public static void serveAtOnce(Route route, UUID requestId, String command, String harness, Path ownArtifact,
+		List<String> arguments, Reader input, Writer output, Path requests, Pause pause) throws IOException
+	{
+		serveInternal(route, requestId, command, harness, ownArtifact, arguments, input, output, requests, pause,
+			InstantSource.system(), ResultsCopy.Mover.rename(), Optional.empty(), true);
+	}
+
+	/**
+	 * Returns the records that follow a request.
+	 *
+	 * @param input  the records
+	 * @param atOnce {@code true} if the request carries its records
+	 * @return the records, or {@code null} if the request carries them
+	 */
+	private static TurnFeed streamedRecords(Reader input, boolean atOnce)
+	{
+		if (atOnce)
+			return null;
+		return new TurnFeed(input);
 	}
 
 	/**
@@ -725,7 +786,8 @@ public final class SessionRequestForwarder
 		requireThat(claim, "claim").isNotNull();
 		requireThat(project, "project").isNotNull();
 		serveInternal(route, UUID.randomUUID(), command, harness, ownArtifact, arguments, input, output, requests,
-			pause, InstantSource.system(), ResultsCopy.Mover.rename(), Optional.of(new RetainedLaunch(claim, project)));
+			pause, InstantSource.system(), ResultsCopy.Mover.rename(), Optional.of(new RetainedLaunch(claim, project)),
+			false);
 	}
 
 	/**
