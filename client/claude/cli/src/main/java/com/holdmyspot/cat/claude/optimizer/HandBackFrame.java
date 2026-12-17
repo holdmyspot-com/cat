@@ -5,8 +5,10 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import java.util.regex.Pattern;
 
 /**
- * The frame that Claude Code 2.1.287 puts around the report of a subagent that the main agent waited for: a fixed
- * header, the report with every line indented by two spaces, the line that names the agent, and the agent's usage.
+ * The frame that Claude Code 2.1.346 puts around the report of a subagent that the main agent waited for: a fixed
+ * header, the report with every line indented by two spaces, the line that names the agent, and the agent's usage. The
+ * recorded fixtures were made with 2.1.287; a live foreground subagent call on 2.1.346 on 2026-12-17 produced a frame
+ * that is byte-identical to the one this class writes.
  * <p>
  * The numbers in the frame that a story expands to are invented, and no CAT check reads a value inside the frame. The
  * shape is the same for every version of Claude Code that CAT has seen, and the parser reports when a real result no
