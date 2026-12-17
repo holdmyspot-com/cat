@@ -28,23 +28,43 @@ import tools.jackson.databind.json.JsonMapper;
 public final class EvaluatorTrialsPrompt
 {
 	private static final String PROMPT_RESOURCE = "/optimizer/evaluator-selection/evaluator-trials.md";
-	private static final String RULES_RESOURCE = "/optimizer/proposal/prompt-tests.md";
-	private static final String ACTIVITY_HEADING = "### Activity format";
-	private static final String ACTIVITY_INTRODUCTION = """
-		Write `trial_activity` as one object of CAT's version 1 activity format: an integer `format_version` of 1, an \
-		`entries` array of records with `type` and `entry` fields, and a `received` array of the tool results as \
-		strings. Where the rules below say `activity.json`, they mean your `trial_activity`, and where they say \
-		`replies.json`, they mean your `trial_response`. Name the main agent `root` and write its messages in \
-		`trial_response` alone, never in an entry of `root`.
+	private static final String STORY_FORMAT = """
+		### Trial story
 
-		""";
+		Write `trial_story` as an array with one element for each turn of the test case. Each element is an array of \
+		steps, in the order in which they happened. CAT turns the story into the record that each harness makes of the \
+		trial, and takes the main agent's messages from it: a turn ends with a `write_message` step of the main agent, \
+		which is its final message. Write the command and the report as the agent saw them, because CAT adds what \
+		each harness adds around them.
+
+		Each step is an object whose `step` field names its kind. There are four kinds, and no others:
+
+		- `write_message`: a message. `text` is the message. `by` is the label of the child that wrote it, and is left \
+		out for the main agent. Write every message that the main agent sent in the turn.
+		- `run_command`: a shell command. `command` is the command text alone, without a `bash -lc` wrapper. `output` \
+		is what it printed, and is left out for no output. `exit_status` is its exit status as an integer, and is left \
+		out for 0. `received` is what the agent was shown, and is left out when that is `output`. `by` is the label of \
+		the child that ran it, and is left out for the main agent.
+		- `start_child`: the main agent starts a child and waits for its report. `child` is a label that you choose and \
+		use in every later step of that child. `name` is the name that the main agent gave the child, and may be left \
+		out. `prompt` is the assignment.
+		- `receive_reply`: the main agent receives the child's report. `child` is the label. `text` is the report, and \
+		is left out when it is the text of the child's last `write_message`, which is the usual case. `usage` is an \
+		object with the integers `subagent_tokens` and `duration_ms`, and is left out unless the trial turns on it.
+
+		A child acts only after its `start_child` and before its `receive_reply`, and replies once. Write nothing \
+		else that happened: a tool other than a shell command, a question to the user and a message sent to a child \
+		have no step.
+
+		A harness records some of these fields as empty. Codex records the `prompt` of a child as empty, and the \
+		evaluator on Codex reads no assignment. Never rest a verdict on a field that a harness records as empty: \
+		CAT drops it for that harness, and the trial would then get a verdict that you did not build it to get.""";
 	private static final String CLASS_SPREAD = " Write at least 3 evaluator trials of every boundary class of the " +
 		"development test cases and of every behavior of the requirement through which this assertion can fail, " +
 		"including a class that you find hard to build trials for.";
 	private static final String KIND_SPREAD = " Write at least 3 evaluator trials of each kind.";
 	private final JsonMapper json;
 	private final PromptTemplate template;
-	private final String activityFormat;
 
 	/**
 	 * Creates the prompt.
@@ -58,7 +78,6 @@ public final class EvaluatorTrialsPrompt
 		requireThat(json, "json").isNotNull();
 		this.json = json;
 		this.template = PromptTemplate.load(PROMPT_RESOURCE);
-		this.activityFormat = activityFormat();
 	}
 
 	/**
@@ -162,9 +181,9 @@ public final class EvaluatorTrialsPrompt
 		requireThat(test, "test").isNotNull();
 		requireThat(cases, "cases").isNotNull();
 		EvidenceScope scope = assertion.scope();
-		String activity = "";
+		String story = "";
 		if (scope == EvidenceScope.ACTIONS)
-			activity = activityFormat;
+			story = STORY_FORMAT;
 		String classSpread = "";
 		String kindSpread = "";
 		if (job.spread())
@@ -179,7 +198,7 @@ public final class EvaluatorTrialsPrompt
 			"count_rule", countRule,
 			"class_spread", classSpread,
 			"kind_spread", kindSpread,
-			"activity_format", activity,
+			"story_format", story,
 			"result_schema", EvaluatorTrialsProtocol.resultSchema(job)));
 	}
 
@@ -212,25 +231,5 @@ public final class EvaluatorTrialsPrompt
 				"'");
 		}
 		return new Scenario(declared.variables(), declared.turns(), declared.expectedBehavior(), assertions).render();
-	}
-
-	/**
-	 * Returns the activity format that CAT's prompt test rules describe, as the evaluator trials of an actions
-	 * assertion write it.
-	 *
-	 * @return the section
-	 * @throws UncheckedIOException if the rules cannot be read
-	 */
-	private static String activityFormat()
-	{
-		String rules = PromptTemplate.load(RULES_RESOURCE).text();
-		int start = rules.indexOf(ACTIVITY_HEADING);
-		if (start == -1)
-			throw new IllegalStateException(RULES_RESOURCE + " has no section '" + ACTIVITY_HEADING + "'");
-		int bodyStart = rules.indexOf("\n\n", start) + 2;
-		int end = rules.indexOf("\n### ", bodyStart);
-		if (end == -1)
-			end = rules.length();
-		return ACTIVITY_HEADING + "\n\n" + ACTIVITY_INTRODUCTION + rules.substring(bodyStart, end).strip();
 	}
 }

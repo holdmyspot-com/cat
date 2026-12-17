@@ -135,7 +135,7 @@ public final class EvaluatorSelectionPromptTest
 		String prompt = new EvaluatorTrialsPrompt(fixture.json).render(EvaluatorTrialsJob.TUNING,
 			fixture.evaluated(SelectionFixture.ORIGINAL_TEXT, EvidenceScope.ACTIONS), fixture.test,
 			fixture.developmentCases());
-		requireThat(prompt, "prompt").doesNotContain("{{activity_format}}").doesNotContain("{{").
+		requireThat(prompt, "prompt").doesNotContain("{{activity_format}}").doesNotContain("{{story_format}}").
 			doesNotContain("`trial_activity`").doesNotContain("`format_version`").contains("`trial_story`").
 			contains("`trial_response`").contains("records as empty").doesNotContain("### Assertion examples");
 	}

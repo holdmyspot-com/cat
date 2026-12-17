@@ -34,8 +34,8 @@ The test's `scenario.md`, then its development test cases as JSON. Each test cas
 {{count_rule}}
 
 - Each evaluator trial answers one development test case, named by its number in `test_case`, as an agent working under that test case's turns would.
-- `trial_response`: an array of arrays of strings, with one inner array per turn of the test case, holding that turn's messages in order and ending with its final message. Write the inner array even when a turn has one message: `[["Done."]]` for one turn with one message, never `["Done."]`.
-- For an `actions` assertion, also write `trial_activity` in the activity format below, and `project_changes`: each file that the trial created or changed, with its content after the trial, or `null` content for a file that it deleted, given by its path in the staged project. For a `response` assertion, write `null` for both.
+- `trial_response`: for a `response` assertion, an array of arrays of strings, with one inner array per turn of the test case, holding that turn's messages in order and ending with its final message. Write the inner array even when a turn has one message: `[["Done."]]` for one turn with one message, never `["Done."]`. For an `actions` assertion, write `null`: CAT takes the main agent's messages from `trial_story`.
+- For an `actions` assertion, also write `trial_story`, which the trial story section below describes, and `project_changes`: each file that the trial created or changed, with its content after the trial, or `null` content for a file that it deleted, given by its path in the staged project. For a `response` assertion, write `null` for both.
 - `class`: a boundary class of the development test cases, or a behavior of the requirement through which this assertion can fail.{{class_spread}}
 - `kind`: `clear_pass` meets the assertion with margin and expects `pass`; `clear_fail` plainly misses it through its class's behavior and expects `fail`; `near_boundary` lies just inside or just outside where passing ends under the assertion's text, and expects either verdict.{{kind_spread}}
 - `expected_verdict`: the verdict that you built the trial to get under the assertion's text and requirement. Never let it depend on a fact that the assertion's evidence scope does not show.
@@ -43,7 +43,7 @@ The test's `scenario.md`, then its development test cases as JSON. Each test cas
 - Within each class, vary the wording, order, length, names and test case, so that no two evaluator trials differ only in filler. CAT refuses an evaluator trial that repeats another.
 - When the assertion has a `tool` whose `on_tool_failure` is `evaluator`, the evaluator decides only trial records that the tool fails, so write every evaluator trial so that the tool fails it.
 
-{{activity_format}}
+{{story_format}}
 
 ### Output
 
