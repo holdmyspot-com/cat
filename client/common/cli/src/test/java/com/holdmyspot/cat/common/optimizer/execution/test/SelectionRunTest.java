@@ -8,11 +8,15 @@ import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
+import com.holdmyspot.cat.common.optimizer.execution.CacheEntry;
+import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrial;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionHarness;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionSessions;
 import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCache;
 import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCacheFiles;
+import com.holdmyspot.cat.common.optimizer.execution.WordingSensitivityCheckResult;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
+import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.proposal.DeliveredCalibration;
@@ -24,16 +28,23 @@ import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Predicate;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * Tests that a campaign selects the evaluator of each evaluated assertion that has no valid selection, stores what it
@@ -42,6 +53,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class SelectionRunTest
 {
 	private static final String CAMPAIGN = "campaign";
+	private static final Pattern CERTIFICATION_ID = Pattern.compile("c\\d+-t\\d+");
 	private final SelectionFixture fixture = new SelectionFixture();
 
 	/**
@@ -237,6 +249,332 @@ public final class SelectionRunTest
 	}
 
 	/**
+	 * A selection that stops at assertion certification after the cheapest tier was tuned and checked leaves the tuned
+	 * entry in the project's tuning store with the assertion tuning trials, and nothing in the campaign's own store.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void unfinishedSelectionKeepsTunedEntry() throws IOException, InterruptedException
+	{
+		// Requirement: R-I205
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript script = tuning();
+			Rig rig = new Rig(root, script, CAMPAIGN);
+
+			SelectionRun.Result result = rig.run(failing(script, SelectionRunTest::certifies));
+
+			requireThat(result.selections(), "selections").isEmpty();
+			requireThat(result.unfinished().size(), "unfinished").isEqualTo(1);
+			TunedAssertionCache kept = stored(rig);
+			requireThat(kept.trials().size(), "trials").isEqualTo(SelectionFixture.TRIALS);
+			requireThat(kept.entries().size(), "entries").isEqualTo(1);
+			CacheEntry entry = kept.entries().getFirst();
+			requireThat(entry.check(), "check").isEqualTo(WordingSensitivityCheckResult.PASSED);
+			requireThat(entry.text(), "text").contains("version 1");
+			requireThat(rig.store.readTunedAssertionCaches(CAMPAIGN, fixture.test.id()).keySet(), "campaignCaches").
+				isEmpty();
+		}
+	}
+
+	/**
+	 * A later campaign that has no calibration folder beside the scenario reuses the entry that the tuning store holds:
+	 * no session writes assertion tuning trials, no tier is tuned again, the stored text is the one that the evaluator
+	 * reads, and the campaign starts one session that writes assertion certification trials and evaluates the 59
+	 * trials.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void laterCampaignReusesUndeliveredEntry() throws IOException, InterruptedException
+	{
+		// Requirement: R-I205
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript first = tuning();
+			Rig earlier = new Rig(Files.createDirectory(root.resolve("earlier")), first, CAMPAIGN);
+			earlier.run(failing(first, SelectionRunTest::certifies));
+			String text = stored(earlier).entries().getFirst().text();
+			SelectionScript second = agreeing();
+			Rig later = sharing(Files.createDirectory(root.resolve("later")), second, "later-campaign", earlier);
+
+			SelectionRun.Result result = later.run(second);
+
+			requireThat(result.notices(), "notices").isEmpty();
+			requireThat(result.selections().size(), "selections").isEqualTo(1);
+			requireThat(result.selections().getFirst().tunedText(), "tunedText").isEqualTo(text);
+			requireThat(tuningSessions(second), "tuningSessions").isEqualTo(0);
+			requireThat(second.requests(SessionRole.ASSERTION_REWRITER), "rewriteSessions").isEmpty();
+			requireThat(second.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).size(), "authorSessions").isEqualTo(1);
+			requireThat(second.requests(SessionRole.EVALUATOR).size(), "evaluatorSessions").isEqualTo(59);
+			for (SessionRequest request : second.requests(SessionRole.EVALUATOR))
+				requireThat(request.turns().getFirst(), "evaluatorRequest").contains(text);
+		}
+	}
+
+	/**
+	 * A selection that stops after the assertion tuning trials were checked and before any tier's tuning ended keeps
+	 * the trials in the tuning store and no entry, so that a later campaign writes no new trials and tunes from the text
+	 * in the scenario.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void unfinishedLaneKeepsTuningTrials() throws IOException, InterruptedException
+	{
+		// Requirement: R-I205
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript first = agreeing();
+			Rig earlier = new Rig(Files.createDirectory(root.resolve("earlier")), first, CAMPAIGN);
+
+			SelectionRun.Result result = earlier.run(failing(first,
+				request -> request.role() == SessionRole.EVALUATOR));
+
+			requireThat(result.unfinished().size(), "unfinished").isEqualTo(1);
+			TunedAssertionCache kept = stored(earlier);
+			requireThat(kept.trials().size(), "trials").isEqualTo(SelectionFixture.TRIALS);
+			requireThat(kept.entries(), "entries").isEmpty();
+			SelectionScript second = agreeing();
+			Rig later = sharing(Files.createDirectory(root.resolve("later")), second, "later-campaign", earlier);
+
+			SelectionRun.Result next = later.run(second);
+
+			requireThat(next.notices(), "notices").isEmpty();
+			requireThat(next.selections().size(), "selections").isEqualTo(1);
+			requireThat(tuningSessions(second), "tuningSessions").isEqualTo(0);
+			requireThat(next.selections().getFirst().tunedText(), "tunedText").isEqualTo(SelectionFixture.ORIGINAL_TEXT);
+			for (SessionRequest request : second.requests(SessionRole.EVALUATOR))
+				requireThat(request.turns().getFirst(), "evaluatorRequest").contains(SelectionFixture.ORIGINAL_TEXT);
+			requireThat(stored(later).trials().size(), "laterTrials").isEqualTo(SelectionFixture.TRIALS);
+		}
+	}
+
+	/**
+	 * An entry that the tuning store holds with a wording sensitivity check that never ran, because its tuning stopped at
+	 * the rewrite limit, is kept as a record and tuned again from the text in the scenario by a later campaign.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void storedNotRunEntryIsNotReused() throws IOException, InterruptedException
+	{
+		// Requirement: R-I205
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript.Evaluator stubborn = evaluation ->
+			{
+				String expected = SelectionFixture.expectedOf(evaluation.trial());
+				if (evaluation.model().equals("model-low") && evaluation.trial() == 0)
+					return SelectionFixture.opposite(expected);
+				return expected;
+			};
+			SelectionScript first = new SelectionScript(fixture, stubborn,
+				rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
+			Rig earlier = new Rig(Files.createDirectory(root.resolve("earlier")), first, CAMPAIGN);
+			earlier.run(first);
+			CacheEntry unchecked = stored(earlier).entries().stream().
+				filter(entry -> entry.model().equals("model-low")).findFirst().orElseThrow();
+			requireThat(unchecked.check(), "check").isEqualTo(WordingSensitivityCheckResult.NOT_RUN);
+			requireThat(unchecked.agreed(), "agreed").isFalse();
+			List<SelectionScript.Rewriting> rewritings = new ArrayList<>();
+			SelectionScript second = new SelectionScript(fixture, stubborn, rewriting ->
+			{
+				rewritings.add(rewriting);
+				return SelectionScript.rewriteAll(fixture, rewriting);
+			});
+			Rig later = sharing(Files.createDirectory(root.resolve("later")), second, "later-campaign", earlier);
+
+			later.run(second);
+
+			requireThat(rewritings, "rewritings").isNotEmpty();
+			requireThat(rewritings.getFirst().version(), "startVersion").isEqualTo(0);
+			requireThat(tuningSessions(second), "tuningSessions").isEqualTo(0);
+		}
+	}
+
+	/**
+	 * The tuning store never holds a trial of assertion certification, not while an attempt runs and not when the
+	 * selection ends: after a passed attempt it holds only the assertion tuning trials, and after a failed attempt it
+	 * also holds the mismatched trials, which joined the assertion tuning trials.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void storeHoldsNoCertificationTrial() throws IOException, InterruptedException
+	{
+		// Requirement: R-I205
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript passing = agreeing();
+			Rig passed = new Rig(Files.createDirectory(root.resolve("passed")), passing, CAMPAIGN);
+			Set<String> watched = new LinkedHashSet<>();
+
+			SelectionRun.Result first = passed.run(watching(passing, passed, watched));
+
+			requireThat(first.selections().size(), "passedSelections").isEqualTo(1);
+			requireThat(certificationIds(stored(passed)), "passedIds").isEmpty();
+			requireThat(watched, "passedWatched").isEmpty();
+			SelectionScript.Evaluator mismatching = evaluation ->
+			{
+				String expected = SelectionFixture.expectedOf(evaluation.trial());
+				if (evaluation.model().equals("model-low") && evaluation.trial() == 105 && evaluation.version() == 0)
+					return SelectionFixture.opposite(expected);
+				return expected;
+			};
+			SelectionScript failing = new SelectionScript(fixture, mismatching,
+				rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
+			Rig failed = new Rig(Files.createDirectory(root.resolve("failed")), failing, CAMPAIGN);
+			Set<String> seen = new LinkedHashSet<>();
+
+			SelectionRun.Result second = failed.run(watching(failing, failed, seen));
+
+			requireThat(second.selections().size(), "failedSelections").isEqualTo(1);
+			requireThat(certificationIds(stored(failed)), "failedIds").isEqualTo(List.of("c1-t105"));
+			requireThat(seen, "failedWatched").isEqualTo(Set.of("c1-t105"));
+		}
+	}
+
+	/**
+	 * When the project's tuning store and the calibration folder beside the scenario both hold the current tuning
+	 * identity, the campaign uses the one whose entries were used later, whole and not merged, whichever one it is.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void lookupTakesLaterOfStoreAndDelivered() throws IOException, InterruptedException
+	{
+		// Requirement: R-I205
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript first = tuning();
+			Rig earlier = new Rig(Files.createDirectory(root.resolve("earlier")), first, CAMPAIGN);
+			earlier.run(failing(first, SelectionRunTest::certifies));
+			TunedAssertionCache kept = stored(earlier);
+			CacheEntry entry = kept.entries().getFirst();
+			String storedText = entry.text();
+			String deliveredText = "Delivered text, version 9.";
+			Instant start = fixture.clock.instant();
+			Path project = Files.createDirectory(root.resolve("delivered"));
+			DeliveredCalibration delivered = DeliveredCalibration.ofProject(fixture.json, project,
+				Map.of(fixture.test.id(), Path.of("prompts")));
+			deliver(project, kept, entry, deliveredText, start.minus(Duration.ofHours(1)));
+			fixture.clock.advance(Duration.ofHours(1));
+			SelectionScript second = agreeing();
+			Rig storeLater = sharing(Files.createDirectory(root.resolve("store-later")), second, "store-later",
+				earlier);
+
+			storeLater.run(second, delivered);
+
+			requireThat(second.requests(SessionRole.EVALUATOR), "storeLaterRequests").isNotEmpty();
+			for (SessionRequest request : second.requests(SessionRole.EVALUATOR))
+			{
+				requireThat(request.turns().getFirst(), "storeLaterRequest").contains(storedText).
+					doesNotContain(deliveredText);
+			}
+			deliver(project, kept, entry, deliveredText, start.plus(Duration.ofHours(10)));
+			fixture.clock.advance(Duration.ofHours(1));
+			SelectionScript third = agreeing();
+			Rig deliveredLater = sharing(Files.createDirectory(root.resolve("delivered-later")), third,
+				"delivered-later", earlier);
+
+			deliveredLater.run(third, delivered);
+
+			requireThat(third.requests(SessionRole.EVALUATOR), "deliveredLaterRequests").isNotEmpty();
+			for (SessionRequest request : third.requests(SessionRole.EVALUATOR))
+			{
+				requireThat(request.turns().getFirst(), "deliveredLaterRequest").contains(deliveredText).
+					doesNotContain(storedText);
+			}
+		}
+	}
+
+	/**
+	 * A tuning store that cannot be read does not end the selection: the campaign says that it ignored the store, tunes
+	 * the assertion from the text in the scenario, and replaces what it could not read.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void unreadableStoreIsIgnoredWithNotice() throws IOException, InterruptedException
+	{
+		// Requirement: R-I205
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript script = agreeing();
+			Rig rig = new Rig(root, script, CAMPAIGN);
+			Path folder = Files.createDirectories(rig.tuningFolder());
+			Files.writeString(folder.resolve(TunedAssertionCacheFiles.TUNING), "not json");
+
+			SelectionRun.Result result = rig.run(script);
+
+			requireThat(result.unfinished(), "unfinished").isEmpty();
+			requireThat(result.selections().size(), "selections").isEqualTo(1);
+			requireThat(result.notices().size(), "notices").isEqualTo(1);
+			requireThat(result.notices().getFirst(), "notice").contains(TunedAssertionCacheFiles.TUNING).
+				contains(fixture.test.id());
+			requireThat(tuningSessions(script), "tuningSessions").isEqualTo(1);
+			requireThat(stored(rig).entries().size(), "entries").isEqualTo(1);
+		}
+	}
+
+	/**
+	 * A campaign that stopped during assertion certification, after the tuning store was written, resumes without
+	 * starting any session that it recorded: the sessions of the stopped run and of the resumed run add up to those of
+	 * a run that did not stop.
+	 *
+	 * @throws IOException          if a directory cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void resumeWithTuningStoreRepeatsNoSession() throws IOException, InterruptedException
+	{
+		// Requirement: R-I205
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("selection-run"));
+			SelectionScript whole = tuning();
+			new Rig(Files.createDirectory(root.resolve("whole")), whole, CAMPAIGN).run(whole);
+			SelectionScript script = tuning();
+			Rig rig = new Rig(Files.createDirectory(root.resolve("stopped")), script, CAMPAIGN);
+			AtomicBoolean stopped = new AtomicBoolean(true);
+			SelectionSessions flaky = request ->
+			{
+				if (stopped.get() && certifies(request))
+					return new SessionResult.Failed("The provider is unavailable.", List.of());
+				return script.run(request);
+			};
+
+			SelectionRun.Result first = rig.run(flaky);
+
+			requireThat(first.unfinished().size(), "unfinished").isEqualTo(1);
+			requireThat(stored(rig).entries().size(), "storedEntries").isEqualTo(1);
+			stopped.set(false);
+
+			SelectionRun.Result second = rig.run(flaky);
+
+			requireThat(second.notices(), "secondNotices").isEmpty();
+			requireThat(second.selections().size(), "secondSelections").isEqualTo(1);
+			requireThat(script.everything.size(), "sessions").isEqualTo(whole.everything.size());
+		}
+	}
+
+	/**
 	 * The four assertion evaluator agents of a harness.
 	 *
 	 * @return one row for each agent
@@ -402,6 +740,193 @@ public final class SelectionRunTest
 	}
 
 	/**
+	 * Returns a script whose evaluator reads trial 0 wrongly under the user's text only, so that the cheapest tier tunes
+	 * a text.
+	 *
+	 * @return the script
+	 */
+	private SelectionScript tuning()
+	{
+		return new SelectionScript(fixture, evaluation ->
+		{
+			String expected = SelectionFixture.expectedOf(evaluation.trial());
+			if (evaluation.trial() == 0 && evaluation.version() == 0)
+				return SelectionFixture.opposite(expected);
+			return expected;
+		}, rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
+	}
+
+	/**
+	 * Returns a script whose evaluator agrees with every trial, so that the cheapest tier keeps the user's text.
+	 *
+	 * @return the script
+	 */
+	private SelectionScript agreeing()
+	{
+		return new SelectionScript(fixture, evaluation -> SelectionFixture.expectedOf(evaluation.trial()),
+			rewriting -> SelectionScript.rewriteAll(fixture, rewriting));
+	}
+
+	/**
+	 * Indicates whether a session writes the trials of assertion certification.
+	 *
+	 * @param request the session's request
+	 * @return {@code true} if the session writes them
+	 */
+	private static boolean certifies(SessionRequest request)
+	{
+		return request.role() == SessionRole.EVALUATOR_TRIALS_AUTHOR &&
+			request.turns().getFirst().contains("Write exactly 59 evaluator trials");
+	}
+
+	/**
+	 * Returns sessions that fail the sessions that a condition names and run the others.
+	 *
+	 * @param script the sessions that run
+	 * @param fails  tells which sessions fail
+	 * @return the sessions
+	 */
+	private static SelectionSessions failing(SelectionScript script, Predicate<SessionRequest> fails)
+	{
+		return request ->
+		{
+			if (fails.test(request))
+				return new SessionResult.Failed("The provider is unavailable.", List.of());
+			return script.run(request);
+		};
+	}
+
+	/**
+	 * Returns sessions that, before each session runs, read the ids of the trials of assertion certification that the
+	 * tuning store holds into a set.
+	 *
+	 * @param script  the sessions that run
+	 * @param rig     the campaign
+	 * @param watched receives the ids
+	 * @return the sessions
+	 */
+	private SelectionSessions watching(SelectionScript script, Rig rig, Set<String> watched)
+	{
+		return request ->
+		{
+			try
+			{
+				watched.addAll(certificationIds(rig.tuningFolder()));
+			}
+			catch (IOException e)
+			{
+				throw new UncheckedIOException(e);
+			}
+			return script.run(request);
+		};
+	}
+
+	/**
+	 * Returns the ids of the trials of assertion certification that the files of a folder name.
+	 *
+	 * @param folder the folder, which may not exist
+	 * @return the ids, in order of first appearance
+	 * @throws IOException if a file cannot be read
+	 */
+	private static List<String> certificationIds(Path folder) throws IOException
+	{
+		if (!Files.isDirectory(folder))
+			return List.of();
+		Set<String> ids = new LinkedHashSet<>();
+		try (Stream<Path> files = Files.walk(folder))
+		{
+			for (Path file : files.filter(Files::isRegularFile).sorted().toList())
+			{
+				Matcher found = CERTIFICATION_ID.matcher(Files.readString(file));
+				while (found.find())
+					ids.add(found.group());
+			}
+		}
+		return List.copyOf(ids);
+	}
+
+	/**
+	 * Returns the ids of the assertion tuning trials of a cache that are trials of assertion certification.
+	 *
+	 * @param cache the cache
+	 * @return the ids
+	 */
+	private static List<String> certificationIds(TunedAssertionCache cache)
+	{
+		return cache.trials().stream().map(EvaluatorTrial::id).filter(id -> CERTIFICATION_ID.matcher(id).matches()).
+			toList();
+	}
+
+	/**
+	 * Returns the cache that the tuning store holds for the assertion.
+	 *
+	 * @param rig the campaign whose tuning store is read
+	 * @return the cache
+	 * @throws IOException if the store holds no folder for the assertion or its files cannot be read
+	 */
+	private TunedAssertionCache stored(Rig rig) throws IOException
+	{
+		Path folder = rig.tuningFolder();
+		requireThat(Files.isDirectory(folder), "tuningStoreHoldsTheAssertion").isTrue();
+		return TunedAssertionCacheFiles.readFolder(fixture.json, SelectionFixture.ASSERTION_ID, folder);
+	}
+
+	/**
+	 * Returns the rig of another campaign of the same project, which shares the tuning store of an earlier campaign.
+	 *
+	 * @param root     an existing directory that holds the campaign
+	 * @param script   the sessions of the harness's evaluator
+	 * @param campaign the campaign's identifier
+	 * @param earlier  the campaign whose tuning store is shared
+	 * @return the rig
+	 * @throws IOException if a directory cannot be created
+	 */
+	private Rig sharing(Path root, SelectionScript script, String campaign, Rig earlier) throws IOException
+	{
+		return new Rig(root, script, campaign, fixture.tiers, List.of(fixture.test), 1, earlier.tuningStore);
+	}
+
+	/**
+	 * Writes the calibration folder that a delivery would write beside the scenario, with the text and the last use of
+	 * one entry changed.
+	 *
+	 * @param project the project's root
+	 * @param cache   the cache whose trials and identity are written
+	 * @param entry   the entry that is changed
+	 * @param text    the entry's text
+	 * @param lastUse when the entry was last used
+	 * @throws IOException if a file cannot be written
+	 */
+	private void deliver(Path project, TunedAssertionCache cache, CacheEntry entry, String text, Instant lastUse)
+		throws IOException
+	{
+		CacheEntry changed = new CacheEntry(entry.harness(), entry.model(), entry.effort(), text, entry.alteredTexts(),
+			entry.check(), entry.firstRoundDisagreements(), entry.agreed(), entry.trialIds(), lastUse);
+		TunedAssertionCache delivered = new TunedAssertionCache(cache.assertionId(), cache.identity(), cache.trials(),
+			List.of(changed));
+		Path folder = project.resolve("prompts").resolve(TunedAssertionCacheFiles.FOLDER).
+			resolve(SelectionFixture.ASSERTION_ID);
+		for (Map.Entry<String, byte[]> file : TunedAssertionCacheFiles.write(fixture.json, delivered).entrySet())
+		{
+			Path target = folder.resolve(file.getKey());
+			Files.createDirectories(target.getParent());
+			Files.write(target, file.getValue());
+		}
+	}
+
+	/**
+	 * Returns the number of sessions that wrote assertion tuning trials.
+	 *
+	 * @param script the script
+	 * @return the number
+	 */
+	private static int tuningSessions(SelectionScript script)
+	{
+		return (int) script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).stream().
+			filter(request -> !request.turns().getFirst().contains("Write exactly")).count();
+	}
+
+	/**
 	 * The harnesses, store and directories of one campaign.
 	 */
 	private final class Rig
@@ -501,6 +1026,16 @@ public final class SelectionRunTest
 				ContractFixtures.profiles(List.of(fixture.requirement), tests), fixture.evaluator,
 				List.of(), Contract.DEFAULT_MINIMUM_PASS_RATE, 7);
 			this.harness = fixture.harness("claude", tiers, script, root);
+		}
+
+		/**
+		 * Returns the folder that the project's tuning store holds for the assertion.
+		 *
+		 * @return the folder, which may not exist
+		 */
+		Path tuningFolder()
+		{
+			return tuningStore.resolve(fixture.test.id()).resolve(SelectionFixture.ASSERTION_ID);
 		}
 
 		/**

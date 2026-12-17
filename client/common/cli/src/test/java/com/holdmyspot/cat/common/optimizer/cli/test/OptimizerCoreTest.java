@@ -12885,6 +12885,65 @@ public final class OptimizerCoreTest
 	}
 
 	/**
+	 * A campaign whose evaluator selection could not finish keeps what it tuned in the project's tuning store, inside the
+	 * CAT session directory that Git ignores and that the base's clean check leaves out, and writes nothing else into the
+	 * project, so that the base stays clean for the next campaign. The real clean check is the one of
+	 * {@code ForkTest.tuningStoreDoesNotDirtyBase}.
+	 *
+	 * @throws Exception if the fixture cannot be used
+	 */
+	@Test
+	public void baseStaysCleanAfterUnfinishedSelection() throws Exception
+	{
+		// Requirement: R-I205
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Repository repository = repository(cleanup, _ -> singleTestDerivation());
+			repository.recordedSelection().set(false);
+			// The author sessions are the tuning trials, the altered texts and then the certification trials
+			repository.selectionEnd().set(number ->
+			{
+				if (number == 2)
+					return new SessionResult.Failed("The provider is unavailable.", List.of());
+				return null;
+			});
+			Set<Path> before = filesOutsideSessions(repository.root());
+
+			CommandResult started = repository.core().start(Path.of("CLAUDE.md"));
+
+			requireThat(started.status().status().label(), "status").isEqualTo("awaiting_user");
+			Path folder = repository.root().resolve(SessionDirectory.ROOT).resolve("calibration").
+				resolve("formatting").resolve("uses_requested_tone");
+			requireThat(Files.isRegularFile(folder.resolve(TunedAssertionCacheFiles.TUNING)), "tuning").isTrue();
+			try (Stream<Path> entries = Files.list(folder.resolve(TunedAssertionCacheFiles.ENTRIES)))
+			{
+				requireThat(entries.count(), "entries").isEqualTo(1L);
+			}
+			requireThat(filesOutsideSessions(repository.root()), "files").isEqualTo(before);
+		}
+	}
+
+	/**
+	 * Returns the files of a project that lie outside CAT's session directories, outside the Git directory and outside
+	 * the fixture's scratch directory.
+	 *
+	 * @param root the project's root
+	 * @return the files, relative to {@code root}
+	 * @throws IOException if the project cannot be listed
+	 */
+	private static Set<Path> filesOutsideSessions(Path root) throws IOException
+	{
+		Set<Path> files = new HashSet<>();
+		try (Stream<Path> walk = Files.walk(root))
+		{
+			walk.filter(Files::isRegularFile).map(root::relativize).
+				filter(path -> !path.startsWith(".cat") && !path.startsWith(".git") &&
+					!path.startsWith("scratch-outside-git")).forEach(files::add);
+		}
+		return files;
+	}
+
+	/**
 	 * A background driver that ends awaiting the user because evaluator selection could not finish records the checks
 	 * that could not finish, and why, as the cause of its end, so that a later {@code status} names them in a few
 	 * lines and does not say that no reason was recorded. Starting the campaign creates a real Git repository and

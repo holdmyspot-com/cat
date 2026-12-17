@@ -310,6 +310,30 @@ public final class ForkTest
 	}
 
 	/**
+	 * Verifies that the project's tuning store, which lies in CAT's session directory folder beside the session
+	 * directories, does not make the base dirty, even when Git does not ignore it yet.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void tuningStoreDoesNotDirtyBase() throws IOException
+	{
+		// Requirement: R-I205
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-fork-"));
+			Path base = repository(root);
+			writeFile(base.resolve(".cat/sessions/calibration/brief_answer/short_answer/tuning.json"), "{}",
+				READ_WRITE);
+
+			Fork fork = Fork.create(base, base.resolve(CAMPAIGNS + "/c1"), Set.of(), Yielding.fileReplacer(), REGISTRAR);
+
+			requireThat(fork.ignoreNotice().orElseThrow(), "ignoreNotice").
+				contains("this change is theirs to commit; do not stage or commit it.");
+		}
+	}
+
+	/**
 	 * Verifies that removing the optimization worktree of a campaign in a session's CAT session directory deletes the
 	 * worktree and leaves the repository no record of it.
 	 *
