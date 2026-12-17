@@ -38,7 +38,8 @@ public enum SessionRole
 	EVALUATOR_TRIALS_AUTHOR,
 	/**
 	 * Settles the disagreements on an evaluated assertion's assertion tuning trials by rewriting its text, changing a
-	 * trial's expected verdict or marking a trial faulty.
+	 * trial's expected verdict or marking a trial faulty, and repairs a tuned text in which a refusal analysis found the
+	 * cause of assertion evaluators' refused answers.
 	 */
 	ASSERTION_REWRITER,
 	/**

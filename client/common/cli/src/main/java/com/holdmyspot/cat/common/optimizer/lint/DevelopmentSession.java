@@ -46,7 +46,11 @@ public enum DevelopmentSession
 	/**
 	 * A session that writes altered texts for a tuned assertion text.
 	 */
-	ALTERED_TEXT_AUTHOR("altered text author", SessionRole.ALTERED_TEXT_AUTHOR);
+	ALTERED_TEXT_AUTHOR("altered text author", SessionRole.ALTERED_TEXT_AUTHOR),
+	/**
+	 * A session that finds where the cause of assertion evaluators' refused answers lies.
+	 */
+	EVALUATOR_REFUSAL_ANALYST("evaluator refusal analyst", SessionRole.EVALUATOR_REFUSAL_ANALYST);
 
 	private final String label;
 	private final SessionRole role;

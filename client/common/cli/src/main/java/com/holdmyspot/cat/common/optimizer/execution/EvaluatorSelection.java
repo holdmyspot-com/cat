@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.optimizer.execution;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
+import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
@@ -15,6 +16,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Split;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
+import com.holdmyspot.cat.common.optimizer.execution.prompt.RefusalAnalysisPrompt;
 import com.holdmyspot.cat.common.optimizer.execution.story.StoryExpander;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -25,12 +27,14 @@ import com.holdmyspot.cat.common.optimizer.workspace.FileTree;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -44,6 +48,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
@@ -104,6 +109,13 @@ import tools.jackson.databind.node.ObjectNode;
  * ended at the cap on faulty evaluator-trials, otherwise {@value #NO_CHEAPER_TIER_PASSED}. No verdict of any evaluator
  * sets or changes an expected verdict.
  * <p>
+ * CAT asks an assertion evaluator once more when it refuses the evaluator's answer, and analyses the refused answers
+ * when the second answer is refused too, or when at least {@value #RATE_MINIMUM} of the first answers that one
+ * harness gave for one text, and at least {@value #RATE_PERCENT}% of them, were refused. A cause in the tuned text of
+ * the tier's entry is repaired, at most {@value #MAXIMUM_REPAIRS} times for an entry, and the tier starts again from
+ * the repaired text once {@value #PRE_CHECK_SESSIONS} evaluator sessions answered it without a refusal. Any other
+ * cause stops the selection.
+ * <p>
  * <b>Thread Safety:</b> This class is not thread-safe.
  */
 public final class EvaluatorSelection
@@ -145,8 +157,29 @@ public final class EvaluatorSelection
 	 * The most validation attempts that one tier gets.
 	 */
 	public static final int MAXIMUM_ATTEMPTS = 2;
+	/**
+	 * The fewest refused first answers that one harness gave for one text that lead to an analysis.
+	 */
+	public static final int RATE_MINIMUM = 5;
+	/**
+	 * The smallest share, in percent, of refused first answers that one harness gave for one text that leads to an
+	 * analysis.
+	 */
+	public static final int RATE_PERCENT = 5;
+	/**
+	 * The number of evaluator sessions that check a repaired text before the selection resumes.
+	 */
+	public static final int PRE_CHECK_SESSIONS = 10;
+	/**
+	 * The most repairs of the text of one entry.
+	 */
+	public static final int MAXIMUM_REPAIRS = 2;
 	private static final int SESSIONS_PER_TRIAL = 2;
 	private static final int MAXIMUM_REPLACEMENT_SESSIONS = 3;
+	private static final String ANALYSES = "refusal-analyses";
+	private static final String SECOND_REFUSAL = "second_refusal";
+	private static final String REFUSAL_RATE = "refusal_rate";
+	private static final String PRE_CHECK = "pre_check";
 	private final JsonMapper json;
 	private final TrialProfile authoring;
 	private final Split split;
@@ -157,6 +190,8 @@ public final class EvaluatorSelection
 	private final EvaluatorTrialsProtocol evaluatorTrials;
 	private final AssertionRewriteProtocol rewriting;
 	private final AlteredTextsProtocol altering;
+	private final RefusalAnalysisProtocol analyzing;
+	private final AssertionRepairProtocol repairing;
 
 	/**
 	 * Creates the selection.
@@ -202,6 +237,8 @@ public final class EvaluatorSelection
 		this.evaluatorTrials = new EvaluatorTrialsProtocol(json, expanders);
 		this.rewriting = new AssertionRewriteProtocol(json);
 		this.altering = new AlteredTextsProtocol(json);
+		this.analyzing = new RefusalAnalysisProtocol(json);
+		this.repairing = new AssertionRepairProtocol(json);
 	}
 
 	/**
@@ -260,6 +297,48 @@ public final class EvaluatorSelection
 		Path authorDirectory, Path scratch, Optional<TunedAssertionCache> stored, TunedAssertionCacheSink sink)
 		throws IOException, InterruptedException
 	{
+		requireThat(scratch, "scratch").isNotNull();
+		return select(test, assertion, project, authorDirectory, scratch, stored, sink, scratch.resolve(ANALYSES));
+	}
+
+	/**
+	 * Selects the certified evaluator of an evaluated assertion in each harness, as {@link #select(PromptTest,
+	 * EvaluatedAssertion, Path, Path, Path, Optional, TunedAssertionCacheSink)} does, and keeps the analysis of each
+	 * refused verdict in a directory.
+	 * <p>
+	 * CAT asks an assertion evaluator once more when it refuses the evaluator's answer, and uses the second answer when
+	 * it accepts it. The evaluator refusal analyst analyses the refused answers when the second answer is also refused,
+	 * or when at least {@value #RATE_MINIMUM} of the first answers that one harness gave for one text, and at least
+	 * {@value #RATE_PERCENT}% of them, were refused. When the analysis places the cause in the tuned text of the tier's
+	 * entry, the contract author repairs the text, {@value #PRE_CHECK_SESSIONS} evaluator sessions on the repaired text
+	 * must give no refused answer, and the tier is tuned again from the repaired text; a refused answer in those
+	 * sessions is analysed again. An entry is repaired at most {@value #MAXIMUM_REPAIRS} times. Any other analysis stops
+	 * the selection with a {@link RefusedSessionException} whose message names the analysis file first.
+	 *
+	 * @param test            the assertion's prompt test
+	 * @param assertion       the evaluated assertion, with the text that the user wrote
+	 * @param project         the staged project that the evaluator trials of an actions assertion change
+	 * @param authorDirectory the existing, empty directory that the contract author's sessions work in
+	 * @param scratch         an existing, private directory for the files that the evaluator sessions read
+	 * @param stored          the tuned-assertion cache of the assertion that earlier campaigns stored, or empty if
+	 *                        there is none
+	 * @param sink            receives the cache each time it changes
+	 * @param analyses        the directory that receives the analysis of each refused verdict and the repair that
+	 *                        followed it; it is created when the first analysis is kept
+	 * @return the assertion tuning trials that remain, each harness's certified evaluator, the text that it reads and the
+	 *   cache entries that it used, and the cache to store
+	 * @throws NullPointerException    if any argument is null
+	 * @throws RefusedSessionException if the provider or the request server refused or ended a session, or an analysis
+	 *                                 of refused verdicts did not lead to a repaired text that evaluators answer
+	 * @throws IOException             if a session does not complete, the contract author's output is invalid, an
+	 *                                 evaluator trial cannot be staged, a harness defines no agent for one of the four
+	 *                                 tiers, or the sink or the analyses directory cannot be written
+	 * @throws InterruptedException    if the operation is interrupted
+	 */
+	public EvaluatorSelectionResult select(PromptTest test, EvaluatedAssertion assertion, Path project,
+		Path authorDirectory, Path scratch, Optional<TunedAssertionCache> stored, TunedAssertionCacheSink sink,
+		Path analyses) throws IOException, InterruptedException
+	{
 		requireThat(test, "test").isNotNull();
 		requireThat(assertion, "assertion").isNotNull();
 		requireThat(project, "project").isNotNull();
@@ -267,6 +346,7 @@ public final class EvaluatorSelection
 		requireThat(scratch, "scratch").isNotNull();
 		requireThat(stored, "stored").isNotNull();
 		requireThat(sink, "sink").isNotNull();
+		requireThat(analyses, "analyses").isNotNull();
 		List<Member> members = new ArrayList<>(harnesses.size());
 		for (SelectionHarness harness : harnesses)
 			members.add(new Member(harness, new AssertionExampleEvidence(json, harness.protocol()), resolveTiers(harness)));
@@ -275,7 +355,7 @@ public final class EvaluatorSelection
 			throw new IOException("The prompt test '" + test.id() + "' has no development test case");
 		String id = assertion.assertion().id();
 		TuningIdentity identity = TuningIdentity.of(test, assertion, cases);
-		State state = new State(test, cases, project, scratch, assertion, identity, sink);
+		State state = new State(test, cases, project, scratch, assertion, identity, sink, analyses);
 		if (stored.isPresent() && stored.get().assertionId().equals(id) && stored.get().identity().equals(identity))
 		{
 			requireStoredTurns(test, stored.get());
@@ -297,36 +377,6 @@ public final class EvaluatorSelection
 		for (Member member : members)
 			selections.add(certify(state.fork(), member, members, authorDirectory));
 		return new EvaluatorSelectionResult(state.live, selections, state.cache());
-	}
-
-	/**
-	 * Selects the certified evaluator of an evaluated assertion in each harness, as {@link #select(PromptTest,
-	 * EvaluatedAssertion, Path, Path, Path, Optional, TunedAssertionCacheSink)} does, and keeps the analysis of each
-	 * refused verdict in a directory.
-	 *
-	 * @param test            the assertion's prompt test
-	 * @param assertion       the evaluated assertion, with the text that the user wrote
-	 * @param project         the staged project that the evaluator trials of an actions assertion change
-	 * @param authorDirectory the existing, empty directory that the contract author's sessions work in
-	 * @param scratch         an existing, private directory for the files that the evaluator sessions read
-	 * @param stored          the tuned-assertion cache of the assertion that earlier campaigns stored, or empty if
-	 *                        there is none
-	 * @param sink            receives the cache each time it changes
-	 * @param analyses        the directory that receives the analysis of each refused verdict and the repair that
-	 *                        followed it; it is created when the first analysis is kept
-	 * @return the assertion tuning trials that remain, each harness's certified evaluator, the text that it reads and the
-	 *   cache entries that it used, and the cache to store
-	 * @throws NullPointerException if any argument is null
-	 * @throws IOException          if a session does not complete, the contract author's output or an evaluator's
-	 *                              verdict is invalid, an evaluator trial cannot be staged, a harness defines no agent
-	 *                              for one of the four tiers, or the sink cannot keep the cache
-	 * @throws InterruptedException if the operation is interrupted
-	 */
-	public EvaluatorSelectionResult select(PromptTest test, EvaluatedAssertion assertion, Path project,
-		Path authorDirectory, Path scratch, Optional<TunedAssertionCache> stored, TunedAssertionCacheSink sink,
-		Path analyses) throws IOException, InterruptedException
-	{
-		return select(test, assertion, project, authorDirectory, scratch, stored, sink);
 	}
 
 	/**
@@ -546,15 +596,17 @@ public final class EvaluatorSelection
 	/**
 	 * Selects the certified evaluator of one harness: the first of its tiers, cheapest first, that agrees with every
 	 * assertion tuning trial and passes validation on trials of assertion certification, otherwise its xhigh tier. Each
-	 * tier that it tries uses the cache entry of its pair, which the tier reuses or tunes.
+	 * tier that it tries uses the cache entry of its pair, which the tier reuses or tunes. A tier whose evaluators'
+	 * refused answers lead to a repair of the entry's text starts again from the repaired text.
 	 *
 	 * @param lane      the harness's own copy of the state, which this call changes
 	 * @param member    the harness
 	 * @param members   every requested harness
 	 * @param directory the contract author's directory
 	 * @return the harness's selection
-	 * @throws IOException          if a session does not complete or its output is invalid
-	 * @throws InterruptedException if the operation is interrupted
+	 * @throws RefusedSessionException if a session was refused, or an analysis of refused answers stopped the selection
+	 * @throws IOException             if a session does not complete or its output is invalid
+	 * @throws InterruptedException    if the operation is interrupted
 	 */
 	private EvaluatorSelectionResult.HarnessSelection certify(State lane, Member member, List<Member> members,
 		Path directory) throws IOException, InterruptedException
@@ -568,60 +620,31 @@ public final class EvaluatorSelection
 		List<AssertionEvaluatorTierResolution> ladder = member.ladder();
 		for (AssertionEvaluatorTierResolution tier : ladder)
 		{
-			CacheEntry found = lane.entries.get(State.key(name, tier));
-			if (found != null && !found.check().allowsReuse())
-				found = null;
-			boolean reused = found != null;
-			lane.begin(start);
-			if (reused)
+			int usesBefore = uses.size();
+			int attemptsBefore = attempts.size();
+			TierOutcome outcome;
+			while (true)
 			{
-				StoryExpander expander = member.harness().expander();
-				boolean current = found.agreesWith(expander.evaluatorVersion(), expander.form());
-				lane.text = found.text();
-				lane.firstRound = found.firstRoundDisagreements();
-				lane.entries.put(State.key(name, tier), found.withLastUse(clock.instant()));
-				if (found.agreed() && current)
-					remaining = List.of();
-				else
-					remaining = evaluateTuningTrials(lane, member, tier);
-				// The entry records the evaluator version and story form that it now stands for
-				if (!current || found.evaluatorVersion() == CacheEntry.UNRECORDED_VERSION)
-					lane.store(member, tier, remaining.isEmpty(), clock.instant());
+				try
+				{
+					outcome = certifyTier(lane, member, members, tier, directory, start, attempts, uses);
+					break;
+				}
+				catch (RefusedVerdictsException e)
+				{
+					start = recover(lane, member, tier, directory, e);
+					// The tier starts again from the repaired text, so what it did on the refused text is not a use
+					uses.subList(usesBefore, uses.size()).clear();
+					attempts.subList(attemptsBefore, attempts.size()).clear();
+				}
 			}
-			else
-			{
-				Tuned tuned = tune(lane, member, tier, directory, false);
-				lane.firstRound = tuned.firstRound();
-				remaining = disagreeing(tuned.records());
-				lane.store(member, tier, remaining.isEmpty(), clock.instant());
-			}
-			if (remaining.isEmpty())
-				remaining = checkEntry(lane, member, tier, directory);
-			// The tier's tuning ended and its check result is recorded, or the entry's last use changed
-			lane.keep();
-			CacheEntry used = lane.entries.get(State.key(name, tier));
-			uses.add(new EvaluatorSelectionResult.CacheUse(tier, reused, used.firstRoundDisagreements(), used.check()));
+			if (outcome.selection() != null)
+				return outcome.selection();
+			remaining = outcome.remaining();
+			if (outcome.failedValidation())
+				failedValidation = true;
+			// The next tier starts from the text of this tier's entry as tuning or validation left it
 			start = lane.text;
-			if (!remaining.isEmpty())
-				continue;
-			if (used.check() == WordingSensitivityCheckResult.FAILED)
-				return trialsIgnoreWording(lane, member, attempts, uses);
-			remaining = validate(lane, member, members, tier, directory, attempts);
-			if (attempts.getLast().wordingSensitivityCheck() == WordingSensitivityCheckResult.FAILED)
-			{
-				CacheEntry failed = lane.entries.get(State.key(name, tier));
-				uses.set(uses.size() - 1, new EvaluatorSelectionResult.CacheUse(tier, reused,
-					failed.firstRoundDisagreements(), failed.check()));
-				return trialsIgnoreWording(lane, member, attempts, uses);
-			}
-			if (attempts.getLast().passed())
-			{
-				return harnessSelection(lane, name, tier, null, List.of(), lane.text, attempts,
-					EvaluatorTrialsJob.ASSERTION_CERTIFICATION.minimum(), uses);
-			}
-			// The next tier starts from the text of this tier's entry as validation left it
-			start = lane.text;
-			failedValidation = true;
 		}
 		String reason = NO_CHEAPER_TIER_PASSED;
 		if (failedValidation)
@@ -632,6 +655,105 @@ public final class EvaluatorSelection
 		}
 		return harnessSelection(lane, name, member.harness().tiers().xhigh(), reason, remaining,
 			lane.declared.assertion().statement(), attempts, 0, uses);
+	}
+
+	/**
+	 * What trying one tier of a harness led to.
+	 *
+	 * @param selection        the harness's selection, or {@code null} if the harness tries its next tier
+	 * @param remaining        the assertion tuning trials on which the tier disagrees, or an empty list
+	 * @param failedValidation {@code true} if the tier agreed with every assertion tuning trial and failed validation
+	 */
+	private record TierOutcome(EvaluatorSelectionResult.HarnessSelection selection, List<TuningRecord> remaining,
+		boolean failedValidation)
+	{
+		/**
+		 * Returns the outcome that ends the harness's selection.
+		 *
+		 * @param selection the harness's selection
+		 * @return the outcome
+		 */
+		static TierOutcome selected(EvaluatorSelectionResult.HarnessSelection selection)
+		{
+			return new TierOutcome(selection, List.of(), false);
+		}
+	}
+
+	/**
+	 * Tries one tier of a harness: reuses or tunes the entry of its pair from a text, checks the entry, and validates
+	 * the tier when it agrees with every assertion tuning trial.
+	 *
+	 * @param lane      the harness's own copy of the state, which this call changes
+	 * @param member    the harness
+	 * @param members   every requested harness
+	 * @param tier      the tier
+	 * @param directory the contract author's directory
+	 * @param start     the text that the tier's entry starts from when it is tuned
+	 * @param attempts  receives each validation attempt
+	 * @param uses      receives the use of the tier's entry
+	 * @return what trying the tier led to
+	 * @throws RefusedVerdictsException if refused answers of an assertion evaluator are to be analysed
+	 * @throws IOException              if a session does not complete or its output is invalid
+	 * @throws InterruptedException     if the operation is interrupted
+	 */
+	private TierOutcome certifyTier(State lane, Member member, List<Member> members,
+		AssertionEvaluatorTierResolution tier, Path directory, String start,
+		List<EvaluatorSelectionResult.Attempt> attempts, List<EvaluatorSelectionResult.CacheUse> uses)
+		throws IOException, InterruptedException
+	{
+		String name = member.harness().name();
+		CacheEntry found = lane.entries.get(State.key(name, tier));
+		if (found != null && !found.check().allowsReuse())
+			found = null;
+		boolean reused = found != null;
+		lane.begin(start);
+		List<TuningRecord> remaining;
+		if (reused)
+		{
+			StoryExpander expander = member.harness().expander();
+			boolean current = found.agreesWith(expander.evaluatorVersion(), expander.form());
+			lane.text = found.text();
+			lane.firstRound = found.firstRoundDisagreements();
+			lane.entries.put(State.key(name, tier), found.withLastUse(clock.instant()));
+			if (found.agreed() && current)
+				remaining = List.of();
+			else
+				remaining = evaluateTuningTrials(lane, member, tier);
+			// The entry records the evaluator version and story form that it now stands for
+			if (!current || found.evaluatorVersion() == CacheEntry.UNRECORDED_VERSION)
+				lane.store(member, tier, remaining.isEmpty(), clock.instant());
+		}
+		else
+		{
+			Tuned tuned = tune(lane, member, tier, directory, false);
+			lane.firstRound = tuned.firstRound();
+			remaining = disagreeing(tuned.records());
+			lane.store(member, tier, remaining.isEmpty(), clock.instant());
+		}
+		if (remaining.isEmpty())
+			remaining = checkEntry(lane, member, tier, directory);
+		// The tier's tuning ended and its check result is recorded, or the entry's last use changed
+		lane.keep();
+		CacheEntry used = lane.entries.get(State.key(name, tier));
+		uses.add(new EvaluatorSelectionResult.CacheUse(tier, reused, used.firstRoundDisagreements(), used.check()));
+		if (!remaining.isEmpty())
+			return new TierOutcome(null, remaining, false);
+		if (used.check() == WordingSensitivityCheckResult.FAILED)
+			return TierOutcome.selected(trialsIgnoreWording(lane, member, attempts, uses));
+		remaining = validate(lane, member, members, tier, directory, attempts);
+		if (attempts.getLast().wordingSensitivityCheck() == WordingSensitivityCheckResult.FAILED)
+		{
+			CacheEntry failed = lane.entries.get(State.key(name, tier));
+			uses.set(uses.size() - 1, new EvaluatorSelectionResult.CacheUse(tier, reused,
+				failed.firstRoundDisagreements(), failed.check()));
+			return TierOutcome.selected(trialsIgnoreWording(lane, member, attempts, uses));
+		}
+		if (attempts.getLast().passed())
+		{
+			return TierOutcome.selected(harnessSelection(lane, name, tier, null, List.of(), lane.text, attempts,
+				EvaluatorTrialsJob.ASSERTION_CERTIFICATION.minimum(), uses));
+		}
+		return new TierOutcome(null, remaining, true);
 	}
 
 	/**
@@ -915,6 +1037,7 @@ public final class EvaluatorSelection
 		for (EvaluatorTrial trial : first)
 			work.add(() -> evaluation(lane, member, tier, frozen, trial));
 		List<AssertionVerdict> decided = window.runAll(work);
+		lane.requireFewRefusals();
 		Map<String, AssertionVerdict> verdicts = new HashMap<>();
 		for (int i = 0; i < first.size(); ++i)
 			verdicts.put(first.get(i).id(), decided.get(i));
@@ -1139,6 +1262,7 @@ public final class EvaluatorSelection
 			}
 		}
 		List<AssertionVerdict> decided = window.runAll(work);
+		lane.requireFewRefusals();
 		int next = 0;
 		for (String text : texts)
 		{
@@ -1287,6 +1411,7 @@ public final class EvaluatorSelection
 				work.add(() -> evaluation(state, member, resolution, current, trial));
 		}
 		List<AssertionVerdict> decided = window.runAll(work);
+		state.requireFewRefusals();
 		for (int i = 0; i < missing.size(); ++i)
 		{
 			int first = i * SESSIONS_PER_TRIAL;
@@ -1313,25 +1438,78 @@ public final class EvaluatorSelection
 	private AssertionVerdict evaluate(State state, Member member, AssertionEvaluatorTierResolution resolution,
 		EvaluatedAssertion current, EvaluatorTrial trial) throws IOException, InterruptedException
 	{
-		return window.run(evaluation(state, member, resolution, current, trial));
+		AssertionVerdict verdict = window.run(evaluation(state, member, resolution, current, trial));
+		state.requireFewRefusals();
+		return verdict;
 	}
 
 	/**
 	 * Prepares the evaluation of a trial in a fresh session of a tier of a harness, without its expected verdict. The
-	 * preparation stages the trial, builds the request and decides the session's place among the sessions of the same
-	 * request, so the caller prepares evaluations in the order that it wants them recorded. The prepared work reads
-	 * nothing from {@code state}.
+	 * preparation stages the trial, builds the request, decides the session's place among the sessions of the same
+	 * request and counts the session among the first answers that the harness gave for the text, so the caller prepares
+	 * evaluations in the order that it wants them recorded. The prepared work reads nothing from {@code state} but the
+	 * count of refused answers, which it updates under that count's own lock.
+	 * <p>
+	 * When CAT refuses the session's answer, the work asks once more in a session that takes no place among the
+	 * sessions of the same request, and uses the second answer when CAT accepts it.
 	 *
 	 * @param state      the state that holds the trial's record
 	 * @param member     the harness
 	 * @param resolution the tier's agent, model and effort
 	 * @param current    the assertion with the text to evaluate
 	 * @param trial      the trial
-	 * @return the evaluation that remains to run
+	 * @return the evaluation that remains to run. It throws {@link RefusedVerdictsException} when CAT refuses the
+	 *   answer that it asked for once more, and {@link RefusedSessionException} when a session was refused.
 	 * @throws IOException if the trial cannot be staged or the request cannot be built
 	 */
 	private ParallelWindow.Prepared<AssertionVerdict> evaluation(State state, Member member,
 		AssertionEvaluatorTierResolution resolution, EvaluatedAssertion current, EvaluatorTrial trial) throws IOException
+	{
+		Asking asking = asking(state, member, resolution, current, trial);
+		Tally tally = state.tally(member.harness().name(), current.assertion().statement());
+		int sequence = tally.ask();
+		return () ->
+		{
+			Answer first = answer(asking, asking.reserved(), sequence);
+			if (first.refusal() == null)
+				return first.verdict();
+			tally.refuse(first.refusal());
+			Answer second = answer(asking, asking.reserved().again(), sequence);
+			if (second.refusal() == null)
+				return second.verdict();
+			throw tally.secondRefusal(first.refusal(), second.refusal());
+		};
+	}
+
+	/**
+	 * An assertion evaluator session whose place among the sessions of the same request is decided.
+	 *
+	 * @param member     the harness
+	 * @param resolution the tier's agent, model and effort
+	 * @param evaluated  the assertion with the text that the session evaluates
+	 * @param trial      the trial that the session evaluates
+	 * @param request    the session's request
+	 * @param reserved   the session
+	 */
+	private record Asking(Member member, AssertionEvaluatorTierResolution resolution, EvaluatedAssertion evaluated,
+		EvaluatorTrial trial, SessionRequest request, SelectionSessions.Reserved reserved)
+	{
+	}
+
+	/**
+	 * Stages a trial, builds the request of an assertion evaluator session that evaluates it, and decides the session's
+	 * place among the sessions of the same request.
+	 *
+	 * @param state      the state that holds the trial's record
+	 * @param member     the harness
+	 * @param resolution the tier's agent, model and effort
+	 * @param current    the assertion with the text to evaluate
+	 * @param trial      the trial
+	 * @return the session, which has not run
+	 * @throws IOException if the trial cannot be staged or the request cannot be built
+	 */
+	private static Asking asking(State state, Member member, AssertionEvaluatorTierResolution resolution,
+		EvaluatedAssertion current, EvaluatorTrial trial) throws IOException
 	{
 		AssertionEvaluatorProfile profile = member.harness().evaluator().withResolution(resolution);
 		RecordedTrial recorded = state.recorded(member.harness().name(), trial);
@@ -1341,42 +1519,496 @@ public final class EvaluatorSelection
 			0, true);
 		SessionRequest request = member.evidence().request(profile, drawn, recorded, current, state.scratch);
 		SelectionSessions.Reserved reserved = member.harness().sessions().reserve(request);
-		return () -> decided(reserved.run(), reserved.record(), member, current, trial);
+		return new Asking(member, resolution, current, trial, request, reserved);
 	}
 
 	/**
-	 * Reads the verdict of an assertion evaluator session.
+	 * What one assertion evaluator session answered: a verdict that CAT accepts, or CAT's refusal of the answer.
 	 *
-	 * @param result  the session's result
-	 * @param record  the file that records the session, or empty if it is not recorded
-	 * @param member  the harness that ran the session
-	 * @param current the assertion with the text that the session evaluated
-	 * @param trial   the trial that the session evaluated
-	 * @return the verdict
-	 * @throws RefusedSessionException if the session was refused or CAT refuses its verdict
-	 * @throws IOException             if CAT interrupted the session
+	 * @param verdict the verdict, or {@code null} if CAT refused the answer
+	 * @param refusal the refusal, or {@code null} if CAT accepted the answer
 	 */
-	private AssertionVerdict decided(SessionResult result, Optional<Path> record, Member member,
-		EvaluatedAssertion current, EvaluatorTrial trial) throws IOException
+	private record Answer(AssertionVerdict verdict, Refusal refusal)
 	{
-		SessionResult.Completed completed = completed(result,
+	}
+
+	/**
+	 * An answer of an assertion evaluator that CAT refused.
+	 *
+	 * @param sequence the place of the session among the first answers that the harness gave for the text, from one
+	 * @param asking   the session
+	 * @param answer   the session's result
+	 * @param reason   why CAT refused the answer
+	 * @param refusal  the refusal, without the record that holds the answer
+	 * @param record   the file that records the session, or empty if it is not recorded
+	 * @param message  the refusal with the record that holds the answer
+	 */
+	private record Refusal(int sequence, Asking asking, SessionResult.Completed answer, RefusalReason reason,
+		String refusal, Optional<Path> record, String message)
+	{
+	}
+
+	/**
+	 * Runs an assertion evaluator session and reads its verdict.
+	 *
+	 * @param asking   the session's request
+	 * @param session  the session to run: the reserved one, or the one that asks it again
+	 * @param sequence the place of the session among the first answers that the harness gave for the text
+	 * @return the verdict, or CAT's refusal of the answer
+	 * @throws RefusedSessionException if the provider or the request server refused or ended the session
+	 * @throws IOException             if CAT interrupted the session
+	 * @throws InterruptedException    if the operation is interrupted
+	 */
+	private Answer answer(Asking asking, SelectionSessions.Reserved session, int sequence)
+		throws IOException, InterruptedException
+	{
+		Member member = asking.member();
+		EvaluatedAssertion current = asking.evaluated();
+		EvaluatorTrial trial = asking.trial();
+		SessionResult.Completed completed = completed(session.run(),
 			"The assertion evaluator session of the harness '" + member.harness().name() + "' for the evaluator trial '" +
 			trial.id() + "'");
 		Optional<List<AssertionVerdict>> decided = member.harness().protocol().verdicts(completed, List.of(current));
-		if (decided.isEmpty() || decided.get().size() != 1)
+		if (decided.isPresent() && decided.get().size() == 1)
+			return new Answer(decided.get().getFirst(), null);
+		// A refusal that the reasons do not name is one of the protocol's own checks of the answer's form
+		RefusalReason reason = RefusalReason.of(json, completed, current).orElse(RefusalReason.SCHEMA);
+		String refusal = "the verdict of the harness '" + member.harness().name() + "' for the evaluator trial '" +
+			trial.id() + "' does not decide the assertion '" + current.assertion().id() + "' exactly once (reason: " +
+			EnumNames.lowerCase(reason) + "): " + defect(completed, current.assertion().id());
+		Optional<Path> record = session.record();
+		String message;
+		if (record.isEmpty())
+			message = Character.toUpperCase(refusal.charAt(0)) + refusal.substring(1) + ".";
+		else
 		{
-			String refusal = "the verdict of the harness '" + member.harness().name() + "' for the evaluator trial '" +
-				trial.id() + "' does not decide the assertion '" + current.assertion().id() + "' exactly once: " +
-				defect(completed, current.assertion().id());
-			if (record.isEmpty())
-				throw new RefusedSessionException(Character.toUpperCase(refusal.charAt(0)) + refusal.substring(1) + ".");
 			// The record's name comes first, so that a summary that shortens the message still names it
 			Path file = record.get();
-			throw new RefusedSessionException(file.getFileName() + ": " + refusal + ". A later run reads this verdict " +
-				"again from " + file + " only when its whole request is identical (the same assertion, rubric, prompt, " +
-				"evidence and model), and asks again when any of them changed or when that file is deleted.");
+			message = file.getFileName() + ": " + refusal + ". A later run reads this verdict again from " + file +
+				" only when its whole request is identical (the same assertion, rubric, prompt, evidence and model), and " +
+				"asks again when any of them changed or when that file is deleted.";
 		}
-		return decided.get().getFirst();
+		return new Answer(null, new Refusal(sequence, asking, completed, reason, refusal, record, message));
+	}
+
+	/**
+	 * Signals that refused answers of assertion evaluators are to be analysed. It does not stop the window that the
+	 * selection shares, because the analysis may repair the text and let the selection go on.
+	 */
+	private static final class RefusedVerdictsException extends IOException
+	{
+		private static final long serialVersionUID = 1L;
+		private final String trigger;
+		private final transient List<Refusal> refusals;
+		private final int asked;
+		private final int refused;
+
+		/**
+		 * Creates the signal.
+		 *
+		 * @param trigger  {@code second_refusal}, {@code refusal_rate} or {@code pre_check}
+		 * @param refusals the refused answers to analyse, in the order of their sessions
+		 * @param asked    the number of first answers that the harness gave for the text, or of the sessions that
+		 *                 checked a repaired text
+		 * @param refused  the number of them that CAT refused
+		 */
+		RefusedVerdictsException(String trigger, List<Refusal> refusals, int asked, int refused)
+		{
+			super(refusals.getLast().message());
+			this.trigger = trigger;
+			this.refusals = List.copyOf(refusals);
+			this.asked = asked;
+			this.refused = refused;
+		}
+	}
+
+	/**
+	 * Counts the first answers that one harness gave for one text, and the refused ones among them. A first answer is
+	 * the answer of a session that a caller prepared; the answer that CAT asks for once more is not counted.
+	 * <p>
+	 * <b>Thread Safety:</b> This class is thread-safe.
+	 */
+	private static final class Tally
+	{
+		private final Object lock = new Object();
+		private final List<Refusal> refusals = new ArrayList<>();
+		private int asked;
+		private int refused;
+		private boolean analyzed;
+
+		/**
+		 * Counts one more first answer.
+		 *
+		 * @return the answer's place among the first answers, from one
+		 */
+		int ask()
+		{
+			synchronized (lock)
+			{
+				asked += 1;
+				return asked;
+			}
+		}
+
+		/**
+		 * Counts a refused first answer.
+		 *
+		 * @param refusal the refusal
+		 */
+		void refuse(Refusal refusal)
+		{
+			synchronized (lock)
+			{
+				refused += 1;
+				refusals.add(refusal);
+			}
+		}
+
+		/**
+		 * Returns the signal that a first answer and the answer that CAT asked for once more were both refused.
+		 *
+		 * @param first  the refusal of the first answer
+		 * @param second the refusal of the second answer
+		 * @return the signal
+		 */
+		RefusedVerdictsException secondRefusal(Refusal first, Refusal second)
+		{
+			synchronized (lock)
+			{
+				return new RefusedVerdictsException(SECOND_REFUSAL, List.of(first, second), asked, refused);
+			}
+		}
+
+		/**
+		 * Returns the signal that the refused first answers are frequent, once: at least
+		 * {@value EvaluatorSelection#RATE_MINIMUM} of them, and at least {@value EvaluatorSelection#RATE_PERCENT}% of the
+		 * first answers. The signal holds the first {@value EvaluatorSelection#RATE_MINIMUM} refused answers.
+		 *
+		 * @return the signal, or empty if the refused answers are not frequent or were already signalled
+		 */
+		Optional<RefusedVerdictsException> due()
+		{
+			synchronized (lock)
+			{
+				if (analyzed || refused < RATE_MINIMUM || refused * 100 < asked * RATE_PERCENT)
+					return Optional.empty();
+				analyzed = true;
+				List<Refusal> ordered = new ArrayList<>(refusals);
+				ordered.sort(Comparator.comparingInt(Refusal::sequence));
+				return Optional.of(new RefusedVerdictsException(REFUSAL_RATE, ordered.subList(0, RATE_MINIMUM), asked,
+					refused));
+			}
+		}
+	}
+
+	/**
+	 * Has the evaluator refusal analyst analyse refused answers of assertion evaluators, and has the contract author
+	 * repair the text of the tier's entry when the analysis places the cause there. {@value #PRE_CHECK_SESSIONS}
+	 * evaluator sessions then check the repaired text, and a refused answer among them is analysed in turn. Each
+	 * analysis is kept in the selection's analyses directory, and each repair next to it.
+	 *
+	 * @param lane      the harness's own copy of the state, which this call changes
+	 * @param member    the harness
+	 * @param tier      the tier whose entry's text is repaired
+	 * @param directory the contract author's directory
+	 * @param refused   the refused answers
+	 * @return the repaired text, which evaluators answered without a refusal
+	 * @throws RefusedSessionException if an analysis places the cause outside the tuned text, the refused answers
+	 *                                 decided an altered text, the entry's text was already repaired
+	 *                                 {@value #MAXIMUM_REPAIRS} times, CAT refuses the analysis or the repaired text, or
+	 *                                 a session was refused
+	 * @throws IOException             if a session does not complete, or an analysis cannot be kept
+	 * @throws InterruptedException    if the operation is interrupted
+	 */
+	private String recover(State lane, Member member, AssertionEvaluatorTierResolution tier, Path directory,
+		RefusedVerdictsException refused) throws IOException, InterruptedException
+	{
+		String key = State.key(member.harness().name(), tier);
+		RefusedVerdictsException pending = refused;
+		while (true)
+		{
+			Refusal first = pending.refusals.getFirst();
+			String harness = first.asking().member().harness().name();
+			Path file = lane.analyses.resolve("refusal-analysis-" + harness + "-" + lane.nextAnalysis(harness) + ".json");
+			ObjectNode kept = analysisRecord(pending);
+			SessionResult.Completed analyst = analysisSession(lane, pending, directory);
+			RefusalAnalysisProtocol.RefusalAnalysis analysis;
+			try
+			{
+				analysis = analyzing.read(analyst);
+			}
+			catch (IOException e)
+			{
+				kept.put("outcome", "analysis_failed").put("error", e.getMessage());
+				write(file, kept);
+				throw halt(stop(file, pending, "CAT refused the analysis of " + answers(pending) + ": " + e.getMessage(),
+					"the selection stops"));
+			}
+			kept.set("analysis", analysis.toJson(json));
+			String finding = "the analysis of " + answers(pending) + " places their cause at " +
+				EnumNames.lowerCase(analysis.location()) + ": " + analysis.cause();
+			String text = first.asking().evaluated().assertion().statement();
+			String outcome = null;
+			String action = null;
+			if (analysis.location() != RefusalAnalysisProtocol.CauseLocation.TUNED_TEXT)
+			{
+				outcome = "cause_not_in_tuned_text";
+				action = "CAT repairs only the assertion's tuned text, so the selection stops until the cause is removed";
+			}
+			else if (!text.equals(lane.text))
+			{
+				outcome = "altered_text_refused";
+				action = "the refused answers decided an altered text of the wording sensitivity check, which CAT does " +
+					"not repair, so the selection stops";
+			}
+			else if (lane.repairs.getOrDefault(key, 0) >= MAXIMUM_REPAIRS)
+			{
+				outcome = "repair_limit_reached";
+				action = "the entry's text was already repaired " + MAXIMUM_REPAIRS + " times, so the selection stops";
+			}
+			if (outcome != null)
+			{
+				kept.put("outcome", outcome);
+				write(file, kept);
+				throw halt(stop(file, pending, finding, action));
+			}
+			String before = lane.text;
+			SessionRequest request = repairing.request(directory, authoring, lane.current(before), analysis.toJson(json),
+				lane.test, lane.cases);
+			SessionResult.Completed author = authorSession(request, "The assertion repair session");
+			AssertionRepairProtocol.AssertionRepair repair;
+			try
+			{
+				repair = repairing.read(author, before);
+			}
+			catch (IOException e)
+			{
+				kept.put("outcome", "repair_failed").put("error", e.getMessage());
+				write(file, kept);
+				throw halt(stop(file, pending, finding, "CAT refused the repaired text, so the selection stops: " +
+					e.getMessage()));
+			}
+			lane.repairs.merge(key, 1, Integer::sum);
+			kept.put("outcome", "repaired");
+			write(file, kept);
+			String name = file.getFileName().toString();
+			write(file.resolveSibling(name.substring(0, name.length() - ".json".length()) + "-repair.json"),
+				json.createObjectNode().put("before", before).put("assertion_text", repair.assertionText()).
+					put("reason", repair.reason()));
+			lane.rewrites.add(new EvaluatorSelectionResult.Rewrite(tier.agent(), before, repair.assertionText(),
+				List.of()));
+			lane.text = repair.assertionText();
+			// What was counted and tuned on the refused text no longer stands for the tier
+			lane.tallies.clear();
+			lane.entries.remove(key);
+			lane.keep();
+			Optional<RefusedVerdictsException> check = preCheck(lane, pending, repair.assertionText());
+			if (check.isEmpty())
+				return repair.assertionText();
+			pending = check.get();
+		}
+	}
+
+	/**
+	 * Names how many refused answers an analysis read, and why.
+	 *
+	 * @param refused the refused answers
+	 * @return the description
+	 */
+	private static String answers(RefusedVerdictsException refused)
+	{
+		String count = refused.refusals.size() + " refused answers";
+		if (refused.refusals.size() == 1)
+			count = "1 refused answer";
+		return count + " (" + refused.trigger + ")";
+	}
+
+	/**
+	 * Returns what an analysis file holds before the analysis: why CAT asked for it, the text that the refused answers
+	 * decided, the counts and each refused answer.
+	 *
+	 * @param refused the refused answers
+	 * @return the file's content
+	 */
+	private ObjectNode analysisRecord(RefusedVerdictsException refused)
+	{
+		Refusal first = refused.refusals.getFirst();
+		ObjectNode node = json.createObjectNode().
+			put("trigger", refused.trigger).
+			put("harness", first.asking().member().harness().name()).
+			put("assertion_id", first.asking().evaluated().assertion().id()).
+			put("assertion_text", first.asking().evaluated().assertion().statement()).
+			put("asked", refused.asked).
+			put("refused", refused.refused);
+		ArrayNode list = node.putArray("refusals");
+		for (Refusal refusal : refused.refusals)
+		{
+			Asking asking = refusal.asking();
+			list.addObject().
+				put("record", refusal.record().map(path -> path.getFileName().toString()).orElse(null)).
+				put("harness", asking.member().harness().name()).
+				put("model", asking.resolution().model()).
+				put("effort", asking.resolution().effort()).
+				put("trial", asking.trial().id()).
+				put("reason", EnumNames.lowerCase(refusal.reason())).
+				put("refusal", refusal.refusal()).
+				put("answer", finalMessage(refusal.answer()));
+		}
+		return node;
+	}
+
+	/**
+	 * Runs the evaluator refusal analyst's session on refused answers.
+	 *
+	 * @param lane      the harness's own copy of the state
+	 * @param refused   the refused answers
+	 * @param directory the contract author's directory, which the analyst's session works in
+	 * @return the completed session
+	 * @throws IOException          if the session does not complete
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	private SessionResult.Completed analysisSession(State lane, RefusedVerdictsException refused, Path directory)
+		throws IOException, InterruptedException
+	{
+		Refusal first = refused.refusals.getFirst();
+		EvaluatedAssertion evaluated = first.asking().evaluated();
+		AssertionEvaluatorProfile evaluator = first.asking().member().harness().evaluator();
+		List<Assertion> decided = List.of(evaluated.assertion());
+		List<RefusalAnalysisPrompt.RefusedAnswer> answers = new ArrayList<>(refused.refusals.size());
+		for (Refusal refusal : refused.refusals)
+		{
+			Asking asking = refusal.asking();
+			SessionRequest request = asking.request();
+			// The evidence's places differ in each run, so the analyst's request names them by position, as records do
+			String prompt = RecordedSelectionSessions.withoutLocations(String.join("\n\n", request.turns()),
+				RecordedSelectionSessions.locations(request));
+			answers.add(new RefusalAnalysisPrompt.RefusedAnswer(
+				refusal.record().map(path -> path.getFileName().toString()).orElse("none"),
+				asking.member().harness().name(), asking.resolution().model(), asking.resolution().effort(),
+				asking.trial().id(), asking.trial().testCase(), EnumNames.lowerCase(refusal.reason()), refusal.refusal(),
+				prompt, finalMessage(refusal.answer())));
+		}
+		SessionRequest request = analyzing.request(directory, authoring, evaluated, evaluator.rubric(decided),
+			evaluator.decisionRule(decided), lane.test, lane.cases,
+			new RefusalAnalysisPrompt.RefusalEvidence(refused.trigger, refused.asked, refused.refused, answers));
+		return authorSession(request, "The refusal analysis session");
+	}
+
+	/**
+	 * Has {@value #PRE_CHECK_SESSIONS} sessions of the evaluator whose answer was refused first evaluate trials under a
+	 * repaired text, each once and without asking again: first each trial whose answer was refused, then the assertion
+	 * tuning trials in the order of {@link #preflightOrder}, from the first again when every trial was read.
+	 *
+	 * @param lane    the harness's own copy of the state
+	 * @param refused the refused answers that led to the repair
+	 * @param text    the repaired text
+	 * @return the signal that holds the refused answers among the sessions, or empty if CAT refused none
+	 * @throws RefusedSessionException if a session was refused
+	 * @throws IOException             if a session does not complete or a trial cannot be staged
+	 * @throws InterruptedException    if the operation is interrupted
+	 */
+	private Optional<RefusedVerdictsException> preCheck(State lane, RefusedVerdictsException refused, String text)
+		throws IOException, InterruptedException
+	{
+		Refusal first = refused.refusals.getFirst();
+		Member member = first.asking().member();
+		AssertionEvaluatorTierResolution resolution = first.asking().resolution();
+		EvaluatedAssertion repaired = lane.current(text);
+		List<EvaluatorTrial> order = new ArrayList<>();
+		Set<String> ids = new HashSet<>();
+		for (Refusal refusal : refused.refusals)
+		{
+			if (ids.add(refusal.asking().trial().id()))
+				order.add(refusal.asking().trial());
+		}
+		for (EvaluatorTrial trial : preflightOrder(lane.live))
+		{
+			if (ids.add(trial.id()))
+				order.add(trial);
+		}
+		List<ParallelWindow.Work<Optional<Refusal>>> work = new ArrayList<>(PRE_CHECK_SESSIONS);
+		for (int i = 0; i < PRE_CHECK_SESSIONS; ++i)
+		{
+			EvaluatorTrial trial = order.get(i % order.size());
+			int sequence = i + 1;
+			work.add(() ->
+			{
+				Asking asking = asking(lane, member, resolution, repaired, trial);
+				return () -> Optional.ofNullable(answer(asking, asking.reserved(), sequence).refusal());
+			});
+		}
+		List<Refusal> found = new ArrayList<>();
+		for (Optional<Refusal> answered : window.runAll(work))
+			answered.ifPresent(found::add);
+		if (found.isEmpty())
+			return Optional.empty();
+		return Optional.of(new RefusedVerdictsException(PRE_CHECK, found.subList(0, Math.min(RATE_MINIMUM,
+			found.size())), PRE_CHECK_SESSIONS, found.size()));
+	}
+
+	/**
+	 * Returns the refusal that stops the selection after an analysis.
+	 *
+	 * @param file    the analysis file
+	 * @param refused the refused answers that the analysis read
+	 * @param finding what the analysis found
+	 * @param action  what CAT does about it
+	 * @return the refusal, whose message names the analysis file first
+	 */
+	private static RefusedSessionException stop(Path file, RefusedVerdictsException refused, String finding,
+		String action)
+	{
+		// The file's name comes first, so that a summary that shortens the message still names it
+		return new RefusedSessionException(file.getFileName() + ": " + finding + "; " + action + ". The analysis is " +
+			"in " + file + ". The last refused answer: " + refused.getMessage());
+	}
+
+	/**
+	 * Stops the window that the selection shares with a refusal, so that no further session of any selection that
+	 * shares it starts.
+	 *
+	 * @param stop the refusal
+	 * @return the refusal, which this call throws first
+	 * @throws IOException          the refusal, or {@link WindowStoppedException} if the window already stopped
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	private RefusedSessionException halt(RefusedSessionException stop) throws IOException, InterruptedException
+	{
+		window.run(() ->
+		{
+			throw stop;
+		});
+		return stop;
+	}
+
+	/**
+	 * Keeps a JSON file.
+	 *
+	 * @param file the file
+	 * @param node its content
+	 * @throws IOException if the file cannot be written
+	 */
+	private void write(Path file, JsonNode node) throws IOException
+	{
+		Files.createDirectories(file.getParent());
+		Files.writeString(file, json.writerWithDefaultPrettyPrinter().writeValueAsString(node), StandardCharsets.UTF_8);
+	}
+
+	/**
+	 * Returns the final message of a session.
+	 *
+	 * @param completed the session
+	 * @return the last message of the last turn that has one, or an empty string if no turn has one
+	 */
+	private static String finalMessage(SessionResult.Completed completed)
+	{
+		List<List<String>> responses = completed.responses();
+		for (int i = responses.size() - 1; i >= 0; --i)
+		{
+			if (!responses.get(i).isEmpty())
+				return responses.get(i).getLast();
+		}
+		return "";
 	}
 
 	/**
@@ -1501,6 +2133,10 @@ public final class EvaluatorSelection
 		private final AtomicInteger authorSessions;
 		private final Map<String, RecordedTrial> recorded;
 		private final Map<String, Path> changedProjects;
+		private final Path analyses;
+		private final Map<String, Integer> analysisNumbers;
+		private final Map<String, Tally> tallies = new LinkedHashMap<>();
+		private final Map<String, Integer> repairs = new HashMap<>();
 		private final List<EvaluatorSelectionResult.Rewrite> rewrites = new ArrayList<>();
 		private final List<EvaluatorSelectionResult.Change> changes = new ArrayList<>();
 		private final Map<String, Map<String, List<AssertionVerdict>>> cached = new HashMap<>();
@@ -1519,9 +2155,10 @@ public final class EvaluatorSelection
 		 * @param declared  the evaluated assertion with the text that the user wrote
 		 * @param identity  the assertion's tuning identity
 		 * @param sink      receives the cache each time it changes
+		 * @param analyses  the directory that receives the analyses of refused answers
 		 */
 		State(PromptTest test, List<TestCase> cases, Path project, Path scratch, EvaluatedAssertion declared,
-			TuningIdentity identity, TunedAssertionCacheSink sink)
+			TuningIdentity identity, TunedAssertionCacheSink sink, Path analyses)
 		{
 			this.test = test;
 			this.cases = cases;
@@ -1535,6 +2172,8 @@ public final class EvaluatorSelection
 			this.authorSessions = new AtomicInteger();
 			this.recorded = new HashMap<>();
 			this.changedProjects = new HashMap<>();
+			this.analyses = analyses;
+			this.analysisNumbers = new HashMap<>();
 			this.text = declared.assertion().statement();
 		}
 
@@ -1557,6 +2196,8 @@ public final class EvaluatorSelection
 			this.authorSessions = other.authorSessions;
 			this.recorded = other.recorded;
 			this.changedProjects = other.changedProjects;
+			this.analyses = other.analyses;
+			this.analysisNumbers = other.analysisNumbers;
 			this.text = other.declared.assertion().statement();
 		}
 
@@ -1678,6 +2319,46 @@ public final class EvaluatorSelection
 		Map<String, List<AssertionVerdict>> cache(Member member, AssertionEvaluatorTierResolution resolution)
 		{
 			return cached.computeIfAbsent(member.harness().name() + "/" + resolution.agent(), _ -> new HashMap<>());
+		}
+
+		/**
+		 * Returns the count of the first answers that a harness gave for a text, which this harness's state keeps.
+		 *
+		 * @param harness the name of the harness that gave the answers
+		 * @param other   the text
+		 * @return the count
+		 */
+		Tally tally(String harness, String other)
+		{
+			return tallies.computeIfAbsent(harness + '\u0000' + other, _ -> new Tally());
+		}
+
+		/**
+		 * Requires that the refused first answers of each count are not frequent.
+		 *
+		 * @throws RefusedVerdictsException if a count holds at least {@value EvaluatorSelection#RATE_MINIMUM} refused
+		 *                                  first answers that are at least {@value EvaluatorSelection#RATE_PERCENT}% of
+		 *                                  its first answers, and was not signalled before
+		 */
+		void requireFewRefusals() throws RefusedVerdictsException
+		{
+			for (Tally tally : tallies.values())
+			{
+				Optional<RefusedVerdictsException> due = tally.due();
+				if (due.isPresent())
+					throw due.get();
+			}
+		}
+
+		/**
+		 * Returns the number of the next analysis of a harness's refused answers in the selection, from one.
+		 *
+		 * @param harness the name of the harness
+		 * @return the number
+		 */
+		int nextAnalysis(String harness)
+		{
+			return analysisNumbers.merge(harness, 1, Integer::sum);
 		}
 
 		/**

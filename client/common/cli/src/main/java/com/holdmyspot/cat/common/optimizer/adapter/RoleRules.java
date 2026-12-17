@@ -30,7 +30,7 @@ final class RoleRules
 		SessionRole.EVALUATOR, List.of(), SessionRole.EVALUATOR_TRIALS_AUTHOR, List.of(),
 		SessionRole.ASSERTION_REWRITER, List.of(), SessionRole.ALTERED_TEXT_AUTHOR, List.of(),
 		SessionRole.TRIAL_FAILURE_CLASSIFIER, List.of(), SessionRole.PROMPT_APPROACH_RANKER, List.of(),
-		SessionRole.TRIAL, List.of());
+		SessionRole.TRIAL, List.of(), SessionRole.EVALUATOR_REFUSAL_ANALYST, List.of());
 	private static final String SECTION = """
 
 

@@ -15,7 +15,7 @@ The body of the `assertion-evaluator-*` agents evaluates one trial against one a
 no file. Each tier's wrapper binds its own model and effort and borrows nothing from the `executor-*` agents.
 
 The optimizer's role agents (`assertion-linter-<tier>`, `trial-failure-classifier-<tier>`, `prompt-approach-ranker`,
-`contract-author` and `prompt-author`) have no shared body. The optimizer reads only each definition's model and effort
-and launches the role with them, so each definition names its own model and effort and borrows nothing from the
-`executor-*` agents. Only the assertion linter and the trial failure classifier have tiers; the other three have one
-definition each and no tier suffix. A parent chooses none of them.
+`contract-author`, `prompt-author` and `evaluator-refusal-analyst`) have no shared body. The optimizer reads only each
+definition's model and effort and launches the role with them, so each definition names its own model and effort and
+borrows nothing from the `executor-*` agents. Only the assertion linter and the trial failure classifier have tiers; the
+other four have one definition each and no tier suffix. A parent chooses none of them.

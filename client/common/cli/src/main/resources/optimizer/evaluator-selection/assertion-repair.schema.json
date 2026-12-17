@@ -1,0 +1,11 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"title": "Assertion repair",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["assertion_text", "reason"],
+	"properties": {
+		"assertion_text": {"description": "The whole repaired assertion text.", "type": "string", "pattern": "\\S"},
+		"reason": {"description": "What changed and why the text no longer causes the refused answers.", "type": "string", "pattern": "\\S"}
+	}
+}

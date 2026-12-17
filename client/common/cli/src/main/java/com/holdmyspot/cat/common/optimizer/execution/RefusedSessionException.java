@@ -4,9 +4,10 @@ import java.io.IOException;
 
 /**
  * Signals that a session of evaluator selection gave no answer that CAT can use because the session was refused: the
- * provider or the request server refused or ended the session, or CAT refuses the verdict that an assertion evaluator
- * gave. Output of the contract author that CAT refuses, and a session that CAT itself interrupted, are not such
- * refusals.
+ * provider or the request server refused or ended the session, or CAT refused assertion evaluators' verdicts and the
+ * analysis of those refusals did not lead to a repaired assertion text that evaluators answer. Output of the contract
+ * author that CAT refuses, a single refused verdict that CAT asks again, and a session that CAT itself interrupted, are
+ * not such refusals.
  */
 public final class RefusedSessionException extends IOException
 {

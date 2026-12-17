@@ -66,12 +66,17 @@ import java.util.TreeMap;
  * run in order. Unless a refusal stops the run, the selections, the notices and the recorded sessions are the ones that
  * running one assertion and one session at a time records.
  * <p>
+ * CAT asks an assertion evaluator whose verdict it refuses once more. When it refuses the second verdict as well, or
+ * refuses many verdicts on one tuned text, an analyst looks for the cause and CAT keeps the analysis in the campaign's
+ * {@code refusal-analyses} directory. A cause in the assertion's tuned text is repaired by the contract author and
+ * checked before the selection goes on.
+ * <p>
  * When the selection of one assertion cannot finish because the provider or the request server refused or ended one of
- * its sessions, or because CAT refuses an assertion evaluator's verdict, no further session of any assertion starts:
- * the sessions that run at that moment finish and are recorded, and every other assertion that has not finished is
- * reported as stopped, naming the assertion that could not finish. A later run resumes a stopped assertion at its
- * first session that is not recorded. Any other failure, such as output of the contract author that CAT refuses, ends
- * only the selection of its own assertion.
+ * its sessions, or because the analysis of refused verdicts led to no repaired text, no further session of any
+ * assertion starts: the sessions that run at that moment finish and are recorded, and every other assertion that has
+ * not finished is reported as stopped, naming the assertion that could not finish. A later run resumes a stopped
+ * assertion at its first session that is not recorded. Any other failure, such as output of the contract author that
+ * CAT refuses, ends only the selection of its own assertion.
  * <p>
  * <b>Thread Safety:</b> This class is not thread-safe: one thread runs it at a time, and that run uses threads of its
  * own.
@@ -79,6 +84,11 @@ import java.util.TreeMap;
 public final class SelectionRun
 {
 	private static final String STAGING = "selection";
+	/**
+	 * The directory of the campaign that keeps the analyses of refused verdicts, one directory for each prompt test and
+	 * assertion.
+	 */
+	private static final String ANALYSES = "refusal-analyses";
 	private final JsonMapper json;
 	private final FileReplacer replacer;
 	private final Clock clock;
@@ -652,6 +662,7 @@ public final class SelectionRun
 			}
 			if (stored.isEmpty())
 				stored = earlierTuning(index, test, evaluated);
+			Path analyses = directory.resolve(ANALYSES).resolve(test.id()).resolve(assertion.id());
 			EvaluatorSelectionResult result = selection.select(test, evaluated, project, authorDirectory, scratch,
 				stored, cache ->
 				{
@@ -659,7 +670,7 @@ public final class SelectionRun
 					{
 						tuningStore.write(test.id(), cache);
 					}
-				});
+				}, analyses);
 			String identity = SelectionPlan.identity(contract, test, assertion);
 			List<RecordedSelection> selected = new ArrayList<>();
 			for (HarnessSelection harnessSelection : result.harnesses())

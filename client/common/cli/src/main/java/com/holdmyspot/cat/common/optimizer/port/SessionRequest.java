@@ -112,9 +112,9 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 	 * @throws NullPointerException if any argument is null
 	 * @throws IllegalArgumentException if {@code turns} is empty, if {@code timeLimit} is not positive, if an evaluator's
 	 *   {@code part} is not {@link Part#HELD_OUT}, if the {@code part} of a trial failure classifier, a prompt approach
-	 *   ranker, a prompt author, the contract author, an evaluator trials author, an assertion rewriter or an
-	 *   altered text author is not {@link Part#DEVELOPMENT}, if a session other than a trial
-	 *   or the contract author receives files, or if a session other than a trial installs plugins
+	 *   ranker, a prompt author, the contract author, an evaluator trials author, an assertion rewriter, an
+	 *   altered text author or an evaluator refusal analyst is not {@link Part#DEVELOPMENT}, if a session other than a
+	 *   trial or the contract author receives files, or if a session other than a trial installs plugins
 	 */
 	public SessionRequest(SessionRole role, Part part, Path source, List<String> turns, List<Path> readOnly,
 		Duration timeLimit, TrialProfile profile, WorkspaceFiles files, List<Path> plugins)
@@ -138,9 +138,9 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 	 * @throws NullPointerException if any argument is null
 	 * @throws IllegalArgumentException if {@code turns} is empty, if {@code timeLimit} is not positive, if an evaluator's
 	 *   {@code part} is not {@link Part#HELD_OUT}, if the {@code part} of a trial failure classifier, a prompt approach
-	 *   ranker, a prompt author, the contract author, an evaluator trials author, an assertion rewriter or an
-	 *   altered text author is not {@link Part#DEVELOPMENT}, if a session other than a trial
-	 *   or the contract author receives files, or if a session other than a trial installs plugins
+	 *   ranker, a prompt author, the contract author, an evaluator trials author, an assertion rewriter, an
+	 *   altered text author or an evaluator refusal analyst is not {@link Part#DEVELOPMENT}, if a session other than a
+	 *   trial or the contract author receives files, or if a session other than a trial installs plugins
 	 */
 	public SessionRequest(SessionRole role, Part part, Path source, List<String> turns, List<Path> readOnly,
 		Duration timeLimit, TrialProfile profile, WorkspaceFiles files, List<Path> plugins,
@@ -194,10 +194,10 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 	 * @throws NullPointerException if any argument is null
 	 * @throws IllegalArgumentException if {@code turns} is empty, if {@code timeLimit} is not positive, if an evaluator's
 	 *   {@code part} is not {@link Part#HELD_OUT}, if the {@code part} of a trial failure classifier, a prompt approach
-	 *   ranker, a prompt author, the contract author, an evaluator trials author, an assertion rewriter or an
-	 *   altered text author is not {@link Part#DEVELOPMENT}, if a session other than a trial
-	 *   or the contract author receives files, if a session other than a trial installs plugins, if a session other than
-	 *   a trial runs on the control source, or if {@code profile} does not name both a model and an effort
+	 *   ranker, a prompt author, the contract author, an evaluator trials author, an assertion rewriter, an
+	 *   altered text author or an evaluator refusal analyst is not {@link Part#DEVELOPMENT}, if a session other than a
+	 *   trial or the contract author receives files, if a session other than a trial installs plugins, if a session
+	 *   other than a trial runs on the control source, or if {@code profile} does not name both a model and an effort
 	 */
 	public SessionRequest
 	{

@@ -48,7 +48,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * has no result worth keeping, so it runs again.
  * <p>
  * {@link #reserve(SessionRequest) Reserving} a session places it among the identical requests at that call, so a
- * caller that reserves sessions in a fixed order finds the same session for each place however fast they run.
+ * caller that reserves sessions in a fixed order finds the same session for each place however fast they run. A
+ * session that {@link Reserved#again() asks again} after CAT refused an answer is recorded next to the session that it
+ * follows, under that record's name with {@code .again} before its extension, and takes no place among the identical
+ * requests, so asking again moves no other session's record.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -95,7 +98,21 @@ public final class RecordedSelectionSessions implements SelectionSessions
 		requireThat(request, "request").isNotNull();
 		String key = key(request);
 		int occurrence = occurrences.merge(key, 1, Integer::sum) - 1;
-		Path file = directory.resolve(key + "-" + occurrence + ".json");
+		String name = key + "-" + occurrence;
+		return recorded(request, directory.resolve(name + ".json"), directory.resolve(name + ".again.json"));
+	}
+
+	/**
+	 * Returns a session that is recorded in a file.
+	 *
+	 * @param request the session's request
+	 * @param file    the file that records the session
+	 * @param again   the file that records the session that asks again, or {@code null} if a session that asks again
+	 *                is this session
+	 * @return the session
+	 */
+	private Reserved recorded(SessionRequest request, Path file, Path again)
+	{
 		return new Reserved()
 		{
 			@Override
@@ -113,6 +130,14 @@ public final class RecordedSelectionSessions implements SelectionSessions
 			public Optional<Path> record()
 			{
 				return Optional.of(file);
+			}
+
+			@Override
+			public Reserved again()
+			{
+				if (again == null)
+					return this;
+				return recorded(request, again, null);
 			}
 		};
 	}
@@ -149,7 +174,7 @@ public final class RecordedSelectionSessions implements SelectionSessions
 	 * @param request the request
 	 * @return the places, without duplicates
 	 */
-	private static List<Path> locations(SessionRequest request)
+	static List<Path> locations(SessionRequest request)
 	{
 		Set<Path> locations = new LinkedHashSet<>(request.readOnly());
 		request.evidencePrompt().ifPresent(prompt ->
@@ -169,7 +194,7 @@ public final class RecordedSelectionSessions implements SelectionSessions
 	 * @param locations the places, in a fixed order
 	 * @return the turn
 	 */
-	private static String withoutLocations(String turn, List<Path> locations)
+	static String withoutLocations(String turn, List<Path> locations)
 	{
 		Map<String, String> labels = new HashMap<>();
 		for (int i = 0; i < locations.size(); ++i)

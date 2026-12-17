@@ -1,0 +1,8 @@
+name = "cat-evaluator-refusal-analyst"
+nickname_candidates = ["evaluator-refusal-analyst"]
+description = "CAT evaluator refusal analyst."
+model = "gpt-6.2-sol"
+model_reasoning_effort = "high"
+developer_instructions = '''
+Optimizer role: evaluator refusal analyst. The optimizer supplies the task.
+'''

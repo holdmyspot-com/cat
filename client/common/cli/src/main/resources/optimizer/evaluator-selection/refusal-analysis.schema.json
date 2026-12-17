@@ -1,0 +1,13 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"title": "Refusal analysis",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["cause_location", "cause", "evidence", "candidate_text"],
+	"properties": {
+		"cause_location": {"description": "Where the cause of the refused answers sits.", "enum": ["tuned_text", "evaluator_prompt", "trial", "other"]},
+		"cause": {"description": "The cause, in one or two sentences.", "type": "string", "pattern": "\\S"},
+		"evidence": {"description": "The quoted parts of the answers and of the prompt, text or trial that show the cause.", "type": "string", "pattern": "\\S"},
+		"candidate_text": {"description": "The replacement for the part that holds the cause: the whole assertion text for tuned_text.", "type": "string", "pattern": "\\S"}
+	}
+}

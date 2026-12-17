@@ -27,7 +27,8 @@ public enum RoleAgent
 	 */
 	PROMPT_APPROACH_RANKER("prompt-approach-ranker", null),
 	/**
-	 * Writes the contract, rewrites an assertion and writes evaluator trials.
+	 * Writes the contract, writes evaluator trials, rewrites an assertion, writes altered texts and repairs an
+	 * assertion's tuned text.
 	 */
 	CONTRACT_AUTHOR("contract-author", null),
 	/**
