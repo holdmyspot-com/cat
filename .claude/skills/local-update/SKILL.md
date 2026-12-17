@@ -10,10 +10,11 @@ See LICENSE.md in the project root for license terms.
 
 # Update CAT from the local repository
 
-This skill is CAT's `update` skill with one change: the source. `update` installs a published release with the
-installer that the active plugin holds. This skill builds the checkout, then installs the tree it built with that
-tree's own installer. Everything else is the same as `update`: the way the launcher is called, the result handling, the
-refusals and the approvals. Keep the two in step. When `update` changes, change this skill the same way.
+This skill is CAT's update rule, `client/common/rules/src/main/resources/rules/include/common/cat-update.md`, with one
+change: the source. The update rule installs a published release with the installer that the active plugin holds. This
+skill builds the checkout, then installs the tree it built with that tree's own installer. Everything else is the same
+as the update rule: the way the launcher is called, the result handling, the refusals and the approvals. Keep the two
+in step. When the update rule changes, change this skill the same way.
 
 Wherever these instructions write `<h>`, write the harness the user names, `claude` or `codex`. When the user names
 none, use the harness of this session. When the user asks for both, build once, because one build writes both trees, and run steps 2 to 4 once for each.
@@ -63,7 +64,7 @@ none, use the harness of this session. When the user asks for both, build once, 
 	- Do not run `status` from the launcher of this tree: it derives its installation from where the launcher lies, and
 		this tree is not in a harness, so it manages no installation. To report which version is active, before or
 		after an install, find the installed version folder of CAT's plugin under the harness home and run `bin/installer`
-		in it, as `update` does: `<installed launcher> status --harness <h> --json`. It takes no `--home`. When no
+		in it, as the update rule does: `<installed launcher> status --harness <h> --json`. It takes no `--home`. When no
 		version folder holds a launcher, CAT's plugin is not installed for this harness, and the install in this step
 		is what installs it.
 	- Do not run the installed launcher's release-update command: it installs a published release and replaces this
