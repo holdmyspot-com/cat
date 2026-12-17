@@ -48,6 +48,10 @@ public final class HarnessRunnerBridge
 	 */
 	static final String SESSION_ID_FIELD = "session_id";
 	/**
+	 * How often the heartbeat checks for a quiet turn.
+	 */
+	private static final Duration HEARTBEAT_PERIOD = Duration.ofSeconds(1);
+	/**
 	 * How often the bridge checks a conversation for the asking session's next message.
 	 */
 	private static final Duration CONVERSATION_POLL = Duration.ofMillis(100);
@@ -890,7 +894,7 @@ public final class HarnessRunnerBridge
 			broker.onAdmission(() -> lastAdmittedAt.set(session.scope().clock().instant()));
 			if (options.resumeSlot() != null)
 				broker.endUnanswered();
-			broker.start(session.scope().heartbeatTicker());
+			broker.start(session.scope().tickerEvery(HEARTBEAT_PERIOD));
 		}
 		catch (IOException | RuntimeException e)
 		{
@@ -1303,7 +1307,7 @@ public final class HarnessRunnerBridge
 			assert session != null;
 			assert output != null;
 			ClientOutput client = new ClientOutput(session.scope(), output, session.scope().clock());
-			client.heartbeat = session.scope().heartbeatTicker().start(() ->
+			client.heartbeat = session.scope().tickerEvery(HEARTBEAT_PERIOD).start(() ->
 			{
 				try
 				{

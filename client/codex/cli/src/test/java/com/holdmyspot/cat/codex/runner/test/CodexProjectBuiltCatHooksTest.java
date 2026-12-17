@@ -23,6 +23,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -424,9 +425,9 @@ public final class CodexProjectBuiltCatHooksTest
 				}
 
 				@Override
-				protected HeartbeatTicker heartbeatTicker()
+				protected HeartbeatTicker tickerEvery(Duration period)
 				{
-					throw new AssertionError("Startup-hook inspection never starts a heartbeat");
+					throw new AssertionError("Startup-hook inspection never starts a ticker");
 				}
 			};
 		}

@@ -13,16 +13,10 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /**
- * The production {@link HarnessRunnerScope}: the system clock and a heartbeat that runs once a second on a
- * background thread.
+ * The production {@link HarnessRunnerScope}: the system clock and tickers that run on background threads.
  */
 public final class MainHarnessRunnerScope extends AbstractHarnessRunnerScope
 {
-	/**
-	 * How often the heartbeat runs each action.
-	 */
-	private static final Duration HEARTBEAT_PERIOD = Duration.ofSeconds(1);
-
 	static
 	{
 		MainHarnessRunnerScopeSecrets.setMainHarnessRunnerScopeAccess(MainHarnessRunnerScope::heartbeatEvery);
@@ -63,9 +57,9 @@ public final class MainHarnessRunnerScope extends AbstractHarnessRunnerScope
 	}
 
 	@Override
-	protected HeartbeatTicker heartbeatTicker()
+	protected HeartbeatTicker tickerEvery(Duration period)
 	{
 		ensureOpen();
-		return heartbeatEvery(HEARTBEAT_PERIOD);
+		return heartbeatEvery(period);
 	}
 }

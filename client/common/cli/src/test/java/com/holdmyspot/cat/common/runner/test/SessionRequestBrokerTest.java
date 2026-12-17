@@ -1494,7 +1494,7 @@ public final class SessionRequestBrokerTest
 			ScriptedProcess parent = new ScriptedProcess(List.of(parentTurn.withCheckpoint(_ ->
 			{
 				fixture.request("child");
-				scope.heartbeatTicker().tick();
+				scope.tickerEvery(Duration.ofSeconds(1)).tick();
 				awaitStarted(started);
 			})), new ArrayList<>());
 			String turn = "{\"type\":\"turn\",\"prompt\":\"test\"}\n";
@@ -1575,7 +1575,7 @@ public final class SessionRequestBrokerTest
 					{
 						if (checks.incrementAndGet() > 100)
 							throw new IOException("The runner did not answer the forwarded launch");
-						scope.heartbeatTicker().tick();
+						scope.tickerEvery(Duration.ofSeconds(1)).tick();
 					}, OutputStream.nullOutputStream(), new PrintWriter(errors, true)));
 			})), new ArrayList<>());
 			try (parent; Reader input = new StringReader("{\"type\":\"turn\",\"prompt\":\"test\"}\n" +

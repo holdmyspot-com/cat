@@ -3,10 +3,12 @@ package com.holdmyspot.cat.common.runner;
 import com.holdmyspot.cat.common.AbstractJvmScope;
 import com.holdmyspot.cat.common.JvmScope;
 
+import java.time.Duration;
+
 /**
  * Owns the mapper and services shared while one runner process serves requests for a harness execution.
  * <p>
- * {@link MainHarnessRunnerScope} supplies the production clock and heartbeat; tests supply their own scope.
+ * {@link MainHarnessRunnerScope} supplies the production clock and tickers; tests supply their own scope.
  */
 public abstract class AbstractHarnessRunnerScope extends AbstractJvmScope implements HarnessRunnerScope
 {
@@ -22,11 +24,14 @@ public abstract class AbstractHarnessRunnerScope extends AbstractJvmScope implem
 	}
 
 	/**
-	 * Returns the heartbeat that runs the bridge's check for a quiet turn.
+	 * Returns a ticker that runs each action once a period, such as the heartbeat that runs the bridge's check for a
+	 * quiet turn.
 	 *
-	 * @return the heartbeat
-	 *
-	 * @throws IllegalStateException if this scope is closed
+	 * @param period how often the ticker runs each action
+	 * @return the ticker
+	 * @throws NullPointerException     if {@code period} is null
+	 * @throws IllegalArgumentException if {@code period} is not positive
+	 * @throws IllegalStateException    if this scope is closed
 	 */
-	protected abstract HeartbeatTicker heartbeatTicker();
+	protected abstract HeartbeatTicker tickerEvery(Duration period);
 }

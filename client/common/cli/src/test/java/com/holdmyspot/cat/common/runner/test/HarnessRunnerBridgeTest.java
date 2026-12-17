@@ -2476,7 +2476,7 @@ public final class HarnessRunnerBridgeTest
 	private static void verifyQuietTurnReports(TestHarnessRunnerScope scope) throws IOException
 	{
 		ManualClock clock = scope.clock();
-		ManualTicker ticker = scope.heartbeatTicker();
+		ManualTicker ticker = scope.tickerEvery(Duration.ofSeconds(1));
 		CountDownLatch turnCompleted = new CountDownLatch(1);
 		Runnable quietBetweenTurns = () ->
 		{
@@ -2775,10 +2775,10 @@ public final class HarnessRunnerBridgeTest
 		}
 
 		@Override
-		protected HeartbeatTicker heartbeatTicker()
+		protected HeartbeatTicker tickerEvery(Duration period)
 		{
 			ensureOpen();
-			return inner.heartbeatTicker();
+			return inner.tickerEvery(period);
 		}
 	}
 
@@ -3122,7 +3122,7 @@ public final class HarnessRunnerBridgeTest
 						throw new IOException("The runner did not answer the launch");
 					// Each heartbeat action runs apart, so that one that waits for the bridge's output does not stop the
 					// broker from discovering the launch
-					scope.heartbeatTicker().tickApart();
+					scope.tickerEvery(Duration.ofSeconds(1)).tickApart();
 					LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(5));
 				}, OutputStream.nullOutputStream(), new PrintWriter(new StringWriter(), true));
 		}
