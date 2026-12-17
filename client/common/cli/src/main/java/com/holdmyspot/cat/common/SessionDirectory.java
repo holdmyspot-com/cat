@@ -77,6 +77,10 @@ public final class SessionDirectory
 	 */
 	public static final Path SANDBOX_PROBES = Path.of("plugins", "data", "cat-cat", "sandbox-probes");
 	private static final Pattern AGENT_ID = Pattern.compile("[A-Za-z0-9-]+");
+	/**
+	 * The name of the directory, beside the CAT session directories, that holds the project's tuning store.
+	 */
+	private static final String TUNING_STORE = "calibration";
 	private final Path projectRoot;
 	private final Path directory;
 	private final String sessionId;
@@ -353,6 +357,18 @@ public final class SessionDirectory
 	public Path campaigns()
 	{
 		return directory.resolve(CAMPAIGNS);
+	}
+
+	/**
+	 * Returns the project's tuning store, the directory beside the CAT session directories that keeps what evaluator
+	 * selection tuned for each prompt-test assertion. It belongs to the project, outlives every session and campaign,
+	 * and is never a session directory, so the sweep leaves it. This method does not create it.
+	 *
+	 * @return the directory's path
+	 */
+	public Path tuningStore()
+	{
+		return directory.resolveSibling(TUNING_STORE);
 	}
 
 	/**

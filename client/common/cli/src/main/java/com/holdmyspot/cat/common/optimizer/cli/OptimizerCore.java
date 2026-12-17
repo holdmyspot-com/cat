@@ -2180,6 +2180,24 @@ public final class OptimizerCore implements Core
 	}
 
 	/**
+	 * Returns the project's tuning store.
+	 *
+	 * @return the directory, which may not exist
+	 * @throws IOException if the session's CAT session directory cannot be opened
+	 */
+	private Path tuningStore() throws IOException
+	{
+		try
+		{
+			return scope.sessionDirectory().tuningStore();
+		}
+		catch (CommandRefusedException e)
+		{
+			throw new IOException(e.getMessage(), e);
+		}
+	}
+
+	/**
 	 * Returns the directory that holds a campaign's held-out content.
 	 *
 	 * @param id the campaign's identifier
@@ -6312,8 +6330,8 @@ public final class OptimizerCore implements Core
 		PromptTestLocations.of(contract, relativeTarget(campaign)).forEach(
 			(testId, location) -> directories.put(testId, location.directory()));
 		SelectionRun run = new SelectionRun(scope.json(), scope.fileReplacer(), scope.clock(), store, id,
-			campaignDirectory(id), DeliveredCalibration.ofProject(scope.json(), campaign.header().root(),
-			directories), ConcurrencyPolicy.selectionWindow(campaign));
+			campaignDirectory(id), tuningStore(), DeliveredCalibration.ofProject(scope.json(),
+			campaign.header().root(), directories), ConcurrencyPolicy.selectionWindow(campaign));
 		SelectionRun.Result selected = run.run(contract, author, selecting,
 			() -> fork.workspace().stage(incumbent, Set.of()), this::currentTier);
 		unfinishedSelections = selected.unfinished();

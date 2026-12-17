@@ -408,6 +408,7 @@ public final class SelectionRunTest
 	{
 		private final String campaign;
 		private final Path directory;
+		private final Path tuningStore;
 		private final Path project;
 		private final FileCampaignStore store;
 		private final Contract contract;
@@ -470,7 +471,26 @@ public final class SelectionRunTest
 		Rig(Path root, SelectionScript script, String campaign, AssertionEvaluatorTiers tiers, List<PromptTest> tests,
 			int window) throws IOException
 		{
+			this(root, script, campaign, tiers, tests, window, root.resolve("tuning"));
+		}
+
+		/**
+		 * Creates the rig.
+		 *
+		 * @param root        an existing directory that holds the campaign
+		 * @param script      the sessions of the harness's evaluator
+		 * @param campaign    the campaign's identifier
+		 * @param tiers       resolves the harness's assertion evaluator agents
+		 * @param tests       the contract's prompt tests
+		 * @param window      the most sessions that run at once
+		 * @param tuningStore the project's tuning store, which another rig may share
+		 * @throws IOException if a directory cannot be created
+		 */
+		Rig(Path root, SelectionScript script, String campaign, AssertionEvaluatorTiers tiers, List<PromptTest> tests,
+			int window, Path tuningStore) throws IOException
+		{
 			this.campaign = campaign;
+			this.tuningStore = tuningStore;
 			this.tiers = tiers;
 			this.window = window;
 			Path campaigns = Files.createDirectory(root.resolve("campaigns"));
@@ -512,7 +532,7 @@ public final class SelectionRunTest
 			harnesses.put(Harness.CLAUDE, new SelectionHarness(harness.name(), harness.protocol(), harness.evaluator(),
 				harness.tiers(), sessions));
 			return new SelectionRun(fixture.json, Yielding.fileReplacer(), fixture.clock, store, campaign, directory,
-				delivered, window).
+				tuningStore, delivered, window).
 				run(contract, sessions, harnesses, () -> project, (_, agent) ->
 			{
 				try

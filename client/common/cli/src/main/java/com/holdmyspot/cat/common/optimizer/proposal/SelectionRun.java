@@ -66,6 +66,8 @@ public final class SelectionRun
 	private final CampaignStore store;
 	private final String campaignId;
 	private final Path directory;
+	@SuppressWarnings("PMD.UnusedPrivateField")
+	private final Path tuningStore;
 	private final DeliveredCalibration delivered;
 	private final int window;
 
@@ -196,6 +198,7 @@ public final class SelectionRun
 	 * @param store      stores the tuned-assertion caches
 	 * @param campaignId the campaign's identifier
 	 * @param directory  the campaign's directory, which holds its recorded selections and the staging of each assertion
+	 * @param tuningStore the project's tuning store, the directory that keeps the tuned assertions of every campaign
 	 * @param delivered  the caches that the project delivered, which an assertion starts from when the campaign's
 	 *                   store holds none for it
 	 * @param window     the most sessions that run at once, across every assertion
@@ -203,7 +206,7 @@ public final class SelectionRun
 	 * @throws IllegalArgumentException if {@code window} is not positive
 	 */
 	public SelectionRun(JsonMapper json, FileReplacer replacer, Clock clock, CampaignStore store, String campaignId,
-		Path directory, DeliveredCalibration delivered, int window)
+		Path directory, Path tuningStore, DeliveredCalibration delivered, int window)
 	{
 		requireThat(json, "json").isNotNull();
 		requireThat(replacer, "replacer").isNotNull();
@@ -211,6 +214,7 @@ public final class SelectionRun
 		requireThat(store, "store").isNotNull();
 		requireThat(campaignId, "campaignId").isNotBlank();
 		requireThat(directory, "directory").isNotNull();
+		requireThat(tuningStore, "tuningStore").isNotNull();
 		requireThat(delivered, "delivered").isNotNull();
 		requireThat(window, "window").isPositive();
 		this.json = json;
@@ -219,6 +223,7 @@ public final class SelectionRun
 		this.store = store;
 		this.campaignId = campaignId;
 		this.directory = directory;
+		this.tuningStore = tuningStore;
 		this.delivered = delivered;
 		this.window = window;
 	}
