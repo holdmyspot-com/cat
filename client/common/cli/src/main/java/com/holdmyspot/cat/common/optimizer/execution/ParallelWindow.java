@@ -11,6 +11,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Predicate;
 
 /**
  * Runs independent pieces of work side by side, at most {@link #size()} of them at once across every caller of the
@@ -75,6 +76,20 @@ public final class ParallelWindow
 		requireThat(size, "size").isPositive();
 		this.size = size;
 		this.permits = new Semaphore(size, true);
+	}
+
+	/**
+	 * Creates a window that a failure can stop.
+	 *
+	 * @param size  the most pieces of work that run at once
+	 * @param halts decides whether a failure of a piece of work stops the window
+	 * @throws NullPointerException     if {@code halts} is null
+	 * @throws IllegalArgumentException if {@code size} is not positive
+	 */
+	public ParallelWindow(int size, Predicate<? super IOException> halts)
+	{
+		this(size);
+		requireThat(halts, "halts").isNotNull();
 	}
 
 	/**

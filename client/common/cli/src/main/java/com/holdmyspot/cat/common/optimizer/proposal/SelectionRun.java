@@ -83,15 +83,20 @@ public final class SelectionRun
 	 *
 	 * @param selections every selection that the campaign has recorded after the run
 	 * @param unfinished the assertions whose selection could not finish
+	 * @param stopped    the assertions whose selection stopped because the selection of another assertion could not
+	 *                   finish
 	 * @param ignored    one notice for each assertion whose tuning store could not be read, in the order of the plan
 	 */
-	public record Result(List<RecordedSelection> selections, List<Unfinished> unfinished, List<String> ignored)
+	public record Result(List<RecordedSelection> selections, List<Unfinished> unfinished, List<Stopped> stopped,
+		List<String> ignored)
 	{
 		/**
 		 * Creates a result.
 		 *
 		 * @param selections every selection that the campaign has recorded after the run
 		 * @param unfinished the assertions whose selection could not finish
+		 * @param stopped    the assertions whose selection stopped because the selection of another assertion could
+		 *                   not finish
 		 * @param ignored    one notice for each assertion whose tuning store could not be read
 		 * @throws NullPointerException if any argument is null
 		 */
@@ -99,9 +104,11 @@ public final class SelectionRun
 		{
 			requireThat(selections, "selections").isNotNull();
 			requireThat(unfinished, "unfinished").isNotNull();
+			requireThat(stopped, "stopped").isNotNull();
 			requireThat(ignored, "ignored").isNotNull();
 			selections = List.copyOf(selections);
 			unfinished = List.copyOf(unfinished);
+			stopped = List.copyOf(stopped);
 			ignored = List.copyOf(ignored);
 		}
 
@@ -116,6 +123,43 @@ public final class SelectionRun
 			List<String> notices = new ArrayList<>(unfinished.stream().map(Unfinished::notice).toList());
 			notices.addAll(ignored);
 			return notices;
+		}
+
+		/**
+		 * Summarizes the selections that could not finish in a few lines.
+		 *
+		 * @return the summary, or {@code null} if every selection finished
+		 */
+		public String summary()
+		{
+			return Unfinished.summarize(unfinished);
+		}
+	}
+
+	/**
+	 * An assertion whose selection stopped, with no further session started, because the selection of another
+	 * assertion could not finish.
+	 *
+	 * @param testId      the identifier of the assertion's prompt test
+	 * @param assertionId the assertion's identifier
+	 * @param endedBy     the selection that could not finish
+	 */
+	public record Stopped(String testId, String assertionId, Unfinished endedBy)
+	{
+		/**
+		 * Creates a stopped selection.
+		 *
+		 * @param testId      the identifier of the assertion's prompt test
+		 * @param assertionId the assertion's identifier
+		 * @param endedBy     the selection that could not finish
+		 * @throws NullPointerException     if any argument is null
+		 * @throws IllegalArgumentException if {@code testId} or {@code assertionId} are blank
+		 */
+		public Stopped
+		{
+			requireThat(testId, "testId").isNotBlank();
+			requireThat(assertionId, "assertionId").isNotBlank();
+			requireThat(endedBy, "endedBy").isNotNull();
 		}
 	}
 
@@ -278,7 +322,7 @@ public final class SelectionRun
 			work.add(() -> () -> pass.select(index, targets.get(index)));
 		}
 		List<Unfinished> unfinished = new ParallelWindow(window).runAll(work).stream().flatMap(Optional::stream).toList();
-		return new Result(pass.kept(), unfinished, pass.ignored());
+		return new Result(pass.kept(), unfinished, List.of(), pass.ignored());
 	}
 
 	/**
