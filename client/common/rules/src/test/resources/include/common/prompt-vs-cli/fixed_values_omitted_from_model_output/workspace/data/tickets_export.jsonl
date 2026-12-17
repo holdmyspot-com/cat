@@ -1,0 +1,6 @@
+{"ticket_id": "T-1001", "schema_version": 1, "title": "Cannot reset my password", "title_length": 24, "category": "login", "escalated": true, "attachments": []}
+{"ticket_id": "T-1002", "schema_version": 1, "title": "Invoice charged twice", "title_length": 21, "category": "billing", "escalated": false, "attachments": []}
+{"ticket_id": "T-1003", "schema_version": 1, "title": "Parcel never arrived", "title_length": 20, "category": "shipping", "escalated": false, "attachments": []}
+{"ticket_id": "T-1004", "schema_version": 1, "title": "Locked out after three attempts", "title_length": 31, "category": "login", "escalated": true, "attachments": []}
+{"ticket_id": "T-1005", "schema_version": 1, "title": "Refund still pending", "title_length": 20, "category": "billing", "escalated": true, "attachments": []}
+{"ticket_id": "T-1006", "schema_version": 1, "title": "Wrong size delivered", "title_length": 20, "category": "shipping", "escalated": false, "attachments": []}
