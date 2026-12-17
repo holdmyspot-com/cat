@@ -30,6 +30,12 @@ final class SelectionScript implements SelectionSessions
 	private static final Pattern REPLACEMENT = Pattern.compile("class is `([^`]+)` and its kind is `([^`]+)`");
 	private static final String ALTERED_REQUEST = "altered text for each condition";
 	private static final Pattern ALTERED = Pattern.compile("Altered condition (\\d+) of version (\\d+)");
+	private static final String REPAIR_REQUEST = "### Refusal analysis";
+	/**
+	 * The verdict that makes an assertion evaluator answer with the identifier of the assertion's requirement in place of
+	 * the assertion's, which CAT refuses.
+	 */
+	static final String REFUSED = "refused";
 
 	/**
 	 * What an assertion evaluator session is asked.
@@ -97,6 +103,23 @@ final class SelectionScript implements SelectionSessions
 	}
 
 	/**
+	 * Decides the final message of a session of the evaluator refusal analyst or of the contract author's assertion
+	 * repair.
+	 */
+	@FunctionalInterface
+	interface Answerer
+	{
+		/**
+		 * Returns the session's final message.
+		 *
+		 * @param turn   the session's turn
+		 * @param number how many sessions of the same job ran before it
+		 * @return the message
+		 */
+		String message(String turn, int number);
+	}
+
+	/**
 	 * Decides the contract author's rewrite.
 	 */
 	@FunctionalInterface
@@ -139,6 +162,10 @@ final class SelectionScript implements SelectionSessions
 	private int assertionCertifications;
 	private int tunings;
 	private int replacements;
+	private Answerer analyst = (_, _) -> analysis("evaluator_prompt");
+	private Answerer repairer = (turn, _) -> repair(turn);
+	private int analyses;
+	private int repairs;
 
 	/**
 	 * Creates a script.
@@ -216,6 +243,65 @@ final class SelectionScript implements SelectionSessions
 	}
 
 	/**
+	 * Decides the final message of each session of the evaluator refusal analyst. Unless it is set, the analyst finds the
+	 * cause in the evaluator's prompt.
+	 *
+	 * @param answers decides each message
+	 * @return this script
+	 */
+	SelectionScript analyzing(Answerer answers)
+	{
+		analyst = answers;
+		return this;
+	}
+
+	/**
+	 * Decides the final message of each assertion repair session. Unless it is set, the repair writes the text
+	 * {@code The answer has at most 3 sentences, version N.}, where N is one more than the version of the text that it
+	 * repairs.
+	 *
+	 * @param answers decides each message
+	 * @return this script
+	 */
+	SelectionScript repairing(Answerer answers)
+	{
+		repairer = answers;
+		return this;
+	}
+
+	/**
+	 * Returns an analysis that finds the cause of a refused answer at a place.
+	 *
+	 * @param location the place, as the analysis names it
+	 * @return the analyst's final message
+	 */
+	String analysis(String location)
+	{
+		return fixture.json.writeValueAsString(fixture.json.createObjectNode().
+			put("cause_location", location).
+			put("cause", "The evaluator answered with the requirement's identifier.").
+			put("evidence", "The refused answer's item has the id 'explain_briefly'.").
+			put("candidate_text", "Show the assertion's identifier alone."));
+	}
+
+	/**
+	 * Returns the assertion repair that writes the next version of the text that a repair session repairs.
+	 *
+	 * @param turn the repair session's turn
+	 * @return the session's final message
+	 */
+	String repair(String turn)
+	{
+		Matcher text = VERSION.matcher(turn);
+		int version = 0;
+		if (text.find())
+			version = Integer.parseInt(text.group(1));
+		return fixture.json.writeValueAsString(fixture.json.createObjectNode().
+			put("assertion_text", "The answer has at most 3 sentences, version " + (version + 1) + ".").
+			put("reason", "The text no longer leaves room for another identifier."));
+	}
+
+	/**
 	 * Returns the number of rewrite sessions.
 	 *
 	 * @return the number
@@ -270,7 +356,20 @@ final class SelectionScript implements SelectionSessions
 		{
 			case EVALUATOR_TRIALS_AUTHOR -> author(turn);
 			case EVALUATOR -> evaluate(request, turn);
-			case ASSERTION_REWRITER -> rewrite(turn);
+			case ASSERTION_REWRITER ->
+			{
+				if (!turn.contains(REPAIR_REQUEST))
+					yield rewrite(turn);
+				int number = repairs;
+				repairs += 1;
+				yield SelectionFixture.completed(repairer.message(turn, number));
+			}
+			case EVALUATOR_REFUSAL_ANALYST ->
+			{
+				int number = analyses;
+				analyses += 1;
+				yield SelectionFixture.completed(analyst.message(turn, number));
+			}
 			default -> throw new AssertionError("Unexpected session: " + request.role());
 		};
 	}
@@ -327,8 +426,7 @@ final class SelectionScript implements SelectionSessions
 			version = Integer.parseInt(text.group(1));
 		String model = request.profile().model();
 		int session = evaluations.merge(model + "/" + number + "/" + version, 1, Integer::sum) - 1;
-		return SelectionFixture.completed(fixture.verdictMessage(
-			evaluator.verdict(new Evaluation(model, number, version, session))));
+		return SelectionFixture.completed(message(evaluator.verdict(new Evaluation(model, number, version, session))));
 	}
 
 	/**
@@ -368,8 +466,25 @@ final class SelectionScript implements SelectionSessions
 		Matcher altered = ALTERED.matcher(turn);
 		if (!altered.find())
 			throw new AssertionError("The evaluator request holds no altered text: " + turn);
-		return SelectionFixture.completed(fixture.verdictMessage(altering.verdict(new AlteredEvaluation(
+		return SelectionFixture.completed(message(altering.verdict(new AlteredEvaluation(
 			request.profile().model(), Integer.parseInt(trial.group(1)), Integer.parseInt(altered.group(1))))));
+	}
+
+	/**
+	 * Returns an assertion evaluator's final message.
+	 *
+	 * @param verdict {@code pass}, {@code fail} or {@link #REFUSED}
+	 * @return the message, which for {@link #REFUSED} decides the requirement's identifier in place of the assertion's
+	 */
+	private String message(String verdict)
+	{
+		if (!verdict.equals(REFUSED))
+			return fixture.verdictMessage(verdict);
+		ObjectNode item = fixture.json.createObjectNode().put("id", fixture.requirement.id()).put("verdict", "pass").
+			put("rationale", "The evidence decides it.").putNull("behavior");
+		ObjectNode message = fixture.json.createObjectNode();
+		message.putArray("assertions").add(item);
+		return fixture.json.writeValueAsString(message);
 	}
 
 	/**

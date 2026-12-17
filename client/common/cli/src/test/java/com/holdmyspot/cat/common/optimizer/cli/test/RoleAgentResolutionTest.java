@@ -35,7 +35,7 @@ public final class RoleAgentResolutionTest
 	}
 
 	/**
-	 * Returns the nine role agents with the model and effort that a runner prints for each.
+	 * Returns the ten role agents with the model and effort that a runner prints for each.
 	 *
 	 * @return the agent's name, model and effort in each row
 	 */
@@ -52,7 +52,8 @@ public final class RoleAgentResolutionTest
 				{"trial-failure-classifier-high", "sonnet", "high"},
 				{"prompt-approach-ranker", "haiku", "medium"},
 				{"contract-author", "sonnet", "high"},
-				{"prompt-author", "sonnet", "high"}
+				{"prompt-author", "sonnet", "high"},
+				{"evaluator-refusal-analyst", "sonnet", "high"}
 			};
 	}
 

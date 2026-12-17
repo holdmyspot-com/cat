@@ -112,6 +112,48 @@ public final class RecordedSelectionSessionsTest
 	}
 
 	/**
+	 * Asking a session again records the second answer next to the first, under the first record's name with
+	 * {@code .again} before its extension, takes no place among the sessions of the same request, and a restart replays
+	 * both answers.
+	 *
+	 * @throws IOException          if the test directory cannot be created
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void askingAgainTakesNoPlace() throws IOException, InterruptedException
+	{
+		// Requirement: R-I212
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path journal = cleanup.add(Files.createTempDirectory("journal"));
+			AtomicInteger count = new AtomicInteger();
+			RecordedSelectionSessions first = new RecordedSelectionSessions(json, Yielding.fileReplacer(), journal,
+				request -> completed("answer " + count.incrementAndGet()));
+			SessionRequest request = request("Decide the assertion.");
+			SelectionSessions.Reserved refused = first.reserve(request);
+			refused.run();
+			SelectionSessions.Reserved again = refused.again();
+			again.run();
+			first.run(request);
+			Path record = refused.record().orElseThrow();
+			String name = record.getFileName().toString();
+			requireThat(again.record().orElseThrow(), "again").isEqualTo(record.resolveSibling(
+				name.substring(0, name.length() - ".json".length()) + ".again.json"));
+			requireThat(name, "first").endsWith("-0.json");
+
+			RecordedSelectionSessions restarted = new RecordedSelectionSessions(json, Yielding.fileReplacer(),
+				journal, session ->
+				{
+					throw new AssertionError("A completed session ran again");
+				});
+			SelectionSessions.Reserved replayed = restarted.reserve(request);
+			requireThat(responses(replayed.run()), "replayedFirst").isEqualTo(List.of(List.of("answer 1")));
+			requireThat(responses(replayed.again().run()), "replayedAgain").isEqualTo(List.of(List.of("answer 2")));
+			requireThat(responses(restarted.run(request)), "replayedSecond").isEqualTo(List.of(List.of("answer 3")));
+		}
+	}
+
+	/**
 	 * A session that did not complete is not recorded, so a restart runs it again, and a request that differs from the
 	 * recorded ones runs.
 	 *

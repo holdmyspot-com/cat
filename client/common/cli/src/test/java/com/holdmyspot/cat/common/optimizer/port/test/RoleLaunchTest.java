@@ -74,6 +74,9 @@ public final class RoleLaunchTest
 		expected.put(SessionRole.EVALUATOR_TRIALS_AUTHOR, contractAuthor);
 		expected.put(SessionRole.ASSERTION_REWRITER, contractAuthor);
 		expected.put(SessionRole.ALTERED_TEXT_AUTHOR, contractAuthor);
+		// Requirement: R-I213
+		expected.put(SessionRole.EVALUATOR_REFUSAL_ANALYST,
+			new RoleAgentResolution("evaluator-refusal-analyst", "model-f", "high"));
 		for (RoleAgentResolution agent : new LinkedHashSet<>(expected.values()))
 			agents.define(agent);
 		SessionPort port = new ExtraPermissionSessions(sessions, ExtraPermissions.NONE, agents);

@@ -739,9 +739,11 @@ public final class SelectionRunTest
 	}
 
 	/**
-	 * When CAT refuses the evaluator's verdict in the selection of one assertion, no further session of any other
-	 * assertion starts: the session of the second assertion that runs at that moment finishes and is recorded, and the
-	 * second and third assertions are reported as stopped by the first one instead of as unable to finish.
+	 * When CAT refuses the evaluator's verdict in the selection of one assertion, asks once more, is refused again and
+	 * the analysis of the refusals finds the cause outside the assertion's tuned text, no further session of any other
+	 * assertion starts: the session of the second assertion that runs at that moment finishes and is recorded, the
+	 * second and third assertions are reported as stopped by the first one instead of as unable to finish, and the
+	 * analysis is kept in the campaign's directory.
 	 *
 	 * @throws IOException          if a directory cannot be used
 	 * @throws InterruptedException if the test is interrupted
@@ -772,6 +774,8 @@ public final class SelectionRunTest
 			requireThat(result.selections(), "selections").isEmpty();
 			requireThat(overlap.later(), "laterSessions").isEqualTo(0);
 			requireThat(records(rig, tests.get(1), "author").size(), "secondRecorded").isEqualTo(1);
+			// Requirement: R-I213
+			requireThat(analysis(rig, tests.getFirst()), "analysis").isRegularFile();
 		}
 	}
 
@@ -844,7 +848,8 @@ public final class SelectionRunTest
 
 	/**
 	 * The summary that a run gives when it ends awaiting the user names the selection that could not finish, the
-	 * record of the session whose verdict CAT refused, and the selections that stopped because of it.
+	 * analysis of the refused verdicts, and the selections that stopped because of it, and the selection's notice names
+	 * the analysis and the record of the last session whose verdict CAT refused.
 	 *
 	 * @throws IOException          if a directory cannot be used
 	 * @throws InterruptedException if the test is interrupted
@@ -865,13 +870,19 @@ public final class SelectionRunTest
 
 			SelectionRun.Result result = rig.run(overlap, overlap.delivered());
 
-			List<Path> refused = records(rig, tests.getFirst(), "claude");
-			requireThat(refused.size(), "refusedRecords").isEqualTo(1);
-			String record = refused.getFirst().getFileName().toString();
+			// Requirement: R-I212
+			List<Path> refused = records(rig, tests.getFirst(), "claude").stream().sorted().toList();
+			requireThat(refused.size(), "refusedRecords").isEqualTo(2);
+			Path again = refused.stream().filter(file -> file.getFileName().toString().endsWith(".again.json")).
+				findFirst().orElseThrow();
+			// Requirement: R-I213
+			Path analysis = analysis(rig, tests.getFirst());
 			requireThat(result.summary(), "summary").isNotNull().
-				contains("`" + tests.getFirst().id() + "` / `" + SelectionFixture.ASSERTION_ID + "`").contains(record).
+				contains("`" + tests.getFirst().id() + "` / `" + SelectionFixture.ASSERTION_ID + "`").
+				contains(analysis.getFileName().toString()).
 				contains("`" + tests.get(1).id() + "`").contains("`" + tests.get(2).id() + "`").contains("stopped");
-			requireThat(result.unfinished().getFirst().notice(), "notice").contains(refused.getFirst().toString());
+			requireThat(result.unfinished().getFirst().notice(), "notice").contains(again.toString()).
+				contains(analysis.toString());
 			String second = "`" + tests.get(1).id() + "` / `" + SelectionFixture.ASSERTION_ID + "`";
 			requireThat(result.notices().get(1), "stoppedNotice").contains(second).
 				contains("`" + tests.getFirst().id() + "`").contains("stopped").
@@ -892,6 +903,19 @@ public final class SelectionRunTest
 		ObjectNode message = fixture.json.createObjectNode();
 		message.putArray("assertions").add(item);
 		return fixture.json.writeValueAsString(message);
+	}
+
+	/**
+	 * Returns the first analysis of the refused verdicts of one assertion's selection on the harness {@code claude}.
+	 *
+	 * @param rig  the campaign
+	 * @param test the assertion's prompt test
+	 * @return the analysis file
+	 */
+	private static Path analysis(Rig rig, PromptTest test)
+	{
+		return rig.directory.resolve("refusal-analyses").resolve(test.id()).resolve(SelectionFixture.ASSERTION_ID).
+			resolve("refusal-analysis-claude-1.json");
 	}
 
 	/**

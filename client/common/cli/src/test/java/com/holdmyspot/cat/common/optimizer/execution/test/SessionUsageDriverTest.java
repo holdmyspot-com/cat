@@ -128,7 +128,8 @@ public final class SessionUsageDriverTest
 				case TRIAL, EVALUATOR -> requireThat(trialStages, "trialStages").contains(record.stage());
 				case TRIAL_FAILURE_CLASSIFIER, PROMPT_APPROACH_RANKER, PROMPT_AUTHOR ->
 					requireThat(record.stage(), "stage(" + role + ")").isEqualTo(OptimizationStage.DEVELOPMENT);
-				case CONTRACT_AUTHOR, EVALUATOR_TRIALS_AUTHOR, ASSERTION_REWRITER, ALTERED_TEXT_AUTHOR ->
+				case CONTRACT_AUTHOR, EVALUATOR_TRIALS_AUTHOR, ASSERTION_REWRITER, ALTERED_TEXT_AUTHOR,
+					EVALUATOR_REFUSAL_ANALYST ->
 					throw new AssertionError("The driver started a " + role.label() + " session");
 			}
 		}

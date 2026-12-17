@@ -60,7 +60,9 @@ public final class RoleAgentLaunchTest
 				{SessionRole.CONTRACT_AUTHOR, new RoleAgentResolution("contract-author", "sonnet", "high")},
 				{SessionRole.EVALUATOR_TRIALS_AUTHOR, new RoleAgentResolution("contract-author", "sonnet", "high")},
 				{SessionRole.ASSERTION_REWRITER, new RoleAgentResolution("contract-author", "sonnet", "high")},
-				{SessionRole.ALTERED_TEXT_AUTHOR, new RoleAgentResolution("contract-author", "sonnet", "high")}
+				{SessionRole.ALTERED_TEXT_AUTHOR, new RoleAgentResolution("contract-author", "sonnet", "high")},
+				{SessionRole.EVALUATOR_REFUSAL_ANALYST,
+					new RoleAgentResolution("evaluator-refusal-analyst", "sonnet", "high")}
 			};
 	}
 

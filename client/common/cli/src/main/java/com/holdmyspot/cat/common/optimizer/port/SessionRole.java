@@ -45,7 +45,12 @@ public enum SessionRole
 	 * Writes, for each condition of one tuned assertion text, an altered text with that condition removed or negated,
 	 * from that text with its requirement and evidence scope alone.
 	 */
-	ALTERED_TEXT_AUTHOR;
+	ALTERED_TEXT_AUTHOR,
+	/**
+	 * Finds where the cause of an assertion evaluator's answer that CAT refused lies, from the refused answers, the
+	 * evaluator's prompt, the assertion and the test case, and proposes a change there.
+	 */
+	EVALUATOR_REFUSAL_ANALYST;
 
 	/**
 	 * Returns the role's name as the token usage profile spells it.

@@ -41,6 +41,18 @@ public interface SelectionSessions
 		{
 			return Optional.empty();
 		}
+
+		/**
+		 * Returns the session that asks the same request once more, after CAT refused this session's answer. It takes
+		 * no place among the sessions of the same request, so asking again moves no other session. The default runs the
+		 * request again and records nothing.
+		 *
+		 * @return the session that asks again
+		 */
+		default Reserved again()
+		{
+			return this;
+		}
 	}
 
 	/**

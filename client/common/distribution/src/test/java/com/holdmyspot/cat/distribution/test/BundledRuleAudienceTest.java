@@ -996,7 +996,7 @@ public final class BundledRuleAudienceTest
 			List<String> routed = new ArrayList<>();
 			typeFamilies.values().forEach(routed::addAll);
 			for (String family : List.of("assertion-linter", "trial-failure-classifier", "prompt-approach-ranker",
-				"contract-author", "prompt-author"))
+				"contract-author", "prompt-author", "evaluator-refusal-analyst"))
 			{
 				requireThat(routed, harness + "RoutedFamilies").doesNotContain(family);
 			}
@@ -1004,7 +1004,7 @@ public final class BundledRuleAudienceTest
 				isEqualTo(new TreeSet<>(shippedTiers(harness, extension).keySet()));
 			for (String role : List.of("assertion-linter-low", "assertion-linter-medium", "assertion-linter-high",
 				"trial-failure-classifier-low", "trial-failure-classifier-medium", "trial-failure-classifier-high",
-				"prompt-approach-ranker", "contract-author", "prompt-author"))
+				"prompt-approach-ranker", "contract-author", "prompt-author", "evaluator-refusal-analyst"))
 			{
 				requireThat(BundledRuleAudienceTest.class.getClassLoader().getResource("agents/" + role + extension),
 					harness + "." + role).isNotNull();

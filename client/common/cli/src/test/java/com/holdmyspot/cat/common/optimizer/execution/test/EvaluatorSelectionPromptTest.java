@@ -49,7 +49,9 @@ public final class EvaluatorSelectionPromptTest
 			{
 				{"/optimizer/evaluator-selection/evaluator-trials.md"},
 				{"/optimizer/evaluator-selection/assertion-rewrite.md"},
-				{"/optimizer/evaluator-selection/altered-texts.md"}
+				{"/optimizer/evaluator-selection/altered-texts.md"},
+				{"/optimizer/evaluator-selection/refusal-analysis.md"},
+				{"/optimizer/evaluator-selection/assertion-repair.md"}
 			};
 	}
 
@@ -64,6 +66,8 @@ public final class EvaluatorSelectionPromptTest
 	{
 		// Requirement: R-L26
 		// Requirement: R-L35
+		// Requirement: R-I213
+		// Requirement: R-I214
 		String text = PromptTemplate.load(resource).text();
 		requireThat(text, resource).doesNotContain("Design Goals").contains("Read no file, change no file and run no " +
 			"command");

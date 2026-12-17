@@ -208,7 +208,7 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 			case TRIAL -> part;
 			case EVALUATOR -> Part.HELD_OUT;
 			case TRIAL_FAILURE_CLASSIFIER, PROMPT_APPROACH_RANKER, PROMPT_AUTHOR, CONTRACT_AUTHOR, EVALUATOR_TRIALS_AUTHOR,
-				ASSERTION_REWRITER, ALTERED_TEXT_AUTHOR -> Part.DEVELOPMENT;
+				ASSERTION_REWRITER, ALTERED_TEXT_AUTHOR, EVALUATOR_REFUSAL_ANALYST -> Part.DEVELOPMENT;
 		};
 		if (part != rolePart)
 			throw new IllegalArgumentException("A " + role + " session reads the " + rolePart + " part, not " + part);

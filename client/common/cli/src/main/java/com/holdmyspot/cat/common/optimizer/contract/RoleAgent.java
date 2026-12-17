@@ -33,7 +33,11 @@ public enum RoleAgent
 	/**
 	 * Edits a copy of the working candidate in response to failure evidence.
 	 */
-	PROMPT_AUTHOR("prompt-author", null);
+	PROMPT_AUTHOR("prompt-author", null),
+	/**
+	 * Finds where the cause of an assertion evaluator's answer that CAT refused lies.
+	 */
+	EVALUATOR_REFUSAL_ANALYST("evaluator-refusal-analyst", null);
 
 	private final String agentPrefix;
 	private final AgentTier defaultTier;

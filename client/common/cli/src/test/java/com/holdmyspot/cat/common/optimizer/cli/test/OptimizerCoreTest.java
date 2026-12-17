@@ -1382,7 +1382,7 @@ public final class OptimizerCoreTest
 	{
 		return switch (request.role())
 		{
-			case ALTERED_TEXT_AUTHOR, ASSERTION_REWRITER -> true;
+			case ALTERED_TEXT_AUTHOR, ASSERTION_REWRITER, EVALUATOR_REFUSAL_ANALYST -> true;
 			case EVALUATOR_TRIALS_AUTHOR -> request.turns().getFirst().contains("### Assertion");
 			case EVALUATOR -> EvaluatorSelectionScript.decidesTrial(request.turns().getFirst());
 			default -> false;
@@ -2036,7 +2036,8 @@ public final class OptimizerCoreTest
 				SessionRole.EVALUATOR_TRIALS_AUTHOR, "contract-author", SessionRole.ASSERTION_REWRITER, "contract-author",
 				SessionRole.ALTERED_TEXT_AUTHOR, "contract-author", SessionRole.PROMPT_AUTHOR, "prompt-author",
 				SessionRole.PROMPT_APPROACH_RANKER, "prompt-approach-ranker",
-				SessionRole.TRIAL_FAILURE_CLASSIFIER, "trial-failure-classifier-low");
+				SessionRole.TRIAL_FAILURE_CLASSIFIER, "trial-failure-classifier-low",
+				SessionRole.EVALUATOR_REFUSAL_ANALYST, "evaluator-refusal-analyst");
 			for (String agent : new HashSet<>(agents.values()))
 				repository.scope().roleAgents().define(new RoleAgentResolution(agent, agent + "-model", agent + "-effort"));
 
@@ -3038,7 +3039,7 @@ public final class OptimizerCoreTest
 				yield new SessionResult.Completed(transcript, List.of(List.of(selecting.author(request.turns().getFirst()))),
 					effects, initialProject, "model", null, null, List.of(), "CLAUDE.md", List.of());
 			}
-			case ASSERTION_REWRITER ->
+			case ASSERTION_REWRITER, EVALUATOR_REFUSAL_ANALYST ->
 				new SessionResult.Failed("Evaluator selection is not scripted in this fixture", List.of());
 		};
 		AtomicReference<SessionScript> sessions = new AtomicReference<>();
@@ -4231,7 +4232,8 @@ public final class OptimizerCoreTest
 			requireThat(roles.getFirst(), "firstRole").isEqualTo(SessionRole.CONTRACT_AUTHOR);
 			requireThat(roles.subList(1, roles.size()).stream().
 				allMatch(role -> role == SessionRole.TRIAL || role == SessionRole.EVALUATOR ||
-					role == SessionRole.EVALUATOR_TRIALS_AUTHOR || role == SessionRole.ALTERED_TEXT_AUTHOR),
+					role == SessionRole.EVALUATOR_TRIALS_AUTHOR || role == SessionRole.ALTERED_TEXT_AUTHOR ||
+					role == SessionRole.EVALUATOR_REFUSAL_ANALYST),
 				"pilotAndSelectionRoles").isTrue();
 			List<SessionRequest> trials = repository.sessions().developmentTrials();
 			requireThat(trials.size(), "trials").isEqualTo(3 * GuardPilot.TRIALS);
@@ -4605,7 +4607,7 @@ public final class OptimizerCoreTest
 			{
 				SessionRole role = request.role();
 				return role == SessionRole.EVALUATOR_TRIALS_AUTHOR || role == SessionRole.ALTERED_TEXT_AUTHOR ||
-					role == SessionRole.ASSERTION_REWRITER ||
+					role == SessionRole.ASSERTION_REWRITER || role == SessionRole.EVALUATOR_REFUSAL_ANALYST ||
 					(role == SessionRole.EVALUATOR && EvaluatorSelectionScript.decidesTrial(request.turns().getFirst()));
 			}).count();
 			requireThat(selectionSessions, "selectionSessions").isGreaterThan(0L);

@@ -26,7 +26,7 @@ public final class CodexShippedAgentsTest
 	 * The optimizer roles that have one agent each, with no tier suffix, and the model that each agent selects.
 	 */
 	private static final Map<String, String> SINGLE_TIER_MODELS = Map.of("prompt-approach-ranker", "gpt-6-luna",
-		"contract-author", "gpt-6.2-sol", "prompt-author", "gpt-6.2-sol");
+		"contract-author", "gpt-6.2-sol", "prompt-author", "gpt-6.2-sol", "evaluator-refusal-analyst", "gpt-6.2-sol");
 
 	/**
 	 * Creates the test.

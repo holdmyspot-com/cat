@@ -107,8 +107,8 @@ public final class AgentBindingsTest
 	/**
 	 * Verifies that each harness's role agents bind their own models and efforts: the three tiers of the assertion
 	 * linter and of the trial failure classifier bind the profile that the same executor tier does, the prompt approach
-	 * ranker binds the low tier's profile, and the contract author and the prompt author bind the high tier's, with no
-	 * role agent reading an executor definition.
+	 * ranker binds the low tier's profile, and the contract author, the prompt author and the evaluator refusal analyst
+	 * bind the high tier's, with no role agent reading an executor definition.
 	 *
 	 * @throws IOException if an agent definition cannot be read
 	 */
@@ -130,7 +130,8 @@ public final class AgentBindingsTest
 		}
 		requireBinding("prompt-approach-ranker.md", claude.get("low"));
 		requireBinding("prompt-approach-ranker.toml", codex.get("low"));
-		for (String role : List.of("contract-author", "prompt-author"))
+		// Requirement: R-I213
+		for (String role : List.of("contract-author", "prompt-author", "evaluator-refusal-analyst"))
 		{
 			requireBinding(role + ".md", claude.get("high"));
 			requireBinding(role + ".toml", codex.get("high"));

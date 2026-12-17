@@ -1234,7 +1234,8 @@ public final class DriverHarness
 			case PROMPT_APPROACH_RANKER -> rankings.apply(request);
 			case PROMPT_AUTHOR -> promptAuthors.apply(request);
 			case CONTRACT_AUTHOR -> contractAuthors.apply(request);
-			case EVALUATOR_TRIALS_AUTHOR, ASSERTION_REWRITER, ALTERED_TEXT_AUTHOR -> throw new AssertionError(
+			case EVALUATOR_TRIALS_AUTHOR, ASSERTION_REWRITER, ALTERED_TEXT_AUTHOR, EVALUATOR_REFUSAL_ANALYST ->
+				throw new AssertionError(
 				"The driver started an evaluator selection session");
 		};
 	}

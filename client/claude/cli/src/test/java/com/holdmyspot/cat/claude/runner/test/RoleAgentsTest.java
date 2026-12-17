@@ -37,7 +37,7 @@ public final class RoleAgentsTest
 	 * The names that start every role agent's name.
 	 */
 	private static final List<String> ROLE_PREFIXES = List.of("assertion-linter", "trial-failure-classifier",
-		"prompt-approach-ranker", "contract-author", "prompt-author");
+		"prompt-approach-ranker", "contract-author", "prompt-author", "evaluator-refusal-analyst");
 
 	/**
 	 * Creates the test.
@@ -66,17 +66,18 @@ public final class RoleAgentsTest
 		roles.put("prompt-approach-ranker", List.of("CAT prompt approach ranker.", "haiku", "medium"));
 		roles.put("contract-author", List.of("CAT contract author.", "sonnet", "high"));
 		roles.put("prompt-author", List.of("CAT prompt author.", "sonnet", "high"));
+		roles.put("evaluator-refusal-analyst", List.of("CAT evaluator refusal analyst.", "sonnet", "high"));
 		return roles;
 	}
 
 	/**
-	 * Verifies that the plugin ships the nine role agents and no other agent of a role, and that the prompt approach
+	 * Verifies that the plugin ships the ten role agents and no other agent of a role, and that the prompt approach
 	 * ranker, the contract author and the prompt author have no tier suffix.
 	 *
 	 * @throws IOException if the agents folder cannot be read
 	 */
 	@Test
-	public void shipsNineRoleAgentsAndNoOther() throws IOException
+	public void shipsTenRoleAgentsAndNoOther() throws IOException
 	{
 		// Requirement: R-E27
 		Set<String> shipped = new TreeSet<>();

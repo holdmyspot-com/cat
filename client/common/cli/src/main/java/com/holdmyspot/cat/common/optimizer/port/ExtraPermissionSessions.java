@@ -97,7 +97,7 @@ public final class ExtraPermissionSessions implements SessionPort
 		requireThat(request, "request").isNotNull();
 		Optional<RoleAgent> role = switch (request.role())
 		{
-			case TRIAL, EVALUATOR -> Optional.empty();
+			case TRIAL, EVALUATOR, EVALUATOR_REFUSAL_ANALYST -> Optional.empty();
 			case TRIAL_FAILURE_CLASSIFIER -> Optional.of(RoleAgent.TRIAL_FAILURE_CLASSIFIER);
 			case PROMPT_APPROACH_RANKER -> Optional.of(RoleAgent.PROMPT_APPROACH_RANKER);
 			case PROMPT_AUTHOR -> Optional.of(RoleAgent.PROMPT_AUTHOR);

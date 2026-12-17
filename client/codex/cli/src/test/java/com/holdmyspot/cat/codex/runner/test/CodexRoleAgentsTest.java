@@ -37,7 +37,7 @@ public final class CodexRoleAgentsTest
 	 * The names that start every role agent's name.
 	 */
 	private static final List<String> ROLE_PREFIXES = List.of("assertion-linter", "trial-failure-classifier",
-		"prompt-approach-ranker", "contract-author", "prompt-author");
+		"prompt-approach-ranker", "contract-author", "prompt-author", "evaluator-refusal-analyst");
 
 	/**
 	 * Creates the test.
@@ -66,18 +66,19 @@ public final class CodexRoleAgentsTest
 		roles.put("prompt-approach-ranker", List.of("CAT prompt approach ranker.", "gpt-6-luna", "low"));
 		roles.put("contract-author", List.of("CAT contract author.", "gpt-6.2-sol", "high"));
 		roles.put("prompt-author", List.of("CAT prompt author.", "gpt-6.2-sol", "high"));
+		roles.put("evaluator-refusal-analyst", List.of("CAT evaluator refusal analyst.", "gpt-6.2-sol", "high"));
 		return roles;
 	}
 
 	/**
-	 * Verifies that the plugin ships the nine role agents and no other agent of a role, that the prompt approach
+	 * Verifies that the plugin ships the ten role agents and no other agent of a role, that the prompt approach
 	 * ranker, the contract author and the prompt author have no tier suffix, and that Codex installs each as
 	 * {@code cat-<name>} with the nickname {@code <name>}.
 	 *
 	 * @throws IOException if the agents folder cannot be read
 	 */
 	@Test
-	public void shipsNineRoleAgentsAndNoOther() throws IOException
+	public void shipsTenRoleAgentsAndNoOther() throws IOException
 	{
 		// Requirement: R-E27
 		Set<String> shipped = new TreeSet<>();

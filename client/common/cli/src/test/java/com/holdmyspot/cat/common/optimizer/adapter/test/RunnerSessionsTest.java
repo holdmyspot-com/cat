@@ -587,6 +587,8 @@ public final class RunnerSessionsTest
 				contains(SessionRole.ASSERTION_REWRITER);
 			// Requirement: R-L35
 			requireThat(roles, "roles").contains(SessionRole.ALTERED_TEXT_AUTHOR);
+			// Requirement: R-I213
+			requireThat(roles, "roles").contains(SessionRole.EVALUATOR_REFUSAL_ANALYST);
 		}
 	}
 

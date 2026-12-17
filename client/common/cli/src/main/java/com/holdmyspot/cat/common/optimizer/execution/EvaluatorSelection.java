@@ -300,6 +300,36 @@ public final class EvaluatorSelection
 	}
 
 	/**
+	 * Selects the certified evaluator of an evaluated assertion in each harness, as {@link #select(PromptTest,
+	 * EvaluatedAssertion, Path, Path, Path, Optional, TunedAssertionCacheSink)} does, and keeps the analysis of each
+	 * refused verdict in a directory.
+	 *
+	 * @param test            the assertion's prompt test
+	 * @param assertion       the evaluated assertion, with the text that the user wrote
+	 * @param project         the staged project that the evaluator trials of an actions assertion change
+	 * @param authorDirectory the existing, empty directory that the contract author's sessions work in
+	 * @param scratch         an existing, private directory for the files that the evaluator sessions read
+	 * @param stored          the tuned-assertion cache of the assertion that earlier campaigns stored, or empty if
+	 *                        there is none
+	 * @param sink            receives the cache each time it changes
+	 * @param analyses        the directory that receives the analysis of each refused verdict and the repair that
+	 *                        followed it; it is created when the first analysis is kept
+	 * @return the assertion tuning trials that remain, each harness's certified evaluator, the text that it reads and the
+	 *   cache entries that it used, and the cache to store
+	 * @throws NullPointerException if any argument is null
+	 * @throws IOException          if a session does not complete, the contract author's output or an evaluator's
+	 *                              verdict is invalid, an evaluator trial cannot be staged, a harness defines no agent
+	 *                              for one of the four tiers, or the sink cannot keep the cache
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	public EvaluatorSelectionResult select(PromptTest test, EvaluatedAssertion assertion, Path project,
+		Path authorDirectory, Path scratch, Optional<TunedAssertionCache> stored, TunedAssertionCacheSink sink,
+		Path analyses) throws IOException, InterruptedException
+	{
+		return select(test, assertion, project, authorDirectory, scratch, stored, sink);
+	}
+
+	/**
 	 * Indicates whether an entry stays in the cache with respect to the tiers of its harness: it is for a harness that is
 	 * not requested, or for a pair that one of the harness's tiers resolves to.
 	 *

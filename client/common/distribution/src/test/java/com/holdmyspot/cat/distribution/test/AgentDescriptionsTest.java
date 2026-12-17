@@ -39,7 +39,7 @@ public final class AgentDescriptionsTest
 	 * The optimizer roles that have one agent each, with no tier suffix.
 	 */
 	private static final List<String> ROLES_WITHOUT_TIERS = List.of("prompt-approach-ranker", "contract-author",
-		"prompt-author");
+		"prompt-author", "evaluator-refusal-analyst");
 	/**
 	 * The families of the optimizer's role agents, which no delegation rule routes.
 	 */
