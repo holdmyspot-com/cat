@@ -9,6 +9,13 @@ re-reading it in one command returned output trimmed to a fraction of its size, 
 -->
 - Preserve workflow inputs at each receiving boundary. Code delivers any payload it can obtain directly to the
 	receiving program or model, and each receiving agent reads only what its next decision needs.
+<!--
+A contract author wrote about 135 KB of trial activity in which about 8% of the bytes were fields that held one value in
+every record, because the code that reads the file required each of them.
+-->
+- Leave out of the input or output of a model any value that is guaranteed to be fixed, and let the code that consumes
+	the output supply the fixed value, so that a model does not spend time or tokens writing data whose value it cannot
+	choose.
 - Let an agent revise a large artifact without rewriting or re-reading all of it, and let it recover the artifact
 	after its context is compacted or reset.
 <!--
@@ -40,6 +47,12 @@ When a workflow passes data to a program or model, have code obtain it from its 
 directly to the receiver whenever code can do so. Use a documented input, or pass the path to a file the receiver
 can read. A model must never transcribe an existing payload, even when it is short. Reuse its authoritative file
 when one exists. If a new file is needed, have code read or generate the data and write the file.
+
+Before you ask a model to write a structured output, or hand it a structured input, list the fields whose value is
+fixed for every record, or fixed by another field. Leave them out of the format, and make the code that reads the
+output supply the fixed value, instead of asking the model to write the value or to compress it. Establish that a
+value is fixed from the data and from the code that reads it: a value that is usual but not constant stays in the
+format, and so does a value that the reader cannot derive.
 
 When a workflow requires judgment or new content from a model, let the model produce that result once. Have code
 capture the result at that boundary, or let the model author it directly in its destination file if capture is

@@ -8,11 +8,6 @@
      at 59 trials each, although a program could decide them once the tool accepted the placeholder. -->
 - Decide each check by a program when a program can decide it, and extend the program when it cannot yet express the
 	check, so that a model does not become the silent fallback for a check that code can decide.
-<!-- A contract author wrote about 135 KB of trial activity in which about 8% of the bytes were fields that held one
-     value in every record, because the code that reads the file required each of them. -->
-- Leave out of the input or output of a model any value that is guaranteed to be fixed, and let the code that
-	consumes the output supply the fixed value, so that a model does not spend time or tokens writing data whose value
-	it cannot choose.
 
 ## Guidance
 
@@ -25,12 +20,6 @@ contract.
 When one step combines mechanical work with judgment or original writing, have code prepare the inputs and handle the
 mechanical work. Use the model for the part that requires judgment or authorship. For delivery to the next program or
 model, follow `./agent-handoffs.md`.
-
-Before you ask a model to write a structured output, or hand it a structured input, list the fields whose value is
-fixed for every record, or fixed by another field. Leave them out of the format, and make the code that reads the
-output supply the fixed value, instead of asking the model to write the value or to compress it. Establish that a
-value is fixed from the data and from the code that reads it: a value that is usual but not constant stays in the
-format, and so does a value that the reader cannot derive.
 
 Before you give a check to a model evaluator, decide whether a program can decide it: look for a tool that decides it,
 and when none does, for a tool that can be extended to express it. Use the tool that decides the check. When a tool

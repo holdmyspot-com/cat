@@ -187,8 +187,9 @@ diverge from the user's intent, lazy load `../include/common/skill-interruption-
 <!-- eager: conversation-state -->
 
 Before sending information to another agent, when you receive the path of an artifact that another agent wrote and that
-is too large to read in one tool output, or before designing, updating, or executing a workflow that delivers data to
-another step, program, or model, lazy load `../include/common/agent-handoffs.md`.
+is too large to read in one tool output, before designing, updating, or executing a workflow that delivers data to
+another step, program, or model, or before defining the format of a structured input that a model reads or of a
+structured output that a model writes, lazy load `../include/common/agent-handoffs.md`.
 <!-- eager: conversation-state -->
 
 When you create or receive a temporary file or directory, clone, worktree, or branch for your own work, and while you
