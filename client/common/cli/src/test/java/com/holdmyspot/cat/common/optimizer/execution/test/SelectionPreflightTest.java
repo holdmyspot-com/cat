@@ -360,7 +360,7 @@ public final class SelectionPreflightTest
 	@Test
 	public void refusedVerdictNamesTheIdentifiers() throws IOException, InterruptedException
 	{
-		// Requirement: R-I210
+		// Requirement: R-I211
 		SelectionScript script = script().authoring(fixture::byClass);
 		String wrongId = "some_other_assertion";
 		SelectionSessions answering = request ->
