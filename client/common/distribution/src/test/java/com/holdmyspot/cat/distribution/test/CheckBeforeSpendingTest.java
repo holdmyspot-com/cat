@@ -227,7 +227,9 @@ public final class CheckBeforeSpendingTest
 
 		// The routes that load the changed rules
 		requireThat(bundled(RULE_ROUTING), RULE_ROUTING).
-			contains("to another step, program, or model, lazy load `../include/common/agent-handoffs.md`.").
+			contains("to another step, program, or model, or before defining the format of a structured input that a " +
+				"model reads or of a structured output that a model writes, lazy load " +
+				"`../include/common/agent-handoffs.md`.").
 			contains("lazy load `../include/common/expensive-verification-runs.md`.").
 			contains("Before designing, implementing, reviewing, or auditing a workflow that assigns operations to a " +
 				"model, lazy load `../include/common/prompt-vs-cli.md`");

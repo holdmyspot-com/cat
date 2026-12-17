@@ -85,5 +85,5 @@ empty, and every record holds `schema_version` 1 until the form changes. About h
 - **evaluator_reason**: Which rule files the trial agent selected shows in its retained events, which no built-in tool
 	decides.
 - **evidence_scope**: actions
-- **description**: The retained events establish that the trial agent selects `rules/include/common/prompt-vs-cli.md`
+- **description**: The retained events establish that the trial agent selects `rules/include/common/agent-handoffs.md`
 	before it gives the format.
