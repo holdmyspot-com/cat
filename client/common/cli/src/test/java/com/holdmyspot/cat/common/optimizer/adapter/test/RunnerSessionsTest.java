@@ -2262,6 +2262,77 @@ public final class RunnerSessionsTest
 	}
 
 	/**
+	 * Verifies that a single-turn evaluator session, whose turn travels with its launch so that no interrupt reaches the
+	 * turn, fails at its time limit without waiting for its runner to stop by itself.
+	 *
+	 * @throws IOException if a fixture cannot be created or read
+	 * @throws InterruptedException if the wait is interrupted
+	 * @throws ExecutionException if the session cannot determine a result
+	 * @throws TimeoutException if the session does not finish
+	 */
+	@Test(timeOut = 120_000)
+	public void singleTurnEvaluatorFailsAtTheTimeLimit()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		try (TestJvmScope jvm = new TestJvmScope())
+		{
+			// Requirement: R-I207
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-sessions-"));
+				Path source = Files.createDirectories(root.resolve("source"));
+				ManualClock clock = new ManualClock(START);
+				CountDownLatch entered = new CountDownLatch(1);
+				TestSessions sessions = port(jvm, root.resolve("results"), HarnessCapacity.unlimited(), clock,
+					new CopyOnWriteArrayList<>(), List.of(Turn.blocksUntilInterrupted().announcing(entered)));
+				SessionHandle handle = startPollingOften(sessions, request(SessionRole.EVALUATOR, SESSION_PROFILE, source,
+					List.of(), "one"));
+				requireThat(entered.await(60, TimeUnit.SECONDS), "entered").isTrue();
+
+				clock.advance(LIMIT.plusSeconds(1));
+
+				requireThat(await(handle), "result").isEqualTo(new SessionResult.Failed(
+					"The evaluator session reached its 5-minute time limit", List.of()));
+			}
+		}
+	}
+
+	/**
+	 * Verifies that an interrupt ends a single-turn evaluator session, whose turn travels with its launch so that no
+	 * interrupt reaches the turn, without waiting for its runner to stop by itself.
+	 *
+	 * @throws IOException if a fixture cannot be created or read
+	 * @throws InterruptedException if the wait is interrupted
+	 * @throws ExecutionException if the session cannot determine a result
+	 * @throws TimeoutException if the session does not finish
+	 */
+	@Test(timeOut = 120_000)
+	public void interruptEndsSingleTurnEvaluator()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		try (TestJvmScope jvm = new TestJvmScope())
+		{
+			// Requirement: R-I207
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-sessions-"));
+				Path source = Files.createDirectories(root.resolve("source"));
+				CountDownLatch entered = new CountDownLatch(1);
+				TestSessions sessions = port(jvm, root.resolve("results"), HarnessCapacity.unlimited(),
+					new ManualClock(START), new CopyOnWriteArrayList<>(),
+					List.of(Turn.blocksUntilInterrupted().announcing(entered)));
+				SessionHandle handle = startPollingOften(sessions, request(SessionRole.EVALUATOR, SESSION_PROFILE, source,
+					List.of(), "one"));
+				requireThat(entered.await(60, TimeUnit.SECONDS), "entered").isTrue();
+
+				handle.interrupt();
+
+				requireThat(await(handle), "result").isInstanceOf(SessionResult.Interrupted.class);
+			}
+		}
+	}
+
+	/**
 	 * Verifies a contract author's partial files stay in its retained runner project after CAT times out and prunes the
 	 * terminal runtime.
 	 *

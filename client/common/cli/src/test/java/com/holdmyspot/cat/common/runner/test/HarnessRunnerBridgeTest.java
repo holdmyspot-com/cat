@@ -2453,14 +2453,14 @@ public final class HarnessRunnerBridgeTest
 	 * Verifies that while a turn writes no record for 30 seconds, the bridge writes a {@code waiting} record and
 	 * repeats it every 30 seconds; that any other record of the turn restarts that count; and that no {@code waiting}
 	 * record is written before a turn, after {@code turn_completed}, or between turns. The test moves the clock and runs
-	 * the heartbeat itself.
+	 * the heartbeat itself, which the bridge asks its scope to run once a second.
 	 *
 	 * @throws IOException if the bridge fails
 	 */
 	@Test(timeOut = 10_000)
 	public void reportsQuietTurnEveryThirtySeconds() throws IOException
 	{
-		// Requirement: R-E14
+		// Requirement: R-E14, R-I207
 		try (TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
 		{
 			verifyQuietTurnReports(scope);
@@ -3120,9 +3120,9 @@ public final class HarnessRunnerBridgeTest
 						throw new IOException("The parent session closed before the runner answered the launch");
 					if (System.nanoTime() - deadline > 0)
 						throw new IOException("The runner did not answer the launch");
-					// Each heartbeat action runs apart, so that one that waits for the bridge's output does not stop the
+					// The ticker's actions run apart, so that one that waits for the bridge's output does not stop the
 					// broker from discovering the launch
-					scope.tickerEvery(Duration.ofSeconds(1)).tickApart();
+					scope.tickerEvery(Duration.ofMillis(100)).tickApart();
 					LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(5));
 				}, OutputStream.nullOutputStream(), new PrintWriter(new StringWriter(), true));
 		}

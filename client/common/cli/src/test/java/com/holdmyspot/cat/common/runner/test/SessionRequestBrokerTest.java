@@ -1494,7 +1494,7 @@ public final class SessionRequestBrokerTest
 			ScriptedProcess parent = new ScriptedProcess(List.of(parentTurn.withCheckpoint(_ ->
 			{
 				fixture.request("child");
-				scope.tickerEvery(Duration.ofSeconds(1)).tick();
+				scope.tickerEvery(Duration.ofMillis(100)).tick();
 				awaitStarted(started);
 			})), new ArrayList<>());
 			String turn = "{\"type\":\"turn\",\"prompt\":\"test\"}\n";
@@ -1575,7 +1575,7 @@ public final class SessionRequestBrokerTest
 					{
 						if (checks.incrementAndGet() > 100)
 							throw new IOException("The runner did not answer the forwarded launch");
-						scope.tickerEvery(Duration.ofSeconds(1)).tick();
+						scope.tickerEvery(Duration.ofMillis(100)).tick();
 					}, OutputStream.nullOutputStream(), new PrintWriter(errors, true)));
 			})), new ArrayList<>());
 			try (parent; Reader input = new StringReader("{\"type\":\"turn\",\"prompt\":\"test\"}\n" +
@@ -1595,6 +1595,55 @@ public final class SessionRequestBrokerTest
 			requireThat(errors.toString(), "errors").contains("refused: this nested session allows no further sessions").
 				contains("--session-requests").contains("--request-depth").doesNotContain("--no-daemon");
 			requireThat(started, "started").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that the runner of a session looks for the session's launches ten times a second instead of once a
+	 * second with the bridge's heartbeat, so that a launch made inside the session is answered within two of those
+	 * looks.
+	 *
+	 * @throws IOException if fixture or bridge I/O fails
+	 */
+	@Test(timeOut = 30_000)
+	public void answersLaunchWithinTwoScans() throws IOException
+	{
+		FileLocks fileLocks = new FileLocks();
+		// Requirement: R-I207
+		try (Fixture fixture = new Fixture(new String[0]);
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			SessionRequestAccess.allowing(fixture.nestedSession, fixture.root, 0, Platform.current(),
+				SessionRequestAccess.Shell.POSIX);
+			AtomicReference<Integer> status = new AtomicReference<>();
+			AtomicInteger scans = new AtomicInteger();
+			// The session's command forwards its launch, and each time it waits for the answer, the runner's
+			// tenth-of-a-second ticker runs once
+			ScriptedProcess parent = new ScriptedProcess(List.of(Turn.replies("done").withCheckpoint(_ ->
+			{
+				status.set(SessionRequestForwarder.forward("claude", new String[]{"--project",
+					fixture.project.toString(), "--model", "haiku", "--effort", "low"},
+					new StringReader("{\"type\":\"turn\",\"prompt\":\"nested\"}\n{\"type\":\"complete\"}\n"),
+					fixture.requests, () ->
+					{
+						if (scans.incrementAndGet() > 2)
+							throw new IOException("The runner did not answer the forwarded launch within two scans");
+						scope.tickerEvery(Duration.ofMillis(100)).tick();
+					}, OutputStream.nullOutputStream(), new PrintWriter(new StringWriter(), true)));
+			})), new ArrayList<>());
+			try (parent; Reader input = new StringReader("{\"type\":\"turn\",\"prompt\":\"test\"}\n" +
+				"{\"type\":\"complete\"}\n"))
+			{
+				HarnessRunnerBridge.serve(() -> new LiveNestedSession(fixture.nestedSession, parent, scope),
+					new NestedSessionManager(fileLocks, fixture.root.resolve("results"), Clock.systemUTC(),
+						Yielding.fileReplacer()),
+					fixture.options, fixture.json, Yielding.fileReplacer(), input, new StringWriter(),
+					(_, _, _) ->
+					{
+						throw new IOException("No requested session may start");
+					});
+			}
+			requireThat(status.get(), "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
 		}
 	}
 
