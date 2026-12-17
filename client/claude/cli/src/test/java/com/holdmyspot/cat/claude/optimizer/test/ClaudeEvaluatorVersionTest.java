@@ -14,6 +14,9 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.adapter.RunnerSessions;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.evidence.EvidenceSection;
+import com.holdmyspot.cat.common.optimizer.execution.story.IdentifiedStory;
+import com.holdmyspot.cat.common.optimizer.execution.story.TrialStory;
+import com.holdmyspot.cat.common.optimizer.execution.story.TrialStoryReader;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.port.contract.test.EvaluatorVersionContent;
 import com.holdmyspot.cat.common.optimizer.port.contract.test.VersionRegistry;
@@ -48,6 +51,11 @@ public final class ClaudeEvaluatorVersionTest
 	 * the hash also covers.
 	 */
 	private static final Path CHILD = Path.of("src/test/resources/optimizer/claude-child-tool-calls.jsonl");
+	/**
+	 * The fixed trial story whose expansion the hash also covers, so that changing how Claude expands a story requires a
+	 * decision about the version.
+	 */
+	private static final Path STORY = Path.of("src/test/resources/optimizer/claude-child-tool-calls.story.json");
 
 	/**
 	 * Creates the test.
@@ -59,7 +67,8 @@ public final class ClaudeEvaluatorVersionTest
 	/**
 	 * Verifies that the declared evaluator version is registered with the hash of the evaluator profile, built from the
 	 * evaluator profile with a fixed rubric and decision rule, and of the evidence section rendered for recorded
-	 * harness events and the activity rendered for a recorded root that started a child, so that changing any of them
+	 * harness events, the activity rendered for a recorded root that started a child and the activity that Claude
+	 * expands from a fixed trial story, so that changing any of them
 	 * requires a decision about the version.
 	 *
 	 * @throws IOException if the fixtures or the registry cannot be read
@@ -93,10 +102,14 @@ public final class ClaudeEvaluatorVersionTest
 				AssertionEvaluatorProfile evaluator = new EvaluatorTemplate(JsonMapper.builder().build(),
 					new TrialProfile("fable", "high")).profile("The reply is brief.", "Pass only if every rubric item holds.");
 				// The evaluator version increments when the evaluator prompt text changes.
-				requireThat(sessions.evaluatorVersion(), "evaluatorVersion").isEqualTo(20);
+				requireThat(sessions.evaluatorVersion(), "evaluatorVersion").isEqualTo(21);
 				String child = sessions.readEvidence(CHILD).render();
+				TrialStory story = TrialStoryReader.read(JsonMapper.builder().build().readTree(
+					Files.readString(STORY, UTF_8)), "The story ");
+				String expanded = sessions.expandStories(List.of(new IdentifiedStory("evaluator-version", story))).
+					activities().get("evaluator-version").render();
 				VersionRegistry.requireRegistered(REGISTRY, "evaluator", sessions.evaluatorVersion(),
-					VersionRegistry.hash(EvaluatorVersionContent.of(evaluator, section + child)));
+					VersionRegistry.hash(EvaluatorVersionContent.of(evaluator, section + child + expanded)));
 			}
 		}
 	}

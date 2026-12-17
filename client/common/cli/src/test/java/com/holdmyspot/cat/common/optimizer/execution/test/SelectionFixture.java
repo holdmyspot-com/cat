@@ -21,6 +21,8 @@ import com.holdmyspot.cat.common.optimizer.contract.VariableDeclaration;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionHarness;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionSessions;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.EvaluatorPrompt;
+import com.holdmyspot.cat.common.optimizer.execution.story.StoryExpander;
+import com.holdmyspot.cat.common.optimizer.execution.story.test.FakeStoryExpander;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
@@ -95,8 +97,26 @@ final class SelectionFixture
 	SelectionHarness harness(String name, AssertionEvaluatorTiers tiers, SelectionSessions sessions, Path root)
 		throws IOException
 	{
+		return harness(name, tiers, sessions, root, new FakeStoryExpander("fake-story-1", 1));
+	}
+
+	/**
+	 * Returns a harness that runs its assertion evaluator sessions in some sessions and expands trial stories with an
+	 * expander.
+	 *
+	 * @param name     the harness's name
+	 * @param tiers    the harness's assertion evaluator tiers
+	 * @param sessions runs the harness's assertion evaluator sessions
+	 * @param root     an existing directory that receives the harness's evaluator directory
+	 * @param expander expands the stories of the trials that the harness evaluates
+	 * @return the harness
+	 * @throws IOException if the directory cannot be created
+	 */
+	SelectionHarness harness(String name, AssertionEvaluatorTiers tiers, SelectionSessions sessions, Path root,
+		StoryExpander expander) throws IOException
+	{
 		Path directory = Files.createDirectory(root.resolve(name + "-evaluator"));
-		return new SelectionHarness(name, new EvaluatorPrompt(json, directory), evaluator, tiers, sessions);
+		return new SelectionHarness(name, new EvaluatorPrompt(json, directory), evaluator, tiers, sessions, expander);
 	}
 
 	/**
@@ -347,29 +367,34 @@ final class SelectionFixture
 			put("expected_verdict", verdict).put("intent", "Intent number " + index + ".");
 		ArrayNode turns = trial.putArray("trial_response");
 		turns.addArray().add("[t" + index + "] Reply number " + index + " about " + "x".repeat(1 + index % 7) + ".");
-		trial.putNull("trial_activity");
+		trial.putNull("trial_story");
 		trial.putNull("project_changes");
 		return trial;
 	}
 
 	/**
-	 * Gives each trial of an author's output the activity of an actions assertion's trial: a read of {@code notes.md}, a
-	 * changed {@code notes.md} and a deleted {@code old.md}.
+	 * Gives each trial of an author's output the story of an actions assertion's trial: a read of {@code notes.md} and
+	 * the response's messages, a changed {@code notes.md} and a deleted {@code old.md}. The trial's response is null,
+	 * because CAT derives it from the story.
 	 *
 	 * @param output the output
 	 * @return the output
 	 */
-	ObjectNode withActivity(ObjectNode output)
+	ObjectNode withStory(ObjectNode output)
 	{
 		for (JsonNode node : output.get("trials"))
 		{
 			ObjectNode trial = (ObjectNode) node;
-			ObjectNode activity = json.createObjectNode().put("format_version", 1);
-			activity.putArray("entries").addObject().put("type", "tool").putObject("entry").put("turn", 1).
-				put("agent", "root").put("tool", "Read").put("input", "notes.md").put("command", false).
-				putNull("exit_status").put("output", "text").putArray("running");
-			activity.putArray("received").add("text");
-			trial.set("trial_activity", activity);
+			ArrayNode story = json.createArrayNode();
+			for (JsonNode turn : trial.get("trial_response"))
+			{
+				ArrayNode steps = story.addArray();
+				steps.addObject().put("step", "run_command").put("command", "cat notes.md").put("output", "text");
+				for (JsonNode message : turn)
+					steps.addObject().put("step", "write_message").put("text", message.asString());
+			}
+			trial.putNull("trial_response");
+			trial.set("trial_story", story);
 			ArrayNode changes = trial.putArray("project_changes");
 			changes.addObject().put("path", "notes.md").put("content", "changed");
 			changes.addObject().put("path", "old.md").putNull("content");

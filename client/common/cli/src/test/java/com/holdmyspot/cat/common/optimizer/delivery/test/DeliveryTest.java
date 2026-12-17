@@ -2129,7 +2129,8 @@ public final class DeliveryTest
 		TuningIdentity identity = new TuningIdentity("summarize_notes", "requirement-digest", "response",
 			List.of("short_notes"), List.of("fixture-digest"), "assertion-digest");
 		CacheEntry entry = new CacheEntry("claude", "claude-low", "high", tunedText, List.of(),
-			WordingSensitivityCheckResult.NOT_RUN, 2, true, List.of(), Instant.parse("2026-12-08T09:00:00Z"));
+			WordingSensitivityCheckResult.NOT_RUN, 2, true, List.of(), Instant.parse("2026-12-08T09:00:00Z"), 1,
+				"fake-story-1");
 		return Map.of("summary_given", new TunedAssertionCache("summary_given", identity, List.of(), List.of(entry)));
 	}
 

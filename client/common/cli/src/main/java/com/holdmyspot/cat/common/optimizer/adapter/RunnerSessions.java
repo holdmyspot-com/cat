@@ -30,6 +30,10 @@ import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.port.UnreachableReference;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
+import com.holdmyspot.cat.common.optimizer.execution.story.IdentifiedStory;
+import com.holdmyspot.cat.common.optimizer.execution.story.StoryExpansion;
+import com.holdmyspot.cat.common.optimizer.execution.story.StoryRefusalException;
+import com.holdmyspot.cat.common.optimizer.execution.story.TrialStory;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
@@ -560,6 +564,36 @@ public abstract class RunnerSessions implements SessionPort
 		}
 		return readReceived(events.evidence(), transcript, json);
 	}
+
+	@Override
+	public final StoryExpansion expandStories(List<IdentifiedStory> stories)
+	{
+		requireThat(stories, "stories").isNotNull();
+		Map<String, SessionEvidence> activities = new LinkedHashMap<>();
+		List<StoryExpansion.Refusal> refusals = new ArrayList<>();
+		for (IdentifiedStory identified : stories)
+		{
+			try
+			{
+				activities.put(identified.trialId(), expand(identified.story(), identified.trialId()));
+			}
+			catch (StoryRefusalException e)
+			{
+				refusals.add(new StoryExpansion.Refusal(identified.trialId(), e.turn(), e.step(), e.getMessage()));
+			}
+		}
+		return new StoryExpansion(storyForm(), activities, refusals);
+	}
+
+	/**
+	 * Expands one trial story into the activity that this harness records for it.
+	 *
+	 * @param story   the story
+	 * @param trialId the trial's identifier, from which the harness derives the identities that it records
+	 * @return the activity
+	 * @throws StoryRefusalException if the harness cannot record a step of the story
+	 */
+	protected abstract SessionEvidence expand(TrialStory story, String trialId) throws StoryRefusalException;
 
 	/**
 	 * Creates the parser of a finished session's harness events, which can draw on the other records that the runner

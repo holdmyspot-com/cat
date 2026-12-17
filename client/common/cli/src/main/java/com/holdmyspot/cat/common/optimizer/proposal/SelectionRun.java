@@ -632,7 +632,7 @@ public final class SelectionRun
 			{
 				SelectionHarness raw = harnesses.get(harness);
 				requested.add(new SelectionHarness(raw.name(), raw.protocol(), raw.evaluator(), raw.tiers(),
-					new RecordedSelectionSessions(json, replacer, journal.resolve(raw.name()), raw.sessions())));
+					new RecordedSelectionSessions(json, replacer, journal.resolve(raw.name()), raw.sessions()), raw.expander()));
 				byName.put(raw.name(), harness);
 			}
 			String requirementId = test.requirementId(assertion.id());

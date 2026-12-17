@@ -6,6 +6,8 @@ import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgentResolution;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
+import com.holdmyspot.cat.common.optimizer.execution.story.IdentifiedStory;
+import com.holdmyspot.cat.common.optimizer.execution.story.StoryExpansion;
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
 import com.holdmyspot.cat.common.runner.RetainedTrialClaim;
 import com.holdmyspot.cat.common.runner.RetainedTrialRequest;
@@ -188,6 +190,18 @@ public final class ExtraPermissionSessions implements SessionPort
 	public SessionEvidence readEvidence(Path transcript) throws IOException
 	{
 		return delegate.readEvidence(transcript);
+	}
+
+	@Override
+	public StoryExpansion expandStories(List<IdentifiedStory> stories) throws IOException
+	{
+		return delegate.expandStories(stories);
+	}
+
+	@Override
+	public String storyForm()
+	{
+		return delegate.storyForm();
 	}
 
 	@Override

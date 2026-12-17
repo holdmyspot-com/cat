@@ -5,7 +5,6 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
-import com.holdmyspot.cat.common.optimizer.contract.AssertionExamples;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
@@ -15,16 +14,14 @@ import com.holdmyspot.cat.common.optimizer.contract.RecordedTrial;
 import com.holdmyspot.cat.common.optimizer.contract.Split;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
-import com.holdmyspot.cat.common.optimizer.evidence.ActivityFile;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
+import com.holdmyspot.cat.common.optimizer.execution.story.StoryExpander;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
-import com.holdmyspot.cat.common.optimizer.workspace.FileTree;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
@@ -39,7 +36,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import tools.jackson.databind.json.JsonMapper;
@@ -194,7 +190,10 @@ public final class EvaluatorSelection
 		this.harnesses = List.copyOf(harnesses);
 		this.clock = clock;
 		this.window = window;
-		this.evaluatorTrials = new EvaluatorTrialsProtocol(json);
+		Map<String, StoryExpander> expanders = new LinkedHashMap<>();
+		for (SelectionHarness harness : harnesses)
+			expanders.put(harness.name(), harness.expander());
+		this.evaluatorTrials = new EvaluatorTrialsProtocol(json, expanders);
 		this.rewriting = new AssertionRewriteProtocol(json);
 		this.altering = new AlteredTextsProtocol(json);
 	}
@@ -1574,7 +1573,7 @@ public final class EvaluatorSelection
 			for (EvaluatorTrial trial : live)
 				ids.add(trial.id());
 			entries.put(key(harness, tier), new CacheEntry(harness, tier.model(), tier.effort(), text, alteredTexts, check,
-				firstRound, agreed, ids, now));
+				firstRound, agreed, ids, now, 1, "unknown"));
 		}
 
 		/**
@@ -1672,7 +1671,7 @@ public final class EvaluatorSelection
 			RecordedTrial found = recorded.get(trial.id());
 			if (found == null)
 			{
-				found = stage(trial, project, scratch);
+				found = stage(trial, project);
 				recorded.put(trial.id(), found);
 			}
 			return found;
@@ -1721,36 +1720,13 @@ public final class EvaluatorSelection
 	 *
 	 * @param trial   the trial
 	 * @param project the staged project that the trial changes
-	 * @param scratch the scratch directory
 	 * @return the record
 	 * @throws IOException if the activity or a project change cannot be staged
 	 */
-	private RecordedTrial stage(EvaluatorTrial trial, Path project, Path scratch) throws IOException
+	private RecordedTrial stage(EvaluatorTrial trial, Path project) throws IOException
 	{
-		if (trial.activity() == null)
+		if (trial.story() == null)
 			return RecordedTrial.written(trial.responses(), new SessionEvidence(List.of()), project, project);
-		Path directory = Files.createTempDirectory(scratch, "evaluator-trial-");
-		Path file = directory.resolve(ActivityFile.EXAMPLE_NAME);
-		Files.writeString(file, json.writeValueAsString(trial.activity()));
-		SessionEvidence activity = ActivityFile.read(json, file, UnaryOperator.identity());
-		AssertionExamples.requireCatForm(json, activity);
-		Path effects = Files.createDirectory(directory.resolve("project"));
-		FileTree.copy(project, effects, _ -> false);
-		Path root = effects.toRealPath();
-		for (EvaluatorTrial.ProjectChange change : trial.projectChanges())
-		{
-			Path target = effects.resolve(change.path());
-			Files.deleteIfExists(target);
-			if (change.content() == null)
-				continue;
-			Files.createDirectories(target.getParent());
-			if (!target.getParent().toRealPath().startsWith(root) || Files.isSymbolicLink(target))
-			{
-				throw new IOException("The evaluator trial '" + trial.id() + "' changes '" + change.path() + "', which " +
-					"leaves the project");
-			}
-			Files.writeString(target, change.content());
-		}
-		return RecordedTrial.written(trial.responses(), activity, project, effects);
+		throw new UnsupportedOperationException("Not implemented");
 	}
 }

@@ -5,6 +5,8 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.ScenarioFormatException;
+import com.holdmyspot.cat.common.optimizer.execution.story.TrialStory;
+import com.holdmyspot.cat.common.optimizer.execution.story.TrialStoryReader;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
 
 import java.io.IOException;
@@ -18,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 import tools.jackson.core.JacksonException;
@@ -64,7 +67,7 @@ public final class TunedAssertionCacheFiles
 	private static final Set<String> IDENTITY_FIELDS = Set.of("requirement", "requirement_digest", "evidence_scope",
 		"boundary_classes", "fixture_digests", "assertion_digest");
 	private static final Set<String> TRIAL_FIELDS = Set.of("id", "test_case", "trial_class", "kind", "expected_verdict",
-		"intent", "responses", "activity", "project_changes");
+		"intent", "responses", "story", "project_changes");
 	private static final Set<String> CHANGE_FIELDS = Set.of("path", "content");
 	private static final Set<String> ENTRY_FIELDS = Set.of(FORMAT_VERSION_FIELD, "harness", "model", "effort", "text",
 		"altered_texts", "check", "first_round_disagreements", "agreed", "trial_ids", "last_use");
@@ -194,6 +197,50 @@ public final class TunedAssertionCacheFiles
 	}
 
 	/**
+	 * What the files of an assertion's cache hold, read from a store that an earlier release of CAT may have written.
+	 *
+	 * @param cache  the cache, or empty if the files hold none that this release can use
+	 * @param notice why the files were not used, or empty if they were used
+	 */
+	public record Stored(Optional<TunedAssertionCache> cache, Optional<String> notice)
+	{
+		/**
+		 * Creates the result.
+		 *
+		 * @param cache  the cache, or empty
+		 * @param notice why the files were not used, or empty
+		 * @throws NullPointerException if an argument is null
+		 */
+		public Stored
+		{
+			requireThat(cache, "cache").isNotNull();
+			requireThat(notice, "notice").isNotNull();
+		}
+	}
+
+	/**
+	 * Reads an assertion's cache from files that this release or the release before it wrote. Files of format version
+	 * 1 whose trials have no activity are migrated in memory, and files of format version 1 that hold an activity are
+	 * not used, because the story that an activity was written from cannot be recovered.
+	 *
+	 * @param json        the JSON mapper
+	 * @param assertionId the assertion's identifier, which names its folder
+	 * @param files       the content of each file in the assertion's folder, by its path in the folder, with {@code /}
+	 *                    separators
+	 * @return the cache and the notice
+	 * @throws NullPointerException    if an argument is null
+	 * @throws ScenarioFormatException if a file does not follow the format
+	 */
+	public static Stored readStored(JsonMapper json, String assertionId, Map<String, byte[]> files)
+		throws ScenarioFormatException
+	{
+		requireThat(json, "json").isNotNull();
+		requireThat(assertionId, "assertionId").isNotBlank();
+		requireThat(files, "files").isNotNull();
+		throw new UnsupportedOperationException("Not implemented");
+	}
+
+	/**
 	 * Reads the cache that an assertion's folder holds on disk.
 	 *
 	 * @param json        the JSON mapper
@@ -244,8 +291,8 @@ public final class TunedAssertionCacheFiles
 		ArrayNode responses = node.putArray("responses");
 		for (List<String> turn : trial.responses())
 			strings(responses.addArray(), turn);
-		if (trial.activity() != null)
-			node.set("activity", trial.activity());
+		if (trial.story() != null)
+			node.set("story", trial.story().toJson(json));
 		if (trial.projectChanges() != null)
 		{
 			ArrayNode changes = node.putArray("project_changes");
@@ -349,7 +396,8 @@ public final class TunedAssertionCacheFiles
 		{
 			return new CacheEntry(text(node, "harness", location), text(node, "model", location),
 				text(node, "effort", location), text(node, "text", location), texts(node, "altered_texts", location),
-				check, disagreements.intValue(), agreed.booleanValue(), texts(node, "trial_ids", location), lastUse);
+				check, disagreements.intValue(), agreed.booleanValue(), texts(node, "trial_ids", location), lastUse, 1,
+				"unknown");
 		}
 		catch (IllegalArgumentException e)
 		{
@@ -408,7 +456,18 @@ public final class TunedAssertionCacheFiles
 			}
 			responses.add(messages);
 		}
-		JsonNode activity = node.get("activity");
+		TrialStory story = null;
+		if (node.has("story"))
+		{
+			try
+			{
+				story = TrialStoryReader.read(node.get("story"), "The story ");
+			}
+			catch (IOException e)
+			{
+				throw problem(location, e.getMessage());
+			}
+		}
 		List<EvaluatorTrial.ProjectChange> changes = null;
 		JsonNode changeNodes = node.get("project_changes");
 		if (changeNodes != null)
@@ -430,7 +489,7 @@ public final class TunedAssertionCacheFiles
 		try
 		{
 			return new EvaluatorTrial(text(node, "id", location), testCase.intValue(), text(node, "trial_class", location),
-				kind, verdict, text(node, "intent", location), responses, activity, changes);
+				kind, verdict, text(node, "intent", location), responses, story, changes);
 		}
 		catch (IllegalArgumentException e)
 		{

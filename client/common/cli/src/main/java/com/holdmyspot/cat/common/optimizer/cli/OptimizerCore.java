@@ -136,6 +136,7 @@ import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.port.SourceSelection;
+import com.holdmyspot.cat.common.optimizer.port.SessionStoryExpander;
 import com.holdmyspot.cat.common.optimizer.port.UnreachableReference;
 import com.holdmyspot.cat.common.optimizer.port.WorkspacePort;
 import com.holdmyspot.cat.common.runner.TrialPluginInput;
@@ -6321,7 +6322,7 @@ public final class OptimizerCore implements Core
 			else
 				tiers = scope.peerEvaluatorTiers(harness);
 			selecting.put(harness, new SelectionHarness(harness.commandName(), protocol, contract.evaluator(), tiers,
-				retryingRateLimits(request -> selectionSession(port, request))));
+				retryingRateLimits(request -> selectionSession(port, request)), new SessionStoryExpander(port)));
 		}
 		SelectionSessions author = retryingRateLimits(request -> selectionSession(owner, request));
 		Overlay incumbent = new FileCandidateOverlays(campaignDirectory(id), fork.inventory(), fork::version,

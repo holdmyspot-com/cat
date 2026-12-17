@@ -72,10 +72,11 @@ public final class AssertionRewritePrompt
 				put("kind", EnumNames.lowerCase(trial.kind())).
 				put("expected_verdict", EnumNames.lowerCase(trial.expectedVerdict())).
 				put("intent", trial.intent());
-			node.set("trial_response", json.valueToTree(trial.responses()));
-			if (trial.activity() != null)
+			if (trial.story() == null)
+				node.set("trial_response", json.valueToTree(trial.responses()));
+			else
 			{
-				node.set("trial_activity", trial.activity());
+				node.set("trial_story", trial.story().toJson(json));
 				ArrayNode changes = node.putArray("project_changes");
 				for (EvaluatorTrial.ProjectChange change : trial.projectChanges())
 					changes.addObject().put("path", change.path()).put("content", change.content());

@@ -6,9 +6,11 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
+import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrial;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrialsJob;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrialsProtocol;
+import com.holdmyspot.cat.common.optimizer.execution.story.test.FakeStoryExpander;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import org.testng.annotations.DataProvider;
@@ -17,9 +19,11 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 import static org.testng.Assert.expectThrows;
@@ -184,35 +188,184 @@ public final class EvaluatorTrialsProtocolTest
 	}
 
 	/**
-	 * Verifies that a response assertion's trial has no activity and no project changes, and that an actions
-	 * assertion's trial has both, with an activity in the activity format.
+	 * Verifies that a response assertion's trial has no story and no project changes, and that an actions assertion's
+	 * trial has a story and project changes and no response, because CAT derives the response from the story.
 	 *
 	 * @throws IOException if a directory fails
 	 */
 	@Test
-	public void activityMatchesEvidenceScope() throws IOException
+	public void storyMatchesEvidenceScope() throws IOException
 	{
-		// Requirement: R-L26
-		refused(trial -> trial.putObject("trial_activity"), "trial_activity");
+		// Requirement: R-I209
+		refused(trial -> trial.putArray("trial_story"), "trial_story");
 		refused(trial -> trial.putArray("project_changes"), "project_changes");
 
 		EvaluatedAssertion actions = fixture.evaluated(SelectionFixture.ORIGINAL_TEXT, EvidenceScope.ACTIONS);
-		ObjectNode valid = withActivity(fixture.trials(45, cases.size()), "root");
+		ObjectNode valid = fixture.withStory(fixture.trials(45, cases.size()));
 		List<EvaluatorTrial> trials = read(valid, EvaluatorTrialsJob.TUNING, actions);
-		requireThat(trials.getFirst().activity(), "activity").isNotNull();
+		requireThat(trials.getFirst().story(), "story").isNotNull();
+		requireThat(trials.getFirst().responses().getFirst().getFirst(), "response").contains("[t0] Reply number 0");
 		requireThat(trials.getFirst().projectChanges().getFirst().path(), "path").isEqualTo("notes.md");
 		requireThat(trials.getFirst().projectChanges().getLast().content(), "deleted").isNull();
 
+		ObjectNode withResponse = fixture.withStory(fixture.trials(45, cases.size()));
+		((ObjectNode) withResponse.get("trials").get(0)).set("trial_response", fixture.json.createArrayNode().
+			add(fixture.json.createArrayNode().add("A reply.")));
+		IOException response = expectThrows(IOException.class, () -> read(withResponse, EvaluatorTrialsJob.TUNING,
+			actions));
+		requireThat(response.getMessage(), "response").contains("trial_response").contains("trial_story");
 		IOException missing = expectThrows(IOException.class, () -> read(fixture.trials(45, cases.size()),
 			EvaluatorTrialsJob.TUNING, actions));
-		requireThat(missing.getMessage(), "missing").contains("trial_activity");
-		IOException notCatForm = expectThrows(IOException.class, () -> read(withActivity(fixture.trials(45, cases.size()),
-			"stranger"), EvaluatorTrialsJob.TUNING, actions));
-		requireThat(notCatForm.getMessage(), "notCatForm").contains("stranger").contains("root");
-		ObjectNode escaping = withActivity(fixture.trials(45, cases.size()), "root");
+		requireThat(missing.getMessage(), "missing").contains("trial_story");
+		ObjectNode escaping = fixture.withStory(fixture.trials(45, cases.size()));
 		((ObjectNode) ((ArrayNode) escaping.get("trials").get(0).get("project_changes")).get(0)).put("path", "../outside");
 		IOException outside = expectThrows(IOException.class, () -> read(escaping, EvaluatorTrialsJob.TUNING, actions));
 		requireThat(outside.getMessage(), "outside").contains("../outside");
+	}
+
+	/**
+	 * Verifies that a story that breaks a rule of every harness is refused when CAT reads the trials, naming the trial,
+	 * the turn and the step.
+	 */
+	@Test
+	public void storyRulesApplyWhenTrialsAreRead()
+	{
+		// Requirement: R-I209
+		EvaluatedAssertion actions = fixture.evaluated(SelectionFixture.ORIGINAL_TEXT, EvidenceScope.ACTIONS);
+		ObjectNode output = fixture.withStory(fixture.trials(45, cases.size()));
+		ObjectNode trial = (ObjectNode) output.get("trials").get(2);
+		ArrayNode steps = (ArrayNode) trial.get("trial_story").get(0);
+		steps.addObject().put("step", "receive_reply").put("child", "ghost").put("text", "x");
+		steps.addObject().put("step", "write_message").put("text", "Done.");
+		IOException e = expectThrows(IOException.class, () -> read(output, EvaluatorTrialsJob.TUNING, actions));
+		requireThat(e.getMessage(), "message").contains("'t2'").contains("turn 1").contains("ghost");
+	}
+
+	/**
+	 * Verifies that CAT asks every requested harness to expand every trial story once, in one batch, that each harness's
+	 * activity is the one that its own expander made, and that asking again for an activity does not expand again.
+	 *
+	 * @throws IOException if a directory fails
+	 */
+	@Test
+	public void expandsEachStoryForEveryRequestedHarness() throws IOException
+	{
+		// Requirement: R-I209
+		FakeStoryExpander alpha = new FakeStoryExpander("alpha-story-1", 3);
+		FakeStoryExpander beta = new FakeStoryExpander("beta-story-1", 4);
+		EvaluatorTrialsProtocol expanding = new EvaluatorTrialsProtocol(fixture.json, Map.of("alpha", alpha, "beta",
+			beta));
+		EvaluatedAssertion actions = fixture.evaluated(SelectionFixture.ORIGINAL_TEXT, EvidenceScope.ACTIONS);
+		ObjectNode output = fixture.withStory(fixture.trials(45, cases.size()));
+
+		List<EvaluatorTrial> trials = read(expanding, SelectionFixture.completed(fixture.json.writeValueAsString(output)),
+			EvaluatorTrialsJob.TUNING, actions);
+
+		requireThat(alpha.calls().size(), "alphaCalls").isEqualTo(1);
+		requireThat(beta.calls().size(), "betaCalls").isEqualTo(1);
+		requireThat(alpha.calls().getFirst().size(), "alphaStories").isEqualTo(45);
+		requireThat(alpha.calls().getFirst().getFirst().trialId(), "firstId").isEqualTo("t0");
+		for (EvaluatorTrial trial : trials)
+		{
+			SessionEvidence a = expanding.activity("alpha", trial);
+			SessionEvidence b = expanding.activity("beta", trial);
+			requireThat(((SessionEvidence.Tool) a.entries().getFirst()).output(), "alpha").isEqualTo(alpha.marker());
+			requireThat(((SessionEvidence.Tool) b.entries().getFirst()).output(), "beta").isEqualTo(beta.marker());
+		}
+		requireThat(alpha.calls().size(), "alphaCallsAfter").isEqualTo(1);
+		expanding.expand(trials);
+		requireThat(beta.calls().size(), "betaCallsAfter").isEqualTo(1);
+	}
+
+	/**
+	 * Verifies that a harness that cannot record a step makes the author's one correction turn name the harness, the
+	 * trial, the turn, the step and the reason, and that the corrected output is the one that CAT reads.
+	 *
+	 * @throws IOException if a directory fails
+	 */
+	@Test
+	public void refusalNamesHarnessAndStep() throws IOException
+	{
+		// Requirement: R-I209
+		FakeStoryExpander alpha = new FakeStoryExpander("alpha-story-1", 3);
+		FakeStoryExpander beta = new FakeStoryExpander("beta-story-1", 4).refusing("t3", "it records no child");
+		EvaluatorTrialsProtocol expanding = new EvaluatorTrialsProtocol(fixture.json, Map.of("alpha", alpha, "beta",
+			beta));
+		EvaluatedAssertion actions = fixture.evaluated(SelectionFixture.ORIGINAL_TEXT, EvidenceScope.ACTIONS);
+		SessionRequest request = expanding.request(Path.of("author"), SelectionFixture.AUTHORING,
+			EvaluatorTrialsJob.TUNING, actions, fixture.test, cases);
+		String refused = fixture.json.writeValueAsString(fixture.withStory(fixture.trials(45, cases.size())));
+		FakeStoryExpander accepting = new FakeStoryExpander("beta-story-1", 4);
+		ObjectNode corrected = fixture.withStory(fixture.trials(45, cases.size()));
+		((ObjectNode) corrected.get("trials").get(3)).put("id", "t3_again");
+		String valid = fixture.json.writeValueAsString(corrected);
+
+		ScriptedAuthor.Session session = ScriptedAuthor.run(request, List.of(refused, valid));
+
+		requireThat(session.sent().size(), "sent").isEqualTo(1);
+		requireThat(session.sent().getFirst(), "turn").contains("beta").contains("'t3'").contains("turn 1").
+			contains("step 1").contains("it records no child").contains("complete corrected output").
+			doesNotContain("alpha");
+		IOException e = expectThrows(IOException.class, () -> read(expanding, SelectionFixture.completed(refused),
+			EvaluatorTrialsJob.TUNING, actions));
+		requireThat(e.getMessage(), "message").contains("beta").contains("'t3'").contains("it records no child");
+		requireThat(read(new EvaluatorTrialsProtocol(fixture.json, Map.of("alpha", alpha, "beta", accepting)),
+			session.result(), EvaluatorTrialsJob.TUNING, actions).size(), "corrected").isEqualTo(45);
+	}
+
+	/**
+	 * Verifies that two trials that have the same response but different stories are not repeats of one another, and
+	 * that two trials that have the same story are.
+	 *
+	 * @throws IOException if a directory fails
+	 */
+	@Test
+	public void repeatDetectionReadsTheStory() throws IOException
+	{
+		// Requirement: R-I209
+		EvaluatedAssertion actions = fixture.evaluated(SelectionFixture.ORIGINAL_TEXT, EvidenceScope.ACTIONS);
+		ObjectNode different = fixture.withStory(fixture.trials(45, cases.size()));
+		ArrayNode trials = (ArrayNode) different.get("trials");
+		ObjectNode first = (ObjectNode) trials.get(0);
+		ObjectNode last = (ObjectNode) trials.get(44);
+		last.put("test_case", first.get("test_case").asInt());
+		last.set("trial_story", first.get("trial_story").deepCopy());
+		IOException repeated = expectThrows(IOException.class, () -> read(different, EvaluatorTrialsJob.TUNING, actions));
+		requireThat(repeated.getMessage(), "message").contains("repeats").contains("t0").contains("t44");
+
+		ObjectNode distinct = fixture.withStory(fixture.trials(45, cases.size()));
+		ArrayNode distinctTrials = (ArrayNode) distinct.get("trials");
+		ObjectNode firstDistinct = (ObjectNode) distinctTrials.get(0);
+		ObjectNode lastDistinct = (ObjectNode) distinctTrials.get(44);
+		lastDistinct.put("test_case", firstDistinct.get("test_case").asInt());
+		ArrayNode story = (ArrayNode) firstDistinct.get("trial_story").deepCopy();
+		((ObjectNode) story.get(0).get(0)).put("command", "cat other.md");
+		lastDistinct.set("trial_story", story);
+		requireThat(read(distinct, EvaluatorTrialsJob.TUNING, actions).size(), "trials").isEqualTo(45);
+	}
+
+	/**
+	 * Verifies that an expander that returns an activity that is not in CAT's activity form stops the work with an
+	 * error that names the harness and the form, and that the author gets no correction turn for it.
+	 */
+	@Test
+	public void defectiveExpansionStopsWithoutCorrection()
+	{
+		// Requirement: R-I209
+		FakeStoryExpander defective = new FakeStoryExpander("defective-story-1", 5).defective();
+		EvaluatorTrialsProtocol expanding = new EvaluatorTrialsProtocol(fixture.json, Map.of("alpha",
+			new FakeStoryExpander("alpha-story-1", 3), "gamma", defective));
+		EvaluatedAssertion actions = fixture.evaluated(SelectionFixture.ORIGINAL_TEXT, EvidenceScope.ACTIONS);
+		SessionRequest request = expanding.request(Path.of("author"), SelectionFixture.AUTHORING,
+			EvaluatorTrialsJob.TUNING, actions, fixture.test, cases);
+		String answer = fixture.json.writeValueAsString(fixture.withStory(fixture.trials(45, cases.size())));
+
+		UncheckedIOException e = expectThrows(UncheckedIOException.class, () -> ScriptedAuthor.run(request,
+			List.of(answer, answer)));
+		requireThat(e.getMessage(), "message").contains("gamma").contains("defective-story-1");
+		UncheckedIOException again = expectThrows(UncheckedIOException.class, () -> read(expanding,
+			SelectionFixture.completed(answer), EvaluatorTrialsJob.TUNING, actions));
+		requireThat(again.getMessage(), "message").contains("gamma").contains("defective-story-1");
 	}
 
 	/**
@@ -408,31 +561,6 @@ public final class EvaluatorTrialsProtocolTest
 	}
 
 	/**
-	 * Gives each trial an activity of the main agent, a changed file and a deleted file.
-	 *
-	 * @param output the output
-	 * @param agent  the agent that the activity's tool entry names
-	 * @return the output
-	 */
-	private ObjectNode withActivity(ObjectNode output, String agent)
-	{
-		for (tools.jackson.databind.JsonNode node : output.get("trials"))
-		{
-			ObjectNode trial = (ObjectNode) node;
-			ObjectNode activity = fixture.json.createObjectNode().put("format_version", 1);
-			activity.putArray("entries").addObject().put("type", "tool").putObject("entry").put("turn", 1).
-				put("agent", agent).put("tool", "Read").put("input", "notes.md").put("command", false).
-				putNull("exit_status").put("output", "text").putArray("running");
-			activity.putArray("received").add("text");
-			trial.set("trial_activity", activity);
-			ArrayNode changes = trial.putArray("project_changes");
-			changes.addObject().put("path", "notes.md").put("content", "changed");
-			changes.addObject().put("path", "old.md").putNull("content");
-		}
-		return output;
-	}
-
-	/**
 	 * Reads an output for the fixture's response assertion.
 	 *
 	 * @param output the output
@@ -487,12 +615,28 @@ public final class EvaluatorTrialsProtocolTest
 	private List<EvaluatorTrial> read(SessionResult.Completed result, EvaluatorTrialsJob job,
 		EvaluatedAssertion assertion) throws IOException
 	{
+		return read(protocol, result, job, assertion);
+	}
+
+	/**
+	 * Reads a completed session with a protocol, the way that selection reads it.
+	 *
+	 * @param reading   the protocol
+	 * @param result    the session
+	 * @param job       the job
+	 * @param assertion the assertion
+	 * @return the trials
+	 * @throws IOException if CAT refuses the output
+	 */
+	private List<EvaluatorTrial> read(EvaluatorTrialsProtocol reading, SessionResult.Completed result,
+		EvaluatorTrialsJob job, EvaluatedAssertion assertion) throws IOException
+	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path scratch = cleanup.add(Files.createTempDirectory("evaluator-trials"));
 			if (job == EvaluatorTrialsJob.TUNING)
-				return protocol.read(result, job, assertion, cases, scratch);
-			return protocol.readRepeating(result, job, assertion, cases, scratch, List.of()).trials();
+				return reading.read(result, job, assertion, cases, scratch);
+			return reading.readRepeating(result, job, assertion, cases, scratch, List.of()).trials();
 		}
 	}
 }

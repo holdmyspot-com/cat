@@ -1212,7 +1212,7 @@ public final class SelectionRunTest
 		throws IOException
 	{
 		CacheEntry changed = new CacheEntry(entry.harness(), entry.model(), entry.effort(), text, entry.alteredTexts(),
-			entry.check(), entry.firstRoundDisagreements(), entry.agreed(), entry.trialIds(), lastUse);
+			entry.check(), entry.firstRoundDisagreements(), entry.agreed(), entry.trialIds(), lastUse, 1, "fake-story-1");
 		TunedAssertionCache delivered = new TunedAssertionCache(cache.assertionId(), cache.identity(), cache.trials(),
 			List.of(changed));
 		Path folder = project.resolve("prompts").resolve(TunedAssertionCacheFiles.FOLDER).
@@ -1376,7 +1376,7 @@ public final class SelectionRunTest
 		{
 			Map<Harness, SelectionHarness> harnesses = new LinkedHashMap<>();
 			harnesses.put(Harness.CLAUDE, new SelectionHarness(harness.name(), harness.protocol(), harness.evaluator(),
-				harness.tiers(), sessions));
+				harness.tiers(), sessions, harness.expander()));
 			return new SelectionRun(fixture.json, Yielding.fileReplacer(), fixture.clock, store, campaign, directory,
 				tuningStore, delivered, window).
 				run(contract, sessions, harnesses, () -> project, (_, agent) ->

@@ -364,7 +364,8 @@ public abstract class CampaignStoreContract
 		TuningIdentity identity = new TuningIdentity("summarize_notes", "requirement-digest", "response",
 			List.of("short_notes"), List.of("fixture-digest"), "assertion-digest");
 		CacheEntry entry = new CacheEntry("claude", "claude-low", "high", text, List.of(),
-			WordingSensitivityCheckResult.NOT_RUN, 2, true, List.of(), Instant.parse("2026-12-08T09:00:00Z"));
+			WordingSensitivityCheckResult.NOT_RUN, 2, true, List.of(), Instant.parse("2026-12-08T09:00:00Z"), 1,
+				"fake-story-1");
 		return new TunedAssertionCache(assertion, identity, List.of(), List.of(entry));
 	}
 

@@ -29,6 +29,8 @@ import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -161,9 +163,9 @@ public final class TunedAssertionCacheTest
 		TunedAssertionCache base = baseline();
 		Instant before = fixture().clock.instant().minus(Duration.ofDays(1));
 		CacheEntry first = new CacheEntry(CLAUDE, LOW, "high", "Tuned for the first pair, version 10.", List.of(),
-			WordingSensitivityCheckResult.PASSED, 2, false, ids(base), before);
+			WordingSensitivityCheckResult.PASSED, 2, false, ids(base), before, 1, "fake-story-1");
 		CacheEntry second = new CacheEntry(CLAUDE, LOW, "medium", "Tuned for the second pair, version 20.", List.of(),
-			WordingSensitivityCheckResult.PASSED, 2, false, ids(base), before);
+			WordingSensitivityCheckResult.PASSED, 2, false, ids(base), before, 1, "fake-story-1");
 		TunedAssertionCache stored = new TunedAssertionCache(base.assertionId(), base.identity(), base.trials(),
 			List.of(first, second));
 		// The model that two tiers share disagrees on trial 3, and the model of the third tier agrees
@@ -320,9 +322,9 @@ public final class TunedAssertionCacheTest
 		TunedAssertionCache base = baseline();
 		Instant before = fixture().clock.instant().minus(Duration.ofDays(1));
 		CacheEntry gone = new CacheEntry(CLAUDE, "claude-retired", "high", "Tuned for a retired model.", List.of(),
-			WordingSensitivityCheckResult.NOT_RUN, 0, true, ids(base), before);
+			WordingSensitivityCheckResult.NOT_RUN, 0, true, ids(base), before, 1, "fake-story-1");
 		CacheEntry foreign = new CacheEntry(CODEX, "codex-low", "high", "Tuned for another harness.", List.of(),
-			WordingSensitivityCheckResult.NOT_RUN, 0, true, ids(base), before);
+			WordingSensitivityCheckResult.NOT_RUN, 0, true, ids(base), before, 1, "fake-story-1");
 		List<CacheEntry> entries = new ArrayList<>(base.entries());
 		entries.add(gone);
 		entries.add(foreign);
@@ -356,7 +358,7 @@ public final class TunedAssertionCacheTest
 		{
 			entries.add(new CacheEntry(CODEX, "codex-model-" + i, "high", "Tuned for codex model " + i + ".", List.of(),
 				WordingSensitivityCheckResult.NOT_RUN, 0, true, ids(base),
-				fixture().clock.instant().minus(Duration.ofHours(1 + i))));
+				fixture().clock.instant().minus(Duration.ofHours(1 + i)), 1, "fake-story-1"));
 		}
 		TunedAssertionCache stored = new TunedAssertionCache(base.assertionId(), base.identity(), base.trials(),
 			entries);
@@ -440,7 +442,8 @@ public final class TunedAssertionCacheTest
 		// Requirement: R-L34
 		TunedAssertionCache base = baseline();
 		CacheEntry medium = new CacheEntry(CLAUDE, MEDIUM, "high", "Tuned for medium, version 4.", List.of(),
-			WordingSensitivityCheckResult.NOT_RUN, 0, true, ids(base), fixture().clock.instant().minus(Duration.ofDays(1)));
+			WordingSensitivityCheckResult.NOT_RUN, 0, true, ids(base), fixture().clock.instant().minus(Duration.ofDays(1)), 1,
+			"fake-story-1");
 		TunedAssertionCache stored = new TunedAssertionCache(base.assertionId(), base.identity(), base.trials(),
 			List.of(medium));
 		List<SelectionScript.Rewriting> rewritings = new ArrayList<>();
@@ -476,7 +479,8 @@ public final class TunedAssertionCacheTest
 		TunedAssertionCache base = baseline();
 		CacheEntry failed = new CacheEntry(CLAUDE, LOW, "high", "Tuned before the check failed, version 5.",
 			List.of("An altered text."), WordingSensitivityCheckResult.FAILED, 0, true, ids(base),
-			fixture().clock.instant().minus(Duration.ofDays(1)));
+			fixture().clock.instant().minus(Duration.ofDays(1)), 1,
+			"fake-story-1");
 		TunedAssertionCache stored = new TunedAssertionCache(base.assertionId(), base.identity(), base.trials(),
 			List.of(failed));
 		List<SelectionScript.Rewriting> rewritings = new ArrayList<>();
@@ -517,7 +521,8 @@ public final class TunedAssertionCacheTest
 		// Requirement: R-L34
 		TunedAssertionCache base = baseline();
 		CacheEntry unchecked = new CacheEntry(CLAUDE, LOW, "high", "Tuned before any check ran, version 5.", List.of(),
-			WordingSensitivityCheckResult.NOT_RUN, 0, true, ids(base), fixture().clock.instant().minus(Duration.ofDays(1)));
+			WordingSensitivityCheckResult.NOT_RUN, 0, true, ids(base), fixture().clock.instant().minus(Duration.ofDays(1)), 1,
+			"fake-story-1");
 		TunedAssertionCache stored = new TunedAssertionCache(base.assertionId(), base.identity(), base.trials(),
 			List.of(unchecked));
 		SelectionScript script = script(evaluation -> SelectionFixture.expectedOf(evaluation.trial()), new ArrayList<>());
@@ -653,7 +658,7 @@ public final class TunedAssertionCacheTest
 		// The claude entry stays valid with the identifiers of the trials that it was tuned on before the trial joined
 		List<String> earlier = claude.trialIds().stream().filter(id -> !id.equals("c1-t105")).toList();
 		CacheEntry kept = new CacheEntry(CLAUDE, LOW, claude.effort(), claude.text(), claude.alteredTexts(),
-			claude.check(), claude.firstRoundDisagreements(), true, earlier, claude.lastUse());
+			claude.check(), claude.firstRoundDisagreements(), true, earlier, claude.lastUse(), 1, "fake-story-1");
 		List<CacheEntry> entries = new ArrayList<>();
 		for (CacheEntry entry : tuned.cache().entries())
 		{
@@ -723,6 +728,176 @@ public final class TunedAssertionCacheTest
 		renamed.put(TunedAssertionCacheFiles.ENTRIES + "/wrong-name.json", renamed.remove(entryPath));
 		expectThrows(ScenarioFormatException.class,
 			() -> TunedAssertionCacheFiles.read(fixture().json, cache.assertionId(), renamed));
+	}
+
+	/**
+	 * Verifies that the files of an actions assertion's cache hold each trial's story and not an activity, are of format
+	 * version 2, hold the evaluator version and story form of each entry, and read back as the cache that they were
+	 * written from.
+	 *
+	 * @throws IOException             if a session or a directory fails
+	 * @throws InterruptedException    if the operation is interrupted
+	 * @throws ScenarioFormatException if the files that this test wrote are refused
+	 */
+	@Test
+	public void filesStoreTheStoryAndEvaluatorIdentity() throws IOException, InterruptedException,
+		ScenarioFormatException
+	{
+		// Requirement: R-I209
+		TunedAssertionCache cache = actionsCache();
+
+		Map<String, byte[]> files = TunedAssertionCacheFiles.write(fixture().json, cache);
+
+		JsonNode tuning = fixture().json.readTree(new String(files.get(TunedAssertionCacheFiles.TUNING),
+			StandardCharsets.UTF_8));
+		requireThat(tuning.get("format_version").asInt(), "formatVersion").isEqualTo(2);
+		JsonNode trial = tuning.get("trials").get(0);
+		requireThat(trial.has("story"), "hasStory").isTrue();
+		requireThat(trial.has("activity"), "hasActivity").isFalse();
+		requireThat(trial.get("story").get(0).get(0).get("step").asString(), "firstStep").isEqualTo("run_command");
+		JsonNode entry = fixture().json.readTree(new String(files.get(TunedAssertionCacheFiles.entryPath(
+			cache.entries().getFirst())), StandardCharsets.UTF_8));
+		requireThat(entry.get("format_version").asInt(), "entryVersion").isEqualTo(2);
+		requireThat(entry.get("evaluator_version").asInt(), "evaluatorVersion").isEqualTo(1);
+		requireThat(entry.get("story_form").asString(), "storyForm").isEqualTo("fake-story-1");
+		requireThat(TunedAssertionCacheFiles.read(fixture().json, cache.assertionId(), files), "read").isEqualTo(cache);
+	}
+
+	/**
+	 * Verifies that files of format version 1 that hold an activity are read as no cache, with a notice that names the
+	 * assertion, because the story that an activity came from cannot be recovered.
+	 *
+	 * @throws IOException             if a session or a directory fails
+	 * @throws InterruptedException    if the operation is interrupted
+	 * @throws ScenarioFormatException if the files are refused
+	 */
+	@Test
+	public void versionOneActionsCacheIsReadAsAbsent() throws IOException, InterruptedException, ScenarioFormatException
+	{
+		// Requirement: R-I209
+		TunedAssertionCache cache = actionsCache();
+		Map<String, byte[]> files = versionOne(TunedAssertionCacheFiles.write(fixture().json, cache), true);
+
+		TunedAssertionCacheFiles.Stored stored = TunedAssertionCacheFiles.readStored(fixture().json, cache.assertionId(),
+			files);
+
+		requireThat(stored.cache().isPresent(), "cachePresent").isFalse();
+		requireThat(stored.notice().orElseThrow(), "notice").contains(cache.assertionId()).contains("activity");
+	}
+
+	/**
+	 * Verifies that files of format version 1 whose trials have no activity are migrated in memory: the trials are the
+	 * same, each entry is reused without a tuning session, and the entry that a campaign used records the harness's
+	 * evaluator version and story form.
+	 *
+	 * @throws IOException             if a session or a directory fails
+	 * @throws InterruptedException    if the operation is interrupted
+	 * @throws ScenarioFormatException if the files are refused
+	 */
+	@Test
+	public void versionOneResponseCacheIsMigrated() throws IOException, InterruptedException, ScenarioFormatException
+	{
+		// Requirement: R-I209
+		TunedAssertionCache base = baseline();
+		Map<String, byte[]> files = versionOne(TunedAssertionCacheFiles.write(fixture().json, base), false);
+
+		TunedAssertionCacheFiles.Stored stored = TunedAssertionCacheFiles.readStored(fixture().json, base.assertionId(),
+			files);
+
+		requireThat(stored.notice().isPresent(), "notice").isFalse();
+		TunedAssertionCache migrated = stored.cache().orElseThrow();
+		requireThat(migrated.trials(), "trials").isEqualTo(base.trials());
+		requireThat(migrated.entries().getFirst().evaluatorVersion(), "version").isEqualTo(CacheEntry.UNRECORDED_VERSION);
+		fixture().clock.advance(Duration.ofHours(1));
+		SelectionScript second = script(evaluation -> SelectionFixture.expectedOf(evaluation.trial()), new ArrayList<>());
+		EvaluatorSelectionResult reused = run(second, fixture().evaluated(), Optional.of(migrated), claude(second));
+		requireThat(only(reused).cacheUses().getFirst().reused(), "reused").isTrue();
+		requireThat(second.requests(SessionRole.EVALUATOR).size(), "evaluatorSessions").isEqualTo(59);
+		CacheEntry used = entry(reused.cache(), CLAUDE, LOW);
+		requireThat(used.evaluatorVersion(), "usedVersion").isEqualTo(1);
+		requireThat(used.storyForm(), "usedForm").isEqualTo("fake-story-1");
+	}
+
+	/**
+	 * Verifies that an entry tuned under another evaluator version or story form is found but not agreed: the tier
+	 * evaluates the assertion tuning trials again under the entry's text, and the entry then records the current
+	 * evaluator version and story form.
+	 *
+	 * @throws IOException          if a session or a directory fails
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	@Test
+	public void entryOfAnotherVersionOrFormRunsAgain() throws IOException, InterruptedException
+	{
+		// Requirement: R-I209
+		TunedAssertionCache base = baseline();
+		CacheEntry current = entry(base, CLAUDE, LOW);
+		requireThat(current.evaluatorVersion(), "recordedVersion").isEqualTo(1);
+		requireThat(current.storyForm(), "recordedForm").isEqualTo("fake-story-1");
+		for (CacheEntry other : List.of(current.withIdentity(2, "fake-story-1"), current.withIdentity(1, "old-story-0")))
+		{
+			TunedAssertionCache stored = new TunedAssertionCache(base.assertionId(), base.identity(), base.trials(),
+				List.of(other));
+			SelectionScript script = script(evaluation -> SelectionFixture.expectedOf(evaluation.trial()),
+				new ArrayList<>());
+
+			EvaluatorSelectionResult result = run(script, fixture().evaluated(), Optional.of(stored), claude(script));
+
+			requireThat(script.requests(SessionRole.EVALUATOR).size(), "evaluatorSessions").
+				isEqualTo(SelectionFixture.TRIALS + 59);
+			requireThat(script.requests(SessionRole.ASSERTION_REWRITER), "rewriteSessions").isEmpty();
+			requireThat(only(result).cacheUses().getFirst().reused(), "reused").isTrue();
+			CacheEntry used = entry(result.cache(), CLAUDE, LOW);
+			requireThat(used.text(), "text").isEqualTo(current.text());
+			requireThat(used.evaluatorVersion(), "usedVersion").isEqualTo(1);
+			requireThat(used.storyForm(), "usedForm").isEqualTo("fake-story-1");
+		}
+	}
+
+	/**
+	 * Returns the cache of an actions assertion that a first campaign stores when the tier agrees.
+	 *
+	 * @return the cache
+	 * @throws IOException          if a session or a directory fails
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	private TunedAssertionCache actionsCache() throws IOException, InterruptedException
+	{
+		SelectionScript script = script(evaluation -> SelectionFixture.expectedOf(evaluation.trial()), new ArrayList<>()).
+			authoring(fixture()::withStory).certifying(fixture()::withStory);
+		return run(script, fixture().evaluated(SelectionFixture.ORIGINAL_TEXT, EvidenceScope.ACTIONS), Optional.empty(),
+			claude(script)).cache();
+	}
+
+	/**
+	 * Returns the files of a cache as the previous release wrote them: format version 1, an activity where a trial
+	 * has a story, and no evaluator version or story form on an entry.
+	 *
+	 * @param files        the files of this release
+	 * @param withActivity {@code true} to give each trial that has a story an activity in its place
+	 * @return the files
+	 */
+	private Map<String, byte[]> versionOne(Map<String, byte[]> files, boolean withActivity)
+	{
+		Map<String, byte[]> older = new HashMap<>();
+		for (Map.Entry<String, byte[]> file : files.entrySet())
+		{
+			ObjectNode node = (ObjectNode) fixture().json.readTree(new String(file.getValue(), StandardCharsets.UTF_8));
+			node.put("format_version", 1);
+			if (file.getKey().equals(TunedAssertionCacheFiles.TUNING))
+			{
+				for (JsonNode trial : node.get("trials"))
+				{
+					ObjectNode object = (ObjectNode) trial;
+					if (object.remove("story") != null && withActivity)
+						object.putObject("activity").put("format_version", 1);
+				}
+			}
+			else
+				node.remove(List.of("evaluator_version", "story_form"));
+			older.put(file.getKey(), fixture().json.writeValueAsBytes(node));
+		}
+		return older;
 	}
 
 	/**

@@ -14,7 +14,12 @@ import com.holdmyspot.cat.common.optimizer.cli.PeerTrialSessions;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
+import com.holdmyspot.cat.common.optimizer.evidence.ActivityFile;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
+import com.holdmyspot.cat.common.optimizer.execution.story.IdentifiedStory;
+import com.holdmyspot.cat.common.optimizer.execution.story.StoryExpansion;
+import com.holdmyspot.cat.common.optimizer.execution.story.StoryStep;
+import com.holdmyspot.cat.common.optimizer.execution.story.TrialStory;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
@@ -36,6 +41,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -43,6 +49,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -156,6 +163,85 @@ public final class PeerTrialSessionsTest
 				JsonNode decision = json.readTree(messages.get(1));
 				requireThat(decision.path("type").asString(), "decisionType").isEqualTo("decision");
 				requireThat(decision.path("progress").path("ended_early").asBoolean(), "earlyDecision").isTrue();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the owner sends its stories to the installed harness's own process and reads back the activity
+	 * that the harness expanded and the steps that it refused.
+	 *
+	 * @throws IOException          if the test's files or streams fail
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void expandsStoriesInThePeerProcess() throws IOException, InterruptedException
+	{
+		// Requirement: R-I209
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "peer-story-")).toRealPath();
+			Path artifact = project.resolve("installed-claude");
+			JsonMapper json = jvm.json();
+			int[] launches = new int[1];
+			ExecutableFiles executables = ExecutableFilesSecrets.getExecutableFilesAccess().create(Thread::yield,
+				Clock.systemUTC(), builder ->
+				{
+					++launches[0];
+					String launcher = "prompt-optimizer";
+					if (Platform.current().isWindows())
+						launcher += ".cmd";
+					List<String> command = builder.command();
+					requireThat(command.size(), "commandSize").isEqualTo(5);
+					requireThat(command.get(0), "launcher").isEqualTo(
+						artifact.resolve("bin").resolve(launcher).toString());
+					requireThat(command.subList(1, 3), "subcommand").isEqualTo(
+						List.of("harness-info", "expand-trial-stories"));
+					requireThat(builder.directory().toPath(), "directory").isEqualTo(project);
+					try
+					{
+						JsonNode input = json.readTree(Files.readString(Path.of(command.get(3))));
+						requireThat(input.path("stories").size(), "stories").isEqualTo(2);
+						requireThat(input.path("stories").get(0).path("trial_id").asString(), "first").
+							isEqualTo("t1");
+						Path output = Path.of(command.get(4));
+						Path activity = output.resolveSibling("activity-1.json");
+						ActivityFile.write(json, activity, new SessionEvidence(List.of(
+							new SessionEvidence.Tool(1, "root", "Read", "notes.md", false, null, "text")),
+							List.of("text")));
+						ObjectNode manifest = json.createObjectNode().put("format_version", 1).
+							put("form", "peer-form-7");
+						manifest.putObject("activities").put("t1", activity.getFileName().toString());
+						manifest.putArray("refusals").addObject().put("trial_id", "t2").put("turn", 1).
+							put("step", 2).put("reason", "A reply needs text.");
+						Files.writeString(output, json.writeValueAsString(manifest));
+					}
+					catch (IOException e)
+					{
+						throw new UncheckedIOException(e);
+					}
+					return new PeerHarnessProcess("");
+				});
+			try (TestJvmScope scope = new TestJvmScope(jvm.temporaryDirectory(), executables))
+			{
+				RetainedNestedSessionClient retainedTrials = new RetainedNestedSessionClient(Optional::empty,
+					scope.json(), Thread::yield);
+				PeerTrialSessions sessions = new PeerTrialSessions(scope, artifact, metadata(), Route.SERVER,
+					project.resolve("owner/requests"), project, project.resolve("results"), List::of,
+					HarnessCapacity.unlimited(), retainedTrials);
+				TrialStory story = new TrialStory(List.of(List.of(new StoryStep.WriteMessage(null, "done"))));
+
+				StoryExpansion expansion = sessions.expandStories(List.of(new IdentifiedStory("t1", story),
+					new IdentifiedStory("t2", story)));
+
+				requireThat(launches[0], "launches").isEqualTo(1);
+				requireThat(expansion.form(), "form").isEqualTo("peer-form-7");
+				requireThat(expansion.activities().keySet(), "expanded").isEqualTo(Set.of("t1"));
+				requireThat(expansion.activities().get("t1").entries(), "entries").isEqualTo(List.of(
+					new SessionEvidence.Tool(1, "root", "Read", "notes.md", false, null, "text")));
+				requireThat(expansion.refusals(), "refusals").isEqualTo(List.of(
+					new StoryExpansion.Refusal("t2", 1, 2, "A reply needs text.")));
 			}
 		}
 	}

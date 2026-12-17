@@ -18,6 +18,9 @@ import com.holdmyspot.cat.common.optimizer.adapter.PluginFiles;
 import com.holdmyspot.cat.common.optimizer.adapter.PromptSources;
 import com.holdmyspot.cat.common.optimizer.adapter.RunnerSessions;
 import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
+import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
+import com.holdmyspot.cat.common.optimizer.execution.story.StoryRefusalException;
+import com.holdmyspot.cat.common.optimizer.execution.story.TrialStory;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.port.UnreachableReference;
@@ -193,6 +196,18 @@ public final class ClaudeSessions extends RunnerSessions
 	public int evaluatorVersion()
 	{
 		return EVALUATOR_VERSION;
+	}
+
+	@Override
+	public String storyForm()
+	{
+		return ClaudeStoryExpander.FORM;
+	}
+
+	@Override
+	protected SessionEvidence expand(TrialStory story, String trialId) throws StoryRefusalException
+	{
+		return ClaudeStoryExpander.expand(story, trialId);
 	}
 
 	/**

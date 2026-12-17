@@ -4,26 +4,24 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
-import com.holdmyspot.cat.common.optimizer.evidence.ActivityFile;
-import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionVerdict;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrial;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrialsJob;
 import com.holdmyspot.cat.common.optimizer.execution.TuningRecord;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.AssertionRewritePrompt;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.EvaluatorTrialsPrompt;
+import com.holdmyspot.cat.common.optimizer.execution.story.StoryStep;
+import com.holdmyspot.cat.common.optimizer.execution.story.TrialStory;
 import com.holdmyspot.cat.common.optimizer.proposal.PromptTemplate;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.node.ObjectNode;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
+import java.lang.reflect.RecordComponent;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Tests the instructions of the contract author's evaluator selection jobs.
@@ -126,86 +124,53 @@ public final class EvaluatorSelectionPromptTest
 	}
 
 	/**
-	 * Verifies that the prompt for an actions assertion adds the activity format, and states that the activity and the
-	 * trial response take the place of the files of an assertion example.
+	 * Verifies that the prompt for an actions assertion asks for a {@code trial_story} and not for a
+	 * {@code trial_activity}, so that the author writes no activity in CAT's activity format, and that it tells the
+	 * author not to rest a verdict on a field that a harness records as empty.
 	 */
 	@Test
-	public void actionsPromptAddsTheActivityFormat()
+	public void actionsPromptAsksForAStory()
 	{
-		// Requirement: R-L26
+		// Requirement: R-I209
 		String prompt = new EvaluatorTrialsPrompt(fixture.json).render(EvaluatorTrialsJob.TUNING,
 			fixture.evaluated(SelectionFixture.ORIGINAL_TEXT, EvidenceScope.ACTIONS), fixture.test,
 			fixture.developmentCases());
-		requireThat(prompt, "prompt").doesNotContain("{{activity_format}}").contains("The main agent is named `root`").
-			contains("`trial_activity`").contains("`trial_response`").contains("`format_version`").
-			doesNotContain("### Assertion examples");
+		requireThat(prompt, "prompt").doesNotContain("{{activity_format}}").doesNotContain("{{").
+			doesNotContain("`trial_activity`").doesNotContain("`format_version`").contains("`trial_story`").
+			contains("`trial_response`").contains("records as empty").doesNotContain("### Assertion examples");
 	}
 
 	/**
-	 * Verifies that the prompt for an actions assertion names every field that CAT's activity writer gives a tool
-	 * entry, and states that {@code running} is an array of strings.
-	 *
-	 * @throws IOException if the activity cannot be written or read
+	 * Verifies that the prompt for an actions assertion names every kind of step that a trial story has and every field
+	 * that a step has. The names come from the step types, so that a step or field that is added is named too. This
+	 * test takes the place of the tests that the activity format's tool entry fields and question fields were named in
+	 * the prompt, because the prompt no longer holds the activity format.
 	 */
 	@Test
-	public void actionsPromptNamesEveryToolEntryField() throws IOException
+	public void actionsPromptNamesEveryStoryStep()
 	{
-		// Requirement: R-L26
-		SessionEvidence evidence = new SessionEvidence(List.of(
-			new SessionEvidence.Tool(1, "root", "Bash", "ls", true, 0, "out", List.of())), List.of());
-		Path file = Files.createTempFile("tool-entry", ".json");
-		List<String> fields = new ArrayList<>();
-		try
-		{
-			ActivityFile.write(fixture.json, file, evidence);
-			JsonNode entry = fixture.json.readTree(Files.readString(file)).get("entries").get(0).get("entry");
-			entry.propertyNames().forEach(fields::add);
-		}
-		finally
-		{
-			Files.deleteIfExists(file);
-		}
-		requireThat(fields, "fields").contains("running");
-
+		// Requirement: R-I209
 		String prompt = new EvaluatorTrialsPrompt(fixture.json).render(EvaluatorTrialsJob.TUNING,
 			fixture.evaluated(SelectionFixture.ORIGINAL_TEXT, EvidenceScope.ACTIONS), fixture.test,
 			fixture.developmentCases());
-		for (String field : fields)
-			requireThat(prompt, "prompt").contains("`" + field + "`");
-		requireThat(prompt, "prompt").contains("`running`, an array of strings");
-	}
-
-	/**
-	 * Verifies that the prompt for an actions assertion names every field that CAT's activity writer gives a question
-	 * of an assistant entry, so that an author does not write a question as a plain string, which CAT refuses.
-	 *
-	 * @throws IOException if the activity cannot be written or read
-	 */
-	@Test
-	public void actionsPromptNamesEveryQuestionField() throws IOException
-	{
-		// Requirement: R-I201
-		SessionEvidence evidence = new SessionEvidence(List.of(
-			new SessionEvidence.Assistant(1, "child", 1, "Which queue?",
-				List.of(new SessionEvidence.Question("Which queue?", List.of("billing"))))), List.of());
-		Path file = Files.createTempFile("question-entry", ".json");
-		List<String> fields = new ArrayList<>();
-		try
+		Set<String> fields = new LinkedHashSet<>();
+		for (Class<?> type : StoryStep.class.getPermittedSubclasses())
 		{
-			ActivityFile.write(fixture.json, file, evidence);
-			JsonNode question = fixture.json.readTree(Files.readString(file)).get("entries").get(0).get("entry").
-				get("questions").get(0);
-			question.propertyNames().forEach(fields::add);
+			try
+			{
+				String name = (String) type.getField("NAME").get(null);
+				requireThat(prompt, "prompt").contains("`" + name + "`");
+			}
+			catch (ReflectiveOperationException e)
+			{
+				throw new AssertionError(e);
+			}
+			for (RecordComponent component : type.getRecordComponents())
+				fields.add(component.getName().replaceAll("([A-Z])", "_$1").toLowerCase(Locale.ROOT));
 		}
-		finally
-		{
-			Files.deleteIfExists(file);
-		}
-		requireThat(fields, "fields").contains("title").contains("options");
-
-		String prompt = new EvaluatorTrialsPrompt(fixture.json).render(EvaluatorTrialsJob.TUNING,
-			fixture.evaluated(SelectionFixture.ORIGINAL_TEXT, EvidenceScope.ACTIONS), fixture.test,
-			fixture.developmentCases());
+		fields.add(StoryStep.STEP_FIELD);
+		fields.addAll(List.of("subagent_tokens", "duration_ms"));
+		requireThat(fields, "fields").contains("exit_status").contains("by").contains("usage");
 		for (String field : fields)
 			requireThat(prompt, "prompt").contains("`" + field + "`");
 	}
@@ -264,11 +229,9 @@ public final class EvaluatorSelectionPromptTest
 	public void rewritePromptHoldsProjectChanges()
 	{
 		// Requirement: R-L26
-		ObjectNode activity = fixture.json.createObjectNode().put("format_version", 1);
-		activity.putArray("entries");
-		activity.putArray("received").add("text");
+		TrialStory story = new TrialStory(List.of(List.of(new StoryStep.WriteMessage(null, "Done."))));
 		EvaluatorTrial trial = new EvaluatorTrial("acting_trial", 1, "too_long", EvaluatorTrial.Kind.NEAR_BOUNDARY,
-			Verdict.PASS, "Edits a file.", List.of(List.of("Done.")), activity,
+			Verdict.PASS, "Edits a file.", List.of(List.of("Done.")), story,
 			List.of(new EvaluatorTrial.ProjectChange("notes.md", "changed"), new EvaluatorTrial.ProjectChange("old.md",
 			null)));
 		List<TuningRecord> trials = List.of(new TuningRecord(trial,

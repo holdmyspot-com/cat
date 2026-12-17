@@ -107,25 +107,27 @@ final class EvaluatorSelectionScript
 			ObjectNode trial = trials.addObject();
 			trial.put("id", "t" + number).put("test_case", 1 + testCase).put("class", classList.get(i % classList.size())).
 				put("kind", kind(i)).put("expected_verdict", expected(i)).put("intent", "Intent number " + number + ".");
-			ArrayNode replies = trial.putArray("trial_response");
+			ArrayNode replies = json.createArrayNode();
+			ArrayNode story = json.createArrayNode();
 			for (int turnNumber = 1; turnNumber <= testCases.get(testCase).get("turns").size(); ++turnNumber)
 			{
-				replies.addArray().add("[t" + number + "] Reply number " + number + " to turn " + turnNumber + " about " +
-					"x".repeat(1 + i % 7) + ".");
+				String reply = "[t" + number + "] Reply number " + number + " to turn " + turnNumber + " about " +
+					"x".repeat(1 + i % 7) + ".";
+				replies.addArray().add(reply);
+				ArrayNode steps = story.addArray();
+				steps.addObject().put("step", "run_command").put("command", "cat notes.md").put("output", "text");
+				steps.addObject().put("step", "write_message").put("text", reply);
 			}
 			if (actions)
 			{
-				ObjectNode activity = json.createObjectNode().put("format_version", 1);
-				activity.putArray("entries").addObject().put("type", "tool").putObject("entry").put("turn", 1).
-					put("agent", "root").put("tool", "Read").put("input", "notes.md").put("command", false).
-					putNull("exit_status").put("output", "text").putArray("running");
-				activity.putArray("received").add("text");
-				trial.set("trial_activity", activity);
+				trial.putNull("trial_response");
+				trial.set("trial_story", story);
 				trial.putArray("project_changes").addObject().put("path", "notes.md").put("content", "changed " + number);
 			}
 			else
 			{
-				trial.putNull("trial_activity");
+				trial.set("trial_response", replies);
+				trial.putNull("trial_story");
 				trial.putNull("project_changes");
 			}
 		}

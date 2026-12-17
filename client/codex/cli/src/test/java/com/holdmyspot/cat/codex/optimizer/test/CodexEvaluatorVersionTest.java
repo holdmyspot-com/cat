@@ -15,6 +15,9 @@ import com.holdmyspot.cat.common.optimizer.adapter.RunnerSessions;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.evidence.EvidenceSection;
+import com.holdmyspot.cat.common.optimizer.execution.story.IdentifiedStory;
+import com.holdmyspot.cat.common.optimizer.execution.story.TrialStory;
+import com.holdmyspot.cat.common.optimizer.execution.story.TrialStoryReader;
 import com.holdmyspot.cat.common.optimizer.port.contract.test.EvaluatorVersionContent;
 import com.holdmyspot.cat.common.optimizer.port.contract.test.VersionRegistry;
 import com.holdmyspot.cat.common.optimizer.proposal.EvaluatorTemplate;
@@ -43,6 +46,11 @@ public final class CodexEvaluatorVersionTest
 	 * The recorded harness events whose evidence section the hash covers.
 	 */
 	private static final Path EVENTS = Path.of("src/test/resources/optimizer/codex-tool-calls.jsonl");
+	/**
+	 * The fixed trial story whose expansion the hash also covers, so that changing how Codex expands a story requires a
+	 * decision about the version.
+	 */
+	private static final Path STORY = Path.of("src/test/resources/optimizer/two-children.story.json");
 	/**
 	 * The recorded nested session artifacts of a trial whose root started two children and received their findings, whose
 	 * rendered activity the hash also covers.
@@ -103,8 +111,12 @@ public final class CodexEvaluatorVersionTest
 					new TrialProfile("gpt-6.3-astra", "high")).
 					profile("The reply is brief.", "Pass only if every rubric item holds.");
 				// The evaluator version increments when the evaluator prompt text changes.
-				requireThat(sessions.evaluatorVersion(), "evaluatorVersion").isEqualTo(22);
+				requireThat(sessions.evaluatorVersion(), "evaluatorVersion").isEqualTo(23);
 				String children = sessions.readEvidence(CHILDREN).render() + sessions.readEvidence(RUNNING).render();
+				TrialStory story = TrialStoryReader.read(JsonMapper.builder().build().readTree(
+					Files.readString(STORY, UTF_8)), "The story ");
+				children += sessions.expandStories(List.of(new IdentifiedStory("evaluator-version", story))).
+					activities().get("evaluator-version").render();
 				VersionRegistry.requireRegistered(REGISTRY, "evaluator", sessions.evaluatorVersion(),
 					VersionRegistry.hash(EvaluatorVersionContent.of(evaluator, section + children)));
 			}

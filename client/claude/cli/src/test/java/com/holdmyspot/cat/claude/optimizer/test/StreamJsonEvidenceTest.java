@@ -181,6 +181,33 @@ public final class StreamJsonEvidenceTest
 	}
 
 	/**
+	 * Verifies that a notice, which never stops the session, reports the answer to a foreground child when its shape
+	 * differs from the hand-back frame that stories expand to, and that the recorded answer, whose shape agrees with
+	 * the frame, yields no notice.
+	 *
+	 * @throws IOException if the recording cannot be read
+	 */
+	@Test
+	public void reportsFrameDrift() throws IOException
+	{
+		// Requirement: R-I209
+		List<String> recorded = recorded("claude-child-tool-calls.jsonl");
+		StreamJsonEvents same = StreamJsonEventsSecrets.getStreamJsonEventsAccess().newStreamJsonEvents(JSON);
+		for (String line : recorded)
+			same.accept(line);
+		requireThat(same.notices(), "recordedNotices").isEmpty();
+
+		List<String> changed = recorded.stream().map(line -> line.replace("The report follows:",
+			"The report comes next:")).toList();
+		StreamJsonEvents drifted = StreamJsonEventsSecrets.getStreamJsonEventsAccess().newStreamJsonEvents(JSON);
+		for (String line : changed)
+			drifted.accept(line);
+		requireThat(drifted.notices().size(), "driftedNotices").isEqualTo(1);
+		requireThat(drifted.notices().getFirst(), "notice").contains("hand-back frame");
+		requireThat(drifted.evidence().entries(), "evidence").isEqualTo(parse(recorded).entries());
+	}
+
+	/**
 	 * Verifies that a hook is represented by its outcome and that session-start text and telemetry are absent.
 	 *
 	 * @throws IOException if the recording cannot be read

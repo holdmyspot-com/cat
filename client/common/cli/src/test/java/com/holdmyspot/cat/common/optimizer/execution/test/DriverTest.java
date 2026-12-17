@@ -132,6 +132,8 @@ import com.holdmyspot.cat.common.optimizer.execution.TuningIdentity;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictKey;
 import com.holdmyspot.cat.common.optimizer.execution.VerdictRecord;
 import com.holdmyspot.cat.common.optimizer.execution.fixture.test.FaultingFileChannel;
+import com.holdmyspot.cat.common.optimizer.execution.story.IdentifiedStory;
+import com.holdmyspot.cat.common.optimizer.execution.story.StoryExpansion;
 import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
 import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryChange;
@@ -379,6 +381,18 @@ public final class DriverTest
 					peerTranscripts.add(transcript);
 					return harness.sessions().readEvidence(transcript);
 				}
+
+				@Override
+				public StoryExpansion expandStories(List<IdentifiedStory> stories) throws IOException
+				{
+					return harness.sessions().expandStories(stories);
+				}
+
+				@Override
+				public String storyForm()
+				{
+					return harness.sessions().storyForm();
+				}
 			};
 			Map<String, Map<MeasurementCondition, String>> cellConditions = new HashMap<>();
 			for (String cellId : shared.cellIds())
@@ -459,6 +473,18 @@ public final class DriverTest
 				public SessionEvidence readEvidence(Path transcript)
 				{
 					return harness.sessions().readEvidence(transcript);
+				}
+
+				@Override
+				public StoryExpansion expandStories(List<IdentifiedStory> stories) throws IOException
+				{
+					return harness.sessions().expandStories(stories);
+				}
+
+				@Override
+				public String storyForm()
+				{
+					return harness.sessions().storyForm();
 				}
 
 				@Override
@@ -3480,7 +3506,8 @@ public final class DriverTest
 			TuningIdentity identity = new TuningIdentity("summarize_notes", "requirement-digest", "response",
 				List.of("short_notes"), List.of("fixture-digest"), "assertion-digest");
 			CacheEntry entry = new CacheEntry("claude", "claude-low", "high", "Tuned wording.", List.of(),
-				WordingSensitivityCheckResult.NOT_RUN, 2, true, List.of(), Instant.parse("2026-12-08T09:00:00Z"));
+				WordingSensitivityCheckResult.NOT_RUN, 2, true, List.of(), Instant.parse("2026-12-08T09:00:00Z"), 1,
+				"fake-story-1");
 			harness.store().writeTunedAssertionCache(DriverHarness.CAMPAIGN, tests.getFirst().id(),
 				new TunedAssertionCache("summary_given", identity, List.of(), List.of(entry)));
 			DriverContext context = deliveryContext(harness);
@@ -8566,6 +8593,18 @@ public final class DriverTest
 		}
 
 		@Override
+		public StoryExpansion expandStories(List<IdentifiedStory> stories) throws IOException
+		{
+			return delegate.expandStories(stories);
+		}
+
+		@Override
+		public String storyForm()
+		{
+			return delegate.storyForm();
+		}
+
+		@Override
 		public boolean reportsExitStatus()
 		{
 			return delegate.reportsExitStatus();
@@ -8693,6 +8732,18 @@ public final class DriverTest
 					--remainingReads[0];
 				}
 				return delegate.readEvidence(selectedTranscript);
+			}
+
+			@Override
+			public StoryExpansion expandStories(List<IdentifiedStory> stories) throws IOException
+			{
+				return delegate.expandStories(stories);
+			}
+
+			@Override
+			public String storyForm()
+			{
+				return delegate.storyForm();
 			}
 
 			@Override
@@ -8892,6 +8943,18 @@ public final class DriverTest
 			public SessionEvidence readEvidence(Path transcript) throws IOException
 			{
 				return delegate.readEvidence(transcript);
+			}
+
+			@Override
+			public StoryExpansion expandStories(List<IdentifiedStory> stories) throws IOException
+			{
+				return delegate.expandStories(stories);
+			}
+
+			@Override
+			public String storyForm()
+			{
+				return delegate.storyForm();
 			}
 
 			@Override

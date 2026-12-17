@@ -7,6 +7,8 @@ import com.holdmyspot.cat.common.optimizer.adapter.PluginFiles;
 import com.holdmyspot.cat.common.optimizer.adapter.PromptSources;
 import com.holdmyspot.cat.common.optimizer.adapter.RunnerSessions;
 import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
+import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
+import com.holdmyspot.cat.common.optimizer.execution.story.TrialStory;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 
@@ -136,6 +138,18 @@ final class TestSessions extends RunnerSessions
 	public int evaluatorVersion()
 	{
 		return 1;
+	}
+
+	@Override
+	public String storyForm()
+	{
+		return "test-story-1";
+	}
+
+	@Override
+	protected SessionEvidence expand(TrialStory story, String trialId)
+	{
+		throw new UnsupportedOperationException("The test harness expands no story");
 	}
 
 	@Override

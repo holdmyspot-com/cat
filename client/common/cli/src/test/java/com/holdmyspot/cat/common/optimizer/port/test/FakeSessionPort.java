@@ -4,6 +4,8 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
+import com.holdmyspot.cat.common.optimizer.execution.story.IdentifiedStory;
+import com.holdmyspot.cat.common.optimizer.execution.story.StoryExpansion;
 import com.holdmyspot.cat.common.optimizer.port.HookInvocation;
 import com.holdmyspot.cat.common.optimizer.port.HookRegistration;
 import com.holdmyspot.cat.common.optimizer.port.LoadedSources;
@@ -398,6 +400,33 @@ public class FakeSessionPort implements SessionPort
 			readTranscripts.add(transcript);
 			return evidence.getOrDefault(transcript, new SessionEvidence(List.of()));
 		}
+	}
+
+	/**
+	 * Expands every story into one read of {@code notes.md} by the main agent, whatever the story says. A test that
+	 * checks what a harness makes of a story uses the harness's own expander.
+	 *
+	 * @param stories the stories
+	 * @return the expansion, which refuses nothing
+	 * @throws IOException never; a subclass can fail the expansion
+	 */
+	@Override
+	public StoryExpansion expandStories(List<IdentifiedStory> stories) throws IOException
+	{
+		requireThat(stories, "stories").isNotNull();
+		Map<String, SessionEvidence> activities = new LinkedHashMap<>();
+		for (IdentifiedStory story : stories)
+		{
+			activities.put(story.trialId(), new SessionEvidence(List.of(
+				new SessionEvidence.Tool(1, "root", "Read", "notes.md", false, null, "text")), List.of("text")));
+		}
+		return new StoryExpansion(storyForm(), activities, List.of());
+	}
+
+	@Override
+	public String storyForm()
+	{
+		return "fake-story-1";
 	}
 
 	@Override

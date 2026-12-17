@@ -145,7 +145,7 @@ public final class SelectionPreflightTest
 	public void unstageableTuningTrialFailsEarly() throws IOException, InterruptedException
 	{
 		// Requirement: R-L42
-		SelectionScript script = script().authoring(output -> leaving(fixture.withActivity(output)));
+		SelectionScript script = script().authoring(output -> leaving(fixture.withStory(output)));
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Work work = work(cleanup.add(Files.createTempDirectory("selection-preflight")));
@@ -176,8 +176,8 @@ public final class SelectionPreflightTest
 		throws IOException, InterruptedException
 	{
 		// Requirement: R-L42
-		SelectionScript script = script().authoring(fixture::withActivity).
-			certifying(output -> leaving(fixture.withActivity(output)));
+		SelectionScript script = script().authoring(fixture::withStory).
+			certifying(output -> leaving(fixture.withStory(output)));
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Work work = work(cleanup.add(Files.createTempDirectory("selection-preflight")));
@@ -215,7 +215,7 @@ public final class SelectionPreflightTest
 			EvaluatorTrial trial = trials.getFirst();
 			List<List<String>> responses = List.of(trial.responses().getFirst(), trial.responses().getFirst());
 			trials.set(0, new EvaluatorTrial(trial.id(), trial.testCase(), trial.trialClass(), trial.kind(),
-				trial.expectedVerdict(), trial.intent(), responses, trial.activity(), trial.projectChanges()));
+				trial.expectedVerdict(), trial.intent(), responses, trial.story(), trial.projectChanges()));
 			TunedAssertionCache damaged = new TunedAssertionCache(cache.assertionId(), cache.identity(), trials,
 				cache.entries());
 			SelectionScript second = script();

@@ -83,6 +83,17 @@ public abstract class HarnessEvents
 	protected abstract void read(JsonNode event);
 
 	/**
+	 * Returns what the events showed that the harness's users should know and that does not stop the session, such as a
+	 * record whose shape differs from the shape that the harness's story expansion produces.
+	 *
+	 * @return the notices, in the order in which they were found
+	 */
+	public final List<String> notices()
+	{
+		throw new UnsupportedOperationException("Not implemented");
+	}
+
+	/**
 	 * Returns the model that the session started with.
 	 *
 	 * @return the model, or {@code null} if no event named one

@@ -9,6 +9,8 @@ import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgentResolution;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
+import com.holdmyspot.cat.common.optimizer.execution.story.IdentifiedStory;
+import com.holdmyspot.cat.common.optimizer.execution.story.StoryExpansion;
 import com.holdmyspot.cat.common.optimizer.port.HookInvocation;
 import com.holdmyspot.cat.common.optimizer.port.HookRegistration;
 import com.holdmyspot.cat.common.optimizer.port.LoadedSources;
@@ -273,6 +275,18 @@ public final class RecordedSessions implements SessionPort
 	public SessionEvidence readEvidence(Path transcript) throws IOException
 	{
 		return delegate.readEvidence(transcript);
+	}
+
+	@Override
+	public StoryExpansion expandStories(List<IdentifiedStory> stories) throws IOException
+	{
+		return delegate.expandStories(stories);
+	}
+
+	@Override
+	public String storyForm()
+	{
+		return delegate.storyForm();
 	}
 
 	@Override

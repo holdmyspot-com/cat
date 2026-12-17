@@ -24,11 +24,25 @@ import java.util.List;
  *                                 ended on
  * @param trialIds                 the identifiers of the assertion tuning trials that the entry was last tuned on
  * @param lastUse                  when a campaign last used the entry
+ * @param evaluatorVersion         the version of the harness's assertion evaluator when the entry was tuned
+ * @param storyForm                the form in which the harness expanded the stories of the tuning trials when the
+ *                                 entry was tuned
  */
 public record CacheEntry(String harness, String model, String effort, String text, List<String> alteredTexts,
 	WordingSensitivityCheckResult check, int firstRoundDisagreements, boolean agreed, List<String> trialIds,
-	Instant lastUse)
+	Instant lastUse, int evaluatorVersion, String storyForm)
 {
+	/**
+	 * The evaluator version of an entry that an earlier release of CAT wrote, which recorded none. Such an entry agrees
+	 * with every harness's evaluator version and story form, and the first campaign that uses it records the harness's
+	 * own.
+	 */
+	public static final int UNRECORDED_VERSION = 0;
+	/**
+	 * The story form of an entry that an earlier release of CAT wrote, which recorded none.
+	 */
+	public static final String UNRECORDED_FORM = "unrecorded";
+
 	/**
 	 * Creates an entry.
 	 *
@@ -42,8 +56,12 @@ public record CacheEntry(String harness, String model, String effort, String tex
 	 * @param agreed                  whether the pair agreed with every assertion tuning trial that its tuning ended on
 	 * @param trialIds                the identifiers of the assertion tuning trials that the entry was last tuned on
 	 * @param lastUse                 when a campaign last used the entry
+	 * @param evaluatorVersion        the version of the harness's assertion evaluator when the entry was tuned
+	 * @param storyForm               the form in which the harness expanded the tuning trials' stories when the entry
+	 *                                was tuned
 	 * @throws NullPointerException     if an argument is null
-	 * @throws IllegalArgumentException if a text is blank or {@code firstRoundDisagreements} is negative
+	 * @throws IllegalArgumentException if a text is blank, {@code firstRoundDisagreements} is negative or
+	 *                                  {@code evaluatorVersion} is negative
 	 */
 	public CacheEntry
 	{
@@ -56,6 +74,8 @@ public record CacheEntry(String harness, String model, String effort, String tex
 		requireThat(firstRoundDisagreements, "firstRoundDisagreements").isNotNegative();
 		requireThat(trialIds, "trialIds").isNotNull();
 		requireThat(lastUse, "lastUse").isNotNull();
+		requireThat(evaluatorVersion, "evaluatorVersion").isNotNegative();
+		requireThat(storyForm, "storyForm").isNotBlank();
 		alteredTexts = List.copyOf(alteredTexts);
 		trialIds = List.copyOf(trialIds);
 	}
@@ -85,7 +105,7 @@ public record CacheEntry(String harness, String model, String effort, String tex
 	public CacheEntry withLastUse(Instant instant)
 	{
 		return new CacheEntry(harness, model, effort, text, alteredTexts, check, firstRoundDisagreements, agreed,
-			trialIds, instant);
+			trialIds, instant, evaluatorVersion, storyForm);
 	}
 
 	/**
@@ -100,6 +120,35 @@ public record CacheEntry(String harness, String model, String effort, String tex
 	public CacheEntry withWordingSensitivityCheck(List<String> texts, WordingSensitivityCheckResult result)
 	{
 		return new CacheEntry(harness, model, effort, text, texts, result, firstRoundDisagreements, agreed, trialIds,
-			lastUse);
+			lastUse, evaluatorVersion, storyForm);
+	}
+
+	/**
+	 * Indicates whether the entry was tuned under the evaluator version and story form that a harness has now.
+	 *
+	 * @param version the harness's evaluator version
+	 * @param form    the harness's story form
+	 * @return {@code true} if both are equal
+	 * @throws NullPointerException if {@code form} is null
+	 */
+	public boolean agreesWith(int version, String form)
+	{
+		requireThat(form, "form").isNotNull();
+		return evaluatorVersion == UNRECORDED_VERSION || evaluatorVersion == version && storyForm.equals(form);
+	}
+
+	/**
+	 * Returns this entry as tuned under another evaluator version and story form.
+	 *
+	 * @param version the harness's evaluator version
+	 * @param form    the harness's story form
+	 * @return the entry
+	 * @throws NullPointerException     if {@code form} is null
+	 * @throws IllegalArgumentException if {@code version} is negative or {@code form} is blank
+	 */
+	public CacheEntry withIdentity(int version, String form)
+	{
+		return new CacheEntry(harness, model, effort, text, alteredTexts, check, firstRoundDisagreements, agreed,
+			trialIds, lastUse, version, form);
 	}
 }

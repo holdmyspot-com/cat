@@ -6,6 +6,8 @@ import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgentResolution;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
+import com.holdmyspot.cat.common.optimizer.execution.story.IdentifiedStory;
+import com.holdmyspot.cat.common.optimizer.execution.story.StoryExpansion;
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
 import com.holdmyspot.cat.common.runner.RetainedTrialClaim;
 import com.holdmyspot.cat.common.runner.RetainedTrialRequest;
@@ -215,6 +217,26 @@ public interface SessionPort
 	 * @throws IOException if the transcript cannot be read
 	 */
 	SessionEvidence readEvidence(Path transcript) throws IOException;
+
+	/**
+	 * Returns the name of this harness's way of expanding a trial story. It changes whenever an expansion changes.
+	 *
+	 * @return the form
+	 */
+	String storyForm();
+
+	/**
+	 * Expands trial stories into the activity that this harness records for them, so that an assertion evaluator of this
+	 * harness reads each trial in the form that the harness's own sessions leave. A step that the harness cannot record
+	 * is refused, with the trial and the position of the step, instead of being dropped.
+	 *
+	 * @param stories the stories, each with its trial's identifier
+	 * @return the activity of each story that the harness can record, and each step that it cannot
+	 * @throws NullPointerException if {@code stories} is null
+	 * @throws IOException          if the harness cannot be asked, for example because the process of an installed
+	 *                              harness fails
+	 */
+	StoryExpansion expandStories(List<IdentifiedStory> stories) throws IOException;
 
 	/**
 	 * Indicates whether the harness reports the exit status of the commands that a session runs, which the built-in tool

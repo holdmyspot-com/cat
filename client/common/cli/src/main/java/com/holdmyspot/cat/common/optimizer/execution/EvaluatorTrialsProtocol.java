@@ -4,7 +4,6 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
-import com.holdmyspot.cat.common.optimizer.contract.AssertionExamples;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
@@ -13,7 +12,8 @@ import com.holdmyspot.cat.common.optimizer.contract.SchemaValidator;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestWorkspace;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
-import com.holdmyspot.cat.common.optimizer.evidence.ActivityFile;
+import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
+import com.holdmyspot.cat.common.optimizer.execution.story.StoryExpander;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.EvaluatorTrialsPrompt;
 import com.holdmyspot.cat.common.optimizer.port.FollowUp;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -39,7 +39,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.UnaryOperator;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -58,6 +57,7 @@ public final class EvaluatorTrialsProtocol
 	private final JsonMapper json;
 	private final EvaluatorTrialsPrompt prompt;
 	private final JsonResponse responses;
+	private final Map<String, StoryExpander> expanders;
 	private final SelectionCorrection correction = new SelectionCorrection();
 
 	/**
@@ -69,10 +69,57 @@ public final class EvaluatorTrialsProtocol
 	 */
 	public EvaluatorTrialsProtocol(JsonMapper json)
 	{
+		this(json, Map.of());
+	}
+
+	/**
+	 * Creates the protocol for harnesses that expand each trial story into the activity that they record.
+	 *
+	 * @param json      the operation-owned JSON mapper
+	 * @param expanders the expander of each requested harness, by the harness's name
+	 * @throws NullPointerException if any argument is null
+	 * @throws UncheckedIOException if a packaged prompt or schema cannot be read
+	 */
+	public EvaluatorTrialsProtocol(JsonMapper json, Map<String, StoryExpander> expanders)
+	{
 		requireThat(json, "json").isNotNull();
+		requireThat(expanders, "expanders").isNotNull();
 		this.json = json;
+		this.expanders = Map.copyOf(expanders);
 		this.prompt = new EvaluatorTrialsPrompt(json);
 		this.responses = new JsonResponse(json);
+	}
+
+	/**
+	 * Returns the activity that a harness records for a trial's story.
+	 *
+	 * @param harness the harness's name
+	 * @param trial   a trial of an actions assertion
+	 * @return the activity
+	 * @throws NullPointerException     if any argument is null
+	 * @throws IllegalArgumentException if the harness is not one of the requested harnesses, or the trial has no story
+	 * @throws IOException              if the harness refuses the story or cannot expand it
+	 */
+	public SessionEvidence activity(String harness, EvaluatorTrial trial) throws IOException
+	{
+		requireThat(harness, "harness").isNotNull();
+		requireThat(trial, "trial").isNotNull();
+		requireThat(expanders.keySet(), "expanders").contains(harness);
+		throw new UnsupportedOperationException("Not implemented");
+	}
+
+	/**
+	 * Expands the stories of trials that an earlier session wrote, for every requested harness, so that each harness
+	 * reads its own activity.
+	 *
+	 * @param trials the trials
+	 * @throws NullPointerException if {@code trials} is null
+	 * @throws IOException          if a harness refuses a story or cannot expand it
+	 */
+	public void expand(List<EvaluatorTrial> trials) throws IOException
+	{
+		requireThat(trials, "trials").isNotNull();
+		throw new UnsupportedOperationException("Not implemented");
 	}
 
 	/**
@@ -355,7 +402,7 @@ public final class EvaluatorTrialsProtocol
 		Set<String> ids = new HashSet<>();
 		for (int i = 0; i < array.size(); ++i)
 		{
-			EvaluatorTrial trial = readTrial(array.get(i), i, assertion, cases.size(), classes, scratch);
+			EvaluatorTrial trial = readTrial(array.get(i), assertion, cases.size(), classes);
 			if (!ids.add(trial.id()))
 				throw new IOException("The evaluator trial " + (i + 1) + " reuses the id '" + trial.id() + "'");
 			String earlier = idByContent.putIfAbsent(content(trial), trial.id());
@@ -420,16 +467,14 @@ public final class EvaluatorTrialsProtocol
 	 * Reads one evaluator trial.
 	 *
 	 * @param node      the trial's JSON
-	 * @param index     the trial's position
 	 * @param assertion the evaluated assertion
 	 * @param caseCount the number of development test cases
 	 * @param classes   the classes that a trial may name
-	 * @param scratch   the directory that receives the trial's activity while it is read
 	 * @return the trial
 	 * @throws IOException if the trial is invalid
 	 */
-	private EvaluatorTrial readTrial(JsonNode node, int index, EvaluatedAssertion assertion, int caseCount,
-		Set<String> classes, Path scratch) throws IOException
+	private EvaluatorTrial readTrial(JsonNode node, EvaluatedAssertion assertion, int caseCount,
+		Set<String> classes) throws IOException
 	{
 		String id = node.get("id").asString();
 		String where = "The evaluator trial '" + id + "' ";
@@ -458,56 +503,16 @@ public final class EvaluatorTrialsProtocol
 			turn.forEach(message -> messages.add(message.asString()));
 			replies.add(messages);
 		}
-		JsonNode activity = node.get("trial_activity");
+		if (assertion.scope() == EvidenceScope.ACTIONS)
+		{
+			readChanges(node.get("project_changes"), where);
+			throw new UnsupportedOperationException("Not implemented");
+		}
 		JsonNode changes = node.get("project_changes");
-		List<EvaluatorTrial.ProjectChange> projectChanges = null;
-		if (assertion.scope() == EvidenceScope.RESPONSE)
-		{
-			if (!activity.isNull())
-				throw new IOException(where + "has a trial_activity, but the assertion decides on the response alone");
-			if (!changes.isNull())
-				throw new IOException(where + "has project_changes, but the assertion decides on the response alone");
-			activity = null;
-		}
-		else
-		{
-			if (activity.isNull())
-				throw new IOException(where + "has no trial_activity, which an actions assertion needs");
-			if (changes.isNull())
-				throw new IOException(where + "has no project_changes, which an actions assertion needs");
-			requireActivity(activity, index, where, scratch);
-			projectChanges = readChanges(changes, where);
-		}
+		if (!changes.isNull())
+			throw new IOException(where + "has project_changes, but the assertion decides on the response alone");
 		return new EvaluatorTrial(id, testCase, trialClass, kind, verdict, node.get("intent").asString(), replies,
-			activity, projectChanges);
-	}
-
-	/**
-	 * Requires an activity in CAT's activity format.
-	 *
-	 * @param activity the activity
-	 * @param index    the position of the trial that holds it
-	 * @param where    names the trial
-	 * @param scratch  the directory that receives the activity
-	 * @throws IOException if the activity is not in the activity format of a trial
-	 */
-	private void requireActivity(JsonNode activity, int index, String where, Path scratch) throws IOException
-	{
-		Path file = scratch.resolve("trial-activity-" + index + ".json");
-		Files.writeString(file, json.writeValueAsString(activity));
-		try
-		{
-			AssertionExamples.requireCatForm(json, ActivityFile.read(json, file, UnaryOperator.identity()));
-		}
-		catch (IOException e)
-		{
-			throw new IOException(where + "has a trial_activity that CAT refuses: " +
-				e.getMessage().replace("activity.json", "trial_activity").replace("replies.json", "trial_response"), e);
-		}
-		finally
-		{
-			Files.deleteIfExists(file);
-		}
+			null, null);
 	}
 
 	/**
@@ -569,8 +574,8 @@ public final class EvaluatorTrialsProtocol
 	{
 		StringBuilder content = new StringBuilder();
 		content.append(trial.testCase()).append('\u0000').append(trial.responses());
-		if (trial.activity() != null)
-			content.append('\u0000').append(json.writeValueAsString(trial.activity()));
+		if (trial.story() != null)
+			content.append('\u0000').append(json.writeValueAsString(trial.story().toJson(json)));
 		if (trial.projectChanges() != null)
 			content.append('\u0000').append(trial.projectChanges());
 		return content.toString().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");

@@ -11,6 +11,8 @@ import com.holdmyspot.cat.common.optimizer.campaign.TrialState;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.campaign.test.Boundaries;
 import com.holdmyspot.cat.common.optimizer.campaign.test.Builder;
+import com.holdmyspot.cat.common.optimizer.execution.story.IdentifiedStory;
+import com.holdmyspot.cat.common.optimizer.execution.story.StoryExpansion;
 import com.holdmyspot.cat.common.optimizer.statistics.ComparisonBoundaries;
 import com.holdmyspot.cat.common.optimizer.statistics.DecisionBoundaries;
 import com.holdmyspot.cat.common.optimizer.execution.Driver;
@@ -298,6 +300,18 @@ public final class DriverInterruptReplayContract
 		public SessionEvidence readEvidence(Path transcript) throws IOException
 		{
 			return scripted.readEvidence(transcript);
+		}
+
+		@Override
+		public StoryExpansion expandStories(List<IdentifiedStory> stories) throws IOException
+		{
+			return scripted.expandStories(stories);
+		}
+
+		@Override
+		public String storyForm()
+		{
+			return scripted.storyForm();
 		}
 
 		@Override

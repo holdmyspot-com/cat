@@ -22,6 +22,8 @@ import com.holdmyspot.cat.common.optimizer.adapter.PromptSources;
 import com.holdmyspot.cat.common.optimizer.adapter.RunnerSessions;
 import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
+import com.holdmyspot.cat.common.optimizer.execution.story.StoryRefusalException;
+import com.holdmyspot.cat.common.optimizer.execution.story.TrialStory;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.NestedSession;
@@ -147,6 +149,18 @@ public final class CodexSessions extends RunnerSessions
 	public int evaluatorVersion()
 	{
 		return EVALUATOR_VERSION;
+	}
+
+	@Override
+	public String storyForm()
+	{
+		return CodexStoryExpander.FORM;
+	}
+
+	@Override
+	protected SessionEvidence expand(TrialStory story, String trialId) throws StoryRefusalException
+	{
+		return CodexStoryExpander.expand(story, trialId);
 	}
 
 	/**

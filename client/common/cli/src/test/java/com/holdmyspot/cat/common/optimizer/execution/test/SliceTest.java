@@ -19,6 +19,8 @@ import com.holdmyspot.cat.common.optimizer.execution.SliceResult;
 import com.holdmyspot.cat.common.optimizer.execution.SliceRunner;
 import com.holdmyspot.cat.common.optimizer.execution.SliceSettings;
 import com.holdmyspot.cat.common.optimizer.execution.Step;
+import com.holdmyspot.cat.common.optimizer.execution.story.IdentifiedStory;
+import com.holdmyspot.cat.common.optimizer.execution.story.StoryExpansion;
 import com.holdmyspot.cat.common.optimizer.port.HookInvocation;
 import com.holdmyspot.cat.common.optimizer.port.HookRegistration;
 import com.holdmyspot.cat.common.optimizer.port.LoadedSources;
@@ -454,6 +456,18 @@ public final class SliceTest
 		public SessionEvidence readEvidence(Path transcript)
 		{
 			return delegate.readEvidence(transcript);
+		}
+
+		@Override
+		public StoryExpansion expandStories(List<IdentifiedStory> stories) throws IOException
+		{
+			return delegate.expandStories(stories);
+		}
+
+		@Override
+		public String storyForm()
+		{
+			return delegate.storyForm();
 		}
 
 		@Override

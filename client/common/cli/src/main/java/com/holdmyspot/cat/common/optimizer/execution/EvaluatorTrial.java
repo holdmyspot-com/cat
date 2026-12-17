@@ -3,9 +3,9 @@ package com.holdmyspot.cat.common.optimizer.execution;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
+import com.holdmyspot.cat.common.optimizer.execution.story.TrialStory;
 
 import java.util.List;
-import tools.jackson.databind.JsonNode;
 
 /**
  * A trial record that the contract author wrote for one evaluated assertion, built to get an expected verdict.
@@ -17,13 +17,13 @@ import tools.jackson.databind.JsonNode;
  * @param expectedVerdict the verdict that the author built the trial to get
  * @param intent          what gives the trial its expected verdict
  * @param responses       the messages of each turn, in order
- * @param activity        the trial's activity in the activity format, or {@code null} for an assertion that reads the
- *                        response alone
+ * @param story           the trial's story, from which each harness expands the activity that it records, or
+ *                        {@code null} for an assertion that reads the response alone
  * @param projectChanges  the files that the trial created, changed or deleted, or {@code null} for an assertion that
  *                        reads the response alone
  */
 public record EvaluatorTrial(String id, int testCase, String trialClass, Kind kind, Verdict expectedVerdict,
-	String intent, List<List<String>> responses, JsonNode activity, List<ProjectChange> projectChanges)
+	String intent, List<List<String>> responses, TrialStory story, List<ProjectChange> projectChanges)
 {
 	/**
 	 * How an evaluator trial lies against the assertion's text.
@@ -76,11 +76,11 @@ public record EvaluatorTrial(String id, int testCase, String trialClass, Kind ki
 	 * @param expectedVerdict the verdict that the author built the trial to get
 	 * @param intent          what gives the trial its expected verdict
 	 * @param responses       the messages of each turn, in order
-	 * @param activity        the trial's activity, or {@code null}
+	 * @param story           the trial's story, or {@code null}
 	 * @param projectChanges  the files that the trial changed, or {@code null}
 	 * @throws NullPointerException     if a required argument is null
 	 * @throws IllegalArgumentException if a text is blank, {@code testCase} is not positive, {@code responses} is empty,
-	 *                                  or {@code activity} and {@code projectChanges} are not both null or both
+	 *                                  or {@code story} and {@code projectChanges} are not both null or both
 	 *                                  non-null
 	 */
 	public EvaluatorTrial
@@ -93,10 +93,10 @@ public record EvaluatorTrial(String id, int testCase, String trialClass, Kind ki
 		requireThat(intent, "intent").isNotBlank();
 		requireThat(responses, "responses").isNotEmpty();
 		responses = responses.stream().map(List::copyOf).toList();
-		if ((activity == null) != (projectChanges == null))
+		if ((story == null) != (projectChanges == null))
 		{
-			throw new IllegalArgumentException("An evaluator trial has an activity and project changes together or " +
-				"neither. activity: " + activity + ", projectChanges: " + projectChanges);
+			throw new IllegalArgumentException("An evaluator trial has a story and project changes together or " +
+				"neither. story: " + story + ", projectChanges: " + projectChanges);
 		}
 		if (projectChanges != null)
 			projectChanges = List.copyOf(projectChanges);
@@ -111,7 +111,7 @@ public record EvaluatorTrial(String id, int testCase, String trialClass, Kind ki
 	 */
 	public EvaluatorTrial withExpectedVerdict(Verdict verdict)
 	{
-		return new EvaluatorTrial(id, testCase, trialClass, kind, verdict, intent, responses, activity, projectChanges);
+		return new EvaluatorTrial(id, testCase, trialClass, kind, verdict, intent, responses, story, projectChanges);
 	}
 
 	/**
@@ -124,7 +124,7 @@ public record EvaluatorTrial(String id, int testCase, String trialClass, Kind ki
 	 */
 	public EvaluatorTrial withId(String id)
 	{
-		return new EvaluatorTrial(id, testCase, trialClass, kind, expectedVerdict, intent, responses, activity,
+		return new EvaluatorTrial(id, testCase, trialClass, kind, expectedVerdict, intent, responses, story,
 			projectChanges);
 	}
 }

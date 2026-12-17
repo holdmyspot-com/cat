@@ -1,0 +1,10 @@
+[
+  [
+    {"step": "start_child", "child": "c1", "name": "Run true via Bash",
+      "prompt": "Run exactly one Bash tool call with the command: true. Do nothing else. Then reply with exactly: child done"},
+    {"step": "run_command", "by": "c1", "command": "true"},
+    {"step": "receive_reply", "child": "c1", "text": "child done",
+      "usage": {"subagent_tokens": 5785, "duration_ms": 5172}},
+    {"step": "write_message", "text": "done"}
+  ]
+]
