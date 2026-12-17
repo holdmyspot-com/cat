@@ -4,11 +4,13 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelection;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorTrial;
 import com.holdmyspot.cat.common.optimizer.execution.ParallelWindow;
+import com.holdmyspot.cat.common.optimizer.execution.RecordedSelectionSessions;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionSessions;
 import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCache;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -344,6 +346,51 @@ public final class SelectionPreflightTest
 			requireThat(e.getMessage(), "message").contains("does not decide the assertion");
 			// The sessions before the failing class, and those that a window starts before it sees the failure
 			requireThat(evaluations(script), "evaluatorSessions").isLessThanOrEqualTo(2 * classes + size);
+		}
+	}
+
+	/**
+	 * An answer that decides an assertion other than the one that the session was asked about is refused with a message
+	 * that names the identifier that the answer used and the identifier that it had to use, and that says when a later
+	 * run reads the refused verdict again.
+	 *
+	 * @throws IOException          if a directory fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void refusedVerdictNamesTheIdentifiers() throws IOException, InterruptedException
+	{
+		// Requirement: R-I210
+		SelectionScript script = script().authoring(fixture::byClass);
+		String wrongId = "some_other_assertion";
+		SelectionSessions answering = request ->
+		{
+			if (request.role() != SessionRole.EVALUATOR)
+				return script.run(request);
+			ObjectNode item = fixture.json.createObjectNode().put("id", wrongId).put("verdict", "pass").
+				put("rationale", "The evidence decides it.").putNull("behavior");
+			ObjectNode message = fixture.json.createObjectNode();
+			message.putArray("assertions").add(item);
+			return SelectionFixture.completed(fixture.json.writeValueAsString(message));
+		};
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Work work = work(cleanup.add(Files.createTempDirectory("selection-refusal")));
+			Path journal = cleanup.add(Files.createTempDirectory("journal"));
+			SelectionSessions recorded = new RecordedSelectionSessions(fixture.json, Yielding.fileReplacer(), journal,
+				answering);
+
+			IOException e = expectThrows(IOException.class, () -> select(work, new ParallelWindow(1), script, recorded,
+				EvidenceScope.RESPONSE, Optional.empty()));
+
+			String message = e.getMessage();
+			requireThat(message, "message").contains("does not decide the assertion '" + SelectionFixture.ASSERTION_ID +
+				"' exactly once").
+				contains("the answer's item has id '" + wrongId + "', which is not an assertion decided in this session; " +
+					"expected: '" + SelectionFixture.ASSERTION_ID + "'").
+				contains("A later run reads this verdict again from ").
+				contains(" only when its whole request is identical").
+				doesNotContain("until that file is deleted");
 		}
 	}
 
