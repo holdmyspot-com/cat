@@ -25,6 +25,10 @@
 	finishes, so that the agent starts diagnosing instead of learning of the failure when the slowest part ends. Before
 	it waits again, the agent decides whether the other parts continue, and it waits again only for the parts that it
 	keeps.
+- A script that you write to chain waits, such as one that waits for a hosted run, then drives a worker, then waits for
+	a file, ends on its own limit: no step in it blocks without a bound, and the whole script runs under a time limit equal
+	to the sum of its steps' deadlines plus five minutes, so that a step that cannot end never holds the agent for hours
+	with nothing to wake it.
 
 ## Guidance
 
@@ -63,6 +67,23 @@ state: 0 for the success line, 1 for the failure line or when no process of your
 while that process runs. Confirm that a process of yours will write the file before you wait on it. When the harness
 lists a wait loop that you started, stop it by its process ID once the command that it waits on has ended, before you
 hand back or reply, as the background commands rule says.
+
+Prefer one wait for each change, started one after the other, to a script that chains several. A script or command that
+you write to wait, such as one that waits for a hosted run, starts a helper in the background and waits for the
+helper's result, follows this rule too: each of its waits is a `wait-until` call with a `--deadline`, since a loop with
+a counter or a time check is still a loop that you write yourself. Make every step of such a script end on its own, and
+bound the whole script:
+
+- To end a process that the script started in the background, send it its stop signal, such as the file or signal that
+	its documentation names, then wait for it to exit with a `wait-until` whose `--deadline` is short, such as
+	`wait-until --deadline 1m --check "kill -0 $pid 2>/dev/null && exit 75 || exit 0"`, and terminate it by its process
+	ID if it still runs. Never wait for it with a bare `wait` or `wait <pid>`: when the stop signal does not reach it, for
+	example because the script wrote the stop file to the wrong folder, that wait never returns.
+- Start the script under `timeout <limit>`, where the limit is the sum of every `--deadline` in the script plus five
+	minutes, and write that sum in a comment at the top of the script. For example, deadlines of `30m`, `1m` for the
+	helper's exit and `10m` give `# limit: 30m + 1m + 10m + 5m = 46m` and `timeout 46m sh script.sh`. When you end your
+	turn so that the script's exit wakes you, this limit is the only thing that can end a script whose step is stuck.
+	When it ends the script, report the last output that the script printed.
 
 Before starting the wait, run each `--check` command once yourself and confirm that it prints the operation's current
 state. This one run is part of building the wait, not a completion check: it tests the command that the wait will

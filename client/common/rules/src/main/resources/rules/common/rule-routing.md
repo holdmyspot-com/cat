@@ -26,6 +26,9 @@ agents: ["main", "subagents"]
 	indexes of its kinds, and every route is reachable from a class entry or directly.
 - Route process arguments, process control and credential handling to their focused rules before the agent exposes
 	a value, moves a credential or interrupts a process.
+- Route the writing of a script or command that polls, starts a process in the background or waits to the rule for
+	waiting before the agent writes it, because an agent that writes such a script classifies its action as writing code
+	and does not read the index for waiting.
 
 ## Guidance
 
@@ -63,6 +66,10 @@ than the task's source language, topic, or a remembered rule label, selects the 
 A task-specific response that states an intended inspection, plan, implementation, test, or conclusion is task-bearing
 for this route. Before the required reads, do not announce such work; either perform the required reads first or give no
 task-specific commentary. A generic progress acknowledgement that does not name or commit to a task action is allowed.
+
+Before writing a script or command that polls a status, starts a process in the background, or waits for a hosted run,
+a process or a file, lazy load `../include/common/external-waits.md`.
+<!-- eager: literal-command -->
 
 When you need information this conversation held before compaction and no longer shows, such as the content of an item
 that a summary only names, lazy load `../include/common/lost-context.md` before asking the user about it or whether to
