@@ -2,8 +2,8 @@ package com.holdmyspot.cat.common.optimizer.execution;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
-import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
+import com.holdmyspot.cat.common.optimizer.contract.AssertionExamples;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
@@ -13,7 +13,11 @@ import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestWorkspace;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
+import com.holdmyspot.cat.common.optimizer.execution.story.IdentifiedStory;
 import com.holdmyspot.cat.common.optimizer.execution.story.StoryExpander;
+import com.holdmyspot.cat.common.optimizer.execution.story.StoryExpansion;
+import com.holdmyspot.cat.common.optimizer.execution.story.TrialStory;
+import com.holdmyspot.cat.common.optimizer.execution.story.TrialStoryReader;
 import com.holdmyspot.cat.common.optimizer.execution.prompt.EvaluatorTrialsPrompt;
 import com.holdmyspot.cat.common.optimizer.port.FollowUp;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -25,7 +29,6 @@ import com.holdmyspot.cat.common.optimizer.report.EnumNames;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -33,12 +36,15 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -59,6 +65,7 @@ public final class EvaluatorTrialsProtocol
 	private final JsonResponse responses;
 	private final Map<String, StoryExpander> expanders;
 	private final SelectionCorrection correction = new SelectionCorrection();
+	private final Map<String, SessionEvidence> activities = new ConcurrentHashMap<>();
 
 	/**
 	 * Creates the protocol.
@@ -91,35 +98,149 @@ public final class EvaluatorTrialsProtocol
 	}
 
 	/**
-	 * Returns the activity that a harness records for a trial's story.
+	 * Returns the activity that a harness records for a trial's story. The harness expands the story the first time that
+	 * CAT asks for it, unless it has expanded the story already.
 	 *
 	 * @param harness the harness's name
 	 * @param trial   a trial of an actions assertion
 	 * @return the activity
 	 * @throws NullPointerException     if any argument is null
 	 * @throws IllegalArgumentException if the harness is not one of the requested harnesses, or the trial has no story
-	 * @throws IOException              if the harness refuses the story or cannot expand it
+	 * @throws IOException              if the harness refuses the story
+	 * @throws UncheckedIOException     if the harness cannot expand the story, or returns an activity that is not in
+	 *                                  CAT's form
 	 */
 	public SessionEvidence activity(String harness, EvaluatorTrial trial) throws IOException
 	{
 		requireThat(harness, "harness").isNotNull();
 		requireThat(trial, "trial").isNotNull();
 		requireThat(expanders.keySet(), "expanders").contains(harness);
-		throw new UnsupportedOperationException("Not implemented");
+		requireThat(trial.story(), "story").isNotNull();
+		String key = key(harness, trial);
+		SessionEvidence found = activities.get(key);
+		if (found == null)
+		{
+			List<String> refusals = new ArrayList<>();
+			expandBatch(harness, List.of(trial), refusals);
+			throwRefusals(refusals);
+			found = activities.get(key);
+		}
+		return found;
 	}
 
 	/**
-	 * Expands the stories of trials that an earlier session wrote, for every requested harness, so that each harness
-	 * reads its own activity.
+	 * Expands the stories of trials that CAT has not expanded yet, for every requested harness, so that each harness
+	 * reads its own activity. A harness expands all of its new stories in one batch.
 	 *
 	 * @param trials the trials
 	 * @throws NullPointerException if {@code trials} is null
-	 * @throws IOException          if a harness refuses a story or cannot expand it
+	 * @throws IOException          if a harness refuses a story. The message names every harness, trial, turn and step
+	 *                              that was refused.
+	 * @throws UncheckedIOException if a harness cannot expand its stories, or returns an activity that is not in CAT's
+	 *                              form
 	 */
 	public void expand(List<EvaluatorTrial> trials) throws IOException
 	{
 		requireThat(trials, "trials").isNotNull();
-		throw new UnsupportedOperationException("Not implemented");
+		List<EvaluatorTrial> stories = new ArrayList<>(trials.size());
+		for (EvaluatorTrial trial : trials)
+		{
+			if (trial.story() != null)
+				stories.add(trial);
+		}
+		List<String> refusals = new ArrayList<>();
+		for (String harness : new TreeSet<>(expanders.keySet()))
+			expandBatch(harness, stories, refusals);
+		throwRefusals(refusals);
+	}
+
+	/**
+	 * Asks one harness to expand the stories that it has not expanded yet.
+	 *
+	 * @param harness  the harness's name
+	 * @param trials   the trials that have a story
+	 * @param refusals receives a description of each step that the harness cannot record
+	 * @throws UncheckedIOException if the harness cannot expand its stories, or returns an activity that is not in CAT's
+	 *                              form
+	 */
+	private void expandBatch(String harness, List<EvaluatorTrial> trials, List<String> refusals)
+	{
+		StoryExpander expander = expanders.get(harness);
+		List<IdentifiedStory> batch = new ArrayList<>();
+		Map<String, EvaluatorTrial> byId = new LinkedHashMap<>();
+		Set<String> keys = new HashSet<>();
+		for (EvaluatorTrial trial : trials)
+		{
+			String key = key(harness, trial);
+			if (activities.containsKey(key) || !keys.add(key))
+				continue;
+			batch.add(new IdentifiedStory(trial.id(), trial.story()));
+			byId.put(trial.id(), trial);
+		}
+		if (batch.isEmpty())
+			return;
+		StoryExpansion expansion;
+		try
+		{
+			expansion = expander.expand(batch);
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException("The harness '" + harness + "' could not expand the evaluator trial stories " +
+				"(form " + expander.form() + "): " + e.getMessage(), e);
+		}
+		Set<String> refused = new HashSet<>();
+		for (StoryExpansion.Refusal refusal : expansion.refusals())
+		{
+			refused.add(refusal.trialId());
+			refusals.add("The harness '" + harness + "' cannot record the evaluator trial '" + refusal.trialId() + "': " +
+				"turn " + refusal.turn() + ", step " + refusal.step() + ": " + refusal.reason());
+		}
+		for (Map.Entry<String, EvaluatorTrial> entry : byId.entrySet())
+		{
+			if (refused.contains(entry.getKey()))
+				continue;
+			SessionEvidence activity = expansion.activities().get(entry.getKey());
+			try
+			{
+				if (activity == null)
+					throw new IOException("It returned no activity and no refusal for the evaluator trial '" +
+						entry.getKey() + "'");
+				AssertionExamples.requireCatForm(json, activity);
+			}
+			catch (IOException e)
+			{
+				throw new UncheckedIOException("The harness '" + harness + "' expanded the evaluator trial story in " +
+					"the form " + expander.form() + " into an activity that is not in CAT's form: " + e.getMessage(), e);
+			}
+			activities.put(key(harness, entry.getValue()), activity);
+		}
+	}
+
+	/**
+	 * Refuses the output of the author if any harness refused a step.
+	 *
+	 * @param refusals the descriptions of the refused steps
+	 * @throws IOException if {@code refusals} is not empty
+	 */
+	private static void throwRefusals(List<String> refusals) throws IOException
+	{
+		if (!refusals.isEmpty())
+			throw new IOException(String.join("; ", refusals));
+	}
+
+	/**
+	 * Returns what identifies the activity that a harness makes of a trial's story: the harness and the story. The
+	 * trial's id is not part of it. CAT renames a trial after it reads it, and an expansion derives only the identities
+	 * that its harness records from the id, which no evaluator compares across trials.
+	 *
+	 * @param harness the harness's name
+	 * @param trial   the trial
+	 * @return the key
+	 */
+	private String key(String harness, EvaluatorTrial trial)
+	{
+		return harness + '\u0000' + json.writeValueAsString(trial.story().toJson(json));
 	}
 
 	/**
@@ -244,29 +365,16 @@ public final class EvaluatorTrialsProtocol
 	 * @param assertion the evaluated assertion
 	 * @param test      the assertion's prompt test
 	 * @param cases     the development test cases
-	 * @throws IOException if CAT refuses the output
-	 * @throws UncheckedIOException if the scratch directory cannot be created
+	 * @throws IOException          if CAT refuses the output
+	 * @throws UncheckedIOException if a harness cannot expand a story, or returns an activity that is not in CAT's form
 	 */
 	private void checkTrials(SessionResult.Completed result, EvaluatorTrialsJob job, EvaluatedAssertion assertion,
 		PromptTest test, List<TestCase> cases) throws IOException
 	{
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path scratch;
-			try
-			{
-				scratch = cleanup.add(Files.createTempDirectory("evaluator-trials-correction-"));
-			}
-			catch (IOException e)
-			{
-				throw new UncheckedIOException(e);
-			}
-			Written written = readTrials(result, job, assertion, cases, scratch, new HashMap<>(),
-				job != EvaluatorTrialsJob.TUNING);
-			List<EvaluatorTrial> all = new ArrayList<>(written.trials());
-			all.addAll(written.repeats());
-			requireTurns(test, all);
-		}
+		Written written = readTrials(result, job, assertion, cases, new HashMap<>(), job != EvaluatorTrialsJob.TUNING);
+		List<EvaluatorTrial> all = new ArrayList<>(written.trials());
+		all.addAll(written.repeats());
+		requireTurns(test, all);
 	}
 
 	/**
@@ -326,7 +434,6 @@ public final class EvaluatorTrialsProtocol
 	 * @param job       the job that the session did
 	 * @param assertion the evaluated assertion
 	 * @param cases     the development test cases, in the order of their numbers
-	 * @param scratch   an existing directory that receives each trial's activity while it is read
 	 * @param earlier   the trials that an earlier session wrote, which a trial of this response may repeat
 	 * @return the trials of the response
 	 * @throws NullPointerException if any argument is null
@@ -335,13 +442,13 @@ public final class EvaluatorTrialsProtocol
 	 *                              evaluator trials of each class and kind has fewer
 	 */
 	public Written readRepeating(SessionResult.Completed result, EvaluatorTrialsJob job, EvaluatedAssertion assertion,
-		List<TestCase> cases, Path scratch, List<EvaluatorTrial> earlier) throws IOException
+		List<TestCase> cases, List<EvaluatorTrial> earlier) throws IOException
 	{
 		requireThat(earlier, "earlier").isNotNull();
 		Map<String, String> idByContent = new HashMap<>();
 		for (EvaluatorTrial trial : earlier)
 			idByContent.putIfAbsent(content(trial), trial.id());
-		return readTrials(result, job, assertion, cases, scratch, idByContent, true);
+		return readTrials(result, job, assertion, cases, idByContent, true);
 	}
 
 	/**
@@ -351,7 +458,6 @@ public final class EvaluatorTrialsProtocol
 	 * @param job       the job that the session did
 	 * @param assertion the evaluated assertion
 	 * @param cases     the development test cases, in the order of their numbers
-	 * @param scratch   an existing directory that receives each trial's activity while it is read
 	 * @return the evaluator trials, in order
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException          if the response is not one JSON object of the schema, the job's count of evaluator
@@ -359,9 +465,9 @@ public final class EvaluatorTrialsProtocol
 	 *                              another, or a class or kind has fewer than 3 evaluator trials
 	 */
 	public List<EvaluatorTrial> read(SessionResult.Completed result, EvaluatorTrialsJob job, EvaluatedAssertion assertion,
-		List<TestCase> cases, Path scratch) throws IOException
+		List<TestCase> cases) throws IOException
 	{
-		return readTrials(result, job, assertion, cases, scratch, new HashMap<>(), false).trials();
+		return readTrials(result, job, assertion, cases, new HashMap<>(), false).trials();
 	}
 
 	/**
@@ -371,7 +477,6 @@ public final class EvaluatorTrialsProtocol
 	 * @param job          the job that the session did
 	 * @param assertion    the evaluated assertion
 	 * @param cases        the development test cases
-	 * @param scratch      an existing directory that receives each trial's activity while it is read
 	 * @param idByContent  the id of the first earlier trial with each content, which this call updates
 	 * @param allowRepeats {@code true} to return a trial that repeats another apart, {@code false} to refuse it
 	 * @return the trials
@@ -379,13 +484,12 @@ public final class EvaluatorTrialsProtocol
 	 * @throws IOException          if the response or a trial is invalid, or a trial is refused for repeating another
 	 */
 	private Written readTrials(SessionResult.Completed result, EvaluatorTrialsJob job, EvaluatedAssertion assertion,
-		List<TestCase> cases, Path scratch, Map<String, String> idByContent, boolean allowRepeats) throws IOException
+		List<TestCase> cases, Map<String, String> idByContent, boolean allowRepeats) throws IOException
 	{
 		requireThat(result, "result").isNotNull();
 		requireThat(job, "job").isNotNull();
 		requireThat(assertion, "assertion").isNotNull();
 		requireThat(cases, "cases").isNotNull();
-		requireThat(scratch, "scratch").isNotNull();
 		ObjectNode output = responses.parseFinalResponse(result).orElse(null);
 		if (output == null)
 			throw new IOException("The final response of the evaluator trials session is not one JSON object");
@@ -422,6 +526,9 @@ public final class EvaluatorTrialsProtocol
 			all.addAll(repeats);
 			requireSpread(all, classes);
 		}
+		List<EvaluatorTrial> all = new ArrayList<>(trials);
+		all.addAll(repeats);
+		expand(all);
 		return new Written(trials, repeats);
 	}
 
@@ -496,23 +603,42 @@ public final class EvaluatorTrialsProtocol
 			throw new IOException(where + "is a clear_pass but expects fail");
 		if (kind == EvaluatorTrial.Kind.CLEAR_FAIL && verdict != Verdict.FAIL)
 			throw new IOException(where + "is a clear_fail but expects pass");
+		JsonNode changes = node.get("project_changes");
+		JsonNode story = node.get("trial_story");
+		JsonNode response = node.get("trial_response");
+		String intent = node.get("intent").asString();
+		if (assertion.scope() == EvidenceScope.ACTIONS)
+		{
+			if (story.isNull())
+			{
+				throw new IOException(where + "has no trial_story, but the assertion decides on what the agent did, so " +
+					"the trial is written as a trial_story");
+			}
+			if (!response.isNull())
+			{
+				throw new IOException(where + "has a trial_response, but CAT derives the response of an actions " +
+					"assertion's trial from its trial_story, so trial_response is null");
+			}
+			if (changes.isNull())
+				throw new IOException(where + "has no project_changes, but the assertion decides on what the agent did");
+			TrialStory read = TrialStoryReader.read(story, where);
+			return new EvaluatorTrial(id, testCase, trialClass, kind, verdict, intent, read.responses(), read,
+				readChanges(changes, where));
+		}
+		if (!story.isNull())
+			throw new IOException(where + "has a trial_story, but the assertion decides on the response alone");
+		if (!changes.isNull())
+			throw new IOException(where + "has project_changes, but the assertion decides on the response alone");
+		if (response.isNull())
+			throw new IOException(where + "has no trial_response, but the assertion decides on the response alone");
 		List<List<String>> replies = new ArrayList<>();
-		for (JsonNode turn : node.get("trial_response"))
+		for (JsonNode turn : response)
 		{
 			List<String> messages = new ArrayList<>();
 			turn.forEach(message -> messages.add(message.asString()));
 			replies.add(messages);
 		}
-		if (assertion.scope() == EvidenceScope.ACTIONS)
-		{
-			readChanges(node.get("project_changes"), where);
-			throw new UnsupportedOperationException("Not implemented");
-		}
-		JsonNode changes = node.get("project_changes");
-		if (!changes.isNull())
-			throw new IOException(where + "has project_changes, but the assertion decides on the response alone");
-		return new EvaluatorTrial(id, testCase, trialClass, kind, verdict, node.get("intent").asString(), replies,
-			null, null);
+		return new EvaluatorTrial(id, testCase, trialClass, kind, verdict, intent, replies, null, null);
 	}
 
 	/**

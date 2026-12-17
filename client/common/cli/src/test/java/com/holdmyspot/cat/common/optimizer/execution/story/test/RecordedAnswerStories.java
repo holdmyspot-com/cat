@@ -89,7 +89,15 @@ public final class RecordedAnswerStories
 			{
 				int index = 0;
 				if (by == null)
-					index = rootMessages.merge(turn, 1, Integer::sum) - 1;
+				{
+					int position = rootMessages.merge(turn, 1, Integer::sum) - 1;
+					index = position - surplusMessages(trial, turn);
+					if (index < 0)
+					{
+						// A message of the main agent that has no text, which the response holds no element for
+						continue;
+					}
+				}
 				ObjectNode step = steps.addObject();
 				writeMessage(step, trial, turn, by, index, entry);
 				if (by != null)
@@ -114,6 +122,30 @@ public final class RecordedAnswerStories
 	}
 
 	/**
+	 * Returns the number of messages of the main agent in a turn that precede the ones that the trial's response holds
+	 * an element for. The response holds the messages that have text, and the last messages of a turn are the ones that
+	 * the author gave text.
+	 *
+	 * @param trial the recorded trial
+	 * @param turn  the one-based turn
+	 * @return the number of messages without a response element
+	 */
+	private static int surplusMessages(JsonNode trial, int turn)
+	{
+		int messages = 0;
+		for (JsonNode wrapper : trial.path("trial_activity").path("entries"))
+		{
+			JsonNode entry = wrapper.path("entry");
+			if (wrapper.path("type").asString().equals("assistant") && entry.path("turn").asInt() == turn &&
+				entry.path("agent").asString().equals("root"))
+			{
+				messages += 1;
+			}
+		}
+		return Math.max(0, messages - trial.path("trial_response").path(turn - 1).size());
+	}
+
+	/**
 	 * Writes a message step. A message of the main agent takes the text that the author wrote as the trial's response.
 	 *
 	 * @param step  the step to fill
@@ -122,22 +154,12 @@ public final class RecordedAnswerStories
 	 * @param by    the label of the child that wrote the message, or {@code null} for the main agent
 	 * @param index the zero-based position among the main agent's messages in the turn
 	 * @param entry the assistant entry
-	 * @throws IOException if the trial has no response message for the entry
 	 */
 	private static void writeMessage(ObjectNode step, JsonNode trial, int turn, String by, int index, JsonNode entry)
-		throws IOException
 	{
 		String text;
 		if (by == null)
-		{
-			JsonNode messages = trial.path("trial_response").path(turn - 1);
-			if (index >= messages.size())
-			{
-				throw new IOException("Trial " + trial.path("id").asString() + " has no response message for entry " +
-					index);
-			}
-			text = messages.get(index).asString();
-		}
+			text = trial.path("trial_response").path(turn - 1).get(index).asString();
 		else
 			text = entry.path("text").asString();
 		step.put("step", "write_message").put("text", text);

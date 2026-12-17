@@ -28,6 +28,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -97,8 +98,8 @@ public final class ActionsSelectionTest
 
 	/**
 	 * Verifies that each harness's assertion evaluator reads the activity that its own expander made of the trial
-	 * stories, and not another harness's, and that each expander expanded the trials of the contract author's session
-	 * once.
+	 * stories, and not another harness's, and that each expander expanded the trials of each answer of the contract
+	 * author once.
 	 *
 	 * @throws IOException          if a session or a directory fails
 	 * @throws InterruptedException if the operation is interrupted
@@ -133,11 +134,19 @@ public final class ActionsSelectionTest
 				requireThat(activity, "alphaActivity").contains(alpha.marker()).doesNotContain(beta.marker());
 			for (String activity : seen.get("beta"))
 				requireThat(activity, "betaActivity").contains(beta.marker()).doesNotContain(alpha.marker());
-			requireThat(alpha.calls().size(), "alphaCalls").isEqualTo(2);
-			requireThat(beta.calls().size(), "betaCalls").isEqualTo(2);
+			// One call for the answer of each of the contract author's sessions: the tuning trials, and the certification
+			// trials of each attempt
+			requireThat(alpha.calls().size(), "alphaCalls").isGreaterThanOrEqualTo(2);
+			requireThat(beta.calls().size(), "betaCalls").isEqualTo(alpha.calls().size());
 			requireThat(alpha.calls().getFirst().size(), "alphaStories").isEqualTo(SelectionFixture.TRIALS);
-			requireThat(alpha.calls().getFirst().stream().map(IdentifiedStory::trialId).toList(), "ids").
-				isEqualTo(beta.calls().getFirst().stream().map(IdentifiedStory::trialId).toList());
+			List<String> expanded = new ArrayList<>();
+			for (int i = 0; i < alpha.calls().size(); i += 1)
+			{
+				List<String> ids = alpha.calls().get(i).stream().map(IdentifiedStory::trialId).toList();
+				requireThat(ids, "ids").isEqualTo(beta.calls().get(i).stream().map(IdentifiedStory::trialId).toList());
+				expanded.addAll(ids);
+			}
+			requireThat(new HashSet<>(expanded).size(), "distinct").isEqualTo(expanded.size());
 		}
 	}
 

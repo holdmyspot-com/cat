@@ -95,11 +95,11 @@ public final class ClaudeStoryExpanderTest
 				SessionEvidence expanded = expand(sessions, "round-trip", story);
 				List<SessionEvidence.Entry> entries = new ArrayList<>(expanded.entries());
 				SessionEvidence.Entry last = entries.removeLast();
-				requireThat(last, name + " last").isEqualTo(new SessionEvidence.Assistant(1, "root", 1, ""));
-				requireThat(masked(entries.toString()), name + " entries").isEqualTo(masked(expected.entries().toString()));
-				requireThat(masked(expanded.received().toString()), name + " received").
+				requireThat(last, name + "Last").isEqualTo(new SessionEvidence.Assistant(1, "root", 1, ""));
+				requireThat(masked(entries.toString()), name + "Entries").isEqualTo(masked(expected.entries().toString()));
+				requireThat(masked(expanded.received().toString()), name + "Received").
 					isEqualTo(masked(expected.received().toString()));
-				requireThat(expanded.commands().emptyRunningResults(), name + " emptyRunningResults").
+				requireThat(expanded.commands().emptyRunningResults(), name + "EmptyRunningResults").
 					isEqualTo(expected.commands().emptyRunningResults());
 			}
 		}

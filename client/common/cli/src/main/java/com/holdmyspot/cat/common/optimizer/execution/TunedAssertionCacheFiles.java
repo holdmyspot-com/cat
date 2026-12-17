@@ -57,7 +57,11 @@ public final class TunedAssertionCacheFiles
 	/**
 	 * The format version that this class reads and writes.
 	 */
-	public static final int FORMAT_VERSION = 1;
+	public static final int FORMAT_VERSION = 2;
+	/**
+	 * The format version of the files that the release before this one wrote.
+	 */
+	private static final int PREVIOUS_FORMAT_VERSION = 1;
 	private static final String CORRECTION = "CAT writes this file when it delivers a prompt test. Remove the " +
 		"assertion's calibration folder, and CAT tunes the assertion again.";
 	private static final String FORMAT_VERSION_FIELD = "format_version";
@@ -70,7 +74,8 @@ public final class TunedAssertionCacheFiles
 		"intent", "responses", "story", "project_changes");
 	private static final Set<String> CHANGE_FIELDS = Set.of("path", "content");
 	private static final Set<String> ENTRY_FIELDS = Set.of(FORMAT_VERSION_FIELD, "harness", "model", "effort", "text",
-		"altered_texts", "check", "first_round_disagreements", "agreed", "trial_ids", "last_use");
+		"altered_texts", "check", "first_round_disagreements", "agreed", "trial_ids", "last_use", "evaluator_version",
+		"story_form");
 	private static final String SEPARATOR = "--";
 
 	/**
@@ -227,7 +232,7 @@ public final class TunedAssertionCacheFiles
 	 * @param assertionId the assertion's identifier, which names its folder
 	 * @param files       the content of each file in the assertion's folder, by its path in the folder, with {@code /}
 	 *                    separators
-	 * @return the cache and the notice
+	 * @return the cache and the notice. The notice says why a cache of format version 1 is not used.
 	 * @throws NullPointerException    if an argument is null
 	 * @throws ScenarioFormatException if a file does not follow the format
 	 */
@@ -237,7 +242,95 @@ public final class TunedAssertionCacheFiles
 		requireThat(json, "json").isNotNull();
 		requireThat(assertionId, "assertionId").isNotBlank();
 		requireThat(files, "files").isNotNull();
-		throw new UnsupportedOperationException("Not implemented");
+		String folder = FOLDER + "/" + assertionId + "/";
+		byte[] tuningBytes = files.get(TUNING);
+		if (tuningBytes == null)
+			throw problem(folder + TUNING, "the file is missing");
+		JsonNode tuning = parse(json, tuningBytes, folder + TUNING);
+		JsonNode version = tuning.get(FORMAT_VERSION_FIELD);
+		if (version == null || !version.isInt() || version.intValue() != PREVIOUS_FORMAT_VERSION)
+			return new Stored(Optional.of(read(json, assertionId, files)), Optional.empty());
+		JsonNode trials = tuning.get(TRIALS);
+		if (trials != null && trials.isArray())
+		{
+			for (JsonNode trial : trials)
+			{
+				JsonNode activity = trial.get("activity");
+				if (activity != null && !activity.isNull())
+				{
+					return new Stored(Optional.empty(), Optional.of("The cache of the assertion '" + assertionId + "' in " +
+						folder + " was written with the activity of each evaluator trial, which CAT no longer reads, " +
+						"because it keeps the story that an activity is expanded from"));
+				}
+			}
+		}
+		return new Stored(Optional.of(read(json, assertionId, migrate(json, files, folder))), Optional.empty());
+	}
+
+	/**
+	 * Returns the files of an assertion's cache as the current format version holds them. The trials of the previous
+	 * version have no activity, and each entry records no evaluator version and no story form.
+	 *
+	 * @param json   the JSON mapper
+	 * @param files  the files of the previous format version
+	 * @param folder the assertion's folder, for a problem
+	 * @return the files of the current format version
+	 * @throws ScenarioFormatException if a file does not follow the format
+	 */
+	private static Map<String, byte[]> migrate(JsonMapper json, Map<String, byte[]> files, String folder)
+		throws ScenarioFormatException
+	{
+		Map<String, byte[]> migrated = new LinkedHashMap<>();
+		for (Map.Entry<String, byte[]> file : files.entrySet())
+		{
+			ObjectNode node = (ObjectNode) parse(json, file.getValue(), folder + file.getKey());
+			node.put(FORMAT_VERSION_FIELD, FORMAT_VERSION);
+			if (file.getKey().equals(TUNING))
+			{
+				JsonNode trials = node.get(TRIALS);
+				if (trials != null && trials.isArray())
+				{
+					for (JsonNode trial : trials)
+					{
+						if (trial.isObject())
+							((ObjectNode) trial).remove("activity");
+					}
+				}
+			}
+			else
+			{
+				node.put("evaluator_version", CacheEntry.UNRECORDED_VERSION);
+				node.put("story_form", CacheEntry.UNRECORDED_FORM);
+			}
+			migrated.put(file.getKey(), bytes(json, node));
+		}
+		return migrated;
+	}
+
+	/**
+	 * Parses a file that must hold one JSON object.
+	 *
+	 * @param json     the JSON mapper
+	 * @param content  the file's content
+	 * @param location the file's name in a problem
+	 * @return the object
+	 * @throws ScenarioFormatException if the content is not one JSON object
+	 */
+	private static JsonNode parse(JsonMapper json, byte[] content, String location) throws ScenarioFormatException
+	{
+		JsonNode root;
+		try
+		{
+			root = json.readerFor(JsonNode.class).with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
+				DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readValue(content);
+		}
+		catch (JacksonException e)
+		{
+			throw problem(location, "the file is not valid JSON: " + e.getOriginalMessage());
+		}
+		if (root == null || !root.isObject())
+			throw problem(location, "the file must hold one JSON object");
+		return root;
 	}
 
 	/**
@@ -255,12 +348,7 @@ public final class TunedAssertionCacheFiles
 		requireThat(json, "json").isNotNull();
 		requireThat(assertionId, "assertionId").isNotBlank();
 		requireThat(folder, "folder").isNotNull();
-		Map<String, byte[]> files = new HashMap<>();
-		try (Stream<Path> walk = Files.walk(folder))
-		{
-			for (Path file : walk.filter(Files::isRegularFile).toList())
-				files.put(folder.relativize(file).toString().replace('\\', '/'), Files.readAllBytes(file));
-		}
+		Map<String, byte[]> files = files(folder);
 		try
 		{
 			return read(json, assertionId, files);
@@ -270,6 +358,52 @@ public final class TunedAssertionCacheFiles
 			throw new IOException("The tuned-assertion cache " + folder + " does not follow the format: " +
 				e.getMessage() + " " + CORRECTION, e);
 		}
+	}
+
+	/**
+	 * Reads the cache that an assertion's folder holds on disk, from a release that this release or the release before
+	 * it wrote, as {@link #readStored(JsonMapper, String, Map)} does.
+	 *
+	 * @param json        the JSON mapper
+	 * @param assertionId the assertion's identifier, which names its folder
+	 * @param folder      the assertion's folder
+	 * @return the cache and the notice
+	 * @throws NullPointerException if an argument is null
+	 * @throws IOException          if a file cannot be read or does not follow the format. The message names the file.
+	 */
+	public static Stored readStoredFolder(JsonMapper json, String assertionId, Path folder) throws IOException
+	{
+		requireThat(json, "json").isNotNull();
+		requireThat(assertionId, "assertionId").isNotBlank();
+		requireThat(folder, "folder").isNotNull();
+		Map<String, byte[]> files = files(folder);
+		try
+		{
+			return readStored(json, assertionId, files);
+		}
+		catch (ScenarioFormatException e)
+		{
+			throw new IOException("The tuned-assertion cache " + folder + " does not follow the format: " +
+				e.getMessage() + " " + CORRECTION, e);
+		}
+	}
+
+	/**
+	 * Returns the content of the files that a folder holds.
+	 *
+	 * @param folder the folder
+	 * @return the content of each file, by its path in the folder, with {@code /} separators
+	 * @throws IOException if a file cannot be read
+	 */
+	private static Map<String, byte[]> files(Path folder) throws IOException
+	{
+		Map<String, byte[]> files = new HashMap<>();
+		try (Stream<Path> walk = Files.walk(folder))
+		{
+			for (Path file : walk.filter(Files::isRegularFile).toList())
+				files.put(folder.relativize(file).toString().replace('\\', '/'), Files.readAllBytes(file));
+		}
+		return files;
 	}
 
 	/**
@@ -328,6 +462,8 @@ public final class TunedAssertionCacheFiles
 		node.put("agreed", entry.agreed());
 		strings(node.putArray("trial_ids"), entry.trialIds());
 		node.put("last_use", entry.lastUse().toString());
+		node.put("evaluator_version", entry.evaluatorVersion());
+		node.put("story_form", entry.storyForm());
 		return node;
 	}
 
@@ -392,12 +528,15 @@ public final class TunedAssertionCacheFiles
 		{
 			throw problem(location, "last_use must be an instant: " + e.getMessage());
 		}
+		JsonNode version = node.get("evaluator_version");
+		if (version == null || !version.isInt())
+			throw problem(location, "evaluator_version must be an integer");
 		try
 		{
 			return new CacheEntry(text(node, "harness", location), text(node, "model", location),
 				text(node, "effort", location), text(node, "text", location), texts(node, "altered_texts", location),
-				check, disagreements.intValue(), agreed.booleanValue(), texts(node, "trial_ids", location), lastUse, 1,
-				"unknown");
+				check, disagreements.intValue(), agreed.booleanValue(), texts(node, "trial_ids", location), lastUse,
+				version.intValue(), text(node, "story_form", location));
 		}
 		catch (IllegalArgumentException e)
 		{
@@ -510,18 +649,7 @@ public final class TunedAssertionCacheFiles
 	private static JsonNode object(JsonMapper json, byte[] content, String location, Set<String> allowed)
 		throws ScenarioFormatException
 	{
-		JsonNode root;
-		try
-		{
-			root = json.readerFor(JsonNode.class).with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
-				DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readValue(content);
-		}
-		catch (JacksonException e)
-		{
-			throw problem(location, "the file is not valid JSON: " + e.getOriginalMessage());
-		}
-		if (root == null || !root.isObject())
-			throw problem(location, "the file must hold one JSON object");
+		JsonNode root = parse(json, content, location);
 		fields(root, allowed, location);
 		return root;
 	}

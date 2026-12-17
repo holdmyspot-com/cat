@@ -5,6 +5,8 @@ import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
+import com.holdmyspot.cat.common.optimizer.execution.story.IdentifiedStory;
+import com.holdmyspot.cat.common.optimizer.execution.story.StoryExpansion;
 import com.holdmyspot.cat.common.optimizer.port.HookInvocation;
 import com.holdmyspot.cat.common.optimizer.port.PluginBase;
 import com.holdmyspot.cat.common.runner.AuthenticationOptions;
@@ -141,6 +143,42 @@ final class PeerHarness
 		return launch(executable, artifact, harness, project,
 			List.of(HarnessInfo.COMMAND, HarnessInfo.INSTALLED, project.toString(), name),
 			input -> readInstallation(json, harness, input));
+	}
+
+	/**
+	 * Asks the installed harness to expand evaluator trial stories into the activities that it records, in one launch of
+	 * its own process.
+	 *
+	 * @param json the protocol mapper
+	 * @param executable the caller's executable process starter
+	 * @param artifact the installed peer artifact
+	 * @param harness the requested peer
+	 * @param project the working directory
+	 * @param temporary the caller's temporary directory
+	 * @param stories the stories to expand
+	 * @return the expansion, which carries the peer's form of story and its refusals
+	 * @throws IOException if the peer does not supply a valid expansion
+	 * @throws InterruptedException if the caller is interrupted
+	 */
+	static StoryExpansion expandStories(JsonMapper json, ExecutableFiles executable, Path artifact,
+		Harness harness, Path project, Path temporary, List<IdentifiedStory> stories)
+		throws IOException, InterruptedException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path exchange = cleanup.add(Files.createTempDirectory(temporary, "harness-input-"));
+			Path input = exchange.resolve("stories.json");
+			Path output = exchange.resolve("expansion.json");
+			PeerStories.writeInput(json, input, stories);
+			List<String> arguments = List.of(HarnessInfo.COMMAND, HarnessInfo.EXPAND_TRIAL_STORIES, input.toString(),
+				output.toString());
+			return launch(executable, artifact, harness, project, arguments, report ->
+			{
+				BoundedInput.readUtf8(report, harness.productName(), MAXIMUM_INSTALLATION_BYTES,
+					"Evaluator trial story report");
+				return PeerStories.readOutput(json, output);
+			});
+		}
 	}
 
 	/**

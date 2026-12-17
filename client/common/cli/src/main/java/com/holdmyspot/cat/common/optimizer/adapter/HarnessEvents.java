@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.optimizer.port.RequestUsage;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -37,6 +38,7 @@ public abstract class HarnessEvents
 	private String reasoning;
 	private TokenUsage usage;
 	private final Map<String, RequestUsage> requests = new LinkedHashMap<>();
+	private final List<String> notices = new ArrayList<>();
 	private List<RateLimitWindow> windows = List.of();
 	private Rejection rejection;
 	private boolean refused;
@@ -90,7 +92,23 @@ public abstract class HarnessEvents
 	 */
 	public final List<String> notices()
 	{
-		throw new UnsupportedOperationException("Not implemented");
+		synchronized (lock)
+		{
+			return List.copyOf(notices);
+		}
+	}
+
+	/**
+	 * Records something that the harness's users should know and that does not stop the session.
+	 *
+	 * @param notice the notice
+	 */
+	protected final void addNotice(String notice)
+	{
+		synchronized (lock)
+		{
+			notices.add(notice);
+		}
 	}
 
 	/**

@@ -30,3 +30,4 @@
 21 996a4e2e13465efd336239286116592a13d93d1c2c63a0cdb44114f1f2713ae0
 # An evaluator session receives only the rubric, decision rule and tool results of the assertions that it decides.
 22 0efe9f32dc1221db8d6ae5c9f5020ebb31f5180b69167b8e1f7fc160b7b64996
+23 0dc2a7908da92a0b28d320e91976fac5356cb02950d763581829c0f46ca15a3c

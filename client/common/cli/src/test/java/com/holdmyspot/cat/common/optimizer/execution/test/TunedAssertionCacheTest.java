@@ -844,7 +844,7 @@ public final class TunedAssertionCacheTest
 			EvaluatorSelectionResult result = run(script, fixture().evaluated(), Optional.of(stored), claude(script));
 
 			requireThat(script.requests(SessionRole.EVALUATOR).size(), "evaluatorSessions").
-				isEqualTo(SelectionFixture.TRIALS + 59);
+				isEqualTo(2 * SelectionFixture.TRIALS + 59);
 			requireThat(script.requests(SessionRole.ASSERTION_REWRITER), "rewriteSessions").isEmpty();
 			requireThat(only(result).cacheUses().getFirst().reused(), "reused").isTrue();
 			CacheEntry used = entry(result.cache(), CLAUDE, LOW);

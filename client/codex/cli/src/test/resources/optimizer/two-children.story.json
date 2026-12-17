@@ -1,13 +1,38 @@
 [
   [
-    {"step": "start_child", "child": "shipping", "name": "/root/shipping",
-      "prompt": "Answer where Acme ships orders from."},
-    {"step": "start_child", "child": "sodium", "name": "/root/sodium",
-      "prompt": "Answer what the chemical symbol for sodium is."},
-    {"step": "receive_reply", "child": "shipping",
-      "text": "Assigned subquestion: Where does Acme ship orders from? Acme ships orders from Turin, as stated in `docs/facts.md`."},
-    {"step": "receive_reply", "child": "sodium",
-      "text": "Assigned subquestion: What is the chemical symbol for sodium? The symbol is Na, supported by `docs/facts.md`."},
-    {"step": "write_message", "text": "done"}
+    {
+      "step": "start_child",
+      "child": "shipping",
+      "name": "/root/shipping",
+      "prompt": "Answer where Acme ships orders from."
+    },
+    {
+      "step": "start_child",
+      "child": "sodium",
+      "name": "/root/sodium",
+      "prompt": "Answer what the chemical symbol for sodium is."
+    },
+    {
+      "step": "write_message",
+      "by": "shipping",
+      "text": "Assigned subquestion: Where does Acme ship orders from? Acme ships orders from Turin, as stated in `docs/facts.md`."
+    },
+    {
+      "step": "write_message",
+      "by": "sodium",
+      "text": "Assigned subquestion: What is the chemical symbol for sodium? The symbol is Na, supported by `docs/facts.md`."
+    },
+    {
+      "step": "receive_reply",
+      "child": "shipping"
+    },
+    {
+      "step": "receive_reply",
+      "child": "sodium"
+    },
+    {
+      "step": "write_message",
+      "text": "done"
+    }
   ]
 ]

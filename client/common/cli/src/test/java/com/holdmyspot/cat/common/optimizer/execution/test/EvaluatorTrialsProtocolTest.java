@@ -2,7 +2,6 @@ package com.holdmyspot.cat.common.optimizer.execution.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
-import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
@@ -20,7 +19,6 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -631,12 +629,8 @@ public final class EvaluatorTrialsProtocolTest
 	private List<EvaluatorTrial> read(EvaluatorTrialsProtocol reading, SessionResult.Completed result,
 		EvaluatorTrialsJob job, EvaluatedAssertion assertion) throws IOException
 	{
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path scratch = cleanup.add(Files.createTempDirectory("evaluator-trials"));
-			if (job == EvaluatorTrialsJob.TUNING)
-				return reading.read(result, job, assertion, cases, scratch);
-			return reading.readRepeating(result, job, assertion, cases, scratch, List.of()).trials();
-		}
+		if (job == EvaluatorTrialsJob.TUNING)
+			return reading.read(result, job, assertion, cases);
+		return reading.readRepeating(result, job, assertion, cases, List.of()).trials();
 	}
 }

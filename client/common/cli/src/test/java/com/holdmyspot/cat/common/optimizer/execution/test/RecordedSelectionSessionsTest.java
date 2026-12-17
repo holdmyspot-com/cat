@@ -171,7 +171,6 @@ public final class RecordedSelectionSessionsTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path journal = cleanup.add(Files.createTempDirectory("journal"));
-			Path scratch = cleanup.add(Files.createTempDirectory("scratch"));
 			AtomicInteger paid = new AtomicInteger();
 			RecordedSelectionSessions first = new RecordedSelectionSessions(json, Yielding.fileReplacer(), journal,
 				session ->
@@ -181,7 +180,7 @@ public final class RecordedSelectionSessionsTest
 				});
 			SessionResult.Completed stopped = (SessionResult.Completed) first.run(request);
 			List<EvaluatorTrial> expected = protocol.read(stopped, EvaluatorTrialsJob.TUNING, fixture.evaluated(),
-				cases, scratch);
+				cases);
 			RecordedSelectionSessions restarted = new RecordedSelectionSessions(json, Yielding.fileReplacer(),
 				journal, session ->
 				{
@@ -192,7 +191,7 @@ public final class RecordedSelectionSessionsTest
 
 			requireThat(paid.get(), "paid").isEqualTo(1);
 			requireThat(replayed.responses().size(), "turns").isEqualTo(2);
-			requireThat(protocol.read(replayed, EvaluatorTrialsJob.TUNING, fixture.evaluated(), cases, scratch),
+			requireThat(protocol.read(replayed, EvaluatorTrialsJob.TUNING, fixture.evaluated(), cases),
 				"replayedTrials").isEqualTo(expected);
 		}
 	}
@@ -217,12 +216,11 @@ public final class RecordedSelectionSessionsTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path journal = cleanup.add(Files.createTempDirectory("journal"));
-			Path scratch = cleanup.add(Files.createTempDirectory("scratch"));
 			RecordedSelectionSessions first = new RecordedSelectionSessions(json, Yielding.fileReplacer(), journal,
 				session -> ScriptedAuthor.run(session, List.of(refused, refused, refused)).result());
 			SessionResult.Completed stopped = (SessionResult.Completed) first.run(request);
 			IOException expected = expectThrows(IOException.class, () -> protocol.read(stopped,
-				EvaluatorTrialsJob.TUNING, fixture.evaluated(), cases, scratch));
+				EvaluatorTrialsJob.TUNING, fixture.evaluated(), cases));
 			RecordedSelectionSessions restarted = new RecordedSelectionSessions(json, Yielding.fileReplacer(),
 				journal, session ->
 				{
@@ -232,7 +230,7 @@ public final class RecordedSelectionSessionsTest
 			SessionResult.Completed replayed = (SessionResult.Completed) restarted.run(request);
 
 			IOException e = expectThrows(IOException.class, () -> protocol.read(replayed, EvaluatorTrialsJob.TUNING,
-				fixture.evaluated(), cases, scratch));
+				fixture.evaluated(), cases));
 			requireThat(e.getMessage(), "message").isEqualTo(expected.getMessage());
 		}
 	}

@@ -288,7 +288,7 @@ public final class StreamJsonEvents extends HarnessEvents
 			ToolCall call = calls.get(id);
 			if (call != null && call.command() != null && call.exitStatus() == null && status != null)
 				calls.put(id, new ToolCall(call.tool(), call.command(), status));
-			readChildReport(id, result);
+			readChildReport(id, result, received.getLast());
 		}
 		setToolCalls(calls.values().stream().toList());
 		setEvidence(new SessionEvidence(entries, received, summarizeCommands()));
@@ -354,13 +354,20 @@ public final class StreamJsonEvents extends HarnessEvents
 	 *
 	 * @param id     the identifier of the {@code Agent} call that the result answers
 	 * @param result the record's structured result
+	 * @param shown  the text that the agent was shown as the answer
 	 */
-	private void readChildReport(String id, JsonNode result)
+	private void readChildReport(String id, JsonNode result, String shown)
 	{
 		SessionEvidence.ChildEvent start = childStarts.get(id);
 		boolean waitedFor = result.path("status").asString("").equals("completed") && result.has("content");
 		if (start == null || !waitedFor)
 			return;
+		if (!HandBackFrame.hasShape(shown))
+		{
+			addNotice("The answer to a call that waited for the subagent '" + start.name() + "' does not have the " +
+				"shape of the hand-back frame that stories expand to, so a trial story may not show an evaluator " +
+				"what a real session shows.");
+		}
 		entries.add(new SessionEvidence.ChildEvent(start.turn(), start.agent(), id, start.name(),
 			SessionEvidence.ChildEvent.Kind.RECEIVED, contentText(result.path("content"))));
 	}

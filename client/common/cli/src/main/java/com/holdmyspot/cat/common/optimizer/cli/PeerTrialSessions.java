@@ -146,7 +146,16 @@ public final class PeerTrialSessions implements SessionPort
 	@Override
 	public StoryExpansion expandStories(List<IdentifiedStory> stories) throws IOException
 	{
-		throw new UnsupportedOperationException("Not implemented");
+		try
+		{
+			return PeerHarness.expandStories(scope.json(), scope.executableFiles(), artifact, metadata.harness(),
+				project, scope.temporaryDirectory(), stories);
+		}
+		catch (InterruptedException e)
+		{
+			Thread.currentThread().interrupt();
+			throw new IOException("Interrupted while the installed harness expanded evaluator trial stories", e);
+		}
 	}
 
 	@Override

@@ -20,8 +20,11 @@ import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
+import com.holdmyspot.cat.common.optimizer.workspace.FileTree;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
@@ -274,6 +277,7 @@ public final class EvaluatorSelection
 		{
 			requireStoredTurns(test, stored.get());
 			state.live.addAll(stored.get().trials());
+			evaluatorTrials.expand(state.live);
 			for (CacheEntry entry : stored.get().entries())
 			{
 				if (resolvesFromATier(entry, members))
@@ -394,8 +398,7 @@ public final class EvaluatorSelection
 		SessionRequest request = evaluatorTrials.request(authorDirectory, authoring, EvaluatorTrialsJob.TUNING, assertion,
 			state.test, state.cases);
 		SessionResult.Completed completed = authorSession(request, "The evaluator trials session");
-		List<EvaluatorTrial> trials = evaluatorTrials.read(completed, EvaluatorTrialsJob.TUNING, assertion, state.cases,
-			state.scratch);
+		List<EvaluatorTrial> trials = evaluatorTrials.read(completed, EvaluatorTrialsJob.TUNING, assertion, state.cases);
 		for (EvaluatorTrial trial : trials)
 			requireTurns(state.test, trial);
 		stageAll(state, trials);
@@ -414,7 +417,10 @@ public final class EvaluatorSelection
 	private void stageAll(State state, List<EvaluatorTrial> trials) throws IOException
 	{
 		for (EvaluatorTrial trial : trials)
-			state.recorded(trial);
+		{
+			for (SelectionHarness harness : harnesses)
+				state.recorded(harness.name(), trial);
+		}
 	}
 
 	/**
@@ -536,20 +542,25 @@ public final class EvaluatorSelection
 			lane.begin(start);
 			if (reused)
 			{
+				StoryExpander expander = member.harness().expander();
+				boolean current = found.agreesWith(expander.evaluatorVersion(), expander.form());
 				lane.text = found.text();
 				lane.firstRound = found.firstRoundDisagreements();
 				lane.entries.put(State.key(name, tier), found.withLastUse(clock.instant()));
-				if (found.agreed())
+				if (found.agreed() && current)
 					remaining = List.of();
 				else
 					remaining = evaluateTuningTrials(lane, member, tier);
+				// The entry records the evaluator version and story form that it now stands for
+				if (!current || found.evaluatorVersion() == CacheEntry.UNRECORDED_VERSION)
+					lane.store(member, tier, remaining.isEmpty(), clock.instant());
 			}
 			else
 			{
 				Tuned tuned = tune(lane, member, tier, directory, false);
 				lane.firstRound = tuned.firstRound();
 				remaining = disagreeing(tuned.records());
-				lane.store(name, tier, remaining.isEmpty(), clock.instant());
+				lane.store(member, tier, remaining.isEmpty(), clock.instant());
 			}
 			if (remaining.isEmpty())
 				remaining = checkEntry(lane, member, tier, directory);
@@ -671,8 +682,7 @@ public final class EvaluatorSelection
 			if (number == MAXIMUM_ATTEMPTS)
 				break;
 			List<TuningRecord> remaining = disagreeing(tune(lane, member, tier, directory, true).records());
-			String name = member.harness().name();
-			lane.store(name, tier, remaining.isEmpty(), clock.instant());
+			lane.store(member, tier, remaining.isEmpty(), clock.instant());
 			if (!remaining.isEmpty())
 			{
 				lane.keep();
@@ -683,7 +693,7 @@ public final class EvaluatorSelection
 			lane.keep();
 			if (!remaining.isEmpty())
 				return remaining;
-			WordingSensitivityCheckResult rechecked = lane.entries.get(State.key(name, tier)).check();
+			WordingSensitivityCheckResult rechecked = lane.entries.get(State.key(member.harness().name(), tier)).check();
 			if (rechecked == WordingSensitivityCheckResult.FAILED)
 			{
 				attempts.add(new EvaluatorSelectionResult.Attempt(tier, List.of(), List.of(), rechecked, null));
@@ -920,7 +930,7 @@ public final class EvaluatorSelection
 			"The evaluator trials session of assertion certification");
 		EvaluatorTrialsProtocol.Written written = evaluatorTrials.readRepeating(completed,
 			EvaluatorTrialsJob.ASSERTION_CERTIFICATION,
-			frozen, lane.cases, lane.scratch, List.of());
+			frozen, lane.cases, List.of());
 		List<EvaluatorTrial> trials = new ArrayList<>(EvaluatorTrialsJob.ASSERTION_CERTIFICATION.minimum());
 		List<EvaluatorTrial> seen = new ArrayList<>();
 		for (EvaluatorTrial trial : written.trials())
@@ -978,7 +988,7 @@ public final class EvaluatorSelection
 			Tuned retuned = tune(lane, member, tier, directory, false);
 			lane.firstRound = retuned.firstRound();
 			List<TuningRecord> remaining = disagreeing(retuned.records());
-			lane.store(name, tier, remaining.isEmpty(), clock.instant());
+			lane.store(member, tier, remaining.isEmpty(), clock.instant());
 			if (!remaining.isEmpty())
 				return remaining;
 			if (!lane.text.equals(tuned))
@@ -1007,8 +1017,8 @@ public final class EvaluatorSelection
 			lane.declared, lane.test, lane.cases, unmoved);
 		int session = lane.authorSessions.incrementAndGet();
 		SessionResult.Completed completed = authorSession(request, "The evaluator trials session");
-		List<EvaluatorTrial> trials = evaluatorTrials.read(completed, EvaluatorTrialsJob.TUNING, lane.declared, lane.cases,
-			lane.scratch);
+		List<EvaluatorTrial> trials = evaluatorTrials.read(completed, EvaluatorTrialsJob.TUNING, lane.declared,
+			lane.cases);
 		List<EvaluatorTrial> named = new ArrayList<>(trials.size());
 		for (EvaluatorTrial trial : trials)
 		{
@@ -1160,7 +1170,7 @@ public final class EvaluatorSelection
 			int session = lane.authorSessions.incrementAndGet();
 			SessionResult.Completed completed = authorSession(request, "The replacement session");
 			EvaluatorTrialsProtocol.Written written = evaluatorTrials.readRepeating(completed, EvaluatorTrialsJob.REPLACEMENT,
-				frozen, lane.cases, lane.scratch, seen);
+				frozen, lane.cases, seen);
 			if (written.trials().isEmpty())
 			{
 				seen.add(named(written.repeats().getFirst(), session));
@@ -1175,7 +1185,7 @@ public final class EvaluatorSelection
 					EnumNames.lowerCase(replaced.kind()));
 			}
 			requireTurns(lane.test, replacement);
-			lane.recorded(replacement);
+			stageAll(lane, List.of(replacement));
 			seen.add(replacement);
 			return replacement;
 		}
@@ -1291,7 +1301,7 @@ public final class EvaluatorSelection
 		AssertionEvaluatorTierResolution resolution, EvaluatedAssertion current, EvaluatorTrial trial) throws IOException
 	{
 		AssertionEvaluatorProfile profile = member.harness().evaluator().withResolution(resolution);
-		RecordedTrial recorded = state.recorded(trial);
+		RecordedTrial recorded = state.recorded(member.harness().name(), trial);
 		TestCase testCase = state.cases.get(trial.testCase() - 1);
 		DrawnTestCase drawn = new DrawnTestCase(state.test.id(), state.test.id(), testCase,
 			state.test.expandTurns(testCase), state.test.expectedBehaviour(), "evaluator-trial", DrawStream.Kind.DEVELOPMENT,
@@ -1414,6 +1424,7 @@ public final class EvaluatorSelection
 		private final Map<String, CacheEntry> entries;
 		private final AtomicInteger authorSessions;
 		private final Map<String, RecordedTrial> recorded;
+		private final Map<String, Path> changedProjects;
 		private final List<EvaluatorSelectionResult.Rewrite> rewrites = new ArrayList<>();
 		private final List<EvaluatorSelectionResult.Change> changes = new ArrayList<>();
 		private final Map<String, Map<String, List<AssertionVerdict>>> cached = new HashMap<>();
@@ -1447,6 +1458,7 @@ public final class EvaluatorSelection
 			this.entries = new LinkedHashMap<>();
 			this.authorSessions = new AtomicInteger();
 			this.recorded = new HashMap<>();
+			this.changedProjects = new HashMap<>();
 			this.text = declared.assertion().statement();
 		}
 
@@ -1468,6 +1480,7 @@ public final class EvaluatorSelection
 			this.entries = other.entries;
 			this.authorSessions = other.authorSessions;
 			this.recorded = other.recorded;
+			this.changedProjects = other.changedProjects;
 			this.text = other.declared.assertion().statement();
 		}
 
@@ -1554,13 +1567,15 @@ public final class EvaluatorSelection
 		 * keeps its altered texts and check result only when it replaces an entry that did not fail the check and that has
 		 * the same text.
 		 *
-		 * @param harness the harness's name
-		 * @param tier    the tier that resolved to the pair
-		 * @param agreed  whether the tier agrees with every assertion tuning trial under the text
-		 * @param now     the time of the campaign's use
+		 * @param member the harness
+		 * @param tier   the tier that resolved to the pair
+		 * @param agreed whether the tier agrees with every assertion tuning trial under the text
+		 * @param now    the time of the campaign's use
 		 */
-		void store(String harness, AssertionEvaluatorTierResolution tier, boolean agreed, Instant now)
+		void store(Member member, AssertionEvaluatorTierResolution tier, boolean agreed, Instant now)
 		{
+			String harness = member.harness().name();
+			StoryExpander expander = member.harness().expander();
 			CacheEntry previous = entries.get(key(harness, tier));
 			List<String> alteredTexts = List.of();
 			WordingSensitivityCheckResult check = WordingSensitivityCheckResult.NOT_RUN;
@@ -1573,7 +1588,7 @@ public final class EvaluatorSelection
 			for (EvaluatorTrial trial : live)
 				ids.add(trial.id());
 			entries.put(key(harness, tier), new CacheEntry(harness, tier.model(), tier.effort(), text, alteredTexts, check,
-				firstRound, agreed, ids, now, 1, "unknown"));
+				firstRound, agreed, ids, now, expander.evaluatorVersion(), expander.form()));
 		}
 
 		/**
@@ -1660,19 +1675,41 @@ public final class EvaluatorSelection
 		}
 
 		/**
-		 * Returns the record of an evaluator trial, staging its files on first use.
+		 * Returns the record of an evaluator trial for a harness, staging its files on first use.
 		 *
-		 * @param trial the trial
+		 * @param harness the harness's name
+		 * @param trial   the trial
 		 * @return the record
-		 * @throws IOException if the activity or the project changes cannot be staged
+		 * @throws IOException          if the project changes cannot be staged, or the harness refuses the trial's story
+		 * @throws UncheckedIOException if the harness cannot expand the story
 		 */
-		RecordedTrial recorded(EvaluatorTrial trial) throws IOException
+		RecordedTrial recorded(String harness, EvaluatorTrial trial) throws IOException
 		{
-			RecordedTrial found = recorded.get(trial.id());
+			String key = harness + '\u0000' + trial.id();
+			RecordedTrial found = recorded.get(key);
 			if (found == null)
 			{
-				found = stage(trial, project);
-				recorded.put(trial.id(), found);
+				found = stage(harness, trial, project, scratch);
+				recorded.put(key, found);
+			}
+			return found;
+		}
+
+		/**
+		 * Returns the project that has the changes of an evaluator trial, staging it on first use. A harness's records of
+		 * the trial share it.
+		 *
+		 * @param trial the trial
+		 * @return the directory of the changed project
+		 * @throws IOException if the project changes cannot be staged
+		 */
+		Path changedProject(EvaluatorTrial trial) throws IOException
+		{
+			Path found = changedProjects.get(trial.id());
+			if (found == null)
+			{
+				found = stageProject(trial, project, scratch);
+				changedProjects.put(trial.id(), found);
 			}
 			return found;
 		}
@@ -1715,18 +1752,55 @@ public final class EvaluatorSelection
 	}
 
 	/**
-	 * Stages an evaluator trial as the record that an assertion evaluator reads: for a response assertion its replies
-	 * alone, and for an actions assertion also its activity and a project that has its changes.
+	 * Stages an evaluator trial as the record that an assertion evaluator of a harness reads: for a response assertion
+	 * its replies alone, and for an actions assertion also the activity that the harness expands from the trial's story
+	 * and a project that has its changes.
 	 *
+	 * @param harness the harness's name
 	 * @param trial   the trial
 	 * @param project the staged project that the trial changes
+	 * @param scratch the scratch directory
 	 * @return the record
-	 * @throws IOException if the activity or a project change cannot be staged
+	 * @throws IOException          if the project changes cannot be staged, or the harness refuses the trial's story
+	 * @throws UncheckedIOException if the harness cannot expand the story
 	 */
-	private RecordedTrial stage(EvaluatorTrial trial, Path project) throws IOException
+	private RecordedTrial stage(String harness, EvaluatorTrial trial, Path project, Path scratch) throws IOException
 	{
 		if (trial.story() == null)
 			return RecordedTrial.written(trial.responses(), new SessionEvidence(List.of()), project, project);
-		throw new UnsupportedOperationException("Not implemented");
+		SessionEvidence activity = evaluatorTrials.activity(harness, trial);
+		return RecordedTrial.written(trial.responses(), activity, project, stageProject(trial, project, scratch));
+	}
+
+	/**
+	 * Stages a copy of the project that has the changes of an evaluator trial.
+	 *
+	 * @param trial   the trial
+	 * @param project the staged project that the trial changes
+	 * @param scratch the scratch directory
+	 * @return the directory of the changed project
+	 * @throws IOException if a project change cannot be staged
+	 */
+	private static Path stageProject(EvaluatorTrial trial, Path project, Path scratch) throws IOException
+	{
+		Path directory = Files.createTempDirectory(scratch, "evaluator-trial-");
+		Path effects = Files.createDirectory(directory.resolve("project"));
+		FileTree.copy(project, effects, _ -> false);
+		Path root = effects.toRealPath();
+		for (EvaluatorTrial.ProjectChange change : trial.projectChanges())
+		{
+			Path target = effects.resolve(change.path());
+			Files.deleteIfExists(target);
+			if (change.content() == null)
+				continue;
+			Files.createDirectories(target.getParent());
+			if (!target.getParent().toRealPath().startsWith(root) || Files.isSymbolicLink(target))
+			{
+				throw new IOException("The evaluator trial '" + trial.id() + "' changes '" + change.path() + "', which " +
+					"leaves the project");
+			}
+			Files.writeString(target, change.content());
+		}
+		return effects;
 	}
 }

@@ -629,7 +629,8 @@ public final class FileCampaignStore extends AbstractCampaignStore
 			}
 			try
 			{
-				caches.put(assertionId, TunedAssertionCacheFiles.read(json, assertionId, files));
+				TunedAssertionCacheFiles.readStored(json, assertionId, files).cache().
+					ifPresent(cache -> caches.put(assertionId, cache));
 			}
 			catch (ScenarioFormatException e)
 			{

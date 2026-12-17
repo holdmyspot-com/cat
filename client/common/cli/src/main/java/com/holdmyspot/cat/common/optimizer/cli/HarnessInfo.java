@@ -6,6 +6,7 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
+import com.holdmyspot.cat.common.optimizer.execution.story.IdentifiedStory;
 import com.holdmyspot.cat.common.optimizer.inventory.InventoryScanner;
 import com.holdmyspot.cat.common.optimizer.port.HookInvocation;
 import com.holdmyspot.cat.common.optimizer.port.LoadedSources;
@@ -44,10 +45,12 @@ final class HarnessInfo
 	static final String COMMAND = "harness-info";
 	static final String INSTALLED = "installed-plugins";
 	static final String EARLY_HOOKS = "early-hooks";
+	static final String EXPAND_TRIAL_STORIES = "expand-trial-stories";
 	private static final String USAGE = COMMAND +
 		" <absolute-project> <absolute-staged-source> <relative-target> [<absolute-plugin-bases-file>] or " +
 		COMMAND + " " + INSTALLED + " <absolute-project> <plugin>@<marketplace> or " + COMMAND + " " + EARLY_HOOKS +
-		" <absolute-project> <absolute-staged-source> <absolute-plugin-bases-file> [<absolute-trial-home>]";
+		" <absolute-project> <absolute-staged-source> <absolute-plugin-bases-file> [<absolute-trial-home>] or " + COMMAND +
+		" " + EXPAND_TRIAL_STORIES + " <absolute-stories-file> <absolute-expansion-file>";
 	/**
 	 * The form of the name that both harnesses record an installed plugin under, {@code <plugin>@<marketplace>}.
 	 */
@@ -87,6 +90,8 @@ final class HarnessInfo
 		}
 		if (args.get(1).equals(EARLY_HOOKS))
 			return earlyHooks(scope, args, out);
+		if (args.get(1).equals(EXPAND_TRIAL_STORIES))
+			return expandTrialStories(scope, args, out);
 		if (args.size() == 4 && args.get(1).equals(INSTALLED))
 			return installed(scope, args.get(2), args.get(3), out);
 		if (args.size() > 5)
@@ -172,6 +177,46 @@ final class HarnessInfo
 		{
 			return PromptOptimizerCli.fail(scope.json(), out, scope.harness().productName() +
 				" could not inspect its startup hooks.");
+		}
+	}
+
+	/**
+	 * Expands evaluator trial stories into the activities that this harness records.
+	 *
+	 * @param scope the installed harness
+	 * @param args  names the file of stories and the file that receives the expansion
+	 * @param out   receives the status
+	 * @return the command exit status
+	 */
+	private static int expandTrialStories(AbstractOptimizerCommandScope scope, List<String> args, PrintStream out)
+	{
+		if (args.size() != 4)
+			return invalid(scope, out);
+		try
+		{
+			Path input = Path.of(args.get(2)).normalize();
+			Path output = Path.of(args.get(3)).normalize();
+			if (!PortablePaths.isRooted(input) || !PortablePaths.isRooted(output) ||
+				!Files.isRegularFile(input) || !Files.isDirectory(output.getParent()))
+			{
+				return invalid(scope, out);
+			}
+			List<IdentifiedStory> stories = PeerStories.readInput(scope.json(), input);
+			Path exchange = output.getParent();
+			SessionPort inspection = scope.harnessInspection(exchange, exchange.resolve("results"));
+			PeerStories.writeOutput(scope.json(), output, inspection.expandStories(stories));
+			out.println(Commands.statusMessage(scope.json(), "ok", "Expanded " + stories.size() +
+				" evaluator trial stories."));
+			return 0;
+		}
+		catch (InvalidPathException _)
+		{
+			return invalid(scope, out);
+		}
+		catch (IOException | UncheckedIOException | JacksonException | IllegalArgumentException _)
+		{
+			return PromptOptimizerCli.fail(scope.json(), out, scope.harness().productName() +
+				" could not expand evaluator trial stories.");
 		}
 	}
 

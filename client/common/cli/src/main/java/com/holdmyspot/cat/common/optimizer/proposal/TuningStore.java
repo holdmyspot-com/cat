@@ -71,7 +71,9 @@ public final class TuningStore
 	 * @param assertionId the identifier of the assertion
 	 * @return empty if the store holds no folder for the assertion
 	 * @throws NullPointerException if an argument is null
-	 * @throws IOException          if a file cannot be read or does not follow the format. The message names the folder.
+	 * @throws IOException          if a file cannot be read, does not follow the format, or holds the activity of each
+	 *                              evaluator trial as an earlier release wrote it. The message names the folder or the
+	 *                              assertion.
 	 */
 	public Optional<TunedAssertionCache> read(String testId, String assertionId) throws IOException
 	{
@@ -91,7 +93,10 @@ public final class TuningStore
 		}
 		try
 		{
-			return Optional.of(TunedAssertionCacheFiles.read(json, assertionId, files));
+			TunedAssertionCacheFiles.Stored stored = TunedAssertionCacheFiles.readStored(json, assertionId, files);
+			if (stored.notice().isPresent())
+				throw new IOException(stored.notice().get());
+			return stored.cache();
 		}
 		catch (ScenarioFormatException e)
 		{

@@ -56,7 +56,7 @@ public interface DeliveredCalibration
 				resolve(assertionId);
 			if (!Files.isDirectory(folder))
 				return Optional.empty();
-			return Optional.of(TunedAssertionCacheFiles.readFolder(json, assertionId, folder));
+			return TunedAssertionCacheFiles.readStoredFolder(json, assertionId, folder).cache();
 		};
 	}
 

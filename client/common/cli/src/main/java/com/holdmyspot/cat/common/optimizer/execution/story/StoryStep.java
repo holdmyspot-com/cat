@@ -14,11 +14,11 @@ public sealed interface StoryStep
 	String STEP_FIELD = "step";
 
 	/**
-	 * Returns the step's name in a trial story.
+	 * Returns the name of the step's kind in a trial story.
 	 *
 	 * @return the name
 	 */
-	String name();
+	String kind();
 
 	/**
 	 * A message that an agent wrote.
@@ -48,7 +48,7 @@ public sealed interface StoryStep
 		}
 
 		@Override
-		public String name()
+		public String kind()
 		{
 			return NAME;
 		}
@@ -91,7 +91,7 @@ public sealed interface StoryStep
 		}
 
 		@Override
-		public String name()
+		public String kind()
 		{
 			return NAME;
 		}
@@ -128,7 +128,7 @@ public sealed interface StoryStep
 		}
 
 		@Override
-		public String name()
+		public String kind()
 		{
 			return NAME;
 		}
@@ -164,7 +164,7 @@ public sealed interface StoryStep
 		}
 
 		@Override
-		public String name()
+		public String kind()
 		{
 			return NAME;
 		}
