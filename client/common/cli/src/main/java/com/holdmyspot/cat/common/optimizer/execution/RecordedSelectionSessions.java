@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.optimizer.contract.ToolCall;
+import com.holdmyspot.cat.common.optimizer.inventory.InventoryScanner;
 import com.holdmyspot.cat.common.optimizer.inventory.Sha256;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -20,22 +21,31 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Records each completed session of evaluator selection as soon as it ends, so that a command that runs again after it
- * stopped replays the recorded sessions and pays for none of them twice.
+ * stopped replays the recorded sessions and pays for none of them twice, as long as nothing that the session saw has
+ * changed.
  * <p>
- * A request is identified by its role, working directory, turns and profile, and by how many identical requests this
- * instance ran before it. A selection that runs the same steps in the same order therefore finds each of its earlier
- * sessions. Only a completed session is recorded: a session that was refused, rate limited, interrupted or failed has
- * no result worth keeping, so it runs again.
+ * A session is read again only when every input that its model sees is identical. A request is identified by its role,
+ * working directory, turns, model, effort and tool output limit, by the content of every file and directory that the
+ * session may read ({@link SessionRequest#readOnly()}), and by how many identical requests this instance ran before it.
+ * The location of a file that the session may read is not an input: CAT stages that evidence in a directory whose name
+ * is random and different in each run, so a turn names it, and the key names it by its position among the evidence
+ * instead. A request that differs in any other input, such as the assertion, the rubric, the prompt, the model or the
+ * content of an evidence file, has another identity and runs again; its old record stays in the directory and is never
+ * read for it. Only a completed session is recorded: a session that was refused, rate limited, interrupted or failed
+ * has no result worth keeping, so it runs again.
  * <p>
  * {@link #reserve(SessionRequest) Reserving} a session places it among the identical requests at that call, so a
  * caller that reserves sessions in a fixed order finds the same session for each place however fast they run.
@@ -112,19 +122,87 @@ public final class RecordedSelectionSessions implements SelectionSessions
 	 *
 	 * @param request the request
 	 * @return the identity
-	 * @throws IOException if the request cannot be serialized
+	 * @throws IOException if the request cannot be serialized or an evidence file cannot be read
 	 */
 	private String key(SessionRequest request) throws IOException
 	{
+		List<Path> locations = locations(request);
 		ObjectNode node = json.createObjectNode();
 		node.put("role", request.role().name());
 		node.put("source", request.source().toString());
 		ArrayNode turns = node.putArray("turns");
 		for (String turn : request.turns())
-			turns.add(turn);
+			turns.add(withoutLocations(turn, locations));
 		node.put("model", request.profile().model());
 		node.put("effort", request.profile().effort());
+		node.put("tool_output_token_limit", request.profile().toolOutputTokenLimit());
+		ArrayNode evidence = node.putArray("evidence");
+		for (Path readable : request.readOnly())
+			evidence.add(digest(readable));
 		return Sha256.of(json.writeValueAsString(node).getBytes(StandardCharsets.UTF_8)).hex();
+	}
+
+	/**
+	 * Returns the places where a request keeps the evidence that its session may read, in a fixed order: the paths that
+	 * the session may read, then the transcript and the effects that the prompt names.
+	 *
+	 * @param request the request
+	 * @return the places, without duplicates
+	 */
+	private static List<Path> locations(SessionRequest request)
+	{
+		Set<Path> locations = new LinkedHashSet<>(request.readOnly());
+		request.evidencePrompt().ifPresent(prompt ->
+		{
+			locations.add(prompt.transcript());
+			locations.add(prompt.effects());
+		});
+		return new ArrayList<>(locations);
+	}
+
+	/**
+	 * Replaces the place of each piece of evidence in a turn with a label that does not depend on where the evidence is,
+	 * so that two turns that differ only in where CAT staged the evidence are equal. Both the path as it was given and
+	 * its absolute, normalized form are replaced, because a prompt names a file that it cannot show by its absolute path.
+	 *
+	 * @param turn      the turn
+	 * @param locations the places, in a fixed order
+	 * @return the turn
+	 */
+	private static String withoutLocations(String turn, List<Path> locations)
+	{
+		Map<String, String> labels = new HashMap<>();
+		for (int i = 0; i < locations.size(); ++i)
+		{
+			Path location = locations.get(i);
+			String label = "evidence-location-" + i;
+			labels.putIfAbsent(location.toString(), label);
+			labels.putIfAbsent(location.toAbsolutePath().normalize().toString(), label);
+		}
+		// A place that contains another place is replaced first, so that the inner place is not left half replaced
+		List<String> places = new ArrayList<>(labels.keySet());
+		places.sort(Comparator.comparingInt(String::length).reversed().thenComparing(Comparator.naturalOrder()));
+		String result = turn;
+		for (String place : places)
+			result = result.replace(place, labels.get(place));
+		return result;
+	}
+
+	/**
+	 * Returns the digest of what a session may read at a path.
+	 *
+	 * @param path the file or directory
+	 * @return the digest of the file's content, of the directory's files with their paths below it, content and modes,
+	 *         or {@code absent} if the path does not exist
+	 * @throws IOException if a file cannot be read
+	 */
+	private static String digest(Path path) throws IOException
+	{
+		if (Files.isDirectory(path))
+			return InventoryScanner.scan(path, Set.of()).identity().hex();
+		if (Files.isRegularFile(path))
+			return Sha256.of(Files.readAllBytes(path)).hex();
+		return "absent";
 	}
 
 	/**

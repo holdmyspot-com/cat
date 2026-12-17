@@ -19,6 +19,7 @@ import com.holdmyspot.cat.common.optimizer.execution.story.StoryExpander;
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
+import com.holdmyspot.cat.common.optimizer.proposal.JsonResponse;
 import com.holdmyspot.cat.common.optimizer.report.EnumNames;
 import com.holdmyspot.cat.common.optimizer.workspace.FileTree;
 
@@ -41,7 +42,9 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Chooses the certified assertion evaluator of one evaluated assertion in each requested harness, and tunes the
@@ -1323,7 +1326,7 @@ public final class EvaluatorSelection
 	 * @throws RefusedSessionException if the session was refused or CAT refuses its verdict
 	 * @throws IOException             if CAT interrupted the session
 	 */
-	private static AssertionVerdict decided(SessionResult result, Optional<Path> record, Member member,
+	private AssertionVerdict decided(SessionResult result, Optional<Path> record, Member member,
 		EvaluatedAssertion current, EvaluatorTrial trial) throws IOException
 	{
 		SessionResult.Completed completed = completed(result,
@@ -1333,15 +1336,58 @@ public final class EvaluatorSelection
 		if (decided.isEmpty() || decided.get().size() != 1)
 		{
 			String refusal = "the verdict of the harness '" + member.harness().name() + "' for the evaluator trial '" +
-				trial.id() + "' does not decide the assertion '" + current.assertion().id() + "' exactly once";
+				trial.id() + "' does not decide the assertion '" + current.assertion().id() + "' exactly once: " +
+				defect(completed, current.assertion().id());
 			if (record.isEmpty())
-				throw new RefusedSessionException(Character.toUpperCase(refusal.charAt(0)) + refusal.substring(1));
+				throw new RefusedSessionException(Character.toUpperCase(refusal.charAt(0)) + refusal.substring(1) + ".");
 			// The record's name comes first, so that a summary that shortens the message still names it
 			Path file = record.get();
 			throw new RefusedSessionException(file.getFileName() + ": " + refusal + ". A later run reads this verdict " +
-				"again from " + file + " until that file is deleted.");
+				"again from " + file + " only when its whole request is identical (the same assertion, rubric, prompt, " +
+				"evidence and model), and asks again when any of them changed or when that file is deleted.");
 		}
 		return decided.get().getFirst();
+	}
+
+	/**
+	 * Describes what is wrong with an answer that does not decide an assertion exactly once, naming the identifiers
+	 * that the answer used and the identifier that it had to use.
+	 *
+	 * @param completed the session's result
+	 * @param expected  the identifier of the assertion that the session had to decide
+	 * @return the description
+	 */
+	private String defect(SessionResult.Completed completed, String expected)
+	{
+		Optional<ObjectNode> answer = new JsonResponse(json).parseFinalResponse(completed);
+		if (answer.isEmpty())
+			return "the answer is not one JSON object; expected: one object that lists the assertion '" + expected + "'";
+		JsonNode items = answer.get().path("assertions");
+		if (!items.isArray())
+			return "the answer has no 'assertions' list; expected: a list with the assertion '" + expected + "'";
+		List<String> used = new ArrayList<>();
+		for (JsonNode item : items)
+		{
+			JsonNode id = item.path("id");
+			if (id.isString())
+				used.add("'" + id.asString() + "'");
+			else
+				used.add("no id");
+		}
+		if (used.isEmpty())
+			return "the answer's list has no item; expected: '" + expected + "'";
+		if (used.size() == 1)
+		{
+			if (used.getFirst().equals("'" + expected + "'"))
+			{
+				return "the answer's item for '" + expected + "' does not match the result schema or names a behavior " +
+					"that the assertion does not admit";
+			}
+			return "the answer's item has id " + used.getFirst() + ", which is not an assertion decided in this " +
+				"session; expected: '" + expected + "'";
+		}
+		return "the answer's " + used.size() + " items have ids " + String.join(", ", used) + "; expected: one item, " +
+			"with id '" + expected + "'";
 	}
 
 	/**

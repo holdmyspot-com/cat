@@ -6293,7 +6293,7 @@ public final class OptimizerCore implements Core
 	 * selection cannot finish stays without one, so it is not evaluated until a later {@code start} selects its
 	 * evaluator, and its notice says why. A harness that lacks any of the four evaluator agents fails the selection.
 	 * The sessions of a selection that stopped are recorded as they complete, so that running the command again
-	 * repeats none of them.
+	 * reads each one again, instead of repeating it, when its whole request is identical.
 	 *
 	 * @param store the campaign store
 	 * @param campaign the campaign

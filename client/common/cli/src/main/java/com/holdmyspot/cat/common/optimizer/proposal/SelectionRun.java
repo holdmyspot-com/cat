@@ -49,14 +49,15 @@ import java.util.TreeMap;
  * An assertion whose recorded selection is valid keeps it and starts no session.
  * <p>
  * Each assertion works in its own staging directories below the campaign, and each of its sessions that completes is
- * recorded as soon as it ends, so a command that stopped part-way through an assertion repeats none of the sessions
- * that already ran. An assertion's selection and its tuned-assertion cache are stored in the campaign when the
- * assertion finishes. The project's tuning store keeps the assertion's tuning trials and each tier's tuned entry as
- * they are reached, so an assertion that does not finish loses none of it. An assertion that the campaign's store holds
- * no cache for starts from the project's tuning store or from the cache that the project delivered, whichever holds the
- * entry that a campaign used later, if either holds its current tuning identity. An assertion whose selection cannot
- * finish stays without a valid selection, so it is not evaluated
- * until a later run selects its evaluator, and the result says why. A harness that lacks any of the four assertion
+ * recorded as soon as it ends, so a command that stopped part-way through an assertion reads each session that
+ * already ran again instead of repeating it, as long as the session's whole request, with the same assertion, rubric,
+ * prompt, evidence and model, is identical. An assertion's selection and its tuned-assertion cache are stored in the
+ * campaign when the assertion finishes. The project's tuning store keeps the assertion's tuning trials and each
+ * tier's tuned entry as they are reached, so an assertion that does not finish loses none of it. An assertion that the
+ * campaign's store holds no cache for starts from the project's tuning store or from the cache that the project
+ * delivered, whichever holds the entry that a campaign used later, if either holds its current tuning identity. An
+ * assertion whose selection cannot finish stays without a valid selection, so it is not evaluated until a later run
+ * selects its evaluator, and the result says why. A harness that lacks any of the four assertion
  * evaluator agents fails the assertion's selection with a notice that names the agent, before any session starts.
  * <p>
  * The sessions that do not depend on one another run side by side, at most the run's window of them at once across
@@ -273,8 +274,9 @@ public final class SelectionRun
 		public String notice()
 		{
 			return "Evaluator selection for " + name() + " could not finish: " + cause + " The assertion is not " +
-				"evaluated until a later `start` selects its evaluator; the sessions that already completed are kept, so " +
-				"that run repeats none of them.";
+				"evaluated until a later `start` selects its evaluator; the sessions that already completed are kept, and " +
+				"that run reads each one again only when its whole request is identical (the same assertion, rubric, " +
+				"prompt, evidence and model).";
 		}
 	}
 
