@@ -31,3 +31,5 @@
 # An evaluator session receives only the rubric, decision rule and tool results of the assertions that it decides.
 22 0efe9f32dc1221db8d6ae5c9f5020ebb31f5180b69167b8e1f7fc160b7b64996
 23 0dc2a7908da92a0b28d320e91976fac5356cb02950d763581829c0f46ca15a3c
+# An evaluator session is shown each assertion's requirement without an id, and is told to answer with the assertion's own id.
+24 8e7cfae2a67fc55fb20b6c09f4e9eadf44b473aa7962aee6657d608df0ea2755

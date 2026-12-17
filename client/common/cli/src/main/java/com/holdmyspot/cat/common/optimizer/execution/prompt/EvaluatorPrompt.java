@@ -128,7 +128,6 @@ public final class EvaluatorPrompt implements EvaluatorProtocol
 				put("statement", evaluated.assertion().statement(textByName));
 			Requirement requirement = evaluated.requirement();
 			node.putObject("requirement").
-				put("id", requirement.id()).
 				put("description", requirement.description()).
 				put("source", requirement.source());
 			node.set("behaviors", json.valueToTree(evaluated.behaviors()));

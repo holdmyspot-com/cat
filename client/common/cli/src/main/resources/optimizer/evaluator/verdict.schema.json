@@ -14,7 +14,7 @@
 				"additionalProperties": false,
 				"required": ["id", "verdict", "rationale", "behavior"],
 				"properties": {
-					"id": {"description": "The id of an assertion listed under Assertions to decide.", "type": "string"},
+					"id": {"description": "The `id` of an assertion listed under Assertions to decide, copied exactly as listed.", "type": "string"},
 					"verdict": {"enum": ["pass", "fail"]},
 					"rationale": {"description": "The evidence that decided this assertion.", "type": "string", "pattern": "\\S"},
 					"behavior": {"description": "null when the verdict is pass. When it is fail, one of the behaviors that the assertion lists, or other when none of them describes the failure.", "type": ["string", "null"], "pattern": "\\S"}

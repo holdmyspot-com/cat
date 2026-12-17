@@ -90,7 +90,8 @@ has a built-in tool.
 	that assertion from its statement.
 - Apply the decision rule exactly to each assertion you decide. Give it `pass` only when the evidence shows that the
 	decision rule's pass condition holds for it.
-- Return one item in `assertions` for each assertion you decide, with its `id` and `verdict`.
+- Return one item in `assertions` for each assertion you decide, with that assertion's own `id`, exactly as listed
+	under Assertions to decide, and its `verdict`.
 - In each item's `rationale`, cite the evidence that decided it: quote the response text, or name the file or the
 	evidence entry.
 - In each item's `behavior`, write `null` when the verdict is `pass`. When it is `fail`, write the one of the

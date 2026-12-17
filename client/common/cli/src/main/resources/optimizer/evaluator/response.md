@@ -66,7 +66,8 @@ Every assistant message is part of the reply and must satisfy the assertions on 
 	decision rule covers what the agent did, another session decides it: do not decide it here.
 - Apply the decision rule exactly to each assertion you decide. Give it `pass` only when the replies show that the
 	decision rule's pass condition holds for it.
-- Return one item in `assertions` for each assertion you decide, with its `id` and `verdict`.
+- Return one item in `assertions` for each assertion you decide, with that assertion's own `id`, exactly as listed
+	under Assertions to decide, and its `verdict`.
 - In each item's `rationale`, cite the reply text that decided it, quoting it.
 - In each item's `behavior`, write `null` when the verdict is `pass`. When it is `fail`, write the one of the
 	assertion's listed `behaviors` that the replies show, or `other` when none of them describes the failure.
