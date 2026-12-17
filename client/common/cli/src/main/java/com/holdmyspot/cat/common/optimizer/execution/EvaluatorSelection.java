@@ -1299,21 +1299,23 @@ public final class EvaluatorSelection
 			0, true);
 		SessionRequest request = member.evidence().request(profile, drawn, recorded, current, state.scratch);
 		SelectionSessions.Reserved reserved = member.harness().sessions().reserve(request);
-		return () -> decided(reserved.run(), member, current, trial);
+		return () -> decided(reserved.run(), reserved.record(), member, current, trial);
 	}
 
 	/**
 	 * Reads the verdict of an assertion evaluator session.
 	 *
 	 * @param result  the session's result
+	 * @param record  the file that records the session, or empty if it is not recorded
 	 * @param member  the harness that ran the session
 	 * @param current the assertion with the text that the session evaluated
 	 * @param trial   the trial that the session evaluated
 	 * @return the verdict
-	 * @throws IOException if the session did not complete or its verdict is invalid
+	 * @throws RefusedSessionException if the session was refused or CAT refuses its verdict
+	 * @throws IOException             if CAT interrupted the session
 	 */
-	private static AssertionVerdict decided(SessionResult result, Member member, EvaluatedAssertion current,
-		EvaluatorTrial trial) throws IOException
+	private static AssertionVerdict decided(SessionResult result, Optional<Path> record, Member member,
+		EvaluatedAssertion current, EvaluatorTrial trial) throws IOException
 	{
 		SessionResult.Completed completed = completed(result,
 			"The assertion evaluator session of the harness '" + member.harness().name() + "' for the evaluator trial '" +
@@ -1321,9 +1323,14 @@ public final class EvaluatorSelection
 		Optional<List<AssertionVerdict>> decided = member.harness().protocol().verdicts(completed, List.of(current));
 		if (decided.isEmpty() || decided.get().size() != 1)
 		{
-			throw new IOException("The verdict of the harness '" + member.harness().name() + "' for the evaluator " +
-				"trial '" + trial.id() + "' does not decide the assertion '" + current.assertion().id() +
-				"' exactly once");
+			String refusal = "the verdict of the harness '" + member.harness().name() + "' for the evaluator trial '" +
+				trial.id() + "' does not decide the assertion '" + current.assertion().id() + "' exactly once";
+			if (record.isEmpty())
+				throw new RefusedSessionException(Character.toUpperCase(refusal.charAt(0)) + refusal.substring(1));
+			// The record's name comes first, so that a summary that shortens the message still names it
+			Path file = record.get();
+			throw new RefusedSessionException(file.getFileName() + ": " + refusal + ". A later run reads this verdict " +
+				"again from " + file + " until that file is deleted.");
 		}
 		return decided.get().getFirst();
 	}
@@ -1349,7 +1356,8 @@ public final class EvaluatorSelection
 	 * @param result the session's result
 	 * @param name   names the session
 	 * @return the completed session
-	 * @throws IOException if the session did not complete
+	 * @throws RefusedSessionException if the provider or the request server refused or ended the session
+	 * @throws IOException             if CAT interrupted the session
 	 */
 	private static SessionResult.Completed completed(SessionResult result, String name) throws IOException
 	{
@@ -1360,7 +1368,11 @@ public final class EvaluatorSelection
 			detail.append(": ").append(failed.reason());
 		else if (result instanceof SessionResult.LaunchRefused refused)
 			detail.append(": ").append(refused.reason());
-		throw new IOException(name + " did not complete (" + detail + ")");
+		String message = name + " did not complete (" + detail + ")";
+		// CAT interrupts a session only when it stops on its own, so nothing refused the session
+		if (result instanceof SessionResult.Interrupted)
+			throw new IOException(message);
+		throw new RefusedSessionException(message);
 	}
 
 	/**

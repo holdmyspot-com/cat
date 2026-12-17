@@ -11,6 +11,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 
 /**
@@ -23,12 +24,22 @@ import java.util.function.Predicate;
  * piece of work fails, the call starts no further piece, waits for the pieces that run, and throws the failure of the
  * piece that comes first in the list, which is the failure that running the list one piece at a time would have thrown.
  * <p>
+ * A window can be created with the failures that stop it. When a piece of work fails with such a failure, the window
+ * starts no further piece of work for any caller: the pieces that run at that moment finish, and each later call to
+ * {@link #run(Prepared)} or {@link #runAll(List)} that would start a piece throws a {@link WindowStoppedException}
+ * whose cause is the first such failure.
+ * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
 public final class ParallelWindow
 {
 	private final int size;
 	private final Semaphore permits;
+	private final Predicate<? super IOException> halts;
+	/**
+	 * The first failure that stopped the window, or {@code null} while it runs work.
+	 */
+	private final AtomicReference<IOException> stoppedBy = new AtomicReference<>();
 
 	/**
 	 * The part of a piece of work that runs on its own thread.
@@ -73,9 +84,7 @@ public final class ParallelWindow
 	 */
 	public ParallelWindow(int size)
 	{
-		requireThat(size, "size").isPositive();
-		this.size = size;
-		this.permits = new Semaphore(size, true);
+		this(size, _ -> false);
 	}
 
 	/**
@@ -88,8 +97,11 @@ public final class ParallelWindow
 	 */
 	public ParallelWindow(int size, Predicate<? super IOException> halts)
 	{
-		this(size);
+		requireThat(size, "size").isPositive();
 		requireThat(halts, "halts").isNotNull();
+		this.size = size;
+		this.permits = new Semaphore(size, true);
+		this.halts = halts;
 	}
 
 	/**
@@ -118,23 +130,63 @@ public final class ParallelWindow
 	 * @param <T>      the type of the result
 	 * @param prepared the work
 	 * @return the result
-	 * @throws NullPointerException if {@code prepared} is null
-	 * @throws IOException          if the work fails
-	 * @throws InterruptedException if the operation is interrupted
+	 * @throws NullPointerException   if {@code prepared} is null
+	 * @throws WindowStoppedException if the window stopped, in which case the work does not run
+	 * @throws IOException            if the work fails
+	 * @throws InterruptedException   if the operation is interrupted
 	 */
 	public <T> T run(Prepared<T> prepared) throws IOException, InterruptedException
 	{
 		requireThat(prepared, "prepared").isNotNull();
 		if (size == 1)
-			return prepared.run();
+		{
+			requireRunning();
+			return watched(prepared);
+		}
 		permits.acquire();
 		try
 		{
-			return prepared.run();
+			requireRunning();
+			return watched(prepared);
 		}
 		finally
 		{
 			permits.release();
+		}
+	}
+
+	/**
+	 * Requires the window to run work.
+	 *
+	 * @throws WindowStoppedException if the window stopped
+	 */
+	private void requireRunning() throws WindowStoppedException
+	{
+		IOException cause = stoppedBy.get();
+		if (cause != null)
+			throw new WindowStoppedException(cause);
+	}
+
+	/**
+	 * Runs work, and stops the window if the work fails with a failure that stops it.
+	 *
+	 * @param <T>      the type of the result
+	 * @param prepared the work
+	 * @return the result
+	 * @throws IOException          if the work fails
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	private <T> T watched(Prepared<T> prepared) throws IOException, InterruptedException
+	{
+		try
+		{
+			return prepared.run();
+		}
+		catch (IOException e)
+		{
+			if (halts.test(e))
+				stoppedBy.compareAndSet(null, e);
+			throw e;
 		}
 	}
 
@@ -144,9 +196,10 @@ public final class ParallelWindow
 	 * @param <T>  the type of each result
 	 * @param work the pieces of work
 	 * @return the results, in the order of {@code work}
-	 * @throws NullPointerException if {@code work} is null
-	 * @throws IOException          if a piece of work cannot be prepared or fails
-	 * @throws InterruptedException if the operation is interrupted. The pieces that run are interrupted too.
+	 * @throws NullPointerException   if {@code work} is null
+	 * @throws WindowStoppedException if the window stopped before every piece started and no piece that started failed
+	 * @throws IOException            if a piece of work cannot be prepared or fails
+	 * @throws InterruptedException   if the operation is interrupted. The pieces that run are interrupted too.
 	 */
 	public <T> List<T> runAll(List<Work<T>> work) throws IOException, InterruptedException
 	{
@@ -155,12 +208,15 @@ public final class ParallelWindow
 		{
 			List<T> results = new ArrayList<>(work.size());
 			for (Work<T> piece : work)
-				results.add(piece.prepare().run());
+			{
+				requireRunning();
+				results.add(watched(piece.prepare()));
+			}
 			return results;
 		}
 		AtomicBoolean failed = new AtomicBoolean();
 		List<Future<T>> started = new ArrayList<>(work.size());
-		IOException notPrepared = null;
+		IOException notStarted = null;
 		try (ExecutorService executor = Executors.newThreadPerTaskExecutor(Thread.ofPlatform().name(
 			"selection-session-", 0).factory()))
 		{
@@ -174,6 +230,13 @@ public final class ParallelWindow
 						permits.release();
 						break;
 					}
+					IOException cause = stoppedBy.get();
+					if (cause != null)
+					{
+						permits.release();
+						notStarted = new WindowStoppedException(cause);
+						break;
+					}
 					Prepared<T> prepared;
 					try
 					{
@@ -182,7 +245,7 @@ public final class ParallelWindow
 					catch (IOException e)
 					{
 						permits.release();
-						notPrepared = e;
+						notStarted = e;
 						break;
 					}
 					catch (RuntimeException | Error e)
@@ -192,7 +255,7 @@ public final class ParallelWindow
 					}
 					started.add(executor.submit(() -> runPrepared(prepared, failed)));
 				}
-				return results(started, notPrepared);
+				return results(started, notStarted);
 			}
 			catch (InterruptedException e)
 			{
@@ -216,7 +279,7 @@ public final class ParallelWindow
 	{
 		try
 		{
-			return prepared.run();
+			return watched(prepared);
 		}
 		catch (IOException | InterruptedException | RuntimeException | Error e)
 		{
@@ -233,15 +296,15 @@ public final class ParallelWindow
 	 * Waits for the pieces of work that started and returns their results, or throws the failure of the piece that
 	 * comes first.
 	 *
-	 * @param <T>         the type of each result
-	 * @param started     the pieces that started, in the order of the work
-	 * @param notPrepared the failure to prepare the piece that follows the started ones, or {@code null} if there is
-	 *                    none
-	 * @return the results of the pieces that started, which are all the pieces when {@code notPrepared} is null
-	 * @throws IOException          if a piece failed or could not be prepared
+	 * @param <T>        the type of each result
+	 * @param started    the pieces that started, in the order of the work
+	 * @param notStarted why the piece that follows the started ones did not start: it could not be prepared or the
+	 *                   window stopped; {@code null} if every piece started or a piece that started failed
+	 * @return the results of the pieces that started, which are all the pieces when {@code notStarted} is null
+	 * @throws IOException          if a piece failed, could not be prepared, or did not start because the window stopped
 	 * @throws InterruptedException if the operation is interrupted
 	 */
-	private static <T> List<T> results(List<Future<T>> started, IOException notPrepared)
+	private static <T> List<T> results(List<Future<T>> started, IOException notStarted)
 		throws IOException, InterruptedException
 	{
 		List<T> results = new ArrayList<>(started.size());
@@ -262,8 +325,8 @@ public final class ParallelWindow
 		}
 		if (failure != null)
 			throw rethrow(failure);
-		if (notPrepared != null)
-			throw notPrepared;
+		if (notStarted != null)
+			throw notStarted;
 		return results;
 	}
 

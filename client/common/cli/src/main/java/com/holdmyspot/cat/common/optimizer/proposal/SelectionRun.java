@@ -19,10 +19,12 @@ import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult;
 import com.holdmyspot.cat.common.optimizer.execution.EvaluatorSelectionResult.HarnessSelection;
 import com.holdmyspot.cat.common.optimizer.execution.ParallelWindow;
 import com.holdmyspot.cat.common.optimizer.execution.RecordedSelectionSessions;
+import com.holdmyspot.cat.common.optimizer.execution.RefusedSessionException;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionHarness;
 import com.holdmyspot.cat.common.optimizer.execution.SelectionSessions;
 import com.holdmyspot.cat.common.optimizer.execution.TunedAssertionCache;
 import com.holdmyspot.cat.common.optimizer.execution.TuningIdentity;
+import com.holdmyspot.cat.common.optimizer.execution.WindowStoppedException;
 import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -32,6 +34,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -59,8 +62,15 @@ import java.util.TreeMap;
  * The sessions that do not depend on one another run side by side, at most the run's window of them at once across
  * every assertion: the assertions' selections, the two verdicts of each trial, the verdicts of different trials and
  * the verdicts on each altered text. The steps of one assertion's selection that need an earlier step's result still
- * run in order. The selections, the notices and the recorded sessions are the ones that running one assertion and one
- * session at a time records.
+ * run in order. Unless a refusal stops the run, the selections, the notices and the recorded sessions are the ones that
+ * running one assertion and one session at a time records.
+ * <p>
+ * When the selection of one assertion cannot finish because the provider or the request server refused or ended one of
+ * its sessions, or because CAT refuses an assertion evaluator's verdict, no further session of any assertion starts:
+ * the sessions that run at that moment finish and are recorded, and every other assertion that has not finished is
+ * reported as stopped, naming the assertion that could not finish. A later run resumes a stopped assertion at its
+ * first session that is not recorded. Any other failure, such as output of the contract author that CAT refuses, ends
+ * only the selection of its own assertion.
  * <p>
  * <b>Thread Safety:</b> This class is not thread-safe: one thread runs it at a time, and that run uses threads of its
  * own.
@@ -90,6 +100,9 @@ public final class SelectionRun
 	public record Result(List<RecordedSelection> selections, List<Unfinished> unfinished, List<Stopped> stopped,
 		List<String> ignored)
 	{
+		private static final int SHOWN = 3;
+		private static final int CAUSE_LENGTH = 120;
+
 		/**
 		 * Creates a result.
 		 *
@@ -113,26 +126,57 @@ public final class SelectionRun
 		}
 
 		/**
-		 * Returns one notice for each assertion whose selection could not finish, then one for each assertion whose tuning
-		 * store could not be read.
+		 * Returns one notice for each assertion whose selection could not finish, then one for each assertion whose
+		 * selection stopped, then one for each assertion whose tuning store could not be read.
 		 *
 		 * @return the notices
 		 */
 		public List<String> notices()
 		{
-			List<String> notices = new ArrayList<>(unfinished.stream().map(Unfinished::notice).toList());
+			List<String> notices = new ArrayList<>();
+			for (Unfinished item : unfinished)
+				notices.add(item.notice());
+			for (Stopped item : stopped)
+				notices.add(item.notice());
 			notices.addAll(ignored);
 			return notices;
 		}
 
 		/**
-		 * Summarizes the selections that could not finish in a few lines.
+		 * Summarizes in a few lines the selections that could not finish and those that stopped: the first three that
+		 * could not finish, each with the start of its cause, and the number of the others; then the selection that the
+		 * others stopped for, with the first three of them and the number of the rest.
 		 *
 		 * @return the summary, or {@code null} if every selection finished
 		 */
 		public String summary()
 		{
-			return Unfinished.summarize(unfinished);
+			if (unfinished.isEmpty())
+				return null;
+			StringJoiner shown = new StringJoiner("; ");
+			for (Unfinished item : unfinished.subList(0, Math.min(SHOWN, unfinished.size())))
+			{
+				String cause = item.cause().strip();
+				if (cause.length() > CAUSE_LENGTH)
+					cause = cause.substring(0, CAUSE_LENGTH) + "...";
+				shown.add(item.name() + ": " + cause);
+			}
+			StringBuilder summary = new StringBuilder(1024).append(unfinished.size()).append(" evaluator selection checks " +
+				"could not finish, so the proposal cannot be confirmed and waits for the user's feedback: ").append(shown);
+			if (unfinished.size() > SHOWN)
+				summary.append("; and ").append(unfinished.size() - SHOWN).append(" more");
+			if (!stopped.isEmpty())
+			{
+				StringJoiner names = new StringJoiner(", ");
+				for (Stopped item : stopped.subList(0, Math.min(SHOWN, stopped.size())))
+					names.add(item.name());
+				summary.append("; these evaluator selection checks stopped when ").append(stopped.getFirst().endedBy().
+					name()).append(" could not finish, and a later `start` resumes each at its first session that is " +
+					"not recorded: ").append(names);
+				if (stopped.size() > SHOWN)
+					summary.append(", and ").append(stopped.size() - SHOWN).append(" more");
+			}
+			return summary.toString();
 		}
 	}
 
@@ -161,6 +205,29 @@ public final class SelectionRun
 			requireThat(assertionId, "assertionId").isNotBlank();
 			requireThat(endedBy, "endedBy").isNotNull();
 		}
+
+		/**
+		 * Returns the assertion as {@code `test` / `assertion`}.
+		 *
+		 * @return the name
+		 */
+		private String name()
+		{
+			return "`" + testId + "` / `" + assertionId + "`";
+		}
+
+		/**
+		 * Returns the notice that says why the selection stopped.
+		 *
+		 * @return the notice
+		 */
+		public String notice()
+		{
+			return "Evaluator selection for " + name() + " stopped because evaluator selection for " + endedBy.name() +
+				" could not finish, and no further session of any assertion started after that. The assertion is not " +
+				"evaluated until a later `start` selects its evaluator; that run resumes it at its first session that is " +
+				"not recorded.";
+		}
 	}
 
 	/**
@@ -172,9 +239,6 @@ public final class SelectionRun
 	 */
 	public record Unfinished(String testId, String assertionId, String cause)
 	{
-		private static final int SHOWN = 3;
-		private static final int CAUSE_LENGTH = 120;
-
 		/**
 		 * Creates an unfinished selection.
 		 *
@@ -192,43 +256,25 @@ public final class SelectionRun
 		}
 
 		/**
+		 * Returns the assertion as {@code `test` / `assertion`}.
+		 *
+		 * @return the name
+		 */
+		private String name()
+		{
+			return "`" + testId + "` / `" + assertionId + "`";
+		}
+
+		/**
 		 * Returns the notice that says why the selection could not finish.
 		 *
 		 * @return the notice
 		 */
 		public String notice()
 		{
-			return "Evaluator selection for `" + testId + "` / `" + assertionId + "` could not finish: " + cause +
-				" The assertion is not evaluated until a later `start` selects its evaluator; the sessions that " +
-				"already completed are kept, so that run repeats none of them.";
-		}
-
-		/**
-		 * Summarizes unfinished selections in a few lines: the first three, each with the start of its cause, and the
-		 * number of the others.
-		 *
-		 * @param unfinished the unfinished selections
-		 * @return the summary, or {@code null} if no selection is unfinished
-		 * @throws NullPointerException if {@code unfinished} is null
-		 */
-		public static String summarize(List<Unfinished> unfinished)
-		{
-			requireThat(unfinished, "unfinished").isNotNull();
-			if (unfinished.isEmpty())
-				return null;
-			StringJoiner shown = new StringJoiner("; ");
-			for (Unfinished item : unfinished.subList(0, Math.min(SHOWN, unfinished.size())))
-			{
-				String cause = item.cause().strip();
-				if (cause.length() > CAUSE_LENGTH)
-					cause = cause.substring(0, CAUSE_LENGTH) + "...";
-				shown.add("`" + item.testId() + "` / `" + item.assertionId() + "`: " + cause);
-			}
-			String summary = unfinished.size() + " evaluator selection checks could not finish, so the proposal cannot " +
-				"be confirmed and waits for the user's feedback: " + shown;
-			if (unfinished.size() > SHOWN)
-				summary += "; and " + (unfinished.size() - SHOWN) + " more";
-			return summary;
+			return "Evaluator selection for " + name() + " could not finish: " + cause + " The assertion is not " +
+				"evaluated until a later `start` selects its evaluator; the sessions that already completed are kept, so " +
+				"that run repeats none of them.";
 		}
 	}
 
@@ -314,15 +360,79 @@ public final class SelectionRun
 		List<RecordedSelection> recorded = file.read();
 		SelectionPlan plan = SelectionPlan.of(contract, harnesses.keySet(), recorded, tiers);
 		List<Target> targets = targets(contract, plan);
-		Pass pass = new Pass(contract, author, harnesses, project, file, recorded, new ParallelWindow(window));
-		List<ParallelWindow.Work<Optional<Unfinished>>> work = new ArrayList<>(targets.size());
+		// A refused session or verdict stops the sessions of every assertion, and other failures end only their own
+		Pass pass = new Pass(contract, author, harnesses, project, file, recorded,
+			new ParallelWindow(window, RefusedSessionException.class::isInstance));
+		List<ParallelWindow.Work<Optional<IOException>>> work = new ArrayList<>(targets.size());
 		for (int i = 0; i < targets.size(); ++i)
 		{
 			int index = i;
 			work.add(() -> () -> pass.select(index, targets.get(index)));
 		}
-		List<Unfinished> unfinished = new ParallelWindow(window).runAll(work).stream().flatMap(Optional::stream).toList();
-		return new Result(pass.kept(), unfinished, List.of(), pass.ignored());
+		List<Optional<IOException>> ends = new ParallelWindow(window).runAll(work);
+		return result(pass.kept(), targets, ends, pass.ignored());
+	}
+
+	/**
+	 * Tells the assertions whose selection could not finish from those that stopped because another one could not.
+	 *
+	 * @param selections every selection that the campaign has recorded after the run
+	 * @param targets    the assertions that needed selection, in the order of the plan
+	 * @param ends       why the selection of each target ended without finishing, or empty if it finished
+	 * @param ignored    one notice for each assertion whose tuning store could not be read
+	 * @return the result
+	 */
+	private static Result result(List<RecordedSelection> selections, List<Target> targets,
+		List<Optional<IOException>> ends, List<String> ignored)
+	{
+		List<Unfinished> unfinished = new ArrayList<>();
+		Map<IOException, Unfinished> byFailure = new IdentityHashMap<>();
+		Map<Target, WindowStoppedException> halted = new LinkedHashMap<>();
+		for (int i = 0; i < targets.size(); ++i)
+		{
+			Target target = targets.get(i);
+			Optional<IOException> end = ends.get(i);
+			if (end.isEmpty())
+				continue;
+			if (end.get() instanceof WindowStoppedException stop)
+			{
+				halted.put(target, stop);
+				continue;
+			}
+			Unfinished item = new Unfinished(target.test().id(), target.assertion().id(), causeOf(end.get()));
+			unfinished.add(item);
+			byFailure.put(end.get(), item);
+		}
+		List<Stopped> stopped = new ArrayList<>();
+		for (Map.Entry<Target, WindowStoppedException> entry : halted.entrySet())
+		{
+			Target target = entry.getKey();
+			// The assertion whose refusal stopped the others threw it, unless a failure of its own came first
+			Unfinished endedBy = byFailure.get(entry.getValue().getCause());
+			if (endedBy == null && !unfinished.isEmpty())
+				endedBy = unfinished.getFirst();
+			if (endedBy == null)
+			{
+				unfinished.add(new Unfinished(target.test().id(), target.assertion().id(), causeOf(entry.getValue())));
+				continue;
+			}
+			stopped.add(new Stopped(target.test().id(), target.assertion().id(), endedBy));
+		}
+		return new Result(selections, unfinished, stopped, ignored);
+	}
+
+	/**
+	 * Returns why a selection could not finish.
+	 *
+	 * @param failure the failure that ended it
+	 * @return the failure's message, or the name of its class if it has none
+	 */
+	private static String causeOf(IOException failure)
+	{
+		String cause = failure.getMessage();
+		if (cause == null || cause.isBlank())
+			return failure.getClass().getSimpleName();
+		return cause;
 	}
 
 	/**
@@ -456,10 +566,10 @@ public final class SelectionRun
 		 *
 		 * @param index  the assertion's place in the plan
 		 * @param target the assertion
-		 * @return why the selection could not finish, or empty if it finished
+		 * @return the failure that ended the selection before it finished, or empty if it finished
 		 * @throws InterruptedException if the operation is interrupted
 		 */
-		private Optional<Unfinished> select(int index, Target target) throws InterruptedException
+		private Optional<IOException> select(int index, Target target) throws InterruptedException
 		{
 			PromptTest test = target.test();
 			Assertion assertion = target.assertion();
@@ -476,10 +586,7 @@ public final class SelectionRun
 			}
 			catch (IOException e)
 			{
-				String cause = e.getMessage();
-				if (cause == null || cause.isBlank())
-					cause = e.getClass().getSimpleName();
-				return Optional.of(new Unfinished(test.id(), assertion.id(), cause));
+				return Optional.of(e);
 			}
 		}
 

@@ -6,6 +6,8 @@ import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 
 import java.io.IOException;
+import java.nio.file.Path;
+import java.util.Optional;
 
 /**
  * Runs the sessions of evaluator selection: the contract author's two jobs and the assertion evaluator's verdicts.
@@ -28,6 +30,17 @@ public interface SelectionSessions
 		 * @throws InterruptedException if the operation is interrupted
 		 */
 		SessionResult run() throws IOException, InterruptedException;
+
+		/**
+		 * Returns the file that records the session once it completed, so that a run that reads the record again can
+		 * be told where it is. The default records no session.
+		 *
+		 * @return the file, or empty if the session is not recorded
+		 */
+		default Optional<Path> record()
+		{
+			return Optional.empty();
+		}
 	}
 
 	/**

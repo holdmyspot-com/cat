@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -85,14 +86,24 @@ public final class RecordedSelectionSessions implements SelectionSessions
 		String key = key(request);
 		int occurrence = occurrences.merge(key, 1, Integer::sum) - 1;
 		Path file = directory.resolve(key + "-" + occurrence + ".json");
-		return () ->
+		return new Reserved()
 		{
-			if (Files.isRegularFile(file))
-				return read(file);
-			SessionResult result = delegate.run(request);
-			if (result instanceof SessionResult.Completed completed)
-				write(file, completed);
-			return result;
+			@Override
+			public SessionResult run() throws IOException, InterruptedException
+			{
+				if (Files.isRegularFile(file))
+					return read(file);
+				SessionResult result = delegate.run(request);
+				if (result instanceof SessionResult.Completed completed)
+					write(file, completed);
+				return result;
+			}
+
+			@Override
+			public Optional<Path> record()
+			{
+				return Optional.of(file);
+			}
 		};
 	}
 

@@ -294,10 +294,11 @@ public final class OptimizerCore implements Core
 	private boolean lintRunning;
 	private Instant backgroundStart;
 	/**
-	 * The assertions whose evaluator selection could not finish in the latest selection that this command ran, which the
-	 * background driver records as the reason that it ends awaiting the user.
+	 * The summary of the assertions whose evaluator selection could not finish or stopped in the latest selection that
+	 * this command ran, which the background driver records as the reason that it ends awaiting the user; {@code null}
+	 * if every selection finished.
 	 */
-	private List<SelectionRun.Unfinished> unfinishedSelections = List.of();
+	private String selectionSummary;
 	private final Map<String, BackgroundDriver> backgroundDrivers = new HashMap<>();
 	private final Map<String, CampaignLock> backgroundLocks = new HashMap<>();
 	private final Map<String, DeliveryResult> backgroundDeliveries = new HashMap<>();
@@ -311,7 +312,7 @@ public final class OptimizerCore implements Core
 			throw new CommandRefusedException(refusal.get());
 		background = true;
 		backgroundStart = scope.clock().instant();
-		unfinishedSelections = List.of();
+		selectionSummary = null;
 		try
 		{
 			CommandResult result = runBackground(operation);
@@ -428,7 +429,7 @@ public final class OptimizerCore implements Core
 	 * Records that each background driver of this command exited on its own, with the status that the command reports
 	 * and the cause that its report gives, so that a later {@code status} tells the exit from a stop that came from
 	 * outside. A driver that ends awaiting the user without a pending decision gives the evaluator selection checks that
-	 * could not finish as its cause, when there are any.
+	 * could not finish, and those that stopped because of them, as its cause, when there are any.
 	 *
 	 * @param result the command's final result
 	 * @throws IOException if an end record cannot be stored
@@ -443,7 +444,7 @@ public final class OptimizerCore implements Core
 			status = result.status().status().label();
 			reason = result.status().pending();
 			if (reason == null && result.status().status().equals(new ReportStatus.Active(Status.AWAITING_USER)))
-				reason = SelectionRun.Unfinished.summarize(unfinishedSelections);
+				reason = selectionSummary;
 		}
 		Instant ended = scope.clock().instant();
 		for (BackgroundDriver driver : backgroundDrivers.values())
@@ -6298,7 +6299,7 @@ public final class OptimizerCore implements Core
 	 * @param fork the campaign's fork
 	 * @param derived the proposal
 	 * @param harnesses the verified harness reports
-	 * @return a notice for each assertion whose selection could not finish
+	 * @return a notice for each assertion whose selection could not finish or stopped
 	 * @throws IOException if the recorded selections cannot be read or written
 	 * @throws InterruptedException if the thread is interrupted while it waits for a session
 	 */
@@ -6334,7 +6335,7 @@ public final class OptimizerCore implements Core
 			campaign.header().root(), directories), ConcurrencyPolicy.selectionWindow(campaign));
 		SelectionRun.Result selected = run.run(contract, author, selecting,
 			() -> fork.workspace().stage(incumbent, Set.of()), this::currentTier);
-		unfinishedSelections = selected.unfinished();
+		selectionSummary = selected.summary();
 		return selected.notices();
 	}
 
