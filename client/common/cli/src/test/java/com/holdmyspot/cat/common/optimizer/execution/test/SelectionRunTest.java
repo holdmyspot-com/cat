@@ -411,7 +411,7 @@ public final class SelectionRunTest
 	 * @throws InterruptedException if the test is interrupted
 	 */
 	@Test
-	public void storeHoldsNoCertificationTrial() throws IOException, InterruptedException
+	public void storeHoldsNoValidationTrial() throws IOException, InterruptedException
 	{
 		// Requirement: R-I205
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
