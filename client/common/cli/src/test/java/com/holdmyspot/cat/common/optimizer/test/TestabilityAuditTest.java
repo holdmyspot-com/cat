@@ -34,7 +34,8 @@ import java.util.stream.Stream;
  *   <li>a test class has only final fields;</li>
  *   <li>no field that tests share holds a mutable array, collection or builder;</li>
  *   <li>no test source names the current directory, resolves a relative path against it, or reads the user's home
- *   directory, the user's name or the whole process environment;</li>
+ *   directory, the user's name or the whole process environment, except that the measurement drivers, which no test
+ *   starts, read the whole process environment;</li>
  *   <li>no code other than {@code Pause.sleeping} sleeps, only a {@code main} method creates a sleeping pause or
  *   waiting, and no test calls the {@code main} method of a production class;</li>
  *   <li>only a class that declares {@code main}, or a harness adapter's production scope, reads {@code HOME},
@@ -149,6 +150,16 @@ public final class TestabilityAuditTest
 	 * The system properties and environment variables that name the user, the home directory or the current directory.
 	 */
 	private static final Set<String> USER_NAMES = Set.of("HOME", "USERPROFILE", "user.home", "user.dir", "user.name");
+	/**
+	 * The test sources, relative to the {@code client} directory, that may read the whole process environment: the
+	 * evaluator trials author measurement drivers, which a person starts by hand to run sessions in the environment
+	 * that the optimizer's launcher gives them, and which no test starts.
+	 */
+	private static final Set<String> ENVIRONMENT_READERS = Set.of(
+		"claude/cli/src/test/java/com/holdmyspot/cat/claude/measurement/test/ClaudeActivityTrialsDriver.java",
+		"claude/cli/src/test/java/com/holdmyspot/cat/claude/measurement/test/ClaudeStoryTrialsDriver.java",
+		"codex/cli/src/test/java/com/holdmyspot/cat/codex/measurement/test/CodexActivityTrialsDriver.java",
+		"codex/cli/src/test/java/com/holdmyspot/cat/codex/measurement/test/CodexStoryTrialsDriver.java");
 	/**
 	 * Matches an initializer that creates a mutable array, collection, map or builder.
 	 */
@@ -270,7 +281,12 @@ public final class TestabilityAuditTest
 		Path client = clientDirectory();
 		List<String> violations = new ArrayList<>();
 		for (SourceFile file : Scan.MODULE_FILES)
-			violations.addAll(findHostReads(file, allowedPathValues(client, file)));
+		{
+			String relative = client.relativize(file.path()).toString().
+				replace(file.path().getFileSystem().getSeparator(), "/");
+			violations.addAll(findHostReads(file, allowedPathValues(client, file),
+				ENVIRONMENT_READERS.contains(relative)));
+		}
 		requireThat(violations, "violations").isEmpty();
 	}
 
@@ -545,7 +561,7 @@ public final class TestabilityAuditTest
 					String l = System.getenv("PATH");
 				}
 			}""";
-		requireThat(findHostReads(sample(false, false, text), Set.of()), "violations").isEqualTo(List.of(
+		requireThat(findHostReads(sample(false, false, text), Set.of(), false), "violations").isEqualTo(List.of(
 			"Sample.java:5: names the current directory: \"\"",
 			"Sample.java:6: names the current directory: \".\"",
 			"Sample.java:7: resolves a relative path against the current directory: artifact/bin",
@@ -554,14 +570,22 @@ public final class TestabilityAuditTest
 			"Sample.java:10: reads the host's HOME",
 			"Sample.java:11: reads the host's user.name",
 			"Sample.java:12: reads the whole process environment"));
-		requireThat(findHostReads(sample(false, false, text), Set.of("", ".")), "allowedViolations").isEqualTo(List.of(
+		requireThat(findHostReads(sample(false, false, text), Set.of("", "."), false),
+			"allowedViolations").isEqualTo(List.of(
 			"Sample.java:7: resolves a relative path against the current directory: artifact/bin",
 			"Sample.java:8: resolves a relative path against the current directory: target",
 			"Sample.java:9: reads the host's user.home",
 			"Sample.java:10: reads the host's HOME",
 			"Sample.java:11: reads the host's user.name",
 			"Sample.java:12: reads the whole process environment"));
-		requireThat(findHostReads(sample(true, false, text), Set.of()), "productionViolations").isEmpty();
+		requireThat(findHostReads(sample(false, false, text), Set.of("", "."), true),
+			"environmentReaderViolations").isEqualTo(List.of(
+			"Sample.java:7: resolves a relative path against the current directory: artifact/bin",
+			"Sample.java:8: resolves a relative path against the current directory: target",
+			"Sample.java:9: reads the host's user.home",
+			"Sample.java:10: reads the host's HOME",
+			"Sample.java:11: reads the host's user.name"));
+		requireThat(findHostReads(sample(true, false, text), Set.of(), false), "productionViolations").isEmpty();
 	}
 
 	/**
@@ -989,11 +1013,12 @@ public final class TestabilityAuditTest
 	 * Returns the places where test code depends on the host: it names the current directory, resolves a relative
 	 * path against it, or reads the user's home directory, the user's name or the whole process environment.
 	 *
-	 * @param file          the file
-	 * @param allowedValues the literal paths that the file may use although they name the current directory
+	 * @param file             the file
+	 * @param allowedValues    the literal paths that the file may use although they name the current directory
+	 * @param readsEnvironment {@code true} if the file may read the whole process environment
 	 * @return a description of each violation in source order, or an empty list if the file is a production source
 	 */
-	private static List<String> findHostReads(SourceFile file, Set<String> allowedValues)
+	private static List<String> findHostReads(SourceFile file, Set<String> allowedValues, boolean readsEnvironment)
 	{
 		if (file.isProduction())
 			return List.of();
@@ -1029,7 +1054,7 @@ public final class TestabilityAuditTest
 				violations.add(new Violation(literal.offset(), "reads the host's " + value));
 		}
 		Matcher whole = WHOLE_ENVIRONMENT.matcher(code);
-		while (whole.find())
+		while (!readsEnvironment && whole.find())
 			violations.add(new Violation(whole.start(), "reads the whole process environment"));
 		violations.sort(Comparator.comparingInt(Violation::offset));
 		return violations.stream().map(violation -> file.describe(violation.offset(), violation.message())).toList();
