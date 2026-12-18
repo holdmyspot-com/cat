@@ -45,6 +45,21 @@ final class ClaudeRuleInjectionHook
 		""";
 
 	/**
+	 * Tells an agent whose conversation Claude Code just compacted to read its rules file again before it continues.
+	 * The compaction summary does not hold the rules, and Claude Code's note that the file was read before the
+	 * compaction does not restore its contents, so an agent that continues with the summary's next step works without
+	 * the rules.
+	 */
+	private static final String COMPACTED_CONTEXT_FILE_INSTRUCTION = """
+		# CAT Rules After Compaction
+
+		This conversation was just compacted, which removed CAT's rules from it. They are in `%s`; neither the summary
+		nor a note that this file was read before holds them. Before any other tool call or reply, including the next
+		step that the summary names, read that whole file with the Read tool, then apply every instruction in it. Do not
+		search it or read only part of it.
+		""";
+
+	/**
 	 * Prevents instantiation.
 	 */
 	private ClaudeRuleInjectionHook()
@@ -54,11 +69,18 @@ final class ClaudeRuleInjectionHook
 	/**
 	 * Loads rules for one Claude hook event and emits its harness JSON response.
 	 * <p>
-	 * At SessionStart, the response's {@code systemMessage}, which Claude Code shows the user rather than the agent,
-	 * warns about each project or user rule reference that names a file relative to the rule's own directory and tells
-	 * the user how to fix it, and the session's {@link SessionDirectory#relativeRuleReferencesFile()} lists every such
-	 * reference. When the event created the session's CAT session directory, the {@code systemMessage} also tells the
-	 * user that CAT added the CAT session directories to the project's {@code .gitignore}, or could not and why.
+	 * The response tells the agent to read the whole rules file that the hook writes. When the SessionStart input's
+	 * {@code source} is {@code compact}, the instruction instead says that the compaction removed the rules from the
+	 * conversation and that the agent must read them again before it continues. When that input also carries
+	 * {@code agent_id}, the compaction was a subagent's: the hook writes and names that subagent's rules file, as at
+	 * SubagentStart, and leaves the main agent's rules file unchanged.
+	 * <p>
+	 * At the main agent's SessionStart, the response's {@code systemMessage}, which Claude Code shows the user rather
+	 * than the agent, warns about each project or user rule reference that names a file relative to the rule's own
+	 * directory and tells the user how to fix it, and the session's
+	 * {@link SessionDirectory#relativeRuleReferencesFile()} lists every such reference. When the event created the
+	 * session's CAT session directory, the {@code systemMessage} also tells the user that CAT added the CAT session
+	 * directories to the project's {@code .gitignore}, or could not and why.
 	 * <p>
 	 * A session whose project directory is the user's home folder or contains it, which {@link HomeProject} refuses as
 	 * a CAT project, gets no rules and no CAT session directory. Because the hook cannot stop the session, it reports
@@ -97,8 +119,14 @@ final class ClaudeRuleInjectionHook
 			// A Claude Code subagent's input carries its parent's session_id, and its shells the parent's
 			// CLAUDE_CODE_SESSION_ID, so the subagent shares its parent's CAT session directory
 			SessionDirectory session = scope.sessionDirectory(projectDir, event, "session_id");
+			boolean compacted = event.path("source").asString("").equals("compact");
+			// Claude Code runs SessionStart inside a subagent after compacting the subagent's conversation, with the
+			// subagent's agent_id in the input. Treating it as the main agent's SessionStart would rewrite the main
+			// agent's rules file and point the subagent at rules addressed to the main agent.
+			boolean subagentCompacted = compacted && event.path("agent_id").isString();
+			boolean inSubagent = eventName.equals("SubagentStart") || subagentCompacted;
 			Path rulesFile;
-			if (eventName.equals("SubagentStart"))
+			if (inSubagent)
 				rulesFile = session.subagentRulesFile(agentId(event));
 			else
 			{
@@ -110,7 +138,7 @@ final class ClaudeRuleInjectionHook
 			ProjectRuleLoader loader = new ProjectRuleLoader(scope.yaml(), Platform.current(),
 				ClaudeRuleVariables.of(pluginRoot));
 			String rules;
-			if (eventName.equals("SubagentStart"))
+			if (inSubagent)
 			{
 				rules = loader.loadForSubagent(pluginRoot, userRulesRoot, projectDir, HARNESS_ID, scope.subagentType(event));
 				rules = SessionRules.withTimezone(rules, ZoneId.systemDefault());
@@ -119,12 +147,16 @@ final class ClaudeRuleInjectionHook
 				rules = loader.loadForMainAgent(pluginRoot, userRulesRoot, projectDir, HARNESS_ID);
 			Files.createDirectories(rulesFile.getParent());
 			Files.writeString(rulesFile, session.insertSessionId(rules), UTF_8);
-			String context = CONTEXT_FILE_INSTRUCTION.formatted(eventName, rulesFile);
+			String context;
+			if (compacted)
+				context = COMPACTED_CONTEXT_FILE_INSTRUCTION.formatted(rulesFile);
+			else
+				context = CONTEXT_FILE_INSTRUCTION.formatted(eventName, rulesFile);
 			Map<String, Object> response = new LinkedHashMap<>();
 			response.put("hookSpecificOutput", Map.of("hookEventName", eventName, "additionalContext", context));
 			List<String> notices = new ArrayList<>();
 			session.ignoreNotice().ifPresent(notice -> notices.add(notice.forUser()));
-			if (!eventName.equals("SubagentStart"))
+			if (!inSubagent)
 			{
 				String warning = RelativeRuleReference.sessionWarning(userRulesRoot, projectDir,
 					session.relativeRuleReferencesFile(), error);
