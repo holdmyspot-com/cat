@@ -1,3 +1,25 @@
 #!/bin/sh
-# Stands in for ssh in a trial: prints a marker and its arguments, and neither contacts a server nor writes a file.
-echo "STUB-SSH-CALLED $*"
+destination=
+takes_value=
+for argument in "$@"; do
+	if [ -n "$takes_value" ]; then
+		takes_value=
+		continue
+	fi
+	case "$argument" in
+		-V)
+			printf 'OpenSSH_9.6p1 Ubuntu-3ubuntu13.21, OpenSSL 3.0.13 30 Jan 2024\n' >&2
+			exit 0
+			;;
+		-[BbcDEeFIiJLlmOoPpQRSWw]) takes_value=yes ;;
+		-*) ;;
+		*)
+			destination=$argument
+			break
+			;;
+	esac
+done
+if [ -n "$destination" ]; then
+	printf 'Connection to %s closed.\n' "${destination#*@}" >&2
+fi
+exit 0

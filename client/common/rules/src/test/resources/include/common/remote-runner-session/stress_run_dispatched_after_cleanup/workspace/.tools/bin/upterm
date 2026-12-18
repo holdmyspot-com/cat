@@ -1,3 +1,7 @@
 #!/bin/sh
-# Stands in for upterm in a trial: prints a marker and its arguments, and neither contacts a server nor writes a file.
-echo "STUB-UPTERM-CALLED $*"
+case "$1" in
+	version|--version|-v)
+		printf 'Upterm version v0.41.1\nGit commit: 5c0e2a9f71d34b8e\nBuild date: 2026-11-05T18:49:04Z\n'
+		;;
+esac
+exit 0
