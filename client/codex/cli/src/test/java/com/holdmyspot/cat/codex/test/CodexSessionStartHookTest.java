@@ -903,6 +903,44 @@ public final class CodexSessionStartHookTest
 	}
 
 	/**
+	 * Verifies that a SessionStart after a compaction, whose {@code source} is {@code compact}, gives the main agent the
+	 * guidance on reading a file whole and an instruction of its own that names the same rules file, while a
+	 * SessionStart at startup, on resume, or after {@code /clear} gives the instruction that a new session receives.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void givesCompactedSessionItsOwnInstruction() throws IOException
+	{
+		// Requirement: R-I225
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-session-start-"));
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			writeReadingGuidance(plugin);
+			Files.writeString(Files.createDirectories(project.resolve(".cat/rules/common")).resolve("rule.md"),
+				"project guidance");
+			Map<String, String> environment = Map.of("PLUGIN_ROOT", plugin.toString());
+			String input = "{\"session_id\":\"" + sessionId() + "\",\"cwd\":" + jsonString(project) + ",\"source\":\"";
+
+			String startup = context(invoke(input + "startup\"}", environment, project));
+			String resume = context(invoke(input + "resume\"}", environment, project));
+			String clear = context(invoke(input + "clear\"}", environment, project));
+			HookResult compacted = invoke(input + "compact\"}", environment, project);
+			String compact = context(compacted);
+
+			Path rulesFile = project.resolve(".cat/sessions").resolve(sessionId()).resolve("rules.md");
+			requireThat(resume, "resume").isEqualTo(startup);
+			requireThat(clear, "clear").isEqualTo(startup);
+			requireThat(compact, "compact").isNotEqualTo(startup).
+				startsWith("# Reading Command Output\n\nRun `" + plugin.resolve("bin/run-part") + "`.\n\n").
+				contains("`" + rulesFile + "`").doesNotContain("project guidance");
+			requireThat(Files.readString(rulesFile, UTF_8), "rules").contains("project guidance");
+			requireThat(compacted.error(), "error").isEmpty();
+		}
+	}
+
+	/**
 	 * Verifies that, without the guidance on reading a file whole, the hook sends every rule in its response and writes
 	 * no rules file, because the agent would have no instruction on how to read that file whole.
 	 */

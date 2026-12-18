@@ -376,7 +376,7 @@ public final class KeptRequestStatusTest
 			Path unreadable = project.resolve("unreadable.jsonl");
 			Files.writeString(unreadable, "{\"type\":\"compacted\",\"payload\":{\"replacement_history\":[\n", UTF_8);
 
-			HookResult withoutLog = invokeHook(project, null, "resume");
+			HookResult withoutLog = invokeHook(project, null, "compact");
 			HookResult missing = invokeHook(project, project.resolve("missing.jsonl"), "compact");
 			HookResult malformed = invokeHook(project, unreadable, "compact");
 
