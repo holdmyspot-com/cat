@@ -16,6 +16,9 @@ depends-on:
      handling or launcher options, meant for security reviewers, maintainers or agents, into the user-facing guide. -->
 - Let the reader of a document reach the content their task needs without reading content written for another audience,
 	so that a document's length grows only with what its own reader needs.
+- Let a reader acting on an instruction find what limits it in the same block, and let a reader of a workflow that
+	offers alternatives, such as one per operating system, follow only the steps of the alternative they chose and
+	then the steps that every alternative shares.
 
 ## Guidance
 
@@ -42,5 +45,13 @@ consequence; omit editing history, prior presentation, capture or rendering proc
 implementation details unless they change a reader's decision, action, right, obligation, or ability to verify a
 documented claim. An intentional historical record may state a past product contract when that history itself is the
 reader's subject; do not turn it into a record of how the document was produced.
+
+Put the condition, default, consequence and example that belong to one instruction in the same block as that
+instruction, so that a reader acting on it sees what limits it without reading another section. When you write the
+steps of a workflow that offers alternatives the reader chooses between, such as steps for each operating system or
+each backend, give the choice a heading with one child section for each alternative, and put each alternative's own
+steps only in its child section. Write the steps that every alternative shares once, where the reader performs them:
+before the choice, or in a section after it that every alternative leads to. Number steps only when the reader must
+perform them in that order, and do not number alternatives.
 
 When a document names a checkout location or a user-owned location, lazy load `../common/environment.md`.
