@@ -95,7 +95,7 @@ public final class CodexDriverHarnessTest
 	@Test
 	public void loginCheckNeedsNoCodexThread() throws IOException
 	{
-		// Requirement: R-I220
+		// Requirement: R-I222
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("codex-driver-login")).toRealPath();
@@ -130,7 +130,7 @@ public final class CodexDriverHarnessTest
 	@Test
 	public void realRunNeedsNoCodexThread() throws IOException
 	{
-		// Requirement: R-I220
+		// Requirement: R-I222
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("codex-driver-run")).toRealPath();
@@ -161,7 +161,7 @@ public final class CodexDriverHarnessTest
 	@Test
 	public void realRunNeedsRequestDirectory() throws IOException
 	{
-		// Requirement: R-I220
+		// Requirement: R-I222
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("codex-driver-requests")).toRealPath();

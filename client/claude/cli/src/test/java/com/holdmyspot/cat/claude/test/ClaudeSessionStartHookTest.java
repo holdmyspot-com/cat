@@ -539,7 +539,7 @@ public final class ClaudeSessionStartHookTest
 	@Test
 	public void givesCompactedSessionItsOwnInstruction() throws IOException
 	{
-		// Requirement: R-I220
+		// Requirement: R-I223
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-"));
@@ -571,7 +571,7 @@ public final class ClaudeSessionStartHookTest
 	@Test
 	public void pointsCompactedSubagentAtOwnRules() throws IOException
 	{
-		// Requirement: R-I220
+		// Requirement: R-I223
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-"));

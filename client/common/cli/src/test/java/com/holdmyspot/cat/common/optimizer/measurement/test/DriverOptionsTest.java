@@ -207,7 +207,7 @@ public final class DriverOptionsTest
 	@Test
 	public void requestDirectoryIsOptional()
 	{
-		// Requirement: R-I220
+		// Requirement: R-I222
 		List<String> arguments = base();
 		arguments.addAll(List.of("--max-sessions", "2"));
 		requireThat(DriverOptions.parse(arguments).requests(), "requests").isEmpty();
