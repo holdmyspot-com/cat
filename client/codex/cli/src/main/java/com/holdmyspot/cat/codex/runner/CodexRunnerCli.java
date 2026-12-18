@@ -700,6 +700,7 @@ public final class CodexRunnerCli
 			{
 				ExtraPermissions extraPermissions = HarnessRunnerOptions.readExtraPermissions(scope.json(),
 					options.extraPermissions());
+				String answerSchema = HarnessRunnerOptions.readAnswerSchema(scope.json(), options.answerSchema());
 				FileReplacer replacer = FileReplacer.retrying(process.waiting());
 				NestedSessionManager opened = NestedSessionManager.openResultsFolder(process.fileLocks(),
 					options.resultsFolder(), Clock.systemUTC(), replacer, options.slotId(),
@@ -724,7 +725,7 @@ public final class CodexRunnerCli
 							options.effort(), options.installCat(), agent, options.readOnlyEvidence(),
 							options.deniedReads(), toolOutputTokenLimit, options.sessionTranscripts(),
 							options.sessionRequests(), bound, policy::set, extraPermissions, options.resumeSlot(), login,
-							options.readOnlyLinks(), options.harnessHome(), options.stubDirectory()),
+							options.readOnlyLinks(), options.harnessHome(), options.stubDirectory(), answerSchema),
 							manager, options, scope.json(), replacer, input, output, (harness, arguments, directory) ->
 							requestedRunner(scope, options.artifact(), harness, environment).start(PolicyBoundFile.
 								boundArguments(scope.json(), arguments, directory, policy.get()), directory,

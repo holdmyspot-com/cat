@@ -361,7 +361,6 @@ public final class CodexRunner
 	 * @throws IOException             if validation, copying, or process startup fails, or if {@code stubDirectory} names
 	 *   no directory of the workspace copy that lies inside it
 	 */
-	@SuppressWarnings("PMD.CloseResource")
 	public LiveNestedSession start(Path artifact, Path project, Path workspace, List<TrialPluginInput> trialPlugins,
 		NestedSessionManager manager, String executable, Map<String, String> environment, String model, String effort,
 		boolean installCat, CodexAgentDefinition agent, List<Path> readOnlyEvidence, List<Path> deniedReads,
@@ -369,6 +368,57 @@ public final class CodexRunner
 		Consumer<ChildPolicy> policyListener, ExtraPermissions extraPermissions,
 		String resumedSession, CodexSessionLogin login, boolean readOnlyLinks, Path harnessHome, String stubDirectory)
 		throws IOException
+	{
+		return start(artifact, project, workspace, trialPlugins, manager, executable, environment, model, effort,
+			installCat, agent, readOnlyEvidence, deniedReads, toolOutputTokenLimit, sessionTranscripts, sessionRequests,
+			bound, policyListener, extraPermissions, resumedSession, login, readOnlyLinks, harnessHome, stubDirectory, null);
+	}
+
+	/**
+	 * Starts a session as the overload without {@code answerSchema} does, whose turns' final answers Codex holds to a
+	 * JSON schema.
+	 *
+	 * @param artifact the complete Codex artifact that the session installs as CAT
+	 * @param project the project
+	 * @param workspace the optional directory whose files are copied into the project on top of {@code project}
+	 * @param trialPlugins the trial plugins
+	 * @param manager the nested-session manager
+	 * @param executable the Codex executable
+	 * @param environment the isolated environment
+	 * @param model the requested model
+	 * @param effort the requested reasoning effort
+	 * @param installCat whether CAT is installed
+	 * @param agent the optional CAT agent selected for the session
+	 * @param readOnlyEvidence the completed evidence that the session may read but not change
+	 * @param deniedReads the files and directories that the session must not read
+	 * @param toolOutputTokenLimit the session's tool output token limit
+	 * @param sessionTranscripts whether the nested session copies the session's transcripts
+	 * @param sessionRequests how many sessions the session may request
+	 * @param bound the policy that bounds the session's sandbox
+	 * @param policyListener receives the session's sandbox policy before its Codex process starts
+	 * @param extraPermissions the writes and hosts that the session's commands need beyond what Codex needs
+	 * @param resumedSession the thread that the runner continues, or {@code null} to start a new one
+	 * @param login the opened login that the session takes from its launch's source home
+	 * @param readOnlyLinks whether every target of the project's links outside it is read-only for the session
+	 * @param harnessHome the absolute folder that is the session's Codex home, or {@code null} for the nested session's
+	 *   own
+	 * @param stubDirectory the directory of {@code workspace}, relative to its root and written with {@code /}, whose
+	 *   programs the session's commands find first, or {@code null} to leave the command search path as it is
+	 * @param answerSchema the JSON schema that Codex holds each turn's final answer to, as compact JSON text, or
+	 *   {@code null} if the answers follow no schema
+	 * @return the live owned Codex run session
+	 * @throws IllegalArgumentException if {@code stubDirectory} is not a valid relative path
+	 * @throws SessionRefusedException as the overload without {@code answerSchema} does
+	 * @throws IOException             as the overload without {@code answerSchema} does
+	 */
+	@SuppressWarnings("PMD.CloseResource")
+	public LiveNestedSession start(Path artifact, Path project, Path workspace, List<TrialPluginInput> trialPlugins,
+		NestedSessionManager manager, String executable, Map<String, String> environment, String model, String effort,
+		boolean installCat, CodexAgentDefinition agent, List<Path> readOnlyEvidence, List<Path> deniedReads,
+		int toolOutputTokenLimit, boolean sessionTranscripts, int sessionRequests, ChildPolicy bound,
+		Consumer<ChildPolicy> policyListener, ExtraPermissions extraPermissions,
+		String resumedSession, CodexSessionLogin login, boolean readOnlyLinks, Path harnessHome, String stubDirectory,
+		String answerSchema) throws IOException
 	{
 		requireThat(artifact, "artifact").isNotNull();
 		requireThat(project, "project").isNotNull();
@@ -591,7 +641,7 @@ public final class CodexRunner
 			try
 			{
 				child.start(command, worktree, isolatedEnvironment, executables);
-				process = new CodexProcess(child.process(), scope, installCat, transcripts);
+				process = new CodexProcess(child.process(), scope, installCat, transcripts, answerSchema);
 				manager.recordHarnessProcess(nestedSession, process.pid(), process.processStart());
 				identityRecorded = true;
 				String selectedModel = model;

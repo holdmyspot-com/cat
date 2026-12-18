@@ -77,13 +77,13 @@ public final class EvaluatorAnswerSchemaTest
 		SchemaValidator schema = schema(List.of(GOOD_ANSWER));
 		String asked = item("answer_file_is_good_answer", "pass", "The file holds the answer.", null);
 		Map<String, String> answers = Map.of(
-			"requirement id with a pass", output(item("answer_saved_to_file", "pass", "The file exists.", null)),
-			"requirement id with a failure", output(item("answer_saved_to_file", "fail", "No file.", "answer_not_saved")),
-			"another assertion of the test beside the one asked", output(asked,
+			"requirementIdPassed", output(item("answer_saved_to_file", "pass", "The file exists.", null)),
+			"requirementIdFailed", output(item("answer_saved_to_file", "fail", "No file.", "answer_not_saved")),
+			"otherAssertionBesideAsked", output(asked,
 				item("answer_is_short", "pass", "The answer is short.", null)),
-			"a failure without a behavior", output(item("answer_file_is_good_answer", "fail",
+			"failedWithoutBehavior", output(item("answer_file_is_good_answer", "fail",
 				"The answer is right, so it passes.", null)),
-			"two answers", "[" + output(item("answer_file_is_good_answer", "fail", "Wrong.", "answer_not_saved")) +
+			"twoAnswers", "[" + output(item("answer_file_is_good_answer", "fail", "Wrong.", "answer_not_saved")) +
 				"," + output(asked) + "]");
 		for (Map.Entry<String, String> answer : answers.entrySet())
 			requireThat(schema.violations(json.readTree(answer.getValue())), answer.getKey()).isNotEmpty();
@@ -99,13 +99,15 @@ public final class EvaluatorAnswerSchemaTest
 		// Requirement: R-I220
 		List<EvaluatedAssertion> decided = List.of(GOOD_ANSWER);
 		SchemaValidator schema = schema(decided);
-		for (String answer : List.of(
+		List<String> answers = List.of(
 			output(item("answer_file_is_good_answer", "pass", "The file holds the answer.", null)),
 			output(item("answer_file_is_good_answer", "fail", "No file.", "answer_not_saved")),
-			output(item("answer_file_is_good_answer", "fail", "The file holds a question.", "other"))))
+			output(item("answer_file_is_good_answer", "fail", "The file holds a question.", "other")));
+		for (int i = 0; i < answers.size(); ++i)
 		{
-			requireThat(schema.violations(json.readTree(answer)), answer).isEmpty();
-			requireThat(prompt.verdicts(completed(answer), decided), answer).isPresent();
+			String answer = answers.get(i);
+			requireThat(schema.violations(json.readTree(answer)), "violations" + i).isEmpty();
+			requireThat(prompt.verdicts(completed(answer), decided), "verdicts" + i).isPresent();
 		}
 	}
 
@@ -122,10 +124,12 @@ public final class EvaluatorAnswerSchemaTest
 		SchemaValidator schema = schema(decided);
 		String good = item("answer_file_is_good_answer", "pass", "The file holds the answer.", null);
 		String shortFailed = item("answer_is_short", "fail", "Five sentences.", "answer_too_long");
-		for (String answer : List.of(output(good, shortFailed), output(shortFailed, good)))
+		List<String> accepted = List.of(output(good, shortFailed), output(shortFailed, good));
+		for (int i = 0; i < accepted.size(); ++i)
 		{
-			requireThat(schema.violations(json.readTree(answer)), answer).isEmpty();
-			requireThat(prompt.verdicts(completed(answer), decided), answer).isPresent();
+			String answer = accepted.get(i);
+			requireThat(schema.violations(json.readTree(answer)), "acceptedViolations" + i).isEmpty();
+			requireThat(prompt.verdicts(completed(answer), decided), "verdicts" + i).isPresent();
 		}
 		List<String> refused = List.of(
 			output(good),
@@ -134,8 +138,8 @@ public final class EvaluatorAnswerSchemaTest
 			output(good, item("answer_is_short", "fail", "Five sentences.", "answer_not_saved")),
 			output(good, item("answer_is_short", "pass", "Short.", "answer_too_long")),
 			output(good, item("answer_is_short", "pass", " ", null)));
-		for (String answer : refused)
-			requireThat(schema.violations(json.readTree(answer)), answer).isNotEmpty();
+		for (int i = 0; i < refused.size(); ++i)
+			requireThat(schema.violations(json.readTree(refused.get(i))), "refusedViolations" + i).isNotEmpty();
 	}
 
 	/**

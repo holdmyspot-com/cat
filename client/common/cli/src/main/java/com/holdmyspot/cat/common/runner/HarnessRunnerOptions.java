@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.common.runner;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.HomeProject;
 import com.holdmyspot.cat.common.Platform;
@@ -26,6 +27,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -132,7 +135,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		RunnerArguments.RESULT_PROJECT_LINKS_OPTION,
 		RunnerArguments.SLOT_ID_OPTION, RunnerArguments.RESUME_SLOT_OPTION, RunnerArguments.STARTUP_PERMIT_OPTION,
 		RunnerArguments.INHERITED_DENY_READ_OPTION, RunnerArguments.HARNESS_HOME_OPTION,
-		RunnerArguments.STUB_DIRECTORY_OPTION);
+		RunnerArguments.STUB_DIRECTORY_OPTION, RunnerArguments.ANSWER_SCHEMA_OPTION);
 	/**
 	 * The name that a candidate CAT's manifest gives it.
 	 */
@@ -409,6 +412,8 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			}
 			else if (option.equals(RunnerArguments.HARNESS_HOME_OPTION))
 				options.harnessHome = Path.of(value);
+			else if (option.equals(RunnerArguments.ANSWER_SCHEMA_OPTION))
+				options.answerSchema = Path.of(value);
 			else if (option.equals(RunnerArguments.STUB_DIRECTORY_OPTION))
 			{
 				String problem = StubDirectory.problem(value);
@@ -466,7 +471,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			options.extraPermissions,
 			options.turnCopy, options.continueAfterFailedTurn, options.slotId, options.resumeSlot, options.plugins,
 			options.resultProjectLinks, authentication, options.readOnlyLinks, options.harnessHome,
-			options.stubDirectory, null);
+			options.stubDirectory, options.answerSchema);
 	}
 
 	/**
@@ -587,7 +592,24 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	public static String readAnswerSchema(JsonMapper json, Path file)
 	{
 		requireThat(json, "json").isNotNull();
-		return null;
+		if (file == null)
+			return null;
+		JsonNode schema;
+		try
+		{
+			schema = json.readTree(Files.readString(file, UTF_8));
+		}
+		catch (IOException | JacksonException e)
+		{
+			throw new InvalidArgumentsException(RunnerArguments.ANSWER_SCHEMA_OPTION + " " + file +
+				" cannot be read as JSON: " + e.getMessage());
+		}
+		if (!schema.isObject())
+		{
+			throw new InvalidArgumentsException(RunnerArguments.ANSWER_SCHEMA_OPTION + " " + file +
+				" must hold a JSON object, but holds: " + schema.getNodeType());
+		}
+		return json.writeValueAsString(schema);
 	}
 
 	/**
@@ -1158,8 +1180,8 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			"[--deny-read <path>]... [--read-only-evidence <path>]... [--workspace <path>] [--plugin <path>]... " +
 			"[--session-requests <count>] [--request-depth <levels>] [--input <file> | --conversation <folder>] " +
 			"[--capacity-wait <seconds>] [--extra-permissions <file>] [--slot-id <id>] [--harness-home <dir>] " +
-			"[--stub-directory <path>] [--home <dir>]\n       " + launcherName + " " + RESOLVE_PROFILE_OPTION +
-			" --artifact <path> --agent <name>" +
+			"[--stub-directory <path>] [--answer-schema <file>] [--home <dir>]\n       " + launcherName + " " +
+			RESOLVE_PROFILE_OPTION + " --artifact <path> --agent <name>" +
 			"\n\n--input <file>: a JSON Lines file with one record per line, one " +
 			"{\"type\":\"turn\",\"prompt\":\"<text>\"} record for each prompt, then {\"type\":\"complete\"}. " +
 			"A plain-text file is refused." +
@@ -1168,7 +1190,9 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			"writable." +
 			"\n--stub-directory <path>: a directory of the --workspace copy, written relative to the workspace with /, " +
 			"whose programs the session puts first on its agent's command search path, so that a command of the agent " +
-			"runs a stub of that name. It requires --workspace.";
+			"runs a stub of that name. It requires --workspace." +
+			"\n--answer-schema <file>: a file that holds a JSON schema, which the harness holds each of the session's " +
+			"final answers to.";
 	}
 
 	/**
@@ -1406,6 +1430,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		private boolean readOnlyLinks;
 		private Path harnessHome;
 		private String stubDirectory;
+		private Path answerSchema;
 		private final List<Path> deniedReads = new ArrayList<>();
 		private final List<Path> readOnlyEvidence = new ArrayList<>();
 		private Path workspace;

@@ -33,3 +33,5 @@
 23 0dc2a7908da92a0b28d320e91976fac5356cb02950d763581829c0f46ca15a3c
 # An evaluator session is shown each assertion's requirement without an id, and is told to answer with the assertion's own id.
 24 8e7cfae2a67fc55fb20b6c09f4e9eadf44b473aa7962aee6657d608df0ea2755
+# An evaluator session's harness holds its answer to a schema of the assertions that it decides.
+25 8e7cfae2a67fc55fb20b6c09f4e9eadf44b473aa7962aee6657d608df0ea2755

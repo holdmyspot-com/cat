@@ -1,5 +1,7 @@
 package com.holdmyspot.cat.common.optimizer.adapter;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
@@ -519,13 +521,17 @@ final class Session implements SessionHandle
 		IOException problem = null;
 		Path workspace = null;
 		Path permissions = null;
+		Path answerSchema = null;
 		// Closing the sink releases the nested session's transcript
 		try (sink)
 		{
 			if (retained.isEmpty())
 				workspace = writeWorkspace();
 			permissions = writeExtraPermissions();
+			answerSchema = writeAnswerSchema();
 			List<String> options = arguments(workspace, permissions);
+			if (answerSchema != null)
+				options.addAll(List.of(RunnerArguments.ANSWER_SCHEMA_OPTION, answerSchema.toString()));
 			if (requestId.isPresent())
 				sessions.bridge().serveTrial(requestId.get(), retained, request.source(), options, feed, sink);
 			else if (atOnce)
@@ -550,6 +556,8 @@ final class Session implements SessionHandle
 				directories.add(workspace);
 			if (permissions != null)
 				directories.add(permissions.getParent());
+			if (answerSchema != null)
+				directories.add(answerSchema.getParent());
 			for (Path directory : directories)
 			{
 				try
@@ -647,6 +655,33 @@ final class Session implements SessionHandle
 		try
 		{
 			request.extraPermissions().write(json, file);
+		}
+		catch (IOException | RuntimeException e)
+		{
+			TemporaryDirectories.deleteRecursively(directory);
+			throw e;
+		}
+		return file;
+	}
+
+	/**
+	 * Writes the file that holds the JSON schema of the session's answers, in a new directory under the results folder of
+	 * the session's part.
+	 *
+	 * @return the file, or {@code null} if the request names no schema
+	 * @throws IOException if the file cannot be written
+	 */
+	private Path writeAnswerSchema() throws IOException
+	{
+		if (request.answerSchema().isEmpty())
+			return null;
+		Path directory = Files.createDirectories(resultsFolder().resolve("answer-schemas")).
+			resolve(UUID.randomUUID().toString());
+		Files.createDirectory(directory);
+		Path file = directory.resolve("answer-schema.json");
+		try
+		{
+			Files.writeString(file, request.answerSchema().get(), UTF_8);
 		}
 		catch (IOException | RuntimeException e)
 		{

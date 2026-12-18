@@ -118,7 +118,8 @@ public final class SessionRequestForwarder
 		"--model", "--effort", "--input", "--output", "--receipt", ExtraPermissions.OPTION, Conversation.OPTION,
 		"--deny-read", "--workspace", "--read-only-evidence", "--instruction-files", "--session-role",
 		"--tool-output-token-limit", RunnerArguments.RESUME_OPTION, TrialPluginInput.ID_OPTION,
-		RunnerArguments.RESULT_PROJECT_LINKS_OPTION, RunnerArguments.STUB_DIRECTORY_OPTION);
+		RunnerArguments.RESULT_PROJECT_LINKS_OPTION, RunnerArguments.STUB_DIRECTORY_OPTION,
+		RunnerArguments.ANSWER_SCHEMA_OPTION);
 
 	/**
 	 * Forwards one launch and waits for its requested session to end.
@@ -950,6 +951,8 @@ public final class SessionRequestForwarder
 					}
 					request.put(RequestArchive.RESUME, value);
 				}
+				case RunnerArguments.ANSWER_SCHEMA_OPTION -> request.set(RequestArchive.ANSWER_SCHEMA,
+					json.readTree(HarnessRunnerOptions.readAnswerSchema(json, Path.of(value))));
 				case ExtraPermissions.OPTION ->
 				{
 					ExtraPermissions extra = HarnessRunnerOptions.readExtraPermissions(json, Path.of(value));

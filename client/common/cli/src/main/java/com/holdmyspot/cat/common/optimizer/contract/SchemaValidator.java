@@ -94,6 +94,7 @@ public final class SchemaValidator
 							check(argument, value.get(i), location + "[" + i + "]", violations);
 					}
 				}
+				case "anyOf" -> checkAnyOf(argument, value, location, violations);
 				case "$ref" -> check(definition(argument.asString(), location), value, location, violations);
 				// Definitions constrain a value only where a $ref names them.
 				case "$defs" ->
@@ -108,6 +109,28 @@ public final class SchemaValidator
 		}
 		if (value.isObject())
 			checkProperties(schema, value, location, violations);
+	}
+
+	/**
+	 * Checks that a value matches at least one of the schemas of an {@code anyOf}.
+	 *
+	 * @param branches   the schemas
+	 * @param value      the value
+	 * @param location   the location of the value
+	 * @param violations receives one violation, which names the violations of each schema, if the value matches none
+	 */
+	private void checkAnyOf(JsonNode branches, JsonNode value, String location, List<String> violations)
+	{
+		List<String> mismatches = new ArrayList<>();
+		for (JsonNode branch : branches)
+		{
+			List<String> branchViolations = new ArrayList<>();
+			check(branch, value, location, branchViolations);
+			if (branchViolations.isEmpty())
+				return;
+			mismatches.add(String.join("; ", branchViolations));
+		}
+		violations.add(location + ": matches none of the allowed forms: (" + String.join(") or (", mismatches) + ")");
 	}
 
 	/**

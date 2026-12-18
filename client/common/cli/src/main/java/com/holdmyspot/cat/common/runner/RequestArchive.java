@@ -131,11 +131,16 @@ public final class RequestArchive
 	 * its agent's command search path, which the nested session fixes at its start.
 	 */
 	static final String STUB_DIRECTORY = "stub_directory";
+	/**
+	 * The manifest field that holds the JSON schema that the requested session's harness holds each final answer to.
+	 */
+	static final String ANSWER_SCHEMA = "answer_schema";
 	private static final Set<String> LAUNCH_FIELDS = Set.of("format_version", "harness", "project", "prompts",
 		"plugins", "model", "effort", "session_transcripts", "install_cat", EXTRA_PERMISSIONS,
 		StreamedRequest.INPUT_FIELD, "workspace", "read_only_evidence", "deny_read", "instruction_files",
 		"session_role", "tool_output_token_limit", "turn_copy", "held_out", RESUME, RETAINED_TRIAL_CLAIM,
-		TrialPluginInput.PROVENANCE_FIELD, ResultProjectLinks.FIELD, OPTIMIZER_SESSION, STUB_DIRECTORY);
+		TrialPluginInput.PROVENANCE_FIELD, ResultProjectLinks.FIELD, OPTIMIZER_SESSION, STUB_DIRECTORY,
+		ANSWER_SCHEMA);
 	/**
 	 * The manifest fields that a nested session fixed at its start, which a request that resumes the nested session's
 	 * harness session may not name.
@@ -1232,6 +1237,14 @@ public final class RequestArchive
 			if (workspace.isEmpty())
 				throw new IOException(STUB_DIRECTORY + " names a directory of the workspace, which the request lacks");
 		}
+		Optional<String> answerSchema = Optional.empty();
+		if (value.has(ANSWER_SCHEMA))
+		{
+			JsonNode schema = value.get(ANSWER_SCHEMA);
+			if (!schema.isObject())
+				throw new IOException(ANSWER_SCHEMA + " must be a JSON object");
+			answerSchema = Optional.of(schema.toString());
+		}
 		return new LaunchRequest(harness, project, plugins, prompts, model, effort, flag(value, "session_transcripts"),
 			flag(value, "install_cat"), extraPermissions(value), streamed, conversation, workspace, evidence,
 			absolutePaths(value, "deny_read"), optionalText(value, "instruction_files"), optionalText(value, "session_role"),
@@ -1239,7 +1252,7 @@ public final class RequestArchive
 			nonNegative(value, "session_requests").orElse(0), nonNegative(value, "request_depth").orElse(0),
 			nonNegative(value, "capacity_wait"), positive(value, "max_concurrency"), flag(value, "held_out"), resume,
 			claim, resultProjectLinks.map(Path::of), authentication, flag(value, OPTIMIZER_SESSION), harnessHome,
-			stubDirectory);
+			stubDirectory, answerSchema);
 	}
 
 	/**
@@ -1592,6 +1605,8 @@ public final class RequestArchive
 	 * @param stubDirectory      the directory of the workspace, relative to its root and written with {@code /}, whose
 	 *                           programs the session puts first on its agent's command search path, or empty to keep
 	 *                           the agent's command search path
+	 * @param answerSchema       the JSON schema that the session's harness holds each final answer to, as JSON text, or
+	 *                           empty if the answers follow no schema
 	 */
 	record LaunchRequest(String harness, Path project, List<TrialPluginInput> plugins, List<String> prompts, String model,
 		String effort, boolean sessionTranscripts, boolean installCat, ExtraPermissions extraPermissions,
@@ -1602,7 +1617,7 @@ public final class RequestArchive
 		Optional<Integer> capacityWait, Optional<Integer> maximumConcurrency, boolean heldOut, Optional<String> resume,
 		Optional<RetainedTrialClaim> retainedTrialClaim, Optional<Path> resultProjectLinks,
 		AuthenticationOptions authentication, boolean optimizerSession, Optional<Path> harnessHome,
-		Optional<String> stubDirectory)
+		Optional<String> stubDirectory, Optional<String> answerSchema)
 	{
 	}
 

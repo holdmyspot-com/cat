@@ -28,6 +28,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -162,7 +163,8 @@ public final class EvaluatorPrompt implements EvaluatorProtocol
 				"result_schema", pretty(json.readTree(profile.resultSchema()))));
 			values.keySet().removeIf(name -> !template.contains("{{" + name + "}}"));
 			return new SessionRequest(SessionRole.EVALUATOR, Part.HELD_OUT, evaluatorDirectory,
-				List.of(new PromptTemplate(template).fill(values)), List.of(), TIME_LIMIT, profile.profile());
+				List.of(new PromptTemplate(template).fill(values)), List.of(), TIME_LIMIT, profile.profile()).
+				withAnswerSchema(answerSchema(assertions));
 		}
 		Path originalTranscript = evidence.transcript();
 		Path originalEffects = evidence.effects();
@@ -188,7 +190,71 @@ public final class EvaluatorPrompt implements EvaluatorProtocol
 			readOnly.add(transcriptDirectory);
 		return new SessionRequest(SessionRole.EVALUATOR, Part.HELD_OUT, evaluatorDirectory,
 			List.of(prompt.render(UnaryOperator.identity())), readOnly, TIME_LIMIT, profile.profile()).
-			withEvidencePrompt(prompt);
+			withEvidencePrompt(prompt).
+			withAnswerSchema(answerSchema(assertions));
+	}
+
+	/**
+	 * Returns the JSON schema that the harness holds an evaluator session's answer to, so that the model cannot finish
+	 * with an answer that {@link #verdicts} refuses for its form: one item for each assertion that the session decides,
+	 * under that assertion's identifier, with a non-blank rationale, and a behavior only with a failure, one that the
+	 * assertion admits.
+	 * <p>
+	 * The schema uses only what both harnesses' model services accept for an answer's schema: an object at the root,
+	 * objects closed to the properties that they name and requiring each of them, a nullable value as a type that
+	 * includes {@code null}, and a fixed value as an {@code enum} of one value. It cannot require the items to name
+	 * different assertions, so with more than one assertion {@link #verdicts} still refuses an answer that repeats one.
+	 *
+	 * @param assertions the assertions that the session decides
+	 * @return the schema as compact JSON text
+	 */
+	private String answerSchema(List<EvaluatedAssertion> assertions)
+	{
+		ArrayNode forms = json.createArrayNode();
+		for (EvaluatedAssertion evaluated : assertions)
+		{
+			String id = evaluated.assertion().id();
+			ObjectNode noBehavior = json.createObjectNode();
+			noBehavior.putArray("type").add("string").add("null");
+			noBehavior.putArray("enum").addNull();
+			forms.add(answerItem(id, "pass", noBehavior));
+
+			Set<String> behaviors = new LinkedHashSet<>(evaluated.behaviors());
+			behaviors.add(Requirement.OTHER_BEHAVIOR);
+			ObjectNode admitted = json.createObjectNode().put("type", "string");
+			ArrayNode allowed = admitted.putArray("enum");
+			behaviors.forEach(allowed::add);
+			forms.add(answerItem(id, "fail", admitted));
+		}
+		ObjectNode schema = json.createObjectNode().put("type", "object").put("additionalProperties", false);
+		schema.putArray("required").add("assertions");
+		ObjectNode items = schema.putObject("properties").putObject("assertions").
+			put("type", "array").
+			put("minItems", assertions.size()).
+			put("maxItems", assertions.size()).
+			putObject("items");
+		items.set("anyOf", forms);
+		return schema.toString();
+	}
+
+	/**
+	 * Returns the schema of one assertion's item of an evaluator's answer with one verdict.
+	 *
+	 * @param id       the assertion's identifier
+	 * @param verdict  {@code pass} or {@code fail}
+	 * @param behavior the schema of the item's behavior
+	 * @return the schema
+	 */
+	private ObjectNode answerItem(String id, String verdict, ObjectNode behavior)
+	{
+		ObjectNode item = json.createObjectNode().put("type", "object").put("additionalProperties", false);
+		item.putArray("required").add("id").add("verdict").add("rationale").add("behavior");
+		ObjectNode properties = item.putObject("properties");
+		properties.putObject("id").put("type", "string").putArray("enum").add(id);
+		properties.putObject("verdict").put("type", "string").putArray("enum").add(verdict);
+		properties.putObject("rationale").put("type", "string").put("pattern", "\\S");
+		properties.set("behavior", behavior);
+		return item;
 	}
 
 	/**

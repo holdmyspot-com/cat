@@ -563,6 +563,7 @@ public final class ClaudeRunnerCli
 				authentication.requireReadable(bound);
 			ExtraPermissions extraPermissions = HarnessRunnerOptions.readExtraPermissions(scope.json(),
 				options.extraPermissions());
+			String answerSchema = HarnessRunnerOptions.readAnswerSchema(scope.json(), options.answerSchema());
 			FileReplacer replacer = FileReplacer.retrying(process.waiting());
 			NestedSessionManager opened = NestedSessionManager.openResultsFolder(process.fileLocks(), options.resultsFolder(),
 				Clock.systemUTC(), replacer, options.slotId(),
@@ -572,8 +573,8 @@ public final class ClaudeRunnerCli
 			try
 			{
 				HarnessCapacity capacity = capacityForMaximum.apply(options.maximumConcurrency());
-				serve(scope, options, agent, readOnlyEvidence, instructionFilesMode, role, bound, extraPermissions, manager,
-					input, output, environment, replacer, capacity, authentication);
+				serve(scope, options, agent, readOnlyEvidence, instructionFilesMode, role, bound, extraPermissions,
+					answerSchema, manager, input, output, environment, replacer, capacity, authentication);
 			}
 			finally
 			{
@@ -612,6 +613,8 @@ public final class ClaudeRunnerCli
 	 * @param role the session's role, or empty for Claude Code's defaults
 	 * @param bound the policy that bounds the session's sandbox policy, or {@code null} if nothing bounds it
 	 * @param extraPermissions the writes and hosts that the session's commands need beyond what Claude Code needs
+	 * @param answerSchema the JSON schema that Claude Code holds each final answer to, or {@code null} if the answers
+	 *   follow no schema
 	 * @param manager nested-session lifecycle manager
 	 * @param input bridge input
 	 * @param output bridge output when no durable destination was requested
@@ -624,7 +627,7 @@ public final class ClaudeRunnerCli
 	private static void serve(ToolScope scope, HarnessRunnerOptions options, ClaudeAgentDefinition agent,
 		List<Path> readOnlyEvidence,
 		String instructionFilesMode, Optional<ClaudeSessionRole> role, ChildPolicy bound,
-		ExtraPermissions extraPermissions, NestedSessionManager manager,
+		ExtraPermissions extraPermissions, String answerSchema, NestedSessionManager manager,
 		Reader input, Writer output,
 		Map<String, String> environment, FileReplacer replacer,
 		HarnessCapacity capacity, ClaudeAuthentication authentication) throws IOException
@@ -647,7 +650,7 @@ public final class ClaudeRunnerCli
 				agent, options.installCat(), readOnlyEvidence, options.deniedReads(), instructionFilesMode,
 				options.sessionTranscripts(), options.sessionRequests(), bound, policy::set,
 				extraPermissions, role.orElse(null), options.resumeSlot(), authentication,
-				options.readOnlyLinks(), options.harnessHome(), options.stubDirectory());
+				options.readOnlyLinks(), options.harnessHome(), options.stubDirectory(), answerSchema);
 			HarnessRunnerBridge.serve(starter, manager, options, scope.json(), replacer, input, output,
 				(harness, arguments, directory) -> requestedRunner(scope, options.artifact(), harness, environment).
 					start(PolicyBoundFile.boundArguments(scope.json(), arguments, directory, policy.get()), directory,

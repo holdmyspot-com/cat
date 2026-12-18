@@ -164,6 +164,9 @@ public final class RecordedSelectionSessions implements SelectionSessions
 		ArrayNode evidence = node.putArray("evidence");
 		for (Path readable : request.readOnly())
 			evidence.add(digest(readable));
+		// The schema constrains the answer, so a session recorded without it, or with another, is a different session;
+		// a request without one keeps the identity that it had before requests carried schemas
+		request.answerSchema().ifPresent(schema -> node.put("answer_schema", schema));
 		return Sha256.of(json.writeValueAsString(node).getBytes(StandardCharsets.UTF_8)).hex();
 	}
 

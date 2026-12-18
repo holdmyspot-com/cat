@@ -1524,7 +1524,7 @@ public final class SessionRequestBroker implements Closeable
 	 * @param request   the validated request
 	 * @param directory the response directory
 	 * @return the runner options
-	 * @throws IOException if the request's extra permissions cannot be written for the runner
+	 * @throws IOException if the request's extra permissions or answer schema cannot be written for the runner
 	 */
 	private List<String> arguments(LaunchRequest request, Path directory) throws IOException
 	{
@@ -1576,6 +1576,12 @@ public final class SessionRequestBroker implements Closeable
 			Path file = directory.resolve(ExtraPermissions.FILE_NAME);
 			request.extraPermissions().write(json, file);
 			arguments.addAll(List.of(ExtraPermissions.OPTION, file.toString()));
+		}
+		if (request.answerSchema().isPresent())
+		{
+			Path file = directory.resolve("answer-schema.json");
+			Files.writeString(file, request.answerSchema().get(), StandardCharsets.UTF_8);
+			arguments.addAll(List.of(RunnerArguments.ANSWER_SCHEMA_OPTION, file.toString()));
 		}
 		return arguments;
 	}

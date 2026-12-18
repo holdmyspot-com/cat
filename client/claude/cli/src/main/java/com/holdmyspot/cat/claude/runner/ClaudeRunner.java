@@ -10,6 +10,7 @@ import com.holdmyspot.cat.claude.runner.ClaudeSessionSandbox.ProbeResult;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.CommandLineArguments;
 import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.Platform;
@@ -354,7 +355,6 @@ public final class ClaudeRunner
 	 * @throws IOException if startup fails, if {@code harnessHome} is set with an agent, CAT or a trial plugin, or if
 	 *   {@code stubDirectory} names no directory of the workspace copy that lies inside it
 	 */
-	@SuppressWarnings("PMD.CloseResource")
 	public LiveNestedSession start(Path artifact, Path project, Path workspace, List<Path> trialPlugins,
 		NestedSessionManager manager, String executable, Map<String, String> environment, String model, String effort,
 		ClaudeAgentDefinition agent, boolean installCat, List<Path> readOnlyEvidence,
@@ -363,6 +363,60 @@ public final class ClaudeRunner
 		ExtraPermissions extraPermissions, ClaudeSessionRole role, String resumedSession,
 		ClaudeAuthentication authentication, boolean readOnlyLinks, Path harnessHome, String stubDirectory)
 		throws IOException
+	{
+		return start(artifact, project, workspace, trialPlugins, manager, executable, environment, model, effort, agent,
+			installCat, readOnlyEvidence, deniedReads, instructionFilesMode, sessionTranscripts, sessionRequests, bound,
+			policyListener, extraPermissions, role, resumedSession, authentication, readOnlyLinks, harnessHome,
+			stubDirectory, null);
+	}
+
+	/**
+	 * Starts a session as the overload without {@code answerSchema} does, whose final answers Claude Code holds to a
+	 * JSON schema.
+	 *
+	 * @param artifact the complete Claude artifact
+	 * @param project the project
+	 * @param workspace the optional directory whose files are copied into the project on top of {@code project}
+	 * @param trialPlugins the trial plugins, which must be empty with a harness home
+	 * @param manager the nested-session manager
+	 * @param executable the Claude executable
+	 * @param environment the isolated environment
+	 * @param model the requested model
+	 * @param effort the requested reasoning effort
+	 * @param agent the optional CAT agent selected for the session, which must be {@code null} with a harness home
+	 * @param installCat whether CAT is installed, which must be {@code false} with a harness home
+	 * @param readOnlyEvidence the validated run's evidence, exposed through added directories
+	 * @param deniedReads the files and directories that the session must not read
+	 * @param instructionFilesMode the choice of which instruction files load
+	 * @param sessionTranscripts whether the nested session copies the session's transcripts
+	 * @param sessionRequests how many sessions the session may request
+	 * @param bound the policy that bounds the session's sandbox policy, or {@code null} if nothing bounds it
+	 * @param policyListener receives the session's sandbox policy before its Claude Code process starts
+	 * @param extraPermissions the writes and hosts that the session's commands need beyond what Claude Code needs
+	 * @param role the session's role, or {@code null} to keep Claude Code's defaults
+	 * @param resumedSession the session that the runner continues, or {@code null} to start a new one
+	 * @param authentication the session's authentication
+	 * @param readOnlyLinks whether every target of the project's links outside it is read-only for the session
+	 * @param harnessHome the absolute folder that is Claude Code's configuration directory, or {@code null} for an
+	 *   isolated one
+	 * @param stubDirectory the directory of {@code workspace}, relative to its root and written with {@code /}, whose
+	 *   programs the session's commands find first, or {@code null} to leave the command search path as it is
+	 * @param answerSchema the JSON schema that Claude Code holds each final answer to, as JSON text, or {@code null} if
+	 *   the answers follow no schema
+	 * @return the live nested session
+	 * @throws SessionRefusedException as the overload without {@code readOnlyLinks} does
+	 * @throws IllegalArgumentException if {@code stubDirectory} is not a valid relative path
+	 * @throws IOException as the overload without {@code answerSchema} does
+	 */
+	@SuppressWarnings("PMD.CloseResource")
+	public LiveNestedSession start(Path artifact, Path project, Path workspace, List<Path> trialPlugins,
+		NestedSessionManager manager, String executable, Map<String, String> environment, String model, String effort,
+		ClaudeAgentDefinition agent, boolean installCat, List<Path> readOnlyEvidence,
+		List<Path> deniedReads, String instructionFilesMode, boolean sessionTranscripts, int sessionRequests,
+		ChildPolicy bound, Consumer<ChildPolicy> policyListener,
+		ExtraPermissions extraPermissions, ClaudeSessionRole role, String resumedSession,
+		ClaudeAuthentication authentication, boolean readOnlyLinks, Path harnessHome, String stubDirectory,
+		String answerSchema) throws IOException
 	{
 		requireThat(policyListener, "policyListener").isNotNull();
 		requireThat(authentication, "authentication").isNotNull();
@@ -518,6 +572,7 @@ public final class ClaudeRunner
 				readOnlyEvidence, tools(role));
 			if (harnessHome != null)
 				command = withSettings(command, settingsFile);
+			command = withAnswerSchema(command, answerSchema, Platform.current());
 			if (resumes)
 				command = resumed(command, resumedSession);
 			manager.initialize(nestedSession, artifact, project, "claude_stream_json", command,
@@ -1011,7 +1066,16 @@ public final class ClaudeRunner
 	{
 		requireThat(command, "command").isNotNull();
 		requireThat(platform, "platform").isNotNull();
-		return command;
+		if (schema == null)
+			return command;
+		List<String> result = new ArrayList<>(command);
+		result.add("--json-schema");
+		// Java passes the double quotes inside a Windows argument unescaped, so that the program would read another value
+		if (platform.isWindows())
+			result.add(CommandLineArguments.quote(schema));
+		else
+			result.add(schema);
+		return List.copyOf(result);
 	}
 
 	/**

@@ -497,6 +497,14 @@ public final class ClaudeProcess implements HarnessProcess
 					if (assistantMessages.isEmpty() || !assistantMessages.getLast().equals(response))
 						assistantMessages.add(response);
 				}
+				// A session whose answers follow a schema answers with the value that Claude Code held to it, whatever the
+				// model's text says
+				if (event.path("type").asString().equals("result") && event.path("structured_output").isObject())
+				{
+					response = event.get("structured_output").toString();
+					if (assistantMessages.isEmpty() || !assistantMessages.getLast().equals(response))
+						assistantMessages.add(response);
+				}
 				for (JsonNode content : event.path("message").path("content"))
 				{
 					if (!content.path("type").asString().equals("text") || !content.path("text").isString())

@@ -76,6 +76,10 @@ public final class CodexProcess implements HarnessProcess
 	private volatile String threadId;
 	private String effort = "";
 	/**
+	 * The JSON schema that Codex holds each turn's final answer to, or {@code null} if the answers follow no schema.
+	 */
+	private final String answerSchema;
+	/**
 	 * Indicates whether a turn has been requested and has not yet ended; guarded by {@link #input}.
 	 */
 	private boolean turnActive;
@@ -131,6 +135,7 @@ public final class CodexProcess implements HarnessProcess
 		this.scope = scope;
 		this.verifyCatHookDelivery = verifyCatHookDelivery;
 		this.transcripts = transcripts;
+		this.answerSchema = answerSchema;
 		input = new OutputStreamWriter(process.getOutputStream(), UTF_8);
 		standardError = new HarnessStandardError(process.getErrorStream());
 		// The output reader thread owns Codex's standard output and closes it when the stream ends.
@@ -417,7 +422,7 @@ public final class CodexProcess implements HarnessProcess
 				throw new IOException("Codex app-server was not initialized");
 			turnRequestId = nextRequestId;
 			nextRequestId += 1;
-			input.write(CodexAppServerProtocol.turnStart(turnRequestId, threadId, request, effort));
+			input.write(CodexAppServerProtocol.turnStart(turnRequestId, threadId, request, effort, answerSchema));
 			input.flush();
 			turnActive = true;
 			turnId = null;

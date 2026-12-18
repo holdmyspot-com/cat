@@ -158,6 +158,23 @@ public final class CodexAppServerProtocol
 	 */
 	public static String turnStart(long requestId, String threadId, String prompt, String effort)
 	{
+		return turnStart(requestId, threadId, prompt, effort, null);
+	}
+
+	/**
+	 * Frames a text turn with an optional reasoning effort, whose final answer Codex holds to a JSON schema.
+	 *
+	 * @param requestId    the positive JSON-RPC request identifier
+	 * @param threadId     the non-blank app-server thread identifier
+	 * @param prompt       the non-blank user prompt
+	 * @param effort       the optional reasoning effort
+	 * @param outputSchema the schema as compact JSON text, which the request carries as the turn's
+	 *                     {@code outputSchema}, or {@code null} if the answer follows no schema
+	 * @return the JSON-RPC request line
+	 */
+	public static String turnStart(long requestId, String threadId, String prompt, String effort,
+		String outputSchema)
+	{
 		requireThat(requestId, "requestId").isPositive();
 		requireThat(threadId, "threadId").isNotBlank();
 		requireThat(prompt, "prompt").isNotBlank();
@@ -165,9 +182,16 @@ public final class CodexAppServerProtocol
 		String effortParameter = "";
 		if (!effort.isBlank())
 			effortParameter = ",\"effort\":\"" + escape(effort) + "\"";
+		String schemaParameter = "";
+		if (outputSchema != null)
+		{
+			if (!outputSchema.startsWith("{") || outputSchema.contains("\n"))
+				throw new IllegalArgumentException("outputSchema must be one line of a JSON object: " + outputSchema);
+			schemaParameter = ",\"outputSchema\":" + outputSchema;
+		}
 		return "{\"id\":" + requestId + ",\"method\":\"turn/start\",\"params\":{\"threadId\":\"" +
 			escape(threadId) + "\",\"input\":[{\"type\":\"text\",\"text\":\"" + escape(prompt) +
-			"\"}]" + effortParameter + "}}\n";
+			"\"}]" + effortParameter + schemaParameter + "}}\n";
 	}
 
 	/**
