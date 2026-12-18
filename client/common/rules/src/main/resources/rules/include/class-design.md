@@ -14,6 +14,8 @@ depends-on:
 	without splitting a component for its number of collaborators or a method for its number of steps.
 - Place a helper by the responsibility its full contract serves, reusing a suitable existing operation before
 	introducing a helper or a new owner.
+- Give behavior that a change adds for one new situation only to that situation, so that existing callers and their
+	tests keep their behavior without being edited, unless the change is meant to alter every caller's behavior.
 - Make components replaceable and testable only where a supported variation or external integration needs a boundary,
 	without exposing operations that callers do not need or unsafe convenience paths, test-only production
 	responsibilities, or trivial indirection such as a pass-through wrapper or a builder that only shortens an argument
@@ -62,6 +64,16 @@ than repeatedly extending a central conditional. Every implementation must prese
 preconditions, results, state guarantees, and failure behavior. Give each consumer only the operations it uses, and keep
 high-level policy independent of an integration's concrete mechanics. Select the concrete integration at the composition
 boundary.
+
+When a change adds behavior for one new situation, such as a new caller, mode, or request type, select that behavior by
+an input that only that situation supplies, such as an argument, request field, or mode that the new caller passes, or
+by a separate operation that only it calls. A setting or flag whose default turns the new behavior on does not limit
+it: every existing caller receives the new behavior, and each one that relied on the old behavior must be edited to
+turn it off. Before writing the change, list the existing callers and tests that run the changed code. When the change
+would make you edit one of them only so that it keeps its current behavior, look for a narrower selecting input. When
+none exists and the shared contract must change, state why in the change's description, and edit only the tests whose
+expected behavior that change alters. This does not apply to a change meant to alter behavior for every caller, such
+as a defect fix.
 
 Place a third-party tool, service, process, or other external interaction behind a focused access boundary. That
 boundary owns the external request, environment, lifecycle, output, and external failures; application policy and
