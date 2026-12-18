@@ -11,17 +11,16 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The options of an evaluator trials author driver, and the guard that keeps it from starting a paid session.
+ * The options of an evaluator trials author driver, and the guard that bounds the real, paid sessions that it starts.
  * <p>
- * Without {@code --paid} a run is a dry run: it replays recorded answers through a fake session port and needs at
- * least one {@code --replay} record. A run starts real sessions only with {@code --paid} and {@code --max-sessions
- * <n>}, a whole number of at least 1 that bounds the paid sessions that the work folder records, this run's included.
+ * A run starts real sessions, and needs {@code --max-sessions <n>}, a whole number of at least 1 that bounds the real
+ * sessions that the work folder records, this run's included. A run with at least one {@code --replay} record is a dry
+ * run: it replays the recorded answers through a fake session port and starts no session.
  * <p>
  * <b>Thread Safety:</b> This class is immutable.
  */
 public final class DriverOptions
 {
-	private static final String PAID = "--paid";
 	private static final String CHECK_LOGIN = "--check-login";
 	private static final String REPORTS_EXIT_STATUS = "--reports-exit-status";
 	private static final String TARGET = "--target";
@@ -51,14 +50,14 @@ public final class DriverOptions
 	 * @param replay     the recorded answers to replay
 	 * @param flags      the flags that the arguments name
 	 * @param pairs      the first and last pair numbers, or zeros for a login check
-	 * @param maxSessions the limit of paid sessions, or 0 for a dry run
+	 * @param maxSessions the limit of real sessions, or 0 for a dry run or a login check
 	 */
 	private DriverOptions(Map<String, String> values, List<Path> replay, Set<String> flags, int[] pairs,
 		int maxSessions)
 	{
 		this.values = Map.copyOf(values);
 		this.replay = List.copyOf(replay);
-		this.paid = flags.contains(PAID);
+		this.paid = replay.isEmpty() && !flags.contains(CHECK_LOGIN);
 		this.checkLogin = flags.contains(CHECK_LOGIN);
 		this.reportsExitStatus = flags.contains(REPORTS_EXIT_STATUS);
 		this.firstPair = pairs[0];
@@ -72,9 +71,9 @@ public final class DriverOptions
 	 * @param arguments the arguments
 	 * @return the options
 	 * @throws NullPointerException     if {@code arguments} is null
-	 * @throws IllegalArgumentException if an option is unknown, lacks its value or is missing, if a dry run names no
-	 *                                  record to replay, or if a paid run lacks a valid {@code --max-sessions}, names
-	 *                                  a record to replay or asks for more sessions than its limit
+	 * @throws IllegalArgumentException if an option is unknown, lacks its value or is missing, if a run of real
+	 *                                  sessions lacks a valid {@code --max-sessions} or asks for more sessions than
+	 *                                  its limit, or if a dry run names {@code --max-sessions}
 	 */
 	public static DriverOptions parse(List<String> arguments)
 	{
@@ -85,7 +84,7 @@ public final class DriverOptions
 		for (int i = 0; i < arguments.size(); ++i)
 		{
 			String option = arguments.get(i);
-			if (option.equals(PAID) || option.equals(CHECK_LOGIN) || option.equals(REPORTS_EXIT_STATUS))
+			if (option.equals(CHECK_LOGIN) || option.equals(REPORTS_EXIT_STATUS))
 			{
 				flags.add(option);
 				continue;
@@ -112,32 +111,25 @@ public final class DriverOptions
 		positive(values.getOrDefault(CONCURRENCY, "1"), CONCURRENCY);
 		int sessions = pairs[1] - pairs[0] + 1;
 		int maxSessions = 0;
-		if (flags.contains(PAID))
+		if (replay.isEmpty())
 		{
 			String limit = values.get(MAX_SESSIONS);
 			if (limit == null)
 			{
-				throw new IllegalArgumentException(PAID + " needs " + MAX_SESSIONS + " <n>, a whole number of at " +
-					"least 1 that bounds the paid sessions of the work folder");
+				throw new IllegalArgumentException("Real sessions need " + MAX_SESSIONS + " <n>, a whole number of at " +
+					"least 1 that bounds the real sessions of the work folder; a dry run needs " + REPLAY + " <record>");
 			}
 			maxSessions = positive(limit, MAX_SESSIONS);
-			if (!replay.isEmpty())
-				throw new IllegalArgumentException(REPLAY + " replays records, so it cannot be combined with " + PAID);
 			if (sessions > maxSessions)
 			{
-				throw new IllegalArgumentException("The run asks for " + sessions + " paid sessions, more than " +
+				throw new IllegalArgumentException("The run asks for " + sessions + " real sessions, more than " +
 					MAX_SESSIONS + " " + maxSessions);
 			}
 		}
-		else
+		else if (values.containsKey(MAX_SESSIONS))
 		{
-			if (replay.isEmpty())
-			{
-				throw new IllegalArgumentException("A dry run needs " + REPLAY + " <record>; real sessions need " +
-					PAID + " and " + MAX_SESSIONS + " <n>");
-			}
-			if (values.containsKey(MAX_SESSIONS))
-				throw new IllegalArgumentException(MAX_SESSIONS + " applies only with " + PAID);
+			throw new IllegalArgumentException(REPLAY + " replays records and starts no session, so it cannot be " +
+				"combined with " + MAX_SESSIONS);
 		}
 		return new DriverOptions(values, replay, flags, pairs, maxSessions);
 	}
@@ -213,16 +205,16 @@ public final class DriverOptions
 	}
 
 	/**
-	 * Requires the paid sessions that the work folder records and this run's sessions to stay within the limit.
+	 * Requires the real sessions that the work folder records and this run's sessions to stay within the limit.
 	 *
-	 * @param earlier the paid sessions that the work folder records
-	 * @throws IllegalArgumentException if the run is paid and the total exceeds {@code --max-sessions}
+	 * @param earlier the real sessions that the work folder records
+	 * @throws IllegalArgumentException if the run starts real sessions and the total exceeds {@code --max-sessions}
 	 */
 	public void requireBudget(int earlier)
 	{
 		if (paid && earlier + sessions() > maxSessions)
 		{
-			throw new IllegalArgumentException("The work folder records " + earlier + " paid sessions; " +
+			throw new IllegalArgumentException("The work folder records " + earlier + " real sessions; " +
 				sessions() + " more exceed " + MAX_SESSIONS + " " + maxSessions);
 		}
 	}
@@ -230,7 +222,7 @@ public final class DriverOptions
 	/**
 	 * Indicates whether the run starts real sessions.
 	 *
-	 * @return {@code true} for a paid run
+	 * @return {@code true} unless the run replays recorded answers or only checks the login
 	 */
 	public boolean paid()
 	{

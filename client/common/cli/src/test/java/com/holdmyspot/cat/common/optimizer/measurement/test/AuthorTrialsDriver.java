@@ -35,7 +35,7 @@ import tools.jackson.databind.json.JsonMapper;
  * appends a row for each to {@code rows.jsonl} in the work folder.
  * <p>
  * Each session is built by the evaluator trials protocol of the running tree for the fixed input, started through the
- * contract author's agent, and measured by {@link AuthorTrialsSession}. Without {@code --paid} the sessions replay
+ * contract author's agent, and measured by {@link AuthorTrialsSession}. With {@code --replay} the sessions replay
  * recorded answers and no harness starts; see {@link DriverOptions}. The driver ships in no artifact: it lives in a
  * test module and is started with {@code java --module-path <test classes and dependencies> --module <main>}.
  */
