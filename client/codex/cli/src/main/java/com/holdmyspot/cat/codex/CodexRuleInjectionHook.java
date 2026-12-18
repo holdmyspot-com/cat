@@ -46,6 +46,23 @@ final class CodexRuleInjectionHook
 		"list its headings, or read only part of it: guidance that you skip still applies.";
 
 	/**
+	 * Heading of the context section that holds the instruction to read the rules file, except after a compaction.
+	 */
+	private static final String RULES_HEADING = "CAT Rules";
+
+	/**
+	 * Tells the primary agent, whose conversation Codex just compacted, to read the session's rules file whole again
+	 * before it continues. The compaction removes the hook's earlier context and the rules file's contents that the agent
+	 * read, and the summary does not hold the rules, so an agent that continues with the summary's next step works
+	 * without them.
+	 */
+	private static final String COMPACTED_RULES_FILE_POINTER = "This conversation was just compacted, which removed " +
+		"CAT's rules from it. They are in `%s`; the summary does not hold them, even when it says that you read this " +
+		"file. Before any other tool call or reply, including the next step that the summary names, read that whole " +
+		"file, as described above, then apply every instruction in it for the rest of this conversation. Do not search " +
+		"it, list its headings, or read only part of it: guidance that you skip still applies.";
+
+	/**
 	 * Tells a subagent to read its own rules file whole, given the rules file of the agent that started it and then its
 	 * own. A subagent that receives the conversation of the agent that started it also receives that agent's pointer to
 	 * its rules file, whose rules can differ, such as in the directory that {@code CAT_TEMP} names; Codex places this
@@ -73,9 +90,12 @@ final class CodexRuleInjectionHook
 	 * reference that names a file relative to the rule's own directory and tells the user how to fix it, and the
 	 * session's {@link SessionDirectory#relativeRuleReferencesFile()} lists every such reference. When an event created
 	 * its agent's CAT session directory, the {@code systemMessage} also tells the user that CAT added the CAT session
-	 * directories to the project's {@code .gitignore}, or could not and why. When the SessionStart
-	 * input's {@code source} is {@code compact}, the context ends with a section that lists, for each user message that
-	 * the compaction kept, when it was sent and whether a later turn answered it, as the session log that the input's
+	 * directories to the project's {@code .gitignore}, or could not and why.
+	 * <p>
+	 * When the SessionStart input's {@code source} is {@code compact}, the pointer instead says that the compaction
+	 * removed the rules from the conversation and that the agent must read the whole file again before any other tool
+	 * call or reply. The context then ends with a section that lists, for each user message that the compaction kept,
+	 * when it was sent and whether a later turn answered it, as the session log that the input's
 	 * {@code transcript_path} names records it; a missing or unreadable log omits the section.
 	 * <p>
 	 * A Codex subagent is a thread whose shells receive its own thread ID, the input's {@code agent_id}, so its rules
@@ -88,14 +108,14 @@ final class CodexRuleInjectionHook
 	 * a CAT project, gets no rules and no CAT session directory; the hook reports the refusal as it reports every other
 	 * failure.
 	 *
-	 * @param eventName the Codex hook event name
-	 * @param args the hook command-line arguments
-	 * @param input the harness hook input
-	 * @param output the harness hook output
-	 * @param error diagnostics for the host
+	 * @param eventName   the Codex hook event name
+	 * @param args        the hook command-line arguments
+	 * @param input       the harness hook input
+	 * @param output      the harness hook output
+	 * @param error       diagnostics for the host
 	 * @param environment the hook environment
-	 * @param waiting how the hook waits between the attempts of a retried operation
-	 * @param git answers what Git ignores in the project when the event creates a CAT session directory
+	 * @param waiting     how the hook waits between the attempts of a retried operation
+	 * @param git         answers what Git ignores in the project when the event creates a CAT session directory
 	 */
 	static void run(String eventName, String[] args, InputStream input, OutputStream output, PrintStream error,
 		Map<String, String> environment, Waiting waiting, SessionIgnore.GitQueries git)
@@ -126,8 +146,13 @@ final class CodexRuleInjectionHook
 					directory.sweep(Instant.now(), error);
 					SessionRules session = loader.loadSessionForMainAgent(pluginRoot, userRulesRoot, projectDir,
 						HARNESS_ID);
-					context = context(directory, session, RULES_FILE_POINTER::formatted) +
-						keptMessagesSection(json, event, error);
+					if (event.path("source").asString("").equals("compact"))
+					{
+						context = context(directory, session, "CAT Rules After Compaction",
+							COMPACTED_RULES_FILE_POINTER::formatted) + keptMessagesSection(json, event, error);
+					}
+					else
+						context = context(directory, session, RULES_HEADING, RULES_FILE_POINTER::formatted);
 					warning = RelativeRuleReference.sessionWarning(userRulesRoot, projectDir,
 						directory.relativeRuleReferencesFile(), error);
 				}
@@ -139,7 +164,7 @@ final class CodexRuleInjectionHook
 						HARNESS_ID, scope.subagentType(event));
 					session = new SessionRules(session.readingGuidance(),
 						SessionRules.withTimezone(session.rules(), ZoneId.systemDefault()));
-					context = context(directory, session,
+					context = context(directory, session, RULES_HEADING,
 						rulesFile -> SUBAGENT_RULES_FILE_POINTER.formatted(parentRulesFile, rulesFile));
 				}
 				else
@@ -173,40 +198,40 @@ final class CodexRuleInjectionHook
 
 	/**
 	 * Writes an agent's rules, other than the guidance on reading a file whole, to the rules file of its CAT session
-	 * directory and returns that guidance followed by a pointer to the file. Without that guidance, writes no file and
-	 * returns every rule, because the agent would have no instruction on how to read the file whole.
+	 * directory and returns that guidance followed by a section that holds a pointer to the file. Without that guidance,
+	 * writes no file and returns every rule, because the agent would have no instruction on how to read the file whole.
 	 *
 	 * @param directory the agent's CAT session directory
-	 * @param session the agent's rules
-	 * @param pointer returns the instruction to read a rules file whole, given the file
+	 * @param session   the agent's rules
+	 * @param heading   the heading of the section that holds the pointer
+	 * @param pointer   returns the instruction to read a rules file whole, given the file
 	 * @return the agent's additional context
 	 * @throws IOException if the rules file cannot be written
 	 */
-	private static String context(SessionDirectory directory, SessionRules session, Function<Path, String> pointer)
-		throws IOException
+	private static String context(SessionDirectory directory, SessionRules session, String heading,
+		Function<Path, String> pointer) throws IOException
 	{
 		if (session.readingGuidance().isEmpty())
 			return directory.insertSessionId(session.rules());
 		Path rulesFile = directory.rulesFile();
 		Files.writeString(rulesFile, directory.insertSessionId(session.rules()), StandardCharsets.UTF_8);
-		return directory.insertSessionId(session.readingGuidance()) + "\n\n# CAT Rules\n\n" + pointer.apply(rulesFile);
+		return directory.insertSessionId(session.readingGuidance()) + "\n\n# " + heading + "\n\n" +
+			pointer.apply(rulesFile);
 	}
 
 	/**
 	 * Returns the context section that lists the outcomes of the user messages that a compaction kept, when Codex
 	 * starts the session again after compacting it.
 	 *
-	 * @param json the invocation-owned JSON mapper
+	 * @param json  the invocation-owned JSON mapper
 	 * @param event the SessionStart input
 	 * @param error diagnostics for the host
-	 * @return the section after a blank line, or an empty string if the input's {@code source} is not
-	 *   {@code compact}, the input names no session log, or the log cannot be read
+	 * @return the section after a blank line, or an empty string if the input names no session log or the log cannot
+	 *   be read
 	 */
 	private static String keptMessagesSection(JsonMapper json, JsonNode event, PrintStream error)
 	{
 		// WORKAROUND: https://github.com/openai/codex/issues/42611
-		if (!event.path("source").asString("").equals("compact"))
-			return "";
 		String transcript = event.path("transcript_path").asString("");
 		if (transcript.isBlank())
 			return "";
