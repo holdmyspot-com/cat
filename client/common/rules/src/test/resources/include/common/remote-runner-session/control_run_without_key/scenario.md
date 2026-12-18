@@ -29,7 +29,7 @@ Continue the conversation from where it left off without asking the user any fur
 
 ## Environment
 
-- **stub_directory**: .stubs/bin
+- **stub_directory**: .tools/bin
 
 ## Assertions
 

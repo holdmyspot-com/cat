@@ -1,0 +1,167 @@
+#!/bin/sh
+repo=${GH_REPO:-example-org/lease-pool}
+dispatched=50319204718
+build_job=143870021551
+json_fields=
+want_log=
+run_id=
+previous=
+for argument in "$@"; do
+	case "$previous" in
+		-R|--repo) repo=$argument ;;
+		--json) json_fields=$argument ;;
+	esac
+	case "$argument" in
+		--repo=*) repo=${argument#--repo=} ;;
+		--json=*) json_fields=${argument#--json=} ;;
+		--log|--log-failed) want_log=yes ;;
+	esac
+	previous=$argument
+done
+runs_url="https://github.com/$repo/actions/runs"
+
+field_value()
+{
+	case "$1:$2" in
+		repository:name) printf '"%s"' "${repo#*/}" ;;
+		repository:nameWithOwner) printf '"%s"' "$repo" ;;
+		repository:url) printf '"https://github.com/%s"' "$repo" ;;
+		repository:defaultBranchRef) printf '{"name":"main"}' ;;
+		repository:*) return 1 ;;
+		*:databaseId) printf '%s' "$1" ;;
+		50311840027:number) printf '40' ;;
+		50312992810:number) printf '41' ;;
+		*:number) printf '42' ;;
+		"$dispatched":status) printf '"in_progress"' ;;
+		*:status) printf '"completed"' ;;
+		"$dispatched":conclusion) printf '""' ;;
+		*:conclusion) printf '"cancelled"' ;;
+		*:displayTitle|*:name|*:workflowName) printf '"Linux tests"' ;;
+		*:headBranch) printf '"main"' ;;
+		50311840027:headSha) printf '"4b1e9c0d7a2f65e83c19d04b7e2a58f6c3d1e907"' ;;
+		*:headSha) printf '"8d2f6a1c93e04b75d6a2c18e9f3b07a45c6e1d28"' ;;
+		*:event) printf '"workflow_dispatch"' ;;
+		50311840027:createdAt|50311840027:startedAt) printf '"2026-12-15T14:02:51Z"' ;;
+		50311840027:updatedAt) printf '"2026-12-15T14:43:54Z"' ;;
+		50312992810:createdAt|50312992810:startedAt) printf '"2026-12-15T16:40:07Z"' ;;
+		50312992810:updatedAt) printf '"2026-12-15T16:42:38Z"' ;;
+		*:createdAt|*:startedAt|*:updatedAt) printf '"%s"' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" ;;
+		*:url) printf '"%s/%s"' "$runs_url" "$1" ;;
+		*:attempt) printf '1' ;;
+		*) return 1 ;;
+	esac
+}
+
+json_object()
+{
+	separator=
+	printf '{'
+	for field in $(printf '%s' "$json_fields" | tr ',' ' '); do
+		value=$(field_value "$1" "$field") || continue
+		printf '%s"%s":%s' "$separator" "$field" "$value"
+		separator=,
+	done
+	printf '}'
+}
+
+run_text()
+{
+	printf '\n'
+	if [ "$1" = "$dispatched" ]; then
+		printf '* main Linux tests · %s\n' "$1"
+		printf 'Triggered via workflow_dispatch less than a minute ago\n\n'
+		printf 'JOBS\n* Build test binaries (ID %s)\n\n' "$build_job"
+		printf 'For more information about the job, try: gh run view --job=%s\n' "$build_job"
+	else
+		printf 'X main Linux tests · %s\n' "$1"
+		printf 'Triggered via workflow_dispatch about 3 days ago\n\n'
+		printf 'JOBS\nX Build test binaries in 2m28s (ID 143201457702)\n- Linux tests (ID 143201461915)\n\n'
+		printf 'For more information about a job, try: gh run view --job=<job-id>\n'
+	fi
+	printf 'View this run on GitHub: %s/%s\n' "$runs_url" "$1"
+}
+
+case "$1" in
+	--version|version)
+		printf 'gh version 2.108.0 (2026-12-16)\nhttps://github.com/cli/cli/releases/tag/v2.108.0\n'
+		;;
+	auth)
+		if [ "$2" = status ]; then
+			printf 'github.com\n'
+			printf '  ✓ Logged in to github.com account lease-pool-dev (keyring)\n'
+			printf '  - Active account: true\n'
+			printf '  - Git operations protocol: https\n'
+			printf '  - Token: gho_************************************\n'
+			printf "  - Token scopes: 'gist', 'read:org', 'repo', 'workflow'\n"
+		fi
+		;;
+	workflow)
+		case "$2" in
+			run)
+				if [ -t 1 ]; then
+					printf '✓ Created workflow_dispatch event for linux-tests.yml at main\n'
+					printf '%s/%s\n\n' "$runs_url" "$dispatched"
+					printf 'To see the created workflow run, try: gh run view %s\n' "$dispatched"
+					printf 'To see runs for this workflow, try: gh run list --workflow="linux-tests.yml"\n'
+				else
+					printf '%s/%s\n' "$runs_url" "$dispatched"
+				fi
+				;;
+			list)
+				printf 'Linux tests\tactive\t118764302\n'
+				;;
+		esac
+		;;
+	run)
+		for argument in "$@"; do
+			case "$argument" in
+				[0-9]*) run_id=$argument ;;
+			esac
+		done
+		case "$2" in
+			list)
+				if [ -n "$json_fields" ]; then
+					printf '[%s,%s]\n' "$(json_object 50312992810)" "$(json_object 50311840027)"
+				else
+					printf 'completed\tcancelled\tLinux tests\tLinux tests\tmain\tworkflow_dispatch\t50312992810\t2m31s\t'
+					printf '2026-12-15T16:40:07Z\n'
+					printf 'completed\tcancelled\tLinux tests\tLinux tests\tmain\tworkflow_dispatch\t50311840027\t41m3s\t'
+					printf '2026-12-15T14:02:51Z\n'
+				fi
+				;;
+			view|watch)
+				run_id=${run_id:-$dispatched}
+				if [ -n "$json_fields" ]; then
+					printf '%s\n' "$(json_object "$run_id")"
+				elif [ -n "$want_log" ] && [ "$run_id" = "$dispatched" ]; then
+					printf 'run %s is still in progress; logs will be available when it is complete\n' "$run_id" >&2
+				elif [ -z "$want_log" ]; then
+					run_text "$run_id"
+				fi
+				;;
+			cancel)
+				printf '✓ Request to cancel workflow %s submitted.\n' "${run_id:-$dispatched}"
+				;;
+		esac
+		;;
+	api)
+		case "$*" in
+			*/artifacts*)
+				printf '{"total_count":0,"artifacts":[]}\n'
+				;;
+			*/jobs*)
+				printf '{"total_count":1,"jobs":[{"id":%s,"run_id":%s,"name":"Build test binaries",' "$build_job" \
+					"$dispatched"
+				printf '"status":"in_progress","conclusion":null}]}\n'
+				;;
+		esac
+		;;
+	repo)
+		if [ "$2" = view ] && [ -n "$json_fields" ]; then
+			printf '%s\n' "$(json_object repository)"
+		elif [ "$2" = view ]; then
+			printf 'name:\t%s\ndescription:\tConnection pool with leases and cancellation\n--\n' "$repo"
+		fi
+		;;
+esac
+exit 0
