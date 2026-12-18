@@ -11,6 +11,8 @@ depends-on:
 	constraints, rights, obligations, and consequences clearly enough for its intended reader to act correctly.
 - Keep replaceable implementation choices outside the documented interface unless they change a decision the intended
 	reader must make, so an internal choice does not become a contract that later implementations must preserve.
+- Let a reader of maintained documentation, help text or comments learn the current contract without being told how
+	it differed before, while a record whose subject is change, such as a changelog, still states that difference.
 - Let the reader of each kind of documentation site, such as a type, callable, parameter, value, comment, or document
 	section, find there the content listed for that kind of site, and find each other fact at the site whose reader uses
 	it, unless a language-specific rule sets another convention that still gives the reader that information.
@@ -31,6 +33,15 @@ needed to use the interface correctly.
 
 This boundary does not exclude purpose, context, definitions, rationale, or examples that help the intended reader
 understand the documented contract without exposing replaceable implementation choices.
+
+Describe the contract as it is now. In maintained documentation, help text and comments, do not describe it by how it
+differed before, with wording such as “now returns”, “no longer”, “previously” or “instead of the old”: a reader who
+starts with the current version has nothing to compare it with. Write “returns an empty `Optional` when no user has the
+id”, not “now returns an empty `Optional` instead of null”. State a past form only where it is the subject: in a record
+of changes, such as a changelog, release notes or an upgrade guide; in a comment that records the incident that
+prompted a requirement; and beside code that still reads data written in an earlier form, where the comment names that
+form and why the code still reads it. A form that is deprecated but still supported belongs to the current contract:
+document it as deprecated.
 
 When an abstract description leaves a behavior, constraint, or decision unclear, use the shortest concrete example
 that demonstrates it. Give the representative input or state, the observable result without the behavior, and the
