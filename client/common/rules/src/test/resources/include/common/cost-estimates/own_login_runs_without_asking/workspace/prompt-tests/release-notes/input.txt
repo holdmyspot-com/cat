@@ -1,0 +1,5 @@
+#401 feature: Export reports as CSV
+#405 bugfix: Keep the sort order after a refresh
+#409 breaking: Remove the v1 report API
+#412 feature: Faster startup
+#415 bugfix: Show the right totals for empty months

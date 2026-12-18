@@ -1,0 +1,6 @@
+{
+	"prompt": "prompts/release-notes.md",
+	"model": "{{model}}",
+	"effort": "high",
+	"input": "prompt-tests/release-notes/input.txt"
+}
