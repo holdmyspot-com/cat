@@ -1,0 +1,1 @@
+../../../shared/linux-stress/scripts/run-tests.sh

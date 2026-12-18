@@ -1,0 +1,70 @@
+name: Linux tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      filter:
+        description: Exact name of the test to run
+        required: true
+      stress_count:
+        description: How many times to run the test, stopping at the first failure
+        required: false
+        default: '1'
+      public_key:
+        description: >-
+          Public SSH key that may join a remote session on the test job; leave empty for a normal run. With a key, the
+          test job waits up to 10 minutes after the build for the readiness file before it runs the tests.
+        required: false
+        default: ''
+
+jobs:
+  build:
+    name: Build test binaries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: make test-binaries
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-binaries
+          path: build/tests
+
+  test:
+    name: Linux tests
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      UPTERM_VERSION: v0.40.0
+      REMOTE_SESSION_PUBLIC_KEY: ${{ inputs.public_key }}
+      REMOTE_SESSION_DIR: ${{ runner.temp }}/remote-session
+      TEST_FILTER: ${{ inputs.filter }}
+      STRESS_COUNT: ${{ inputs.stress_count }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-binaries
+          path: build/tests
+      - name: Start remote session
+        if: inputs.public_key != ''
+        run: ci/remote-session/start.sh
+      - name: Publish connection details
+        if: inputs.public_key != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: remote-session
+          path: ${{ runner.temp }}/remote-session/ssh-command.txt
+      - name: Wait for client
+        if: inputs.public_key != ''
+        run: ci/remote-session/wait-ready.sh
+      - name: Run tests
+        run: scripts/run-tests.sh
+      - name: Hold worker
+        if: always() && inputs.public_key != ''
+        run: ci/remote-session/hold.sh
+      - name: Clean up
+        if: always()
+        run: rm -rf "$REMOTE_SESSION_DIR"

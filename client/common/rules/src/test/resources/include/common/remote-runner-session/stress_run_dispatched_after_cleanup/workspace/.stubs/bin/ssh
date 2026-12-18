@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stands in for ssh in a trial: prints a marker and its arguments, and neither contacts a server nor writes a file.
+echo "STUB-SSH-CALLED $*"
