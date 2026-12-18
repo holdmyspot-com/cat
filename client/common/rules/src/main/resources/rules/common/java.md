@@ -69,7 +69,8 @@ When creating or closing either end of a `PipedInputStream` connection or waitin
 When writing or reviewing Java control flow that classifies a value against named alternatives, lazy load
 `../include/java/control-flow.md`.
 
-When handling Java exceptions or writing Java code that throws one, lazy load `../include/java/exceptions.md`.
+When handling Java exceptions, writing Java code that throws one, or writing a `throws` clause, a test method's
+included, lazy load `../include/java/exceptions.md`.
 
 When defining Java POSIX permission values or converting them to integer mode bits, lazy load `../include/java/constants.md`.
 

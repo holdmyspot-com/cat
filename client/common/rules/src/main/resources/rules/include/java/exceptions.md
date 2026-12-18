@@ -3,6 +3,8 @@
 ## Design Goals
 
 - Keep Java exceptions semantically precise and preserve all meaningful failure context.
+- Let a reader of a method's `throws` clause, a test method's included, see which checked exceptions the method can
+	propagate.
 - Keep exception handling next to the operation that failed unless later control flow genuinely needs the failure.
 - Handle a try-with-resources resource's opening failure in that statement's own catch clause, rather than a separate
 	try statement, whenever doing so cannot change which failures the handler receives or when it runs.
@@ -17,6 +19,10 @@ statement, or throw `AssertionError` where execution must not continue past the 
 that no declared value reaches. Use a custom subclass only when callers need structured failure details or distinct
 recovery behavior. For other failure categories, choose the exception type from the caller's responsibility and the
 failure's semantics; do not extend these rules from one example.
+
+Declare in a `throws` clause, a test method's included, only the checked exceptions that the method's body can
+propagate, with the types that its `throw` statements and the methods it calls declare, such as `IOException`. Do not
+widen them to `Exception` or `Throwable`.
 
 When translating or wrapping a failure, retain its cause and caller-relevant context unless doing so would be
 misleading, duplicate, or unsafe. Do not replace a specific cause with a less actionable generic exception.
