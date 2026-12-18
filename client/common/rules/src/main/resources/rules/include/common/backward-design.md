@@ -33,6 +33,9 @@ Before recommending or designing a change, use both backward design and iterativ
 4. Put the prerequisites in execution order. Trace the sequence forward to the evidence and choose the smallest
 	reliable change that satisfies the shared requirement and every retained constraint.
 
+When the change is meant to repair an agent's failure to follow a rule or instruction, such as a rule that the user
+reports an agent ignored, lazy load `./failure-prevention.md` before step 1.
+
 This applies to code design as well as prompts and workflows. Before choosing a public API, representation, component
 boundary, lifecycle, failure behavior, or concurrency policy, derive the caller-observable result and acceptance
 evidence, then compare the concrete design with a meaningful similar case and a relevant case that does not need that
