@@ -6,12 +6,18 @@ import com.holdmyspot.cat.claude.secrets.ClaudeOptimizerCommandScopeSecrets;
 import com.holdmyspot.cat.common.Waiting;
 import com.holdmyspot.cat.common.optimizer.cli.OptimizerCommandScope;
 import com.holdmyspot.cat.common.optimizer.measurement.test.DriverHarness;
+import com.holdmyspot.cat.common.optimizer.measurement.test.DriverOptions;
+import com.holdmyspot.cat.common.optimizer.port.SessionPort;
+import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
- * Claude Code, as the evaluator trials author drivers run it.
+ * Claude Code, as the evaluator trials author drivers run it. The drivers run in a Claude Code session, whose request
+ * server starts their sessions and which the scope finds itself.
  */
 final class ClaudeDriverHarness implements DriverHarness
 {
@@ -41,6 +47,25 @@ final class ClaudeDriverHarness implements DriverHarness
 	{
 		return ClaudeOptimizerCommandScopeSecrets.getClaudeOptimizerCommandScopeAccess().
 			newClaudeOptimizerCommandScope(environment, home, directory, artifact, waiting);
+	}
+
+	@Override
+	public Optional<AuthenticationEvidence> login(OptimizerCommandScope scope, Map<String, String> environment)
+		throws IOException
+	{
+		return scope.sessions().authentication();
+	}
+
+	@Override
+	public SessionPort sessions(OptimizerCommandScope scope, Map<String, String> environment, DriverOptions options)
+		throws IOException
+	{
+		if (options.requests().isPresent())
+		{
+			throw new IOException("The Claude Code arm starts its sessions through the request server of the Claude " +
+				"Code session that runs it, which it finds itself; leave out --requests");
+		}
+		return scope.sessions();
 	}
 
 	@Override

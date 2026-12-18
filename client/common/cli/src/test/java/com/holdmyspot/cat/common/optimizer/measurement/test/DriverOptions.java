@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -15,7 +16,9 @@ import java.util.Set;
  * <p>
  * A run starts real sessions, and needs {@code --max-sessions <n>}, a whole number of at least 1 that bounds the real
  * sessions that the work folder records, this run's included. A run with at least one {@code --replay} record is a dry
- * run: it replays the recorded answers through a fake session port and starts no session.
+ * run: it replays the recorded answers through a fake session port and starts no session. A run may name with
+ * {@code --requests <dir>} the request directory of the harness session whose request server starts its real sessions,
+ * which a harness that the driver's own session does not run needs.
  * <p>
  * <b>Thread Safety:</b> This class is immutable.
  */
@@ -30,10 +33,11 @@ public final class DriverOptions
 	private static final String CONCURRENCY = "--concurrency";
 	private static final String ARTIFACT = "--artifact";
 	private static final String HOME = "--home";
+	private static final String REQUESTS = "--requests";
 	private static final List<String> RUN_OPTIONS = List.of("--held-out", "--project", "--test", "--assertion",
 		"--work", PAIRS, "--tree-commit", ARTIFACT, HOME);
 	private static final Set<String> VALUED = Set.of("--held-out", "--project", "--test", "--assertion", "--work",
-		PAIRS, CONCURRENCY, "--tree-commit", ARTIFACT, HOME, MAX_SESSIONS, TARGET);
+		PAIRS, CONCURRENCY, "--tree-commit", ARTIFACT, HOME, MAX_SESSIONS, TARGET, REQUESTS);
 	private final Map<String, String> values;
 	private final List<Path> replay;
 	private final boolean paid;
@@ -311,6 +315,18 @@ public final class DriverOptions
 	public List<Path> replay()
 	{
 		return replay;
+	}
+
+	/**
+	 * Returns the request directory of the harness session whose request server starts the run's real sessions.
+	 *
+	 * @return the absolute, normalized directory, or empty if the run names none
+	 */
+	public Optional<Path> requests()
+	{
+		if (!values.containsKey(REQUESTS))
+			return Optional.empty();
+		return Optional.of(path(REQUESTS));
 	}
 
 	/**

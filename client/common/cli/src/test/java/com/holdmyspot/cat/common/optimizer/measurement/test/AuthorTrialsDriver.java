@@ -99,10 +99,10 @@ public final class AuthorTrialsDriver
 		{
 			if (options.checkLogin())
 			{
-				out.println("login: " + loginState(scope));
+				out.println("login: " + loginState(harness, scope, environment));
 				return 0;
 			}
-			return measure(options, harness, arm, protocols, scope, out);
+			return measure(options, environment, harness, arm, protocols, scope, out);
 		}
 		catch (IOException | RuntimeException e)
 		{
@@ -122,14 +122,17 @@ public final class AuthorTrialsDriver
 	 * runner would give a session at least one setting or file of the source home's login, {@code no} if it would
 	 * give none, and {@code unknown} with the type of the failure if the login cannot be read.
 	 *
-	 * @param scope the scope
+	 * @param harness     the harness
+	 * @param scope       the scope
+	 * @param environment the process environment
 	 * @return the state
 	 */
-	private static String loginState(OptimizerCommandScope scope)
+	private static String loginState(DriverHarness harness, OptimizerCommandScope scope,
+		Map<String, String> environment)
 	{
 		try
 		{
-			Optional<AuthenticationEvidence> evidence = scope.sessions().authentication();
+			Optional<AuthenticationEvidence> evidence = harness.login(scope, environment);
 			if (evidence.isPresent() && !evidence.get().parts().isEmpty())
 				return "yes";
 			return "no";
@@ -143,34 +146,32 @@ public final class AuthorTrialsDriver
 	/**
 	 * Runs the sessions of the run's pairs.
 	 *
-	 * @param options   the options
-	 * @param harness   the harness
-	 * @param arm       the arm
-	 * @param protocols builds the tree's evaluator trials protocol
-	 * @param scope     the open scope
-	 * @param out       receives one line for each session
+	 * @param options     the options
+	 * @param environment the process environment
+	 * @param harness     the harness
+	 * @param arm         the arm
+	 * @param protocols   builds the tree's evaluator trials protocol
+	 * @param scope       the open scope
+	 * @param out         receives one line for each session
 	 * @return the exit status
 	 * @throws IOException          if the input cannot be restored, a session cannot start or a row cannot be
 	 *                              written
 	 * @throws InterruptedException if the thread is interrupted
 	 */
-	private static int measure(DriverOptions options, DriverHarness harness, TrialFormat arm,
-		BiFunction<JsonMapper, SessionPort, EvaluatorTrialsProtocol> protocols, OptimizerCommandScope scope,
-		PrintStream out) throws IOException, InterruptedException
+	private static int measure(DriverOptions options, Map<String, String> environment, DriverHarness harness,
+		TrialFormat arm, BiFunction<JsonMapper, SessionPort, EvaluatorTrialsProtocol> protocols,
+		OptimizerCommandScope scope, PrintStream out) throws IOException, InterruptedException
 	{
 		JsonMapper json = scope.json();
 		Path work = options.path(WORK);
-		Files.createDirectories(work);
 		Path rows = work.resolve(ROWS);
 		options.requireBudget(paidRows(json, rows));
-		AuthorTrialsInput input = AuthorTrialsInput.restore(json, options.path("--held-out"),
-			options.path("--project"), options.path("--home"), options.target(), options.reportsExitStatus(),
-			scope.evaluatorTiers().xhigh().profile(), options.value("--test"), options.value("--assertion"));
 		SessionPort base;
 		String harnessVersion;
 		if (options.paid())
 		{
-			base = scope.sessions();
+			// The port is built before the work folder is written, so a run that cannot start its sessions leaves none
+			base = harness.sessions(scope, environment, options);
 			harnessVersion = version(harness.versionCommand());
 		}
 		else
@@ -181,6 +182,10 @@ public final class AuthorTrialsDriver
 			base = new ReplaySessionPort(scripts);
 			harnessVersion = "replay";
 		}
+		Files.createDirectories(work);
+		AuthorTrialsInput input = AuthorTrialsInput.restore(json, options.path("--held-out"),
+			options.path("--project"), options.path("--home"), options.target(), options.reportsExitStatus(),
+			scope.evaluatorTiers().xhigh().profile(), options.value("--test"), options.value("--assertion"));
 		SessionPort port = new ExtraPermissionSessions(base, ExtraPermissions.NONE, scope.roleAgents());
 		EvaluatorTrialsProtocol protocol = protocols.apply(json, port);
 		RunContext context = new RunContext(harness.name(), arm, options.firstPair(), options.value("--tree-commit"),
