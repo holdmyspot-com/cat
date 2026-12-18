@@ -8,6 +8,8 @@
 	exercised and observed.
 - Make application behavior directly and safely testable in the same process by passing environmental dependencies
 	explicitly when shared process state would otherwise prevent isolation.
+- Keep every test passing under the project's configured test parallelism by isolating the state it uses, and tell the
+	user about a test whose claim needs a resource of the whole machine instead of serializing it silently.
 - Prove each claim that application code in the test's own process decides with a unit test of the production method
 	that makes the decision, extracting that method from the code that performs the interaction when the two are mixed, not
 	with a test that runs or fakes an executable, network service, or operating-system facility. Keep integration tests
@@ -44,7 +46,12 @@ filesystem, a large download, a long build or a network call, lazy load `testing
 
 Test observable behavior with controlled inputs rather than machine-specific configuration or implementation details.
 Each test owns its fixtures and mutable state. Tests may run in parallel, so a test accesses only test-local state or
-state that is safe for concurrent use and does not share a mutable fixture. Do not test third-party software or APIs: external programs,
+state that is safe for concurrent use and does not share a mutable fixture. Do not make a test pass by narrowing the
+project's configured test parallelism for it, such as by marking a test, class or suite to run single-threaded or
+alone; give each test its own instance of the shared state, or pass that state in as a collaborator. When a test's
+claim concerns a resource of the whole machine that no test can have a copy of, such as a fixed port that the product
+must bind, report the resource and the tests that share it instead of making them run one at a time without saying
+so. Do not test third-party software or APIs: external programs,
 libraries, the JDK and other platform APIs, and network services. Trust them to work as documented. Test the
 application's own code: how it builds inputs for them, interprets their output, and handles their failures. Set that
 trust aside only when evidence shows the third-party behavior differs from what the application relies on, such as a
