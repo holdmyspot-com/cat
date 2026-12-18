@@ -29,8 +29,8 @@ result, a workflow that chooses, stops, or changes strategy based on a predicted
 benefit, or other future outcome, or a feature that relies on another program's or service's records, events or
 receipts to prove a fact, lazy load `../design-feasibility.md`.
 
-When removing, replacing, renaming, or ending compatibility for a supported contract, lazy load
-`../contract-retirement.md`.
+When removing, replacing, renaming, or ending compatibility for a supported contract, or changing the name, signature
+or format of an internal contract that other project code calls or reads, lazy load `../contract-retirement.md`.
 
 When defining or changing the standard output, standard error, or exit status of a command, script, or hook whose
 output another program consumes, lazy load `../cli-output.md`.
