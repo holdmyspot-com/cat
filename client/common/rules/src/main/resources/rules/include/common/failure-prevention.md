@@ -33,10 +33,18 @@
      with the evidence-based decision that selects its conclusion. -->
 - Make a prevention for an uncertain consequential judgment an explicit evidence-gated decision procedure, rather than
 	only a prohibition or desired conclusion, so it governs new cases that share the same faulty inference.
-- Diagnose an agent's failure to follow a rule from the instructions it actually received and the artifact it actually
-	executed, and repair the first faulty delivery, routing, or derived-artifact boundary while keeping the governing
-	constraint in force, so noncompliance is never inferred from the response alone or fixed by weakening the
-	constraint.
+<!-- In one long session an agent waited without a limit and dispatched a debug run with no client, each after many
+     compactions since it had last read its rules. Many paid sessions then tuned the two rules' wording in new sessions
+     that read the rules at their start, a state that never reproduced the failure; a free read of the failing
+     transcript showed that neither rule, nor the route to it, was in the agent's context at either action. -->
+- Diagnose an agent's failure to follow a rule from the instructions it actually had in context at the failing action
+	and the artifact it actually executed: find, before any wording is changed or tested, the first stage of the rule's
+	delivery that fails often across sessions, treat failures of one session that share that stage as one cause, and
+	repair that stage while keeping the governing constraint in force, so noncompliance is never inferred from the
+	response alone, fixed by weakening the constraint, or tuned in wording that never reached the agent.
+- Test a repair of an agent's failure from the state that the failing agent was in, and call a cause or a repair
+	established only when the record shows its mechanism and such a test shows that the repair works, so that a test of
+	another state is not taken as evidence about the failure.
 - Classify an artifact that preserves existing content but omits coverage that a declared goal or contract requires as
 	a derivation-coverage failure, and correct the creation or revision procedure to derive coverage from each declared
 	outcome.
@@ -202,14 +210,33 @@ of every result, including `unknown`; and the only permitted transition or recov
 authoritative observation may support a conclusion without a separate procedure. Verify the procedure against the
 reported failure, a meaningful analogous case, and the nearest case where the original conclusion is justified.
 
-When an agent or delegated reviewer fails to follow a rule, inspect the actual instructions delivered to that recipient
-before changing the rule or prompt. Verify that the intended rule was loaded into that agent's context in its rendered
-form and position, then identify any conflicting instruction, malformed include, wrong audience route, or competing
-priority. Record each relevant instruction's recipient, role, order, occurrence count, and rendered text. Presence does
-not prove application: later task-adjacent delivery can make an otherwise identical instruction more likely to guide the
-response without overriding an earlier instruction. Isolate that effect by varying only delivery position in a
-controlled reproduction. Repair the first faulty delivery or routing boundary; do not infer prompt noncompliance from
-the final response alone.
+When an agent or delegated reviewer fails to follow a rule, walk the rule's delivery chain in order, and establish how
+often each stage succeeds, before you change any wording or start a session to test one:
+
+1. The mechanism that delivers the rules, such as a session start hook, ran.
+2. Its text reached the agent.
+3. The agent read the rules file that the text names.
+4. The routing text that leads to the rule was in the agent's context at the decision.
+5. The route fired.
+6. The agent read the rule before the action.
+7. The agent complied.
+
+Take each stage first from the failing session's own record, which costs no new session: which rule files the agent
+read and when, the compactions or context resets between that read and the failing action, what any summary that
+replaced its context said, and which reminders were present. A read before a compaction does not put the text in the
+context after it, and a summary that says the rules were read does not hold them. Then count the same stage in the other
+available sessions at comparable points, such as after each compaction: one session does not show a rate. The first
+stage whose rate is low holds the cause; repair it first. A test of the rule's wording measures stage 7 only, so run
+one only when the earlier stages succeed. When two or more failures come from one session or one agent, compare what
+they share, such as the session, its age and the compactions since the agent last read its rules, before you treat
+each as a problem of its own rule: a stage that fails for all of them is one cause, repaired once.
+
+Where the rule or its route reached the agent, check its rendered form and position, and identify any conflicting
+instruction, malformed include, wrong audience route, or competing priority. Record each relevant instruction's
+recipient, role, order, occurrence count, and rendered text. Presence does not prove application: later task-adjacent
+delivery can make an otherwise identical instruction more likely to guide the response without overriding an earlier
+instruction. Isolate that effect by varying only delivery position in a controlled reproduction. Repair the first
+faulty delivery or routing boundary; do not infer prompt noncompliance from the final response alone.
 
 When an agent's observable action or response violates an intended instruction and private reasoning or complete
 platform input is unavailable, diagnose it as a black box. First define the failing observable behavior and the
@@ -277,15 +304,20 @@ selected facility. Treat a downstream validator as evidence of the output predic
 names, imports, and patterns cover the generated form before using its failure category as an explanation.
 
 Reproduce the failure, then vary one controllable factor at a time while keeping the fixture, task outcome, model,
-settings, and other delivered instructions fixed. Test instruction presence, wording or reference, recipient, role,
-order, occurrence, and direct versus delegated delivery when relevant. For variable output, define the acceptance
-threshold before testing and repeat the control and candidate under the same conditions. A difference supports a
-conclusion about the changed factor only; it does not reveal private reasoning or prove the contents or effect of an
-unobserved platform instruction.
+settings, and other delivered instructions fixed. Start the reproduction in the state that the failing agent was in at
+the failing action, such as a session continued from a summary in which the rules were not read again: a new session
+that reads its rules at the start tests a different failure. State each test's starting state and what it cannot show.
+Test instruction presence, wording or reference, recipient, role, order, occurrence, and direct versus delegated
+delivery when relevant. For variable output, define the acceptance threshold before testing and repeat the control and
+candidate under the same conditions. A difference supports a conclusion about the changed factor only; it does not
+reveal private reasoning or prove the contents or effect of an unobserved platform instruction.
 
 Repair the earliest verified controllable input or delivery boundary. Verify the reported failure, a meaningful
-analogous case, and a relevant dissimilar case. If no controlled variant isolates the cause, report the visibility limit
-and next discriminating test instead of assigning the cause to a hidden prompt, model prior, or intermediate component.
+analogous case, and a relevant dissimilar case. Call a cause established only when the record shows its mechanism at
+the failing action, and a repair effective only when a run that starts in the failing state shows that it removes the
+failure; until then, report the repair as a hypothesis and name the run that would test it. If no controlled variant
+isolates the cause, report the visibility limit and next discriminating test instead of assigning the cause to a hidden
+prompt, model prior, or intermediate component.
 
 When diagnosing a delegated response with the wrong required form, first lazy load `./delegation.md`.
 
