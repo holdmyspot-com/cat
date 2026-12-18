@@ -30,6 +30,9 @@ Before dispatching a CI or hosted run to test changed workflow commands, or to i
 failure that needs the failing worker's state or a retry in its workspace, lazy load `../remote-runner-testing.md`.
 The diagnostic trigger applies even when the workflow and command are unchanged.
 
+Before dispatching any run that you give a public key for a remote session, such as a workflow's debug or SSH key
+input, whether you or the user decided to run it, lazy load `../remote-runner-session.md`.
+
 Before dispatching, pushing or rerunning a hosted build that runs a test that is new or changed for a platform that
 the local build cannot run, or a test that failed or flaked on that platform before, lazy load
 `../fragile-hosted-builds.md`.

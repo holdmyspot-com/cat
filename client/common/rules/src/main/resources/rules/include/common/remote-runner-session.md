@@ -14,6 +14,9 @@
 - While any work still needs the worker, the agent does not lose it to a join deadline that nobody meets, an idle limit
 	reached while the agent analyses or hands the worker over, a cancelled job, or a killed client: it knows each limit
 	that can end the worker as an absolute time and claims the worker as soon as its connection details are published.
+- No run that the agent dispatches with its key waits for a client that nobody started: the command that dispatches
+	the run also starts the client that claims the worker, and the agent learns by the join deadline, not when the run
+	ends, whether that client connected.
 - Every remote command that the agent waits for runs the source under test and is still needed, and one that stops
 	making progress is found within minutes, its diagnostics are kept, and its processes are ended from inside the
 	session.
@@ -28,8 +31,9 @@
 ## Guidance
 
 Use this procedure when testing changed workflow commands or investigating an unresolved remote failure that needs the
-worker's state or a retry in its workspace, even if the workflow and command are unchanged. Use it also when the user
-asks to set up, connect to, or troubleshoot an Upterm session. Work within the task's authority to run remote jobs,
+worker's state or a retry in its workspace, even if the workflow and command are unchanged. Use it also before you
+dispatch any run that you give a public key for a remote session, whoever decided to run it, and when the user asks to
+set up, connect to, or troubleshoot an Upterm session. Work within the task's authority to run remote jobs,
 change workflows, and publish results. Arrange the session before dispatching the run. Connect before the commands under
 test run and keep the session open through testing and retries, even when you expect those commands to pass.
 
@@ -91,11 +95,31 @@ session or the job starts, as its log shows; when you cannot see when a clock st
 the run, which is no later. Compute the times again whenever the session's state changes, such as when you connect,
 when the shell returns to its prompt, or when you reconnect.
 
-Do not dispatch a run that nothing will claim before its join deadline, such as while other work or a coming context
-reset will occupy you. When another agent or a later session will use the worker, put the run's identity and these
-times in the handoff; the receiver claims the worker before it does anything else.
+### 4. Dispatch the run with its client
 
-### 4. Connect and verify
+Start the client that claims the worker in the same command that dispatches a run with your public key. A client that
+you mean to start later depends on your remembering it: when it never starts, the job waits at its readiness signal
+until the join deadline passes and then fails, and a wait that watches only for the run to end reports that only after
+the job has spent its build and its whole join deadline.
+
+The client keeps running after that command returns, for example as the pseudo-terminal process that the next section
+describes, started in the background with its output in a file that you own. It waits for the published connection
+details, connects, verifies and holds the session as the next section describes, sends the readiness signal from item 2
+of "Check the project's integration" once any setup that you need is done, and exits with an error if it has not
+connected by the join deadline. Start it so that your execution tool tells you when it exits, and end any wait on the
+run when it exits, so that you learn of a failed connection by the join deadline.
+
+Keep that command, such as a script in a directory that you own, and dispatch every later run with your key through
+it, also when the dispatch is one step of a command that does other work.
+
+A run that has your key and no running client is a defect to repair, not a state to report. When you find one, before
+any other work, and before you end your turn, hand off or report on the run, start its client, or cancel the run when
+nothing can claim the worker before its join deadline. Do not dispatch a run that nothing will claim before its join
+deadline. When another agent or a later session will use the worker, put the run's identity, its deadlines and the
+client's files in the handoff; the receiver checks that the client still runs, or starts it again, before it does
+anything else.
+
+### 5. Connect and verify
 
 Claim the worker as soon as its connection details are published: connect, verify a command as this section describes,
 and start the keepalive that the end of this section describes before you do any other work.
@@ -106,9 +130,9 @@ arguments with a platform facility, such as Python's `shlex.split`; never run it
 `ssh -tt -i <private key> -o IdentitiesOnly=yes -o UserKnownHostsFile=<pinned known-hosts file> -o
 StrictHostKeyChecking=yes <destination>`.
 
-If your execution tool buffers a command's output or closes its standard input, drive SSH from one foreground process
-that owns a pseudo-terminal, for example with Python's `pty.openpty()`, `subprocess.Popen()` and `select.select()`.
-Keep that process alive through the connection, every remote command, the remote shell's exit, and waiting for the SSH
+If your execution tool buffers a command's output or closes its standard input, drive SSH from one process that
+owns a pseudo-terminal, for example with Python's `pty.openpty()`, `subprocess.Popen()` and `select.select()`. Keep
+that process alive through the connection, every remote command, the remote shell's exit, and waiting for the SSH
 process to end. A detached SSH process does not hold the session. Save the session's transcript in a file that you own,
 also when it fails.
 
@@ -134,7 +158,7 @@ a key. To send your next command, send that key and wait for the marker. Do not 
 interrupt can end it before it prints its marker, so your client cannot tell when the shell is ready for input. Never
 leave the shell at its prompt for longer than the idle limit less the time you need to reconnect.
 
-### 5. Send files through the shell
+### 6. Send files through the shell
 
 Ordinary short commands need no special handling. To send a file through the interactive shell, have the local
 client code read the source file, encode its bytes as text, such as base64, and send lines whose length, including
@@ -150,7 +174,7 @@ input, check that a short command works on the same connection, delete only the 
 shorter acknowledged lines. Continue testing once the decoded file matches the original, keeping completed build
 outputs and the worker.
 
-### 6. Keep remote work needed and progressing
+### 7. Keep remote work needed and progressing
 
 Before you wait for any remote command, including a workflow step that is already running, confirm that its result is
 still needed: it runs the source under test, not a commit that a later fix has replaced, and it answers a question that
@@ -170,7 +194,7 @@ groups remain.
 Never cancel the provider's job, or kill your SSH client, to stop remote work: either can end the worker and the
 workspace that it keeps. Let a command that is still making progress and still needed finish.
 
-### 7. Diagnose and retry
+### 8. Diagnose and retry
 
 Inspect the command that failed and its environment on the worker, find the cause, make a focused change, and retry the
 affected work in the same workspace, keeping its valid completed outputs. Do not end the session to start a replacement
@@ -181,7 +205,7 @@ task requires.
 If the provider has already destroyed the worker, keep its logs and any valid partial outputs that it published, such
 as caches, and use the smallest replacement run that can reproduce the failure.
 
-### 8. Shut down and verify
+### 9. Shut down and verify
 
 Release the worker yourself as soon as no remaining command, retry or required verification needs it; do not leave it
 to reach its idle limit or the job's timeout. First record the session's results and copy every output that later work
