@@ -306,6 +306,36 @@ public final class ClaudeProcessTest
 	}
 
 	/**
+	 * Verifies that the answer which Claude Code held to the session's answer schema is the turn's final response, even
+	 * when the model's text holds a different answer. The result event's {@code structured_output} field follows Claude
+	 * Code's structured-output documentation; it is not a recording.
+	 *
+	 * @throws IOException if the turn fails
+	 */
+	@Test
+	public void answersWithStructuredOutput() throws IOException
+	{
+		// Requirement: R-I220
+		String text = "{\\\"verdict\\\":\\\"fail\\\"} Correction: {\\\"verdict\\\":\\\"pass\\\"}";
+		String reply = "{\"type\":\"assistant\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\"," +
+			"\"text\":\"" + text + "\"}]},\"parent_tool_use_id\":null,\"session_id\":\"s\"}";
+		String result = "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"" + text +
+			"\",\"structured_output\":{\"verdict\": \"pass\"},\"session_id\":\"s\"}";
+		FakeHarnessCli claude = new FakeHarnessCli(_ ->
+		{
+		});
+		try (ClaudeProcess process = new ClaudeProcess(new TestHarnessRunnerScope(), claude))
+		{
+			claude.emit(STATE_RUNNING, INIT, MESSAGE_START, reply, result, STATE_IDLE);
+
+			HarnessProcessResult turn = process.sendTurn("Give the verdict.");
+
+			requireThat(turn.assistantResponse(), "assistantResponse").isEqualTo("{\"verdict\":\"pass\"}");
+			requireThat(turn.assistantMessages().getLast(), "lastMessage").isEqualTo("{\"verdict\":\"pass\"}");
+		}
+	}
+
+	/**
 	 * Verifies a follow-up reply remains in its turn, child text is excluded and a later turn starts a new list.
 	 *
 	 * @throws IOException if either turn fails

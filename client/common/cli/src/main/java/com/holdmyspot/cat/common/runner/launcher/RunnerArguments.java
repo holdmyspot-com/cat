@@ -63,6 +63,12 @@ public final class RunnerArguments
 	 */
 	public static final String STUB_DIRECTORY_OPTION = "--stub-directory";
 	/**
+	 * The launch option that names a file holding one JSON object, a JSON schema that the session's harness holds each
+	 * answer of the session to, so that the model cannot end a turn with an answer that the schema refuses. Without it,
+	 * the answers are free.
+	 */
+	public static final String ANSWER_SCHEMA_OPTION = "--answer-schema";
+	/**
 	 * The launch option that selects one project directory whose link declarations are returned as result data.
 	 */
 	public static final String RESULT_PROJECT_LINKS_OPTION = "--result-project-links";

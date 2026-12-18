@@ -997,6 +997,24 @@ public final class ClaudeRunner
 	}
 
 	/**
+	 * Adds to a Claude Code command the JSON schema that Claude Code holds the session's answers to, so that the model
+	 * cannot finish a turn with an answer that the schema rejects.
+	 *
+	 * @param command  the command
+	 * @param schema   the schema as JSON text, or {@code null} if the session's answers follow no schema
+	 * @param platform the platform that runs the command
+	 * @return the command followed by {@code --json-schema} and the schema, or {@code command} if {@code schema} is
+	 *   null
+	 * @throws NullPointerException if {@code command} or {@code platform} are null
+	 */
+	public static List<String> withAnswerSchema(List<String> command, String schema, Platform platform)
+	{
+		requireThat(command, "command").isNotNull();
+		requireThat(platform, "platform").isNotNull();
+		return command;
+	}
+
+	/**
 	 * Returns the environment of a session's Claude process as the overload without {@code configurationDirectory}
 	 * does, except that {@code CLAUDE_CONFIG_DIR} names {@code configurationDirectory}, which is a harness home of the
 	 * caller's choice when it is not the isolated home's {@code .claude}.

@@ -80,6 +80,8 @@ import tools.jackson.databind.json.JsonMapper;
  * @param stubDirectory the directory of {@code workspace}, relative to its root and written with {@code /}, whose
  *   programs the session puts first on its agent's command search path, or {@code null} for a session that keeps the
  *   command search path that its runner gives it
+ * @param answerSchema the file that holds the JSON schema that the session's harness holds each answer to, or
+ *   {@code null} for a session whose answers are free
  */
 public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFolder, String model, String effort,
 	Path output, Path receipt, boolean sessionTranscripts, boolean installCat, int maximumConcurrency,
@@ -87,7 +89,8 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	Duration capacityWait, int requestDepth, Path input, Path conversation, Path policyBound,
 	Path extraPermissions, Path turnCopy, boolean continueAfterFailedTurn,
 	String slotId, String resumeSlot, List<TrialPluginInput> pluginInputs, Path resultProjectLinks,
-	AuthenticationOptions authentication, boolean readOnlyLinks, Path harnessHome, String stubDirectory)
+	AuthenticationOptions authentication, boolean readOnlyLinks, Path harnessHome, String stubDirectory,
+	Path answerSchema)
 {
 	/**
 	 * The reasoning effort that selects no reasoning, for every model. Each runner passes it to its harness as that
@@ -147,7 +150,58 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			maximumConcurrency, deniedReads, readOnlyEvidence, workspace, sessionRequests, capacityWait, requestDepth,
 			input, conversation, policyBound, extraPermissions, turnCopy,
 			continueAfterFailedTurn, slotId, resumeSlot, TrialPluginInput.unbound(plugins), null,
-			AuthenticationOptions.DEFAULT, false, null, null);
+			AuthenticationOptions.DEFAULT, false, null, null, null);
+	}
+
+	/**
+	 * Creates launch options whose session's answers are free.
+	 *
+	 * @param artifact                the CAT artifact that the bridge runs
+	 * @param project                 the project that the session works in
+	 * @param resultsFolder           the absolute folder that holds the session's results
+	 * @param model                   the model
+	 * @param effort                  the reasoning effort
+	 * @param output                  the output file, or {@code null}
+	 * @param receipt                 the receipt file, or {@code null}
+	 * @param sessionTranscripts      whether the runner keeps session transcripts
+	 * @param installCat              whether the session installs CAT
+	 * @param maximumConcurrency      the most sessions that run at once
+	 * @param deniedReads             the absolute paths that the session must not read
+	 * @param readOnlyEvidence        the absolute paths that the session may read and never write
+	 * @param workspace               the workspace, or {@code null}
+	 * @param sessionRequests         the most sessions that the session may request
+	 * @param capacityWait            how long a launch waits for capacity, or {@code null}
+	 * @param requestDepth            how deep requested sessions may nest
+	 * @param input                   the input file, or {@code null}
+	 * @param conversation            the conversation file, or {@code null}
+	 * @param policyBound             the policy bound, or {@code null}
+	 * @param extraPermissions        the file of extra permissions, or {@code null}
+	 * @param turnCopy                the directory that receives a copy of each completed turn, or {@code null}
+	 * @param continueAfterFailedTurn whether the bridge keeps serving after a turn fails
+	 * @param slotId                  the nested session's slot identifier, or {@code null}
+	 * @param resumeSlot              the harness session that the runner continues, or {@code null}
+	 * @param pluginInputs            the trial plugin inputs
+	 * @param resultProjectLinks      the project directory whose link declarations the turn copy includes, or
+	 *                                {@code null}
+	 * @param authentication          the launch's choice of the source home
+	 * @param readOnlyLinks           whether every link of the project that leads outside it is read-only
+	 * @param harnessHome             the existing folder that the session uses as its harness home, or {@code null}
+	 * @param stubDirectory           the workspace directory of stub programs, or {@code null}
+	 * @throws NullPointerException     if a required argument is null, as the canonical constructor reports
+	 * @throws IllegalArgumentException if the arguments are not valid options, as the canonical constructor reports
+	 */
+	public HarnessRunnerOptions(Path artifact, Path project, Path resultsFolder, String model, String effort,
+		Path output, Path receipt, boolean sessionTranscripts, boolean installCat, int maximumConcurrency,
+		List<Path> deniedReads, List<Path> readOnlyEvidence, Path workspace, int sessionRequests,
+		Duration capacityWait, int requestDepth, Path input, Path conversation, Path policyBound,
+		Path extraPermissions, Path turnCopy, boolean continueAfterFailedTurn,
+		String slotId, String resumeSlot, List<TrialPluginInput> pluginInputs, Path resultProjectLinks,
+		AuthenticationOptions authentication, boolean readOnlyLinks, Path harnessHome, String stubDirectory)
+	{
+		this(artifact, project, resultsFolder, model, effort, output, receipt, sessionTranscripts, installCat,
+			maximumConcurrency, deniedReads, readOnlyEvidence, workspace, sessionRequests, capacityWait, requestDepth,
+			input, conversation, policyBound, extraPermissions, turnCopy, continueAfterFailedTurn, slotId, resumeSlot,
+			pluginInputs, resultProjectLinks, authentication, readOnlyLinks, harnessHome, stubDirectory, null);
 	}
 
 	/**
@@ -412,7 +466,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			options.extraPermissions,
 			options.turnCopy, options.continueAfterFailedTurn, options.slotId, options.resumeSlot, options.plugins,
 			options.resultProjectLinks, authentication, options.readOnlyLinks, options.harnessHome,
-			options.stubDirectory);
+			options.stubDirectory, null);
 	}
 
 	/**
@@ -518,6 +572,22 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		{
 			throw new InvalidArgumentsException(e.getMessage());
 		}
+	}
+
+	/**
+	 * Reads the JSON schema that a launch's schema file holds.
+	 *
+	 * @param json the document mapper
+	 * @param file the file that follows {@value RunnerArguments#ANSWER_SCHEMA_OPTION}, or {@code null} if the launch
+	 *             names none
+	 * @return the schema as compact JSON text, or {@code null} if {@code file} is {@code null}
+	 * @throws NullPointerException      if {@code json} is null
+	 * @throws InvalidArgumentsException if the file cannot be read or does not hold one JSON object
+	 */
+	public static String readAnswerSchema(JsonMapper json, Path file)
+	{
+		requireThat(json, "json").isNotNull();
+		return null;
 	}
 
 	/**
@@ -1141,6 +1211,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	 * @param harnessHome the existing folder that the session uses as its harness home, or {@code null}
 	 * @param stubDirectory the directory of the workspace whose programs the session puts first on its agent's command
 	 *   search path, or {@code null}
+	 * @param answerSchema the file of the JSON schema that the session's harness holds each answer to, or {@code null}
 	 * @throws NullPointerException if any of the arguments are null, other than {@code output}, {@code receipt},
 	 *   {@code workspace}, {@code capacityWait}, {@code input}, {@code conversation}, {@code policyBound},
 	 *   {@code extraPermissions}, {@code turnCopy}, {@code slotId} and
@@ -1221,7 +1292,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			sessionTranscripts, installCat, maximumConcurrency, List.copyOf(all), readOnlyEvidence, workspace,
 			sessionRequests, capacityWait, requestDepth, input, conversation, policyBound,
 			extraPermissions, turnCopy, continueAfterFailedTurn, slotId, resumeSlot, pluginInputs, resultProjectLinks,
-			authentication, readOnlyLinks, harnessHome, stubDirectory);
+			authentication, readOnlyLinks, harnessHome, stubDirectory, answerSchema);
 	}
 
 	/**

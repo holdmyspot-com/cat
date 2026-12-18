@@ -107,6 +107,24 @@ public final class CodexProcess implements HarnessProcess
 	public CodexProcess(Process process, HarnessRunnerScope scope, boolean verifyCatHookDelivery,
 		HarnessSessionTranscripts transcripts)
 	{
+		this(process, scope, verifyCatHookDelivery, transcripts, null);
+	}
+
+	/**
+	 * Wraps a started Codex app-server process whose turns hold their final answers to a JSON schema.
+	 *
+	 * @param process               the started Codex app-server process
+	 * @param scope                 services owned for this app-server lifetime
+	 * @param verifyCatHookDelivery whether CAT hook configuration and delegated-hook delivery must be verified
+	 * @param transcripts           copies the rollouts of the app-server's threads once it exits, or {@code null} if
+	 *                              the nested session keeps no session transcripts
+	 * @param answerSchema          the JSON schema that each turn's final answer follows, as JSON text, or
+	 *                              {@code null} if the answers follow no schema
+	 * @throws NullPointerException if {@code process} or {@code scope} are null
+	 */
+	public CodexProcess(Process process, HarnessRunnerScope scope, boolean verifyCatHookDelivery,
+		HarnessSessionTranscripts transcripts, String answerSchema)
+	{
 		requireThat(process, "process").isNotNull();
 		requireThat(scope, "scope").isNotNull();
 		this.process = process;

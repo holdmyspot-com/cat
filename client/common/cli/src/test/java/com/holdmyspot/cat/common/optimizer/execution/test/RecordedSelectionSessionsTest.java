@@ -194,6 +194,43 @@ public final class RecordedSelectionSessionsTest
 	}
 
 	/**
+	 * A request that differs from a recorded one only in the schema that holds its answers runs, because a recorded
+	 * answer that its harness did not hold to the schema may be one that the schema refuses, and a restart replays each
+	 * of them.
+	 *
+	 * @throws IOException          if the test directory cannot be created
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void answerSchemaIsPartOfTheKey() throws IOException, InterruptedException
+	{
+		// Requirement: R-I220
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path journal = cleanup.add(Files.createTempDirectory("journal"));
+			AtomicInteger runs = new AtomicInteger();
+			RecordedSelectionSessions first = new RecordedSelectionSessions(json, Yielding.fileReplacer(), journal,
+				session -> completed("answer " + runs.incrementAndGet()));
+			SessionRequest free = request("Decide the assertion.");
+			SessionRequest held = free.withAnswerSchema("{\"type\":\"object\"}");
+			SessionRequest heldOtherwise = free.withAnswerSchema("{\"type\":\"object\",\"required\":[\"assertions\"]}");
+			first.run(free);
+			first.run(held);
+			first.run(heldOtherwise);
+			requireThat(runs.get(), "runs").isEqualTo(3);
+			RecordedSelectionSessions restarted = new RecordedSelectionSessions(json, Yielding.fileReplacer(),
+				journal, session ->
+				{
+					throw new AssertionError("A completed session ran again");
+				});
+			requireThat(responses(restarted.run(heldOtherwise)), "heldOtherwise").
+				isEqualTo(List.of(List.of("answer 3")));
+			requireThat(responses(restarted.run(held)), "held").isEqualTo(List.of(List.of("answer 2")));
+			requireThat(responses(restarted.run(free)), "free").isEqualTo(List.of(List.of("answer 1")));
+		}
+	}
+
+	/**
 	 * A restarted command replays an author session that took a correction turn as the corrected result, runs no author
 	 * session again, and reads the same trials as the run that stopped.
 	 *

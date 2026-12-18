@@ -45,11 +45,15 @@ import java.util.Optional;
  * @param turnObserver observes completed turns and may end a trial before its remaining turns
  * @param evidencePrompt renders the first turn with the paths offered by the runner, when it stages read-only evidence
  * @param pluginInputs the ordered trial plugin directories and any exact source identifiers; empty for other sessions
+ * @param answerSchema the JSON schema, as compact JSON text of one object, that the session's harness holds each
+ *   answer of the session to, so that the model cannot end a turn with an answer that the schema refuses; empty to
+ *   leave the answers free
  */
 public record SessionRequest(SessionRole role, Part part, Path source, List<String> turns, List<Path> readOnly,
 	Duration timeLimit, TrialProfile profile, WorkspaceFiles files,
 	Optional<FollowUp> followUp, boolean controlSource, ExtraPermissions extraPermissions,
-	Optional<TurnObserver> turnObserver, Optional<EvidencePrompt> evidencePrompt, List<TrialPluginInput> pluginInputs)
+	Optional<TurnObserver> turnObserver, Optional<EvidencePrompt> evidencePrompt, List<TrialPluginInput> pluginInputs,
+	Optional<String> answerSchema)
 {
 	/**
 	 * Creates a request whose workspace receives no files.
@@ -191,13 +195,15 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 	 * @param turnObserver observes completed trial turns
 	 * @param evidencePrompt the optional first turn whose evidence paths the runner supplies
 	 * @param pluginInputs the ordered trial plugin inputs
+	 * @param answerSchema the JSON schema that the session's harness holds each answer to, or empty for none
 	 * @throws NullPointerException if any argument is null
 	 * @throws IllegalArgumentException if {@code turns} is empty, if {@code timeLimit} is not positive, if an evaluator's
 	 *   {@code part} is not {@link Part#HELD_OUT}, if the {@code part} of a trial failure classifier, a prompt approach
 	 *   ranker, a prompt author, the contract author, an evaluator trials author, an assertion rewriter, an
 	 *   altered text author or an evaluator refusal analyst is not {@link Part#DEVELOPMENT}, if a session other than a
 	 *   trial or the contract author receives files, if a session other than a trial installs plugins, if a session
-	 *   other than a trial runs on the control source, or if {@code profile} does not name both a model and an effort
+	 *   other than a trial runs on the control source, if {@code profile} does not name both a model and an effort, or
+	 *   if {@code answerSchema} is blank
 	 */
 	public SessionRequest
 	{
@@ -225,6 +231,9 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 		requireThat(extraPermissions, "extraPermissions").isNotNull();
 		requireThat(turnObserver, "turnObserver").isNotNull();
 		requireThat(evidencePrompt, "evidencePrompt").isNotNull();
+		requireThat(answerSchema, "answerSchema").isNotNull();
+		if (answerSchema.isPresent())
+			requireThat(answerSchema.get(), "answerSchema").isNotBlank();
 		if (turnObserver.isPresent() && role != SessionRole.TRIAL)
 			throw new IllegalArgumentException("Only a trial session may end early");
 		if (role != SessionRole.TRIAL && role != SessionRole.CONTRACT_AUTHOR && !files.isEmpty())
@@ -236,6 +245,35 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 		turns = List.copyOf(turns);
 		pluginInputs = List.copyOf(pluginInputs);
 		readOnly = List.copyOf(readOnly);
+	}
+
+	/**
+	 * Creates a request that leaves the session's answers free.
+	 *
+	 * @param role the kind of work that the session performs
+	 * @param part the part of the contract whose content the session may read
+	 * @param source the directory that the session works in
+	 * @param turns the complete turn sequence, sent one turn at a time
+	 * @param readOnly paths that the session may read but never write, such as an evaluator's evidence
+	 * @param timeLimit how long the session may run before its remaining turns are abandoned
+	 * @param profile the model and reasoning effort that the session starts under
+	 * @param files the files that the workspace receives on top of {@code source} before the first turn
+	 * @param followUp chooses the turns to send after the last of {@code turns}
+	 * @param controlSource {@code true} if the session is a trial that runs on the control source
+	 * @param extraPermissions the writes and hosts that the session's commands need beyond what its harness needs
+	 * @param turnObserver observes completed trial turns
+	 * @param evidencePrompt the optional first turn whose evidence paths the runner supplies
+	 * @param pluginInputs the ordered trial plugin inputs
+	 * @throws NullPointerException if any argument is null
+	 * @throws IllegalArgumentException if the arguments are not a valid request, as the canonical constructor reports
+	 */
+	public SessionRequest(SessionRole role, Part part, Path source, List<String> turns, List<Path> readOnly,
+		Duration timeLimit, TrialProfile profile, WorkspaceFiles files, Optional<FollowUp> followUp,
+		boolean controlSource, ExtraPermissions extraPermissions, Optional<TurnObserver> turnObserver,
+		Optional<EvidencePrompt> evidencePrompt, List<TrialPluginInput> pluginInputs)
+	{
+		this(role, part, source, turns, readOnly, timeLimit, profile, files, followUp, controlSource, extraPermissions,
+			turnObserver, evidencePrompt, pluginInputs, Optional.empty());
 	}
 
 	/** Creates a request with exact trial plugin inputs and default extra permissions. */
@@ -286,7 +324,7 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 	public SessionRequest withExtraPermissions(ExtraPermissions permissions)
 	{
 		return new SessionRequest(role, part, source, turns, readOnly, timeLimit, profile, files, followUp,
-			controlSource, permissions, turnObserver, evidencePrompt, pluginInputs);
+			controlSource, permissions, turnObserver, evidencePrompt, pluginInputs, answerSchema);
 	}
 
 	/**
@@ -300,7 +338,7 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 	{
 		requireThat(next, "next").isNotNull();
 		return new SessionRequest(role, part, source, turns, readOnly, timeLimit, profile, files, Optional.of(next),
-			controlSource, extraPermissions, turnObserver, evidencePrompt, pluginInputs);
+			controlSource, extraPermissions, turnObserver, evidencePrompt, pluginInputs, answerSchema);
 	}
 
 	/**
@@ -313,14 +351,14 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 	public SessionRequest withProfile(TrialProfile selectedProfile)
 	{
 		return new SessionRequest(role, part, source, turns, readOnly, timeLimit, selectedProfile, files, followUp,
-			controlSource, extraPermissions, turnObserver, evidencePrompt, pluginInputs);
+			controlSource, extraPermissions, turnObserver, evidencePrompt, pluginInputs, answerSchema);
 	}
 
 	/** Returns this request with a completed-turn observer. */
 	public SessionRequest withTurnObserver(TurnObserver observer)
 	{
 		return new SessionRequest(role, part, source, turns, readOnly, timeLimit, profile, files, followUp,
-			controlSource, extraPermissions, Optional.of(observer), evidencePrompt, pluginInputs);
+			controlSource, extraPermissions, Optional.of(observer), evidencePrompt, pluginInputs, answerSchema);
 	}
 
 	/**
@@ -333,7 +371,22 @@ public record SessionRequest(SessionRole role, Part part, Path source, List<Stri
 	public SessionRequest withEvidencePrompt(EvidencePrompt prompt)
 	{
 		return new SessionRequest(role, part, source, turns, readOnly, timeLimit, profile, files, followUp,
-			controlSource, extraPermissions, turnObserver, Optional.of(prompt), pluginInputs);
+			controlSource, extraPermissions, turnObserver, Optional.of(prompt), pluginInputs, answerSchema);
+	}
+
+	/**
+	 * Returns this request with a JSON schema that the session's harness holds each answer of the session to.
+	 *
+	 * @param schema the schema, as compact JSON text of one object
+	 * @return the updated request
+	 * @throws NullPointerException     if {@code schema} is null
+	 * @throws IllegalArgumentException if {@code schema} is blank
+	 */
+	public SessionRequest withAnswerSchema(String schema)
+	{
+		requireThat(schema, "schema").isNotBlank();
+		return new SessionRequest(role, part, source, turns, readOnly, timeLimit, profile, files, followUp,
+			controlSource, extraPermissions, turnObserver, evidencePrompt, pluginInputs, Optional.of(schema));
 	}
 
 	/**

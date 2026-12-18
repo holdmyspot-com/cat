@@ -51,4 +51,28 @@ public final class SchemaValidatorTest
 		requireThat(violations, "violations").size().isEqualTo(1);
 		requireThat(violations.getFirst(), "violation").startsWith("$").contains("at most 2").contains("3");
 	}
+
+	/**
+	 * Verifies that a value that matches one branch of {@code anyOf} is valid, and that a value that matches none is
+	 * one violation at its location, which names the violation of each branch.
+	 */
+	@Test
+	public void anyOfAcceptsOneMatchingBranch()
+	{
+		// Requirement: R-I220
+		SchemaValidator validator = new SchemaValidator(json.readTree("""
+			{"type": "object", "properties": {"item": {"anyOf": [
+				{"type": "object", "properties": {"verdict": {"enum": ["pass"]}, "behavior": {"type": "null"}}},
+				{"type": "object", "properties": {"verdict": {"enum": ["fail"]}, "behavior": {"type": "string"}}}
+			]}}}"""));
+		requireThat(validator.violations(json.readTree("""
+			{"item": {"verdict": "pass", "behavior": null}}""")), "pass").isEmpty();
+		requireThat(validator.violations(json.readTree("""
+			{"item": {"verdict": "fail", "behavior": "lost"}}""")), "fail").isEmpty();
+		List<String> violations = validator.violations(json.readTree("""
+			{"item": {"verdict": "fail", "behavior": null}}"""));
+		requireThat(violations, "violations").size().isEqualTo(1);
+		requireThat(violations.getFirst(), "violation").startsWith("$.item:").contains("$.item.verdict").
+			contains("$.item.behavior");
+	}
 }

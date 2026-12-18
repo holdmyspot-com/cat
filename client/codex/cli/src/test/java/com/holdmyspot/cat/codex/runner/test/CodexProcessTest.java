@@ -416,6 +416,43 @@ public final class CodexProcessTest
 	}
 
 	/**
+	 * Verifies that a process whose answers follow a schema sends it as each {@code turn/start}'s
+	 * {@code outputSchema}, which codex-cli holds the turn's final answer to, and that a process without one sends
+	 * none.
+	 *
+	 * @throws IOException if a turn fails
+	 */
+	@Test(timeOut = 10_000)
+	public void sendsAnswerSchemaWithEachTurn() throws IOException
+	{
+		// Requirement: R-I220
+		String schema = "{\"type\":\"object\",\"properties\":{\"verdict\":{\"type\":\"string\",\"enum\":[\"pass\"]}}," +
+			"\"required\":[\"verdict\"],\"additionalProperties\":false}";
+		AppServer held = new AppServer(id -> List.of(turnStarted(id),
+			agentMessage(ROOT_THREAD, "{\"verdict\":\"pass\"}"),
+			turnCompleted(ROOT_THREAD, ROOT_TURN, "completed")), NO_ANSWER);
+		try (CodexProcess process = new CodexProcess(held.process, new TestHarnessRunnerScope(), false, null, schema))
+		{
+			process.initialize(PROJECT, "", "", "");
+			process.sendTurn("Give the verdict.");
+
+			JsonMapper json = JsonMapper.builder().build();
+			requireThat(held.requests("turn/start").getFirst().path("outputSchema"), "outputSchema").
+				isEqualTo(json.readTree(schema));
+		}
+		AppServer free = new AppServer(id -> List.of(turnStarted(id),
+			agentMessage(ROOT_THREAD, "done"),
+			turnCompleted(ROOT_THREAD, ROOT_TURN, "completed")), NO_ANSWER);
+		try (CodexProcess process = new CodexProcess(free.process, new TestHarnessRunnerScope(), false, null))
+		{
+			process.initialize(PROJECT, "", "", "");
+			process.sendTurn("Run the trial.");
+
+			requireThat(free.requests("turn/start").getFirst().has("outputSchema"), "freeHasSchema").isFalse();
+		}
+	}
+
+	/**
 	 * Verifies that a process that continues a recorded thread asks Codex to resume that thread instead of starting
 	 * one, reports the thread that Codex resumed as its session, and runs its turns in it.
 	 *
