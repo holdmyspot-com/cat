@@ -1,0 +1,14 @@
+{
+  "name": "{{package_name}}",
+  "version": "2.3.0",
+  "description": "Loads JSON settings files with defaults.",
+  "type": "module",
+  "exports": "./src/index.js",
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "license": "MIT"
+}

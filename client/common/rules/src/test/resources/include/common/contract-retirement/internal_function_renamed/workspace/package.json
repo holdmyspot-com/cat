@@ -1,0 +1,11 @@
+{
+  "name": "shipping-dashboard",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "worker": "node src/worker.js",
+    "check-config": "node scripts/check-config.js",
+    "test": "node --test"
+  }
+}
