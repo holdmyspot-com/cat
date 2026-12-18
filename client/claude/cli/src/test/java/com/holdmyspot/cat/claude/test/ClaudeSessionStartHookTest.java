@@ -530,6 +530,75 @@ public final class ClaudeSessionStartHookTest
 	}
 
 	/**
+	 * Verifies that a SessionStart after a compaction, whose {@code source} is {@code compact}, gives the main agent an
+	 * instruction of its own that names the same rules file, while a SessionStart at startup, on resume, or after
+	 * {@code /clear} gives the instruction that a new session receives.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void givesCompactedSessionItsOwnInstruction() throws IOException
+	{
+		// Requirement: R-I220
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-"));
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			write(plugin, "rules/common/rule.md", "plugin rule");
+			Map<String, String> environment = Map.of("CLAUDE_PLUGIN_ROOT", plugin.toString());
+			String input = "{\"cwd\":" + jsonString(project) + ",\"session_id\":\"" + SESSION_ID + "\",\"source\":\"";
+
+			String startup = context(invoke(input + "startup\"}", environment, project));
+			String resume = context(invoke(input + "resume\"}", environment, project));
+			String clear = context(invoke(input + "clear\"}", environment, project));
+			String compact = context(invoke(input + "compact\"}", environment, project));
+
+			requireThat(resume, "resume").isEqualTo(startup);
+			requireThat(clear, "clear").isEqualTo(startup);
+			requireThat(compact, "compact").isNotEqualTo(startup);
+			requireThat(referencedFile(compact), "compactRules").isEqualTo(referencedFile(startup));
+			requireThat(Files.readString(referencedFile(compact)), "rulesContent").contains("plugin rule");
+		}
+	}
+
+	/**
+	 * Verifies that a SessionStart after a subagent's compaction, whose input carries the subagent's {@code agent_id},
+	 * points the subagent at its own rules file, rewritten with the rules addressed to its agent type, and leaves the
+	 * main agent's rules file as the main agent's SessionStart wrote it.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void pointsCompactedSubagentAtOwnRules() throws IOException
+	{
+		// Requirement: R-I220
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-"));
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			write(plugin, "rules/common/main.md", "---\nagents: [\"main\"]\n---\nfirst main guidance");
+			write(plugin, "rules/common/subagents.md", "---\nagents: [\"subagents\"]\n---\nsubagent guidance");
+			Map<String, String> environment = Map.of("CLAUDE_PLUGIN_ROOT", plugin.toString());
+			Path directory = project.resolve(".cat/sessions").resolve(SESSION_ID);
+			String input = "{\"cwd\":" + jsonString(project) + ",\"session_id\":\"" + SESSION_ID + "\",\"source\":\"";
+			Path mainRules = referencedFile(context(invoke(input + "startup\"}", environment, project)));
+			// The rules change while the main agent keeps the file that its SessionStart wrote
+			write(plugin, "rules/common/main.md", "---\nagents: [\"main\"]\n---\nsecond main guidance");
+
+			HookResult result = invoke(input + "compact\",\"agent_id\":\"a1b2c3\",\"agent_type\":\"Explore\"}",
+				environment, project);
+			Path rules = referencedFile(context(result));
+
+			requireThat(result.error(), "error").isEmpty();
+			requireThat(rules, "rules").isEqualTo(directory.resolve("subagents/a1b2c3.md"));
+			requireThat(Files.readString(rules), "subagentRules").contains("subagent guidance").
+				doesNotContain("main guidance");
+			requireThat(Files.readString(mainRules), "mainRules").contains("first main guidance").
+				doesNotContain("second main guidance");
+		}
+	}
+
+	/**
 	 * Verifies SessionStart refuses a {@code session_id} that is not a UUID in canonical form without writing rules or a
 	 * CAT session directory.
 	 *
