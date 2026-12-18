@@ -150,17 +150,30 @@ public final class DriverOptionsTest
 	}
 
 	/**
-	 * Verifies that a login check needs only the artifact and the home folder, and starts no session.
+	 * Verifies that a login check needs only the artifact, the home folder and the project that sessions would start
+	 * in, and starts no session.
 	 */
 	@Test
-	public void loginCheckNeedsNoInput()
+	public void loginCheckNeedsNoContract()
 	{
 		// Requirement: R-I217
 		DriverOptions options = DriverOptions.parse(List.of("--check-login", "--artifact", "artifact", "--home",
-			"home"));
+			"home", "--project", "project"));
 		requireThat(options.checkLogin(), "checkLogin").isTrue();
 		requireThat(options.paid(), "paid").isFalse();
 		requireThat(options.sessions(), "sessions").isEqualTo(0);
+	}
+
+	/**
+	 * Verifies that a login check is refused without the project, because the home folder cannot be the folder that
+	 * the harness's scope opens.
+	 */
+	@Test
+	public void loginCheckNeedsProject()
+	{
+		// Requirement: R-I217
+		requireThat(refusal(List.of("--check-login", "--artifact", "artifact", "--home", "home")), "message").
+			contains("--project");
 	}
 
 	/**
