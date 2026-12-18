@@ -2,8 +2,10 @@ package com.holdmyspot.cat.common.optimizer.measurement.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import org.testng.annotations.Test;
 
 /**
@@ -196,6 +198,22 @@ public final class DriverOptionsTest
 		// Requirement: R-I217
 		requireThat(refusal(List.of("--check-login", "--artifact", "artifact", "--home", "home")), "message").
 			contains("--project");
+	}
+
+	/**
+	 * Verifies that a run may name the request directory of the session whose request server starts its sessions, and
+	 * that a run that names none has none.
+	 */
+	@Test
+	public void requestDirectoryIsOptional()
+	{
+		// Requirement: R-I220
+		List<String> arguments = base();
+		arguments.addAll(List.of("--max-sessions", "2"));
+		requireThat(DriverOptions.parse(arguments).requests(), "requests").isEmpty();
+		arguments.addAll(List.of("--requests", "requests"));
+		requireThat(DriverOptions.parse(arguments).requests().map(Path::getFileName), "requests").
+			isEqualTo(Optional.of(Path.of("requests")));
 	}
 
 	/**

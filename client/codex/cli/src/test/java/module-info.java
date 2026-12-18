@@ -12,6 +12,7 @@ module com.holdmyspot.cat.codex.cli.test
 	requires tools.jackson.dataformat.toml;
 	requires org.testng;
 
+	exports com.holdmyspot.cat.codex.measurement.test to org.testng;
 	exports com.holdmyspot.cat.codex.optimizer.test to org.testng;
 	exports com.holdmyspot.cat.codex.policy.test to org.testng;
 	exports com.holdmyspot.cat.codex.runner.test to org.testng;
