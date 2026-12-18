@@ -7,8 +7,8 @@ import java.util.List;
 import org.testng.annotations.Test;
 
 /**
- * Tests {@link DriverOptions}, which keeps a driver from starting a paid session without an explicit flag and a
- * numeric limit.
+ * Tests {@link DriverOptions}, which keeps a driver from starting more real sessions than a numeric limit, and from
+ * starting any session when it replays recorded answers.
  */
 public final class DriverOptionsTest
 {
@@ -51,13 +51,26 @@ public final class DriverOptionsTest
 	}
 
 	/**
-	 * Verifies that a run without {@code --paid} is a dry run that needs recorded answers to replay.
+	 * Verifies that a run starts real sessions by default, bounded by its limit.
 	 */
 	@Test
-	public void dryRunNeedsReplay()
+	public void realSessionsByDefault()
 	{
 		// Requirement: R-I217
-		requireThat(refusal(base()), "message").contains("--replay");
+		List<String> arguments = base();
+		arguments.addAll(List.of("--max-sessions", "2"));
+		DriverOptions options = DriverOptions.parse(arguments);
+		requireThat(options.paid(), "paid").isTrue();
+		requireThat(options.sessions(), "sessions").isEqualTo(2);
+	}
+
+	/**
+	 * Verifies that a run with recorded answers replays them and starts no session.
+	 */
+	@Test
+	public void replayStartsNoSession()
+	{
+		// Requirement: R-I217
 		List<String> arguments = base();
 		arguments.addAll(List.of("--replay", "answer.json"));
 		DriverOptions options = DriverOptions.parse(arguments);
@@ -66,26 +79,24 @@ public final class DriverOptionsTest
 	}
 
 	/**
-	 * Verifies that {@code --paid} without a limit is refused.
+	 * Verifies that a run of real sessions without a limit is refused.
 	 */
 	@Test
-	public void paidNeedsLimit()
+	public void realSessionsNeedLimit()
 	{
 		// Requirement: R-I217
-		List<String> arguments = base();
-		arguments.add("--paid");
-		requireThat(refusal(arguments), "message").contains("--max-sessions");
+		requireThat(refusal(base()), "message").contains("--max-sessions");
 	}
 
 	/**
 	 * Verifies that a limit that is not a whole number is refused.
 	 */
 	@Test
-	public void paidLimitIsNumeric()
+	public void limitIsNumeric()
 	{
 		// Requirement: R-I217
 		List<String> arguments = base();
-		arguments.addAll(List.of("--paid", "--max-sessions", "ten"));
+		arguments.addAll(List.of("--max-sessions", "ten"));
 		requireThat(refusal(arguments), "message").contains("--max-sessions");
 	}
 
@@ -93,49 +104,48 @@ public final class DriverOptionsTest
 	 * Verifies that a limit below one is refused.
 	 */
 	@Test
-	public void paidLimitIsPositive()
+	public void limitIsPositive()
 	{
 		// Requirement: R-I217
 		List<String> arguments = base();
-		arguments.addAll(List.of("--paid", "--max-sessions", "0"));
+		arguments.addAll(List.of("--max-sessions", "0"));
 		requireThat(refusal(arguments), "message").contains("--max-sessions");
 	}
 
 	/**
-	 * Verifies that a paid run refuses recorded answers, so that no run mixes real and replayed sessions.
+	 * Verifies that a limit is refused with recorded answers, so that no run mixes real and replayed sessions.
 	 */
 	@Test
-	public void paidRefusesReplay()
+	public void replayRefusesLimit()
 	{
 		// Requirement: R-I217
 		List<String> arguments = base();
-		arguments.addAll(List.of("--paid", "--max-sessions", "4", "--replay", "answer.json"));
+		arguments.addAll(List.of("--max-sessions", "4", "--replay", "answer.json"));
 		requireThat(refusal(arguments), "message").contains("--replay");
 	}
 
 	/**
-	 * Verifies that a paid run of more sessions than its limit is refused before any session starts.
+	 * Verifies that a run of more sessions than its limit is refused before any session starts.
 	 */
 	@Test
-	public void paidRunWithinLimit()
+	public void runWithinLimit()
 	{
 		// Requirement: R-I217
 		List<String> arguments = base();
-		arguments.addAll(List.of("--paid", "--max-sessions", "1"));
+		arguments.addAll(List.of("--max-sessions", "1"));
 		requireThat(refusal(arguments), "message").contains("--max-sessions");
 	}
 
 	/**
-	 * Verifies that the paid sessions that the work folder already records count against the limit.
+	 * Verifies that the real sessions that the work folder already records count against the limit.
 	 */
 	@Test
 	public void earlierSessionsCount()
 	{
 		// Requirement: R-I217
 		List<String> arguments = base();
-		arguments.addAll(List.of("--paid", "--max-sessions", "4"));
+		arguments.addAll(List.of("--max-sessions", "4"));
 		DriverOptions options = DriverOptions.parse(arguments);
-		requireThat(options.paid(), "paid").isTrue();
 		options.requireBudget(2);
 		try
 		{
@@ -147,6 +157,18 @@ public final class DriverOptionsTest
 			return;
 		}
 		throw new AssertionError("Five sessions were allowed under a limit of four");
+	}
+
+	/**
+	 * Verifies that {@code --paid} is refused as an unknown option, because real sessions need no flag.
+	 */
+	@Test
+	public void paidFlagIsUnknown()
+	{
+		// Requirement: R-I217
+		List<String> arguments = base();
+		arguments.addAll(List.of("--paid", "--max-sessions", "4"));
+		requireThat(refusal(arguments), "message").contains("--paid");
 	}
 
 	/**
