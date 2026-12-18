@@ -2,8 +2,8 @@
 
 ## Design Goals
 
-- Preserve precise failure semantics at intentional error boundaries while giving callers the most specific safely
-	diagnosed cause and actionable recovery guidance.
+- Preserve precise failure semantics at intentional error boundaries, so that no caller takes a failure for an ordinary
+	result, while giving callers the most specific safely diagnosed cause and actionable recovery guidance.
 - Report a check or measurement that cannot run as not run, with its reason, so that no reader or later run takes it for
 	a pass, and report its handling as an open decision when the design leaves it unspecified.
 
@@ -12,6 +12,12 @@
 Use the most specific practical error type when raising, catching, or declaring failures. Avoid broad catches; handle or
 transform a failure only at an intentional error boundary. Treat internal invariants as development-time checks, not
 ordinary operational failures.
+
+Do not turn a failure into a result that the caller would use as the operation's ordinary result, such as `null`, an
+empty value, zero or a default. Raise the failure, or return a result that the language or API defines as a failure
+and that the caller must inspect, such as an error value. Return an empty or absent result only when absence is an
+ordinary outcome that the operation documents, such as a lookup that found nothing, even when the call that it makes
+reports that absence by throwing.
 
 Derive a diagnostic from the exact failed predicate and its observable input, not from an inferred explanation of why
 the predicate exists. State an invalid condition that a reader can verify from the supplied value. Before finalizing a
