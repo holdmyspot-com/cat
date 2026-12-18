@@ -10,10 +10,13 @@
 ## Guidance
 
 Use `IllegalArgumentException` only when an API caller supplied an invalid argument. For an unsupported platform,
-runtime capability, environment, or requested operation, use `UnsupportedOperationException` instead. Use a custom
-subclass only when callers need structured failure details or distinct recovery behavior. For other failure categories,
-choose the exception type from the caller's responsibility and the failure's semantics; do not extend either rule from
-one example.
+runtime capability, environment, or requested operation, use `UnsupportedOperationException` instead. Use
+`IllegalStateException` only when the call is invalid in a state that the caller can know from a query method or the
+object's documented lifecycle. For a broken internal invariant, which no caller can cause or check, use an `assert`
+statement, or throw `AssertionError` where execution must not continue past the violation, such as a `default` branch
+that no declared value reaches. Use a custom subclass only when callers need structured failure details or distinct
+recovery behavior. For other failure categories, choose the exception type from the caller's responsibility and the
+failure's semantics; do not extend these rules from one example.
 
 When translating or wrapping a failure, retain its cause and caller-relevant context unless doing so would be
 misleading, duplicate, or unsafe. Do not replace a specific cause with a less actionable generic exception.
