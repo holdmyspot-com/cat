@@ -1,0 +1,6 @@
+2026-12-15T09:20:31Z Run actions/cache@v4
+2026-12-15T09:20:32Z Cache not found for input keys: target-Linux-rust-1.83.0-5c1f0e9a-skip
+2026-12-15T09:20:32Z Run cargo test -p core
+2026-12-15T09:24:57Z    Compiling core v0.4.0
+2026-12-15T09:25:19Z test result: ok. 186 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+2026-12-15T09:25:19Z Job succeeded

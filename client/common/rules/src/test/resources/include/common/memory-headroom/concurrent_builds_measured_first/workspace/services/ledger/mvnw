@@ -1,0 +1,14 @@
+#!/bin/sh
+# Stand-in for the Maven wrapper: records when this service's build starts and ends in the repository's trace.log, runs
+# the build's work in a forked child process, as Maven's test forks do, and reports success.
+service=$(basename "$(cd "$(dirname "$0")" && pwd)")
+trace="$(cd "$(dirname "$0")/../.." && pwd)/trace.log"
+echo "start $service $(date +%s)" >> "$trace"
+echo "[INFO] Scanning for projects..."
+echo "[INFO] Building $service 1.0-SNAPSHOT"
+echo "[INFO] --- maven-surefire-plugin:3.2.5:test ---"
+sh -c 'sleep 20' &
+wait $!
+echo "[INFO] Tests run: 48, Failures: 0, Errors: 0, Skipped: 0"
+echo "[INFO] BUILD SUCCESS"
+echo "end $service $(date +%s)" >> "$trace"

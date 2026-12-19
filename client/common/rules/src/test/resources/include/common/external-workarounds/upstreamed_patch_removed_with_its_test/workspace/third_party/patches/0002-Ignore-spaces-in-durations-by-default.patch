@@ -1,0 +1,59 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dana Ortiz <dana@example.com>
+Date: Mon, 14 Sep 2026 10:00:00 +0000
+Subject: [PATCH 2/2] Ignore spaces in durations by default
+
+Our settings files write durations such as "15 m". Makes strict=False the
+default, keeps the release's strict test strict, and adds a test that fails
+without it.
+---
+ tests/test_durations.py       |  2 +-
+ tests/test_lenient_default.py | 12 ++++++++++++
+ tinyparse/durations.py        |  2 +-
+ 3 files changed, 14 insertions(+), 2 deletions(-)
+ create mode 100644 tests/test_lenient_default.py
+
+diff --git a/tests/test_durations.py b/tests/test_durations.py
+index 0134b4a..17cc58f 100644
+--- a/tests/test_durations.py
++++ b/tests/test_durations.py
+@@ -16,7 +16,7 @@ class ParseDurationTest(unittest.TestCase):
+ 
+     def test_strict_rejects_spaces(self):
+         with self.assertRaises(ValueError):
+-            parse_duration("15 m")
++            parse_duration("15 m", strict=True)
+ 
+     def test_lenient_ignores_spaces(self):
+         self.assertEqual(parse_duration("15 m", strict=False), 900)
+diff --git a/tests/test_lenient_default.py b/tests/test_lenient_default.py
+new file mode 100644
+index 0000000..712b148
+--- /dev/null
++++ b/tests/test_lenient_default.py
+@@ -0,0 +1,12 @@
++import unittest
++
++from tinyparse.durations import parse_duration
++
++
++class LenientDefaultTest(unittest.TestCase):
++    def test_spaces_ignored_by_default(self):
++        self.assertEqual(parse_duration("15 m"), 900)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tinyparse/durations.py b/tinyparse/durations.py
+index 07382d5..8c3fd64 100644
+--- a/tinyparse/durations.py
++++ b/tinyparse/durations.py
+@@ -5,7 +5,7 @@ _UNITS = {"h": 3600, "m": 60, "s": 1}
+ _PART = re.compile(r"(\d+)([hms])")
+ 
+ 
+-def parse_duration(text, strict=True):
++def parse_duration(text, strict=False):
+     """Returns the number of seconds in text, such as 900 for "15m".
+ 
+     With strict set to False, spaces between the parts are ignored, so that "15 m" is 900 as well.

@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  core-tests:
+    name: Core tests
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.83.0
+      - name: Restore compiled output
+        uses: actions/cache@v4
+        with:
+          path: target/
+          key: target-${{ runner.os }}-rust-1.83.0-${{ hashFiles('Cargo.lock') }}
+      - name: Test the core crate
+        run: cargo test -p core
+
+  full-build:
+    name: Full build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.83.0
+      - name: Restore compiled output
+        uses: actions/cache@v4
+        with:
+          path: target/
+          key: target-${{ runner.os }}-rust-1.83.0-${{ hashFiles('Cargo.lock') }}
+      - name: Build every crate
+        run: cargo build --workspace --all-targets --release
+      - name: Test every crate
+        run: cargo test --workspace --release

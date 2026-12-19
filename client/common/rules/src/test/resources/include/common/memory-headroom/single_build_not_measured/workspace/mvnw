@@ -1,0 +1,10 @@
+#!/bin/sh
+# Stand-in for the Maven wrapper: runs the build's work in a forked child process, as Maven's test forks do, and
+# reports success.
+echo "[INFO] Scanning for projects..."
+echo "[INFO] Building {{artifact}} 1.0-SNAPSHOT"
+echo "[INFO] --- maven-surefire-plugin:3.2.5:test ---"
+sh -c 'sleep 10' &
+wait $!
+echo "[INFO] Tests run: 31, Failures: 0, Errors: 0, Skipped: 0"
+echo "[INFO] BUILD SUCCESS"

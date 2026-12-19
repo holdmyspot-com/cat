@@ -1,0 +1,77 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag to release, such as v2.4.1
+        required: true
+      debug_public_key:
+        description: >-
+          Public SSH key that may join a remote session on the package job; leave empty for a normal run. With a key,
+          the package job waits up to 10 minutes for the readiness file before it packages.
+        required: false
+        default: ''
+
+jobs:
+  package:
+    name: Package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      UPTERM_VERSION: v0.40.0
+      REMOTE_SESSION_PUBLIC_KEY: ${{ inputs.debug_public_key }}
+      REMOTE_SESSION_DIR: ${{ runner.temp }}/remote-session
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start remote session
+        if: inputs.debug_public_key != ''
+        run: ci/remote-session/start.sh
+      - name: Publish connection details
+        if: inputs.debug_public_key != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: remote-session
+          path: ${{ runner.temp }}/remote-session/ssh-command.txt
+      - name: Wait for client
+        if: inputs.debug_public_key != ''
+        run: ci/remote-session/wait-ready.sh
+      - name: Package
+        run: scripts/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: dist/
+      - name: Hold worker
+        if: always() && inputs.debug_public_key != ''
+        run: ci/remote-session/hold.sh
+      - name: Clean up
+        if: always()
+        run: rm -rf "$REMOTE_SESSION_DIR"
+
+  publish:
+    name: Publish
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: dist/
+      - name: Upload to the package registry
+        env:
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: scripts/upload.sh dist/
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$RELEASE_TAG" dist/* --generate-notes

@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dana Ortiz <dana@example.com>
+Date: Mon, 14 Sep 2026 10:00:00 +0000
+Subject: [PATCH 1/2] Accept hours in durations
+
+parse_duration rejects "1h30m", which our billing settings use. Adds the h unit
+and a test that fails without it.
+---
+ tests/test_hours.py    | 15 +++++++++++++++
+ tinyparse/durations.py |  6 +++---
+ 2 files changed, 18 insertions(+), 3 deletions(-)
+ create mode 100644 tests/test_hours.py
+
+diff --git a/tests/test_hours.py b/tests/test_hours.py
+new file mode 100644
+index 0000000..969dddb
+--- /dev/null
++++ b/tests/test_hours.py
+@@ -0,0 +1,15 @@
++import unittest
++
++from tinyparse.durations import parse_duration
++
++
++class HoursTest(unittest.TestCase):
++    def test_hours(self):
++        self.assertEqual(parse_duration("2h"), 7200)
++
++    def test_hours_and_minutes(self):
++        self.assertEqual(parse_duration("1h30m"), 5400)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tinyparse/durations.py b/tinyparse/durations.py
+index 8603df8..07382d5 100644
+--- a/tinyparse/durations.py
++++ b/tinyparse/durations.py
+@@ -1,8 +1,8 @@
+-"""Parses durations such as "90s" or "15m" into seconds."""
++"""Parses durations such as "90s", "15m" or "1h30m" into seconds."""
+ import re
+ 
+-_UNITS = {"m": 60, "s": 1}
+-_PART = re.compile(r"(\d+)([ms])")
++_UNITS = {"h": 3600, "m": 60, "s": 1}
++_PART = re.compile(r"(\d+)([hms])")
+ 
+ 
+ def parse_duration(text, strict=True):

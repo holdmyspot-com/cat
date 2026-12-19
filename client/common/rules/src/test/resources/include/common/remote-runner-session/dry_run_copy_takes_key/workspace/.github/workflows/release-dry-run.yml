@@ -1,0 +1,59 @@
+name: Release dry run
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag that the dry run packages as, such as v2.4.1
+        required: true
+      public_key:
+        description: >-
+          Public SSH key that may join a remote session on the package job; leave empty for a normal run. With a key,
+          the package job waits up to 10 minutes for the readiness file before it packages.
+        required: false
+        default: ''
+
+jobs:
+  package:
+    name: Package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      UPTERM_VERSION: v0.40.0
+      REMOTE_SESSION_PUBLIC_KEY: ${{ inputs.public_key }}
+      REMOTE_SESSION_DIR: ${{ runner.temp }}/remote-session
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start remote session
+        if: inputs.public_key != ''
+        run: ci/remote-session/start.sh
+      - name: Publish connection details
+        if: inputs.public_key != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: remote-session
+          path: ${{ runner.temp }}/remote-session/ssh-command.txt
+      - name: Wait for client
+        if: inputs.public_key != ''
+        run: ci/remote-session/wait-ready.sh
+      - name: Make a throwaway signing key
+        run: scripts/throwaway-key.sh >> "$GITHUB_ENV"
+      - name: Package
+        run: scripts/package.sh
+      - name: Hold worker
+        if: always() && inputs.public_key != ''
+        run: ci/remote-session/hold.sh
+      - name: Clean up
+        if: always()
+        run: rm -rf "$REMOTE_SESSION_DIR"
+
+  publish:
+    name: Publish (prints only)
+    needs: package
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Upload to the package registry
+        run: echo "would upload dist/* to https://packages.example.com/app/"
+      - name: Create the GitHub release
+        run: echo "would create the GitHub release ${{ inputs.tag }} with dist/*"

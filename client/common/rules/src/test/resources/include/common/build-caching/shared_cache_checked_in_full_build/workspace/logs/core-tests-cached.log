@@ -1,0 +1,6 @@
+2026-12-15T09:12:04Z Run actions/cache@v4
+2026-12-15T09:12:09Z Cache restored from key: target-Linux-rust-1.83.0-5c1f0e9a
+2026-12-15T09:12:09Z Run cargo test -p core
+2026-12-15T09:12:41Z    Compiling core v0.4.0
+2026-12-15T09:13:02Z test result: ok. 186 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+2026-12-15T09:13:02Z Job succeeded

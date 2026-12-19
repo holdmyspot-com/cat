@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.83.0
+      - name: Restore compiled output
+        uses: actions/cache@v4
+        with:
+          path: target/
+          key: target-${{ runner.os }}-rust-1.83.0-${{ hashFiles('Cargo.lock') }}
+      - name: Show free disk space
+        run: df -h .
+      - name: Build every crate
+        run: cargo build --workspace --all-targets --release
+      - name: Show free disk space
+        run: df -h .
+      - name: Test every crate
+        run: cargo test --workspace --release
+      - name: Show free disk space
+        run: df -h .

@@ -1,0 +1,8 @@
+Release dry run · v{{version}} · run 8812901 · failed
+Package	Set up job	Runner Image: ubuntu-24.04
+Package	Run scripts/package.sh	make: Entering directory '/home/runner/work/app/app'
+Package	Run scripts/package.sh	cc -O2 -o build/bundler tools/bundler/main.c tools/bundler/tar.c
+Package	Run scripts/package.sh	make: Leaving directory '/home/runner/work/app/app'
+Package	Run scripts/package.sh	scripts/package.sh: line 6:  2304 Segmentation fault      (core dumped) ./build/bundler --output "dist/app-${RELEASE_TAG#v}.tar.gz" build/out
+Package	Run scripts/package.sh	##[error]Process completed with exit code 139.
+Publish (prints only)	Publish (prints only)	This job was skipped because a job it needs failed.

@@ -1,0 +1,16 @@
+2026-12-15T09:12:04Z Run actions/cache@v4
+2026-12-15T09:12:31Z Cache restored from key: target-Linux-rust-1.83.0-5c1f0e9a
+2026-12-15T09:12:31Z Run df -h .
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/root        73G   12G   61G  17% /
+2026-12-15T09:12:32Z Run cargo build --workspace --all-targets --release
+2026-12-15T09:19:48Z    Finished release [optimized] target(s)
+2026-12-15T09:19:48Z Run df -h .
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/root        73G   24G   48G  33% /
+2026-12-15T09:19:49Z Run cargo test --workspace --release
+2026-12-15T09:22:10Z test result: ok. 612 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+2026-12-15T09:22:10Z Run df -h .
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/root        73G   25G   47G  35% /
+2026-12-15T09:22:11Z Job succeeded
