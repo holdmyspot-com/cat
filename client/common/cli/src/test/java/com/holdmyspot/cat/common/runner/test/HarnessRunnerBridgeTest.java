@@ -39,7 +39,9 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
+import com.holdmyspot.cat.common.runner.AuthenticationOptions;
 import com.holdmyspot.cat.common.runner.Conversation;
 import com.holdmyspot.cat.common.runner.HarnessProcess;
 import com.holdmyspot.cat.common.runner.HarnessProcessResult;
@@ -474,6 +476,62 @@ public final class HarnessRunnerBridgeTest
 			requireThat(NestedSessionReceipt.read(json, receipt, project).rawResult(), "relocatedRawResult").
 				isEqualTo(nestedSession.directory().resolve("artifacts/bridge-transcript.jsonl"));
 		}
+	}
+
+	/**
+	 * Verifies that a bridge whose options ask to skip ignored files makes the manager's project copy leave them out,
+	 * and that a bridge whose options do not ask keeps them.
+	 *
+	 * @param skip whether the options ask to skip the ignored files
+	 * @throws IOException if the bridge or the fixture fails
+	 */
+	@Test(dataProvider = "skipGitignoredChoices")
+	public void optionsChooseIgnoredFileCopy(boolean skip) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			ScriptedProcess process = new ScriptedProcess(List.of(Turn.replies("done")), new ArrayList<>());
+			StringReader input = new StringReader("{\"type\":\"turn\",\"prompt\":\"first\"}\n" +
+				"{\"type\":\"complete\"}\n"))
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-results-"));
+			Path source = GitWorkTrees.create(cleanup.add(Files.createTempDirectory("cat-source-")));
+			Files.writeString(source.resolve(".gitignore"), "build/\n");
+			Files.createDirectories(source.resolve("build"));
+			Files.writeString(source.resolve("build/out.txt"), "output");
+			Files.writeString(source.resolve("Main.java"), "class Main {}");
+			NestedSessionManager manager = new NestedSessionManager(new FileLocks(), root, Clock.systemUTC(),
+				Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("harness");
+			HarnessRunnerOptions options = new HarnessRunnerOptions(root.resolve("artifact"), source, root, "model-a",
+				"effort-a", null, null, false, false, 1, List.of(), List.of(), null, 0, null, 0, null, null, null,
+				null, null, false, null, null, List.of(), null, AuthenticationOptions.DEFAULT, false, null, null, null,
+				skip);
+
+			HarnessRunnerBridge.serve(() ->
+			{
+				manager.copyProject(source, nestedSession);
+				return new LiveNestedSession(nestedSession, process, new TestHarnessRunnerScope());
+			}, manager, options, JsonMapper.builder().build(), Yielding.fileReplacer(), input, new StringWriter());
+
+			Path copy = nestedSession.directory().resolve("project");
+			requireThat(Files.exists(copy.resolve("build/out.txt")), "ignoredFileCopied").isEqualTo(!skip);
+			requireThat(Files.isRegularFile(copy.resolve("Main.java")), "sourceCopied").isTrue();
+		}
+	}
+
+	/**
+	 * Returns whether the options ask to skip the ignored files.
+	 *
+	 * @return the choices
+	 */
+	@DataProvider(name = "skipGitignoredChoices")
+	public Object[][] skipGitignoredChoices()
+	{
+		return new Object[][]
+			{
+				{false},
+				{true}
+			};
 	}
 
 	/**

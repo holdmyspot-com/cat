@@ -1,5 +1,6 @@
 package com.holdmyspot.cat.common.runner.test;
 
+import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
 import com.holdmyspot.cat.common.fakes.test.ProcessFolder;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.UndeletableDirectory;
@@ -1327,6 +1328,154 @@ public final class NestedSessionManagerTest
 	}
 
 	/**
+	 * Verifies that a project copy keeps the files that the project's Git ignore rules ignore unless the manager is
+	 * told to leave them out, because a project's trial may need an ignored fixture.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void copyProjectKeepsIgnoredFilesByDefault() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-"));
+			Path project = ignoringProject(cleanup, jvm);
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root, Clock.systemUTC(),
+				Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("harness");
+
+			manager.copyProject(project, nestedSession);
+
+			Path copy = nestedSession.directory().resolve("project");
+			requireThat(Files.isRegularFile(copy.resolve("build/out.txt")), "ignoredFolderFile").isTrue();
+			requireThat(Files.isRegularFile(copy.resolve("debug.log")), "ignoredFile").isTrue();
+			requireThat(Files.isRegularFile(copy.resolve(".gitignore")), "gitignore").isTrue();
+			requireThat(Files.isRegularFile(copy.resolve("src/Main.java")), "source").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that a project copy leaves out every file and folder that the project's Git ignore rules ignore when the
+	 * manager is told to, and keeps the ignore file itself and the files that are not ignored.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void copyProjectSkipsIgnoredFilesWhenAsked() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-"));
+			Path project = ignoringProject(cleanup, jvm);
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root, Clock.systemUTC(),
+				Yielding.fileReplacer());
+			manager.skipGitignored(true);
+			NestedSession nestedSession = manager.create("harness");
+
+			manager.copyProject(project, nestedSession);
+
+			Path copy = nestedSession.directory().resolve("project");
+			requireThat(Files.exists(copy.resolve("build")), "ignoredFolder").isFalse();
+			requireThat(Files.exists(copy.resolve("debug.log")), "ignoredFile").isFalse();
+			requireThat(Files.isRegularFile(copy.resolve(".gitignore")), "gitignore").isTrue();
+			requireThat(Files.isRegularFile(copy.resolve("src/Main.java")), "source").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that a manager that is told to leave out ignored files still does so after it returns a copy of itself
+	 * for a fixed slot.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void slotManagerKeepsSkippingIgnoredFiles() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-"));
+			Path project = ignoringProject(cleanup, jvm);
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root, Clock.systemUTC(),
+				Yielding.fileReplacer());
+			manager.skipGitignored(true);
+			NestedSessionManager inSlot = manager.withFixedSlotId("aaaa-bbbb").
+				withLaunchArguments(List.of("--read-only-links"));
+			NestedSession nestedSession = inSlot.create("harness");
+
+			inSlot.copyProject(project, nestedSession);
+
+			Path copy = nestedSession.directory().resolve("project");
+			requireThat(Files.exists(copy.resolve("build")), "ignoredFolder").isFalse();
+			requireThat(Files.isRegularFile(copy.resolve("src/Main.java")), "source").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that a project without Git metadata at its root has no ignore rules that apply to it, so the copy keeps
+	 * everything even when the manager is told to leave out ignored files.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void copyProjectOptionIgnoredOutsideGit() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-"));
+			Path project = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-project-"));
+			writeIgnoringFiles(project);
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root, Clock.systemUTC(),
+				Yielding.fileReplacer());
+			manager.skipGitignored(true);
+			NestedSession nestedSession = manager.create("harness");
+
+			manager.copyProject(project, nestedSession);
+
+			Path copy = nestedSession.directory().resolve("project");
+			requireThat(Files.isRegularFile(copy.resolve("build/out.txt")), "ignoredFolderFile").isTrue();
+			requireThat(Files.isRegularFile(copy.resolve("debug.log")), "ignoredFile").isTrue();
+			requireThat(Files.isRegularFile(copy.resolve(".gitignore")), "gitignore").isTrue();
+			requireThat(Files.isRegularFile(copy.resolve("src/Main.java")), "source").isTrue();
+		}
+	}
+
+	/**
+	 * Creates a Git work tree whose ignore file ignores a folder and a file that exist beside a source file.
+	 *
+	 * @param cleanup the cleanup that removes the work tree
+	 * @param jvm     the test's JVM scope
+	 * @return the work tree
+	 * @throws IOException if the work tree cannot be created
+	 */
+	private static Path ignoringProject(TemporaryDirectories cleanup, TestJvmScope jvm) throws IOException
+	{
+		Path project = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-project-"));
+		GitWorkTrees.create(project);
+		writeIgnoringFiles(project);
+		return project;
+	}
+
+	/**
+	 * Writes an ignore file that ignores {@code build/} and {@code *.log}, the files they ignore and a source file.
+	 *
+	 * @param project the project directory
+	 * @throws IOException if a file cannot be written
+	 */
+	private static void writeIgnoringFiles(Path project) throws IOException
+	{
+		Files.writeString(project.resolve(".gitignore"), "build/\n*.log\n");
+		Files.createDirectories(project.resolve("build"));
+		Files.writeString(project.resolve("build/out.txt"), "output");
+		Files.writeString(project.resolve("debug.log"), "log");
+		Files.createDirectories(project.resolve("src"));
+		Files.writeString(project.resolve("src/Main.java"), "class Main {}");
+	}
+
+	/**
 	 * Verifies that a project file that the sandbox has replaced with the null device, and an empty file that nobody may
 	 * write, which the sandbox leaves at an absent protected path while a command runs, are left out of the copy, and the
 	 * copy still succeeds with the other files, including an empty file that someone may write.
@@ -2422,6 +2571,40 @@ public final class NestedSessionManagerTest
 			String[] started = {"--project", "/source", "--model", "model-a"};
 			requireThat(List.of(NestedSessionLaunch.resumedArguments(json, harness, started)), "started").
 				isEqualTo(List.of(started));
+		}
+	}
+
+	/**
+	 * Verifies that a nested session records {@code --skip-gitignored} among the options that its start fixed, and that
+	 * a runner that continues the nested session cannot name it, because the project is not copied again.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void resumedRunnerCannotNameSkipGitignored() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-results-"));
+			List<String> fixed = List.of("--project", "/source", RunnerArguments.SKIP_GITIGNORED_OPTION);
+			List<String> start = new ArrayList<>(fixed);
+			start.addAll(List.of("--model", "model-a"));
+			String harness = "codex";
+			NestedSessionManager manager = new NestedSessionManager(new FileLocks(), root, Clock.systemUTC(),
+				Yielding.fileReplacer()).withFixedSlotId("s-1").
+				withLaunchArguments(NestedSessionLaunch.fixedArguments(start.toArray(String[]::new)));
+			NestedSession nestedSession = manager.create(harness);
+			requireThat(manager.launchArguments(nestedSession), "recordedArguments").isEqualTo(fixed);
+			JsonMapper json = JsonMapper.builder().build();
+			List<String> own = List.of("--results", root.toString(), "--slot-id", "s-1", "--resume-slot",
+				"5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90", "--model", "model-a", "--effort", "high");
+
+			List<String> skipping = new ArrayList<>(own);
+			skipping.add(RunnerArguments.SKIP_GITIGNORED_OPTION);
+			InvalidArgumentsException refused = expectThrows(InvalidArgumentsException.class,
+				() -> NestedSessionLaunch.resumedArguments(json, harness, skipping.toArray(String[]::new)));
+
+			requireThat(refused.getMessage(), "refused").contains(RunnerArguments.SKIP_GITIGNORED_OPTION);
 		}
 	}
 

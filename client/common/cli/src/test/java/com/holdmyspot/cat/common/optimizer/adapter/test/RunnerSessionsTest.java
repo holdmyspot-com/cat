@@ -840,6 +840,37 @@ public final class RunnerSessionsTest
 	}
 
 	/**
+	 * Verifies that every session that the optimizer starts asks its runner to leave the files that its project's Git
+	 * ignore rules ignore out of the session's copy of the project, because the optimizer's source project holds build
+	 * output and caches that a trial does not need.
+	 *
+	 * @throws IOException          if the fixture cannot be created
+	 * @throws InterruptedException if the test is interrupted
+	 * @throws ExecutionException   if a session fails
+	 * @throws TimeoutException     if a session does not finish
+	 */
+	@Test(timeOut = 120_000)
+	public void skipsIgnoredProjectFiles()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		try (TestJvmScope jvm = new TestJvmScope())
+		{
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-sessions-"));
+				Path source = Files.createDirectories(root.resolve("source"));
+				List<List<String>> arguments = new CopyOnWriteArrayList<>();
+				TestSessions sessions = port(jvm, root.resolve("results"), HarnessCapacity.unlimited(), Clock.systemUTC(),
+					arguments, List.of(Turn.replies("ok")));
+
+				await(sessions.start(request(source, List.of(), "go")));
+
+				requireThat(arguments.get(0), "options").contains(RunnerArguments.SKIP_GITIGNORED_OPTION);
+			}
+		}
+	}
+
+	/**
 	 * Verifies that a trial that runs on the control source passes the harness's control-source options and that
 	 * another trial does not.
 	 *

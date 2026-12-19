@@ -85,6 +85,10 @@ import tools.jackson.databind.json.JsonMapper;
  *   command search path that its runner gives it
  * @param answerSchema the file that holds the JSON schema that the session's harness holds each answer to, or
  *   {@code null} for a session whose answers are free
+ * @param skipGitignored indicates whether the copy of the project that the session works in leaves out every file and
+ *   folder that the project's Git ignore rules ignore. Without it, the copy keeps them, because a project's trial may
+ *   need an ignored fixture. A project without a {@code .git} entry at its root has no ignore rules, so the copy keeps
+ *   all of it.
  */
 public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFolder, String model, String effort,
 	Path output, Path receipt, boolean sessionTranscripts, boolean installCat, int maximumConcurrency,
@@ -93,7 +97,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	Path extraPermissions, Path turnCopy, boolean continueAfterFailedTurn,
 	String slotId, String resumeSlot, List<TrialPluginInput> pluginInputs, Path resultProjectLinks,
 	AuthenticationOptions authentication, boolean readOnlyLinks, Path harnessHome, String stubDirectory,
-	Path answerSchema)
+	Path answerSchema, boolean skipGitignored)
 {
 	/**
 	 * The reasoning effort that selects no reasoning, for every model. Each runner passes it to its harness as that
@@ -208,6 +212,60 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	}
 
 	/**
+	 * Creates launch options whose project copy keeps the files that Git ignores.
+	 *
+	 * @param artifact                the CAT artifact that the bridge runs
+	 * @param project                 the project that the session works in
+	 * @param resultsFolder           the absolute folder that holds the session's results
+	 * @param model                   the model
+	 * @param effort                  the reasoning effort
+	 * @param output                  the output file, or {@code null}
+	 * @param receipt                 the receipt file, or {@code null}
+	 * @param sessionTranscripts      whether the runner keeps session transcripts
+	 * @param installCat              whether the session installs CAT
+	 * @param maximumConcurrency      the most sessions that run at once
+	 * @param deniedReads             the absolute paths that the session must not read
+	 * @param readOnlyEvidence        the absolute paths that the session may read and never write
+	 * @param workspace               the workspace, or {@code null}
+	 * @param sessionRequests         the most sessions that the session may request
+	 * @param capacityWait            how long a launch waits for capacity, or {@code null}
+	 * @param requestDepth            how deep requested sessions may nest
+	 * @param input                   the input file, or {@code null}
+	 * @param conversation            the conversation file, or {@code null}
+	 * @param policyBound             the policy bound, or {@code null}
+	 * @param extraPermissions        the file of extra permissions, or {@code null}
+	 * @param turnCopy                the directory that receives a copy of each completed turn, or {@code null}
+	 * @param continueAfterFailedTurn whether the bridge keeps serving after a turn fails
+	 * @param slotId                  the nested session's slot identifier, or {@code null}
+	 * @param resumeSlot              the harness session that the runner continues, or {@code null}
+	 * @param pluginInputs            the trial plugin inputs
+	 * @param resultProjectLinks      the project directory whose link declarations the turn copy includes, or
+	 *                                {@code null}
+	 * @param authentication          the launch's choice of the source home
+	 * @param readOnlyLinks           whether every link of the project that leads outside it is read-only
+	 * @param harnessHome             the existing folder that the session uses as its harness home, or {@code null}
+	 * @param stubDirectory           the workspace directory of stub programs, or {@code null}
+	 * @param answerSchema            the file of the JSON schema that each answer must satisfy, or {@code null}
+	 * @throws NullPointerException     if a required argument is null, as the canonical constructor reports
+	 * @throws IllegalArgumentException if the arguments are not valid options, as the canonical constructor reports
+	 */
+	public HarnessRunnerOptions(Path artifact, Path project, Path resultsFolder, String model, String effort,
+		Path output, Path receipt, boolean sessionTranscripts, boolean installCat, int maximumConcurrency,
+		List<Path> deniedReads, List<Path> readOnlyEvidence, Path workspace, int sessionRequests,
+		Duration capacityWait, int requestDepth, Path input, Path conversation, Path policyBound,
+		Path extraPermissions, Path turnCopy, boolean continueAfterFailedTurn,
+		String slotId, String resumeSlot, List<TrialPluginInput> pluginInputs, Path resultProjectLinks,
+		AuthenticationOptions authentication, boolean readOnlyLinks, Path harnessHome, String stubDirectory,
+		Path answerSchema)
+	{
+		this(artifact, project, resultsFolder, model, effort, output, receipt, sessionTranscripts, installCat,
+			maximumConcurrency, deniedReads, readOnlyEvidence, workspace, sessionRequests, capacityWait, requestDepth,
+			input, conversation, policyBound, extraPermissions, turnCopy, continueAfterFailedTurn, slotId, resumeSlot,
+			pluginInputs, resultProjectLinks, authentication, readOnlyLinks, harnessHome, stubDirectory, answerSchema,
+			false);
+	}
+
+	/**
 	 * Parses the legacy {@code serve} bridge command while runners migrate to unprefixed bridge options.
 	 *
 	 * @param args the legacy command and its options
@@ -269,6 +327,12 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			if (option.equals(RunnerArguments.READ_ONLY_LINKS_OPTION))
 			{
 				options.readOnlyLinks = true;
+				index += 1;
+				continue;
+			}
+			if (option.equals(RunnerArguments.SKIP_GITIGNORED_OPTION))
+			{
+				options.skipGitignored = true;
 				index += 1;
 				continue;
 			}
@@ -471,7 +535,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			options.extraPermissions,
 			options.turnCopy, options.continueAfterFailedTurn, options.slotId, options.resumeSlot, options.plugins,
 			options.resultProjectLinks, authentication, options.readOnlyLinks, options.harnessHome,
-			options.stubDirectory, options.answerSchema);
+			options.stubDirectory, options.answerSchema, options.skipGitignored);
 	}
 
 	/**
@@ -1176,7 +1240,8 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		requireThat(launcherName, "launcherName").isNotBlank();
 		return "Usage: " + launcherName + " [--project <path>] [--results <path>] " +
 			"(--model <name> --effort <level> | --agent <name>) [--output <path>] [--receipt <path>] " +
-			"[--session-transcripts] [--install-cat] [--read-only-links] [--held-out] [--max-concurrency <1..16>] " +
+			"[--session-transcripts] [--install-cat] [--read-only-links] [--skip-gitignored] [--held-out] " +
+			"[--max-concurrency <1..16>] " +
 			"[--deny-read <path>]... [--read-only-evidence <path>]... [--workspace <path>] [--plugin <path>]... " +
 			"[--session-requests <count>] [--request-depth <levels>] [--input <file> | --conversation <folder>] " +
 			"[--capacity-wait <seconds>] [--extra-permissions <file>] [--slot-id <id>] [--harness-home <dir>] " +
@@ -1192,7 +1257,11 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			"whose programs the session puts first on its agent's command search path, so that a command of the agent " +
 			"runs a stub of that name. It requires --workspace." +
 			"\n--answer-schema <file>: a file that holds a JSON schema, which the harness holds each of the session's " +
-			"final answers to.";
+			"final answers to." +
+			"\n--skip-gitignored: leaves out of the session's copy of the project every file and folder that the " +
+			"project's Git ignore rules ignore. Without it, the copy keeps them. A project with no .git entry at its " +
+			"root has no ignore rules, so the option has no effect on it. A launch that continues a session with " +
+			"--resume-slot cannot name it, since the project is not copied again.";
 	}
 
 	/**
@@ -1236,6 +1305,8 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 	 * @param stubDirectory the directory of the workspace whose programs the session puts first on its agent's command
 	 *   search path, or {@code null}
 	 * @param answerSchema the file of the JSON schema that the session's harness holds each answer to, or {@code null}
+	 * @param skipGitignored whether the copy of the project leaves out the files and folders that the project's Git
+	 *   ignore rules ignore
 	 * @throws NullPointerException if any of the arguments are null, other than {@code output}, {@code receipt},
 	 *   {@code workspace}, {@code capacityWait}, {@code input}, {@code conversation}, {@code policyBound},
 	 *   {@code extraPermissions}, {@code turnCopy}, {@code slotId} and
@@ -1316,7 +1387,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			sessionTranscripts, installCat, maximumConcurrency, List.copyOf(all), readOnlyEvidence, workspace,
 			sessionRequests, capacityWait, requestDepth, input, conversation, policyBound,
 			extraPermissions, turnCopy, continueAfterFailedTurn, slotId, resumeSlot, pluginInputs, resultProjectLinks,
-			authentication, readOnlyLinks, harnessHome, stubDirectory, answerSchema);
+			authentication, readOnlyLinks, harnessHome, stubDirectory, answerSchema, skipGitignored);
 	}
 
 	/**
@@ -1428,6 +1499,7 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 		private boolean sessionTranscripts;
 		private boolean installCat;
 		private boolean readOnlyLinks;
+		private boolean skipGitignored;
 		private Path harnessHome;
 		private String stubDirectory;
 		private Path answerSchema;

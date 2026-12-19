@@ -126,6 +126,76 @@ public final class SessionRequestForwarderTest
 	}
 
 	/**
+	 * Verifies that a launch that names {@code --skip-gitignored} reaches the parent as a request that asks to leave
+	 * out ignored files, and that a launch that does not name it makes no such request.
+	 *
+	 * @param skip whether the launch names the option
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "skipGitignoredChoices")
+	public void forwardsSkipGitignored(boolean skip) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "forward-")).
+				toRealPath());
+			List<String> arguments = new ArrayList<>(List.of("--project", fixture.project.toString(), "--model",
+				"model-a", "--effort", "effort-a"));
+			if (skip)
+				arguments.add("--skip-gitignored");
+
+			int status = fixture.forward("harness-a", arguments.toArray(String[]::new), new StringReader(RECORDS),
+				new ByteArrayOutputStream(), "completed");
+
+			requireThat(status, "status").isEqualTo(0);
+			JsonNode request = JsonMapper.builder().build().readTree(fixture.entries.get("request.json"));
+			requireThat(request.has("skip_gitignored"), "skipGitignored").isEqualTo(skip);
+		}
+	}
+
+	/**
+	 * Supplies whether a launch asks to leave out ignored files.
+	 *
+	 * @return the choices
+	 */
+	@DataProvider(name = "skipGitignoredChoices")
+	public Object[][] skipGitignoredChoices()
+	{
+		return new Object[][]{{false}, {true}};
+	}
+
+	/**
+	 * Verifies that a launch that resumes a session and names {@code --skip-gitignored} is refused with the refusal
+	 * status before it packs a request, because the session's start copied the project and fixed the choice.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void refusesSkipGitignoredOnResume() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "forward-")).
+				toRealPath());
+			String[] arguments = {"--resume", "5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90", "--model", "model-a", "--effort",
+				"effort-a", "--skip-gitignored"};
+			StringWriter errors = new StringWriter();
+
+			int status = HarnessRunnerOptions.refusingInvalidArguments(() -> fixture.forward("harness-a", arguments,
+				new StringReader(RECORDS), new ByteArrayOutputStream(), "completed"), new PrintWriter(errors, true));
+
+			requireThat(status, "status").isEqualTo(HarnessRunnerOptions.REFUSED_LAUNCH_STATUS);
+			requireThat(errors.toString(), "errors").contains("fixed --skip-gitignored at its start");
+			try (Stream<Path> files = Files.list(fixture.requests))
+			{
+				requireThat(files.count(), "requests").isEqualTo(0);
+			}
+		}
+	}
+
+	/**
 	 * Verifies that a launch keeps waiting when the response exists but cannot be read yet, and returns the response
 	 * once
 	 * it can be read.

@@ -864,6 +864,52 @@ public final class SessionRequestBrokerTest
 	}
 
 	/**
+	 * Verifies that the broker asks the runner of a requested session to leave out the files that its project's Git
+	 * ignore rules ignore only when the request asks for it.
+	 *
+	 * @param skip whether the request asks to leave out the ignored files
+	 * @throws IOException if fixture or broker I/O fails
+	 */
+	@Test(timeOut = 30_000, dataProvider = "skipGitignoredChoices")
+	public void passesSkipGitignoredToRunner(boolean skip) throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			List<List<String>> arguments = new CopyOnWriteArrayList<>();
+			AtomicReference<FakeHarnessCli> child = new AtomicReference<>();
+			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
+				fixture.options, (_, options, _) ->
+				{
+					arguments.add(List.copyOf(options));
+					FakeHarnessCli process = new FakeHarnessCli(exitOnCompleteRecord(fixture.json, child), 0);
+					child.set(process);
+					return process;
+				}))
+			{
+				ObjectNode request = fixture.document();
+				if (skip)
+					request.put("skip_gitignored", true);
+				fixture.writeRequest("skip", request);
+				broker.scan();
+				fixture.await("skip");
+			}
+			requireThat(arguments, "arguments").size().isEqualTo(1);
+			requireThat(arguments.get(0).contains("--skip-gitignored"), "skipping").isEqualTo(skip);
+		}
+	}
+
+	/**
+	 * Supplies whether a request asks to leave out the ignored files.
+	 *
+	 * @return the choices
+	 */
+	@DataProvider(name = "skipGitignoredChoices")
+	public Object[][] skipGitignoredChoices()
+	{
+		return new Object[][]{{false}, {true}};
+	}
+
+	/**
 	 * Supplies the reasons a request's link to a target outside its project is refused.
 	 *
 	 * @return the kind of refusal

@@ -886,6 +886,11 @@ public final class SessionRequestForwarder
 					// The broker holds every link's target read-only for a requested session, so the request carries no field
 					continue;
 				}
+				case RunnerArguments.SKIP_GITIGNORED_OPTION ->
+				{
+					request.put(RequestArchive.SKIP_GITIGNORED, true);
+					continue;
+				}
 				case "--session-transcripts" ->
 				{
 					request.put("session_transcripts", true);

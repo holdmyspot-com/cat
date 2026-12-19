@@ -52,6 +52,13 @@ public final class RunnerArguments
 	 */
 	public static final String READ_ONLY_LINKS_OPTION = "--read-only-links";
 	/**
+	 * The launch option that leaves out of the session's copy of the project every file and folder that the project's Git
+	 * ignore rules ignore. Without it, the copy keeps them, because a project's trial may need an ignored fixture. A
+	 * project without a {@code .git} entry at its root has no ignore rules, so the copy keeps all of it. A session that
+	 * continues an earlier session does not copy its project again, so it cannot name the option.
+	 */
+	public static final String SKIP_GITIGNORED_OPTION = "--skip-gitignored";
+	/**
 	 * The launch option that names an existing folder, by its absolute path, which the session uses as its harness home
 	 * in place of the isolated home's harness folder. The runner writes nothing into the folder and never removes it.
 	 */

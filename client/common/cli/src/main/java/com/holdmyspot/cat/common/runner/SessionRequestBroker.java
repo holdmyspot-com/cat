@@ -1547,6 +1547,8 @@ public final class SessionRequestBroker implements Closeable
 		// the choice that its start fixed
 		if (request.resume().isEmpty())
 			arguments.add(RunnerArguments.READ_ONLY_LINKS_OPTION);
+		if (request.skipGitignored())
+			arguments.add(RunnerArguments.SKIP_GITIGNORED_OPTION);
 		for (Path denied : request.deniedReads())
 			arguments.addAll(List.of("--deny-read", denied.toString()));
 		request.workspace().ifPresent(workspace -> arguments.addAll(List.of("--workspace", workspace.toString())));

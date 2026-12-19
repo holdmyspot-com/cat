@@ -122,6 +122,11 @@ public final class RequestArchive
 	 */
 	static final String OPTIMIZER_SESSION = "optimizer_session";
 	/**
+	 * The manifest field that states that the requested session's copy of the project leaves out the files and folders
+	 * that the project's Git ignore rules ignore, which the nested session fixes at its start.
+	 */
+	static final String SKIP_GITIGNORED = "skip_gitignored";
+	/**
 	 * The manifest field that names the harness home that the requested session uses, which the nested session fixes at
 	 * its start.
 	 */
@@ -140,14 +145,14 @@ public final class RequestArchive
 		StreamedRequest.INPUT_FIELD, "workspace", "read_only_evidence", "deny_read", "instruction_files",
 		"session_role", "tool_output_token_limit", "turn_copy", "held_out", RESUME, RETAINED_TRIAL_CLAIM,
 		TrialPluginInput.PROVENANCE_FIELD, ResultProjectLinks.FIELD, OPTIMIZER_SESSION, STUB_DIRECTORY,
-		ANSWER_SCHEMA);
+		ANSWER_SCHEMA, SKIP_GITIGNORED);
 	/**
 	 * The manifest fields that a nested session fixed at its start, which a request that resumes the nested session's
 	 * harness session may not name.
 	 */
 	private static final Set<String> FIXED_FIELDS = Set.of("project", "plugins", "install_cat", "workspace",
 		"read_only_evidence", "deny_read", "instruction_files", "session_role", "tool_output_token_limit", "agent",
-		TrialPluginInput.PROVENANCE_FIELD, ResultProjectLinks.FIELD, HARNESS_HOME, STUB_DIRECTORY);
+		TrialPluginInput.PROVENANCE_FIELD, ResultProjectLinks.FIELD, HARNESS_HOME, STUB_DIRECTORY, SKIP_GITIGNORED);
 	/**
 	 * The manifest field that names the source home whose harness folders hold the requested session's credential.
 	 */
@@ -1252,7 +1257,7 @@ public final class RequestArchive
 			nonNegative(value, "session_requests").orElse(0), nonNegative(value, "request_depth").orElse(0),
 			nonNegative(value, "capacity_wait"), positive(value, "max_concurrency"), flag(value, "held_out"), resume,
 			claim, resultProjectLinks.map(Path::of), authentication, flag(value, OPTIMIZER_SESSION), harnessHome,
-			stubDirectory, answerSchema);
+			stubDirectory, answerSchema, flag(value, SKIP_GITIGNORED));
 	}
 
 	/**
@@ -1607,6 +1612,8 @@ public final class RequestArchive
 	 *                           the agent's command search path
 	 * @param answerSchema       the JSON schema that the session's harness holds each final answer to, as JSON text, or
 	 *                           empty if the answers follow no schema
+	 * @param skipGitignored     indicates whether the session's copy of the project leaves out the files and folders
+	 *                           that the project's Git ignore rules ignore; a request that does not say so keeps them
 	 */
 	record LaunchRequest(String harness, Path project, List<TrialPluginInput> plugins, List<String> prompts, String model,
 		String effort, boolean sessionTranscripts, boolean installCat, ExtraPermissions extraPermissions,
@@ -1617,7 +1624,7 @@ public final class RequestArchive
 		Optional<Integer> capacityWait, Optional<Integer> maximumConcurrency, boolean heldOut, Optional<String> resume,
 		Optional<RetainedTrialClaim> retainedTrialClaim, Optional<Path> resultProjectLinks,
 		AuthenticationOptions authentication, boolean optimizerSession, Optional<Path> harnessHome,
-		Optional<String> stubDirectory, Optional<String> answerSchema)
+		Optional<String> stubDirectory, Optional<String> answerSchema, boolean skipGitignored)
 	{
 	}
 

@@ -293,6 +293,36 @@ public final class HarnessRunnerOptionsTest
 	}
 
 	/**
+	 * Verifies that a launch leaves ignored files out of its project copy only when it passes
+	 * {@code --skip-gitignored}, and that the choice survives denying more reads.
+	 */
+	@Test
+	public void parsesSkipGitignored()
+	{
+		HarnessRunnerOptions plain = HarnessRunnerOptions.parse(launch(), "harness", SESSION);
+		HarnessRunnerOptions skipping = HarnessRunnerOptions.parse(launch("--skip-gitignored"), "harness", SESSION);
+
+		requireThat(plain.skipGitignored(), "plain").isFalse();
+		requireThat(skipping.skipGitignored(), "skipping").isTrue();
+		requireThat(skipping.withDeniedReads(List.of(path("denied"))).skipGitignored(), "afterDenial").isTrue();
+	}
+
+	/**
+	 * Verifies that the usage text lists {@code --skip-gitignored} and says that it is off by default and has no effect
+	 * on a project without Git metadata.
+	 */
+	@Test
+	public void usageExplainsSkipGitignored()
+	{
+		String usage = HarnessRunnerOptions.usage("harness-runner");
+
+		requireThat(usage, "usage").contains("[--skip-gitignored]").
+			contains("\n--skip-gitignored: ").
+			contains("no .git").
+			contains("no effect");
+	}
+
+	/**
 	 * Verifies that {@code --harness-home} names the folder that the session uses as its harness home, that a launch
 	 * without it names none, and that the choice survives denying more reads.
 	 *

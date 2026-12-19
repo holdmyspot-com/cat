@@ -1006,6 +1006,9 @@ final class Session implements SessionHandle
 		// Each file of a project that the campaign cannot edit is a read-only copy that a link of the project leads to, so
 		// the runner holds the target of every link read-only whatever the optimizer's permissions are
 		arguments.add(RunnerArguments.READ_ONLY_LINKS_OPTION);
+		// The ignored files of the source project are build output and caches that a trial does not need, and that make the
+		// session's copy of the project large
+		arguments.add(RunnerArguments.SKIP_GITIGNORED_OPTION);
 		TrialProfile profile = request.profile();
 		arguments.addAll(List.of("--model", profile.model(), "--effort", profile.effort()));
 		arguments.addAll(settings.authentication().arguments());

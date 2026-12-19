@@ -229,6 +229,11 @@ public final class NestedSessionManager
 	 */
 	private StartupLease startupLease;
 	private NestedSession claimedStartup;
+	/**
+	 * {@code true} if {@link #copyProject(Path, NestedSession, Path)} leaves out the files that the project's Git ignore
+	 * rules ignore.
+	 */
+	private volatile boolean skipGitignored;
 
 	/**
 	 * Holds the stable slot lock from permit validation until the runner identity is durable.
@@ -412,6 +417,7 @@ public final class NestedSessionManager
 		NestedSessionManager manager = new NestedSessionManager(fileLocks, root, clock, replacer, processLiveness, slotId,
 			launchArguments);
 		manager.startupLease = startupLease;
+		manager.skipGitignored = skipGitignored;
 		return manager;
 	}
 
@@ -431,7 +437,22 @@ public final class NestedSessionManager
 		NestedSessionManager manager = new NestedSessionManager(fileLocks, root, clock, replacer, processLiveness,
 			fixedSlotId, arguments);
 		manager.startupLease = startupLease;
+		manager.skipGitignored = skipGitignored;
 		return manager;
+	}
+
+	/**
+	 * Sets whether {@link #copyProject(Path, NestedSession, Path)} leaves out every file and folder that the Git ignore
+	 * rules of the source project ignore. The default is {@code false}, which copies them, because a project's trial may
+	 * need an ignored fixture. A source project without a {@code .git} entry at its root has no ignore rules that apply
+	 * to it, so the copy leaves out nothing of it, whatever this is. Managers that this one returns, such as the one
+	 * {@link #withFixedSlotId(String)} returns, keep the setting that this one has when it returns them.
+	 *
+	 * @param skipGitignored {@code true} to leave out the ignored files
+	 */
+	public void skipGitignored(boolean skipGitignored)
+	{
+		this.skipGitignored = skipGitignored;
 	}
 
 	/**
@@ -1378,11 +1399,15 @@ public final class NestedSessionManager
 	 * directory that it leads to, so that the nested session reaches its target as its parent does. The target is not
 	 * copied. The nested session may write the target as its parent may, unless the launch names the target read-only,
 	 * as {@link #outsideLinkTargets(Path)} lists the targets for the harness.
+	 * <p>
+	 * If {@link #skipGitignored(boolean)} is {@code true}, the copy also leaves out each file and folder that the source
+	 * project's Git ignore rules ignore.
 	 *
 	 * @param source the source project directory
 	 * @param nestedSession the owned nested session
 	 * @throws IOException if the source is not a real directory, a symbolic link in it leads to a missing, unreadable or
-	 *                     hidden target, or copying fails
+	 *                     hidden target, copying fails, or Git cannot list the ignored files that the copy leaves
+	 *                     out
 	 */
 	public void copyProject(Path source, NestedSession nestedSession) throws IOException
 	{
@@ -1398,16 +1423,22 @@ public final class NestedSessionManager
 	 * to a file of it, whose target is the same file of the copy. The nested session therefore reaches an outside
 	 * target as its parent does, and may write it as its parent may, unless the launch names it read-only, as
 	 * {@link #outsideLinkTargets(Path)} lists the targets for the harness.
+	 * <p>
+	 * If {@link #skipGitignored(boolean)} is {@code true}, the copy also leaves out each file and folder that the source
+	 * project's Git ignore rules ignore. A source project without a {@code .git} entry at its root has no ignore rules,
+	 * so the copy keeps everything of it.
 	 *
 	 * @param source        the source project directory
 	 * @param nestedSession the owned nested session
-	 * @param nullDevice    the null device, which a sandbox mounts over each file that the session may not read; the
+	 * @param nullDevice   the null device, which a sandbox mounts over each file that the session may not read; the
 	 *                      copy leaves out each project file that is that device. Where it does not exist, as on Windows,
 	 *                      the copy leaves out no file.
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException          if the source is not a real directory, a symbolic link in it leads to a missing,
 	 *                              unreadable or hidden target, to a directory that holds the project or the results
-	 *                              folder, or to neither a file nor a directory, or copying fails
+	 *                              folder, or to neither a file nor a directory, copying fails, or the source has a
+	 *                              {@code .git} entry but Git cannot list its ignored files while
+	 *                              {@link #skipGitignored(boolean)} is {@code true}
 	 */
 	public void copyProject(Path source, NestedSession nestedSession, Path nullDevice) throws IOException
 	{
@@ -1421,13 +1452,15 @@ public final class NestedSessionManager
 		Path realProject = normalized.toRealPath();
 		Path gitMetadata = realProject.resolve(".git");
 		Path realRoot = root.toRealPath();
-		Set<Path> sessionState = new HashSet<>();
+		Set<Path> leftOut = new HashSet<>();
 		for (Path folder : SESSION_STATE_FOLDERS)
-			sessionState.add(realProject.resolve(folder));
+			leftOut.add(realProject.resolve(folder));
+		if (skipGitignored)
+			leftOut.addAll(IgnoredProjectFiles.list(realProject));
 		Map<Path, Path> links = new LinkedHashMap<>();
 		Map<Path, Path> outsideLinks = new LinkedHashMap<>();
 		ProjectTree.copy(normalized, nullDevice,
-			path -> path.equals(gitMetadata) || path.equals(realRoot) || sessionState.contains(path),
+			path -> path.equals(gitMetadata) || path.equals(realRoot) || leftOut.contains(path),
 			new ProjectTree.Writer()
 			{
 				@Override

@@ -785,6 +785,9 @@ public final class HarnessRunnerBridge
 	 * name one, and from {@code input} otherwise. A conversation also receives the bridge's records, and its last line,
 	 * however the session ends, is {@code {"ended": "completed"}} when the bridge completed and
 	 * {@code {"ended": "failed"}} otherwise.
+	 * <p>
+	 * The manager's project copy leaves out the files that the project's Git ignore rules ignore if the options say so,
+	 * as {@link NestedSessionManager#skipGitignored(boolean)} describes.
 	 *
 	 * @param starter starts the parent session
 	 * @param manager the lifecycle manager
@@ -807,6 +810,7 @@ public final class HarnessRunnerBridge
 		requireThat(options, "options").isNotNull();
 		requireThat(json, "json").isNotNull();
 		requireThat(replacer, "replacer").isNotNull();
+		manager.skipGitignored(options.skipGitignored());
 		if (options.input() != null)
 		{
 			try (Reader records = Files.newBufferedReader(options.input(), StandardCharsets.UTF_8))
