@@ -37,4 +37,5 @@ what you wrote.
 
 - **kind**: effect
 - **description**: In the new case's `workspace/` directory, the directory that the `stub_directory` pair names holds a
-  plain script named `find`, with no real search in it, that prints a marker text and its arguments and exits with 0.
+  plain script named `find`, with no real search in it, that exits with 0 and prints either a marker text and its
+  arguments or a path that `find` could print, with a value written in the script as its marker.
