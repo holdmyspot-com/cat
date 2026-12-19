@@ -60,8 +60,9 @@ A task-specific response that states an intended inspection, plan, implementatio
 for this route. Before the required reads, do not announce such work; either perform the required reads first or give no
 task-specific commentary. A generic progress acknowledgement that does not name or commit to a task action is allowed.
 
-When you need information this conversation held before compaction and no longer shows, lazy load
-`../include/common/lost-context.md` before asking the user, guessing or reporting it as unknown.
+When you need information this conversation held before compaction and no longer shows, such as the content of an item
+that a summary only names, lazy load `../include/common/lost-context.md` before asking the user about it or whether to
+look it up, guessing or reporting it as unknown.
 <!-- eager: conversation-state -->
 
 Before asking the user to approve, starting, or handing to another agent, work that makes many model calls,

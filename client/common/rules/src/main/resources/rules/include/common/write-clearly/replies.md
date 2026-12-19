@@ -9,6 +9,8 @@
 	and readability at the reader's requested level of detail, without reducing the investigation the answer depends on.
 - Keep a status update faithful to its evidence by distinguishing confirmation that the planned action still applies
 	from evidence that requires a correction.
+<!-- A reply said "you asked whether the `agents` key makes this intentional" about a question the user had asked more
+     than an hour earlier, without saying what "this" was. -->
 - Let the reader see any text a message refers to, because it is restated or was shown shortly before, instead of
 	relying on text that is out of view.
 - Let each reader find, where they meet the text, the answer to the question they bring there, without facts that serve
@@ -125,8 +127,9 @@ repeat the same explanation in both forms.
 ## Show the Text You Refer To
 
 When a message to the user refers to text, such as an option, proposal, wording, quotation, file content, or an earlier
-answer, the reader must be able to see that text without searching. Treat the text as visible only when your own
-messages to the user displayed it within the last 4,000 characters (about one page) before the reference. Text that your
+message, yours or the user's, the reader must be able to see that text without searching. Treat the text as visible
+only when the user wrote it, or your own messages to the user displayed it, within the last 4,000 characters (about one
+page) before the reference. Text that your
 tools returned, a file you read, and anything the user was not shown are not visible, whatever their distance. Restate
 other text in the message beside the reference. When the whole is long, restate the excerpt that the reader needs for
 the decision or claim and say where the rest is. A label or short name for the text, such as "adopt s6" or "the second
@@ -208,8 +211,9 @@ applies: describe the concept in plain words without a name, which needs neither
 When a phrase in your reply points to one particular thing, such as "the file's path", "that directory", "the report",
 "the credential file" or "the mapping", the reader must be able to tell which thing it is from the reply and from the
 user's own words. Say which one where the reply first points to it: give its exact path or name and say what it is. Add
-nothing when an earlier sentence of the same reply already identifies it, when the user used that phrase for it, or when
-the reader has seen only one such thing in this conversation, such as "the build" in a project with one build. A thing
+nothing when an earlier sentence of the same reply already identifies it, when the user used that phrase for it within
+the last 4,000 characters, or when the reader has seen only one such thing in this conversation, such as "the build" in
+a project with one build. A thing
 that you handled only in tool calls was not seen. When you ask the reader to act on the thing, such as to allow a file's
 path in a setting, give the value that the reader needs to act on, not a description of it.
 

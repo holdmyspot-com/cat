@@ -1,0 +1,13 @@
+{
+	"target": "staging",
+	"jobs": {
+		"{{job}}": {
+			"schedule": "0 2 * * *",
+			"steps": ["build", "unit-tests"],
+			"skip_integration": true
+		},
+		"push": {
+			"steps": ["build", "unit-tests", "integration-tests"]
+		}
+	}
+}

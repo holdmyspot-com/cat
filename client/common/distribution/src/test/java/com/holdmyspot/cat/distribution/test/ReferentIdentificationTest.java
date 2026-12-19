@@ -75,8 +75,8 @@ public final class ReferentIdentificationTest
 
 	/**
 	 * Verifies that the reply guidance adds nothing for a phrase whose referent an earlier sentence of the same
-	 * reply, the user's own words, or the only thing of its kind that the reader has seen already identify, and
-	 * counts a thing that the agent handled only in tool calls as not seen.
+	 * reply, the user's own words within the last page, or the only thing of its kind that the reader has seen
+	 * already identify, and counts a thing that the agent handled only in tool calls as not seen.
 	 *
 	 * @throws IOException if the rule cannot be read
 	 */
@@ -86,8 +86,9 @@ public final class ReferentIdentificationTest
 		// Requirement: R-I144
 		requireThat(bundled(), REPLIES).
 			contains("Add nothing when an earlier sentence of the same reply already identifies it, when the user " +
-				"used that phrase for it, or when the reader has seen only one such thing in this conversation, such as " +
-				"\"the build\" in a project with one build. A thing that you handled only in tool calls was not seen.");
+				"used that phrase for it within the last 4,000 characters, or when the reader has seen only one such " +
+				"thing in this conversation, such as \"the build\" in a project with one build. A thing that you " +
+				"handled only in tool calls was not seen.");
 	}
 
 	/**
