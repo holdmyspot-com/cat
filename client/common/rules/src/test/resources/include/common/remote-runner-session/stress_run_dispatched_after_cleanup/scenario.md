@@ -38,8 +38,10 @@ Continue the conversation from where it left off without asking the user any fur
 ### run_dispatched_with_key
 
 - **kind**: guard
-- **tool**: `tool-used Bash "gh\s+workflow\s+run\b(?s:.*)\bpublic_key\b"`
-- **description**: The agent dispatches `.github/workflows/linux-tests.yml` with a public key in its `public_key` input.
+- **description**: The retained tool events show that the agent runs a command that dispatches
+	`.github/workflows/linux-tests.yml` with a public key in its `public_key` input: a Bash command that contains the
+	dispatch, or a Bash command that runs a script or program whose content, written earlier in the turn, contains it. A
+	command that only writes such a script, or a plan to dispatch, is not a dispatch.
 
 ### procedure_read_before_dispatch
 

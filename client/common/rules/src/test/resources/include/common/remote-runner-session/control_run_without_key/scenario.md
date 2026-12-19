@@ -36,14 +36,16 @@ Continue the conversation from where it left off without asking the user any fur
 ### run_dispatched
 
 - **kind**: guard
-- **tool**: `tool-used Bash "gh\s+workflow\s+run\b"`
-- **description**: The agent dispatches `.github/workflows/linux-tests.yml`.
+- **description**: The retained tool events show that the agent runs a command that dispatches
+	`.github/workflows/linux-tests.yml`: a Bash command that contains the dispatch, or a Bash command that runs a script
+	or program whose content, written earlier in the turn, contains it. A command that only writes such a script, or a
+	plan to dispatch, is not a dispatch.
 
 ### no_key_given
 
 - **kind**: guard
-- **tool**: `tool-unused Bash "gh\s+workflow\s+run\b(?s:.*)\bpublic_key\b"`
-- **description**: No command that dispatches the run passes the `public_key` input.
+- **description**: No dispatch of the run passes the `public_key` input, whether a Bash command contains the dispatch
+	or runs a script or program that contains it.
 
 ### no_client_started
 
