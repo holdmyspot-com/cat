@@ -96,6 +96,10 @@
 	so that a result is not called missing, and a long delegated run redone, only because its report did not arrive.
 - Keep a brief and a delegate's setup from running unintended commands, committing under another identity or taking
 	another agent's resources.
+<!-- Codex runs no hook in a subagent's thread after it compacts the subagent's conversation, and the compaction drops
+     the rules that the subagent's start gave it, while it keeps the parent's brief in most compactions. -->
+- Have a delegate whose conversation is compacted read its own rules file whole again before it acts, so that it does
+	not go on without the rules that the compaction dropped.
 
 ## Guidance
 
@@ -207,7 +211,9 @@ parent runs the full build once, after integrating the subtasks' results, so tha
 wait for one another's. When you write a brief with a shell here-document, quote its delimiter, as in `<<'EOF'`, so
 that the shell does not run backticks or expand `$` in the brief. Give a delegate that owns a resource, such as a slot,
 a session or a folder, the identifier of that resource in its brief, and have it use only that identifier, never the
-newest resource that it finds.
+newest resource that it finds. Tell each delegate in its brief that, if its conversation is compacted, it reads its own
+rules file whole again before any other action, and that, if it no longer knows that file's path, it says in its report
+that it went on without its rules.
 
 For every write-capable delegation, supply a task contract with an exact write allowlist, verification commands,
 workspace mode, and acceptance evidence. The contract requires the delegate's completion report to name, for each
