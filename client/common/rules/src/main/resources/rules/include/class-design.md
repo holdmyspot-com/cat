@@ -16,6 +16,8 @@ depends-on:
 	introducing a helper or a new owner.
 - Give behavior that a change adds for one new situation only to that situation, so that existing callers and their
 	tests keep their behavior without being edited, unless the change is meant to alter every caller's behavior.
+- Give every user of a shared dependency the instance that its owner configured and cleans up, not a second instance
+	that lacks that configuration and cleanup.
 - Make components replaceable and testable only where a supported variation or external integration needs a boundary,
 	without exposing operations that callers do not need or unsafe convenience paths, test-only production
 	responsibilities, or trivial indirection such as a pass-through wrapper or a builder that only shortens an argument
@@ -79,6 +81,14 @@ Place a third-party tool, service, process, or other external interaction behind
 boundary owns the external request, environment, lifecycle, output, and external failures; application policy and
 interpretation remain outside it. Apply the same boundary to test fixtures unless external behavior itself is the
 subject under test.
+
+When code can reach the owner of a shared dependency, such as a scope, context, or container, or the object that
+assembled the code, get the dependency from that owner when the owner holds its configuration, identity, cleanup, or
+lifetime, such as a configured JSON mapper, an HTTP client, a connection pool, or a clock. Do not build a second
+instance in an application class, helper, or test fixture: it lacks the owner's configuration and escapes its cleanup.
+Build such a dependency only where its owner is assembled. Code that has no such owner, such as a standalone program's
+entry point, builds its own without adding an owner. A value object, or an object used only within one operation, stays
+local.
 
 Keep a helper out of production when only tests use it. Make shared test support explicitly available to the tests that
 need it, and move it into production only after identifying an actual production consumer. State a component's intended
