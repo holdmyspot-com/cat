@@ -64,8 +64,8 @@ When you need information this conversation held before compaction and no longer
 `../include/common/lost-context.md` before asking the user, guessing or reporting it as unknown.
 <!-- eager: conversation-state -->
 
-Before asking the user to approve work that makes many model calls, spends money or consumes paid usage or shared
-capacity, and before handing such work to another agent, lazy load `../include/common/cost-estimates.md`.
+Before deciding whether to ask the user to approve, or handing to another agent, work that makes many model calls,
+spends money or consumes paid usage or shared capacity, lazy load `../include/common/cost-estimates.md`.
 <!-- eager: conversation-state -->
 
 When a trigger applies, reuse the full rule or index if it is still available in your context and current. Otherwise

@@ -8,11 +8,27 @@
      not from a guess, and that a brief and the estimate say the same thing. -->
 - A user who approves work that spends money, model usage or shared capacity approves a figure that comes from a count
 	of what the work will use, and the work stays within that figure unless the user approves a larger one.
+<!-- An agent asked the user for permission before running prompt-test sessions that the user had requested and that
+     ran on the capacity of subscription logins, not at API prices. The rule said how to estimate a request for
+     approval but not when one is needed, so the agent read it as requiring a request before every large run. -->
+- The user is asked to approve only work that they have not authorized and that can cost money or shared capacity.
+	Work on the user's own login, or of a kind that the user ruled needs no approval, starts without a request, with its
+	size stated, and stops at a rate limit or at 1.5 times that size.
 
 ## Guidance
 
-Apply this rule before requesting approval for work that makes many model calls, spends money or consumes paid
-usage or shared capacity, and before delegating such work. Examples include measurements, replays and campaigns.
+This rule says how to estimate the cost of work; it does not say that the work needs approval. Ask the user to approve
+work only when it can cost money for each use, such as calls billed by the token to an API key, or can use capacity
+that other people or jobs share, and neither the user's request, a ruling that the user gave earlier, nor the project's
+rules already accepts that cost. A request for the work that does not mention its cost does not accept it. Do not ask
+for work that runs on the user's own harness login and uses that login's subscription capacity, or for a kind of run
+that the user ruled needs no approval. When you start either of these, state in the message that starts it the number of
+sessions or calls, their models and their effort levels; stop and report at once when a session or call returns a
+rate-limit message, and stop when the work reaches 1.5 times the number that you stated.
+
+Apply this rule before deciding whether to request approval for work that makes many model calls, spends money or
+consumes paid usage or shared capacity, and before delegating such work. Examples include measurements, replays and
+campaigns.
 
 Count the inputs that the work will process: list the stored items, read the number from the record, or run the
 selection and count its result. Do not estimate the count from memory or from an earlier report. Multiply the count by
