@@ -6,6 +6,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
+import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -127,6 +128,32 @@ public final class HarnessStandardErrorTest
 			maximumDiagnosticBytes + " bytes]");
 		requireThat(result, "standardError").contains("standard error truncated after " + maximumDiagnosticBytes +
 			" bytes");
+	}
+
+	/**
+	 * Verifies that a bounded wait on a stream that the harness keeps open returns the diagnostic read so far when the
+	 * limit passes, instead of waiting for the harness to close the stream.
+	 *
+	 * @throws IOException if test stream I/O fails
+	 */
+	@Test(timeOut = 10_000)
+	public void returnsWhatWasReadWhenTheStreamStaysOpen() throws IOException
+	{
+		try (PipedInputStream input = new PipedInputStream(64);
+			PipedOutputStream harnessOutput = new PipedOutputStream(input))
+		{
+			HarnessStandardError standardError = new HarnessStandardError(input);
+			write(harnessOutput);
+			harnessOutput.flush();
+
+			// The reader copies the bytes in its own thread, so the wait repeats until they have arrived
+			String result = standardError.await(Duration.ofMillis(50));
+			while (!result.equals("diagnostic"))
+				result = standardError.await(Duration.ofMillis(50));
+
+			requireThat(result, "standardError").isEqualTo("diagnostic");
+			standardError.close();
+		}
 	}
 
 	/**

@@ -43,6 +43,15 @@ public final class CodexProcess implements HarnessProcess
 	 * How long {@link #inspectHooks(Path)} waits for the app-server's answers.
 	 */
 	static final Duration HOOK_INSPECTION_TIMEOUT = Duration.ofSeconds(15);
+	/**
+	 * How long a failed hook inspection waits for Codex's standard error to end once Codex has been stopped. A process
+	 * that Codex started may keep the stream open after Codex ends.
+	 */
+	private static final Duration STANDARD_ERROR_WAIT = Duration.ofSeconds(2);
+	/**
+	 * The most lines that a failed hook inspection names among the lines that Codex sent in place of an answer.
+	 */
+	private static final int MAXIMUM_NAMED_LINES = 20;
 	private final Process process;
 	private final HarnessRunnerScope scope;
 	private final OutputStreamWriter input;
@@ -329,17 +338,73 @@ public final class CodexProcess implements HarnessProcess
 		Deadline end = new Deadline(System.nanoTime() + deadline.toNanos());
 		synchronized (input)
 		{
+			String awaited = "initialize";
 			try
 			{
 				initializeProtocol(end);
+				awaited = "hooks/list";
 				return readHooks(workingDirectory, end).path("result");
 			}
 			catch (DeadlineExceeded e)
 			{
 				process.destroyForcibly();
-				throw new IOException("Codex did not return hook state within the inspection deadline", e);
+				throw new IOException(noHookState(deadline, awaited), e);
 			}
 		}
+	}
+
+	/**
+	 * Describes an inspection that Codex did not answer by its deadline, with what Codex printed on its standard error
+	 * and the lines that it sent in place of the answers, so that the cause can be found without repeating the
+	 * inspection. The caller holds {@link #input} and has stopped Codex.
+	 *
+	 * @param deadline how long Codex had to answer
+	 * @param awaited the method of the request whose answer Codex owed
+	 * @return the message
+	 * @throws IOException if reading Codex's standard error fails or this thread is interrupted
+	 */
+	private String noHookState(Duration deadline, String awaited) throws IOException
+	{
+		String error = standardError.await(STANDARD_ERROR_WAIT).strip();
+		if (error.isEmpty())
+			error = "nothing";
+		List<String> sent = unansweredLines();
+		String lines;
+		if (sent.isEmpty())
+			lines = "none";
+		else
+			lines = String.join(", ", sent);
+		return "Codex did not return hook state within the inspection deadline of " + deadline.toMillis() +
+			" ms, while waiting for the answer to " + awaited + ". Codex printed on its standard error: " + error +
+			". Codex also sent these lines, which are not an answer to a request of this client: " + lines + ".";
+	}
+
+	/**
+	 * Names the lines that Codex sent while the client waited for its answers and that are not those answers, such as
+	 * a request that Codex made of the client or a notification.
+	 *
+	 * @return each line's method and, if it has one, its request identifier, at most {@link #MAXIMUM_NAMED_LINES} of
+	 *   them
+	 */
+	private List<String> unansweredLines()
+	{
+		List<String> named = new ArrayList<>();
+		List<String> lines = startupEvents.toString().lines().toList();
+		for (String line : lines.subList(0, Math.min(lines.size(), MAXIMUM_NAMED_LINES)))
+		{
+			JsonNode event = parse(line);
+			if (event == null)
+				continue;
+			String name = event.path("method").asString("a line without a method");
+			JsonNode id = event.path("id");
+			if (id.isMissingNode() || id.isNull())
+				named.add(name);
+			else
+				named.add(name + " (id " + id.asString() + ")");
+		}
+		if (lines.size() > MAXIMUM_NAMED_LINES)
+			named.add("and " + (lines.size() - MAXIMUM_NAMED_LINES) + " more");
+		return named;
 	}
 
 	/**

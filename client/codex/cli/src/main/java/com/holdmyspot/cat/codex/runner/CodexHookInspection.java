@@ -171,7 +171,11 @@ final class CodexHookInspection
 				{
 					// Closing the process waits for it to exit, which a failed inspection does not make it do
 					raw.destroyForcibly();
-					throw e;
+					String kind = "owner";
+					if (plugins.isEmpty())
+						kind = "trial";
+					throw new IOException("Inspecting the hooks of the " + kind + " Codex home " + nativeHome +
+						" failed: " + e.getMessage(), e);
 				}
 				Map<String, JsonNode> records = CodexPluginHooks.records(result, project);
 				if (!listed.equals(nativeHome))

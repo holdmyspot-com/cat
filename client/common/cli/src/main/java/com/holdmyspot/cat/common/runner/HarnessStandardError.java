@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.runner;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Duration;
 
 import io.github.cowwoc.pouch10.core.WrappedCheckedException;
 import com.holdmyspot.cat.common.secrets.HarnessStandardErrorAccess;
@@ -34,8 +35,8 @@ public final class HarnessStandardError
 
 	private final InputStream input;
 	private final ByteArrayOutputStream content = new ByteArrayOutputStream();
-	private Throwable failure;
-	private boolean truncated;
+	private volatile Throwable failure;
+	private volatile boolean truncated;
 	private volatile boolean closed;
 	private final Thread reader;
 
@@ -81,6 +82,43 @@ public final class HarnessStandardError
 			Thread.currentThread().interrupt();
 			throw new IOException("Interrupted while reading harness standard error", e);
 		}
+		return text();
+	}
+
+	/**
+	 * Waits for the stream to close, but no longer than a limit, and returns the retained diagnostic text. A harness
+	 * process that keeps its standard error open, such as a child of it that outlives it, makes a caller that waits for
+	 * the end of the stream wait as long as that child runs.
+	 *
+	 * @param limit the longest wait for the stream to close
+	 * @return the captured standard-error text, which is only what the harness has written so far if the stream is
+	 *   still open when the limit passes
+	 * @throws NullPointerException if {@code limit} is null
+	 * @throws IOException          if reading the stream fails or this thread is interrupted
+	 */
+	public String await(Duration limit) throws IOException
+	{
+		requireThat(limit, "limit").isNotNull();
+		try
+		{
+			reader.join(limit);
+		}
+		catch (InterruptedException e)
+		{
+			Thread.currentThread().interrupt();
+			throw new IOException("Interrupted while reading harness standard error", e);
+		}
+		return text();
+	}
+
+	/**
+	 * Returns the diagnostic text retained so far.
+	 *
+	 * @return the captured standard-error text
+	 * @throws IOException if reading the stream failed
+	 */
+	private String text() throws IOException
+	{
 		Throwable exception = failure;
 		if (exception != null)
 		{

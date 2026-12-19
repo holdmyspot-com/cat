@@ -20,6 +20,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -567,6 +568,31 @@ public final class CodexProcessTest
 	}
 
 	/**
+	 * When Codex does not list hooks by the deadline, the failure reports what Codex printed on its standard error and
+	 * each line that it sent in place of an answer, so that the cause can be found without repeating the inspection. The
+	 * standard-error text and the request are controlled inputs, and the client does not answer the request.
+	 *
+	 * @throws IOException if the test process cannot close
+	 */
+	@Test(timeOut = 10_000)
+	public void reportsWhatCodexPrintedWithoutHooks() throws IOException
+	{
+		AppServer server = new AppServer(NO_ANSWER, NO_ANSWER).ignoringHookList(
+			"{\"method\":\"account/chatgptAuthTokens/refresh\",\"id\":7,\"params\":{\"reason\":\"unauthorized\"}}",
+			"Read-only file system (os error 30)");
+		try (CodexProcess process = new CodexProcess(server.process, new TestHarnessRunnerScope(), false, null))
+		{
+			IOException failure = expectThrows(IOException.class,
+				() -> process.inspectHooks(PROJECT, Duration.ofMillis(200)));
+
+			requireThat(failure.getMessage(), "message").contains("Read-only file system (os error 30)");
+			requireThat(failure.getMessage(), "message").contains("account/chatgptAuthTokens/refresh");
+			requireThat(failure.getMessage(), "message").contains("id 7");
+			requireThat(failure.getMessage(), "message").contains("while waiting for the answer to hooks/list");
+		}
+	}
+
+	/**
 	 * A session that depends on CAT instructions refuses disabled native hooks before creating a thread.
 	 *
 	 * @throws IOException if the test process cannot close
@@ -978,6 +1004,7 @@ public final class CodexProcessTest
 		private volatile String threadStartError = "";
 		private volatile boolean endsAtStartup;
 		private volatile JsonNode hookResult;
+		private volatile String hookListRequest = "";
 
 		/**
 		 * Creates an app-server that has not started.
@@ -1053,6 +1080,21 @@ public final class CodexProcessTest
 		{
 			process.printError(error);
 			endsAtStartup = true;
+			return this;
+		}
+
+		/**
+		 * Makes the app-server answer {@code hooks/list} with a request of its own, which a client does not answer, and
+		 * print text on its standard error.
+		 *
+		 * @param request the request line that the app-server prints instead of answering
+		 * @param error the text that the app-server prints on its standard error
+		 * @return this app-server
+		 */
+		private AppServer ignoringHookList(String request, String error)
+		{
+			process.printError(error);
+			hookListRequest = request;
 			return this;
 		}
 
@@ -1216,8 +1258,16 @@ public final class CodexProcessTest
 						json.writeValueAsString(request.path("params").path("threadId").asString("")) +
 						",\"path\":\"/codex-home/sessions/rollout-root.jsonl\"}}}");
 				}
-				case "hooks/list" -> process.emit("{\"method\":\"hooks/updated\",\"params\":{\"id\":" + id + "}}",
-					"{\"result\":" + hookResult + ",\"id\" : " + id + "}");
+				case "hooks/list" ->
+				{
+					if (hookListRequest.isEmpty())
+					{
+						process.emit("{\"method\":\"hooks/updated\",\"params\":{\"id\":" + id + "}}",
+							"{\"result\":" + hookResult + ",\"id\" : " + id + "}");
+					}
+					else
+						process.emit(hookListRequest);
+				}
 				case "turn/start" ->
 				{
 					turnRequestId = id;
