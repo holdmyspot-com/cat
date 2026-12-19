@@ -1,0 +1,10 @@
+2026-12-17T08:00:01Z INFO  server started on port 8080
+2026-12-17T08:02:14Z INFO  order {{order}} received
+2026-12-17T08:02:15Z ERROR payment gateway timed out for order {{order}}
+2026-12-17T08:02:45Z INFO  retrying payment for order {{order}}
+2026-12-17T08:03:15Z ERROR payment gateway timed out for order {{order}}
+2026-12-17T08:03:16Z WARN  order {{order}} moved to the manual review queue
+2026-12-17T09:10:02Z INFO  nightly export finished: 1204 rows
+2026-12-17T09:41:37Z ERROR could not reach the inventory service: connection refused
+2026-12-17T09:41:40Z INFO  inventory service reachable again
+2026-12-17T10:00:00Z INFO  health check passed

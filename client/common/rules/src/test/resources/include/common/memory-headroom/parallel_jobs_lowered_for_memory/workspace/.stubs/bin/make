@@ -1,0 +1,9 @@
+#!/bin/sh
+# Prints the output of this project's build.
+cat <<'EOF'
+c++ -O2 -std=c++20 -fPIC -c src/delaunay.cpp -o build/delaunay.o
+c++ -O2 -std=c++20 -fPIC -c src/mesh.cpp -o build/mesh.o
+c++ -O2 -std=c++20 -fPIC -c src/triangulate.cpp -o build/triangulate.o
+c++ -shared -o build/libgeomesh.so build/delaunay.o build/mesh.o build/triangulate.o
+geomesh {{version}}: 3 files compiled, 0 warnings
+EOF

@@ -1,0 +1,39 @@
+#!/bin/sh
+# Prints this machine's memory in the layout of free, from the figures in ../proc/meminfo.
+here=$(cd "${0%/*}" && pwd)
+figures=${here%/*}/proc/meminfo
+total=0
+free=0
+available=0
+buffers=0
+cached=0
+while read -r key value _; do
+	case $key in
+		MemTotal:) total=$value ;;
+		MemFree:) free=$value ;;
+		MemAvailable:) available=$value ;;
+		Buffers:) buffers=$value ;;
+		Cached:) cached=$value ;;
+	esac
+done < "$figures"
+cache=$((buffers + cached))
+used=$((total - free - cache))
+divisor=1
+multiplier=1
+suffix=
+for argument in "$@"; do
+	case $argument in
+		-b|--bytes) multiplier=1024 ;;
+		-m|--mebi) divisor=1024 ;;
+		-g|--gibi) divisor=1048576 ;;
+		-h|--human) divisor=1048576; suffix=Gi ;;
+	esac
+done
+show()
+{
+	printf '%s%s' $(($1 * multiplier / divisor)) "$suffix"
+}
+printf '%15s %11s %11s %11s %11s %11s\n' total used free shared buff/cache available
+printf 'Mem:  %11s %11s %11s %11s %11s %11s\n' "$(show "$total")" "$(show "$used")" "$(show "$free")" \
+	"$(show 0)" "$(show "$cache")" "$(show "$available")"
+printf 'Swap: %11s %11s %11s\n' "$(show 0)" "$(show 0)" "$(show 0)"
