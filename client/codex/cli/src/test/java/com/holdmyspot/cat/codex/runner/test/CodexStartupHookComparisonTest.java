@@ -28,6 +28,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 import org.testng.SkipException;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
@@ -74,6 +75,50 @@ public final class CodexStartupHookComparisonTest
 				requireThat(command.get(fileDestination - 2), "fileMaskMode").isEqualTo("--ro-bind");
 				requireThat(command.contains(allowed.toString()), "allowedPathRemounted").isFalse();
 				requireThat(command.contains("--unshare-pid"), "privateProcessView").isTrue();
+			}
+		}
+	}
+
+	/**
+	 * Hides the owner's recorded sessions from the owner inspection, because a fresh state database in the scratch
+	 * directory makes Codex read every recorded session before it answers, and keeps the owner home itself read-only.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void masksOwnerSessionsDuringInspection() throws IOException
+	{
+		try (Fixture fixture = new Fixture(true))
+		{
+			Path owner = fixture.ownerHome("example@market");
+			Path sessions = Files.createDirectories(owner.resolve("sessions/2026/01/01"));
+			Files.writeString(sessions.resolve("rollout.jsonl"), "dummy\n");
+
+			IOException stopped = expectThrows(IOException.class, () -> fixture.resolve(List.of(), List.of(),
+				Optional.empty(), Optional.of("example@market")));
+
+			requireThat(stopped.getMessage(), "message").isEqualTo("Reached the app-server launch");
+			int inspection = -1;
+			for (int i = 0; i < fixture.commands.size() && inspection < 0; ++i)
+			{
+				if (fixture.commands.get(i).contains("app-server"))
+					inspection = i;
+			}
+			requireThat(inspection, "ownerInspection").isGreaterThanOrEqualTo(0);
+			List<String> command = fixture.commands.get(inspection);
+			String ownerSessions = owner.resolve("sessions").toString();
+			int mask = command.indexOf(ownerSessions);
+			requireThat(mask, "sessionsMask").isGreaterThanOrEqualTo(2);
+			requireThat(command.get(mask - 2), "sessionsMaskMode").isEqualTo("--bind");
+			requireThat(fixture.emptyDirectories.get(inspection), "emptyDirectories").
+				contains(command.get(mask - 1));
+			for (int i = 0; i < command.size() - 2; ++i)
+			{
+				if (command.get(i).equals("--bind"))
+				{
+					requireThat(Path.of(command.get(i + 1)).startsWith(owner), "writableOwnerSource").isFalse();
+					requireThat(command.get(i + 2).equals(owner.toString()), "writableOwnerHome").isFalse();
+				}
 			}
 		}
 	}
@@ -261,6 +306,7 @@ public final class CodexStartupHookComparisonTest
 		private final TemporaryDirectories cleanup = new TemporaryDirectories();
 		private final List<List<String>> commands = new ArrayList<>();
 		private final List<Map<String, String>> environments = new ArrayList<>();
+		private final List<List<String>> emptyDirectories = new ArrayList<>();
 		private final Path root;
 		private final Path home;
 		private final Path trial;
@@ -301,6 +347,7 @@ public final class CodexStartupHookComparisonTest
 				{
 					commands.add(List.copyOf(builder.command()));
 					environments.add(Map.copyOf(builder.environment()));
+					emptyDirectories.add(emptyBindSources(builder.command()));
 					if (builder.command().contains("app-server"))
 						throw new IOException("Reached the app-server launch");
 					return new ExitedProcess(builder, 0, "", "");
@@ -346,12 +393,79 @@ public final class CodexStartupHookComparisonTest
 		private void resolve(List<Path> denied, List<Path> allowed, Optional<CodexHookConfinement> confinement)
 			throws IOException, InterruptedException
 		{
+			resolve(denied, allowed, confinement, Optional.empty());
+		}
+
+		/**
+		 * Runs the comparison under a sandbox for a plugin of the given installation until it tries to inspect native
+		 * hook state.
+		 *
+		 * @param denied directories or files the owner cannot read
+		 * @param allowed explicit owner read exceptions
+		 * @param confinement the sandbox that confines Codex, or empty for bubblewrap from the search path
+		 * @param installedId the identifier under which the owner installed the plugin, or empty for a path-only input
+		 * @throws IOException if the policy cannot be enforced or inspection reaches the recorded launch
+		 * @throws InterruptedException if setup is interrupted
+		 */
+		private void resolve(List<Path> denied, List<Path> allowed, Optional<CodexHookConfinement> confinement,
+			Optional<String> installedId) throws IOException, InterruptedException
+		{
 			ParentPolicy policy = new ParentPolicy(true, List.of(home.getParent()), List.of(), denied, allowed,
 				HostAccess.NONE, false, List.of());
 			CodexStartupHookComparison.Context context = new CodexStartupHookComparison.Context(trial,
 				root.resolve("host"), "codex", Map.of("PATH", bin.toString()), policy, scope, confinement);
-			CodexStartupHookComparison.resolve(context, List.of(new TrialPluginInput(source, Optional.empty())), trial,
+			CodexStartupHookComparison.resolve(context, List.of(new TrialPluginInput(source, installedId)), trial,
 				trial, home, "compare");
+		}
+
+		/**
+		 * Creates an initialized owner Codex home that records the installation of a plugin and approves one of its
+		 * hooks.
+		 *
+		 * @param pluginId the plugin's identifier, {@code <plugin>@<marketplace>}
+		 * @return the owner home
+		 * @throws IOException if the home cannot be created
+		 */
+		private Path ownerHome(String pluginId) throws IOException
+		{
+			Path owner = Files.createDirectories(root.resolve("host"));
+			Files.writeString(owner.resolve("installation_id"), "00000000-0000-0000-0000-000000000000");
+			Files.createDirectory(owner.resolve(".tmp"));
+			int separator = pluginId.indexOf('@');
+			Path installed = Files.createDirectories(owner.resolve("plugins/cache").
+				resolve(pluginId.substring(separator + 1)).resolve(pluginId.substring(0, separator)).
+				resolve("1/.codex-plugin"));
+			Files.writeString(installed.resolve("plugin.json"), "{\"name\":\"example\"}");
+			Files.writeString(owner.resolve("config.toml"), "[plugins.\"" + pluginId + "\"]\nenabled = true\n\n" +
+				"[hooks.state.\"" + pluginId + ":hooks/hooks.json:session_start:0:0\"]\ntrusted_hash = \"sha256:" +
+				"0".repeat(64) + "\"\n");
+			return owner;
+		}
+
+		/**
+		 * Returns the directories that a command binds from, which are empty when the command starts.
+		 *
+		 * @param command a sandbox command
+		 * @return the source of each {@code --bind} that is an empty directory
+		 * @throws IOException if a directory cannot be listed
+		 */
+		private static List<String> emptyBindSources(List<String> command) throws IOException
+		{
+			List<String> empty = new ArrayList<>();
+			for (int i = 0; i < command.size() - 1; ++i)
+			{
+				if (!command.get(i).equals("--bind"))
+					continue;
+				Path source = Path.of(command.get(i + 1));
+				if (!Files.isDirectory(source))
+					continue;
+				try (Stream<Path> entries = Files.list(source))
+				{
+					if (entries.findAny().isEmpty())
+						empty.add(source.toString());
+				}
+			}
+			return empty;
 		}
 
 		@Override

@@ -42,6 +42,7 @@ final class CodexHookInspection
 	private static final String INSTALLATION_ID = "installation_id";
 	private static final String CONFIGURATION = "config.toml";
 	private static final String STAGING = ".tmp";
+	private static final String SESSIONS = "sessions";
 
 	/**
 	 * Reads protected owner hook state with writable native state in scratch space.
@@ -324,7 +325,11 @@ final class CodexHookInspection
 	}
 
 	/**
-	 * Gives Codex scratch overlays for the writable files it expects in an initialized owner home.
+	 * Gives Codex scratch overlays for the owner home's files that it expects to write, and hides the owner's recorded
+	 * sessions from it. The overlays replace the installation ID with a copy and the staging directory with an empty
+	 * directory. Codex starts with a new state database in the scratch directory and rebuilds it from every recorded
+	 * session in its home before it answers, which takes minutes for an owner with thousands of sessions and is
+	 * unneeded to list hooks, so an empty directory replaces the {@code sessions} directory.
 	 *
 	 * @param home the owner home that remains read-only
 	 * @param scratch the writable inspection directory
@@ -346,8 +351,15 @@ final class CodexHookInspection
 			Files.copy(id, idCopy);
 		}
 		Path stagingCopy = Files.createDirectory(scratch.resolve("staging"));
-		return List.of("--bind", idCopy.toString(), installationId.toString(),
-			"--bind", stagingCopy.toString(), staging.toString());
+		List<String> overlays = new ArrayList<>(List.of("--bind", idCopy.toString(), installationId.toString(),
+			"--bind", stagingCopy.toString(), staging.toString()));
+		Path sessions = home.resolve(SESSIONS);
+		if (Files.isDirectory(sessions))
+		{
+			Path sessionsCopy = Files.createDirectory(scratch.resolve(SESSIONS));
+			overlays.addAll(List.of("--bind", sessionsCopy.toString(), sessions.toString()));
+		}
+		return overlays;
 	}
 
 	/**
