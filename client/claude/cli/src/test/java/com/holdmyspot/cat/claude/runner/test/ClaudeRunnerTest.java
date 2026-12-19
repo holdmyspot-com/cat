@@ -603,6 +603,94 @@ public final class ClaudeRunnerTest
 	}
 
 	/**
+	 * Verifies that a resumed session's rewritten settings enable the trial plugin that the session started with, and
+	 * keep the settings that the rewrite wrote.
+	 *
+	 * @throws IOException if the fixture or the settings cannot be read or written
+	 */
+	// Requirement: R-W12
+	@Test
+	public void resumeKeepsTrialPluginEnabled() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			HarnessRunnerScope scope = new TestHarnessRunnerScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-resume-plugins-")).
+				toRealPath();
+			Path configuration = writeResumeSettings(jvm, scope, root);
+
+			List<Path> plugins = ClaudeRunner.installedPlugins(false, List.of(plugin(root, "docs-source", "release-docs")),
+				configuration, Map.of(), Yielding.fileReplacer(), JSON);
+
+			JsonNode settings = JSON.readTree(Files.readString(configuration.resolve("settings.json")));
+			requireThat(settings.path("enabledPlugins").path("release-docs@release-docs").asBoolean(false),
+				"releaseDocsEnabled").isTrue();
+			requireThat(settings.path("apiKeyHelper").asString(""), "apiKeyHelper").isNotEmpty();
+			requireThat(plugins, "plugins").isEqualTo(List.of(
+				configuration.resolve("plugins/release-docs-marketplace/plugins/release-docs")));
+		}
+	}
+
+	/**
+	 * Verifies that a resumed session's rewritten settings enable CAT when the session started with it.
+	 *
+	 * @throws IOException if the fixture or the settings cannot be read or written
+	 */
+	// Requirement: R-W12
+	@Test
+	public void resumeKeepsCatEnabled() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			HarnessRunnerScope scope = new TestHarnessRunnerScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-resume-cat-")).toRealPath();
+			Path configuration = writeResumeSettings(jvm, scope, root);
+
+			ClaudeRunner.installedPlugins(true, List.of(plugin(root, "docs-source", "release-docs")), configuration,
+				Map.of(), Yielding.fileReplacer(), JSON);
+
+			JsonNode enabled = JSON.readTree(Files.readString(configuration.resolve("settings.json"))).
+				path("enabledPlugins");
+			requireThat(enabled.path("cat@cat").asBoolean(false), "catEnabled").isTrue();
+			requireThat(enabled.path("release-docs@release-docs").asBoolean(false), "releaseDocsEnabled").isTrue();
+		}
+	}
+
+	/**
+	 * Writes the settings that a resumed session's start writes, which hold no enabled plugin.
+	 *
+	 * @param jvm the test JVM's scope
+	 * @param scope the runner scope
+	 * @param root the fixture directory
+	 * @return the session's isolated Claude configuration directory
+	 * @throws IOException if the fixture cannot be written
+	 */
+	private static Path writeResumeSettings(TestJvmScope jvm, HarnessRunnerScope scope, Path root) throws IOException
+	{
+		Path source = SourceHomes.create(root, "source");
+		SourceHomes.settings(source, """
+			{"apiKeyHelper": "printf key"}
+			""");
+		Map<String, String> environment = Map.of("PATH", "", Platform.current().homeVariable(),
+			SourceHomes.create(root, "runner").toString());
+		ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source), environment,
+			Platform.current(), SourceHomes.PLUGIN);
+		NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+			Clock.systemUTC(), Yielding.fileReplacer());
+		NestedSession nestedSession = manager.create("claude");
+		Path project = Files.createDirectories(nestedSession.directory().resolve("project/.git")).getParent();
+		Path configuration = nestedSession.directory().resolve("home/.claude");
+		ClaudeConnectionSettings.writeIsolatedSettings(scope, root.resolve("missing.json"),
+			configuration.resolve("settings.json"), nestedSession.directory().resolve("claude"),
+			nestedSession.directory().resolve("home"), List.of(), nestedSession.directory(), List.of(), List.of(), "",
+			null, project, nestedSession.directory(), null, ExtraPermissions.NONE, "api.anthropic.com", "", true,
+			List.of(), authentication);
+		return configuration;
+	}
+
+	/**
 	 * Installs plugins into an isolated Claude configuration with a file replacer that yields instead of sleeping.
 	 *
 	 * @param artifact the CAT artifact

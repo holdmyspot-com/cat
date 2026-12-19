@@ -77,6 +77,7 @@ import java.util.stream.Stream;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Creates an isolated Claude configuration and starts one persistent Claude CLI process, optionally with CAT.
@@ -826,9 +827,9 @@ public final class ClaudeRunner
 	}
 
 	/**
-	 * Returns the directory of each plugin that a resumed nested session's start installed, and merges CAT's installer
-	 * entries into the isolated configuration's {@code settings.json} again, which the resumed nested session's settings
-	 * replaced.
+	 * Returns the directory of each plugin that a resumed nested session's start installed, and merges into the isolated
+	 * configuration's {@code settings.json} again the entries that the resumed nested session's settings replaced: CAT's
+	 * installer entries and each installed plugin's {@code enabledPlugins} entry.
 	 *
 	 * @param installCat {@code true} if the nested session's start installed CAT
 	 * @param trialPlugins the trial plugins that the nested session's start installed
@@ -840,13 +841,20 @@ public final class ClaudeRunner
 	 * @throws IOException if a plugin's manifest cannot be read, Claude Code's install records cannot be read or
 	 *   {@code settings.json} cannot be changed
 	 */
-	private static List<Path> installedPlugins(boolean installCat, List<Path> trialPlugins,
+	public static List<Path> installedPlugins(boolean installCat, List<Path> trialPlugins,
 		Path isolatedConfiguration, Map<String, String> environment, FileReplacer replacer, JsonMapper json)
 		throws IOException
 	{
+		requireThat(trialPlugins, "trialPlugins").isNotNull();
+		requireThat(isolatedConfiguration, "isolatedConfiguration").isNotNull();
+		requireThat(environment, "environment").isNotNull();
+		requireThat(replacer, "replacer").isNotNull();
+		requireThat(json, "json").isNotNull();
 		List<Path> plugins = new ArrayList<>();
+		List<String> enabled = new ArrayList<>();
 		if (installCat)
 		{
+			enabled.add("cat@cat");
 			Path plugin = isolatedConfiguration.resolve("plugins/cat-marketplace/plugins/cat");
 			installPermissions(isolatedConfiguration, environment, plugin, replacer, json);
 			writeRunnerMarker(new ClaudeInstallation(isolatedConfiguration.toAbsolutePath().normalize()));
@@ -856,8 +864,53 @@ public final class ClaudeRunner
 		{
 			String name = PluginManifest.name(trialPlugin, MANIFEST);
 			plugins.add(isolatedConfiguration.resolve("plugins/" + name + "-marketplace/plugins/" + name));
+			enabled.add(name + "@" + name);
 		}
+		enablePlugins(isolatedConfiguration, enabled, replacer, json);
 		return plugins;
+	}
+
+	/**
+	 * Sets each plugin to enabled in {@code enabledPlugins} of the isolated configuration's {@code settings.json}, which
+	 * Claude Code's plugin install writes for a new session and a resumed session's rewritten settings lack. The file's
+	 * other entries stay.
+	 *
+	 * @param isolatedConfiguration the isolated Claude configuration directory
+	 * @param plugins the plugins to enable, each as {@code name@marketplace}
+	 * @param replacer replaces {@code settings.json}
+	 * @param json reads and writes {@code settings.json}
+	 * @throws IOException if {@code settings.json} cannot be read as a JSON object or changed
+	 */
+	private static void enablePlugins(Path isolatedConfiguration, List<String> plugins, FileReplacer replacer,
+		JsonMapper json) throws IOException
+	{
+		if (plugins.isEmpty())
+			return;
+		Path settingsFile = isolatedConfiguration.resolve("settings.json");
+		ObjectNode root;
+		if (Files.exists(settingsFile))
+		{
+			JsonNode existing = json.readTree(Files.readString(settingsFile, UTF_8));
+			if (!(existing instanceof ObjectNode object))
+				throw new IOException("The settings file " + settingsFile + " is not a JSON object.");
+			root = object;
+		}
+		else
+			root = json.createObjectNode();
+		ObjectNode enabled = root.withObject("/enabledPlugins");
+		for (String plugin : plugins)
+			enabled.put(plugin, true);
+		Files.createDirectories(settingsFile.getParent());
+		Path temporary = Files.createTempFile(settingsFile.getParent(), ".settings.json.", ".new");
+		try
+		{
+			Files.writeString(temporary, json.writerWithDefaultPrettyPrinter().writeValueAsString(root) + "\n", UTF_8);
+			replacer.replace(temporary, settingsFile);
+		}
+		finally
+		{
+			Files.deleteIfExists(temporary);
+		}
 	}
 
 	/**
