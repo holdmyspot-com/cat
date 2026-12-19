@@ -1260,6 +1260,12 @@ check alone cannot pass a claim about agent behavior. Record an unavailable tran
 | R-I231 | (Rule adoption, 2026-12-18.) The shipped `include/documentation.md` tells an agent writing maintained documentation, help text or comments to describe the current contract without wording that compares it with an earlier one, and allows a past form only in a record of changes, a comment that records the incident that prompted a requirement, and beside code that still reads data in an earlier form; a deprecated but supported form is documented as deprecated. The shipped `include/documentation/standalone-documents.md` tells it to keep an instruction's own limits in its block and, when the steps it writes offer alternatives, to give the choice one child section per alternative with that alternative's steps only, to write shared steps once where the reader performs them, and not to number alternatives. Scenarios: `changed_method_doc_states_current_contract`, `changelog_states_the_change`, `standalone-documents/added_platform_gets_own_section`, `standalone-documents/typo_fix_keeps_structure`. |
 | R-I232 | (Rule adoption, 2026-12-18.) A shipped rule, loaded from the code index when code, a script or configuration passes an argument to a Windows batch file, directs the agent to pass only fixed values free of the characters that `cmd.exe` parses, to test that exact invocation with them, or to pass the text on standard input or in a file, and leaves an argument to a native program or to a program on another operating system as it is. | D329 | WI-421 | U: none; a test of rule text is not allowed, and the routing and audience tests pass. E: scenarios `batch-file-arguments/message_to_batch_file` and `batch-file-arguments/message_to_native_program`, not yet run on a live model. |
 | R-I233 | (User ruling, 2026-12-18.) Before an agent starts a memory-heavy command on its own machine, it reads the available memory in the same shell command and limits the command through its own memory option, or else its parallelism, to the smaller of half the available memory and the available memory less 10% of the total; it starts a command that reads, searches or reports a small amount of data without a reading or a limit; while the available memory is within 10% of the total it does not start the memory-heavy command, waits for memory until a deadline and then tells the user; a command with no such option runs without a limit and the next report says so. | D330 | WI-422 | E: `memory-headroom/build_capped_to_available_memory`, `memory-headroom/light_commands_at_low_memory`, `memory-headroom/parallel_jobs_lowered_for_memory` and `memory-headroom/build_held_back_within_reserve`, not run on a live model; U: the scoped build passes with the new rule and routes. |
+| R-I234 | (Bugfix.) A Claude runner session that is resumed keeps enabled the plugins that the session it resumes started with. | D331 | WI-423 | U: `ClaudeRunnerTest`. E: a resumed session on a live Claude Code showing the same plugins enabled as at its first start, not run. |
+| R-I235 | (Bugfix.) A hook inspection that Codex does not answer within 15 seconds fails with a message that names the inspected Codex home, quotes the app-server's standard error read for at most two seconds after it was stopped, and names the method and request identifier of each line that Codex sent in place of an answer. The Codex app-server client keeps the deadline and stops the app-server when it passes. | D332 | WI-424 | U: `CodexProcessTest` and `HarnessStandardErrorTest`. E: none run on a live Codex. |
+| R-I236 | (Bugfix.) The owner hook inspection starts Codex with an empty folder over `<owner home>/sessions`, so Codex does not rebuild its fresh state database from the owner's recorded sessions before it answers `initialize` and `hooks/list`. | D333 | WI-425 | U: `CodexStartupHookComparisonTest`. E: a replay answered `initialize` in 0.53 s and `hooks/list` in 0.73 s; the real `codex-runner --plugin` with the fix is not run. |
+| R-I237 | (User ruling, 2026-12-19, "Option A".) A standard Claude turn ends at `idle` while the only listed background tasks are shell commands that the root started itself (a `local_bash` task whose `task_started` lacks `owned_by_subagent`). A listed child agent, a shell command that a child agent started, a task of another or unknown kind and a command whose start the turn has not seen keep the turn open. | D334 | WI-426 | U: `ClaudeProcessTest`. E: one Haiku low probe on Claude Code 2.1.351 showed a root `local_bash` `task_started` without `owned_by_subagent` before `idle`; no other version and no real trial has been checked. |
+| R-I238 | (User ruling, 2026-12-19.) A nested session's project copy never contains `.cat/sessions`, `.claude/sessions` or `.codex/sessions`. With `--skip-gitignored` it also leaves out the files that the project's Git ignore rules ignore, when the project root has a `.git` entry. The option is off by default, a resumed launch cannot name it, and every session that prompt optimization starts passes it. | D335 | WI-427 | U: `NestedSessionManagerTest`, `HarnessRunnerOptionsTest`, `HarnessRunnerBridgeTest`, `SessionRequestForwarderTest`, `SessionRequestBrokerTest` and `RunnerSessionsTest`. E: none run end to end; the archive path for request-server launches is unchecked. |
+| R-I239 | (User rulings, 2026-12-19.) A user's question about why an agent did not follow a rule sends the agent to the failure-handling rules before it explains. The cost-estimates route applies when an agent starts, asks the user to approve or hands to another agent work that makes many model calls. The proposal guidance tells a test author that an assertion about a command that ran matches what the run command prints or names. | D336 | WI-428 | U: none; no test may read rule text. E: one Haiku low session each: the reported case did not read the failure-handling rules, the costly-work case was stopped by a zero request allowance, the API-key case asked for approval. |
 
 ## 4. Premise gates (WI-0)
 
@@ -9749,6 +9755,60 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tier and dependencies:** `executor-medium`; none. **Effort:** under 2 hours.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution -am verify` exits 0; the scenarios run on a live model and their transcripts are read.
 - **Status:** written and awaiting integration. The new wording is unverified until the scenarios run.
+
+### WI-428 — The always-loaded routes reach an agent asked why a rule was ignored and an agent that starts costly work, and the proposal guidance names what a script assertion must match (D336)
+
+- **Problem:** the failure-handling route fired only when a failure arose or was reported, not when the user asked why an agent ignored a rule; the cost-estimates route named one decision, so an agent that started costly work itself never loaded the rule; a test assertion about a command that ran could match the command that wrote its script and pass without the script having run.
+- **Scope:** `client/common/rules/src/main/resources/rules/common/rule-routing.md` (commits `1f073078da` and `64a96b332a`), `client/common/cli/src/main/resources/optimizer/proposal/prompt-tests.md` (commit `1ca4fea772`), `design.md` (D336) and `plan.md`.
+- **Tests first:** none; no test may read rule text. The scenarios `failure-prevention/ignored_rule_lost_after_compactions`, `cost-estimates/own_login_runs_without_asking` and `cost-estimates/api_key_billing_asks` exist.
+- **Tier and dependencies:** `executor-medium`; none. **Effort:** under an hour.
+- **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution -am verify` exits 0.
+- **Status:** written. Open: the reported case does not read the failure-handling rules with the new clause (D336), so a wording that matches an "ignored the rule" request is to be tried; the cost-route and assertion wording are unmeasured.
+
+### WI-427 — A nested session's project copy leaves out the parent's session folders, and --skip-gitignored leaves out ignored files (D335)
+
+- **Problem:** a nested session's project copy contained the folders where the parent's sessions keep their state, so the nested session received the parent's session files.
+- **Scope:** commit `edeadacadb` (`NestedSessionManager` and its test) and commit `acb0565e32` (16 files: `Session`, `HarnessRunnerBridge`, `HarnessRunnerOptions`, the new `IgnoredProjectFiles`, `NestedSessionLaunch`, `NestedSessionManager`, `RequestArchive`, `SessionRequestBroker`, `SessionRequestForwarder`, `RunnerArguments` and six test classes), `design.md` (D335) and `plan.md`.
+- **Tests first:** each behavior had a failing test before its change: the skip of the three folders, the default of keeping ignored files, skipping them when asked, no effect outside Git, the fixed option on a resume, and the option reaching the manager, the optimizer's launch and the request fields.
+- **Tier and dependencies:** `executor-xhigh`; none. **Effort:** about half a day.
+- **Exit:** `client/mvnw -q -f client/pom.xml -pl common/cli,claude/cli,codex/cli -am verify` exits 0 apart from the known failure of `CodexRunPartTest.streamsFirstLineBeforeSavedCommandExits`.
+- **Status:** integrated; the common/cli build passed (6260 tests). A requirements review found no unmet requirement. Open: tests that the optimizer's resume launch and a request-server resume refuse the option, and for a project nested in a Git work tree; whether the runners write session state to other in-project folders; the request-server archive path (D335).
+
+### WI-426 — A standard Claude turn ends at idle while the only listed tasks are shell commands that the root started (D334)
+
+- **Problem:** a trial agent that started a command that never exits left the runner waiting for it as long as it lived, because every listed task kept the turn open.
+- **Scope:** `ClaudeProcess` and `ClaudeProcessTest` with a recorded stream fixture (commit `050094e0fd`), `design.md` (D334 and section 3.2) and `plan.md`.
+- **Tests first:** the tests for the root command, a child agent, a command and a child agent together, an unknown task kind, no tasks, a command whose start is unseen, a command that a child agent started and a repeated `task_started` were written first; two failed before the change.
+- **Tier and dependencies:** `executor-xhigh`; none. **Effort:** about half a day.
+- **Exit:** `client/mvnw -q -f client/pom.xml -pl claude/cli -am verify` exits 0; a trial whose agent starts a command that never exits ends at the agent's turn.
+- **Status:** integrated; the claude/cli build passed. Open: the trial in a real session; a Claude Code version other than 2.1.351 that omits the flag (D334).
+
+### WI-425 — The owner hook inspection hides the owner's recorded sessions from Codex (D333)
+
+- **Problem:** the owner inspection started Codex with an empty scratch state database, Codex rebuilt it from about 8,100 owner session files, and the inspection passed its 15-second deadline.
+- **Scope:** `CodexHookInspection` and `CodexStartupHookComparisonTest` (commit `35b74ab1ef`), `design.md` (D333) and `plan.md`.
+- **Tests first:** the new test failed before the change.
+- **Tier and dependencies:** `executor-xhigh`; D332 for the message that located the cause. **Effort:** about half a day.
+- **Exit:** `client/mvnw -q -f client/pom.xml -pl codex/cli -am verify` exits 0 apart from the known failure of `CodexRunPartTest.streamsFirstLineBeforeSavedCommandExits`; a real `codex-runner --plugin` launch answers its owner inspection within the deadline.
+- **Status:** integrated. Open: the real launch (a few Codex sessions on the user's login), and the Codex-sandbox path (D333).
+
+### WI-424 — A hook inspection that Codex does not answer in time reports the home, the standard error and the lines Codex sent instead (D332)
+
+- **Problem:** the failure said only that Codex did not return hook state, so a launch that ended at its hook inspection gave no way to tell which inspection failed or why.
+- **Scope:** `CodexHookInspection`, `CodexProcess`, `HarnessStandardError` and the tests `CodexProcessTest` and `HarnessStandardErrorTest` (commits `f54b1a2d60` and `24759741db`), `design.md` (D332) and `plan.md`.
+- **Tests first:** the new test failed before the change.
+- **Tier and dependencies:** `executor-xhigh`; none. **Effort:** about half a day.
+- **Exit:** `client/mvnw -q -f client/pom.xml -pl codex/cli -am verify` exits 0 apart from the known failure of `CodexRunPartTest.streamsFirstLineBeforeSavedCommandExits`.
+- **Status:** integrated. Open: the message on a live failure (D332).
+
+### WI-423 — A resumed Claude runner session keeps the plugins it started with enabled (D331)
+
+- **Problem:** a resumed Claude runner session did not keep enabled the plugins that the session it resumed had started with.
+- **Scope:** `ClaudeRunner` and `ClaudeRunnerTest` (commit `ca348a9dea`), `design.md` (D331) and `plan.md`.
+- **Tests first:** the commit adds the tests; whether they failed first was not recorded.
+- **Tier and dependencies:** `executor-xhigh`; none. **Effort:** under half a day.
+- **Exit:** `client/mvnw -q -f client/pom.xml -pl claude/cli -am verify` exits 0; a resumed session on a live Claude Code shows the same plugins enabled as at its first start.
+- **Status:** integrated. Open: the live resumed session (D331).
 
 ### WI-422 — The agent caps a memory-heavy command's memory through its own options so that a tenth of the machine's memory stays free (D330)
 
