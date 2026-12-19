@@ -23,10 +23,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.FutureTask;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -37,7 +33,6 @@ import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
  */
 final class CodexHookInspection
 {
-	private static final Duration TIMEOUT = Duration.ofSeconds(15);
 	/**
 	 * The deadline under Codex's own sandbox, each of whose starts repeats the {@code elevated} Windows
 	 * implementation's setup in a new sandbox home before the app-server starts.
@@ -151,7 +146,7 @@ final class CodexHookInspection
 						"--chdir", project.toString()));
 					command.addAll(bubblewrapVariables(executable, server));
 					raw = HarnessProcessStarter.start(command, project, Map.of(), scope.executableFiles());
-					deadline = TIMEOUT;
+					deadline = CodexProcess.HOOK_INSPECTION_TIMEOUT;
 				}
 				case CodexHookConfinement.CodexSandbox codexSandbox ->
 				{
@@ -167,7 +162,17 @@ final class CodexHookInspection
 			}
 			try (CodexProcess process = new CodexProcess(raw, scope, false, null))
 			{
-				JsonNode result = await(process, raw, project, deadline);
+				JsonNode result;
+				try
+				{
+					result = process.inspectHooks(project, deadline);
+				}
+				catch (IOException e)
+				{
+					// Closing the process waits for it to exit, which a failed inspection does not make it do
+					raw.destroyForcibly();
+					throw e;
+				}
 				Map<String, JsonNode> records = CodexPluginHooks.records(result, project);
 				if (!listed.equals(nativeHome))
 					renameDeclarations(records, listed, nativeHome);
@@ -372,47 +377,6 @@ final class CodexHookInspection
 		{
 			if (!policy.mayRead(path))
 				throw new IOException("The owner cannot read a Codex hook inspection executable: " + path);
-		}
-	}
-
-	/**
-	 * Bounds the native handshake and hook inspection by the same deadline.
-	 *
-	 * @param process the app-server client
-	 * @param raw the underlying process, which must stop at the deadline
-	 * @param project the directory to inspect
-	 * @param deadline how long the handshake and the inspection may take
-	 * @return the native response
-	 * @throws IOException if the native call fails, times out or is interrupted
-	 */
-	private static JsonNode await(CodexProcess process, Process raw, Path project, Duration deadline)
-		throws IOException
-	{
-		FutureTask<JsonNode> call = new FutureTask<>(() -> process.inspectHooks(project));
-		Thread.startVirtualThread(call);
-		try
-		{
-			return call.get(deadline.toMillis(), TimeUnit.MILLISECONDS);
-		}
-		catch (InterruptedException e)
-		{
-			raw.destroyForcibly();
-			Thread.currentThread().interrupt();
-			throw new IOException("Interrupted while inspecting Codex hooks", e);
-		}
-		catch (TimeoutException e)
-		{
-			raw.destroyForcibly();
-			throw new IOException("Codex did not return hook state within the inspection deadline", e);
-		}
-		catch (ExecutionException e)
-		{
-			raw.destroyForcibly();
-			throw new IOException("Codex hook inspection failed", e.getCause());
-		}
-		finally
-		{
-			call.cancel(true);
 		}
 	}
 

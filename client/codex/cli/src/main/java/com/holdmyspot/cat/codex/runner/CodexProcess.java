@@ -39,6 +39,10 @@ public final class CodexProcess implements HarnessProcess
 	 * How long to wait for the operating system to report Codex's exit once its output has ended.
 	 */
 	private static final Duration EXIT_TIMEOUT = Duration.ofSeconds(10);
+	/**
+	 * How long {@link #inspectHooks(Path)} waits for the app-server's answers.
+	 */
+	static final Duration HOOK_INSPECTION_TIMEOUT = Duration.ofSeconds(15);
 	private final Process process;
 	private final HarnessRunnerScope scope;
 	private final OutputStreamWriter input;
@@ -264,11 +268,11 @@ public final class CodexProcess implements HarnessProcess
 		this.effort = effort;
 		synchronized (input)
 		{
-			initializeProtocol();
+			initializeProtocol(null);
 			if (verifyCatHookDelivery || !boundHooks.isEmpty())
 			{
 				// Codex records accepted approvals in its writable trial home when it lists hooks.
-				JsonNode hooks = readHooks(workingDirectory);
+				JsonNode hooks = readHooks(workingDirectory, null);
 				if (verifyCatHookDelivery)
 					CodexHookDelivery.verifyConfiguredHooks(hooks);
 				if (!boundHooks.isEmpty())
@@ -288,41 +292,68 @@ public final class CodexProcess implements HarnessProcess
 				thread = CodexAppServerProtocol.threadResume(workingDirectory, resumedThread, model,
 					developerInstructions, permissionProfile);
 			}
-			threadId = threadId(readResponse(2, thread));
+			threadId = threadId(readResponse(2, thread, null));
 		}
 	}
 
 	/**
-	 * Initializes a fresh app-server and returns its native hook state without starting or resuming a thread.
+	 * Initializes a fresh app-server and returns its native hook state without starting or resuming a thread, waiting
+	 * at most {@link #HOOK_INSPECTION_TIMEOUT} for the app-server's answers.
 	 *
 	 * @param workingDirectory the absolute project directory to inspect
 	 * @return the app-server's unmodified {@code hooks/list} result object
 	 * @throws IllegalArgumentException if the working directory is relative
-	 * @throws IOException if startup fails or Codex refuses to list hooks
+	 * @throws IOException if startup fails, Codex refuses to list hooks or Codex does not answer in time
 	 */
 	public JsonNode inspectHooks(Path workingDirectory) throws IOException
 	{
+		return inspectHooks(workingDirectory, HOOK_INSPECTION_TIMEOUT);
+	}
+
+	/**
+	 * Initializes a fresh app-server and returns its native hook state without starting or resuming a thread. When the
+	 * app-server has not answered both the handshake and the hook request by the deadline, this method stops it.
+	 *
+	 * @param workingDirectory the absolute project directory to inspect
+	 * @param deadline how long the handshake and the hook request may take together
+	 * @return the app-server's unmodified {@code hooks/list} result object
+	 * @throws IllegalArgumentException if the working directory is relative
+	 * @throws IOException if startup fails, Codex refuses to list hooks or Codex does not answer in time
+	 */
+	public JsonNode inspectHooks(Path workingDirectory, Duration deadline) throws IOException
+	{
 		requireThat(workingDirectory, "workingDirectory").isNotNull();
+		requireThat(deadline, "deadline").isNotNull();
 		if (!workingDirectory.isAbsolute())
 			throw new IllegalArgumentException("workingDirectory must be absolute");
+		Deadline end = new Deadline(System.nanoTime() + deadline.toNanos());
 		synchronized (input)
 		{
-			initializeProtocol();
-			return readHooks(workingDirectory).path("result");
+			try
+			{
+				initializeProtocol(end);
+				return readHooks(workingDirectory, end).path("result");
+			}
+			catch (DeadlineExceeded e)
+			{
+				process.destroyForcibly();
+				throw new IOException("Codex did not return hook state within the inspection deadline", e);
+			}
 		}
 	}
 
 	/**
 	 * Performs the app-server handshake while the caller holds {@link #input}.
 	 *
+	 * @param deadline when to stop waiting for the app-server's answer, or {@code null} to wait as long as it takes
 	 * @throws IOException if the app-server was already initialized or the handshake fails
 	 */
-	private void initializeProtocol() throws IOException
+	private void initializeProtocol(Deadline deadline) throws IOException
 	{
 		if (protocolStarted)
 			throw new IOException("Codex app-server initialization has already started");
 		protocolStarted = true;
-		requireResult(readResponse(1, CodexAppServerProtocol.initialize()), "initialize");
+		requireResult(readResponse(1, CodexAppServerProtocol.initialize(), deadline), "initialize");
 		writeDuringStartup(CodexAppServerProtocol.initialized(), "after its response to request 1");
 	}
 
@@ -330,14 +361,16 @@ public final class CodexProcess implements HarnessProcess
 	 * Reads the full hook response while the caller holds {@link #input}.
 	 *
 	 * @param workingDirectory the absolute project directory
+	 * @param deadline when to stop waiting for the app-server's answer, or {@code null} to wait as long as it takes
 	 * @return the app-server's response
 	 * @throws IOException if the request fails or does not return a result
 	 */
-	private JsonNode readHooks(Path workingDirectory) throws IOException
+	private JsonNode readHooks(Path workingDirectory, Deadline deadline) throws IOException
 	{
 		long requestId = nextRequestId;
 		nextRequestId += 1;
-		JsonNode response = readResponse(requestId, CodexAppServerProtocol.hooksList(requestId, workingDirectory));
+		JsonNode response = readResponse(requestId, CodexAppServerProtocol.hooksList(requestId, workingDirectory),
+			deadline);
 		requireResult(response, "hooks/list");
 		return response;
 	}
@@ -496,10 +529,30 @@ public final class CodexProcess implements HarnessProcess
 	 */
 	private String nextLine() throws IOException
 	{
+		return nextLine(null);
+	}
+
+	/**
+	 * Returns the next line of Codex's standard output.
+	 *
+	 * @param deadline when to stop waiting for the line, or {@code null} to wait as long as it takes
+	 * @return the line, or {@code null} if the stream has ended
+	 * @throws DeadlineExceeded if no line arrived by the deadline
+	 * @throws IOException      if reading the stream failed or the thread is interrupted while waiting
+	 */
+	private String nextLine(Deadline deadline) throws IOException
+	{
 		OutputLine next;
 		try
 		{
-			next = output.take();
+			if (deadline == null)
+				next = output.take();
+			else
+			{
+				next = output.poll(deadline.remainingNanos(), TimeUnit.NANOSECONDS);
+				if (next == null)
+					throw new DeadlineExceeded();
+			}
 		}
 		catch (InterruptedException e)
 		{
@@ -821,15 +874,17 @@ public final class CodexProcess implements HarnessProcess
 	 *
 	 * @param requestId the request identifier
 	 * @param request the JSON-RPC request line
+	 * @param deadline when to stop waiting for the response, or {@code null} to wait as long as it takes
 	 * @return the decoded response
+	 * @throws DeadlineExceeded if the response did not arrive by the deadline
 	 * @throws IOException if the app-server returns invalid JSON, exits or omits the response
 	 */
-	private JsonNode readResponse(long requestId, String request) throws IOException
+	private JsonNode readResponse(long requestId, String request, Deadline deadline) throws IOException
 	{
 		assert requestId > 0;
 		assert request != null;
 		writeDuringStartup(request, "before responding to request " + requestId);
-		String line = nextLine();
+		String line = nextLine(deadline);
 		while (line != null)
 		{
 			try
@@ -845,7 +900,7 @@ public final class CodexProcess implements HarnessProcess
 					requestId, e);
 			}
 			startupEvents.append(line).append('\n');
-			line = nextLine();
+			line = nextLine(deadline);
 		}
 		throw ended("before responding to request " + requestId, null);
 	}
@@ -910,6 +965,40 @@ public final class CodexProcess implements HarnessProcess
 			throw new IOException("Codex app-server returned no thread identifier");
 		rollout = thread.path("path").asString("");
 		return id.stringValue();
+	}
+
+	/**
+	 * The time by which a request must be answered.
+	 *
+	 * @param endNanos the end, as a reading of {@link System#nanoTime()}
+	 */
+	private record Deadline(long endNanos)
+	{
+		/**
+		 * Returns the time left.
+		 *
+		 * @return the time left in nanoseconds, or zero once the deadline has passed
+		 */
+		private long remainingNanos()
+		{
+			return Math.max(0, endNanos - System.nanoTime());
+		}
+	}
+
+	/**
+	 * The failure of a wait that passed its {@link Deadline}.
+	 */
+	private static final class DeadlineExceeded extends IOException
+	{
+		private static final long serialVersionUID = 1L;
+
+		/**
+		 * Creates the failure.
+		 */
+		private DeadlineExceeded()
+		{
+			super("The app-server did not answer by its deadline");
+		}
 	}
 
 	/**
