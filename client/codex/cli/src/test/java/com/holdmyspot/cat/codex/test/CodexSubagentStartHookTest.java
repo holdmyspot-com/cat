@@ -156,6 +156,34 @@ public final class CodexSubagentStartHookTest
 	}
 
 	/**
+	 * Verifies that the pointer of a subagent, after its instruction to read its rules file at the start, names that
+	 * file again in an instruction for after a compaction, since Codex runs no hook in a subagent's thread after it
+	 * compacts the subagent's conversation.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void namesRulesFileForCompactedSubagent() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-subagent-start-"));
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			Files.writeString(Files.createDirectories(plugin.resolve("rules/codex")).resolve("read-file.md"),
+				"# Reading Command Output\n");
+
+			HookResult result = invoke(event(project, "cat:worker"), Map.of("PLUGIN_ROOT", plugin.toString()),
+				project);
+
+			String context = context(result);
+			String rulesFile = "`" + project.resolve(".cat/sessions").resolve(AGENT_ID).resolve("rules.md") + "`";
+			String afterStartInstruction = context.substring(context.indexOf(rulesFile) + rulesFile.length());
+			requireThat(afterStartInstruction, "afterStartInstruction").contains("compacted").contains(rulesFile);
+			requireThat(result.error(), "error").isEmpty();
+		}
+	}
+
+	/**
 	 * Verifies that an input without {@code agent_id} gives the subagent every rule in the response and leaves the rules
 	 * file of the session's main agent unchanged, since the subagent then shares that agent's CAT session directory.
 	 *

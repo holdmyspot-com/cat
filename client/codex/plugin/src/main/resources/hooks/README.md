@@ -30,8 +30,10 @@ followed by an instruction to read the subagent's file whole. A subagent that Co
 conversation also receives the parent's instruction to read the parent's rules file, the `rules.md` of the event's
 `session_id`; Codex places the subagent's context after it. The subagent cannot see whether its conversation was
 copied, so the instruction first names the parent's file as belonging to the agent that started the subagent and tells
-it not to read that file. Without `agent_id`, the subagent would share its parent's CAT session directory, so the hook
-returns every rule as additional context and leaves the parent's rules file unchanged.
+it not to read that file. Codex runs no hook in a subagent's thread after it compacts the subagent's conversation, so
+the instruction ends by telling the subagent to read its own file whole again if its conversation is compacted. Without
+`agent_id`, the subagent would share its parent's CAT session directory, so the hook returns every rule as additional
+context and leaves the parent's rules file unchanged.
 
 The command hook sets `additionalContextLimit` to `0`, disabling additional-context spilling for this hook. Codex
 otherwise applies a default limit. For the meaning and introduction of this Codex hook property, see

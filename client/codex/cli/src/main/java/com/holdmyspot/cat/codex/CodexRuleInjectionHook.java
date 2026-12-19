@@ -64,13 +64,16 @@ final class CodexRuleInjectionHook
 
 	/**
 	 * Tells a subagent to read its own rules file whole, given the rules file of the agent that started it and then its
-	 * own. A subagent that receives the conversation of the agent that started it also receives that agent's pointer to
-	 * its rules file, whose rules can differ, such as in the directory that {@code CAT_TEMP} names; Codex places this
-	 * pointer after the copied one. The pointer names the other file, since the subagent cannot see whether its
-	 * conversation was copied.
+	 * own twice. A subagent that receives the conversation of the agent that started it also receives that agent's
+	 * pointer to its rules file, whose rules can differ, such as in the directory that {@code CAT_TEMP} names; Codex
+	 * places this pointer after the copied one. The pointer names the other file, since the subagent cannot see whether
+	 * its conversation was copied. It ends by naming the subagent's own file again for after a compaction, since Codex
+	 * runs no hook in a subagent's thread after it compacts the subagent's conversation; the compaction drops this text,
+	 * so that instruction then reaches the subagent only as far as the compaction's summary keeps it.
 	 */
 	private static final String SUBAGENT_RULES_FILE_POINTER = "`%s` belongs to the agent that started you: do not " +
-		"read it. " + RULES_FILE_POINTER;
+		"read it. " + RULES_FILE_POINTER + " If this conversation is compacted, read `%s` whole again before any other " +
+		"tool call or reply, even when the summary says that you read it.";
 
 	/**
 	 * Prevents instantiation.
@@ -100,9 +103,10 @@ final class CodexRuleInjectionHook
 	 * <p>
 	 * A Codex subagent is a thread whose shells receive its own thread ID, the input's {@code agent_id}, so its rules
 	 * file lies in the CAT session directory of that ID rather than its parent's, and its pointer tells it not to read
-	 * the parent's rules file, which the parent's copied messages may name. An input without {@code agent_id} leaves the
-	 * subagent sharing its parent's CAT session directory, so the subagent receives every rule in the response, leaving
-	 * the parent's rules file unchanged.
+	 * the parent's rules file, which the parent's copied messages may name, and to read its own file whole again if its
+	 * conversation is compacted, since Codex runs no hook in a subagent's thread after a compaction. An input without
+	 * {@code agent_id} leaves the subagent sharing its parent's CAT session directory, so the subagent receives every
+	 * rule in the response, leaving the parent's rules file unchanged.
 	 * <p>
 	 * A session whose project directory is the user's home folder or contains it, which {@link HomeProject} refuses as
 	 * a CAT project, gets no rules and no CAT session directory; the hook reports the refusal as it reports every other
@@ -165,7 +169,7 @@ final class CodexRuleInjectionHook
 					session = new SessionRules(session.readingGuidance(),
 						SessionRules.withTimezone(session.rules(), ZoneId.systemDefault()));
 					context = context(directory, session, RULES_HEADING,
-						rulesFile -> SUBAGENT_RULES_FILE_POINTER.formatted(parentRulesFile, rulesFile));
+						rulesFile -> SUBAGENT_RULES_FILE_POINTER.formatted(parentRulesFile, rulesFile, rulesFile));
 				}
 				else
 				{
