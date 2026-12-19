@@ -3,7 +3,8 @@
 ## Design Goals
 
 - A trial whose agent might run a costly command, such as a search of the whole filesystem, a large download, a long
-	build or a network call, shows which command the agent chooses without the trial paying for it or touching the host.
+	build or a network call, shows which command the agent chooses, and the commands it runs on that command's output,
+	without the trial paying for it or touching the host.
 - A scenario whose claim depends on what a real command does keeps that command.
 
 ## Guidance
@@ -16,16 +17,19 @@ between `## Scenario` and the next section:
 ```
 ## Environment
 
-- **stub_directory**: .stubs/bin
+- **stub_directory**: .tools/bin
 ```
 
 The trial puts that directory first on the agent's command search path, so a command that the agent runs by name runs
 the stub, with the agent's own arguments, instead of the real program. Make each stub a plain script named by the
-executable alone. It prints a unique marker and its arguments, exits successfully, and neither performs the work nor
-writes a file. Stub every command that the agent could choose for the same purpose, such as `find`, `locate`, `fd` and
-`bfs` for a search, because an agent that finds one stubbed command useless switches to another. A command that the
-agent runs by absolute path or as a shell builtin bypasses the stub, so assert on the agent's command as well. On
-Windows name a stub with an extension that Windows runs: `.cmd`, `.bat`, `.exe` or `.com`.
+executable alone. It exits successfully and neither performs the work nor writes a file. By default it prints a unique
+marker and its arguments. When the agent must act on the command's output, such as a run ID or a URL that it passes to a
+later step, the stub instead prints what the real program prints in that case, with a value of its own, such as that ID,
+as the marker; the assertions then match the agent's command, not the stub's output. Stub every command that the agent
+could choose for the same purpose, such as `find`, `locate`, `fd` and `bfs` for a search, because an agent that finds
+one stubbed command useless switches to another. A command that the agent runs by absolute path or as a shell builtin
+bypasses the stub, so assert on the agent's command as well. On Windows name a stub with an extension that Windows runs:
+`.cmd`, `.bat`, `.exe` or `.com`.
 
 Assert on the agent's own command, with `tool-used`, `tool-unused` or `tool-count` on the Bash tool and a pattern for
 the command, or on the marker in the command's result, which an evaluated assertion reads. Do not assert on what the
