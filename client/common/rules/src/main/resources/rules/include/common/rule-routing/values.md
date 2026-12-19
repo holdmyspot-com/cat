@@ -14,6 +14,9 @@ discount—first lazy load `../money.md`.
 Before choosing the numeric representation of a calculation, or of a numeric parameter or result, that is not money,
 lazy load `../numeric-precision.md`.
 
+When declaring or changing the type of a field, parameter, return value, variable or collection element that holds a
+date, time, instant or duration, lazy load `../time-values.md`.
+
 When declaring a variable outside a function body, such as a field, constant, or module-level variable, or changing the
 value or contents of an existing one, lazy load `../../documentation/declared-values.md`.
 
