@@ -1287,6 +1287,46 @@ public final class NestedSessionManagerTest
 	}
 
 	/**
+	 * Verifies that the project copy leaves out the folders where sessions of the parent keep their state, which are
+	 * CAT's session folders and the session folders of Claude Code and Codex, and keeps every other file of the
+	 * harnesses' project folders, such as their settings.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void copyProjectSkipsSessionState() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-"));
+			Path project = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-project-"));
+			for (String state : List.of(".cat/sessions/x/file", ".claude/sessions/x/file", ".codex/sessions/x/file"))
+			{
+				Files.createDirectories(project.resolve(state).getParent());
+				Files.writeString(project.resolve(state), "parent session state");
+			}
+			Files.writeString(project.resolve(".claude/settings.json"), "{}");
+			Files.writeString(project.resolve(".codex/config.toml"), "model = \"m\"");
+			Files.createDirectories(project.resolve("src"));
+			Files.writeString(project.resolve("src/Main.java"), "class Main {}");
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root, Clock.systemUTC(),
+				Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("harness");
+
+			manager.copyProject(project, nestedSession);
+
+			Path copy = nestedSession.directory().resolve("project");
+			requireThat(Files.isRegularFile(copy.resolve(".claude/settings.json")), "claudeSettings").isTrue();
+			requireThat(Files.isRegularFile(copy.resolve(".codex/config.toml")), "codexConfiguration").isTrue();
+			requireThat(Files.isRegularFile(copy.resolve("src/Main.java")), "source").isTrue();
+			requireThat(Files.exists(copy.resolve(".cat/sessions")), "catSessions").isFalse();
+			requireThat(Files.exists(copy.resolve(".claude/sessions")), "claudeSessions").isFalse();
+			requireThat(Files.exists(copy.resolve(".codex/sessions")), "codexSessions").isFalse();
+		}
+	}
+
+	/**
 	 * Verifies that a project file that the sandbox has replaced with the null device, and an empty file that nobody may
 	 * write, which the sandbox leaves at an absent protected path while a command runs, are left out of the copy, and the
 	 * copy still succeeds with the other files, including an empty file that someone may write.

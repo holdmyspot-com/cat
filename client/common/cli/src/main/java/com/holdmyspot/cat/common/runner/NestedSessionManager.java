@@ -18,6 +18,7 @@ import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.ExclusiveFileLock;
 import com.holdmyspot.cat.common.PluginInfo;
 import com.holdmyspot.cat.common.PortableFiles;
+import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
@@ -103,6 +104,14 @@ public final class NestedSessionManager
 	private static final String TURN_CHECKPOINT_IN_PROGRESS = "turn_in_progress";
 	static final String TURN_REPLY_FILE_PREFIX = "turn-";
 	static final String TURN_REPLY_FILE_SUFFIX = ".reply.json";
+	/**
+	 * The folders of a project, relative to its root, in which sessions keep their state. A copy of the project for a
+	 * nested session leaves them out, and with each its whole content, so that the nested session does not receive the
+	 * state of the sessions that run in its parent. Every other file of the harness folders, such as their
+	 * configuration, is copied.
+	 */
+	private static final List<Path> SESSION_STATE_FOLDERS = List.of(Path.of(SessionDirectory.ROOT),
+		Path.of(".claude", "sessions"), Path.of(".codex", "sessions"));
 	/**
 	 * The name of a session folder, which is a generated slot ID.
 	 */
@@ -1362,12 +1371,13 @@ public final class NestedSessionManager
 	}
 
 	/**
-	 * Copies project files into an owned nested session without source Git metadata or the placeholders that the sandbox
-	 * lays over files that the session may not read. A symbolic link whose target stays inside the project stays a link
-	 * with the same target; any other link stays a link too, to the real file or directory that it leads to, so that the
-	 * nested session reaches its target as its parent does. The target is not copied. The nested session may write the
-	 * target as its parent may, unless the launch names the target read-only, as {@link #outsideLinkTargets(Path)} lists
-	 * the targets for the harness.
+	 * Copies project files into an owned nested session without source Git metadata, the folders in which sessions of
+	 * the source keep their state ({@code .cat/sessions}, {@code .claude/sessions} and {@code .codex/sessions}) or the
+	 * placeholders that the sandbox lays over files that the session may not read. A symbolic link whose target stays
+	 * inside the project stays a link with the same target; any other link stays a link too, to the real file or
+	 * directory that it leads to, so that the nested session reaches its target as its parent does. The target is not
+	 * copied. The nested session may write the target as its parent may, unless the launch names the target read-only,
+	 * as {@link #outsideLinkTargets(Path)} lists the targets for the harness.
 	 *
 	 * @param source the source project directory
 	 * @param nestedSession the owned nested session
@@ -1380,13 +1390,14 @@ public final class NestedSessionManager
 	}
 
 	/**
-	 * Copies project files into an owned nested session without source Git metadata or the placeholders that the sandbox
-	 * lays over files that the session may not read. A symbolic link whose target stays inside the project stays a link
-	 * with the same target. Any other link stays a link too, with the absolute real path of the file or directory that
-	 * it leads to as its target, except a link that leaves the project only to come back to a file of it, whose target
-	 * is the same file of the copy. The nested session therefore reaches an outside target as its parent does, and may
-	 * write it as its parent may, unless the launch names it read-only, as {@link #outsideLinkTargets(Path)} lists the
-	 * targets for the harness.
+	 * Copies project files into an owned nested session without source Git metadata, the folders in which sessions of
+	 * the source keep their state ({@code .cat/sessions}, {@code .claude/sessions} and {@code .codex/sessions}) or the
+	 * placeholders that the sandbox lays over files that the session may not read. A symbolic link whose target stays
+	 * inside the project stays a link with the same target. Any other link stays a link too, with the absolute real path
+	 * of the file or directory that it leads to as its target, except a link that leaves the project only to come back
+	 * to a file of it, whose target is the same file of the copy. The nested session therefore reaches an outside
+	 * target as its parent does, and may write it as its parent may, unless the launch names it read-only, as
+	 * {@link #outsideLinkTargets(Path)} lists the targets for the harness.
 	 *
 	 * @param source        the source project directory
 	 * @param nestedSession the owned nested session
@@ -1407,11 +1418,16 @@ public final class NestedSessionManager
 		if (Files.isSymbolicLink(normalized) || !Files.isDirectory(normalized, NOFOLLOW_LINKS))
 			throw new IOException("Project source is not a real directory");
 		Path destination = nestedSession.directory().resolve("project");
-		Path gitMetadata = normalized.toRealPath().resolve(".git");
+		Path realProject = normalized.toRealPath();
+		Path gitMetadata = realProject.resolve(".git");
 		Path realRoot = root.toRealPath();
+		Set<Path> sessionState = new HashSet<>();
+		for (Path folder : SESSION_STATE_FOLDERS)
+			sessionState.add(realProject.resolve(folder));
 		Map<Path, Path> links = new LinkedHashMap<>();
 		Map<Path, Path> outsideLinks = new LinkedHashMap<>();
-		ProjectTree.copy(normalized, nullDevice, path -> path.equals(gitMetadata) || path.equals(realRoot),
+		ProjectTree.copy(normalized, nullDevice,
+			path -> path.equals(gitMetadata) || path.equals(realRoot) || sessionState.contains(path),
 			new ProjectTree.Writer()
 			{
 				@Override
