@@ -64,7 +64,7 @@ When you need information this conversation held before compaction and no longer
 `../include/common/lost-context.md` before asking the user, guessing or reporting it as unknown.
 <!-- eager: conversation-state -->
 
-Before deciding whether to ask the user to approve, or handing to another agent, work that makes many model calls,
+Before asking the user to approve, starting, or handing to another agent, work that makes many model calls,
 spends money or consumes paid usage or shared capacity, lazy load `../include/common/cost-estimates.md`.
 <!-- eager: conversation-state -->
 
