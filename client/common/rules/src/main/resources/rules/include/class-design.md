@@ -24,6 +24,8 @@ depends-on:
 	list.
 - Keep public contracts faithful to their domain constraints so callers cannot supply values the domain excludes, and so
 	a call site names the behavior it selects instead of passing a bare literal.
+- Check untyped input, such as a parsed document, against its contract once where it enters, so that code past that
+	point receives a domain type that holds only valid values.
 
 ## Guidance
 
@@ -112,6 +114,11 @@ distinct operation, otherwise accept a constrained type whose values name the be
 to open the declaration and lets callers swap adjacent flags without a type error. Keep the boolean when the language
 requires named arguments at the call site, or when the value is a genuine true/false domain fact, such as a setter for
 an enabled state, rather than a behavior selector.
+
+When code reads a structured document at an untyped ingress, such as a JSON or YAML file or a request body, check its
+required fields once where it is parsed, reject a missing or malformed field with an error that names that field, and
+pass on a domain type that holds the contract's fields instead of the parsed tree or map. Keep the parsed tree only
+where the code's job is to handle any document, such as a formatter or a proxy that forwards documents unchanged.
 
 When designing or changing an externally callable API, derive the caller-visible guarantees first. For each offered
 input, output, option, overload, or operation, check whether it lets callers violate a required guarantee merely by
