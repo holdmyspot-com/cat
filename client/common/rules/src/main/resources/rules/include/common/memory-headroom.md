@@ -1,0 +1,80 @@
+# Memory Headroom
+
+## Design Goals
+
+- An agent that starts a memory-heavy command, one that can use a large share of the machine's memory such as a build,
+	limits it through the command's own memory or parallelism options to a share of the memory available when it
+	starts, so that at least 10% of the machine's memory stays available while the command runs.
+- Limiting a command adds no tool call: the memory reading runs in the same shell command as the program it limits.
+- A command that reads, searches or reports a small amount of data starts without a memory reading or a limit.
+- A memory-heavy command does not start while the available memory is within 10% of the machine's memory: the agent
+	waits for memory to free up until a deadline, and when the deadline passes it tells the user that the command did
+	not start.
+- When a program has neither a memory nor a parallelism option, or the agent cannot read the available memory, the
+	program runs without a limit and the agent's next report says so.
+
+## Guidance
+
+This rule applies before you start a memory-heavy command on the machine that you run on, one that can use a large
+share of its memory: a build, a test suite, a compiler, linker or packaging run, a JVM, an agent session, a program
+that processes a large data file, and two or more such commands that you start together or in the background. It
+does not apply to a command that reads, searches or reports a small amount of data, such as `grep`, `tail`, `cat`,
+`ls`, `head`, `git status` or `git log`: run that command as it is. When you cannot tell which kind a command is, apply
+the rule: it adds no tool call, while a command left without a limit that uses more memory than you expected can
+exhaust the memory of every process on the machine. A CI job or a build script that runs on another machine is outside
+this rule.
+
+### Read the available memory in the same command
+
+The available memory is what the system can give a new process without swapping:
+
+- On Linux, including WSL: `MemAvailable` in `/proc/meminfo`, of `MemTotal`, both in KiB. Inside a container,
+	`/sys/fs/cgroup/memory.max` holds the container's limit in bytes, or `max` when it has none. A number there is the
+	total, and that number less the bytes in `/sys/fs/cgroup/memory.current` bounds the available memory.
+- On Windows: `FreePhysicalMemory` of `TotalVisibleMemorySize`, both in KiB, which the PowerShell command
+	`Get-CimInstance Win32_OperatingSystem` returns.
+- On macOS: the percentage on the `System-wide memory free percentage` line that `memory_pressure` prints, of the bytes
+	that `sysctl -n hw.memsize` prints.
+
+The cap is the smaller of half the available memory and the available memory less 10% of the total. Lower it by the
+caps of the memory-heavy commands that you started earlier and that still run, because each of them can still grow
+to its cap after the reading.
+
+Read the memory and compute the cap in the same shell command as the program that it limits, ahead of the program,
+never in a command of its own. Lazy load `./memory-headroom/harness.md` for that reading in this harness. The reading
+ends the command with exit status 75, without starting the program, when the cap is below 1 MiB, and with another
+nonzero status when it cannot read the memory; then run the command without the reading, and say so in your next
+report. Put the reading ahead of a program that has no option to set as well, so that the program does not start while
+the available memory is within 10% of the total. A command that you start in the background carries its reading too.
+
+### Apply the cap through the program's options
+
+Set the program's own memory option to the cap. Such an option limits one process: when a command starts several
+processes that each take the option, such as forked test JVMs or parallel workers, divide the cap among them or lower
+their count. Common options:
+
+- A JVM: `-Xmx<n>m` sets its heap. Give the heap three quarters of the JVM's cap, because a JVM also uses memory
+	outside its heap for loaded classes, compiled code and threads. Maven takes its JVM's options from `MAVEN_OPTS`, and
+	Gradle its daemon's from `-Dorg.gradle.jvmargs=<options>`. `JAVA_TOOL_OPTIONS` reaches every JVM that the command
+	starts, but each of them then prints a notice on standard error, which breaks a test that compares that stream.
+- Node.js: `--max-old-space-size=<n>` sets its heap in MiB, also through `NODE_OPTIONS`. Give it three quarters of the
+	cap as well.
+- A Go program: the environment variable `GOMEMLIMIT=<n>MiB` sets its memory limit.
+- A container: `docker run --memory=<n>m` stops the container's processes when they use more.
+- Parallelism: `-j <n>` for `make`, `ninja` and `cargo`, `--parallel <n>` for `cmake --build`, `-T <n>` for Maven,
+	`-DforkCount=<n>` for Maven's test JVMs, `--max-workers=<n>` for Gradle, and `-n <n>` for pytest with pytest-xdist.
+
+When a program has no memory option, lower its parallelism to one job for each 2 GiB of the cap, at least one job and
+no more than it would run otherwise: a compile or link job commonly peaks near 2 GiB. When it has neither option, run
+it without a limit, and say in your next report to the user which command ran without a memory limit and that it has no
+option for one.
+
+### When the memory is within the reserve
+
+When the reading ends the command with status 75, the program has not started. Lazy load `./external-waits.md`, then
+wait for memory with `wait-until`: give it the reading alone as its `--check`, which exits with 0 once the cap is 1 MiB
+or more and with 75 until then, and `--deadline 30m`, long enough for another build on the machine to finish. While it
+waits, continue only work that starts no memory-heavy command. When the wait succeeds, run the whole command again,
+with its reading. When the deadline passes, do not start the program: tell the user which command did not start, the
+available and total memory that the last reading showed, and that you start it when memory frees up or when they tell
+you to start it anyway.

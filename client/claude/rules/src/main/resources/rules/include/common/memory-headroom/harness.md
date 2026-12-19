@@ -1,0 +1,31 @@
+# Memory Headroom: Claude Code
+
+## Design Goals
+
+- Give the memory reading as one prefix that the agent writes ahead of a memory-heavy program in the same Bash
+	command, on Linux, WSL, Git Bash on Windows and macOS.
+
+## Guidance
+
+On Linux, WSL and Git Bash on Windows, this prefix sets `cap` to the cap in MiB, or ends the command with status 75
+when the cap is below 1 MiB. Set `r` to the sum, in MiB, of the caps of the memory-heavy commands that you started
+earlier and that still run, or to 0:
+
+```bash
+cap=$(awk -v r=0 '/^MemTotal:/{t=$2}/^Mem(Free|Available):/{a=$2}END{f="/sys/fs/cgroup/memory.";if((getline m<(f"max"))>0&&m!="max"){getline u<(f"current");m/=1024;u/=1024;if(m<t)t=m;if(m-u<a)a=m-u}c=a-t/10;if(a/2<c)c=a/2;c-=r*1024;if(c<1024)exit 75;print int(c/1024)}' /proc/meminfo) &&
+```
+
+On macOS, write this prefix in its place:
+
+```bash
+cap=$(memory_pressure | awk -v r=0 -v t="$(sysctl -n hw.memsize)" '/free percentage/{a=t*$5/100}END{if(!a)exit 2;c=a-t/10;if(a/2<c)c=a/2;c-=r*1048576;if(c<1048576)exit 75;print int(c/1048576)}') &&
+```
+
+Then use `$cap` in the program's options, for example:
+
+```bash
+<prefix> MAVEN_OPTS="-Xmx$((cap*3/4))m" mvn verify
+<prefix> make -j$((cap/2048>0?cap/2048:1))
+```
+
+To wait for memory, give `wait-until` the part between `cap=$(` and the closing `)` as its `--check`.
