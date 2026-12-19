@@ -17,6 +17,9 @@ constructor, script, command, or configuration entry, including API documentatio
 
 Before changing testable production behavior, lazy load `../tdd.md`.
 
+When a change removes or replaces a use of a type, function, method, field or constant of the project, lazy load
+`../unused-declarations.md`.
+
 When writing or changing a boolean expression that contains a negation, or that compares a boolean test with a boolean
 literal such as `true` or `false`, lazy load `../boolean-negation.md`.
 
