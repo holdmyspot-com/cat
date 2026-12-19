@@ -41,9 +41,11 @@ import tools.jackson.databind.json.JsonMapper;
  * Tests how {@link ClaudeProcess} decides that a turn has ended. Each test plays the Claude CLI with a
  * {@link FakeHarnessCli} that prints stream-json lines shaped like those Claude Code 2.1.286 printed for a root
  * session that launched background child agents. The recorded timelines under {@code runner/turn-boundary} are trimmed
- * copies of the 2026-10-01 probes. The timelines whose names start with {@code s-} were recorded with
- * {@code CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1}, so Claude printed its {@code session_state_changed} events; the
- * others were recorded without it and show a Claude that does not report its session state.
+ * copies of the 2026-10-01 probes, except {@code s-root-command.jsonl}, which is a trimmed copy of a 2026-12-19 probe
+ * with Claude Code 2.1.351 in which the root started {@code sleep 600} as a background shell command. The timelines
+ * whose names start with {@code s-} were recorded with {@code CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1}, so Claude
+ * printed its {@code session_state_changed} events; the others were recorded without it and show a Claude that does
+ * not report its session state.
  */
 public final class ClaudeProcessTest
 {
@@ -92,6 +94,39 @@ public final class ClaudeProcessTest
 		"\"session_id\":\"s\"}";
 	private static final String CHILDREN_FINISHED = "{\"type\":\"system\",\"subtype\":\"background_tasks_changed\"," +
 		"\"tasks\":[],\"session_id\":\"s\"}";
+	/**
+	 * Claude lists one background shell command.
+	 */
+	private static final String COMMAND_LISTED = "{\"type\":\"system\",\"subtype\":\"background_tasks_changed\"," +
+		"\"tasks\":[{\"task_id\":\"command\",\"task_type\":\"local_bash\"}],\"session_id\":\"s\"}";
+	/**
+	 * Claude lists a background shell command and a background child agent together.
+	 */
+	private static final String COMMAND_AND_CHILD_LISTED = "{\"type\":\"system\"," +
+		"\"subtype\":\"background_tasks_changed\",\"tasks\":[{\"task_id\":\"command\",\"task_type\":\"local_bash\"}," +
+		"{\"task_id\":\"child\",\"task_type\":\"local_agent\"}],\"session_id\":\"s\"}";
+	/**
+	 * Claude lists a task that carries no {@code task_type}.
+	 */
+	private static final String UNKNOWN_KIND_LISTED = "{\"type\":\"system\"," +
+		"\"subtype\":\"background_tasks_changed\",\"tasks\":[{\"task_id\":\"mystery\"}],\"session_id\":\"s\"}";
+	/**
+	 * Claude reports that the root's own command started, as it does for a command that the root runs itself.
+	 */
+	private static final String COMMAND_STARTED = "{\"type\":\"system\",\"subtype\":\"task_started\"," +
+		"\"task_id\":\"command\",\"tool_use_id\":\"toolu_command\",\"is_backgrounded\":true," +
+		"\"task_type\":\"local_bash\",\"session_id\":\"s\"}";
+	/**
+	 * Claude reports that a child agent's own command started.
+	 */
+	private static final String SUBAGENT_COMMAND_STARTED = "{\"type\":\"system\",\"subtype\":\"task_started\"," +
+		"\"task_id\":\"command\",\"owned_by_subagent\":true,\"tool_use_id\":\"toolu_command\"," +
+		"\"is_backgrounded\":true,\"task_type\":\"local_bash\",\"session_id\":\"s\"}";
+	/**
+	 * Claude reports that a task of no known kind started.
+	 */
+	private static final String UNKNOWN_KIND_STARTED = "{\"type\":\"system\",\"subtype\":\"task_started\"," +
+		"\"task_id\":\"mystery\",\"tool_use_id\":\"toolu_mystery\",\"session_id\":\"s\"}";
 	private static final String CHILD_UPDATED = "{\"type\":\"system\",\"subtype\":\"task_updated\"," +
 		"\"task_id\":\"child\",\"patch\":{\"status\":\"completed\"},\"session_id\":\"s\"}";
 	private static final String CHILD_NOTIFICATION = "{\"type\":\"system\",\"subtype\":\"task_notification\"," +
@@ -530,6 +565,118 @@ public final class ClaudeProcessTest
 			requireThat(next.standardError(), "standardError").isEqualTo(ClaudeProcess.LATE_FOLLOW_UP);
 			requireThat(relayed, "relayed").isEqualTo(lines);
 		}
+	}
+
+	/**
+	 * Verifies a standard turn ends at the {@code idle} state that follows its reply while the only listed task is a
+	 * background shell command that the root started, as in a recording of a root that ran {@code sleep 600} in the
+	 * background: the command never exits, so waiting for it would hold the turn open for as long as it lives.
+	 *
+	 * @throws IOException if the recording cannot be read
+	 */
+	@Test
+	public void standardEndsWhileOnlyRootCommandListed() throws IOException
+	{
+		List<String> lines = recorded("s-root-command.jsonl");
+		TurnBoundary boundary = boundaryAfter(lines.subList(0, lines.size() - 1).toArray(String[]::new));
+
+		requireThat(boundary.accept(lines.getLast()), "effect").isEqualTo(LineEffect.TURN_ENDS);
+	}
+
+	/**
+	 * Verifies a standard turn does not end at an {@code idle} state while a child agent is listed.
+	 */
+	@Test
+	public void standardWaitsWhileSubagentListed()
+	{
+		TurnBoundary boundary = boundaryAfter(STATE_RUNNING, INIT, MESSAGE_START, CHILD_LAUNCH, CHILD_RUNNING,
+			CHILD_STARTED, ROOT_REPLY, ROOT_RESULT);
+
+		requireThat(boundary.accept(STATE_IDLE), "effect").isEqualTo(LineEffect.NONE);
+	}
+
+	/**
+	 * Verifies a standard turn does not end at an {@code idle} state while a root command and a child agent are listed
+	 * together, because the child can still restart the root.
+	 */
+	@Test
+	public void standardWaitsWhileCommandAndSubagent()
+	{
+		TurnBoundary boundary = boundaryAfter(STATE_RUNNING, INIT, MESSAGE_START, CHILD_LAUNCH,
+			COMMAND_AND_CHILD_LISTED, COMMAND_STARTED, CHILD_STARTED, ROOT_REPLY, ROOT_RESULT);
+
+		requireThat(boundary.accept(STATE_IDLE), "effect").isEqualTo(LineEffect.NONE);
+	}
+
+	/**
+	 * Verifies a standard turn does not end at an {@code idle} state while a listed task carries no kind.
+	 */
+	@Test
+	public void standardWaitsWhileTaskKindUnknown()
+	{
+		TurnBoundary boundary = boundaryAfter(STATE_RUNNING, INIT, MESSAGE_START, UNKNOWN_KIND_LISTED,
+			UNKNOWN_KIND_STARTED, ROOT_REPLY, ROOT_RESULT);
+
+		requireThat(boundary.accept(STATE_IDLE), "effect").isEqualTo(LineEffect.NONE);
+	}
+
+	/**
+	 * Verifies a standard turn does not end at an {@code idle} state while a listed shell command has no
+	 * {@code task_started} line, because nothing shows who started it.
+	 */
+	@Test
+	public void standardWaitsWithoutCommandTaskStarted()
+	{
+		TurnBoundary boundary = boundaryAfter(STATE_RUNNING, INIT, MESSAGE_START, COMMAND_LISTED, ROOT_REPLY,
+			ROOT_RESULT);
+
+		requireThat(boundary.accept(STATE_IDLE), "effect").isEqualTo(LineEffect.NONE);
+	}
+
+	/**
+	 * Verifies a standard turn does not end at an {@code idle} state while a listed shell command belongs to a child
+	 * agent, because its completion restarts that child.
+	 */
+	@Test
+	public void standardWaitsWhileSubagentOwnsCommand()
+	{
+		TurnBoundary boundary = boundaryAfter(STATE_RUNNING, INIT, MESSAGE_START, COMMAND_LISTED,
+			SUBAGENT_COMMAND_STARTED, ROOT_REPLY, ROOT_RESULT);
+
+		requireThat(boundary.accept(STATE_IDLE), "effect").isEqualTo(LineEffect.NONE);
+	}
+
+	/**
+	 * Verifies the latest {@code task_started} line of a task decides who owns it: a child agent that restarts on its
+	 * command's completion makes the command its own, and a command that a later line reports without an owner
+	 * belongs to the root.
+	 */
+	@Test
+	public void standardUsesLatestTaskStarted()
+	{
+		TurnBoundary becameSubagents = boundaryAfter(STATE_RUNNING, INIT, MESSAGE_START, COMMAND_LISTED,
+			COMMAND_STARTED, SUBAGENT_COMMAND_STARTED, ROOT_REPLY, ROOT_RESULT);
+		TurnBoundary becameRoots = boundaryAfter(STATE_RUNNING, INIT, MESSAGE_START, COMMAND_LISTED,
+			SUBAGENT_COMMAND_STARTED, COMMAND_STARTED, ROOT_REPLY, ROOT_RESULT);
+
+		requireThat(becameSubagents.accept(STATE_IDLE), "becameSubagents").isEqualTo(LineEffect.NONE);
+		requireThat(becameRoots.accept(STATE_IDLE), "becameRoots").isEqualTo(LineEffect.TURN_ENDS);
+	}
+
+	/**
+	 * Verifies a standard turn still ends at an {@code idle} state once the task list has emptied, whether or not a
+	 * command was listed earlier in the turn.
+	 */
+	@Test
+	public void standardWithNoTasksStillEndsAtIdle()
+	{
+		TurnBoundary neverListed = boundaryAfter(STATE_RUNNING, INIT, MESSAGE_START, CHILDREN_FINISHED, ROOT_REPLY,
+			ROOT_RESULT);
+		TurnBoundary listEmptied = boundaryAfter(STATE_RUNNING, INIT, MESSAGE_START, CHILD_LAUNCH, CHILD_RUNNING,
+			CHILD_STARTED, CHILDREN_FINISHED, ROOT_REPLY, ROOT_RESULT);
+
+		requireThat(neverListed.accept(STATE_IDLE), "neverListed").isEqualTo(LineEffect.TURN_ENDS);
+		requireThat(listEmptied.accept(STATE_IDLE), "listEmptied").isEqualTo(LineEffect.TURN_ENDS);
 	}
 
 	/**

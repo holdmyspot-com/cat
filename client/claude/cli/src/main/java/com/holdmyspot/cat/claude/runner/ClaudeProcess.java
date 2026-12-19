@@ -20,8 +20,10 @@ import java.io.OutputStreamWriter;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.StringJoiner;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -713,11 +715,18 @@ public final class ClaudeProcess implements HarnessProcess
 	 * {@code idle} does not mean that all background work has finished: a child agent's own background command can
 	 * still be listed, and when it finishes the child restarts and the root may start a follow-up reply. So a
 	 * {@link TurnMode#STANDARD standard} turn ends at an {@code idle} state only if the turn has replied to a user
-	 * message and the latest {@code background_tasks_changed} line listed no task, or the turn was interrupted;
-	 * otherwise the turn waits for the next {@code idle} state. An interrupt does not stop a background command, so it
-	 * is the one thing besides an empty task list that lets a standard turn end while a task is listed. A result or a
-	 * change to the task list alone never ends a turn, even if the list empties after the last {@code idle} state: the
-	 * turn then waits for the next {@code idle} state.
+	 * message and every task that the latest {@code background_tasks_changed} line listed is a shell command that the
+	 * root started itself, or the turn was interrupted; otherwise the turn waits for the next {@code idle} state. A
+	 * command that the root started never restarts the root when it finishes and may never finish, as a server does, so
+	 * the turn does not wait for it; any other listed task can still start a follow-up reply and keeps the turn open.
+	 * <p>
+	 * A listed task is a shell command that the root started itself only if its {@code task_type} is {@code local_bash},
+	 * the turn has seen a {@code task_started} line with its {@code task_id}, and the latest such line lacks
+	 * {@code owned_by_subagent: true}, which Claude prints for a child agent's own command. A task with another
+	 * {@code task_type} or none, with no {@code task_started} line, or with no {@code task_id} is not such a command.
+	 * An interrupt does not stop a background command, so it is the one thing besides such a list that lets a standard
+	 * turn end while another task is listed. A result or a change to the task list alone never ends a turn, even if the
+	 * list empties after the last {@code idle} state: the turn then waits for the next {@code idle} state.
 	 * <p>
 	 * A turn of a {@link TurnMode#CONVERSATION conversation} ends at the first {@code idle} state that follows its
 	 * reply, whatever the task list says. The asking session plays the user and scores nothing per turn, Claude queues
@@ -747,16 +756,21 @@ public final class ClaudeProcess implements HarnessProcess
 		 */
 		private boolean sessionStatePrinted;
 		/**
-		 * Indicates whether the latest {@code background_tasks_changed} line listed a task.
+		 * The tasks that the latest {@code background_tasks_changed} line listed.
 		 */
-		private boolean backgroundTasksRunning;
+		private List<JsonNode> listedTasks = List.of();
+		/**
+		 * The identifiers of the listed tasks whose latest {@code task_started} line does not say that a child agent owns
+		 * them. A task leaves this set when it leaves the task list.
+		 */
+		private final Set<String> notSubagentOwnedTaskIds = new HashSet<>();
 		/**
 		 * Indicates whether the root session has printed a result line for a reply to a user message in this turn.
 		 */
 		private boolean answered;
 		/**
 		 * Indicates whether the turn was interrupted, which lets it end at an {@code idle} state although a background
-		 * task is still listed.
+		 * task other than a root command is still listed.
 		 */
 		private boolean interrupted;
 		/**
@@ -905,7 +919,8 @@ public final class ClaudeProcess implements HarnessProcess
 			assert event != null;
 			switch (event.path("subtype").asString(""))
 			{
-				case "background_tasks_changed" -> backgroundTasksRunning = !event.path("tasks").isEmpty();
+				case "background_tasks_changed" -> recordListedTasks(event.path("tasks"));
+				case "task_started" -> recordTaskStarted(event);
 				case "init" ->
 				{
 					claudeVersion = event.path("claude_code_version").asString("");
@@ -916,7 +931,7 @@ public final class ClaudeProcess implements HarnessProcess
 				case "session_state_changed" ->
 				{
 					sessionStatePrinted = true;
-					if (event.path("state").asString("").equals("idle") && answered && (!backgroundTasksRunning || interrupted ||
+					if (event.path("state").asString("").equals("idle") && answered && (listsOnlyRootCommands() || interrupted ||
 						mode == TurnMode.CONVERSATION))
 					{
 						return LineEffect.TURN_ENDS;
@@ -927,6 +942,74 @@ public final class ClaudeProcess implements HarnessProcess
 				}
 			}
 			return LineEffect.NONE;
+		}
+
+		/**
+		 * Records the tasks that a {@code background_tasks_changed} line listed, and forgets the owner of every task that
+		 * it no longer lists.
+		 *
+		 * @param tasks the line's {@code tasks} array
+		 */
+		private void recordListedTasks(JsonNode tasks)
+		{
+			assert tasks != null;
+			List<JsonNode> listed = new ArrayList<>();
+			Set<String> listedIds = new HashSet<>();
+			for (JsonNode task : tasks)
+			{
+				listed.add(task);
+				listedIds.add(taskId(task));
+			}
+			listedTasks = listed;
+			notSubagentOwnedTaskIds.retainAll(listedIds);
+		}
+
+		/**
+		 * Records who owns the task that a {@code task_started} line reports. A child agent's command that finishes
+		 * restarts that child with a second line for the same task, so the latest line decides.
+		 *
+		 * @param event the parsed line
+		 */
+		private void recordTaskStarted(JsonNode event)
+		{
+			assert event != null;
+			String taskId = taskId(event);
+			if (taskId.isEmpty())
+				return;
+			if (event.path("owned_by_subagent").asBoolean(false))
+				notSubagentOwnedTaskIds.remove(taskId);
+			else
+				notSubagentOwnedTaskIds.add(taskId);
+		}
+
+		/**
+		 * Returns the identifier of a task.
+		 *
+		 * @param task a task of a {@code background_tasks_changed} line, or a {@code task_started} line
+		 * @return the identifier, or an empty string if the task has none
+		 */
+		private static String taskId(JsonNode task)
+		{
+			assert task != null;
+			return task.path("task_id").asString("");
+		}
+
+		/**
+		 * Indicates whether every task that the latest {@code background_tasks_changed} line listed is a shell command that
+		 * the root started itself, which includes a line that listed no task.
+		 *
+		 * @return {@code true} if no listed task can start a follow-up reply
+		 */
+		private boolean listsOnlyRootCommands()
+		{
+			for (JsonNode task : listedTasks)
+			{
+				boolean isCommand = task.path("task_type").asString("").equals("local_bash");
+				boolean startedByRoot = notSubagentOwnedTaskIds.contains(taskId(task));
+				if (!isCommand || !startedByRoot)
+					return false;
+			}
+			return true;
 		}
 	}
 

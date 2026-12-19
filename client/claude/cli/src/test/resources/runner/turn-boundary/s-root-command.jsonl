@@ -1,0 +1,8 @@
+{"type":"system","subtype":"session_state_changed","state":"running","session_id":"s"}
+{"type":"system","subtype":"init","claude_code_version":"2.1.351","session_id":"s"}
+{"type":"stream_event","event":{"type":"message_start"},"parent_tool_use_id":null,"session_id":"s"}
+{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"bdrizfoe3","run_id":"0mxuvszwh-e2971e1a","task_type":"local_bash","description":"Run sleep 600 in background","start_time":1797712833473}],"session_id":"s"}
+{"type":"system","subtype":"task_started","task_id":"bdrizfoe3","run_id":"0mxuvszwh-e2971e1a","tool_use_id":"toolu_011TbM4254vKUBS31TrAuDJ3","description":"Run sleep 600 in background","is_backgrounded":true,"task_type":"local_bash","session_id":"s"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"started"}]},"parent_tool_use_id":null,"session_id":"s"}
+{"type":"result","subtype":"success","is_error":false,"result":"started","result_index":0,"session_id":"s"}
+{"type":"system","subtype":"session_state_changed","state":"idle","session_id":"s"}
