@@ -331,7 +331,9 @@ another form can fail every trial. Every record's `entry` has the one-based `tur
 	resolves no relative path, so the text does not tell which directory a command ran in or which path a variable named,
 	and a `cd` or `"$dir"` in the text proves nothing about where a read happened. A tool's input pattern may match what
 	the text literally holds, such as the words of `git worktree add` or the name of a report; give a requirement that
-	depends on such a path to an evaluated assertion, which reads the transcript.
+	depends on such a path to an evaluated assertion, which reads the transcript. An assertion about a command that ran must match the command that ran, not the
+	command that wrote its script: when the trial first writes a script and then runs it, match what the run command
+	prints or names, never text that also appears in the command that creates the script.
 - **Child events.** A `child_event` has the `agent` that started the child, sent it a message or received its message,
 	the `child` identity, a `name`, a `kind` and a `text`.
 	- Claude Code: `STARTED` has the `Agent` call's `description` as `name` and its `prompt` as `text`, and follows the
