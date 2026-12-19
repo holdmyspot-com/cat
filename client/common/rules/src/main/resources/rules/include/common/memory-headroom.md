@@ -10,6 +10,9 @@
 - A memory-heavy command does not start while the available memory is within 10% of the machine's memory: the agent
 	waits for memory to free up until a deadline, and when the deadline passes it tells the user that the command did
 	not start.
+- An agent that runs two or more builds or test suites at once, itself or through subagents, first measures the peak
+	memory of one such build's whole process tree while it runs alone, and starts a further one only when the cap that it
+	can give that build holds that peak, so that no build starts under a cap too small for it to finish.
 - When a program has neither a memory nor a parallelism option, or the agent cannot read the available memory, the
 	program runs without a limit and the agent's next report says so.
 
@@ -68,6 +71,16 @@ When a program has no memory option, lower its parallelism to one job for each 2
 no more than it would run otherwise: a compile or link job commonly peaks near 2 GiB. When it has neither option, run
 it without a limit, and say in your next report to the user which command ran without a memory limit and that it has no
 option for one.
+
+### Builds that run at the same time
+
+Before you run two or more builds or test suites at once, yourself or through subagents that you start, measure one of
+them unless you measured its peak on this machine before: run it alone and record the peak memory of its whole process
+tree, including the test processes and native programs that it starts, not only the build tool's own process. On Linux,
+`systemd-run --user --scope` runs the build in a cgroup whose `memory.peak` file holds that figure; on Windows, a job
+object's peak job memory does. The largest resident size that `time` reports covers one process only. Then start a
+further build, or a subagent that runs one, only when the cap that this rule gives it is at least that peak, and
+otherwise once a running build ends, because a build under a smaller cap fails for lack of memory instead of finishing.
 
 ### When the memory is within the reserve
 

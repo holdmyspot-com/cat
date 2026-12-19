@@ -5,7 +5,8 @@
 - Use an external workaround only when authoritative evidence shows it is necessary, and keep it narrowly scoped,
 	traceable, and removable when its upstream cause is fixed.
 - A local patch or workaround to another project's code has a test that decides whether it is still needed, so that it
-	is removed when that project's own fix makes it unnecessary and does not conflict with that fix.
+	is removed, together with the tests it added to that project's code, when that project's own fix makes it
+	unnecessary, and does not conflict with that fix.
 - A failure is called an upstream project's own, accepted in a baseline or excluded from a gate only when that project's
 	CI shows the same failure unignored, so that a defect in the agent's own setup is not filed as someone else's.
 
@@ -22,7 +23,9 @@ workaround when the upstream fix is adopted.
 
 Give every local patch or workaround to another project's code a test that fails without it and passes with it.
 Whenever you update to a new version of that project, run each such test with its patch left out; remove the patch when
-that run passes, deciding from that run rather than from the changelog or the code. Write the fix the way that
+that run passes, deciding from that run rather than from the changelog or the code. With the patch, remove every test
+that it added to that project's code, because that project's change carries its own test. Keep a test of that behavior
+only when it is in your project's own tests and checks a contract that your code relies on. Write the fix the way that
 project would, at its cause and reusing its helpers and style, so that its own later fix replaces yours instead of
 conflicting.
 

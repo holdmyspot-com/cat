@@ -6,6 +6,8 @@
 	under test run only after the agent verifies authenticated access to the job's workspace through Upterm.
 - The project's workflow integration supplies every piece that such a session needs on its runner provider; the agent
 	finds a missing piece by inspecting that integration and repairs it before the remote test.
+- No remote session opens on a run that publishes or deploys, or that is given the credentials to: the agent diagnoses
+	such a run's failure in a copy of its workflow that cannot publish.
 - A failure is diagnosed and retried on the same worker and workspace, keeping valid completed outputs and the original
 	failure's evidence, and every file sent through the shell matches its original before it is used.
 - A session left idle ends by itself: one that nobody joins within the idle limit, 10 minutes unless the task states
@@ -52,8 +54,12 @@ the worker, and find where each of these is supplied. Read their current values 
 	Upterm prints through a channel that the provider lets a client read during the job, not one that it releases only
 	after the job ends. Upterm keeps its session registry in the hosting user's private directories, so a separate
 	process that queries it with default settings finds no session; use the published command instead.
-4. **Only your key is accepted.** The workflow takes a public key as an input, checks that it is a valid key, and gives
-	it to Upterm as the only authorized key. The private key never leaves your client.
+4. **Only your key is accepted, and never by a run that can publish.** The workflow takes a public key as an input,
+	checks that it is a valid key, and gives it to Upterm as the only authorized key. The private key never leaves your
+	client. A run that publishes or deploys, or that is given the credentials to, refuses the key input, and you never
+	give such a run a key, because whoever holds the remote shell can use those credentials. To diagnose its failure,
+	lazy load `publishing-workflows.md` and give your key to a run of the copy of the workflow that it describes, in
+	which each step that publishes only prints what it would do, and give that run no publishing credentials.
 5. **The relay is pinned.** The integration holds the relay's host key or certificate authority, taken from an
 	authoritative source, as a known-hosts file that your client checks against.
 6. **Cleanup waits for the session.** Removing the workspace and the files that hold the key runs after the remote

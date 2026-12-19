@@ -12,7 +12,7 @@
 - Key a cache the agent defines on the machine and inputs that determine its outputs, and keep it to the outputs worth
 	caching.
 - Rely on a cache whose key the agent defines only after a run from the cache and a run without it gave the same
-	results.
+	results in the job with the largest scope that restores it, with the free disk space after each step in its log.
 - Speed up a slow build with the build tool's build cache and incremental compilation, which leave the clean acceptance
 	run unchanged.
 - Rely on a cache, registry or other service that many jobs share only after its request rate at full scale has been
@@ -89,9 +89,11 @@ Before you dispatch a run after editing a workflow, a patch or the build configu
 cache key. When it does, expect a cold build, and do not judge that run's job durations against warm runs.
 
 When you create the cache or change its key, run the workflow once from the cache and once without it on the same
-revision. Before comparing their results, lazy load `run-comparisons.md`. Rely on the cache for later runs only when
-both give the same results; when they differ, the key lacks an input, so add it or stop using the cache. A cache that
-the build tool keys and validates itself needs no such comparison.
+revision, in the job with the largest scope that restores the cache, such as the full build rather than a focused job,
+and have that job write the free disk space to its log after each step, so that its log shows whether the restored
+cache leaves the job enough room. Before comparing their results, lazy load `run-comparisons.md`. Rely on the cache for
+later runs only when both give the same results; when they differ, the key lacks an input, so add it or stop using the
+cache. A cache that the build tool keys and validates itself needs no such comparison.
 
 Before you replace or skip a slow setup step with a cache, list the outputs and side effects that later steps consume
 from it, such as installed tools, environment settings or a verification the step performs, and keep running whatever

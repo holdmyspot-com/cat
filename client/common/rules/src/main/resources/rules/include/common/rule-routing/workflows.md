@@ -27,8 +27,8 @@ Before you start or request a new agent session yourself, for example to test a 
 separate session, including from inside a nested session, lazy load `../harness-runners.md`.
 
 Before you start, on this machine, an agent session through a shell command, or two or more commands together or in
-the background that can each use a large share of its memory, such as builds or test suites, lazy load
-`../memory-headroom.md`.
+the background that can each use a large share of its memory, such as builds or test suites, and before you start
+subagents that will run such commands at the same time, lazy load `../memory-headroom.md`.
 
 Before installing, updating or uninstalling CAT or any plugin, lazy load `../install-running-work.md`. Include
 repairs and reinstalls that can replace an installation.
