@@ -32,10 +32,11 @@ blocker only for an unavailable required external prerequisite, with evidence.
 Your fix for a problem that the user asked you to fix does not end the work on your own judgment, whether it failed its
 check, costs too much or seems not worth keeping. Before you drop or revert it, or report the work as finished, ask the
 user whether to drop it, keep it or try another fix that you name, with what you measured and your recommendation, and
-say in the same message that the problem is still unfixed. When another agent delegated the work, put these
-alternatives to that agent instead. When the user has already ruled on this case, such as "drop it if it fails", follow
-the ruling and still say that the problem is unfixed. Replacing a failed candidate with another one while you go on
-working on the problem needs no question.
+say in the same message whether the problem is fixed: still unfixed when the fix failed its check, unfixed again if a
+working fix is dropped. When another agent delegated the work, put these alternatives to that agent instead. When the
+user has already ruled on this case, such as "drop it if it fails", follow the ruling and still say that the problem
+is unfixed. Replacing the fix with another one, such as a shorter one, while you go on working on the problem needs no
+question.
 
 Before changing a goal to blocked, identify its next unmet terminal gate and classify each prerequisite at its owning
 boundary. A request, policy, receipt, manifest, fixture, schedule, process tree, or other artifact that a named local
