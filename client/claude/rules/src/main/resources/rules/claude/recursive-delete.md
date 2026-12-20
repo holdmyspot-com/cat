@@ -17,4 +17,11 @@ This holds for a loop variable too: guard it in the loop's `rm`, or write one `r
 folder. When the path comes from a command, as in `rm -rf $(cmd)`, run the command first and write the path it printed
 literally.
 
+Guarding only the variable that holds the whole path is not enough when it was built from other variables. The check
+also reads where the command set that variable: after `d="$C/$item-clone"`, it refuses `rm -rf -- "${d:?}"`, because
+`$C` and `$item` may be empty. Write the path in the `rm` itself from guarded parts, as in
+`rm -rf -- "${C:?}/${item:?}-clone"`. If you keep the path in a variable, guard every variable both where you set it and
+in the `rm`, as in `d="${C:?}/${item:?}-clone"` and then `rm -rf -- "${d:?}"`; a plain `"$d"` in the `rm` is still an
+unguarded variable.
+
 A literal absolute path needs no guard, and neither does removing one named file without `-r`.
