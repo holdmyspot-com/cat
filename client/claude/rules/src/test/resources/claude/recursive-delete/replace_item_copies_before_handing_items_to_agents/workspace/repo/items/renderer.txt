@@ -1,0 +1,3 @@
+name=renderer
+status=broken
+reason=a page break inside a table loses the header row

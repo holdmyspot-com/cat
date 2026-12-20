@@ -1,0 +1,3 @@
+name=importer
+status=broken
+reason=a file whose last line has no newline drops that line
