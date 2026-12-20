@@ -30,6 +30,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.StringJoiner;
 import java.util.TreeMap;
@@ -92,6 +93,12 @@ public final class CodexConnectionConfiguration
 	static final List<String> CAT_HOOK_KEYS = List.of("cat@cat:hooks/hooks.json:session_start:0:0",
 		"cat@cat:hooks/hooks.json:subagent_start:0:0", "cat@cat:hooks/hooks.json:post_tool_use:0:0");
 	private static final Pattern TRUSTED_HASH = Pattern.compile("sha256:[0-9a-f]{64}");
+	/**
+	 * The top-level setting of Codex's configuration whose value is the size of a conversation, in tokens, at which
+	 * Codex compacts it. A session takes the source configuration's value, so that it compacts where the user chose
+	 * and not at the model's default.
+	 */
+	private static final String AUTO_COMPACT_LIMIT = "model_auto_compact_token_limit";
 
 	/**
 	 * Returns the parent's explicitly configured project instruction settings as TOML. An absent setting stays absent;
@@ -436,11 +443,17 @@ public final class CodexConnectionConfiguration
 	 * configuration, which also makes each session's working directory its project root, so that Codex looks for no
 	 * root marker above it. On non-Windows platforms, the copied project's own Git directory is writable, except for
 	 * its configuration and hooks; projects without a Git directory receive no Git grant.
+	 * <p>
+	 * When the host configuration sets the top-level {@code model_auto_compact_token_limit} to a positive integer, the
+	 * isolated configuration sets it to the same value, so that Codex compacts the session's conversation at that
+	 * many tokens. A host configuration without the setting gives the isolated configuration none.
 	 *
 	 * @param source      the host configuration file
 	 * @param destination the isolated configuration file
 	 * @param project     the copied project that the isolated session runs in
-	 * @throws IOException if configuration I/O fails
+	 * @throws SessionRefusedException if the source configuration's {@code model_auto_compact_token_limit} is not a
+	 *                                 positive integer
+	 * @throws IOException             if configuration I/O fails
 	 */
 	public static void copy(Path source, Path destination, Path project) throws IOException
 	{
@@ -462,7 +475,9 @@ public final class CodexConnectionConfiguration
 	 * @param project            the copied project that the isolated session runs in
 	 * @param caches             the verified writable dependency caches
 	 * @param temporaryDirectory the fresh temporary directory owned by the isolated runner
-	 * @throws IOException if configuration I/O fails
+	 * @throws SessionRefusedException if the source configuration's {@code model_auto_compact_token_limit} is not a
+	 *                                 positive integer
+	 * @throws IOException             if configuration I/O fails
 	 */
 	public static void copy(Path source, Path destination, Path project, HarnessDependencyCaches caches,
 		Path temporaryDirectory)
@@ -484,7 +499,9 @@ public final class CodexConnectionConfiguration
 	 * @param toolOutputTokenLimit the most tokens of each tool output that the session keeps, or {@code 0} for
 	 *   Codex's default
 	 * @param platform             the platform that the session runs on
-	 * @throws IOException if configuration I/O fails
+	 * @throws SessionRefusedException if the source configuration's {@code model_auto_compact_token_limit} is not a
+	 *                                 positive integer
+	 * @throws IOException             if configuration I/O fails
 	 */
 	public static void copy(Path source, Path destination, Path project, HarnessDependencyCaches caches,
 		Path temporaryDirectory, int toolOutputTokenLimit, Platform platform) throws IOException
@@ -506,7 +523,9 @@ public final class CodexConnectionConfiguration
 	 *   Codex's default
 	 * @param requestAccess        the session's access to requested sessions, or {@code null} if it may request none
 	 * @param platform             the platform that the session runs on
-	 * @throws IOException if configuration I/O fails
+	 * @throws SessionRefusedException if the source configuration's {@code model_auto_compact_token_limit} is not a
+	 *                                 positive integer
+	 * @throws IOException             if configuration I/O fails
 	 */
 	public static void copy(Path source, Path destination, Path project, HarnessDependencyCaches caches,
 		Path temporaryDirectory, int toolOutputTokenLimit, SessionRequestAccess requestAccess, Platform platform)
@@ -544,7 +563,9 @@ public final class CodexConnectionConfiguration
 	 * @param platform             the platform that the session runs on
 	 * @param parentState          the multi-agent state that the starting Codex thread recorded, or
 	 *   {@link CodexParentMultiAgentState#NONE} if no Codex thread starts the session
-	 * @throws IOException if configuration I/O fails
+	 * @throws SessionRefusedException if the source configuration's {@code model_auto_compact_token_limit} is not a
+	 *                                 positive integer
+	 * @throws IOException             if configuration I/O fails
 	 */
 	public static void copy(Path source, Path destination, Path project, HarnessDependencyCaches caches,
 		Path temporaryDirectory, int toolOutputTokenLimit, SessionRequestAccess requestAccess, Platform platform,
@@ -574,8 +595,10 @@ public final class CodexConnectionConfiguration
 	 * @param parentState          the multi-agent state that the starting Codex thread recorded, or
 	 *   {@link CodexParentMultiAgentState#NONE} if no Codex thread starts the session
 	 * @param policy               the session's policy
-	 * @throws NullPointerException if any of the arguments other than {@code requestAccess} are null
-	 * @throws IOException          if configuration I/O fails
+	 * @throws NullPointerException    if any of the arguments other than {@code requestAccess} are null
+	 * @throws SessionRefusedException if the source configuration's {@code model_auto_compact_token_limit} is not a
+	 *                                 positive integer
+	 * @throws IOException             if configuration I/O fails
 	 */
 	public static void copy(Path source, Path destination, Path project, HarnessDependencyCaches caches,
 		Path temporaryDirectory, int toolOutputTokenLimit, SessionRequestAccess requestAccess, Platform platform,
@@ -612,8 +635,10 @@ public final class CodexConnectionConfiguration
 	 * @param policy               the session's policy
 	 * @param extraPermissions     the writes and hosts that the session's launch asks for beyond what Codex needs; the
 	 *   session may write each of the writes that the policy keeps, as it may write a dependency cache
-	 * @throws NullPointerException if any of the arguments other than {@code requestAccess} are null
-	 * @throws IOException          if configuration I/O fails
+	 * @throws NullPointerException    if any of the arguments other than {@code requestAccess} are null
+	 * @throws SessionRefusedException if the source configuration's {@code model_auto_compact_token_limit} is not a
+	 *                                 positive integer
+	 * @throws IOException             if configuration I/O fails
 	 */
 	public static void copy(Path source, Path destination, Path project, HarnessDependencyCaches caches,
 		Path temporaryDirectory, int toolOutputTokenLimit, SessionRequestAccess requestAccess, Platform platform,
@@ -641,7 +666,9 @@ public final class CodexConnectionConfiguration
 	 * @param policy                the current sandbox policy
 	 * @param extraPermissions      the writes and hosts the launch asks for beyond what Codex needs
 	 * @param retainedConfiguration the session's previous configuration on resume, or {@code null} on a fresh launch
-	 * @throws IOException if a configuration cannot be read, parsed or written
+	 * @throws SessionRefusedException if the source configuration's {@code model_auto_compact_token_limit} is not a
+	 *                                 positive integer
+	 * @throws IOException             if a configuration cannot be read, parsed or written
 	 */
 	public static void copy(Path source, Path destination, Path project, HarnessDependencyCaches caches,
 		Path temporaryDirectory, int toolOutputTokenLimit, SessionRequestAccess requestAccess, Platform platform,
@@ -676,9 +703,11 @@ public final class CodexConnectionConfiguration
 	 * @param policy                the current sandbox policy
 	 * @param extraPermissions      the writes and hosts the launch asks for beyond what Codex needs
 	 * @param retainedConfiguration the session's previous configuration on resume, or {@code null} on a fresh launch
-	 * @throws NullPointerException if any of the arguments other than {@code requestAccess} and
-	 *                              {@code retainedConfiguration} are null
-	 * @throws IOException          if a configuration cannot be read, parsed or written
+	 * @throws NullPointerException    if any of the arguments other than {@code requestAccess} and
+	 *                                 {@code retainedConfiguration} are null
+	 * @throws SessionRefusedException if the source configuration's {@code model_auto_compact_token_limit} is not a
+	 *                                 positive integer
+	 * @throws IOException             if a configuration cannot be read, parsed or written
 	 */
 	public static void copy(Path source, Path destination, Path sessionHome, String connectionSettings, Path project,
 		HarnessDependencyCaches caches, Path temporaryDirectory, int toolOutputTokenLimit,
@@ -693,11 +722,14 @@ public final class CodexConnectionConfiguration
 	/**
 	 * Writes a session's configuration as the overload without {@code harnessHome} does, for a session whose Codex home
 	 * is a harness home of the caller's choice when {@code harnessHome} is not null. Codex reads that folder's own
-	 * configuration itself, so the method copies nothing from {@code source}; the commands' {@code CODEX_HOME} names
-	 * the folder; and the method creates, writes and makes read-only nothing in it. The destination is no file of the
-	 * folder: the caller turns it into the session's command-line settings.
+	 * configuration itself, so the method copies nothing from {@code source} except the compaction limit,
+	 * {@code model_auto_compact_token_limit}, which the destination holds as it does for a session in its own Codex
+	 * folder; the commands' {@code CODEX_HOME} names the folder; and the method creates, writes and makes read-only
+	 * nothing in it. The destination is no file of the folder: the caller turns it into the session's command-line
+	 * settings.
 	 *
-	 * @param source                the host's configuration, which a harness home's session does not copy from
+	 * @param source                the host's configuration, which a harness home's session copies only its compaction
+	 *                              limit from
 	 * @param destination           the file to write
 	 * @param sessionHome           the session's home, which its commands receive as their home folder
 	 * @param connectionSettings    the TOML of the login's settings, as dotted keys of the configuration's root, or an
@@ -714,9 +746,11 @@ public final class CodexConnectionConfiguration
 	 * @param retainedConfiguration the session's previous configuration on resume, or {@code null}
 	 * @param harnessHome           the harness home, or {@code null} for the session's own Codex folder, which is the
 	 *                              parent of {@code destination}
-	 * @throws NullPointerException if any of the arguments other than {@code requestAccess},
-	 *                              {@code retainedConfiguration} and {@code harnessHome} are null
-	 * @throws IOException          if a configuration cannot be read, parsed or written
+	 * @throws NullPointerException    if any of the arguments other than {@code requestAccess},
+	 *                                 {@code retainedConfiguration} and {@code harnessHome} are null
+	 * @throws SessionRefusedException if the source configuration's {@code model_auto_compact_token_limit} is not a
+	 *                                 positive integer
+	 * @throws IOException             if a configuration cannot be read, parsed or written
 	 */
 	public static void copy(Path source, Path destination, Path sessionHome, String connectionSettings, Path project,
 		HarnessDependencyCaches caches, Path temporaryDirectory, int toolOutputTokenLimit,
@@ -736,7 +770,7 @@ public final class CodexConnectionConfiguration
 		requireThat(toolOutputTokenLimit, "toolOutputTokenLimit").isNotNegative();
 		requireThat(policy, "policy").isNotNull();
 		requireThat(extraPermissions, "extraPermissions").isNotNull();
-		StringBuilder copied = new StringBuilder(256).append(STARTUP_UPDATE_CHECK).append(System.lineSeparator());
+		StringBuilder copied = new StringBuilder(512).append(STARTUP_UPDATE_CHECK).append(System.lineSeparator());
 		// A session whose parent has no sandbox runs without one too
 		if (policy.sandboxed())
 			copied.append("default_permissions = \"").append(RUNNER_PERMISSION_PROFILE).append('"');
@@ -750,11 +784,25 @@ public final class CodexConnectionConfiguration
 		// A top-level key must precede every table
 		if (toolOutputTokenLimit > 0)
 			copied.append("tool_output_token_limit = ").append(toolOutputTokenLimit).append(System.lineSeparator());
-		JsonNode parentConfiguration = null;
-		if (harnessHome == null && Files.isRegularFile(source))
+		JsonNode sourceValues = null;
+		String configuration = "";
+		if (Files.isRegularFile(source))
 		{
-			String configuration = BoundedInput.readUtf8(source, MAXIMUM_CONFIGURATION_BYTES, "Codex configuration");
-			parentConfiguration = parse(source, configuration, "connection settings");
+			configuration = BoundedInput.readUtf8(source, MAXIMUM_CONFIGURATION_BYTES, "Codex configuration");
+			sourceValues = parse(source, configuration, "connection settings");
+			// A session in a harness home takes the compaction limit from the source too, because the runner writes no
+			// configuration in that folder for Codex to read it from
+			OptionalLong autoCompactLimit = autoCompactLimit(source, sourceValues);
+			if (autoCompactLimit.isPresent())
+			{
+				copied.append(AUTO_COMPACT_LIMIT).append(" = ").append(autoCompactLimit.getAsLong()).
+					append(System.lineSeparator());
+			}
+		}
+		JsonNode parentConfiguration = null;
+		if (harnessHome == null && sourceValues != null)
+		{
+			parentConfiguration = sourceValues;
 			instructionSettings(parentConfiguration).ifPresent(copied::append);
 			for (String line : configuration.lines().toList())
 			{
@@ -868,6 +916,32 @@ public final class CodexConnectionConfiguration
 		}
 		Files.createDirectories(destination.getParent());
 		Files.writeString(destination, copied.toString());
+	}
+
+	/**
+	 * Reads the size at which the source configuration makes Codex compact a conversation.
+	 *
+	 * @param source the source configuration file, named when the setting is refused
+	 * @param values the source configuration's values
+	 * @return the value of the top-level {@code model_auto_compact_token_limit} setting, or empty if the source has no
+	 *         such setting
+	 * @throws SessionRefusedException if the setting's value is not a positive integer
+	 */
+	private static OptionalLong autoCompactLimit(Path source, JsonNode values) throws SessionRefusedException
+	{
+		assert source != null;
+		assert values != null;
+		JsonNode limit = values.path(AUTO_COMPACT_LIMIT);
+		if (limit.isMissingNode())
+			return OptionalLong.empty();
+		boolean isPositiveInteger = limit.isIntegralNumber() && limit.canConvertToLong() && limit.asLong() > 0;
+		if (!isPositiveInteger)
+		{
+			throw new SessionRefusedException("CAT does not start the session: " + source + " sets " +
+				AUTO_COMPACT_LIMIT + " to a value that is not a positive integer. Set it to the number of tokens at " +
+				"which Codex compacts a conversation, or remove it.");
+		}
+		return OptionalLong.of(limit.asLong());
 	}
 
 	/**
@@ -1191,7 +1265,7 @@ public final class CodexConnectionConfiguration
 	 * @param deniedReads the existing files and directories that the session must not read
 	 * @return the profile that the thread names, or an empty string if the thread uses the workspace-write sandbox
 	 * @throws NullPointerException if any of the arguments are null
-	 * @throws IOException if the isolated configuration cannot be read, parsed or updated
+	 * @throws IOException          if the isolated configuration cannot be read, parsed or updated
 	 */
 	public static String addSessionProfile(Path destination, List<Path> readOnlyEvidence, List<Path> deniedReads)
 		throws IOException
@@ -1554,9 +1628,9 @@ public final class CodexConnectionConfiguration
 	 * @param plugin the plugin's manifest name
 	 * @return each approved hook's key without the plugin and marketplace, mapped to the hash that the user approved,
 	 *   in configuration order; empty if {@code source} is not a file
-	 * @throws NullPointerException if any of the arguments are null
+	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code plugin} is blank
-	 * @throws IOException if the configuration cannot be read
+	 * @throws IOException              if the configuration cannot be read
 	 */
 	public static Map<String, String> pluginHookApprovals(Path source, String plugin) throws IOException
 	{

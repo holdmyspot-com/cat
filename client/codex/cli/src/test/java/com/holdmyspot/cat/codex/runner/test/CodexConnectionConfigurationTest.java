@@ -1161,6 +1161,132 @@ public final class CodexConnectionConfigurationTest
 	}
 
 	/**
+	 * Verifies that a session whose source configuration sets {@code model_auto_compact_token_limit} gets the same
+	 * top-level setting, ahead of every table, so that Codex compacts the session's conversation at the user's
+	 * threshold and not at the model's default.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void copiesAutoCompactLimit() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-auto-compact-"));
+			Path source = root.resolve("host.toml");
+			Files.writeString(source, """
+				model = "gpt-6-luna"
+				model_auto_compact_token_limit = 100000
+
+				[sandbox_workspace_write]
+				network_access = true
+				""");
+			Path destination = root.resolve("session/config.toml");
+
+			CodexConnectionConfiguration.copy(source, destination, root.resolve("project"), HarnessDependencyCaches.NONE,
+				root.resolve("session/tmp"), 0, Platform.current());
+
+			List<String> lines = Files.readAllLines(destination);
+			int setting = lines.indexOf("model_auto_compact_token_limit = 100000");
+			requireThat(setting, "setting").isNotNegative();
+			for (String line : lines.subList(0, setting))
+				requireThat(line, "line").doesNotStartWith("[");
+			requireThat(lines.stream().filter(line -> line.startsWith("model_auto_compact_token_limit")).count(),
+				"settings").isEqualTo(1L);
+		}
+	}
+
+	/**
+	 * Verifies that a session whose source configuration sets no top-level {@code model_auto_compact_token_limit} gets
+	 * none, so that Codex keeps the model's default.
+	 *
+	 * @param configuration the source configuration
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "sourcesWithoutAutoCompactLimit")
+	public void omitsAbsentAutoCompactLimit(String configuration) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-auto-compact-"));
+			Path source = Files.writeString(root.resolve("host.toml"), configuration);
+			Path destination = root.resolve("session/config.toml");
+
+			CodexConnectionConfiguration.copy(source, destination, root.resolve("project"), HarnessDependencyCaches.NONE,
+				root.resolve("session/tmp"), 0, Platform.current());
+
+			requireThat(Files.readString(destination), "sessionConfiguration").
+				doesNotContain("model_auto_compact_token_limit");
+		}
+	}
+
+	/**
+	 * Returns the source configurations that set no top-level {@code model_auto_compact_token_limit}.
+	 *
+	 * @return the source configurations
+	 */
+	@DataProvider
+	public Object[][] sourcesWithoutAutoCompactLimit()
+	{
+		// The setting is not in the file, so the session has nothing to take
+		String unset = "model = \"gpt-6-luna\"\n";
+		// A key of that name inside a table is not Codex's top-level setting, so the session does not take it
+		String insideTable = "model = \"gpt-6-luna\"\n[profiles.small]\nmodel_auto_compact_token_limit = 5000\n";
+		return new Object[][]
+		{
+			{unset},
+			{insideTable}
+		};
+	}
+
+	/**
+	 * Verifies that a source configuration whose {@code model_auto_compact_token_limit} is not a positive integer is
+	 * refused with a message that names the key and the file, and that no session configuration is written.
+	 *
+	 * @param value the TOML text of the setting's value
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "invalidAutoCompactLimits")
+	public void refusesInvalidAutoCompactLimit(String value) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-auto-compact-"));
+			Path source = Files.writeString(root.resolve("host.toml"),
+				"model_auto_compact_token_limit = " + value + "\n");
+			Path destination = root.resolve("session/config.toml");
+
+			SessionRefusedException refused = expectThrows(SessionRefusedException.class, () ->
+				CodexConnectionConfiguration.copy(source, destination, root.resolve("project"),
+					HarnessDependencyCaches.NONE, root.resolve("session/tmp"), 0, Platform.current()));
+
+			requireThat(refused.getMessage(), "refusal").contains("model_auto_compact_token_limit").
+				contains(source.toString());
+			requireThat(Files.exists(destination), "configurationWritten").isFalse();
+		}
+	}
+
+	/**
+	 * Returns the values that {@code model_auto_compact_token_limit} cannot take.
+	 *
+	 * @return the TOML text of each value
+	 */
+	@DataProvider
+	public Object[][] invalidAutoCompactLimits()
+	{
+		// Codex takes a count of tokens, which is an integer, so text and fractions name no count
+		List<String> notIntegers = List.of("\"abc\"", "1.5", "true");
+		// A threshold of no tokens or of fewer than none cannot be a size that a conversation grows to
+		List<String> notPositive = List.of("0", "-5");
+		List<Object[]> values = new ArrayList<>();
+		for (String value : notIntegers)
+			values.add(new Object[]{value});
+		for (String value : notPositive)
+			values.add(new Object[]{value});
+		return values.toArray(Object[][]::new);
+	}
+
+	/**
 	 * Verifies that an isolated Codex process receives none of the host's permission profiles, which grant the
 	 * host's own directories, so that it can neither write nor learn the paths of the host's Codex home, CAT user
 	 * directory or other workspaces.

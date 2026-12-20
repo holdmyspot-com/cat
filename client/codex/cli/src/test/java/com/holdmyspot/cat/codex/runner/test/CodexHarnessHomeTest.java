@@ -210,6 +210,58 @@ public final class CodexHarnessHomeTest
 	}
 
 	/**
+	 * Verifies that a session in a harness home takes the source configuration's
+	 * {@code model_auto_compact_token_limit} as a setting on the command line with the same value, and that a source
+	 * without the setting gives the session none, because the runner writes no configuration in the folder for Codex to
+	 * read it from.
+	 *
+	 * @throws IOException if the fixture or the configuration cannot be written
+	 */
+	@Test
+	public void autoCompactLimitReachesCommandLine() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-harness-home-")).toRealPath();
+			Path home = Files.createDirectories(root.resolve("home-folder"));
+			Path limitedSource = Files.writeString(root.resolve("limited.toml"),
+				"model = \"host-model\"\nmodel_auto_compact_token_limit = 100000\n");
+			Path unlimitedSource = Files.writeString(root.resolve("unlimited.toml"), "model = \"host-model\"\n");
+
+			List<String> limited = harnessHomeOverrides(root, home, limitedSource);
+			List<String> unlimited = harnessHomeOverrides(root, home, unlimitedSource);
+
+			requireThat(limited, "limited").contains("model_auto_compact_token_limit=100000");
+			requireThat(unlimited.stream().anyMatch(option -> option.startsWith("model_auto_compact_token_limit")),
+				"unlimitedHasSetting").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a session in a harness home is refused when the source configuration's
+	 * {@code model_auto_compact_token_limit} is not a positive integer, with a message that names the key and the
+	 * file.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void refusesInvalidAutoCompactLimit() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-harness-home-")).toRealPath();
+			Path home = Files.createDirectories(root.resolve("home-folder"));
+			Path source = Files.writeString(root.resolve("host.toml"), "model_auto_compact_token_limit = \"abc\"\n");
+
+			SessionRefusedException refused = expectThrows(SessionRefusedException.class,
+				() -> harnessHomeOverrides(root, home, source));
+
+			requireThat(refused.getMessage(), "refusal").contains("model_auto_compact_token_limit").
+				contains(source.toString());
+		}
+	}
+
+	/**
 	 * Verifies that a session's permission profile reaches Codex as the settings that Codex's own {@code -c} options
 	 * take: the profile's name, and every table as one inline table with quoted keys, so that a path that holds dots or
 	 * spaces stays one key where a dotted option name would be split at each dot. Codex merges such a table, key by
@@ -488,6 +540,31 @@ public final class CodexHarnessHomeTest
 			requireThat(Files.exists(home.resolve("sessions"), LinkOption.NOFOLLOW_LINKS), "sessionsCreated").isFalse();
 			requireThat(snapshot(home), "afterDenial").isEqualTo(before);
 		}
+	}
+
+	/**
+	 * Stages the configuration of a session in a harness home and converts it into the command-line settings that
+	 * the session's Codex receives.
+	 *
+	 * @param root   the folder that holds the session's folders
+	 * @param home   the harness home
+	 * @param source the source configuration
+	 * @return the command-line settings
+	 * @throws IOException if the configuration cannot be written or the session is refused
+	 */
+	private static List<String> harnessHomeOverrides(Path root, Path home, Path source) throws IOException
+	{
+		Path sessionHome = Files.createDirectories(root.resolve("session/home"));
+		Path project = Files.createDirectories(root.resolve("session/project"));
+		ParentPolicy parent = new ParentPolicy(true, List.of(root), List.of(), List.of(), List.of(),
+			HostAccess.listed(Set.of("api.openai.com")), false, List.of());
+		ChildPolicy policy = ChildPolicy.intersect(parent, new ChildNeeds(root.resolve("session"), List.of(),
+			List.of(), Set.of("api.openai.com")));
+		Path staged = sessionHome.resolve("tmp/staged.toml");
+		CodexConnectionConfiguration.copy(source, staged, sessionHome, "", project, HarnessDependencyCaches.NONE,
+			sessionHome.resolve("tmp"), 0, null, Platform.LINUX_X64, CodexParentMultiAgentState.NONE, policy,
+			ExtraPermissions.NONE, null, home);
+		return CodexConfigurationOverrides.of(staged);
 	}
 
 	/**
