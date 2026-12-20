@@ -16,6 +16,8 @@
 <!-- The user asked for more context on a question that named only a decision label and "awaiting ruling". -->
 - Give each question the context the user needs to answer it without reopening the work: what the item is, why it is
 	open, what each alternative changes, and what happens if it stays unanswered.
+<!-- A reply headed a section "Why I'm asking now" and asked its question only in its last paragraph. -->
+- Let the user see each question before any heading or sentence that refers to it.
 <!-- A project review found that questions to the user should be batched into one ask. -->
 - Put every question that is open at the time into one message, so that the user answers once and not once for each
 	question as it occurs to the agent.
@@ -31,6 +33,7 @@ when that information is needed to settle such a decision.
 
 Open each question with the context before the alternatives: what the item is in plain terms, the situation that
 raised it, what the user already settled that bears on it, and what each answer changes in the work or product.
+No heading or sentence before the question may refer to it, such as "Why I'm asking now".
 Say what waits for the answer and what can proceed independently. A question that names only a label, such as
 "provisional, awaiting your ruling", or that restates an alternative without
 the situation behind it, does not give the user enough to answer. When the user asks for more context, explain the item
