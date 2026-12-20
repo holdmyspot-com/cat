@@ -47,6 +47,10 @@ before stopping work on an active goal because a tool call, delegate, handoff, v
 or seems unavailable; and when a delegate, nested session, validator, or tool response is labelled `BLOCKED`, `blocked`,
 or `BLOCKED_*`, lazy load `../include/common/intermediate-vs-terminal-goals/blocked-status.md`.
 
+Before you remove or revert your fix for a problem that the user asked you to fix, such as because its check failed or
+it costs too much, lazy load `../include/common/intermediate-vs-terminal-goals/blocked-status.md` and, unless the user
+already ruled on that case, ask whether to drop the fix and say that the problem is still unfixed.
+
 Before an irreversible action that represents completion—such as committing, finalizing, publishing, or declaring a
 workflow complete—record the user-authorized scope and compare it with terminal acceptance evidence. Every scoped item
 must have completion evidence or an explicit user-authorized exclusion. A prior result may reduce the remaining scope

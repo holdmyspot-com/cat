@@ -16,11 +16,26 @@
      local operation-selection error to stop the terminal workflow. -->
 - Ensure a goal-status transition treats availability as unknown until the named external prerequisite's own
 	authoritative interface establishes it, so an unrelated or invalid local operation cannot create a blocker.
+<!-- The user asked an agent to make the rules prevent a reply mistake. The agent's candidate sentence failed its check
+     in 0 of 3 sessions; the agent removed it and reported "Dropped", leaving the problem unfixed without asking the
+     user (ruling of 2026-12-19: do not drop a fix that the user asked for without asking first). -->
+- Keep an agent's fix for a problem that the user asked it to fix from being dropped on the agent's own judgment, such
+	as that the fix failed its check or costs too much: the agent asks the user, or the agent that delegated the work,
+	whether to drop the fix, keep it or try another, and says that the problem is still unfixed, unless the user has
+	already ruled on that case.
 
 ## Guidance
 
 Mark a goal blocked only for a required external input, authority, or state change that is unavailable. Report a
 blocker only for an unavailable required external prerequisite, with evidence.
+
+Your fix for a problem that the user asked you to fix does not end the work on your own judgment, whether it failed its
+check, costs too much or seems not worth keeping. Before you drop or revert it, or report the work as finished, ask the
+user whether to drop it, keep it or try another fix that you name, with what you measured and your recommendation, and
+say in the same message that the problem is still unfixed. When another agent delegated the work, put these
+alternatives to that agent instead. When the user has already ruled on this case, such as "drop it if it fails", follow
+the ruling and still say that the problem is unfixed. Replacing a failed candidate with another one while you go on
+working on the problem needs no question.
 
 Before changing a goal to blocked, identify its next unmet terminal gate and classify each prerequisite at its owning
 boundary. A request, policy, receipt, manifest, fixture, schedule, process tree, or other artifact that a named local
