@@ -39,6 +39,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Stream;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.dataformat.toml.TomlMapper;
@@ -242,22 +243,108 @@ public final class CodexHarnessHomeTest
 	 * {@code model_auto_compact_token_limit} is not a positive integer, with a message that names the key and the
 	 * file.
 	 *
+	 * @param value the TOML text of the setting's value
 	 * @throws IOException if the fixture cannot be written
 	 */
-	@Test
-	public void refusesInvalidAutoCompactLimit() throws IOException
+	@Test(dataProvider = "invalidAutoCompactLimits")
+	public void refusesInvalidAutoCompactLimit(String value) throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-codex-harness-home-")).toRealPath();
 			Path home = Files.createDirectories(root.resolve("home-folder"));
-			Path source = Files.writeString(root.resolve("host.toml"), "model_auto_compact_token_limit = \"abc\"\n");
+			Path source = Files.writeString(root.resolve("host.toml"),
+				"model_auto_compact_token_limit = " + value + "\n");
 
 			SessionRefusedException refused = expectThrows(SessionRefusedException.class,
 				() -> harnessHomeOverrides(root, home, source));
 
 			requireThat(refused.getMessage(), "refusal").contains("model_auto_compact_token_limit").
 				contains(source.toString());
+		}
+	}
+
+	/**
+	 * Returns the values that {@code model_auto_compact_token_limit} cannot take.
+	 *
+	 * @return the TOML text of each value
+	 */
+	@DataProvider
+	public Object[][] invalidAutoCompactLimits()
+	{
+		// Codex takes a count of tokens, which is an integer, so text names no count
+		String notInteger = "\"abc\"";
+		// A threshold of no tokens or of fewer than none cannot be a size that a conversation grows to
+		List<String> notPositive = List.of("0", "-5");
+		List<Object[]> values = new ArrayList<>();
+		values.add(new Object[]{notInteger});
+		for (String value : notPositive)
+			values.add(new Object[]{value});
+		return values.toArray(Object[][]::new);
+	}
+
+	/**
+	 * Verifies that a source configuration that sets {@code model_auto_compact_token_limit} only inside a table gives
+	 * a session in a harness home no such setting, because Codex's setting is a top-level one.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void ignoresAutoCompactLimitInsideTable() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-harness-home-")).toRealPath();
+			Path home = Files.createDirectories(root.resolve("home-folder"));
+			Path source = Files.writeString(root.resolve("host.toml"),
+				"model = \"host-model\"\n[profiles.small]\nmodel_auto_compact_token_limit = 5000\n");
+
+			List<String> options = harnessHomeOverrides(root, home, source);
+
+			requireThat(options.stream().anyMatch(option -> option.startsWith("model_auto_compact_token_limit")),
+				"hasSetting").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a launch in a harness home goes on, as it did before the runner read the compaction limit from the
+	 * host configuration, when the host configuration cannot be used: the session gets no limit and the launch fails
+	 * with no new error. The folder's own configuration is the one that Codex reads there, so the host file stays
+	 * ignorable.
+	 *
+	 * @throws IOException if the fixture cannot be written
+	 */
+	@Test
+	public void launchIgnoresUnusableHostConfiguration() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-harness-home-")).toRealPath();
+			Path home = Files.createDirectories(root.resolve("home-folder"));
+			String setting = "model_auto_compact_token_limit = 100000\n";
+			// The file is not TOML, so the runner cannot tell what it sets
+			Path malformed = Files.writeString(root.resolve("malformed.toml"), setting + "broken = [\n");
+			// The file is larger than the runner reads from a configuration, although it holds the setting
+			Path oversized = Files.writeString(root.resolve("oversized.toml"),
+				setting + "# " + "x".repeat(1_048_576) + "\n");
+			// The path is a folder, which holds no configuration to read
+			Path folder = Files.createDirectories(root.resolve("folder.toml"));
+			List<Path> sources = new ArrayList<>(List.of(malformed, oversized, folder));
+			if (!Platform.current().isWindows())
+			{
+				// The file holds the setting but the runner's account may not read it
+				Path unreadable = Files.writeString(root.resolve("unreadable.toml"), setting);
+				Files.setPosixFilePermissions(unreadable, Set.of());
+				sources.add(unreadable);
+			}
+
+			for (Path source : sources)
+			{
+				List<String> options = harnessHomeOverrides(root, home, source);
+
+				requireThat(options.stream().anyMatch(option -> option.startsWith("model_auto_compact_token_limit")),
+					source.getFileName().toString()).isFalse();
+			}
 		}
 	}
 

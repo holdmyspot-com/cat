@@ -725,8 +725,9 @@ public final class CodexConnectionConfiguration
 	 * configuration itself, so the method copies nothing from {@code source} except the compaction limit,
 	 * {@code model_auto_compact_token_limit}, which the destination holds as it does for a session in its own Codex
 	 * folder; the commands' {@code CODEX_HOME} names the folder; and the method creates, writes and makes read-only
-	 * nothing in it. The destination is no file of the folder: the caller turns it into the session's command-line
-	 * settings.
+	 * nothing in it. A {@code source} that cannot be read, is larger than the supported size or is not TOML gives the
+	 * session no compaction limit and fails nothing. The destination is no file of the folder: the caller turns it
+	 * into the session's command-line settings.
 	 *
 	 * @param source                the host's configuration, which a harness home's session copies only its compaction
 	 *                              limit from
@@ -788,8 +789,22 @@ public final class CodexConnectionConfiguration
 		String configuration = "";
 		if (Files.isRegularFile(source))
 		{
-			configuration = BoundedInput.readUtf8(source, MAXIMUM_CONFIGURATION_BYTES, "Codex configuration");
-			sourceValues = parse(source, configuration, "connection settings");
+			try
+			{
+				configuration = BoundedInput.readUtf8(source, MAXIMUM_CONFIGURATION_BYTES, "Codex configuration");
+				sourceValues = parse(source, configuration, "connection settings");
+			}
+			catch (IOException e)
+			{
+				// A session in a harness home never needed the host's configuration, so a host file that cannot be
+				// read, is too large or is not TOML must not start failing its launch. The session then gets no
+				// compaction limit.
+				if (harnessHome == null)
+					throw e;
+			}
+		}
+		if (sourceValues != null)
+		{
 			// A session in a harness home takes the compaction limit from the source too, because the runner writes no
 			// configuration in that folder for Codex to read it from
 			OptionalLong autoCompactLimit = autoCompactLimit(source, sourceValues);
