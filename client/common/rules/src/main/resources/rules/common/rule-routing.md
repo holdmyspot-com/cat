@@ -301,5 +301,6 @@ whose condition holds. Writing text for the user is not a kind: its routes are a
 	read `../include/common/rule-routing/cat-procedures.md`.
 - Handling a failure: when a failure, warning, finding, refusal, apparent limitation, scope violation, misapplied
 	instruction, rejected output or skipped gate arises or is reported, including a gate that was substituted or
-	weakened, read `../include/common/rule-routing/failures.md` before you act on it. For a failed build, test or CI
-	run, also read `../include/common/rule-routing/builds.md`.
+	weakened, or when the user asks why an agent did not follow a rule, read
+	`../include/common/rule-routing/failures.md` before you act on it. For a failed build, test or CI run,
+	also read `../include/common/rule-routing/builds.md`.
