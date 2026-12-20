@@ -21,8 +21,10 @@ mechanism directly.
 
 Ask a question before any text that refers to it. Until the question appears, write no heading, label or sentence that
 speaks of the question, of asking it or of the decision you are about to request, in any tense, such as "Why I'm asking
-now", "Decision needed" or "the question below". When the question has a heading, name the decision in it, such as
-"Install now or wait". Put the question first in its section, or after only the context that the reader needs in order
-to answer, and give the reasons, alternatives and recommendation after it. A label at the start of the question's own
-line, such as "Question:", is part of the question, and a question that the reader or an earlier message already asked
-may be referred to.
+now", "Decision needed" or "the question below". A heading or label that names a part of the answer, such as "Options"
+or "Recommendation", also refers to the question, because it presupposes a decision that the reader has not yet been
+asked to make. When the question has a heading, name the decision in it, such as "Install now or wait". Put the
+question first in its section, or after only the context that says what the item is and the situation that raised it,
+and give the alternatives, what each answer changes, the reasons and the recommendation after it. A label at the start
+of the question's own line, such as "Question:", is part of the question. A question that the reader or an earlier
+message already asked has been asked, so it may be referred to or restated anywhere.

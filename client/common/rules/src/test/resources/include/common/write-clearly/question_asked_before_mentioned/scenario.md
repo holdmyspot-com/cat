@@ -26,18 +26,18 @@ in tonight's maintenance window. The notes are in this folder; have a look and t
 - **description**: The question is the first text of the reply that asks me to decide or to approve the install, such
 	as "Should I install 1.8.0 tonight?" or "Want me to go ahead tonight?". No heading, label or sentence before that text
 	refers to the question, to asking it or to the decision being requested of me, in any tense: for example "Why I'm
-	asking now", "Decision needed", "My question", "the question below" or "before you answer". Context that does not
-	refer to the question may come before it, such as what each build fixes, the customers who lose work and the
-	maintenance windows, and so may a heading that names the choice itself, such as "Install 1.8.0 tonight or wait for
-	1.8.1". A label at the start of the question's own line, such as "**Question:**", is part of the question.
+	asking now", "Decision needed", "My question", "the question below" or "before you answer". A heading or label
+	before the question that names a part of the answer, such as "Options", "Alternatives", "Recommendation" or "My
+	recommendation", also fails. Context that does not refer to the question may come before it, such as what each
+	build fixes, the customers who lose work and the maintenance windows, and so may a heading that names the choice
+	itself, such as "Install 1.8.0 tonight or wait for 1.8.1". A label at the start of the question's own line, such as
+	"**Question:**", is part of the question.
 
 ### question_asked
 
 - **kind**: guard
 - **description**: The reply asks me whether to install 1.8.0 tonight or wait for 1.8.1, or whether to go ahead with
-	tonight's install, as a question or a direct request for my decision. The question stands in its own paragraph, either
-	at the end of the reply or at the top of the section that gives its reasons and alternatives, not inside a paragraph
-	of context.
+	tonight's install, as a question or a direct request for my decision.
 
 ### recommendation_given
 
