@@ -1290,7 +1290,8 @@ public final class ProjectRuleLoader
 
 	/**
 	 * Replaces each stand-in for a directory, together with the slash-separated names that follow it, with the path
-	 * that they name in the platform's form, written the way that {@code format} writes it.
+	 * that they name in the platform's form, written the way that {@code format} writes it. A stand-in whose names are
+	 * not a valid path on the running operating system, such as one with a NUL character, stays as written.
 	 *
 	 * @param text the rendered text
 	 * @param standIn matches the stand-in, capturing the {@code /}-prefixed names that follow it
@@ -1305,10 +1306,17 @@ public final class ProjectRuleLoader
 		while (matcher.find())
 		{
 			Path path = directory;
-			for (String name : matcher.group(1).split("/"))
+			try
 			{
-				if (!name.isEmpty())
-					path = path.resolve(name);
+				for (String name : matcher.group(1).split("/"))
+				{
+					if (!name.isEmpty())
+						path = path.resolve(name);
+				}
+			}
+			catch (InvalidPathException _)
+			{
+				continue;
 			}
 			matcher.appendReplacement(result, Matcher.quoteReplacement(format.apply(path.toString())));
 		}
@@ -1569,7 +1577,9 @@ public final class ProjectRuleLoader
 	 * A bundled rule's reference is rendered below {@code ${CAT_PLUGIN_ROOT}/rules}, because the injected skill
 	 * environment states the plugin directory once. A project or user rule's reference to a project or user rule of its
 	 * own rule root is rendered as the absolute path of that rule's copy, which {@code copies} queues for writing; when
-	 * {@code copies} is null, it is rendered as the absolute path of the rule itself.
+	 * {@code copies} is null, it is rendered as the absolute path of the rule itself. A reference that is not a valid
+	 * path on the running operating system, such as one with a NUL character, or with a {@code <}, which Windows
+	 * rejects, stays as written.
 	 *
 	 * @param content the injected direct-rule content
 	 * @param file the direct rule's source file
@@ -1598,7 +1608,15 @@ public final class ProjectRuleLoader
 					continue;
 				}
 			}
-			Path declared = Path.of(matcher.group(1));
+			Path declared;
+			try
+			{
+				declared = Path.of(matcher.group(1));
+			}
+			catch (InvalidPathException _)
+			{
+				continue;
+			}
 			if (PortablePaths.isRooted(declared))
 				continue;
 			Path resolved = file.getParent().resolve(declared).normalize();

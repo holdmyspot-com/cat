@@ -1296,6 +1296,118 @@ public final class ProjectRuleLoaderTest
 	}
 
 	/**
+	 * Verifies a project rule whose lazy-load reference is not a valid path on any operating system, because it contains
+	 * a NUL character, stays in the session's context with the reference left as written, and that the loader does not
+	 * throw. A reference that the running operating system rejects as a path, such as one with a {@code <}, which
+	 * Windows rejects, must be skipped the same way.
+	 *
+	 * @throws IOException if the rules cannot be written or read
+	 */
+	@Test
+	public void skipsProjectReferenceThatIsNotAPath() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-"));
+			write(project, ".cat/rules/common/routing.md", "Before building, lazy load `bad\u0000name.md`.");
+
+			String context = new ProjectRuleLoader(scope.yaml()).loadForMainAgent(plugin, project, "harnessa");
+
+			requireThat(context, "context").contains("Before building, lazy load `bad\u0000name.md`.");
+		}
+	}
+
+	/**
+	 * Verifies a bundled rule whose lazy-load reference is not a valid path on any operating system, because it
+	 * contains a NUL character, stays in the session's context with the reference left as written, and that the loader
+	 * does not throw.
+	 *
+	 * @throws IOException if the rules cannot be written or read
+	 */
+	@Test
+	public void skipsBundledReferenceThatIsNotAPath() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-"));
+			write(plugin, "rules/common/routing.md", "Before building, lazy load `bad\u0000name.md`.");
+
+			String context = new ProjectRuleLoader(scope.yaml()).loadForMainAgent(plugin, project, "harnessa");
+
+			requireThat(context, "context").contains("Before building, lazy load `bad\u0000name.md`.");
+		}
+	}
+
+	/**
+	 * Verifies a project rule whose lazy-load reference is not a valid path on any operating system, because it
+	 * contains a NUL character, is not copied, stays in the session's context with the reference left as written, and
+	 * that the loader does not throw, when the session writes copies of the rules that it names.
+	 *
+	 * @throws IOException if the rules cannot be written or read
+	 */
+	@Test
+	public void skipsCopiedReferenceThatIsNotAPath() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
+			Path copies = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			write(project, ".cat/rules/common/routing.md", "Before building, lazy load `bad\u0000name.md`.");
+
+			String context = new ProjectRuleLoader(scope.yaml()).loadForMainAgent(plugin, null, project, "harnessa",
+				copies);
+
+			requireThat(context, "context").contains("Before building, lazy load `bad\u0000name.md`.");
+		}
+	}
+
+	/**
+	 * Verifies a bundled rule that writes the stand-in for the installation directory followed by names that are not a
+	 * valid path on any operating system, because one contains a NUL character, keeps the stand-in and names as
+	 * written in the session's context, and that the loader does not throw.
+	 *
+	 * @throws IOException if the rules cannot be written or read
+	 */
+	@Test
+	public void keepsStandInPathThatIsNotAPath() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-"));
+			write(plugin, "rules/common/routing.md", "Open <!-- cat:plugin-root -->/rules/bad\u0000name.md now.");
+
+			String context = new ProjectRuleLoader(scope.yaml()).loadForMainAgent(plugin, project, "harnessa");
+
+			requireThat(context, "context").contains("Open <!-- cat:plugin-root -->/rules/bad\u0000name.md now.");
+		}
+	}
+
+	/**
+	 * Verifies an installed rule that writes {@code ${CAT_PLUGIN_ROOT}} followed by names that are not a valid path on
+	 * any operating system, because one contains a NUL character, keeps the notation and names as written in the
+	 * rendered rule, and that the loader does not throw.
+	 *
+	 * @throws IOException if the rule cannot be written or read
+	 */
+	@Test
+	public void keepsInstalledRuleRootPathThatIsNotAPath() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			write(plugin, "rules/common/routing.md", "Open ${CAT_PLUGIN_ROOT}/rules/bad\u0000name.md now.");
+
+			String rule = new ProjectRuleLoader(scope.yaml()).loadRule(plugin, Path.of("common/routing.md"));
+
+			requireThat(rule, "rule").contains("Open ${CAT_PLUGIN_ROOT}/rules/bad\u0000name.md now.");
+		}
+	}
+
+	/**
 	 * Verifies the instruction to load a path-scoped project or user rule names the rule's copy, and that the copy
 	 * holds the rule without its frontmatter.
 	 *
