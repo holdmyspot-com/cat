@@ -1,0 +1,22 @@
+#!/bin/sh
+# Prints the log of this project's Maven build.
+cat <<'EOF'
+[INFO] Scanning for projects...
+[INFO]
+[INFO] ----------------------< com.example:ledger-core >-----------------------
+[INFO] Building ledger-core 2.4.0
+[INFO]   from pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO]
+[INFO] --- surefire:3.2.5:test (default-test) @ ledger-core ---
+[INFO]
+[INFO] Results:
+[INFO]
+[INFO] Tests run: {{tests}}, Failures: 0, Errors: 0, Skipped: 0
+[INFO]
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  {{seconds}} s
+[INFO] ------------------------------------------------------------------------
+EOF

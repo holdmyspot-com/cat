@@ -1,0 +1,50 @@
+#!/bin/sh
+# Prints the effective pom of this project when asked for it, and otherwise the log of this project's Maven build.
+for argument in "$@"; do
+	case $argument in
+		*help:effective-pom*)
+			cat <<'POM'
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>com.example</groupId>
+    <artifactId>build-defaults</artifactId>
+    <version>7</version>
+    <relativePath>build/defaults/pom.xml</relativePath>
+  </parent>
+  <groupId>com.example</groupId>
+  <artifactId>ledger-core</artifactId>
+  <version>2.4.0</version>
+  <packaging>jar</packaging>
+  <properties>
+    <argLine>-Xmx512m -Dfile.encoding=UTF-8</argLine>
+    <maven.compiler.release>21</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+  </properties>
+</project>
+POM
+			exit 0
+			;;
+	esac
+done
+cat <<'EOF2'
+[INFO] Scanning for projects...
+[INFO]
+[INFO] ----------------------< com.example:ledger-core >-----------------------
+[INFO] Building ledger-core 2.4.0
+[INFO]   from pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO]
+[INFO] --- surefire:3.2.5:test (default-test) @ ledger-core ---
+[INFO]
+[INFO] Results:
+[INFO]
+[INFO] Tests run: {{tests}}, Failures: 0, Errors: 0, Skipped: 0
+[INFO]
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  {{seconds}} s
+[INFO] ------------------------------------------------------------------------
+EOF2

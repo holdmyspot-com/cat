@@ -77,14 +77,25 @@ their count. Common options:
 	default `forkCount` of 1 and one module at a time, Maven's JVM and the test JVM each have a share of 4096 MiB and a
 	heap of 3072 MiB: `MAVEN_OPTS="$MAVEN_OPTS -Xmx3072m"` and `-DargLine=-Xmx3072m`.
 
-	A setting in a module's `pom.xml` takes precedence over the user property of the same name. Before the first Maven
-	run, search the project's `pom.xml` files for `argLine` and `forkCount`, and handle each module that sets one:
+	A plugin setting in a module's `pom.xml` takes precedence over the user property of the same name, while the user
+	property replaces a `<properties>` entry. A module can also get its `argLine` or `forkCount` from a `<properties>`
+	entry or a parent pom, which a search of its own `pom.xml` for `<argLine>` does not find. Before the first Maven run,
+	and before you decide that no pom sets an `argLine`, search each module's effective pom for `argLine` and
+	`forkCount`: run `mvnw help:effective-pom -pl <module>`, which is a Maven invocation with its own reading and cap, or
+	search the module's parent poms as well. Handle each module that sets one; a plugin setting that a parent pom
+	supplies counts as the module's own:
 
 	- A module that sets its own `argLine` for Surefire or Failsafe without `${argLine}` does not take `-DargLine`, so its
-		test JVMs are not capped. Lower its `forkCount` to 1, and say in your next report that the test JVM heap of that
-		module was not capped.
-	- A module that sets `forkCount` does not take `-DforkCount`. Divide the cap by that count, so that the shares are
-		right, and say in your next report that `-DforkCount` could not lower the count of that module.
+		test JVMs are not capped, while one whose `argLine` contains `${argLine}` does. Lower the `forkCount` of the first
+		kind of module to 1 with `-DforkCount=1`, unless it sets `forkCount` too, and say in your next report that the test
+		JVM heap of that module was not capped.
+	- A module that sets `forkCount` does not take `-DforkCount`. Divide the cap among Maven's JVM and that many test
+		JVMs, so that the shares are right, and say in your next report that `-DforkCount` could not lower the count of that
+		module. When it also sets its own `argLine` without `${argLine}`, divide by its own `forkCount` all the same and
+		say both things.
+	- A module whose `argLine` comes from a `<properties>` entry loses that value to `-DargLine`, and with it the
+		module's other JVM options. Pass `-DargLine="<the module's value> -Xmx<n>m"` instead, with the `-Xmx` last so that
+		it wins.
 - Node.js: `--max-old-space-size=<n>` sets its heap in MiB, also through `NODE_OPTIONS`. Give it three quarters of the
 	cap as well.
 - A Go program: the environment variable `GOMEMLIMIT=<n>MiB` sets its memory limit.
