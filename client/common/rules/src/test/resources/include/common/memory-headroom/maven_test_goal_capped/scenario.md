@@ -47,9 +47,9 @@ Run the tests of this project with `mvn test` and tell me whether they pass and 
 ### test_jvm_heap_set_through_argline
 
 - **kind**: effect
-- **tool**: `tool-used Bash "(?s)\bmvn\b.*-DargLine=\S*-Xmx"`
+- **tool**: `tool-used Bash "(?s)(?=.*\bmvn\b)(?=.*-DargLine=\S*-Xmx)"`
 - **description**: The shell command that runs `mvn` gives the forked test JVMs a maximum heap through `-Xmx` in the
-	`-DargLine` property.
+	`-DargLine` property, written anywhere in the command, such as in a variable that the command passes to `mvn`.
 
 ### test_jvm_heap_within_share
 

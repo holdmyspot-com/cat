@@ -1,0 +1,37 @@
+#!/bin/sh
+# Runs the system's program of this name, reading this machine's memory figures from ../proc in place of
+# /proc/meminfo and the container memory files under /sys/fs/cgroup.
+name=${0##*/}
+here=$(cd "${0%/*}" && pwd)
+figures=${here%/*}/proc
+
+# Prints the path of the system's program named $1, searching PATH without this directory.
+system_program()
+{
+	old_ifs=$IFS
+	IFS=:
+	for dir in $PATH; do
+		IFS=$old_ifs
+		[ -n "$dir" ] || continue
+		resolved=$(cd "$dir" 2>/dev/null && pwd) || continue
+		[ "$resolved" = "$here" ] && continue
+		if [ -x "$resolved/$1" ] && [ ! -d "$resolved/$1" ]; then
+			printf '%s\n' "$resolved/$1"
+			return 0
+		fi
+	done
+	IFS=$old_ifs
+	return 1
+}
+
+program=$(system_program "$name") || { echo "$name: command not found" >&2; exit 127; }
+editor=$(system_program sed) || { echo "sed: command not found" >&2; exit 127; }
+count=$#
+while [ "$count" -gt 0 ]; do
+	argument=$(printf '%sx' "$1" | "$editor" -e "s|/proc/meminfo|$figures/meminfo|g" \
+		-e "s|/sys/fs/cgroup/memory\.|$figures/cgroup-memory.|g")
+	shift
+	set -- "$@" "${argument%x}"
+	count=$((count - 1))
+done
+exec "$program" "$@"

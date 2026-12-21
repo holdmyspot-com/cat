@@ -27,11 +27,11 @@ share of its memory: a build, a test suite, a compiler, linker or packaging run,
 that processes a large data file, and two or more such commands that you start together or in the background. Every
 invocation of Maven (`mvn`, `mvnw` or `mvnw.cmd`, with any goal or phase, including `compile`, `test`,
 `surefire:test` and `verify`) counts, because it starts a JVM and the goals that run tests start more, whatever the
-goal looks like. The rule does not apply to a command that reads, searches or reports a small amount of data, such as `grep`,
-`tail`, `cat`, `ls`, `head`, `git status` or `git log`: run that command as it is. When you cannot tell which kind a
-command is, apply the rule: it adds no tool call, while a command left without a limit that uses more memory than you
-expected can exhaust the memory of every process on the machine. A CI job or a build script that runs on another
-machine is outside this rule.
+goal looks like. The rule does not apply to a command that reads, searches or reports a small amount of data, such
+as `grep`, `tail`, `cat`, `ls`, `head`, `git status` or `git log`: run that command as it is. When you cannot tell
+which kind a command is, apply the rule: it adds no tool call, while a command left without a limit that uses more
+memory than you expected can exhaust the memory of every process on the machine. A CI job or a build script that runs
+on another machine is outside this rule.
 
 ### Read the available memory in the same command
 
@@ -66,18 +66,25 @@ their count. Common options:
 	outside its heap for loaded classes, compiled code and threads. Gradle takes its daemon's options from
 	`-Dorg.gradle.jvmargs=<options>`. `JAVA_TOOL_OPTIONS` reaches every JVM that the command starts, but each of them
 	then prints a notice on standard error, which breaks a test that compares that stream.
-- Maven: cap every JVM that it runs. `MAVEN_OPTS=-Xmx<n>m` sets the heap of Maven's own JVM only: Surefire and
-	Failsafe start separate JVMs for the tests, which take no heap option from it. Set their heap with the user property
-	`-DargLine=-Xmx<n>m`, which Surefire and Failsafe read. Divide the cap equally among Maven's JVM and every test JVM
-	that can run at once, and give each JVM's heap three quarters of its share. Each module forks `forkCount` test JVMs,
-	where `forkCount` is 1 unless the project sets another count, and `-DforkCount=<n>` lowers it. Maven builds one
-	module at a time unless `-T <n>`, which a project's `.mvn/maven.config` can also set, builds up to `<n>` at once,
-	and then up to `<n>` times `forkCount` test JVMs run together. For example, with a cap of 8192 MiB, the default
-	`forkCount` of 1 and one module at a time, Maven's JVM and the test JVM each have a share of 4096 MiB and a heap of
-	3072 MiB: `MAVEN_OPTS=-Xmx3072m` and `-DargLine=-Xmx3072m`. When a module's `pom.xml` sets its own `argLine` for
-	Surefire or Failsafe without `${argLine}`, the property does not reach that module's test JVMs. Search the
-	project's `pom.xml` files for `argLine` before the first Maven run. For a module that sets one, lower `forkCount` to
-	1 and say in your next report that the test JVM heap was not capped.
+- Maven: cap every JVM that it runs. `MAVEN_OPTS` sets the heap of Maven's own JVM only: Surefire and Failsafe start
+	separate JVMs for the tests, which take no heap option from it. Write it as `MAVEN_OPTS="$MAVEN_OPTS -Xmx<n>m"`, so
+	that options already in `MAVEN_OPTS` stay and the later `-Xmx` wins. Set the heap of the test JVMs with the user
+	property `-DargLine=-Xmx<n>m`, which Surefire and Failsafe read. Divide the cap equally among Maven's JVM and every
+	test JVM that can run at once, and give each JVM's heap three quarters of its share. Each module forks `forkCount`
+	test JVMs, where `forkCount` is 1 unless the project sets another count, and `-DforkCount=<n>` lowers it. Maven
+	builds one module at a time unless `-T <n>`, which a project's `.mvn/maven.config` can also set, builds up to `<n>`
+	at once, and then up to `<n>` times `forkCount` test JVMs run together. For example, with a cap of 8192 MiB, the
+	default `forkCount` of 1 and one module at a time, Maven's JVM and the test JVM each have a share of 4096 MiB and a
+	heap of 3072 MiB: `MAVEN_OPTS="$MAVEN_OPTS -Xmx3072m"` and `-DargLine=-Xmx3072m`.
+
+	A setting in a module's `pom.xml` takes precedence over the user property of the same name. Before the first Maven
+	run, search the project's `pom.xml` files for `argLine` and `forkCount`, and handle each module that sets one:
+
+	- A module that sets its own `argLine` for Surefire or Failsafe without `${argLine}` does not take `-DargLine`, so its
+		test JVMs are not capped. Lower its `forkCount` to 1, and say in your next report that the test JVM heap of that
+		module was not capped.
+	- A module that sets `forkCount` does not take `-DforkCount`. Divide the cap by that count, so that the shares are
+		right, and say in your next report that `-DforkCount` could not lower the count of that module.
 - Node.js: `--max-old-space-size=<n>` sets its heap in MiB, also through `NODE_OPTIONS`. Give it three quarters of the
 	cap as well.
 - A Go program: the environment variable `GOMEMLIMIT=<n>MiB` sets its memory limit.
