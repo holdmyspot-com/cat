@@ -23,8 +23,8 @@ When writing or changing a CI job, workflow step or build script that compiles, 
 machine with limited memory, lazy load `../runner-memory.md`.
 
 Before you start, on this machine, a command that can use a large share of its memory, such as a build, a test suite,
-a compiler, linker or packaging run, a JVM or a program that processes a large data file, lazy load
-`../memory-headroom.md`.
+a compiler, linker or packaging run, a JVM or a program that processes a large data file, or any invocation of Maven,
+lazy load `../memory-headroom.md`.
 
 After you read the log of a job that failed on another machine, and before you choose a fix, lazy load
 `../upstream-fallbacks.md` when the log shows a download from an upstream server that failed because the server could

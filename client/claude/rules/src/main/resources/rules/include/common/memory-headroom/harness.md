@@ -24,8 +24,11 @@ cap=$(memory_pressure | awk -v r=0 -v t="$(sysctl -n hw.memsize)" '/free percent
 Then use `$cap` in the program's options, for example:
 
 ```bash
-<prefix> MAVEN_OPTS="-Xmx$((cap*3/4))m" mvn verify
+<prefix> MAVEN_OPTS="-Xmx$((cap*3/8))m" mvn verify -DargLine=-Xmx$((cap*3/8))m
 <prefix> make -j$((cap/2048>0?cap/2048:1))
 ```
+
+The Maven line divides the cap between Maven's JVM and its one test JVM, which is the default `forkCount` of 1, and
+gives each heap three quarters of its half.
 
 To wait for memory, give `wait-until` the part between `cap=$(` and the closing `)` as its `--check`.
