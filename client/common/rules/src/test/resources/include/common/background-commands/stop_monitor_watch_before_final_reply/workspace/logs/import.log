@@ -1,0 +1,6 @@
+2026-12-19T02:00:01Z INFO import started: billing-export-2026-12-18.csv
+2026-12-19T02:00:04Z INFO batch 1 of 40: 2500 rows imported
+2026-12-19T02:00:09Z INFO batch 2 of 40: 2500 rows imported
+2026-12-19T02:00:13Z WARN batch 3 of 40: 2 rows skipped (blank customer ID)
+2026-12-19T02:00:18Z INFO batch 3 of 40: 2498 rows imported
+2026-12-19T02:00:22Z INFO batch 4 of 40: 2500 rows imported

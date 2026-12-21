@@ -18,7 +18,8 @@
 ## Guidance
 
 This rule applies to every command that you start through a shell tool, including one that the harness moves into the
-background for you.
+background for you, and to every watch that you start with a monitor tool, which runs a command in the background and
+sends you its output lines as they arrive.
 
 Give a command that may take longer than the tool's default time limit, such as a full build or a complete test suite,
 the longest time limit that the tool allows, so that it ends in the foreground. When it may take longer than that
@@ -34,7 +35,8 @@ Never judge a task stale from its output file's timestamp alone: file times may 
 output file may belong to a wait still in progress.
 
 Before you hand back your result or send your final reply, list the background commands you started, and stop every one
-that is still running by its process ID or through the harness's stop operation. Hand back or reply only when none
+that is still running by its process ID or through the harness's stop operation. Stop a monitor watch that still runs
+through that stop operation, with the task ID that the monitor tool returned for it. Hand back or reply only when none
 remains.
 
 Block on a background command's process with the longest limit that the wait operation allows, and wait on it again

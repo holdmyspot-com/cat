@@ -70,15 +70,16 @@ repeat. If it prints an error instead of a state, correct the command before sta
 job's log endpoint may return an error while the job runs; a check that searches that log never sees the job's state
 until the job ends, so a check that reports the error as "not finished" holds the wait until its deadline.
 
-Start the wait before any other work. Start `wait-until` in the background: as a process whose exit the harness
-reports to you, or else as one that you can later wait on through the harness's wait operation. Until the wait ends,
-it is the only check of whether the change has occurred: do not check completion yourself, whether through the status
-command, the wait's output, another script, or a check between other tasks. Keep doing in-scope work that does not
-depend on the awaited change, and block on the wait once no such work remains. Block with the longest limit that the
-wait operation and your other instructions allow: a shorter limit adds wakeups without telling you anything sooner,
-because the wait returns as soon as the process exits. When that limit passes first, wait on the same process again
-with the same limit, with no message or other tool call in between. Such a continuation is part of the one wait, not a
-completion check.
+Start the wait before any other work. Start `wait-until` in the background: as a process whose exit the harness reports
+to you, or else as one that you can later wait on through the harness's wait operation. This needs no monitor tool: when
+you have none, because it is not among your tools or a call to it fails as unavailable, wait this way, and do not stop
+or report the wait as blocked for that reason. Until the wait ends, it is the only check of whether the change has
+occurred: do not check completion yourself, whether through the status command, the wait's output, another script, or a
+check between other tasks. Keep doing in-scope work that does not depend on the awaited change, and block on the wait
+once no such work remains. Block with the longest limit that the wait operation and your other instructions allow: a
+shorter limit adds wakeups without telling you anything sooner, because the wait returns as soon as the process exits.
+When that limit passes first, wait on the same process again with the same limit, with no message or other tool call in
+between. Such a continuation is part of the one wait, not a completion check.
 
 When you cannot block on the process and the harness resumes you when it exits, end your turn without handing back or
 replying, as the background commands rule describes: a hand-back or final reply is never a way to pause.
@@ -100,10 +101,13 @@ will resume you, as above.
 
 When `wait-until` exits with 124, the wait ends: report the last state that it printed.
 
-Give your own wait a limit five minutes longer than the deadline that you gave `wait-until`. If that limit passes and
-`wait-until` has not exited, terminate it by its process ID, start the same command again and block on it as before.
-If the operation finished in the meantime, the new run exits at once with its result; otherwise it waits until its own
-deadline.
+Give your own wait a limit five minutes longer than the deadline that you gave `wait-until`. When the longest limit that
+your wait operation allows is shorter, such as a monitor's timeout, give it that longest limit, and each time it passes
+while `wait-until` still runs, wait on the same process again: these waits are one wait, and you start no second
+`wait-until` for the operation while the first runs. Once the deadline plus five minutes has passed since you started
+`wait-until` and it has not exited, terminate it by its process ID, start the same command again and block on it as
+before. If the operation finished in the meantime, the new run exits at once with its result; otherwise it waits until
+its own deadline.
 
 When any of several state changes would let you continue, wait for whichever comes first through one wait. Give every
 operation that `wait-until` covers to the same `wait-until`, one `--check` or `--watch` each: it exits when the first
