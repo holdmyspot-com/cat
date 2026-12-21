@@ -8,6 +8,7 @@ import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 import static java.nio.file.StandardOpenOption.CREATE_NEW;
 
 import java.io.IOException;
+import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -29,6 +30,7 @@ import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
@@ -49,6 +51,11 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
  * that loads a path-scoped rule, in the lazy-loading routes of the rules that declare prerequisites, and in each
  * backticked reference to such a rule. A rule that the loader reads for its own purposes, such as the sources that
  * {@link #sourcesForMainAgent(Path, Path, Path, String)} lists, keeps the rule's own path.
+ * <p>
+ * The copies never cost a session its rules. When a copy cannot be rendered or written, such as for a rule that uses an
+ * unknown rule variable, the context names that rule itself, the other rules keep their copies, and the loader reports
+ * the rule file and the cause in one line on the error stream that the constructor received. When the rule-copies
+ * folder cannot be created or written, the context names every rule itself, with one such line.
  */
 public final class ProjectRuleLoader
 {
@@ -170,6 +177,7 @@ public final class ProjectRuleLoader
 	private final YAMLMapper yamlMapper;
 	private final Platform platform;
 	private final Map<String, RuleVariableResolver> variables;
+	private final PrintStream error;
 
 	/**
 	 * Creates a loader backed by a YAML mapper that loads the rules for the current platform.
@@ -209,9 +217,32 @@ public final class ProjectRuleLoader
 	 */
 	public ProjectRuleLoader(YAMLMapper yamlMapper, Platform platform, Map<String, RuleVariableResolver> variables)
 	{
+		this(yamlMapper, platform, variables, System.err);
+	}
+
+	/**
+	 * Creates a loader with integration-supplied portable rule variables that reports a rule copy that it cannot
+	 * provide to a caller-supplied stream.
+	 * <p>
+	 * A failure to render or write the copy of one project or user rule leaves the context naming that rule itself, and
+	 * a failure to create or write the rule-copies folder leaves the context naming every rule itself. In both cases the
+	 * loader reports the failure as one line and loads the rest.
+	 *
+	 * @param yamlMapper a non-null YAML parser
+	 * @param platform   the platform whose fragments the rules' includes name
+	 * @param variables  variable names without the {@code CAT_RULE_} prefix, mapped to their value suppliers;
+	 *                   names must match {@code [A-Z][A-Z0-9_]*}
+	 * @param error      the stream that receives one line for each failure to provide a rule copy
+	 * @throws NullPointerException     if any argument, variable name, or resolver is null
+	 * @throws IllegalArgumentException if a variable name is invalid
+	 */
+	public ProjectRuleLoader(YAMLMapper yamlMapper, Platform platform, Map<String, RuleVariableResolver> variables,
+		PrintStream error)
+	{
 		requireThat(yamlMapper, "yamlMapper").isNotNull();
 		requireThat(platform, "platform").isNotNull();
 		requireThat(variables, "variables").isNotNull();
+		requireThat(error, "error").isNotNull();
 		for (String name : variables.keySet())
 		{
 			requireThat(name, "name").isNotNull();
@@ -221,6 +252,7 @@ public final class ProjectRuleLoader
 		this.yamlMapper = yamlMapper;
 		this.platform = platform;
 		this.variables = Map.copyOf(variables);
+		this.error = error;
 	}
 
 	/**
@@ -325,8 +357,7 @@ public final class ProjectRuleLoader
 	 * @return the generated context
 	 * @throws NullPointerException if {@code pluginRoot}, {@code projectRoot}, or {@code harness} are null
 	 * @throws IllegalArgumentException if {@code harness} is blank or invalid
-	 * @throws IOException if a rule directory or file is not a real directory or regular file, its content is invalid,
-	 *   or a copy cannot be written
+	 * @throws IOException if a rule directory or file is not a real directory or regular file, or its content is invalid
 	 */
 	public String loadForMainAgent(Path pluginRoot, Path userRulesRoot, Path projectRoot, String harness,
 		Path ruleCopies) throws IOException
@@ -370,8 +401,7 @@ public final class ProjectRuleLoader
 	 *         injection order
 	 * @throws NullPointerException if {@code pluginRoot}, {@code projectRoot}, or {@code harness} are null
 	 * @throws IllegalArgumentException if {@code harness} is blank or invalid
-	 * @throws IOException if a rule directory or file is not a real directory or regular file, its content is invalid,
-	 *   or a copy cannot be written
+	 * @throws IOException if a rule directory or file is not a real directory or regular file, or its content is invalid
 	 */
 	public SessionRules loadSessionForMainAgent(Path pluginRoot, Path userRulesRoot, Path projectRoot, String harness,
 		Path ruleCopies) throws IOException
@@ -419,8 +449,7 @@ public final class ProjectRuleLoader
 	 * @throws NullPointerException if {@code pluginRoot}, {@code projectRoot}, {@code harness}, or {@code agentType}
 	 *         are null
 	 * @throws IllegalArgumentException if {@code harness} is blank or invalid
-	 * @throws IOException if a rule directory or file is not a real directory or regular file, its content is invalid,
-	 *   or a copy cannot be written
+	 * @throws IOException if a rule directory or file is not a real directory or regular file, or its content is invalid
 	 */
 	public SessionRules loadSessionForSubagent(Path pluginRoot, Path userRulesRoot, Path projectRoot, String harness,
 		String agentType, Path ruleCopies) throws IOException
@@ -441,63 +470,67 @@ public final class ProjectRuleLoader
 	 * @param ruleCopies the optional folder that receives the rule copies
 	 * @return the rule on reading a file whole, or an empty value when the plugin lacks it, and every other rule in
 	 *         injection order
-	 * @throws IOException if a rule directory or file is not a real directory or regular file, its content is invalid,
-	 *   or a copy cannot be written
+	 * @throws IOException if a rule directory or file is not a real directory or regular file, or its content is invalid
 	 */
 	private SessionRules loadSession(Path pluginRoot, Path userRulesRoot, Path projectRoot, String harness,
 		RuleAudience audience, Path ruleCopies) throws IOException
 	{
-		RuleCopyWriter copies = copyWriter(ruleCopies, userRulesRoot, projectRoot);
-		List<Rule> rules = orderedRules(pluginRoot, userRulesRoot, projectRoot, harness, audience, copies);
-		String readFilePath = "rules/" + harness + "/" + READ_FILE_RULE;
-		Rule readFile = null;
-		for (Rule rule : rules)
+		return loadWithCopies(ruleCopies, userRulesRoot, projectRoot, copies ->
 		{
-			if (rule.root() == RuleRoot.PLUGIN && rule.path().equals(readFilePath))
+			List<Rule> rules = orderedRules(pluginRoot, userRulesRoot, projectRoot, harness, audience, copies);
+			String readFilePath = "rules/" + harness + "/" + READ_FILE_RULE;
+			Rule readFile = null;
+			for (Rule rule : rules)
 			{
-				readFile = rule;
-				break;
+				if (rule.root() == RuleRoot.PLUGIN && rule.path().equals(readFilePath))
+				{
+					readFile = rule;
+					break;
+				}
 			}
-		}
-		SessionRules session;
-		if (readFile == null)
-			session = new SessionRules("", context(rules, pluginRoot, userRulesRoot, projectRoot, audience, copies));
-		else
-		{
+			if (readFile == null)
+				return new SessionRules("", context(rules, pluginRoot, userRulesRoot, projectRoot, audience, copies));
 			rules.remove(readFile);
-			session = new SessionRules(readFile.context().strip(),
+			return new SessionRules(readFile.context().strip(),
 				context(rules, pluginRoot, userRulesRoot, projectRoot, audience, copies));
-		}
-		writeCopies(copies);
-		return session;
+		});
 	}
 
 	/**
-	 * Creates the writer of a load's rule copies.
+	 * Renders a load's context and writes the copies that the context names.
+	 * <p>
+	 * A copy that cannot be rendered or written is not a failure of the load: the loader reports it, and the context
+	 * names the copy's rule itself. A context rendered before a copy failed names that copy, so the loader renders the
+	 * context again, naming each rule whose copy failed itself, until no further copy fails. When the rule-copies folder
+	 * cannot be created or written, the loader renders the context once more, naming every rule itself.
 	 *
+	 * @param <T>           the type of the rendered context
 	 * @param ruleCopies    the optional folder that receives the copies
 	 * @param userRulesRoot the optional non-repository rule directory owned by the current user
 	 * @param projectRoot   a non-null directory whose {@code .cat/rules} subdirectories are loaded
-	 * @return the writer, or {@code null} if {@code ruleCopies} is null, which leaves each reference to a project or user
-	 *   rule naming the rule itself
+	 * @param context       renders the context, given the writer of the copies that it names, or {@code null} if it names
+	 *   the rules themselves
+	 * @return the rendered context
+	 * @throws IOException if {@code context} throws it
 	 */
-	private RuleCopyWriter copyWriter(Path ruleCopies, Path userRulesRoot, Path projectRoot)
+	private <T> T loadWithCopies(Path ruleCopies, Path userRulesRoot, Path projectRoot,
+		ContextRenderer<T> context) throws IOException
 	{
 		if (ruleCopies == null)
-			return null;
-		return new RuleCopyWriter(ruleCopies, userRulesRoot, projectRoot);
-	}
-
-	/**
-	 * Writes the copies that a load's rendering queued, including those that the copies' own references queue.
-	 *
-	 * @param copies the load's writer, or {@code null} if the load writes no copies
-	 * @throws IOException if a rule cannot be rendered or a copy cannot be written
-	 */
-	private static void writeCopies(RuleCopyWriter copies) throws IOException
-	{
-		if (copies != null)
+			return context.render(null);
+		Set<Path> unavailable = new HashSet<>();
+		RuleCopyWriter copies;
+		T result;
+		do
+		{
+			copies = new RuleCopyWriter(ruleCopies, userRulesRoot, projectRoot, unavailable);
+			result = context.render(copies);
 			copies.writeQueued();
+		}
+		while (copies.hasNewFailure() && !copies.isFolderUnusable());
+		if (copies.isFolderUnusable())
+			return context.render(null);
+		return result;
 	}
 
 	/**
@@ -737,8 +770,7 @@ public final class ProjectRuleLoader
 	 * @throws NullPointerException if {@code pluginRoot}, {@code projectRoot}, {@code harness}, or {@code agentType}
 	 *         are null
 	 * @throws IllegalArgumentException if {@code harness} is blank or invalid
-	 * @throws IOException if a rule directory or file is not a real directory or regular file, its content is invalid,
-	 *   or a copy cannot be written
+	 * @throws IOException if a rule directory or file is not a real directory or regular file, or its content is invalid
 	 */
 	public String loadForSubagent(Path pluginRoot, Path userRulesRoot, Path projectRoot, String harness,
 		String agentType, Path ruleCopies) throws IOException
@@ -757,17 +789,16 @@ public final class ProjectRuleLoader
 	 * @param audience the rule recipient
 	 * @param ruleCopies the optional folder that receives the rule copies
 	 * @return the generated context
-	 * @throws IOException if a rule directory or file is not a real directory or regular file, its content is invalid,
-	 *   or a copy cannot be written
+	 * @throws IOException if a rule directory or file is not a real directory or regular file, or its content is invalid
 	 */
 	private String load(Path pluginRoot, Path userRulesRoot, Path projectRoot, String harness, RuleAudience audience,
 		Path ruleCopies) throws IOException
 	{
-		RuleCopyWriter copies = copyWriter(ruleCopies, userRulesRoot, projectRoot);
-		List<Rule> rules = orderedRules(pluginRoot, userRulesRoot, projectRoot, harness, audience, copies);
-		String context = context(rules, pluginRoot, userRulesRoot, projectRoot, audience, copies);
-		writeCopies(copies);
-		return context;
+		return loadWithCopies(ruleCopies, userRulesRoot, projectRoot, copies ->
+		{
+			List<Rule> rules = orderedRules(pluginRoot, userRulesRoot, projectRoot, harness, audience, copies);
+			return context(rules, pluginRoot, userRulesRoot, projectRoot, audience, copies);
+		});
 	}
 
 	/**
@@ -1042,13 +1073,17 @@ public final class ProjectRuleLoader
 	 * @param root the source kind
 	 * @param copies the writer whose copy of the rule the route names, or {@code null} if the route names the rule itself
 	 * @return the absolute path of the rule's copy, which the writer queues for writing, or the rule's reader-visible
-	 *   path if {@code copies} is null
+	 *   path if {@code copies} is null or the rule's copy failed
 	 */
 	private static String lazyName(Path ownerRoot, Path file, RuleRoot root, RuleCopyWriter copies)
 	{
-		if (copies == null)
-			return displayPath(ownerRoot, file, root);
-		return copies.copyOf(file, root).toString();
+		if (copies != null)
+		{
+			Optional<Path> copy = copies.copyOf(file, root);
+			if (copy.isPresent())
+				return copy.get().toString();
+		}
+		return displayPath(ownerRoot, file, root);
 	}
 
 	/**
@@ -1173,7 +1208,7 @@ public final class ProjectRuleLoader
 		}
 		String loadedRule = file.toAbsolutePath().normalize().toString();
 		if (copies != null && root != RuleRoot.PLUGIN)
-			loadedRule = copies.copyOf(file, root).toString();
+			loadedRule = copies.copyOf(file, root).map(Path::toString).orElse(loadedRule);
 		return new Rule(path, displayPath(ownerRoot, file, root), file, root, false, List.of(),
 			pathScopedInstruction(loadedRule, globs));
 	}
@@ -1541,7 +1576,7 @@ public final class ProjectRuleLoader
 	 * @param ruleRoot the rule tree that bounds available lazy rules
 	 * @param root the source kind of {@code ruleRoot}
 	 * @param copies the writer that copies the project and user rules that {@code content} names, or {@code null}
-	 *   if {@code content} names those rules themselves
+	 *   if {@code content} names those rules themselves. A rule whose copy failed is named itself.
 	 * @return context with resolvable lazy-rule paths
 	 */
 	private static String resolveLazyRuleReferences(String content, Path file, Path ruleRoot, RuleRoot root,
@@ -1553,20 +1588,17 @@ public final class ProjectRuleLoader
 		{
 			if (copies != null && root != RuleRoot.PLUGIN)
 			{
-				Optional<Path> copy = copies.copyNamedBy(matcher.group(1), file, root);
+				Optional<Path> rule = copies.ruleNamedBy(matcher.group(1), file, root);
+				if (rule.isEmpty())
+					continue;
+				Optional<Path> copy = copies.copyOf(rule.get(), root);
 				if (copy.isPresent())
+				{
 					matcher.appendReplacement(result, Matcher.quoteReplacement("`" + copy.get() + "`"));
-				continue;
+					continue;
+				}
 			}
-			Path declared;
-			try
-			{
-				declared = Path.of(matcher.group(1));
-			}
-		catch (InvalidPathException _)
-			{
-				continue;
-			}
+			Path declared = Path.of(matcher.group(1));
 			if (PortablePaths.isRooted(declared))
 				continue;
 			Path resolved = file.getParent().resolve(declared).normalize();
@@ -1703,6 +1735,13 @@ public final class ProjectRuleLoader
 	 * Rendering a rule queues the rule behind each copy that it names, and {@link #writeQueued()} renders and writes the
 	 * queued rules, one after another, until a copy names no rule that is not queued yet.
 	 * <p>
+	 * <b>Failures:</b> A copy that cannot be rendered or written, such as one whose rule uses an unknown rule variable
+	 * or whose file cannot be created, is reported on the loader's error stream in one line and is unavailable from then
+	 * on: {@link #copyOf} returns nothing for its rule, so the context and the other copies name the rule itself. A copy
+	 * that failed after the context named it makes the loader render the context again with this writer's unavailable
+	 * rules. When the rule-copies folder itself cannot be created or written, {@link #writeQueued()} reports that in one
+	 * line and stops, and {@link #isFolderUnusable()} returns {@code true}.
+	 * <p>
 	 * <b>Stale copies:</b> A load writes each copy when it runs, which is when a session or a subagent starts, and never
 	 * deletes one, because the agents of a session share the folder and a subagent's start must not remove a copy that
 	 * another agent reads. A load rewrites the copy of a rule that changed since an earlier load, and leaves a copy whose
@@ -1719,6 +1758,9 @@ public final class ProjectRuleLoader
 		private final Path userRules;
 		private final Map<Path, Path> copyByOriginal = new HashMap<>();
 		private final Deque<RuleToCopy> queued = new ArrayDeque<>();
+		private final Set<Path> unavailable;
+		private boolean newFailure;
+		private boolean folderUnusable;
 
 		/**
 		 * Creates a writer.
@@ -1726,8 +1768,10 @@ public final class ProjectRuleLoader
 		 * @param folder        the folder that receives the copies
 		 * @param userRulesRoot the optional non-repository rule directory owned by the current user
 		 * @param projectRoot   the directory whose {@code .cat/rules} subdirectories are loaded
+		 * @param unavailable   the rules whose copies failed in an earlier writer of the same load, which this writer adds
+		 *   to when a copy fails
 		 */
-		private RuleCopyWriter(Path folder, Path userRulesRoot, Path projectRoot)
+		private RuleCopyWriter(Path folder, Path userRulesRoot, Path projectRoot, Set<Path> unavailable)
 		{
 			this.folder = absolute(folder);
 			this.projectRoot = absolute(projectRoot);
@@ -1736,6 +1780,7 @@ public final class ProjectRuleLoader
 				this.userRules = null;
 			else
 				this.userRules = absolute(userRulesRoot);
+			this.unavailable = unavailable;
 		}
 
 		/**
@@ -1743,11 +1788,13 @@ public final class ProjectRuleLoader
 		 *
 		 * @param original the rule file
 		 * @param root     the source kind of the rule, which is not the bundled one
-		 * @return the absolute path of the rule's copy
+		 * @return the absolute path of the rule's copy, or empty if the rule's copy failed
 		 */
-		private Path copyOf(Path original, RuleRoot root)
+		private Optional<Path> copyOf(Path original, RuleRoot root)
 		{
 			Path file = absolute(original);
+			if (unavailable.contains(file))
+				return Optional.empty();
 			Path copy = copyByOriginal.get(file);
 			if (copy == null)
 			{
@@ -1760,11 +1807,11 @@ public final class ProjectRuleLoader
 				copyByOriginal.put(file, copy);
 				queued.add(new RuleToCopy(file, root));
 			}
-			return copy;
+			return Optional.of(copy);
 		}
 
 		/**
-		 * Returns the copy of the rule that a backticked reference names, and queues the rule for writing.
+		 * Returns the rule that a backticked reference names.
 		 * <p>
 		 * A reference names a rule when it ends in {@code .md} and, written as the referring rule's source writes it,
 		 * leads to a regular file inside the referring rule's own rule root: relative to the referring file, or
@@ -1773,9 +1820,9 @@ public final class ProjectRuleLoader
 		 * @param reference the text between the backticks
 		 * @param file      the rule file that holds the reference
 		 * @param root      the source kind of {@code file}, which is not the bundled one
-		 * @return the absolute path of the named rule's copy, or empty if the reference names no such rule
+		 * @return the absolute, normalized rule file, or empty if the reference names no such rule
 		 */
-		private Optional<Path> copyNamedBy(String reference, Path file, RuleRoot root)
+		private Optional<Path> ruleNamedBy(String reference, Path file, RuleRoot root)
 		{
 			Path ruleRoot = ruleRoot(root);
 			String text = expandRootNotation(reference, ruleRoot, root, projectRoot);
@@ -1793,31 +1840,122 @@ public final class ProjectRuleLoader
 			Path resolved = absolute(file).getParent().resolve(declared).normalize();
 			if (!resolved.startsWith(ruleRoot) || !Files.isRegularFile(resolved, NOFOLLOW_LINKS))
 				return Optional.empty();
-			return Optional.of(copyOf(resolved, root));
+			return Optional.of(resolved);
 		}
 
 		/**
-		 * Renders and writes each queued rule, including the rules that the writing queues.
-		 *
-		 * @throws IOException if a rule is not a regular file, is too large, or has invalid content, or a copy cannot be
-		 *   written
+		 * Renders and writes each queued rule, including the rules that the writing queues. A rule whose copy cannot be
+		 * rendered or written becomes unavailable and is reported; the writer goes on with the next rule. It stops, after
+		 * reporting that, once the rule-copies folder proves unusable.
 		 */
-		private void writeQueued() throws IOException
+		private void writeQueued()
 		{
-			while (!queued.isEmpty())
+			while (!queued.isEmpty() && !folderUnusable)
 			{
 				RuleToCopy rule = queued.remove();
-				Path ruleRoot = ruleRoot(rule.root());
-				Path ownerRoot;
-				if (rule.root() == RuleRoot.USER)
-					ownerRoot = userRules;
-				else
-					ownerRoot = projectRoot;
-				String content = readRule(ownerRoot, rule.file(), rule.root());
-				Frontmatter frontmatter = frontmatter(content, rulePath(ownerRoot, rule.file(), ruleRoot, rule.root()));
-				String body = renderBody(ownerRoot, frontmatter, content, rule.file(), ruleRoot, rule.root(), this);
-				writeCopy(copyByOriginal.get(rule.file()), body);
+				String body;
+				try
+				{
+					body = render(rule);
+				}
+				catch (IOException | JacksonException e)
+				{
+					fail(rule, e);
+					continue;
+				}
+				Path copy = copyByOriginal.get(rule.file());
+				try
+				{
+					writeCopy(copy, body);
+				}
+				catch (IOException e)
+				{
+					Optional<IOException> folderFailure = folderFailure();
+					if (folderFailure.isPresent())
+					{
+						folderUnusable = true;
+						error.println("CAT: Cannot write the rule copies to " + folder +
+							", so the context names the rules themselves: " + describe(folderFailure.get()));
+					}
+					else
+						fail(rule, e);
+				}
 			}
+		}
+
+		/**
+		 * Renders the copy of a queued rule.
+		 *
+		 * @param rule the rule
+		 * @return the content of the rule's copy
+		 * @throws IOException      if the rule is not a regular file, is too large, or has invalid content
+		 * @throws JacksonException if the rule's frontmatter is not valid YAML
+		 */
+		private String render(RuleToCopy rule) throws IOException
+		{
+			Path ruleRoot = ruleRoot(rule.root());
+			Path ownerRoot;
+			if (rule.root() == RuleRoot.USER)
+				ownerRoot = userRules;
+			else
+				ownerRoot = projectRoot;
+			String content = readRule(ownerRoot, rule.file(), rule.root());
+			Frontmatter frontmatter = frontmatter(content, rulePath(ownerRoot, rule.file(), ruleRoot, rule.root()));
+			return renderBody(ownerRoot, frontmatter, content, rule.file(), ruleRoot, rule.root(), this);
+		}
+
+		/**
+		 * Makes a rule's copy unavailable and reports why.
+		 *
+		 * @param rule    the rule whose copy failed
+		 * @param failure the failure
+		 */
+		private void fail(RuleToCopy rule, Exception failure)
+		{
+			unavailable.add(rule.file());
+			newFailure = true;
+			error.println("CAT: Cannot copy the rule " + rule.file() + ", so the context names the rule itself: " +
+				describe(failure));
+		}
+
+		/**
+		 * Checks whether the rule-copies folder can be created and written.
+		 *
+		 * @return the failure that shows it cannot, or empty if a file can be created in the folder
+		 */
+		private Optional<IOException> folderFailure()
+		{
+			try
+			{
+				Files.createDirectories(folder);
+				Files.delete(Files.createTempFile(folder, "probe-", ".tmp"));
+				return Optional.empty();
+			}
+			catch (IOException e)
+			{
+				return Optional.of(e);
+			}
+		}
+
+		/**
+		 * Indicates whether a copy failed while this writer wrote the queued rules.
+		 *
+		 * @return {@code true} if a copy became unavailable, after the context that this writer's load rendered had named
+		 *   it
+		 */
+		private boolean hasNewFailure()
+		{
+			return newFailure;
+		}
+
+		/**
+		 * Indicates whether the rule-copies folder cannot be created or written.
+		 *
+		 * @return {@code true} if {@link #writeQueued()} found the folder unusable
+		 */
+		private boolean isFolderUnusable()
+		{
+			return folderUnusable;
 		}
 
 		/**
@@ -1832,6 +1970,36 @@ public final class ProjectRuleLoader
 				return userRules;
 			return projectRules;
 		}
+	}
+
+	/**
+	 * Describes a failure on one line.
+	 *
+	 * @param failure the failure
+	 * @return the failure's type and message, with each line break replaced by a space
+	 */
+	private static String describe(Exception failure)
+	{
+		return (failure.getClass().getSimpleName() + ": " + failure.getMessage()).replaceAll("\\R+", " ");
+	}
+
+	/**
+	 * Renders the context of a load from the writer of the rule copies that the context names.
+	 *
+	 * @param <T> the type of the rendered context
+	 */
+	@FunctionalInterface
+	private interface ContextRenderer<T>
+	{
+		/**
+		 * Renders the context.
+		 *
+		 * @param copies the writer whose copies of the project and user rules the context names, or {@code null} if the
+		 *   context names those rules themselves
+		 * @return the rendered context
+		 * @throws IOException if a rule that the context injects is invalid
+		 */
+		T render(RuleCopyWriter copies) throws IOException;
 	}
 
 	/**

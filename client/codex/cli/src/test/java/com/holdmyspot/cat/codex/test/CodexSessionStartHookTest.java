@@ -120,6 +120,42 @@ public final class CodexSessionStartHookTest
 	}
 
 	/**
+	 * Verifies SessionStart still writes the rules file, with every lazy rule on its own path, when the session's
+	 * rule-copies folder cannot be created, and reports that failure in one line.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void writesRulesFileWithoutRuleCopies() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-session-start-"));
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			writeReadingGuidance(plugin);
+			Files.writeString(Files.createDirectories(project.resolve(".cat/rules/common")).resolve("routing.md"),
+				"Before building, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/build.md`.");
+			Files.writeString(Files.createDirectories(project.resolve(".cat/rules/include")).resolve("build.md"),
+				"Build guidance\n");
+			Files.writeString(project.resolve(".cat/rules/common/java.md"),
+				"---\npaths: [\"*.java\"]\n---\nJava guidance");
+			Path directory = project.resolve(".cat/sessions").resolve(sessionId());
+			// A regular file where the rule-copies folder belongs
+			Path copies = Files.writeString(Files.createDirectories(directory).resolve("rule-copies"), "Not a folder");
+
+			HookResult result = invoke(event(project), Map.of("PLUGIN_ROOT", plugin.toString()), project);
+			String rules = sessionRules(result);
+
+			requireThat(directory.resolve("rules.md"), "rulesFile").isRegularFile();
+			requireThat(rules, "rules").contains("lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/build.md`.").
+				contains("Load `" + project.resolve(".cat/rules/common/java.md") + "` only when you read or edit a file ").
+				doesNotContain(copies.toString());
+			requireThat(result.error().strip().lines().toList(), "errorLines").size().isEqualTo(1);
+			requireThat(result.error(), "error").contains(copies.toString());
+		}
+	}
+
+	/**
 	 * Verifies a SubagentStart whose input names the subagent's own thread through {@code agent_id} writes the copies
 	 * of the lazily loaded rules to the rule-copies folder of that thread's CAT session directory, beside the
 	 * subagent's rules file, and names them there.

@@ -83,7 +83,9 @@ final class ClaudeRuleInjectionHook
 	 * The rules file sends the agent to lazy load project and user rules, and the hook writes a post-processed copy of
 	 * each of them to the {@link SessionDirectory#ruleCopies() rule-copies folder} of the session, which the main agent
 	 * and its subagents share, and names the copies in the rules file in place of the rule files. The hook never clears
-	 * the folder while the session runs, and the session's SessionEnd deletes it.
+	 * the folder while the session runs, and the session's SessionEnd deletes it. A rule whose copy cannot be written
+	 * stays on its own path in the rules file, and the hook reports the rule and the cause on {@code error}; the rules
+	 * file is written regardless.
 	 * <p>
 	 * At the main agent's SessionStart, the response's {@code systemMessage}, which Claude Code shows the user rather
 	 * than the agent, warns about each project or user rule reference that names a file relative to the rule's own
@@ -146,7 +148,7 @@ final class ClaudeRuleInjectionHook
 			Path pluginRoot = scope.pluginRoot();
 			Path userRulesRoot = scope.userRulesRoot();
 			ProjectRuleLoader loader = new ProjectRuleLoader(scope.yaml(), Platform.current(),
-				ClaudeRuleVariables.of(pluginRoot));
+				ClaudeRuleVariables.of(pluginRoot), error);
 			String rules;
 			if (inSubagent)
 			{

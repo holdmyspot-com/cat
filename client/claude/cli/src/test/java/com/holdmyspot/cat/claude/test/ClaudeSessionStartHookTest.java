@@ -423,6 +423,40 @@ public final class ClaudeSessionStartHookTest
 	}
 
 	/**
+	 * Verifies SessionStart still writes the rules file, with every lazy rule on its own path, when the session's
+	 * rule-copies folder cannot be created, and reports that failure in one line.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void writesRulesFileWithoutRuleCopies() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-"));
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			write(project, ".cat/rules/common/routing.md",
+				"Before building, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/build.md`.");
+			write(project, ".cat/rules/include/build.md", "Build guidance");
+			write(project, ".cat/rules/claude/path.md", "---\npaths: [\"*.java\"]\n---\nJava guidance");
+			Path directory = project.resolve(".cat/sessions").resolve(SESSION_ID);
+			// A regular file where the rule-copies folder belongs
+			Path copies = write(directory, "rule-copies", "Not a folder");
+
+			HookResult result = invoke("{\"cwd\":" + jsonString(project) + ",\"session_id\":\"" + SESSION_ID +
+				"\",\"source\":\"startup\"}", Map.of("CLAUDE_PLUGIN_ROOT", plugin.toString()), project);
+			String rules = Files.readString(referencedFile(context(result)));
+
+			requireThat(directory.resolve("rules.md"), "rulesFile").isRegularFile();
+			requireThat(rules, "rules").contains("lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/build.md`.").
+				contains("Load `" + project.resolve(".cat/rules/claude/path.md") + "` only when you read or edit a file ").
+				doesNotContain(copies.toString());
+			requireThat(result.error().strip().lines().toList(), "errorLines").size().isEqualTo(1);
+			requireThat(result.error(), "error").contains(copies.toString());
+		}
+	}
+
+	/**
 	 * Verifies a subagent shares its parent session's rule-copies folder, whose subagent rules file names those
 	 * copies, and that SubagentStart leaves every copy in the folder, including one that no rule names any more.
 	 *
@@ -1487,16 +1521,17 @@ public final class ClaudeSessionStartHookTest
 	 * @param root the rule root
 	 * @param relativePath the relative rule path
 	 * @param content the rule content
+	 * @return the rule file
 	 * @throws IOException if the rule cannot be written
 	 */
-	private static void write(Path root, String relativePath, String content) throws IOException
+	private static Path write(Path root, String relativePath, String content) throws IOException
 	{
 		requireThat(root, "root").isNotNull();
 		requireThat(relativePath, "relativePath").isNotBlank();
 		requireThat(content, "content").isNotNull();
 		Path file = root.resolve(relativePath);
 		Files.createDirectories(file.getParent());
-		Files.writeString(file, content);
+		return Files.writeString(file, content);
 	}
 
 	/**

@@ -112,7 +112,8 @@ final class CodexRuleInjectionHook
 	 * them to the {@linkplain SessionDirectory#ruleCopies() rule-copies folder} of the CAT session directory that holds
 	 * the agent's rules, and names the copies in the rules in place of the rule files. A subagent without
 	 * {@code agent_id} shares its parent's folder. Codex has no SessionEnd event, so the copies stay until the sweep
-	 * removes the CAT session directory.
+	 * removes the CAT session directory. A rule whose copy cannot be written stays on its own path in the rules, and the
+	 * hook reports the rule and the cause on {@code error}; the rules are returned regardless.
 	 * <p>
 	 * A session whose project directory is the user's home folder or contains it, which {@link HomeProject} refuses as
 	 * a CAT project, gets no rules and no CAT session directory; the hook reports the refusal as it reports every other
@@ -146,7 +147,7 @@ final class CodexRuleInjectionHook
 				Path pluginRoot = scope.pluginRoot();
 				Path userRulesRoot = scope.userRulesRoot();
 				ProjectRuleLoader loader = new ProjectRuleLoader(scope.yaml(), Platform.current(),
-					CodexRuleVariables.of(pluginRoot));
+					CodexRuleVariables.of(pluginRoot), error);
 				String context;
 				String warning = "";
 				SessionDirectory directory;
