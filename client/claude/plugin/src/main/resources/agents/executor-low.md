@@ -3,7 +3,7 @@ name: executor-low
 description: "Low-tier CAT work-item implementer; it writes files and runs commands. Launch it only for the fix part of a job, after the review has returned the findings to apply, and never to review or to do the review and the fix together. Before you choose an executor-* agent, lazy load `${CAT_PLUGIN_ROOT}/rules/include/common/delegation/executor-tier-questions.md`."
 model: haiku
 effort: medium
-tools: Read, Edit, Write, Bash, Grep, Glob
+tools: Read, Edit, Write, Bash, Grep, Glob, Monitor, TaskStop
 ---
 Implementer tier: low.
 <!-- cat:include common/executor.md -->
