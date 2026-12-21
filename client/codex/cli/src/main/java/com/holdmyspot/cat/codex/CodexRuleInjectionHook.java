@@ -108,6 +108,12 @@ final class CodexRuleInjectionHook
 	 * {@code agent_id} leaves the subagent sharing its parent's CAT session directory, so the subagent receives every
 	 * rule in the response, leaving the parent's rules file unchanged.
 	 * <p>
+	 * The rules send the agent to lazy load project and user rules, and the hook writes a post-processed copy of each of
+	 * them to the {@linkplain SessionDirectory#ruleCopies() rule-copies folder} of the CAT session directory that holds
+	 * the agent's rules, and names the copies in the rules in place of the rule files. A subagent without
+	 * {@code agent_id} shares its parent's folder. Codex has no SessionEnd event, so the copies stay until the sweep
+	 * removes the CAT session directory.
+	 * <p>
 	 * A session whose project directory is the user's home folder or contains it, which {@link HomeProject} refuses as
 	 * a CAT project, gets no rules and no CAT session directory; the hook reports the refusal as it reports every other
 	 * failure.
@@ -149,7 +155,7 @@ final class CodexRuleInjectionHook
 					directory = scope.sessionDirectory(projectDir, event, "session_id");
 					directory.sweep(Instant.now(), error);
 					SessionRules session = loader.loadSessionForMainAgent(pluginRoot, userRulesRoot, projectDir,
-						HARNESS_ID);
+						HARNESS_ID, directory.ruleCopies());
 					if (event.path("source").asString("").equals("compact"))
 					{
 						context = context(directory, session, "CAT Rules After Compaction",
@@ -165,7 +171,7 @@ final class CodexRuleInjectionHook
 					directory = scope.sessionDirectory(projectDir, event, "agent_id");
 					Path parentRulesFile = directory.rulesFileOf(event.path("session_id").asString());
 					SessionRules session = loader.loadSessionForSubagent(pluginRoot, userRulesRoot, projectDir,
-						HARNESS_ID, scope.subagentType(event));
+						HARNESS_ID, scope.subagentType(event), directory.ruleCopies());
 					session = new SessionRules(session.readingGuidance(),
 						SessionRules.withTimezone(session.rules(), ZoneId.systemDefault()));
 					context = context(directory, session, RULES_HEADING,
@@ -175,7 +181,7 @@ final class CodexRuleInjectionHook
 				{
 					directory = scope.sessionDirectory(projectDir, event, "session_id");
 					String rules = loader.loadForSubagent(pluginRoot, userRulesRoot, projectDir,
-						HARNESS_ID, scope.subagentType(event));
+						HARNESS_ID, scope.subagentType(event), directory.ruleCopies());
 					context = directory.insertSessionId(SessionRules.withTimezone(rules, ZoneId.systemDefault()));
 				}
 				Map<String, Object> response = new LinkedHashMap<>();

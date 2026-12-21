@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 import org.testng.annotations.Test;
 
 /**
@@ -1249,6 +1250,324 @@ public final class ProjectRuleLoaderTest
 					Optional.of(personal)),
 				new RuleSource(plugin.resolve("rules/include/common/y.md"), RuleSource.Kind.REFERENCED,
 					Optional.of(team))));
+		}
+	}
+
+	/**
+	 * Verifies a project rule that a session's rules send an agent to lazy load is copied without its frontmatter,
+	 * design goals, comments and rule variables, and that the context names the copy instead of the original.
+	 *
+	 * @throws IOException if the rules cannot be written or read
+	 */
+	@Test
+	public void copiesLazyRuleWithoutSourceOnlyContent() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
+			Path copies = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			write(project, ".cat/rules/common/routing.md",
+				"Before building, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/build.md`.");
+			write(project, ".cat/rules/include/build.md", "---\nagents: [\"main\"]\n---\n## Design Goals\n\n" +
+				"- Source only.\n\n## Guidance\n\n<!-- A developer note. -->\nBuild with ${CAT_RULE_BUILD_TOOL}.\n");
+			ProjectRuleLoader loader = new ProjectRuleLoader(scope.yaml(), Platform.current(),
+				Map.of("BUILD_TOOL", () -> "Maven"));
+
+			String context = loader.loadForMainAgent(plugin, null, project, "harnessa", copies);
+
+			Path copy = copies.resolve("project/include/build.md");
+			requireThat(context, "context").contains("`" + copy + "`").
+				doesNotContain("${CAT_PROJECT_ROOT}/.cat/rules/include/build.md").
+				doesNotContain(project.resolve(".cat/rules/include/build.md").toString());
+			requireThat(Files.readString(copy), "copy").contains("Build with Maven.").doesNotContain("agents").
+				doesNotContain("Design Goals").doesNotContain("Source only").doesNotContain("<!--").
+				doesNotContain("${CAT_RULE_");
+		}
+	}
+
+	/**
+	 * Verifies the instruction to load a path-scoped project or user rule names the rule's copy, and that the copy
+	 * holds the rule without its frontmatter.
+	 *
+	 * @throws IOException if the rules cannot be written or read
+	 */
+	@Test
+	public void pointsPathScopedProjectRuleAtCopy() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
+			Path userRules = cleanup.add(Files.createTempDirectory("cat-user-rules-")).toAbsolutePath().normalize();
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
+			Path copies = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			write(project, ".cat/rules/common/java.md",
+				"---\npaths: [\"*.java\"]\n---\n## Design Goals\n\n- Source only.\n\n## Guidance\n\nJava guidance\n");
+			write(userRules, "common/text.md", "---\npaths: [\"*.txt\"]\n---\nText guidance");
+
+			String context = new ProjectRuleLoader(scope.yaml()).loadForMainAgent(plugin, userRules, project, "harnessa",
+				copies);
+
+			Path projectCopy = copies.resolve("project/common/java.md");
+			Path userCopy = copies.resolve("user/common/text.md");
+			String trigger = "` only when you read or edit a file inside the project `${CAT_PROJECT_ROOT}` whose path " +
+				"relative to it matches ";
+			requireThat(context, "context").contains("Load `" + userCopy + trigger + "[*.txt].").
+				contains("Load `" + projectCopy + trigger + "[*.java].").
+				doesNotContain(project.resolve(".cat/rules/common/java.md").toString()).
+				doesNotContain(userRules.resolve("common/text.md").toString());
+			requireThat(Files.readString(projectCopy), "projectCopy").contains("Java guidance").doesNotContain("paths").
+				doesNotContain("Design Goals");
+			requireThat(Files.readString(userCopy), "userCopy").isEqualTo("Text guidance");
+		}
+	}
+
+	/**
+	 * Verifies a rule's copy names the copies of the rules that it refers to, whether it names them from the project
+	 * directory or relative to its own directory, and that the copies of those rules exist even when they refer to each
+	 * other.
+	 *
+	 * @throws IOException if the rules cannot be written or read
+	 */
+	@Test
+	public void rewritesReferencesInsideCopies() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
+			Path copies = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			write(project, ".cat/rules/common/routing.md",
+				"Before building, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/a.md`.");
+			write(project, ".cat/rules/include/a.md",
+				"A names `b.md` and `${CAT_PROJECT_ROOT}/.cat/rules/include/c.md`.");
+			write(project, ".cat/rules/include/b.md", "B names `a.md`.");
+			write(project, ".cat/rules/include/c.md", "C names no rule.");
+
+			String context = new ProjectRuleLoader(scope.yaml()).loadForMainAgent(plugin, null, project, "harnessa",
+				copies);
+
+			Path a = copies.resolve("project/include/a.md");
+			Path b = copies.resolve("project/include/b.md");
+			Path c = copies.resolve("project/include/c.md");
+			requireThat(context, "context").contains("`" + a + "`");
+			requireThat(Files.readString(a), "a").isEqualTo("A names `" + b + "` and `" + c + "`.");
+			requireThat(Files.readString(b), "b").isEqualTo("B names `" + a + "`.");
+			requireThat(Files.readString(c), "c").isEqualTo("C names no rule.");
+			requireThat(copiedFiles(copies), "copiedFiles").
+				isEqualTo(List.of("project/include/a.md", "project/include/b.md", "project/include/c.md"));
+		}
+	}
+
+	/**
+	 * Verifies a rule outside the {@code include} folder is copied to the same folder below the copy folder when a rule
+	 * refers to it.
+	 *
+	 * @throws IOException if the rules cannot be written or read
+	 */
+	@Test
+	public void copiesNestedRuleOutsideInclude() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
+			Path copies = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			String nested = "common/rule-coverage/plugin-rule-placement.md";
+			write(project, ".cat/rules/common/routing.md",
+				"Before placing a rule, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/" + nested + "`.");
+			write(project, ".cat/rules/" + nested, "Placement guidance");
+
+			String context = new ProjectRuleLoader(scope.yaml()).loadForMainAgent(plugin, null, project, "harnessa",
+				copies);
+
+			Path copy = copies.resolve("project/" + nested);
+			requireThat(context, "context").contains("`" + copy + "`");
+			requireThat(Files.readString(copy), "copy").isEqualTo("Placement guidance");
+			requireThat(copiedFiles(copies), "copiedFiles").isEqualTo(List.of("project/" + nested));
+		}
+	}
+
+	/**
+	 * Verifies a user rule that another user rule names through the user rule directory is copied below the copy
+	 * folder's {@code user} folder, and that the context names the copy.
+	 *
+	 * @throws IOException if the rules cannot be written or read
+	 */
+	@Test
+	public void copiesUserRuleNamedThroughUserRules() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
+			Path userRules = cleanup.add(Files.createTempDirectory("cat-user-rules-")).toAbsolutePath().normalize();
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
+			Path copies = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			write(userRules, "common/rule-routing.md", "When troubleshooting, lazy load `${CAT_USER_RULES}/include/lb.md`.");
+			write(userRules, "include/lb.md", "---\nagents: [\"main\"]\n---\nLoad balancer guidance");
+
+			String context = new ProjectRuleLoader(scope.yaml()).loadForMainAgent(plugin, userRules, project, "harnessa",
+				copies);
+
+			Path copy = copies.resolve("user/include/lb.md");
+			requireThat(context, "context").contains("`" + copy + "`").doesNotContain("${CAT_USER_RULES}/include/lb.md").
+				doesNotContain(userRules.resolve("include/lb.md").toString());
+			requireThat(Files.readString(copy), "copy").isEqualTo("Load balancer guidance");
+			requireThat(copiedFiles(copies), "copiedFiles").isEqualTo(List.of("user/include/lb.md"));
+		}
+	}
+
+	/**
+	 * Verifies a reference to a rule inside the rule directory becomes the copy's path, while a reference to a bundled
+	 * rule, to a project file outside the rules, to a rule of the other rule root, to no file, or to a file outside the
+	 * rule directory stays as written and copies nothing.
+	 *
+	 * @throws IOException if the rules cannot be written or read
+	 */
+	@Test
+	public void keepsReferencesOutsideRuleDirectory() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
+			Path userRules = cleanup.add(Files.createTempDirectory("cat-user-rules-")).toAbsolutePath().normalize();
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
+			Path copies = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			List<String> unchanged = List.of("${CAT_PLUGIN_ROOT}/rules/include/common/x.md",
+				"${CAT_PROJECT_ROOT}/docs/guide.md", "${CAT_USER_RULES}/include/u.md",
+				"${CAT_PROJECT_ROOT}/.cat/rules/include/missing.md", "../../../docs/guide.md");
+			write(plugin, "rules/include/common/x.md", "Bundled guidance");
+			write(project, "docs/guide.md", "Guide");
+			write(userRules, "include/u.md", "User guidance");
+			write(project, ".cat/rules/include/inside.md", "Inside guidance");
+			write(project, ".cat/rules/include/p.md", "Project guidance");
+			StringBuilder routing = new StringBuilder("Inside: `${CAT_PROJECT_ROOT}/.cat/rules/include/inside.md`.");
+			for (String reference : unchanged)
+				routing.append(" Outside: `").append(reference).append("`.");
+			write(project, ".cat/rules/common/routing.md", routing.toString());
+			write(userRules, "common/personal.md", "Other root: `${CAT_PROJECT_ROOT}/.cat/rules/include/p.md`.");
+
+			String context = new ProjectRuleLoader(scope.yaml()).loadForMainAgent(plugin, userRules, project, "harnessa",
+				copies);
+
+			requireThat(context, "context").contains("Inside: `" + copies.resolve("project/include/inside.md") + "`.").
+				contains("Other root: `${CAT_PROJECT_ROOT}/.cat/rules/include/p.md`.");
+			for (String reference : unchanged)
+				requireThat(context, "context").contains("Outside: `" + reference + "`.");
+			requireThat(copiedFiles(copies), "copiedFiles").isEqualTo(List.of("project/include/inside.md"));
+		}
+	}
+
+	/**
+	 * Verifies a rule that declares prerequisites is listed by the copy of the rule and the copies of its
+	 * prerequisites, for project and user rules, and that those copies exist.
+	 *
+	 * @throws IOException if the rules cannot be written or read
+	 */
+	@Test
+	public void pointsLazyDependenciesAtCopies() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
+			Path userRules = cleanup.add(Files.createTempDirectory("cat-user-rules-")).toAbsolutePath().normalize();
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
+			Path copies = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			write(project, ".cat/rules/include/dependent.md", "---\ndepends-on: [prerequisite.md]\n---\nDependent");
+			write(project, ".cat/rules/include/prerequisite.md", "Prerequisite");
+			write(userRules, "include/personal.md", "---\ndepends-on: [base.md]\n---\nPersonal");
+			write(userRules, "include/base.md", "Base");
+
+			String context = new ProjectRuleLoader(scope.yaml()).loadForMainAgent(plugin, userRules, project, "harnessa",
+				copies);
+
+			requireThat(context, "context").contains("When lazy loading `" + copies.resolve("project/include/dependent.md") +
+					"`, first lazy load `" + copies.resolve("project/include/prerequisite.md") + "`.").
+				contains("When lazy loading `" + copies.resolve("user/include/personal.md") + "`, first lazy load `" +
+					copies.resolve("user/include/base.md") + "`.").
+				doesNotContain(".cat/rules/include/dependent.md").doesNotContain(userRules.toString());
+			requireThat(copiedFiles(copies), "copiedFiles").isEqualTo(List.of("project/include/dependent.md",
+				"project/include/prerequisite.md", "user/include/base.md", "user/include/personal.md"));
+		}
+	}
+
+	/**
+	 * Verifies a rule's copy holds the source-only Markdown that the rule includes, without the include directive, and
+	 * that a reference inside the included Markdown names the copy of the rule that it refers to.
+	 *
+	 * @throws IOException if the rules cannot be written or read
+	 */
+	@Test
+	public void expandsIncludesInCopies() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
+			Path copies = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			write(project, ".cat/rules/common/routing.md",
+				"Before building, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/main.md`.");
+			write(project, ".cat/rules/include/main.md",
+				"# Main\n\n<!-- cat:include ../fragments/body.md -->\n\nTail guidance\n");
+			write(project, ".cat/rules/fragments/body.md",
+				"## Design Goals\n\n- Source only.\n\n## Guidance\n\nFragment text naming `../include/ref.md`.\n");
+			write(project, ".cat/rules/include/ref.md", "Ref guidance");
+
+			new ProjectRuleLoader(scope.yaml()).loadForMainAgent(plugin, null, project, "harnessa", copies);
+
+			String main = Files.readString(copies.resolve("project/include/main.md"));
+			requireThat(main, "main").contains("Fragment text naming `" + copies.resolve("project/include/ref.md") + "`.").
+				contains("Tail guidance").doesNotContain("cat:include").doesNotContain("Design Goals");
+			requireThat(copiedFiles(copies), "copiedFiles").
+				isEqualTo(List.of("project/include/main.md", "project/include/ref.md"));
+		}
+	}
+
+	/**
+	 * Verifies loading the rules again rewrites a copy whose original changed.
+	 *
+	 * @throws IOException if the rules cannot be written or read
+	 */
+	@Test
+	public void refreshesCopyAfterOriginalChanges() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
+			Path copies = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			write(project, ".cat/rules/common/routing.md",
+				"Before building, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/build.md`.");
+			write(project, ".cat/rules/include/build.md", "Old guidance");
+			ProjectRuleLoader loader = new ProjectRuleLoader(scope.yaml());
+			loader.loadForMainAgent(plugin, null, project, "harnessa", copies);
+			Path copy = copies.resolve("project/include/build.md");
+			requireThat(Files.readString(copy), "firstCopy").isEqualTo("Old guidance");
+
+			write(project, ".cat/rules/include/build.md", "New guidance");
+			loader.loadForSubagent(plugin, null, project, "harnessa", "worker", copies);
+
+			requireThat(Files.readString(copy), "secondCopy").isEqualTo("New guidance");
+			requireThat(copiedFiles(copies), "copiedFiles").isEqualTo(List.of("project/include/build.md"));
+		}
+	}
+
+	/**
+	 * Lists the files below a rule-copies folder.
+	 *
+	 * @param copies the rule-copies folder
+	 * @return the slash-separated paths of the files relative to {@code copies}, sorted, or none if the folder does not
+	 *   exist
+	 * @throws IOException if the folder cannot be read
+	 */
+	private static List<String> copiedFiles(Path copies) throws IOException
+	{
+		if (Files.notExists(copies))
+			return List.of();
+		try (Stream<Path> files = Files.walk(copies))
+		{
+			return files.filter(Files::isRegularFile).map(file -> copies.relativize(file).toString().replace('\\', '/')).
+				sorted().toList();
 		}
 	}
 

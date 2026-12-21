@@ -67,6 +67,11 @@ public final class SessionDirectory
 	private static final String MARKER = "session.json";
 	private static final String TEMP = "temp";
 	/**
+	 * The name of the folder, in a CAT session directory, that holds the copies of the rules that the session's rules
+	 * send an agent to lazy load.
+	 */
+	private static final String RULE_COPIES = "rule-copies";
+	/**
 	 * The name of the directory, in a CAT session directory, that holds the session's prompt-optimizer campaigns.
 	 */
 	public static final String CAMPAIGNS = "optimizer";
@@ -478,12 +483,27 @@ public final class SessionDirectory
 	}
 
 	/**
-	 * Deletes the session's rules files, those of its main agent and of its subagents, and nothing else.
+	 * Returns the folder that holds the copies of the project and user rules that the session's rules send an agent to
+	 * lazy load. The agents of the session, its subagents included, share it, and it lies in the session directory
+	 * itself, not in {@code temp/}.
 	 *
-	 * @throws IOException if a rules file cannot be deleted
+	 * @return the folder's path
+	 */
+	public Path ruleCopies()
+	{
+		return directory.resolve(RULE_COPIES);
+	}
+
+	/**
+	 * Deletes the session's rules files, those of its main agent and of its subagents, and the session's
+	 * {@linkplain #ruleCopies() rule-copies folder} with every copy in it, and nothing else. Its {@code temp/} directory
+	 * stays.
+	 *
+	 * @throws IOException if a rules file or the rule-copies folder cannot be deleted
 	 */
 	public void deleteRulesFiles() throws IOException
 	{
+		TemporaryDirectories.deleteRecursively(ruleCopies());
 		Files.deleteIfExists(rulesFile());
 		Path subagents = subagentRulesDirectory();
 		if (!Files.isDirectory(subagents, LinkOption.NOFOLLOW_LINKS))

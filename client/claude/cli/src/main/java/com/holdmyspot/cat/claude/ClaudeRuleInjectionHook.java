@@ -80,6 +80,11 @@ final class ClaudeRuleInjectionHook
 	 * {@code agent_id}, the compaction was a subagent's: the hook writes and names that subagent's rules file, as at
 	 * SubagentStart, and leaves the main agent's rules file unchanged.
 	 * <p>
+	 * The rules file sends the agent to lazy load project and user rules, and the hook writes a post-processed copy of
+	 * each of them to the {@link SessionDirectory#ruleCopies() rule-copies folder} of the session, which the main agent
+	 * and its subagents share, and names the copies in the rules file in place of the rule files. The hook never clears
+	 * the folder while the session runs, and the session's SessionEnd deletes it.
+	 * <p>
 	 * At the main agent's SessionStart, the response's {@code systemMessage}, which Claude Code shows the user rather
 	 * than the agent, warns about each project or user rule reference that names a file relative to the rule's own
 	 * directory and tells the user how to fix it, and the session's
@@ -145,11 +150,12 @@ final class ClaudeRuleInjectionHook
 			String rules;
 			if (inSubagent)
 			{
-				rules = loader.loadForSubagent(pluginRoot, userRulesRoot, projectDir, HARNESS_ID, scope.subagentType(event));
+				rules = loader.loadForSubagent(pluginRoot, userRulesRoot, projectDir, HARNESS_ID, scope.subagentType(event),
+					session.ruleCopies());
 				rules = SessionRules.withTimezone(rules, ZoneId.systemDefault());
 			}
 			else
-				rules = loader.loadForMainAgent(pluginRoot, userRulesRoot, projectDir, HARNESS_ID);
+				rules = loader.loadForMainAgent(pluginRoot, userRulesRoot, projectDir, HARNESS_ID, session.ruleCopies());
 			Files.createDirectories(rulesFile.getParent());
 			Files.writeString(rulesFile, session.insertSessionId(rules), UTF_8);
 			String context;

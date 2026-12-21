@@ -108,12 +108,74 @@ public final class CodexSessionStartHookTest
 			HookResult result = invoke(event(project), Map.of("PLUGIN_ROOT", project.toString()),
 				project);
 			String rules = sessionRules(result);
+			Path copy = project.resolve(".cat/sessions").resolve(sessionId()).resolve("rule-copies/project/common/a.md");
 			requireThat(rules, "rules").contains("z rule").
-				contains("Load `" + ruleDirectory.resolve("a.md") +
+				contains("Load `" + copy +
 					"` only when you read or edit a file inside the project `${CAT_PROJECT_ROOT}" +
 					"` whose path relative to it matches [*.java].").
-				doesNotContain("java rule");
+				doesNotContain("java rule").doesNotContain(ruleDirectory.resolve("a.md").toString());
+			requireThat(Files.readString(copy, UTF_8), "copy").isEqualTo("java rule");
 			requireThat(result.error(), "error").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies a SubagentStart whose input names the subagent's own thread through {@code agent_id} writes the copies
+	 * of the lazily loaded rules to the rule-copies folder of that thread's CAT session directory, beside the
+	 * subagent's rules file, and names them there.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void pointsSubagentAtOwnRuleCopies() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-session-start-"));
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			writeReadingGuidance(plugin);
+			writeLazyRules(project);
+			String agentId = "019a2b3c-9a8b-7c6d-8e5f-0a1b2c3d4e5f";
+			Path agentDirectory = project.resolve(".cat/sessions").resolve(agentId);
+
+			HookResult result = invokeSubagent("{\"session_id\":\"" + sessionId() + "\",\"agent_id\":\"" + agentId +
+				"\",\"cwd\":" + jsonString(project) + ",\"agent_type\":\"cat:worker\"}",
+				Map.of("PLUGIN_ROOT", plugin.toString()), project);
+
+			Path copy = agentDirectory.resolve("rule-copies/project/include/build.md");
+			requireThat(result.error(), "error").isEmpty();
+			requireThat(Files.readString(agentDirectory.resolve("rules.md"), UTF_8), "subagentRules").
+				contains("`" + copy + "`").doesNotContain(project.resolve(".cat/rules/include/build.md").toString());
+			requireThat(Files.readString(copy, UTF_8), "copy").isEqualTo("Build guidance");
+			requireThat(Files.exists(project.resolve(".cat/sessions").resolve(sessionId()).resolve("rule-copies")),
+				"parentCopiesExist").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies a SubagentStart whose input names no {@code agent_id} shares its parent session's CAT session directory,
+	 * so the copies of the lazily loaded rules go to the parent's rule-copies folder and the rules that the hook returns
+	 * name them.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void pointsSubagentAtParentRuleCopies() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-session-start-"));
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			writeLazyRules(project);
+			Path copy = project.resolve(".cat/sessions").resolve(sessionId()).resolve("rule-copies/project/include/build.md");
+
+			HookResult result = invokeSubagent("{\"session_id\":\"" + sessionId() + "\",\"cwd\":" + jsonString(project) +
+				",\"agent_type\":\"cat:worker\"}", Map.of("PLUGIN_ROOT", plugin.toString()), project);
+
+			requireThat(result.error(), "error").isEmpty();
+			requireThat(context(result), "context").contains("`" + copy + "`").
+				doesNotContain(project.resolve(".cat/rules/include/build.md").toString());
+			requireThat(Files.readString(copy, UTF_8), "copy").isEqualTo("Build guidance");
 		}
 	}
 
@@ -1443,6 +1505,59 @@ public final class CodexSessionStartHookTest
 			new ByteArrayInputStream(input.getBytes(UTF_8)), output, new PrintStream(error, true, UTF_8),
 			harnessEnvironment, Yielding.waiting(), git);
 		return new HookResult(output.toString(UTF_8), error.toString(UTF_8));
+	}
+
+	/**
+	 * Runs the SubagentStart hook with supplied input and process state, then captures its standard streams. Codex has
+	 * written the rollout of the session that {@link #sessionId()} names, in a new Codex home folder, before it runs
+	 * the hook, and the rollout names {@code project} as the folder that the session started in.
+	 *
+	 * @param input       the hook input
+	 * @param environment the process environment
+	 * @param project     the folder that the session started in
+	 * @return the captured standard streams
+	 */
+	private static HookResult invokeSubagent(String input, Map<String, String> environment, Path project)
+	{
+		assert input != null;
+		assert environment != null;
+		assert project != null;
+		ByteArrayOutputStream output = new ByteArrayOutputStream();
+		ByteArrayOutputStream error = new ByteArrayOutputStream();
+		try (TemporaryDirectories homes = new TemporaryDirectories())
+		{
+			Path codexHome = homes.add(Files.createTempDirectory("cat-codex-home-"));
+			CodexRollouts.write(codexHome, sessionId(), sessionId(), project, project);
+			Map<String, String> harnessEnvironment = new HashMap<>(environment);
+			harnessEnvironment.put("CODEX_HOME", codexHome.toString());
+			// A home folder that no test creates, outside every project directory, because a project directory that
+			// contains the home folder is refused
+			harnessEnvironment.putIfAbsent(Platform.current().homeVariable(),
+				Path.of(System.getProperty("java.io.tmpdir"), "cat-absent-home").toString());
+			CodexSubagentStartHookSecrets.getCodexSubagentStartHookAccess().run(new String[0],
+				new ByteArrayInputStream(input.getBytes(UTF_8)), output, new PrintStream(error, true, UTF_8),
+				harnessEnvironment, Yielding.waiting(), GitProjects.IGNORING);
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
+		return new HookResult(output.toString(UTF_8), error.toString(UTF_8));
+	}
+
+	/**
+	 * Writes a project rule that refers to a lazily loaded project rule.
+	 *
+	 * @param project the project
+	 * @throws IOException if a rule cannot be written
+	 */
+	private static void writeLazyRules(Path project) throws IOException
+	{
+		assert project != null;
+		Files.writeString(Files.createDirectories(project.resolve(".cat/rules/common")).resolve("routing.md"),
+			"Before building, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/build.md`.");
+		Files.writeString(Files.createDirectories(project.resolve(".cat/rules/include")).resolve("build.md"),
+			"---\nagents: [\"subagents\"]\n---\nBuild guidance\n");
 	}
 
 	/**

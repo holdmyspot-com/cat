@@ -369,15 +369,124 @@ public final class ClaudeSessionStartHookTest
 			write(harnessProject, ".cat/rules/claude/path.md", "---\npaths: [\"*.java\"]\n---\nproject Java rule");
 			write(harnessProject, ".cat/rules/claude/rule.md", "harness project");
 
-			String context = completeContext(invoke(cwdInput(harnessProject),
-				Map.of("CLAUDE_PLUGIN_ROOT", plugin.toString()), harnessProject));
+			Path rules = referencedFile(context(invoke(cwdInput(harnessProject),
+				Map.of("CLAUDE_PLUGIN_ROOT", plugin.toString()), harnessProject)));
+			String context = Files.readString(rules);
 
+			Path copy = rules.resolveSibling("rule-copies/project/claude/path.md");
 			requireThat(context, "context").contains("harness project").
-				contains("Load `" + harnessProject.resolve(".cat/rules/claude/path.md") +
+				contains("Load `" + copy +
 					"` only when you read or edit a file inside the project `${CAT_PROJECT_ROOT}" +
 					"` whose path relative to it matches [*.java].").
 				doesNotContain("configured project").
 				doesNotContain("project Java rule");
+			requireThat(Files.readString(copy), "copy").isEqualTo("project Java rule");
+		}
+	}
+
+	/**
+	 * Verifies SessionStart writes the copies of the project and user rules that the rules file sends the agent to lazy
+	 * load into the session directory's rule-copies folder, and that the rules file names the copies in place of the
+	 * rule files.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void writesLazyRuleCopiesToSessionDirectory() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-"));
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			write(project, ".cat/rules/common/routing.md",
+				"Before building, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/build.md`.");
+			write(project, ".cat/rules/include/build.md", "---\nagents: [\"main\"]\n---\n## Design Goals\n\n" +
+				"- Source only.\n\n## Guidance\n\nBuild guidance\n");
+			write(project, ".cat/rules/claude/path.md", "---\npaths: [\"*.java\"]\n---\nJava guidance");
+			Path copies = project.resolve(".cat/sessions").resolve(SESSION_ID).resolve("rule-copies");
+
+			HookResult result = invoke("{\"cwd\":" + jsonString(project) + ",\"session_id\":\"" + SESSION_ID +
+				"\",\"source\":\"startup\"}", Map.of("CLAUDE_PLUGIN_ROOT", plugin.toString()), project);
+			String rules = Files.readString(referencedFile(context(result)));
+
+			requireThat(result.error(), "error").isEmpty();
+			requireThat(rules, "rules").contains("`" + copies.resolve("project/include/build.md") + "`").
+				contains("Load `" + copies.resolve("project/claude/path.md") + "` only when you read or edit a file ").
+				doesNotContain(project.resolve(".cat/rules/include/build.md").toString()).
+				doesNotContain(project.resolve(".cat/rules/claude/path.md").toString());
+			requireThat(Files.readString(copies.resolve("project/include/build.md")), "buildCopy").
+				contains("Build guidance").doesNotContain("agents").doesNotContain("Design Goals").
+				doesNotContain("Source only");
+			requireThat(Files.readString(copies.resolve("project/claude/path.md")), "pathCopy").
+				isEqualTo("Java guidance");
+		}
+	}
+
+	/**
+	 * Verifies a subagent shares its parent session's rule-copies folder, whose subagent rules file names those
+	 * copies, and that SubagentStart leaves every copy in the folder, including one that no rule names any more.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void pointsSubagentAtSharedRuleCopies() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-"));
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			write(project, ".cat/rules/common/routing.md",
+				"Before building, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/build.md`.");
+			write(project, ".cat/rules/include/build.md", "Build guidance");
+			Path copies = project.resolve(".cat/sessions").resolve(SESSION_ID).resolve("rule-copies");
+			Map<String, String> environment = Map.of("CLAUDE_PLUGIN_ROOT", plugin.toString());
+			invoke("{\"cwd\":" + jsonString(project) + ",\"session_id\":\"" + SESSION_ID + "\",\"source\":\"startup\"}",
+				environment, project);
+			write(copies, "project/include/stale.md", "A copy that no rule names");
+
+			HookResult result = invokeSubagent("{\"cwd\":" + jsonString(project) + ",\"session_id\":\"" + SESSION_ID +
+				"\",\"agent_id\":\"a1b2c3\"}", environment, project);
+			String rules = Files.readString(referencedFile(context(result)));
+
+			requireThat(result.error(), "error").isEmpty();
+			requireThat(rules, "rules").contains("`" + copies.resolve("project/include/build.md") + "`").
+				doesNotContain(project.resolve(".cat/rules/include/build.md").toString());
+			requireThat(Files.readString(copies.resolve("project/include/build.md")), "buildCopy").
+				isEqualTo("Build guidance");
+			requireThat(Files.readString(copies.resolve("project/include/stale.md")), "staleCopy").
+				isEqualTo("A copy that no rule names");
+		}
+	}
+
+	/**
+	 * Verifies SessionEnd deletes the session's rule-copies folder with its rules files and keeps the session's
+	 * {@code temp} directory.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void deletesRuleCopiesWhenSessionEnds() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-"));
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			write(project, ".cat/rules/common/routing.md",
+				"Before building, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/build.md`.");
+			write(project, ".cat/rules/include/build.md", "Build guidance");
+			Path directory = project.resolve(".cat/sessions").resolve(SESSION_ID);
+			Map<String, String> environment = Map.of("CLAUDE_PLUGIN_ROOT", plugin.toString());
+			invoke("{\"cwd\":" + jsonString(project) + ",\"session_id\":\"" + SESSION_ID + "\",\"source\":\"startup\"}",
+				environment, project);
+			requireThat(directory.resolve("rule-copies/project/include/build.md"), "copyBeforeSessionEnd").
+				isRegularFile();
+
+			String error = invokeSessionEnd("{\"session_id\":\"" + SESSION_ID + "\"}", environment, project);
+
+			requireThat(error, "error").isEmpty();
+			requireThat(Files.exists(directory.resolve("rule-copies")), "copiesExist").isFalse();
+			requireThat(Files.exists(directory.resolve("rules.md")), "rulesExist").isFalse();
+			requireThat(directory.resolve("temp"), "temp").isDirectory();
 		}
 	}
 

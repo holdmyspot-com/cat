@@ -308,6 +308,8 @@ public final class SessionDirectoryTest
 				project.resolve("configuration"), CREATED, JsonMapper.builder().build());
 
 			requireThat(session.rulesFile(), "rulesFile").isEqualTo(session.directory().resolve("rules.md"));
+			requireThat(session.ruleCopies(), "ruleCopies").isEqualTo(session.directory().resolve("rule-copies"));
+			requireThat(Files.exists(session.ruleCopies()), "ruleCopiesExist").isFalse();
 			requireThat(session.subagentRulesFile("ab8e622242de0738a"), "subagentRulesFile").
 				isEqualTo(session.directory().resolve("subagents/ab8e622242de0738a.md"));
 			String otherSession = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
@@ -316,6 +318,41 @@ public final class SessionDirectoryTest
 			requireThat(Files.exists(session.directory().resolveSibling(otherSession)), "otherSessionExists").isFalse();
 			requireThat(session.insertSessionId("work/" + SessionDirectory.SESSION_ID_DIRECTIVE + "/temp"), "text").
 				isEqualTo("work/" + SESSION_ID + "/temp");
+		}
+	}
+
+	/**
+	 * Verifies deleting a session's rules files also deletes its rule-copies folder with every copy in it, and leaves
+	 * the session's {@code temp} directory and its other files alone.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void deletesRuleCopiesWithRulesFiles() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-session-"));
+			SessionDirectory session = GitProjects.openSession(project, SESSION_ID, HARNESS_A,
+				project.resolve("configuration"), CREATED, JsonMapper.builder().build());
+			Path copy = session.ruleCopies().resolve("project/common/rule-coverage/placement.md");
+			Files.createDirectories(copy.getParent());
+			Files.writeString(copy, "Copy");
+			Files.writeString(session.ruleCopies().resolve("user.md"), "Copy");
+			Files.writeString(session.rulesFile(), "Rules");
+			Path subagentRules = session.subagentRulesFile("ab8e622242de0738a");
+			Files.createDirectories(subagentRules.getParent());
+			Files.writeString(subagentRules, "Rules");
+			Path kept = session.directory().resolve("temp/keep.txt");
+			Files.writeString(kept, "Kept");
+
+			session.deleteRulesFiles();
+
+			requireThat(Files.exists(session.ruleCopies()), "ruleCopiesExist").isFalse();
+			requireThat(Files.exists(session.rulesFile()), "rulesFileExists").isFalse();
+			requireThat(Files.exists(subagentRules), "subagentRulesExist").isFalse();
+			requireThat(kept, "kept").isRegularFile();
+			requireThat(session.directory().resolve("session.json"), "marker").isRegularFile();
 		}
 	}
 

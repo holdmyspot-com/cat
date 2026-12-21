@@ -15,8 +15,9 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Deletes the rules files of a session's CAT session directory after Claude ends the session. A resumed session's
- * SessionStart writes them again; the rest of the directory stays until the sweep removes it.
+ * Deletes the rules files and the rule-copies folder of a session's CAT session directory after Claude ends the
+ * session. A resumed session's SessionStart writes them again; the rest of the directory stays until the sweep removes
+ * it.
  */
 public final class ClaudeSessionEndHook
 {
@@ -33,7 +34,7 @@ public final class ClaudeSessionEndHook
 	}
 
 	/**
-	 * Processes one Claude SessionEnd event and deletes the rules files of its session.
+	 * Processes one Claude SessionEnd event and deletes the rules files and the rule-copies folder of its session.
 	 *
 	 * @param args a non-null empty command-line argument array
 	 * @param input non-null harness hook input
