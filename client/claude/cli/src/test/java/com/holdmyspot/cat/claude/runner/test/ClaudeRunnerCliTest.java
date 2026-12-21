@@ -1256,7 +1256,7 @@ public final class ClaudeRunnerCliTest
 	{
 		requireThat(errors, "errors").contains(source.resolve(".claude/settings.json").toString()).
 			contains(source.resolve(".cat/claude/.credentials.json").toString()).contains("/login").
-			contains("claude setup-token").
+			contains("claude setup-token").contains("sk-ant-usr").
 			contains(root.resolve("plugin/bin/claude-credential") + " set --home " + source).
 			doesNotContain(SourceHomes.SECRET).doesNotContain(SourceHomes.SETUP_TOKEN);
 	}

@@ -40,6 +40,11 @@ public final class SourceHomes
 	 */
 	public static final String SETUP_TOKEN = "sk-ant-oat01-fixture";
 	/**
+	 * The text of the fixture token that the user's Claude account issued for sessions. A test that scans for a leaked
+	 * secret looks for this text too.
+	 */
+	public static final String SESSION_TOKEN = "sk-ant-usr01-fixture";
+	/**
 	 * The folder of the Claude Code plugin that holds the runner, for a test whose subject is not a refusal that names
 	 * the plugin's launchers.
 	 */

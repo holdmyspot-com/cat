@@ -254,13 +254,14 @@ public final class ClaudeAuthentication
 		}
 		if (tokens.isEmpty() && helper == null && credential.isEmpty())
 		{
-			// The refusal gives both fixes without looking for a /login login, which the runner never reads
+			// The refusal gives the fixes without looking for a /login login, which the runner never reads
 			throw new SessionRefusedException("CAT does not start the session: the source home " +
 				source.directory() + " holds no Claude authentication. The runner read " + settings + ", which sets " +
 				"neither " + HELPER + " nor env." + AUTH_TOKEN + ", env." + API_KEY + " or env." + OAUTH_TOKEN +
 				", and found no CAT credential file " + ClaudeCredentialFile.path(source.directory()) + ". Sessions do " +
 				"not use a login that Claude Code's /login stores. Run claude setup-token and save the token that it " +
-				"prints, or save an Anthropic API key, with " + plugin.resolve(CREDENTIAL_LAUNCHER) + " set " +
+				"prints, or save an Anthropic API key or a token that your Claude account issued for sessions, which " +
+				"starts with sk-ant-usr, with " + plugin.resolve(CREDENTIAL_LAUNCHER) + " set " +
 				AuthenticationOptions.HOME_OPTION + " " + source.directory() + "; or add one of those settings, or " +
 				"name another source home with " + AuthenticationOptions.HOME_OPTION + ".");
 		}

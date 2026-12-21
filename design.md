@@ -4678,9 +4678,9 @@ rulings, 2026-11-02). The optimizer passes every session's profile (D119).
 with the authentication files of one source home, a home folder that holds them: the `settings.json` of its `.claude`
 folder, whose `apiKeyHelper` and whose `env` entries `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`
 and `CLAUDE_CODE_OAUTH_TOKEN` choose a credential (H43), and CAT's Claude credential file
-`.cat/claude/.credentials.json`, which holds an Anthropic API key or a `claude setup-token` token that the user saved
-with `claude-credential set` (below). A login that Claude Code's `/login` stores, in `.credentials.json` or the macOS
-Keychain, is never shared, copied or read (user ruling, 2026-11-23; D176). The source home is the folder that the
+`.cat/claude/.credentials.json`, which holds an Anthropic API key, a `claude setup-token` token or a token that the
+user's Claude account issued for sessions, which the user saved with `claude-credential set` (below). A login that
+Claude Code's `/login` stores, in `.credentials.json` or the macOS Keychain, is never shared, copied or read (user ruling, 2026-11-23; D176). The source home is the folder that the
 launch's `--home <dir>` names, as an absolute path, or
 else the runner's own home folder, `HOME`, or `USERPROFILE` on Windows (user ruling, 2026-11-23: "default to the
 runner's own HOME, with --home <dir> as an override. To bill the API key, you would point --home at a home whose
@@ -4721,9 +4721,9 @@ setting stay those that CAT writes (user ruling, 2026-11-23):
 	whose selected credential is this token is refused as P29's fallback states.
 	A subscription without a gateway reaches a session only through such a token, in the source
 	`env` or in CAT's credential file (D176).
-- **CAT's credential file (user ruling, 2026-11-23; D176):** its token, an Anthropic API key or a `claude setup-token`
-	token, is delivered through the key file as the other tokens are, so the Claude processes of a launch and of the
-	sessions that it requests all send the same token, and none of them refreshes a login. "CAT's Claude credential
+- **CAT's credential file (user ruling, 2026-11-23; D176):** its token, an Anthropic API key, a `claude setup-token`
+	token or a token that the user's Claude account issued for sessions, is delivered through the key file as the other
+	tokens are, so the Claude processes of a launch and of the sessions that it requests all send the same token, and none of them refreshes a login. "CAT's Claude credential
 	file" below defines the file.
 
 When the source home holds several of these, the session uses the one that Claude Code's own documented order would
@@ -4750,18 +4750,21 @@ same home therefore saves one token for that home. The file shares Claude Code's
 stores a login in it.
 
 The file holds one JSON object with exactly two fields, `{"format_version": 1, "token": "<token>"}`, and is at most
-16 KiB, which bounds its whole-document read. The token is one of two kinds, which its prefix tells apart so that the runner refuses any other value:
+16 KiB, which bounds its whole-document read. The token is one of three kinds, which its prefix tells apart so that the runner refuses any other
+value:
 
 | Token | Prefix |
 |---|---|
 | An Anthropic API key | `sk-ant-api` |
 | A token that `claude setup-token` printed | `sk-ant-oat` |
+| A token that the user's Claude account issued for sessions | `sk-ant-usr` |
 
 The kind decides nothing else: CAT states no login class (D248).
 
-A file whose token has neither prefix refuses the launch with a message that names both forms, "an Anthropic API key,
-which starts with `sk-ant-api`, or a token that `claude setup-token` printed, which starts with `sk-ant-oat`", and
-never quotes the value. An unknown field, a `format_version` other than 1, a file larger than 16 KiB and a file that is
+A file whose token has none of the three prefixes refuses the launch with a message that names the three forms, "an
+Anthropic API key, which starts with `sk-ant-api`, a token that `claude setup-token` printed, which starts with
+`sk-ant-oat`, or a token that your Claude account issued for sessions, which starts with `sk-ant-usr`", and never quotes
+the value. An unknown field, a `format_version` other than 1, a file larger than 16 KiB and a file that is
 not such an object each refuse the launch too, naming the file and the fault. Anthropic does not document the
 prefixes: a token format that changes them is refused by the runner and by `claude-credential set` until CAT accepts
 the new prefix (D176). An absent file is not a
@@ -4904,9 +4907,10 @@ A source `settings.json` whose `env` selects a credential that the runner does n
 `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX` or `CLAUDE_CODE_USE_FOUNDRY` or a profile through
 `ANTHROPIC_PROFILE`, refuses the launch, naming the setting: the session would otherwise bill a credential other than
 the one that the user's own Claude Code uses. A source home that holds none of the parts refuses the launch, naming the
-files that the runner read, saying that sessions do not use a login that `/login` stores, and naming the two fixes
+files that the runner read, saying that sessions do not use a login that `/login` stores, and naming the fixes
 with the `claude-credential set` command that "`claude-credential`" above gives: save the token that
-`claude setup-token` prints, or an Anthropic API key. Both refusals come before the launch takes a capacity slot or
+`claude setup-token` prints, an Anthropic API key, or a token that the user's Claude account issued for sessions, which
+starts with `sk-ant-usr`. Both refusals come before the launch takes a capacity slot or
 creates a nested session, with status 2. The session's Claude process receives none of `ANTHROPIC_API_KEY`,
 `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_SECURESTORAGE_CONFIG_DIR` from the
 runner's environment, so that only the source home decides; the runner sets only `ANTHROPIC_BASE_URL` itself, from the

@@ -392,15 +392,15 @@ receives in Claude Code's own order, which is the order of this list:
   not move it.
 
 `claude-credential`, a launcher of the Claude Code plugin, saves, reports and removes CAT's credential file. `set` reads
-the token from a prompt that does not show what you paste, or from standard input, never from an argument, which process
-listings and shell history would show, and refuses a token that starts with none of `sk-ant-api`, `sk-ant-oat` and
-`sk-ant-usr`. It writes a new file, readable by you alone (mode `0600`, in a `.cat/claude` folder of mode `0700`, or an
-access list of you alone on Windows), and renames it over the earlier file, so that a launch that reads the file
+the token from a prompt that does not show what you paste, or from standard input, never from an argument, which
+process listings and shell history would show, and refuses a token that does not start with `sk-ant-api`, `sk-ant-oat`
+or `sk-ant-usr`. It writes a new file, readable by you alone (mode `0600`, in a `.cat/claude` folder of mode `0700`, or
+an access list of you alone on Windows), and renames it over the earlier file, so that a launch that reads the file
 meanwhile reads the earlier token or the new one. It refuses a `.cat/claude` or `.credentials.json` that is a symbolic
-link or an entry of the wrong kind. No report or message of the command holds the token. It refuses to run in a nested
-session, so that a session cannot choose the credential that its parent's later launches bill. The sessions that runners
-start cannot read the file, but your own Claude Code sessions, which CAT's installer does not restrict, can, as they can
-read a token in your own `~/.claude/settings.json`.
+link or an entry of the wrong kind. No report or message of the command holds the token. It refuses to run in a
+nested session, so that a session cannot choose the credential that its parent's later launches bill. The sessions
+that runners start cannot read the file, but your own Claude Code sessions, which CAT's installer does not restrict,
+can, as they can read a token in your own `~/.claude/settings.json`.
 
 A chosen token reaches the session's Claude Code only through a key file, `cat-api-key` in the session's own `.claude`
 folder, readable by you alone, which the session's `apiKeyHelper` prints. The runner writes it before the session's
@@ -412,7 +412,8 @@ A session never uses a login that `/login` stores, in `.credentials.json` or the
 shares, copies nor reads it, and the session's Claude Code keeps its own login store, the session's new and empty
 `.claude` folder. Sessions therefore never refresh, write or replace your login. A source home whose only Claude
 credential is such a login is refused: run `claude setup-token` and save the token that it prints, or save an
-Anthropic API key, with `claude-credential set --home <source home>`, as the refusal says.
+Anthropic API key or a token that your Claude account issued for sessions (it starts with `sk-ant-usr`), with
+`claude-credential set --home <source home>`, as the refusal says.
 
 No hook, permission, plugin, MCP server or other setting of the source home reaches the session. The session takes
 none of `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_OAUTH_TOKEN` and
@@ -433,13 +434,12 @@ session that it requests, cannot read the files that hold a secret, the session'
 `.credentials.json`, which holds your own `/login` login.
 
 Before it starts the session, and with status 2, `claude-runner` refuses a source home that holds none of the
-credentials above, a `/login` login alone included, a CAT credential file that is not
-`{"format_version": 1, "token": "<token>"}` with a token that starts with `sk-ant-api`, `sk-ant-oat` or `sk-ant-usr`, a
-relative or missing `--home`, a source `env` that selects another provider or profile (`CLAUDE_CODE_USE_BEDROCK`,
-`CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY` or `ANTHROPIC_PROFILE`), and a secret file that fails the checks
-above. Its message names the file, the option or the setting, and never quotes a secret. The session's
-`control/session.json`, its receipt and each response record the source home and the names of the parts that the session
-received, never their values.
+credentials above, a `/login` login alone included, a CAT credential file that is not `{"format_version": 1, "token":
+"<token>"}` with a token that starts with `sk-ant-api`, `sk-ant-oat` or `sk-ant-usr`, a relative or missing `--home`, a
+source `env` that selects another provider or profile (`CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`,
+`CLAUDE_CODE_USE_FOUNDRY` or `ANTHROPIC_PROFILE`), and a secret file that fails the checks above. Its message names the
+file, the option or the setting, and never quotes a secret. The session's `control/session.json`, its receipt and each
+response record the source home and the names of the parts that the session received, never their values.
 
 A Codex session also uses the authentication of a source home, which a launch chooses with `--home <dir>` as for a
 Claude session. Its Codex folder is `<dir>/.codex` with `--home`, and otherwise the folder that `CODEX_HOME` names when

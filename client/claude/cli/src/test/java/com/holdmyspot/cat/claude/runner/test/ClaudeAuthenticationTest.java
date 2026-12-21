@@ -128,8 +128,8 @@ public final class ClaudeAuthenticationTest
 
 	/**
 	 * Verifies that the release measurement's check refuses a source home whose evidence names CAT's credential file
-	 * when the file holds an Anthropic API key, without quoting the key, and accepts a file that holds a setup token,
-	 * and evidence that does not name the file.
+	 * when the file holds an Anthropic API key, without quoting the key, and accepts a file that holds a setup token or
+	 * a token that the user's Claude account issued for sessions, and evidence that does not name the file.
 	 *
 	 * @throws IOException if the fixture cannot be written
 	 */
@@ -144,6 +144,8 @@ public final class ClaudeAuthenticationTest
 			SourceHomes.ownerOnly(SourceHomes.catCredential(keyHome, SourceHomes.SECRET));
 			Path setupHome = SourceHomes.create(root, "setup");
 			SourceHomes.ownerOnly(SourceHomes.catCredential(setupHome, SourceHomes.SETUP_TOKEN));
+			Path sessionHome = SourceHomes.create(root, "session");
+			SourceHomes.ownerOnly(SourceHomes.catCredential(sessionHome, SourceHomes.SESSION_TOKEN));
 			List<String> parts = List.of(ClaudeCredentialFile.RELATIVE_NAME);
 
 			Optional<String> refusal = ClaudeAuthentication.apiKeyFileRefusal(JSON,
@@ -154,8 +156,39 @@ public final class ClaudeAuthenticationTest
 				contains(keyHome.toString()).doesNotContain(SourceHomes.SECRET);
 			requireThat(ClaudeAuthentication.apiKeyFileRefusal(JSON, new AuthenticationEvidence(setupHome, parts)),
 				"setupToken").isEmpty();
+			requireThat(ClaudeAuthentication.apiKeyFileRefusal(JSON, new AuthenticationEvidence(sessionHome, parts)),
+				"sessionToken").isEmpty();
 			requireThat(ClaudeAuthentication.apiKeyFileRefusal(JSON, new AuthenticationEvidence(keyHome,
 				List.of("settings.json"))), "otherPart").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that a source home whose CAT credential file holds a token that the user's Claude account issued for
+	 * sessions is used as one that holds a setup token is: the session's key file receives the token, and the session's
+	 * variables hold none.
+	 *
+	 * @throws IOException if the fixture cannot be written or read
+	 */
+	@Test
+	public void deliversSessionTokenThroughKeyFile() throws IOException
+	{
+		// Requirement: R-E28
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("source-session-token-")).toRealPath();
+			Path source = SourceHomes.create(root, "source");
+			SourceHomes.catCredential(source, SourceHomes.SESSION_TOKEN);
+			Path claudeFolder = Files.createDirectories(root.resolve("session/.claude"));
+
+			ClaudeAuthentication authentication = ClaudeAuthentication.read(JSON, named(source), environment(root),
+				Platform.current(), SourceHomes.PLUGIN);
+			authentication.writeKeyFile(claudeFolder);
+
+			requireThat(Files.readString(claudeFolder.resolve("cat-api-key")), "keyFile").
+				isEqualTo(SourceHomes.SESSION_TOKEN);
+			requireThat(authentication.environment().toString(), "environment").
+				doesNotContain(SourceHomes.SESSION_TOKEN);
 		}
 	}
 

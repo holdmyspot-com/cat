@@ -281,7 +281,8 @@ credential:
   `settings.json` of your Claude folder, the one that `CLAUDE_CONFIG_DIR` names when it is set, or else `.claude` in
   your home folder; or else the token in CAT's credential file, `.cat/claude/.credentials.json` in your home folder,
   which you save with `claude-credential set`. Sessions do not use your `/login` login. With a subscription and no
-  gateway, run `claude setup-token` and save the token that it prints with `claude-credential set`. To bill another
+  gateway, run `claude setup-token` and save the token that it prints with `claude-credential set`, or save a token
+  that your Claude account issued for sessions (it starts with `sk-ant-usr`) the same way. To bill another
   credential, such as an API key, have the agent name another home folder with `--home <dir>`, whose
   `.claude/settings.json` holds, for example, only an `apiKeyHelper`. Each file that holds the credential must be
   readable by you alone, such as after `chmod go= <file>`, and the session's commands cannot read it. The runner refuses
@@ -328,11 +329,12 @@ claude setup-token
 Each form acts on `.cat/claude/.credentials.json` in your home folder, which `CLAUDE_CONFIG_DIR` does not move:
 
 - `"$credential" set` asks for the token without showing what you paste, saves it in a file that only you can read,
-  replacing an earlier token. It accepts an API key (it starts with `sk-ant-api`), a `claude setup-token` token (it
-  starts with `sk-ant-oat`) or a token that your Claude account issued for sessions (it starts with `sk-ant-usr`), and
-  refuses any other token. It never takes the token as an argument; from a script, pass it on standard input instead, as
-  in `"$credential" set < token.txt`.
-- `"$credential" status` reports whether a launch can use the file: `usable` with its class, `absent`, or `unusable`
+  replacing an earlier token, and prints the file's path and whether it replaced one; it prints no class of login, for a
+  token that starts with `sk-ant-usr` as for any other. It accepts an API key (it starts with `sk-ant-api`), a
+  `claude setup-token` token (it starts with `sk-ant-oat`) or a token that your Claude account issued for sessions (it
+  starts with `sk-ant-usr`), and refuses any other token. It never takes the token as an argument; from a script, pass
+  it on standard input instead, as in `"$credential" set < token.txt`.
+- `"$credential" status` reports whether a launch can use the file: `usable` with its path, `absent`, or `unusable`
   with what to fix, such as the permissions to clear. It changes nothing.
 - `"$credential" remove` deletes the file, and `.cat/claude` when that leaves it empty.
 
