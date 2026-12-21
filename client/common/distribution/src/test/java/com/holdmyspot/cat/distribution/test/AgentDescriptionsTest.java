@@ -59,15 +59,30 @@ public final class AgentDescriptionsTest
 		"fix part of a job, after the review has returned the findings to apply, and never to review or to do the " +
 		"review and the fix together.";
 	/**
-	 * The rule that a Claude executor agent's description sends a parent to, so that a parent that picks an executor
-	 * from the agent list reads the questions that choose its tier before it launches one.
+	 * The folder, on the class path, of the rules whose questions choose an agent's tier.
 	 */
-	private static final String TIER_QUESTIONS = "rules/include/common/delegation/executor-tier-questions.md";
+	private static final String DELEGATION_RULES = "rules/include/common/delegation/";
 	/**
-	 * What a Claude executor agent's description ends with, after what it says about when to launch the agent.
+	 * The Claude agent families that review as a stakeholder. Their tiers share one rule, so that a parent that picks a
+	 * reviewer from the agent list reads the questions that choose its tier before it launches one.
 	 */
-	private static final String CHOOSE_TIER = " Before you choose an executor-* agent, lazy load `${CAT_PLUGIN_ROOT}/" +
-		TIER_QUESTIONS + "`.";
+	private static final List<String> REVIEWER_FAMILIES = List.of("requirements", "architecture", "business",
+		"deployment", "design", "legal", "performance", "security", "testing", "ux");
+	/**
+	 * The Claude agent families whose name takes "an", not "a", in the sentence that names their tier rule.
+	 */
+	private static final List<String> FAMILIES_WITH_AN = List.of("executor", "architecture");
+	/**
+	 * The rule that a Claude agent's description sends a parent to, so that a parent that picks an agent from the agent
+	 * list reads the questions that choose its tier before it launches one. Maps each agent family that has such a rule
+	 * to the rule's path on the class path. The optimizer's role agents have none, because no delegation rule routes
+	 * them.
+	 */
+	private static final Map<String, String> TIER_QUESTIONS = tierQuestions();
+	/**
+	 * The words that start the sentence which ends the description of every agent that has a tier rule.
+	 */
+	private static final String CHOOSE_TIER_PREFIX = " Before you choose ";
 	/**
 	 * The shared body that an agent's wrapper includes.
 	 */
@@ -101,7 +116,8 @@ public final class AgentDescriptionsTest
 				String capitalized = Character.toUpperCase(tier.charAt(0)) + tier.substring(1);
 				String expected = capitalized + "-tier CAT researcher of the web or a local codebase.";
 				if (harness.equals("claude"))
-					expected = capitalized + "-tier CAT researcher of the web or a local codebase" + READS_ONLY;
+					expected = capitalized + "-tier CAT researcher of the web or a local codebase" + READS_ONLY +
+							chooseTier("research");
 				requireThat(description(definition, harness + "-" + name), harness + "-" + name + ".description").
 					isEqualTo(expected);
 			}
@@ -129,7 +145,7 @@ public final class AgentDescriptionsTest
 				String capitalized = Character.toUpperCase(tier.charAt(0)) + tier.substring(1);
 				String expected = capitalized + "-tier CAT design and plan drafter.";
 				if (harness.equals("claude"))
-					expected = capitalized + "-tier CAT design and plan drafter" + READS_ONLY;
+					expected = capitalized + "-tier CAT design and plan drafter" + READS_ONLY + chooseTier("planner");
 				requireThat(description(definition, harness + "-" + name), harness + "-" + name + ".description").
 					isEqualTo(expected);
 				requireThat(definition, harness + "-" + name).contains("Drafter tier: " + tier + ".").
@@ -335,8 +351,8 @@ public final class AgentDescriptionsTest
 
 	/**
 	 * Verifies that each tier of the Claude executor agents and of the Claude reviewer agents says when to launch it:
-	 * an executor only for the fix of a job, after its review, and a reviewer first, for the review. Each executor also
-	 * names the rule whose questions choose its tier, which a parent must read before it launches one.
+	 * an executor only for the fix of a job, after its review, and a reviewer first, for the review. Each also names the
+	 * rule whose questions choose its tier, which a parent must read before it launches one.
 	 *
 	 * @throws IOException        if an agent definition cannot be read
 	 * @throws URISyntaxException if the class path returns a malformed resource location
@@ -349,19 +365,81 @@ public final class AgentDescriptionsTest
 		{
 			String name = "executor-" + tier;
 			requireThat(description(agents.get(name), name), name + ".description").
-				endsWith(WRITES_AND_RUNS + CHOOSE_TIER);
+				endsWith(WRITES_AND_RUNS + chooseTier("executor"));
 		}
-		requireThat(AgentDescriptionsTest.class.getClassLoader().getResource(TIER_QUESTIONS), "tierQuestions").
-			isNotNull();
-		for (String family : List.of("requirements", "architecture", "business", "deployment", "design", "legal",
-			"performance", "security", "testing", "ux"))
+		for (String family : REVIEWER_FAMILIES)
 		{
 			for (String tier : List.of("low", "medium", "high"))
 			{
 				String name = family + "-" + tier;
-				requireThat(description(agents.get(name), name), name + ".description").endsWith(READS_ONLY);
+				requireThat(description(agents.get(name), name), name + ".description").
+					endsWith(READS_ONLY + chooseTier(family));
 			}
 		}
+	}
+
+	/**
+	 * Verifies that the rule each tiered Claude agent family names for choosing its tier exists, that the description
+	 * of every tier of such a family ends with the sentence that names it, and that no other agent's description of
+	 * either harness names a tier rule, because no delegation rule routes the optimizer's role agents and the Codex
+	 * agents have their own routing.
+	 *
+	 * @throws IOException        if an agent definition cannot be read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	@Test
+	public void onlyRoutedFamiliesNameTheirTierRule() throws IOException, URISyntaxException
+	{
+		for (String rule : TIER_QUESTIONS.values())
+			requireThat(AgentDescriptionsTest.class.getClassLoader().getResource(rule), rule).isNotNull();
+		for (String harness : List.of("claude", "codex"))
+		{
+			for (Map.Entry<String, String> agent : agents(harness).entrySet())
+			{
+				String name = agent.getKey();
+				String context = harness + "-" + name + ".description";
+				String description = description(agent.getValue(), harness + "-" + name);
+				String family = name.substring(0, name.lastIndexOf('-'));
+				if (harness.equals("claude") && TIER_QUESTIONS.containsKey(family))
+					requireThat(description, context).endsWith(chooseTier(family));
+				else
+					requireThat(description, context).doesNotContain(CHOOSE_TIER_PREFIX);
+			}
+		}
+	}
+
+	/**
+	 * Returns the sentence that ends the description of a Claude agent of a family that has a tier rule.
+	 *
+	 * @param family the agent family, such as {@code executor} for {@code executor-high}
+	 * @return the sentence, starting with a space, that tells a parent to lazy load the family's tier rule before it
+	 *   chooses an agent of the family
+	 * @throws NullPointerException if no tier rule is routed to {@code family}
+	 */
+	private static String chooseTier(String family)
+	{
+		String rule = TIER_QUESTIONS.get(family);
+		requireThat(rule, family + ".tierRule").isNotNull();
+		String article = "a";
+		if (FAMILIES_WITH_AN.contains(family))
+			article = "an";
+		return CHOOSE_TIER_PREFIX + article + " " + family + "-* agent, lazy load `${CAT_PLUGIN_ROOT}/" + rule + "`.";
+	}
+
+	/**
+	 * Returns the tier rule of each Claude agent family that has one.
+	 *
+	 * @return each family mapped to the path, on the class path, of the rule whose questions choose its tier
+	 */
+	private static Map<String, String> tierQuestions()
+	{
+		Map<String, String> rules = new TreeMap<>();
+		rules.put("executor", DELEGATION_RULES + "executor-tier-questions.md");
+		rules.put("research", DELEGATION_RULES + "research-tier-questions.md");
+		rules.put("planner", DELEGATION_RULES + "planner-tier-questions.md");
+		for (String family : REVIEWER_FAMILIES)
+			rules.put(family, DELEGATION_RULES + "reviewer-tier-questions.md");
+		return rules;
 	}
 
 	/**
