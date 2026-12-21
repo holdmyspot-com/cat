@@ -1097,6 +1097,71 @@ public final class ProjectRuleLoaderTest
 	}
 
 	/**
+	 * Verifies that a referenced file addressed only to subagents is left out of the main agent's sources, whether it
+	 * is a project rule or a bundled rule that keeps its {@code agents} frontmatter.
+	 *
+	 * @throws IOException if the rules cannot be written or read
+	 */
+	@Test
+	public void omitsReferencedSubagentFile() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
+			write(project, ".cat/rules/common/routing.md", "Before reviewing, load " +
+				"`${CAT_PROJECT_ROOT}/.cat/rules/include/subagents.md` and " +
+				"`${CAT_PLUGIN_ROOT}/rules/include/common/bundled.md`.");
+			write(project, ".cat/rules/include/subagents.md", "---\nagents: [\"subagents\"]\n---\nSubagent guidance");
+			write(plugin, "rules/include/common/bundled.md", "---\nagents: [\"subagents\"]\n---\nBundled guidance");
+
+			List<RuleSource> sources = new ProjectRuleLoader(scope.yaml()).sourcesForMainAgent(plugin, null,
+				project, "harnessa");
+
+			Path routing = project.resolve(".cat/rules/common/routing.md");
+			requireThat(sources, "sources").isEqualTo(List.of(
+				new RuleSource(routing, RuleSource.Kind.INJECTED, Optional.empty())));
+		}
+	}
+
+	/**
+	 * Verifies that a referenced file stays in the main agent's sources when its {@code agents} frontmatter names the
+	 * main agent or is absent.
+	 *
+	 * @throws IOException if the rules cannot be written or read
+	 */
+	@Test
+	public void listsReferencedMainAgentFile() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
+			write(project, ".cat/rules/common/routing.md", "Before building, load " +
+				"`${CAT_PROJECT_ROOT}/.cat/rules/include/main.md`, " +
+				"`${CAT_PROJECT_ROOT}/.cat/rules/include/everyone.md` and " +
+				"`${CAT_PROJECT_ROOT}/.cat/rules/include/unrestricted.md`.");
+			write(project, ".cat/rules/include/main.md", "---\nagents: [\"main\"]\n---\nMain guidance");
+			write(project, ".cat/rules/include/everyone.md",
+				"---\nagents: [\"main\", \"subagents\"]\n---\nShared guidance");
+			write(project, ".cat/rules/include/unrestricted.md", "Unrestricted guidance");
+
+			List<RuleSource> sources = new ProjectRuleLoader(scope.yaml()).sourcesForMainAgent(plugin, null,
+				project, "harnessa");
+
+			Path routing = project.resolve(".cat/rules/common/routing.md");
+			requireThat(sources, "sources").isEqualTo(List.of(
+				new RuleSource(routing, RuleSource.Kind.INJECTED, Optional.empty()),
+				new RuleSource(project.resolve(".cat/rules/include/main.md"), RuleSource.Kind.REFERENCED,
+					Optional.of(routing)),
+				new RuleSource(project.resolve(".cat/rules/include/everyone.md"), RuleSource.Kind.REFERENCED,
+					Optional.of(routing)),
+				new RuleSource(project.resolve(".cat/rules/include/unrestricted.md"), RuleSource.Kind.REFERENCED,
+					Optional.of(routing))));
+		}
+	}
+
+	/**
 	 * Verifies that a project rule's reference through the project directory lists the project rule that it names,
 	 * and that such a reference to a project file outside the project's rules is left out.
 	 *

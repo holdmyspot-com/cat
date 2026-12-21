@@ -372,9 +372,10 @@ public final class ProjectRuleLoader
 
 	/**
 	 * Lists every file that the rules for a harness's primary agent give it: each rule that the loader injects or
-	 * routes to, in injection order, followed by each file that a listed file includes or refers to and each
-	 * prerequisite of a listed included rule, in the order found. A reference counts only when it names a file inside
-	 * the referring file's rule root, or inside the bundled rule directory through {@code ${CAT_PLUGIN_ROOT}/rules/}.
+	 * routes to, in injection order, followed by each file that a listed file includes, each file that it refers to whose
+	 * {@code agents} frontmatter addresses the primary agent, and each prerequisite of a listed included rule, in the
+	 * order found. A reference counts only when it names a file inside the referring file's rule root, or inside the
+	 * bundled rule directory through {@code ${CAT_PLUGIN_ROOT}/rules/}.
 	 *
 	 * @param pluginRoot a non-null CAT installation directory
 	 * @param userRulesRoot the optional non-repository rule directory owned by the current user
@@ -383,7 +384,8 @@ public final class ProjectRuleLoader
 	 * @return the files, once each
 	 * @throws NullPointerException if {@code pluginRoot}, {@code projectRoot}, or {@code harness} are null
 	 * @throws IllegalArgumentException if {@code harness} is blank or invalid
-	 * @throws IOException if a rule directory or file is not a real directory or regular file, or its content is invalid
+	 * @throws IOException if a rule directory or file is not a real directory or regular file, or its content is invalid,
+	 *         or a referenced file's {@code agents} frontmatter is invalid
 	 */
 	public List<RuleSource> sourcesForMainAgent(Path pluginRoot, Path userRulesRoot, Path projectRoot, String harness)
 		throws IOException
@@ -431,7 +433,8 @@ public final class ProjectRuleLoader
 	}
 
 	/**
-	 * Lists the files that one listed file includes, refers to or needs.
+	 * Lists the files that one listed file includes, refers to or needs. A referenced file whose {@code agents}
+	 * frontmatter does not address {@code audience} is not listed.
 	 *
 	 * @param file the listed file
 	 * @param ruleRoot the rule root that holds {@code file} and bounds its references
@@ -443,7 +446,8 @@ public final class ProjectRuleLoader
 	 * @param audience the recipient whose rules are listed
 	 * @param sources the listed files, which this method adds to
 	 * @param unread the listed files whose references are not listed yet, which this method adds to
-	 * @throws IOException if the file cannot be read, an include is unsafe, or the file's metadata is invalid
+	 * @throws IOException if the file or a file that it references cannot be read, an include is unsafe, or the
+	 *   metadata of either file is invalid
 	 */
 	private void addReferences(Path file, Path ruleRoot, RuleRoot root, Path project, Path pluginRules,
 		RuleAudience audience, Map<Path, RuleSource> sources, Deque<Path> unread) throws IOException
@@ -468,10 +472,12 @@ public final class ProjectRuleLoader
 		{
 			String text = reference.group(1);
 			Path bound = ruleRoot;
+			RuleRoot referencedRoot = root;
 			if (text.startsWith(PLUGIN_RULES_REFERENCE))
 			{
 				text = pluginRules + text.substring(PLUGIN_RULES_REFERENCE.length() - 1);
 				bound = pluginRules;
+				referencedRoot = RuleRoot.PLUGIN;
 			}
 			else
 				text = expandRootNotation(text, ruleRoot, root, project);
@@ -485,7 +491,11 @@ public final class ProjectRuleLoader
 				continue;
 			}
 			Path resolved = file.getParent().resolve(declared).normalize();
-			if (resolved.startsWith(bound) && Files.isRegularFile(resolved, NOFOLLOW_LINKS))
+			if (!resolved.startsWith(bound) || !Files.isRegularFile(resolved, NOFOLLOW_LINKS))
+				continue;
+			String referencedContent = readRule(bound, resolved, referencedRoot);
+			Frontmatter referencedFrontmatter = frontmatter(referencedContent, resolved.toString());
+			if (matches(referencedFrontmatter, resolved.toString(), audience))
 				addSource(new RuleSource(resolved, RuleSource.Kind.REFERENCED, referrer), sources, unread);
 		}
 
