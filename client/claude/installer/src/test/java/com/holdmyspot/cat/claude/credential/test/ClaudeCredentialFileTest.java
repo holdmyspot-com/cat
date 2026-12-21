@@ -42,6 +42,10 @@ public final class ClaudeCredentialFileTest
 	 * The fixture token that {@code claude setup-token} would print.
 	 */
 	private static final String SETUP_TOKEN = "sk-ant-oat01-fixture";
+	/**
+	 * The fixture token that the user's Claude account issued for sessions.
+	 */
+	private static final String SESSION_TOKEN = "sk-ant-usr-fixture";
 	private final JsonMapper json = JsonMapper.builder().build();
 	/**
 	 * Renames a new file over the earlier one without waiting between attempts.
@@ -70,8 +74,9 @@ public final class ClaudeCredentialFileTest
 	}
 
 	/**
-	 * A saved Anthropic API key is reported as one and a saved {@code claude setup-token} token is not, so that a
-	 * caller can refuse the key without comparing the token.
+	 * A saved Anthropic API key is reported as one, and a saved {@code claude setup-token} token or token that the
+	 * user's Claude account issued for sessions is not, so that a caller can refuse the key without comparing the
+	 * token.
 	 *
 	 * @throws IOException                if the file cannot be written or read
 	 * @throws CredentialRefusedException if the file refuses the token
@@ -84,11 +89,14 @@ public final class ClaudeCredentialFileTest
 		{
 			Path keyHome = cleanup.add(Files.createTempDirectory("cat-credential-")).toRealPath();
 			Path setupHome = cleanup.add(Files.createTempDirectory("cat-credential-")).toRealPath();
+			Path sessionHome = cleanup.add(Files.createTempDirectory("cat-credential-")).toRealPath();
 			ClaudeCredentialFile.save(json, keyHome, API_KEY, replacer);
 			ClaudeCredentialFile.save(json, setupHome, SETUP_TOKEN, replacer);
+			ClaudeCredentialFile.save(json, sessionHome, SESSION_TOKEN, replacer);
 
 			requireThat(ClaudeCredentialFile.read(json, keyHome).orElseThrow().isApiKey(), "apiKey").isTrue();
 			requireThat(ClaudeCredentialFile.read(json, setupHome).orElseThrow().isApiKey(), "setupToken").isFalse();
+			requireThat(ClaudeCredentialFile.read(json, sessionHome).orElseThrow().isApiKey(), "sessionToken").isFalse();
 		}
 	}
 
@@ -103,7 +111,8 @@ public final class ClaudeCredentialFileTest
 		return new Object[][]
 		{
 			{API_KEY},
-			{SETUP_TOKEN}
+			{SETUP_TOKEN},
+			{SESSION_TOKEN}
 		};
 	}
 
@@ -275,20 +284,20 @@ public final class ClaudeCredentialFileTest
 	@DataProvider
 	public static Object[][] refusedTokens()
 	{
-		List<String> bothForms = List.of("sk-ant-api", "sk-ant-oat", "claude setup-token");
+		List<String> allForms = List.of("sk-ant-api", "sk-ant-oat", "sk-ant-usr", "claude setup-token");
 		return new Object[][]
 		{
 			// An Anthropic admin key, which no session may bill
-			{"sk-ant-admin01-fixture", bothForms},
+			{"sk-ant-admin01-fixture", allForms},
 			// Another provider's key
-			{"sk-proj-fixture", bothForms},
+			{"sk-proj-fixture", allForms},
 			// No token at all
-			{"", bothForms}
+			{"", allForms}
 		};
 	}
 
 	/**
-	 * A token of neither accepted form, or no token, is refused with both forms named, without the token, and without
+	 * A token of no accepted form, or no token, is refused with all three forms named, without the token, and without
 	 * creating the folder or the file.
 	 *
 	 * @param token the token
@@ -331,9 +340,10 @@ public final class ClaudeCredentialFileTest
 		return new Object[][]
 		{
 			// An Anthropic admin key
-			{"{\"format_version\": 1, \"token\": \"sk-ant-admin01-fixture\"}", List.of("sk-ant-api", "sk-ant-oat")},
+			{"{\"format_version\": 1, \"token\": \"sk-ant-admin01-fixture\"}",
+				List.of("sk-ant-api", "sk-ant-oat", "sk-ant-usr")},
 			// Another provider's key
-			{"{\"format_version\": 1, \"token\": \"sk-proj-fixture\"}", List.of("sk-ant-api", "sk-ant-oat")},
+			{"{\"format_version\": 1, \"token\": \"sk-proj-fixture\"}", List.of("sk-ant-api", "sk-ant-oat", "sk-ant-usr")},
 			// No token at all
 			{"{\"format_version\": 1, \"token\": \"\"}", List.of("no token")},
 			// A field beyond the format's
@@ -380,7 +390,7 @@ public final class ClaudeCredentialFileTest
 				requireThat(e.getMessage(), "message").contains(file.toString());
 				for (String word : fault)
 					requireThat(e.getMessage(), "message").contains(word);
-				for (String token : List.of(API_KEY, SETUP_TOKEN, "sk-ant-admin01-fixture", "sk-proj-fixture"))
+				for (String token : List.of(API_KEY, SETUP_TOKEN, SESSION_TOKEN, "sk-ant-admin01-fixture", "sk-proj-fixture"))
 					requireThat(e.getMessage(), "message").doesNotContain(token);
 			}
 		}

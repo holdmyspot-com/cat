@@ -302,7 +302,8 @@ public final class ClaudeAuthentication
 	 * @param json     reads the credential file
 	 * @param evidence the names of the settings and files that a session receives, and their source home
 	 * @return the reason, which names the file and the source home and never quotes the key, or empty if the evidence
-	 *   does not name CAT's credential file or the file holds a token that {@code claude setup-token} printed
+	 *   does not name CAT's credential file or the file holds a token that is not an API key, such as one that
+	 *   {@code claude setup-token} printed
 	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IOException          if the file cannot be read or is unusable
 	 */

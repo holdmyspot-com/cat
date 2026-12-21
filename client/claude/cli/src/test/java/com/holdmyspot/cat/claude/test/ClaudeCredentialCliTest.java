@@ -44,6 +44,10 @@ public final class ClaudeCredentialCliTest
 	 */
 	private static final String SETUP_TOKEN = "sk-ant-oat01-fixture";
 	/**
+	 * The fixture token that the user's Claude account issued for sessions.
+	 */
+	private static final String SESSION_TOKEN = "sk-ant-usr-fixture";
+	/**
 	 * Renames a saved file over the earlier one without waiting between attempts.
 	 */
 	private static final FileReplacer REPLACER = new FileReplacer(Platform.current(), () ->
@@ -111,6 +115,46 @@ public final class ClaudeCredentialCliTest
 			first.requireNoToken(API_KEY);
 			second.requireNoToken(SETUP_TOKEN);
 		}
+	}
+
+	/**
+	 * {@code set} saves a token that the user's Claude account issued for sessions and reads from standard input, and
+	 * {@code status} then reports the file {@code usable}, with no output that holds the token.
+	 *
+	 * @throws IOException                if the fixture cannot be created or read
+	 * @throws CredentialRefusedException if the saved file is refused
+	 */
+	@Test
+	public void setSavesSessionToken() throws IOException, CredentialRefusedException
+	{
+		// Requirement: R-I118
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = home(cleanup);
+
+			Result saved = run(Map.of(), SESSION_TOKEN + "\n", "set", "--home", home.toString());
+			Result usable = run(Map.of(), "", "status", "--home", home.toString(), "--json");
+
+			requireThat(saved.status(), "savedStatus").withContext(saved.stderr(), "stderr").isEqualTo(0);
+			requireThat(ClaudeCredentialFile.read(json, home).orElseThrow().token(), "token").isEqualTo(SESSION_TOKEN);
+			requireThat(usable.status(), "usableStatus").withContext(usable.stderr(), "stderr").isEqualTo(0);
+			requireThat(usable.jsonLine(json).path("result").asString(), "usable").isEqualTo("usable");
+			saved.requireNoToken(SESSION_TOKEN);
+			usable.requireNoToken(SESSION_TOKEN);
+		}
+	}
+
+	/**
+	 * {@code --help} names all three accepted forms of token by their prefixes.
+	 */
+	@Test
+	public void helpListsAcceptedForms()
+	{
+		// Requirement: R-I118
+		Result result = run(Map.of(), "", "--help");
+
+		requireThat(result.status(), "status").withContext(result.stderr(), "stderr").isEqualTo(0);
+		requireThat(result.stdout(), "stdout").contains("sk-ant-api").contains("sk-ant-oat").contains("sk-ant-usr");
 	}
 
 	/**

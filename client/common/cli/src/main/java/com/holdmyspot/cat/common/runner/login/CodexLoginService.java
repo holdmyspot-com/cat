@@ -64,7 +64,8 @@ import tools.jackson.databind.node.ObjectNode;
  * be read from it. A nested Claude session could take a {@code /login} access token only at its launch, through
  * {@code CLAUDE_CODE_OAUTH_TOKEN}, and could not renew it during a run, because Claude Code's documentation says that
  * an expired token in that variable needs a restart. A Claude session therefore keeps using CAT's credential file,
- * which holds a {@code claude setup-token} token or an API key.
+ * which holds a {@code claude setup-token} token, a token that the user's Claude account issued for sessions or an
+ * API key.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */

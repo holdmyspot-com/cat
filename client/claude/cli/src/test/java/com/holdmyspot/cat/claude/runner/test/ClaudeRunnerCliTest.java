@@ -1334,8 +1334,8 @@ public final class ClaudeRunnerCliTest
 			{"mode", SourceHomes.readableByOthersReasons()},
 			// Anyone who may write the folder can change a link's target
 			{"link", List.of("symbolic link")},
-			// The token is neither an Anthropic API key nor a setup token
-			{"prefix", List.of("sk-ant-api", "sk-ant-oat", "claude setup-token")},
+			// The token is neither an Anthropic API key, a setup token nor a token that the user's account issued
+			{"prefix", List.of("sk-ant-api", "sk-ant-oat", "sk-ant-usr", "claude setup-token")},
 			// The file holds a field beyond the format's
 			{"field", List.of(RetiredNames.RECORD_FIELD)},
 			// The file is in a later format

@@ -27,9 +27,10 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * CAT's Claude credential file of a source home, {@code .cat/claude/.credentials.json}, which holds one long-lived
- * Claude token that the user saved: an Anthropic API key or a token that {@code claude setup-token} printed. Its
- * content is {@code {"format_version": 1, "token": "<token>"}}, at most {@value #MAXIMUM_BYTES} bytes, and the token's
- * prefix must be one of the two forms. The file is never a Claude configuration folder's login: Claude Code
+ * Claude token that the user saved: an Anthropic API key, a token that {@code claude setup-token} printed or a token
+ * that the user's Claude account issued for sessions. Its content is
+ * {@code {"format_version": 1, "token": "<token>"}}, at most {@value #MAXIMUM_BYTES} bytes, and the token's prefix
+ * must be one of the three forms. The file is never a Claude configuration folder's login: Claude Code
  * neither reads nor writes it. The runner reads it, the {@code claude-credential} command saves, reports and
  * removes it, and uninstall removes the uninstalling user's own.
  * <p>
@@ -64,6 +65,10 @@ public final class ClaudeCredentialFile
 	 */
 	private static final String SETUP_TOKEN_PREFIX = "sk-ant-oat";
 	/**
+	 * The prefix of a token that the user's Claude account issued for sessions.
+	 */
+	private static final String SESSION_TOKEN_PREFIX = "sk-ant-usr";
+	/**
 	 * The fields of the file's format.
 	 */
 	private static final Set<String> FIELDS = Set.of("format_version", "token");
@@ -72,10 +77,11 @@ public final class ClaudeCredentialFile
 	 */
 	private static final int FORMAT_VERSION = 1;
 	/**
-	 * The two forms of token that the file accepts, as a refusal names them.
+	 * The three forms of token that the file accepts, as a refusal names them.
 	 */
 	private static final String ACCEPTED_FORMS = "an Anthropic API key, which starts with " + API_KEY_PREFIX +
-		", or a token that claude setup-token printed, which starts with " + SETUP_TOKEN_PREFIX;
+		", a token that claude setup-token printed, which starts with " + SETUP_TOKEN_PREFIX +
+		", or a token that your Claude account issued for sessions, which starts with " + SESSION_TOKEN_PREFIX;
 	private final Path file;
 	private final String token;
 
@@ -114,7 +120,7 @@ public final class ClaudeCredentialFile
 	 * @throws CredentialRefusedException if the file is not a regular file that its owner alone may use, is larger than
 	 *                                    {@value #MAXIMUM_BYTES} bytes, is not a JSON object with exactly the fields
 	 *                                    {@code format_version}, which is {@code 1}, and {@code token}, or holds a token
-	 *                                    of neither accepted form. The reason names the file and the fault, and never
+	 *                                    of no accepted form. The reason names the file and the fault, and never
 	 *                                    the token.
 	 * @throws IOException                if the file cannot be read
 	 */
@@ -178,15 +184,16 @@ public final class ClaudeCredentialFile
 	}
 
 	/**
-	 * Returns whether a token has one of the two accepted forms, which its prefix gives.
+	 * Returns whether a token has one of the three accepted forms, which its prefix gives.
 	 *
 	 * @param token the token
-	 * @return {@code true} for an Anthropic API key or a {@code claude setup-token} token, {@code false} for a token of
-	 *   neither form
+	 * @return {@code true} for an Anthropic API key, a {@code claude setup-token} token or a token that the user's Claude
+	 *   account issued for sessions, {@code false} for a token of no accepted form
 	 */
 	private static boolean hasAcceptedForm(String token)
 	{
-		return token.startsWith(API_KEY_PREFIX) || token.startsWith(SETUP_TOKEN_PREFIX);
+		return token.startsWith(API_KEY_PREFIX) || token.startsWith(SETUP_TOKEN_PREFIX) ||
+			token.startsWith(SESSION_TOKEN_PREFIX);
 	}
 
 	/**
@@ -202,11 +209,11 @@ public final class ClaudeCredentialFile
 	 * @param replacer renames the new file over the earlier one
 	 * @return the saved file and whether an earlier file was replaced
 	 * @throws NullPointerException       if any of the arguments are null
-	 * @throws CredentialRefusedException if the token is empty, is of neither accepted form or would make the file
+	 * @throws CredentialRefusedException if the token is empty, is of no accepted form or would make the file
 	 *                                    larger than {@value #MAXIMUM_BYTES} bytes, or if {@code .cat/claude} is a
 	 *                                    symbolic link or not a folder, or {@code .credentials.json} is a symbolic link
 	 *                                    or not a regular file. Nothing is written, and the reason names the path or
-	 *                                    both accepted forms, never the token.
+	 *                                    the three accepted forms, never the token.
 	 * @throws IOException                if the folder or the file cannot be created or written; the earlier file is
 	 *                                    unchanged and no new file remains
 	 */
@@ -388,7 +395,8 @@ public final class ClaudeCredentialFile
 	/**
 	 * Returns whether the file's token is an Anthropic API key, which its prefix gives.
 	 *
-	 * @return {@code true} for an API key, {@code false} for a token that {@code claude setup-token} printed
+	 * @return {@code true} for an API key, {@code false} for a token that {@code claude setup-token} printed or that the
+	 *   user's Claude account issued for sessions
 	 */
 	public boolean isApiKey()
 	{

@@ -308,7 +308,7 @@ credential:
 When your Claude settings name no credential, such as with a subscription and no gateway, save a token in CAT's
 credential file with the Claude Code plugin's `claude-credential` command. Run it in your own terminal: it refuses to
 run inside a session that a runner started. Find it as the installer in step 3, then run `claude setup-token` and save
-the token that it prints, or save an Anthropic API key:
+the token that it prints, or save an Anthropic API key or a token that your Claude account issued for sessions:
 
 ```bash
 credential="$(ls -d "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cat-marketplace/plugins/cat/*/bin/claude-credential | head -n 1)"
@@ -328,9 +328,10 @@ claude setup-token
 Each form acts on `.cat/claude/.credentials.json` in your home folder, which `CLAUDE_CONFIG_DIR` does not move:
 
 - `"$credential" set` asks for the token without showing what you paste, saves it in a file that only you can read,
-  replacing an earlier token, and prints its class: `subscription` for a `claude setup-token` token (it starts with
-  `sk-ant-oat`) or `api_key` for an API key (it starts with `sk-ant-api`). It refuses any other token. It never takes
-  the token as an argument; from a script, pass it on standard input instead, as in `"$credential" set < token.txt`.
+  replacing an earlier token. It accepts an API key (it starts with `sk-ant-api`), a `claude setup-token` token (it
+  starts with `sk-ant-oat`) or a token that your Claude account issued for sessions (it starts with `sk-ant-usr`), and
+  refuses any other token. It never takes the token as an argument; from a script, pass it on standard input instead, as
+  in `"$credential" set < token.txt`.
 - `"$credential" status` reports whether a launch can use the file: `usable` with its class, `absent`, or `unusable`
   with what to fix, such as the permissions to clear. It changes nothing.
 - `"$credential" remove` deletes the file, and `.cat/claude` when that leaves it empty.

@@ -68,9 +68,10 @@ public final class ClaudeCredentialCli
 		whose token CAT's Claude sessions use when the source home's Claude settings name no other credential.
 
 		Forms:
-		  set     Reads one token, an Anthropic API key (sk-ant-api...) or a token that claude setup-token printed
-		          (sk-ant-oat...), and saves it. From a terminal it asks without showing what you paste; otherwise it
-		          reads standard input. It never takes the token as an argument.
+		  set     Reads one token, an Anthropic API key (sk-ant-api...), a token that claude setup-token printed
+		          (sk-ant-oat...) or a token that your Claude account issued for sessions (sk-ant-usr...), and
+		          saves it. From a terminal it asks without showing what you paste; otherwise it reads standard
+		          input. It never takes the token as an argument.
 		          Example: claude-credential set
 		  status  Reports whether a launch from the source home can use the file.
 		          Example: claude-credential status --home /home/user
@@ -88,7 +89,8 @@ public final class ClaudeCredentialCli
 	/**
 	 * What the terminal asks for when standard input is a terminal.
 	 */
-	private static final String PROMPT = "Paste the token that claude setup-token printed, or an Anthropic API key: ";
+	private static final String PROMPT = "Paste the token that claude setup-token printed, an Anthropic API key or a " +
+		"token that your Claude account issued for sessions: ";
 
 	/**
 	 * Prevents construction.
