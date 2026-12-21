@@ -41,7 +41,9 @@ final class ClaudeRuleInjectionHook
 
 		Read the whole file `%s` with the Read tool before planning, using a project tool, or responding, then apply every
 		instruction in it for the rest of this conversation. Do not search it, list its headings, or read only part of it:
-		guidance that you skip still applies.
+		guidance that you skip still applies. Read it in a message of its own: make no other tool call in that message,
+		and start no other work until the file's content has returned, because a call made in the same message runs
+		before you have seen the rules.
 		""";
 
 	/**
@@ -56,7 +58,9 @@ final class ClaudeRuleInjectionHook
 		This conversation was just compacted, which removed CAT's rules from it. They are in `%s`; neither the summary
 		nor a note that this file was read before holds them. Before any other tool call or reply, including the next
 		step that the summary names, read that whole file with the Read tool, then apply every instruction in it. Do not
-		search it or read only part of it.
+		search it or read only part of it. Read it in a message of its own: make no other tool call in that message, and
+		start no other work until the file's content has returned, because a call made in the same message runs before
+		you have seen the rules.
 		""";
 
 	/**
@@ -69,7 +73,8 @@ final class ClaudeRuleInjectionHook
 	/**
 	 * Loads rules for one Claude hook event and emits its harness JSON response.
 	 * <p>
-	 * The response tells the agent to read the whole rules file that the hook writes. When the SessionStart input's
+	 * The response tells the agent to read the whole rules file that the hook writes, with no other tool call in the
+	 * same message, so that no call starts before the agent has seen the rules. When the SessionStart input's
 	 * {@code source} is {@code compact}, the instruction instead says that the compaction removed the rules from the
 	 * conversation and that the agent must read them again before it continues. When that input also carries
 	 * {@code agent_id}, the compaction was a subagent's: the hook writes and names that subagent's rules file, as at
