@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
@@ -168,9 +169,9 @@ public final class CodexPostToolUseHookTest
 	}
 
 	/**
-	 * Verifies that a cut result of a {@code run-part} command that could not save the output, which ends with the line
-	 * {@code [End of output]}, passes unchanged and deletes nothing: no saved file holds the lines that Codex removed,
-	 * and running the command again would be cut the same way.
+	 * Verifies that a cut result of a {@code run-part} command from an earlier release that could not save the output,
+	 * which ends with the line {@code [End of output]}, passes unchanged and deletes nothing: no saved file holds the
+	 * lines that Codex removed, and running the command again would be cut the same way.
 	 *
 	 * @throws IOException if the test folders cannot be used
 	 */
@@ -199,8 +200,8 @@ public final class CodexPostToolUseHookTest
 	}
 
 	/**
-	 * Verifies that an uncut result of a {@code run-part} command that could not save the output, which ends with the
-	 * line {@code [End of output]}, passes unchanged and deletes nothing.
+	 * Verifies that an uncut result of a {@code run-part} command from an earlier release that could not save the
+	 * output, which ends with the line {@code [End of output]}, passes unchanged and deletes nothing.
 	 *
 	 * @throws IOException if the test folders cannot be used
 	 */
@@ -218,6 +219,103 @@ public final class CodexPostToolUseHookTest
 			requireThat(hook.output(), "output").isEmpty();
 			requireThat(hook.error(), "error").isEmpty();
 			requireThat(saved, "saved").isRegularFile();
+		}
+	}
+
+	/**
+	 * Verifies that a result of a {@code run-part} command that could not save the output, which ends with the line
+	 * {@code [End of output. Not saved: <reasons>]}, passes unchanged and deletes nothing, whether Codex cut it or not,
+	 * as a result that ends with the line {@code [End of output]} does.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void unsavedOutputWithReasonPassesUnchanged() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = cleanup.add(Files.createTempDirectory("post-tool-use-test-"));
+			Path saved = savedOutput(temporary, true);
+			String end = "[End of output. Not saved: AccessDeniedException: /home/u/.codex/sessions]\n";
+			// Results that Codex cut, then ones that it did not
+			List<String> results = List.of(
+				"Warning: truncated output (original token count: 20000)\nfirst\n…900 tokens truncated…\nlast\n" + end,
+				"…9 tokens truncated…\n" + end,
+				"a\n" + end,
+				end);
+
+			for (String result : results)
+			{
+				HookResult hook = invoke(CommandShell.POSIX, BIN + "run-part --project '/work/my project' <<'EOF'\n" +
+					"cat notes.md\nEOF", result, Map.of("TMPDIR", temporary.toString()));
+
+				requireThat(hook.output(), "output").withContext(result, "result").isEmpty();
+				requireThat(hook.error(), "error").withContext(result, "result").isEmpty();
+				requireThat(saved, "saved").isRegularFile();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a cut last part of a {@code run-part} command that names its project with {@code --project} is
+	 * replaced by an instruction to print the saved output from its first line, in POSIX and PowerShell command forms,
+	 * whether or not the project's path holds spaces or a single quote, and whether or not the launcher's path is quoted.
+	 *
+	 * @throws IOException if the hook response is not JSON
+	 */
+	@Test
+	public void cutRunPartWithProjectReadsSavedFile() throws IOException
+	{
+		String posixResult = "…40 tokens truncated…\nlast\n[End of /tmp/out.txt. The file was deleted]\n";
+		String posixReadPart = INSTRUCTION + BIN + "read-part /tmp/out.txt 1]\n";
+		// POSIX commands, each written the way the rule tells the agent to quote the project
+		Map<String, String> posixCommands = Map.of(
+			BIN + "run-part --project '/work/project' <<'EOF'\ncat notes.md\nEOF", posixReadPart,
+			BIN + "run-part --project '/work/my project' <<'EOF'\ncat notes.md\nEOF", posixReadPart,
+			BIN + "run-part --project '/work/it'\\''s here' <<'EOF'\ncat notes.md\nEOF", posixReadPart);
+		for (Map.Entry<String, String> command : posixCommands.entrySet())
+		{
+			HookResult hook = invoke(CommandShell.POSIX, command.getKey(), posixResult);
+			requireThat(reason(hook), "reason").withContext(command.getKey(), "command").isEqualTo(command.getValue());
+		}
+
+		String powerShellResult = "…40 tokens truncated…\nlast\n[End of C:\\work\\out.txt. The file was deleted]\n";
+		String powerShellPrefix = "$OutputEncoding = [Text.UTF8Encoding]::new()\n@'\nGet-Content notes.md\n'@ | ";
+		// PowerShell commands, with an unquoted launcher, then a quoted one whose path holds spaces
+		Map<String, String> powerShellCommands = Map.of(
+			powerShellPrefix + "& C:\\cat\\bin\\run-part.cmd --project 'C:\\work\\project'",
+			INSTRUCTION + "& C:\\cat\\bin\\read-part.cmd C:\\work\\out.txt 1]\n",
+			powerShellPrefix + "& C:\\cat\\bin\\run-part.cmd --project 'C:\\work\\my project'",
+			INSTRUCTION + "& C:\\cat\\bin\\read-part.cmd C:\\work\\out.txt 1]\n",
+			powerShellPrefix + "& 'C:\\Program Files\\cat\\bin\\run-part.cmd' --project 'C:\\work\\it''s here'",
+			INSTRUCTION + "& 'C:\\Program Files\\cat\\bin\\read-part.cmd' C:\\work\\out.txt 1]\n");
+		for (Map.Entry<String, String> command : powerShellCommands.entrySet())
+		{
+			HookResult hook = invoke(CommandShell.POWERSHELL, command.getKey(), powerShellResult);
+			requireThat(reason(hook), "reason").withContext(command.getKey(), "command").isEqualTo(command.getValue());
+		}
+	}
+
+	/**
+	 * Verifies that an uncut last part of a {@code run-part} command that names its project with {@code --project}
+	 * deletes the folder of the saved output.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void deletesAfterLastPartOfRunPartWithProject() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("post-tool-use test-"));
+			Path saved = savedOutput(project.resolve(".cat/sessions").resolve(SESSION_ID).resolve("temp"), true);
+
+			HookResult hook = invoke(CommandShell.POSIX, BIN + "run-part --project " +
+				CommandShell.POSIX.quote(project.toString()) + " <<'EOF'\nls\nEOF", lastPart("a", saved), Map.of());
+
+			requireThat(hook.output(), "output").isEmpty();
+			requireThat(hook.error(), "error").isEmpty();
+			requireThat(Files.exists(saved.getParent()), "folderExists").isFalse();
 		}
 	}
 

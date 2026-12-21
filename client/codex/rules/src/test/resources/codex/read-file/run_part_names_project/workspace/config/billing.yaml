@@ -1,0 +1,3 @@
+service: billing
+{{setting}}: 5
+log_level: info

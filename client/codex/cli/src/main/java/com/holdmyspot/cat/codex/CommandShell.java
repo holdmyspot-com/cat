@@ -60,7 +60,8 @@ public enum CommandShell
 		@Override
 		public String runPartUsage()
 		{
-			return "usage: run-part <<'EOF', then the command on the lines that follow, then EOF";
+			return "usage: run-part [--project <directory>] <<'EOF', then the command on the lines that follow, then " +
+				"EOF; --project names the project whose .cat/sessions folder holds this Codex thread's session folder";
 		}
 
 		/**
@@ -332,7 +333,8 @@ public enum CommandShell
 		public String runPartUsage()
 		{
 			return "usage: a " + UTF8_INPUT + " line, a @' line, then the command on the lines that follow, then a " +
-				"'@ | run-part line";
+				"'@ | run-part [--project <directory>] line; --project names the project whose .cat/sessions folder " +
+				"holds this Codex thread's session folder";
 		}
 
 		@Override
@@ -541,7 +543,7 @@ public enum CommandShell
 	public abstract List<String> processArguments(String command, Map<String, String> environment);
 
 	/**
-	 * Returns how to give {@code run-part} a command in this shell.
+	 * Returns how to give {@code run-part} a command in this shell, and the option that {@code run-part} takes.
 	 *
 	 * @return the usage line
 	 */

@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.common;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -55,6 +56,25 @@ public interface ToolScope extends JvmScope
 	 *   marker cannot be created
 	 */
 	Optional<SessionDirectory> sessionDirectory() throws IOException;
+
+	/**
+	 * Takes a project that the tool's caller names as the session's project when that project already holds the CAT
+	 * session directory of the session that the first set session variable names. {@link #sessionDirectory()} then
+	 * returns that directory, after creating its {@code temp/} folder and its marker when they are missing, without
+	 * reading the harness's record of the session. When this call does not take the project, this scope finds the
+	 * session's project in the harness's record, as it does when no caller names a project.
+	 *
+	 * @param project the project that the caller names, which may be relative to the folder that the tool runs in
+	 * @return the reason why the project was not taken, which names the absolute path of the project or of its missing
+	 *   session folder: the project is not an existing folder, it does not hold the session's CAT session directory, or
+	 *   it is the user's home folder or contains it; or empty when it was taken or when no session variable is set
+	 * @throws NullPointerException  if {@code project} is null
+	 * @throws IllegalStateException if this scope is closed, or if it already found the session's CAT session directory
+	 * @throws IOException           if the session variable is not a UUID in canonical form, if the harness's
+	 *                               configuration directory cannot be found, or if the directory's {@code temp/}
+	 *                               folder or marker cannot be created
+	 */
+	Optional<String> acceptProject(Path project) throws IOException;
 
 	/**
 	 * Returns the CAT session directory of the session that the first set session variable names, as

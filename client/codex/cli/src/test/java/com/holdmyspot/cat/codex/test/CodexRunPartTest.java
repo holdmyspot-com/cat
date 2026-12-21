@@ -17,11 +17,16 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.lang.ProcessBuilder.Redirect;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.StringJoiner;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -61,9 +66,14 @@ public final class CodexRunPartTest
 	private static final String EOL = System.lineSeparator();
 	private static final Pattern LAST_PART = Pattern.compile("\\[End of (?<path>[^\n]+)\\. The file was deleted]\n\\z");
 	/**
-	 * The line that ends the standard output of {@code run-part} when it cannot save the output.
+	 * The start of the line that ends the standard output of {@code run-part} when it cannot save the output, which
+	 * the reasons why it could not, then {@code ]}, follow.
 	 */
-	private static final String UNSAVED_END = "[End of output]\n";
+	private static final String NOT_SAVED = "[End of output. Not saved: ";
+	/**
+	 * The largest number of characters of the line that ends unsaved output, without its line feed.
+	 */
+	private static final int MAXIMUM_UNSAVED_END_LENGTH = 300;
 	/**
 	 * A folder that no CAT project contains, so that {@code run-part} saves the output of a command that runs there
 	 * under {@code TMPDIR}.
@@ -252,7 +262,8 @@ public final class CodexRunPartTest
 			ByteArrayOutputStream error = new ByteArrayOutputStream();
 
 			Path saved = ACCESS.createSavedOutput(Map.of("TMPDIR", temporary.toString()),
-				new PrintStream(error, true, UTF_8), Yielding.waiting(), GitProjects.IGNORING).orElseThrow();
+				new PrintStream(error, true, UTF_8), Yielding.waiting(), GitProjects.IGNORING, null, new ArrayList<>()).
+				orElseThrow();
 
 			requireThat(saved.getParent().getParent(), "folder").isEqualTo(temporary);
 			requireThat(saved.getFileName().toString(), "name").isEqualTo("output.txt");
@@ -334,7 +345,7 @@ public final class CodexRunPartTest
 			CodexRollouts.write(temporary, THREAD_ID, THREAD_ID, project, folder);
 			Optional<Path> saved = ACCESS.createSavedOutput(Map.of("TMPDIR", temporary.toString(),
 				"CODEX_THREAD_ID", THREAD_ID, "CODEX_HOME", temporary.toString()), new PrintStream(
-				new ByteArrayOutputStream(), true, UTF_8), Yielding.waiting(), GitProjects.IGNORING);
+				new ByteArrayOutputStream(), true, UTF_8), Yielding.waiting(), GitProjects.IGNORING, null, new ArrayList<>());
 
 			requireThat(saved.orElseThrow().getParent().getParent(), "folder").isEqualTo(sessionTemp);
 			requireThat(sessionTemp.resolveSibling("session.json"), "marker").isRegularFile();
@@ -383,7 +394,7 @@ public final class CodexRunPartTest
 			CodexRollouts.write(temporary, THREAD_ID, THREAD_ID, project, project);
 			ACCESS.createSavedOutput(Map.of("TMPDIR", temporary.toString(), "CODEX_THREAD_ID", THREAD_ID,
 				"CODEX_HOME", temporary.toString()), new PrintStream(error, true, UTF_8), Yielding.waiting(),
-				GitProjects.NOT_IGNORING).orElseThrow();
+				GitProjects.NOT_IGNORING, null, new ArrayList<>()).orElseThrow();
 
 			requireThat(error.toString(UTF_8), "error").contains("CAT added /.cat/sessions/ to " + project.toAbsolutePath().
 				normalize().resolve(".gitignore")).
@@ -410,7 +421,8 @@ public final class CodexRunPartTest
 			Path temporary = cleanup.add(Files.createTempDirectory("run-part-test-"));
 
 			Path saved = ACCESS.createSavedOutput(Map.of("TMPDIR", temporary.toString()), new PrintStream(
-				new ByteArrayOutputStream(), true, UTF_8), Yielding.waiting(), GitProjects.IGNORING).orElseThrow();
+				new ByteArrayOutputStream(), true, UTF_8), Yielding.waiting(), GitProjects.IGNORING, null,
+				new ArrayList<>()).orElseThrow();
 
 			requireThat(saved.getParent().getParent(), "folder").isEqualTo(temporary);
 			try (Stream<Path> entries = Files.list(shared))
@@ -590,10 +602,11 @@ public final class CodexRunPartTest
 
 	/**
 	 * Verifies that {@code run-part} finds no file to save the output in when it cannot create the folder that would
-	 * hold it, as in a read-only sandbox, so that the command runs without {@code run-part}. Outside a CAT project the
-	 * folder's parent is {@code TMPDIR}; in a Codex thread inside a CAT project it is the project's
-	 * {@code .cat/sessions}. Each of them is a regular file here, so no folder can be created inside it whatever the
-	 * user's permissions.
+	 * hold it, as in a read-only sandbox, so that the command runs without {@code run-part}, and that the reasons name
+	 * the failed creation, after the missing thread ID when there is no thread, without a line on standard error.
+	 * Outside a Codex thread the folder's parent is {@code TMPDIR}; in a Codex thread inside a CAT project it is the
+	 * project's {@code .cat/sessions}. Each of them is a regular file here, so no folder can be created inside it
+	 * whatever the user's permissions.
 	 *
 	 * @throws IOException if the temporary files cannot be written
 	 */
@@ -610,23 +623,33 @@ public final class CodexRunPartTest
 			ByteArrayOutputStream error = new ByteArrayOutputStream();
 			PrintStream errorStream = new PrintStream(error, true, UTF_8);
 
+			List<String> outsideReasons = new ArrayList<>();
 			Optional<Path> outside = ACCESS.createSavedOutput(Map.of("TMPDIR",
-				file.resolve("temp").toString()), errorStream, Yielding.waiting(), GitProjects.IGNORING);
+				file.resolve("temp").toString()), errorStream, Yielding.waiting(), GitProjects.IGNORING, null,
+				outsideReasons);
 			CodexRollouts.write(temporary, THREAD_ID, THREAD_ID, project, project);
+			List<String> sessionReasons = new ArrayList<>();
 			Optional<Path> session = ACCESS.createSavedOutput(Map.of("TMPDIR", temporary.toString(),
 				"CODEX_THREAD_ID", THREAD_ID, "CODEX_HOME", temporary.toString()), errorStream, Yielding.waiting(),
-				GitProjects.IGNORING);
+				GitProjects.IGNORING, null, sessionReasons);
 
 			requireThat(outside, "outside").isEmpty();
+			requireThat(outsideReasons, "outsideReasons").size().isEqualTo(2);
+			requireThat(outsideReasons.getFirst(), "outsideReasons.getFirst()").isEqualTo("CODEX_THREAD_ID is not set");
+			requireThat(outsideReasons.getLast(), "outsideReasons.getLast()").
+				matches("[A-Za-z]+Exception: " + Pattern.quote(file.toString()) + ".*");
 			requireThat(session, "session").isEmpty();
+			requireThat(sessionReasons, "sessionReasons").size().isEqualTo(1);
+			requireThat(sessionReasons.getFirst(), "sessionReasons.getFirst()").
+				matches("[A-Za-z]+Exception: " + Pattern.quote(project.resolve(".cat/sessions").toString()) + ".*");
 			requireThat(error.toString(UTF_8), "error").isEmpty();
 		}
 	}
 
 	/**
 	 * Verifies that when {@code run-part} cannot save the output, a real command's standard output and standard error
-	 * reach the caller's unchanged, the command is not told of a saved output, and the call exits with the command's
-	 * exit status.
+	 * reach the caller's unchanged, the command is not told of a saved output, the output ends with the line that says
+	 * why it was not saved, and the call exits with the command's exit status.
 	 *
 	 * @throws IOException if the temporary files cannot be written
 	 */
@@ -644,7 +667,9 @@ public final class CodexRunPartTest
 			Call call = runPart(command, false, OUTSIDE_PROJECT, Map.of("TMPDIR", file.resolve("temp").toString()));
 
 			requireThat(call.output(), "output").withContext(call.error(), "error").
-				startsWith("out|unset" + EOL);
+				startsWith("out|unset" + EOL).
+				matches("(?s).*\n" + Pattern.quote(NOT_SAVED + "CODEX_THREAD_ID is not set; ") + "[^\n]*" +
+					Pattern.quote(file.toString()) + "[^\n]*]\n");
 			requireThat(call.commandError(), "commandError").isEqualTo("err" + EOL);
 			requireThat(call.error(), "error").isEmpty();
 			requireThat(call.status(), "status").isEqualTo(3);
@@ -653,8 +678,9 @@ public final class CodexRunPartTest
 
 	/**
 	 * Verifies that when {@code run-part} cannot save the output, it copies the command's standard output unchanged
-	 * and ends it with the line {@code [End of output]} on a line of its own: after a standard output that does not
-	 * end with a line feed, a line feed comes first, and a command that writes no standard output gives only that line.
+	 * and ends it with the line {@code [End of output. Not saved: <reasons>]} on a line of its own, with the reasons
+	 * separated by {@code ; }: after a standard output that does not end with a line feed, a line feed comes first, and
+	 * a command that writes no standard output gives only that line.
 	 *
 	 * @throws IOException if the output cannot be copied
 	 */
@@ -664,18 +690,20 @@ public final class CodexRunPartTest
 		ByteArrayOutputStream unfinished = new ByteArrayOutputStream();
 		boolean unfinishedEndsWithLine = ACCESS.copyOutput(new ByteArrayInputStream("a\nb".getBytes(UTF_8)),
 			unfinished);
-		unfinished.write(ACCESS.unsavedEnd(unfinishedEndsWithLine).getBytes(UTF_8));
-		requireThat(unfinished.toString(UTF_8), "unfinished").isEqualTo("a\nb\n" + UNSAVED_END);
+		List<String> reasons = List.of("CODEX_THREAD_ID is not set", "AccessDeniedException: /tmp");
+		String end = NOT_SAVED + "CODEX_THREAD_ID is not set; AccessDeniedException: /tmp]\n";
+		unfinished.write(ACCESS.unsavedEnd(unfinishedEndsWithLine, reasons).getBytes(UTF_8));
+		requireThat(unfinished.toString(UTF_8), "unfinished").isEqualTo("a\nb\n" + end);
 
 		ByteArrayOutputStream finished = new ByteArrayOutputStream();
 		boolean finishedEndsWithLine = ACCESS.copyOutput(new ByteArrayInputStream("a\nb\n".getBytes(UTF_8)), finished);
-		finished.write(ACCESS.unsavedEnd(finishedEndsWithLine).getBytes(UTF_8));
-		requireThat(finished.toString(UTF_8), "finished").isEqualTo("a\nb\n" + UNSAVED_END);
+		finished.write(ACCESS.unsavedEnd(finishedEndsWithLine, reasons).getBytes(UTF_8));
+		requireThat(finished.toString(UTF_8), "finished").isEqualTo("a\nb\n" + end);
 
 		ByteArrayOutputStream empty = new ByteArrayOutputStream();
 		boolean emptyEndsWithLine = ACCESS.copyOutput(new ByteArrayInputStream(new byte[0]), empty);
-		empty.write(ACCESS.unsavedEnd(emptyEndsWithLine).getBytes(UTF_8));
-		requireThat(empty.toString(UTF_8), "empty").isEqualTo(UNSAVED_END);
+		empty.write(ACCESS.unsavedEnd(emptyEndsWithLine, reasons).getBytes(UTF_8));
+		requireThat(empty.toString(UTF_8), "empty").isEqualTo(end);
 	}
 
 	/**
@@ -753,6 +781,315 @@ public final class CodexRunPartTest
 				requireThat(files.toList(), "files").isEmpty();
 			}
 		}
+	}
+
+	/**
+	 * Verifies that the line that ends unsaved output is one line of at most 300 characters: each line feed, carriage
+	 * return and other control character in a reason becomes a space, each reason is trimmed, and reasons too long for
+	 * the line are cut, ending with {@code ...} before the closing bracket.
+	 */
+	@Test
+	public void unsavedEndIsOneBoundedLine()
+	{
+		requireThat(ACCESS.unsavedEnd(true, List.of(" first\nsecond\r\nthird\tend\u0000 ")), "multiLine").
+			isEqualTo(NOT_SAVED + "first second  third end]\n");
+
+		String cut = ACCESS.unsavedEnd(true, List.of("first\nline", "x".repeat(400)));
+		requireThat(cut, "cut").startsWith(NOT_SAVED + "first line; xxx").endsWith("x...]\n").
+			length().isEqualTo(MAXIMUM_UNSAVED_END_LENGTH + 1);
+
+		String fits = "y".repeat(MAXIMUM_UNSAVED_END_LENGTH - NOT_SAVED.length() - 1);
+		requireThat(ACCESS.unsavedEnd(true, List.of(fits)), "fits").isEqualTo(NOT_SAVED + fits + "]\n");
+	}
+
+	/**
+	 * Verifies that a {@code --project} that names a project holding the thread's CAT session directory saves the
+	 * output there when the Codex home holds no {@code sessions} folder, so that no rollout names the project, and that
+	 * the output ends with the line of a saved output's last part.
+	 *
+	 * @throws IOException if the temporary folders cannot be created
+	 */
+	@Test
+	public void projectArgumentSavesWithoutRollout() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = cleanup.add(Files.createTempDirectory("run-part-test-"));
+			Path codexHome = Files.createDirectories(temporary.resolve("codex-home"));
+			Path project = Files.createDirectories(temporary.resolve("project"));
+			Path sessionTemp = project.toAbsolutePath().normalize().resolve(".cat/sessions").resolve(THREAD_ID).
+				resolve("temp");
+			Files.createDirectories(sessionTemp.getParent());
+
+			Call call = runPart(new String[]{"--project", project.toString()}, script("printf 'out\\n'",
+				"Write-Output out"), OUTSIDE_PROJECT, Map.of("TMPDIR", temporary.toString(), "CODEX_THREAD_ID", THREAD_ID,
+				"CODEX_HOME", codexHome.toString()));
+
+			Matcher lastPart = LAST_PART.matcher(call.output());
+			requireThat(lastPart.find(), "lastPart").withContext(call.output(), "output").
+				withContext(call.error(), "error").isTrue();
+			requireThat(call.output(), "output").startsWith("out" + EOL + "[End of ");
+			requireThat(Path.of(lastPart.group("path")).getParent().getParent(), "folder").isEqualTo(sessionTemp);
+			requireThat(call.error(), "error").isEmpty();
+			requireThat(call.status(), "status").isEqualTo(0);
+		}
+	}
+
+	/**
+	 * Verifies that when reading the Codex home's {@code sessions} folder is denied, the output cannot be saved for
+	 * the reason {@code AccessDeniedException: <folder>}, while a {@code --project} that names a project holding the
+	 * thread's CAT session directory saves the output there without reading that folder.
+	 *
+	 * @throws IOException if the temporary folders cannot be created or their permissions cannot be changed
+	 */
+	@Test
+	public void unreadableSessionsFolder() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = cleanup.add(Files.createTempDirectory("run-part-test-"));
+			if (!Files.getFileStore(temporary).supportsFileAttributeView(PosixFileAttributeView.class))
+				throw new SkipException("The file system of " + temporary + " has no POSIX permissions to deny reading");
+			Path project = Files.createDirectories(temporary.resolve("project"));
+			Path sessionTemp = project.toAbsolutePath().normalize().resolve(".cat/sessions").resolve(THREAD_ID).
+				resolve("temp");
+			Files.createDirectories(sessionTemp.getParent());
+			CodexRollouts.write(temporary, THREAD_ID, THREAD_ID, project, project);
+			Path sessions = temporary.resolve("sessions");
+			Map<String, String> environment = Map.of("TMPDIR", temporary.toString(), "CODEX_THREAD_ID", THREAD_ID,
+				"CODEX_HOME", temporary.toString());
+			Files.setPosixFilePermissions(sessions, Set.of());
+			try
+			{
+				requireThat(Files.getPosixFilePermissions(sessions), "permissions").isEmpty();
+				if (Files.isReadable(sessions))
+				{
+					throw new SkipException("The test runs with a privilege that reads " + sessions + " whatever its " +
+						"permissions");
+				}
+				List<String> deniedReasons = new ArrayList<>();
+				Optional<Path> denied = ACCESS.createSavedOutput(environment, new PrintStream(new ByteArrayOutputStream(),
+					true, UTF_8), Yielding.waiting(), GitProjects.IGNORING, null, deniedReasons);
+				List<String> namedReasons = new ArrayList<>();
+				Optional<Path> named = ACCESS.createSavedOutput(environment, new PrintStream(new ByteArrayOutputStream(),
+					true, UTF_8), Yielding.waiting(), GitProjects.IGNORING, project, namedReasons);
+
+				requireThat(denied, "denied").isEmpty();
+				requireThat(ACCESS.unsavedEnd(true, deniedReasons), "deniedEnd").
+					isEqualTo(NOT_SAVED + "AccessDeniedException: " + sessions.toAbsolutePath().normalize() + "]\n");
+				requireThat(named.orElseThrow().getParent().getParent(), "folder").isEqualTo(sessionTemp);
+				requireThat(namedReasons, "namedReasons").isEmpty();
+			}
+			finally
+			{
+				// The cleanup scope can delete the folder only after its owner may list it again
+				Files.setPosixFilePermissions(sessions, PosixFilePermissions.fromString("rwx------"));
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a {@code --project} that does not hold the thread's CAT session directory, because the folder has
+	 * none or the path is a file, is ignored, so that the output is saved in the project that the thread's rollout
+	 * names, with nothing created in the ignored folder.
+	 *
+	 * @throws IOException if the temporary folders cannot be created
+	 */
+	@Test
+	public void refusedProjectUsesRollout() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = cleanup.add(Files.createTempDirectory("run-part-test-"));
+			Path recorded = Files.createDirectories(temporary.resolve("recorded"));
+			Path sessionTemp = recorded.toAbsolutePath().normalize().resolve(".cat/sessions").resolve(THREAD_ID).
+				resolve("temp");
+			Path withoutSession = Files.createDirectories(temporary.resolve("without-session"));
+			Path file = Files.writeString(temporary.resolve("file"), "");
+			CodexRollouts.write(temporary, THREAD_ID, THREAD_ID, recorded, recorded);
+
+			for (Path refused : List.of(withoutSession, file))
+			{
+				List<String> reasons = new ArrayList<>();
+				Optional<Path> saved = ACCESS.createSavedOutput(Map.of("TMPDIR", temporary.toString(),
+					"CODEX_THREAD_ID", THREAD_ID, "CODEX_HOME", temporary.toString()), new PrintStream(
+					new ByteArrayOutputStream(), true, UTF_8), Yielding.waiting(), GitProjects.IGNORING, refused, reasons);
+
+				requireThat(saved.orElseThrow().getParent().getParent(), "folder").isEqualTo(sessionTemp);
+				requireThat(reasons, "reasons").isEmpty();
+			}
+			requireThat(Files.exists(withoutSession.resolve(".cat")), "createdInRefusedProject").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a {@code --project} that does not hold the thread's CAT session directory, because the folder has
+	 * none or the path is a file, gives the first reason why the output is not saved when the thread has no rollout
+	 * either: the reason names the ignored directory, and the rollout lookup's refusal follows it, without a line on
+	 * standard error.
+	 *
+	 * @throws IOException if the temporary folders cannot be created
+	 */
+	@Test
+	public void refusedProjectWithoutRolloutIsReported() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = cleanup.add(Files.createTempDirectory("run-part-test-"));
+			Path withoutSession = Files.createDirectories(temporary.resolve("without-session"));
+			Path file = Files.writeString(temporary.resolve("file"), "");
+			Map<Path, String> refusals = Map.of(
+				withoutSession, withoutSession.resolve(".cat/sessions").resolve(THREAD_ID) + " does not exist",
+				file, file + " is not a folder");
+
+			for (Map.Entry<Path, String> refusal : refusals.entrySet())
+			{
+				List<String> reasons = new ArrayList<>();
+				ByteArrayOutputStream error = new ByteArrayOutputStream();
+				Optional<Path> saved = ACCESS.createSavedOutput(Map.of("TMPDIR", temporary.toString(),
+					"CODEX_THREAD_ID", THREAD_ID, "CODEX_HOME", temporary.toString()), new PrintStream(error, true, UTF_8),
+					Yielding.waiting(), GitProjects.IGNORING, refusal.getKey(), reasons);
+
+				requireThat(saved, "saved").isEmpty();
+				requireThat(reasons, "reasons").size().isEqualTo(2);
+				requireThat(reasons.getFirst(), "reasons.getFirst()").
+					isEqualTo("--project ignored: " + refusal.getValue());
+				requireThat(reasons.getLast(), "reasons.getLast()").startsWith("CAT found no record of ").
+					contains(THREAD_ID);
+				requireThat(error.toString(UTF_8), "error").isEmpty();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a thread whose rollout cannot be found, because the Codex home holds none or more than one, gives
+	 * the rollout lookup's refusal as the reason why the output is not saved, without a line on standard error.
+	 *
+	 * @throws IOException if the temporary folders cannot be created
+	 */
+	@Test
+	public void missingOrRepeatedRolloutIsReported() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = cleanup.add(Files.createTempDirectory("run-part-test-"));
+			Path withoutRollout = Files.createDirectories(temporary.resolve("without-rollout"));
+			Path withTwo = Files.createDirectories(temporary.resolve("with-two"));
+			Path project = Files.createDirectories(temporary.resolve("project"));
+			Path rollout = CodexRollouts.write(withTwo, THREAD_ID, THREAD_ID, project, project);
+			Path other = Files.createDirectories(withTwo.resolve("sessions/2026/11/29")).
+				resolve("rollout-2026-11-29T12-00-00-" + THREAD_ID + ".jsonl");
+			Files.copy(rollout, other);
+			Map<Path, String> refusals = Map.of(
+				withoutRollout, "CAT found no record of ",
+				withTwo, "CAT found more than one record of ");
+
+			for (Map.Entry<Path, String> refusal : refusals.entrySet())
+			{
+				List<String> reasons = new ArrayList<>();
+				ByteArrayOutputStream error = new ByteArrayOutputStream();
+				Optional<Path> saved = ACCESS.createSavedOutput(Map.of("TMPDIR", temporary.toString(),
+					"CODEX_THREAD_ID", THREAD_ID, "CODEX_HOME", refusal.getKey().toString()), new PrintStream(error, true,
+					UTF_8), Yielding.waiting(), GitProjects.IGNORING, null, reasons);
+
+				requireThat(saved, "saved").isEmpty();
+				requireThat(reasons, "reasons").size().isEqualTo(1);
+				requireThat(reasons.getFirst(), "reasons.getFirst()").startsWith(refusal.getValue()).contains(THREAD_ID).
+					contains(refusal.getKey().toAbsolutePath().normalize().toString());
+				requireThat(ACCESS.unsavedEnd(true, reasons), "end").startsWith(NOT_SAVED + refusal.getValue()).
+					endsWith("]\n").length().isLessThanOrEqualTo(MAXIMUM_UNSAVED_END_LENGTH + 1);
+				requireThat(error.toString(UTF_8), "error").isEmpty();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a path that the platform cannot represent, in the Codex home's variable or in {@code --project},
+	 * gives the reason {@code InvalidPathException: <message>}, with the path's control character replaced in the line
+	 * that ends the output, and that a path that the platform represents is the project.
+	 *
+	 * @throws IOException if the temporary folder cannot be created
+	 */
+	@Test
+	public void invalidPathIsReported() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = cleanup.add(Files.createTempDirectory("run-part-test-"));
+			String invalid = "invalid\u0000path";
+			String message = invalidPathMessage(invalid).replace('\u0000', ' ');
+
+			List<String> homeReasons = new ArrayList<>();
+			Optional<Path> saved = ACCESS.createSavedOutput(Map.of("TMPDIR", temporary.toString(), "CODEX_THREAD_ID",
+				THREAD_ID, "CODEX_HOME", invalid), new PrintStream(new ByteArrayOutputStream(), true, UTF_8),
+				Yielding.waiting(), GitProjects.IGNORING, null, homeReasons);
+			List<String> projectReasons = new ArrayList<>();
+			Optional<Path> project = ACCESS.projectArgument(invalid, projectReasons);
+
+			requireThat(saved, "saved").isEmpty();
+			requireThat(ACCESS.unsavedEnd(true, homeReasons), "homeEnd").
+				isEqualTo(NOT_SAVED + "InvalidPathException: " + message + "]\n");
+			requireThat(project, "project").isEmpty();
+			requireThat(ACCESS.unsavedEnd(true, projectReasons), "projectEnd").
+				isEqualTo(NOT_SAVED + "--project ignored: InvalidPathException: " + message + "]\n");
+			requireThat(ACCESS.projectArgument(temporary.toString(), new ArrayList<>()), "valid").
+				isEqualTo(Optional.of(temporary));
+		}
+	}
+
+	/**
+	 * Verifies that an argument that {@code run-part} does not take, a {@code --project} without a directory, and an
+	 * argument after the directory are each reported on a line that names the problem, followed by how to use
+	 * {@code run-part}, with exit status 2 and nothing run or saved.
+	 *
+	 * @throws IOException if the temporary folder cannot be created or listed
+	 */
+	@Test
+	public void unsupportedArgumentIsUsageError() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = cleanup.add(Files.createTempDirectory("run-part-test-"));
+			Map<List<String>, String> problems = Map.of(
+				List.of("--other"), "unknown argument --other",
+				List.of("--project"), "--project needs a directory after it",
+				List.of("--project", " "), "--project needs a directory, but the text after it is blank",
+				List.of("--project", "/work", "extra"), "unexpected argument extra after --project /work");
+
+			for (Map.Entry<List<String>, String> problem : problems.entrySet())
+			{
+				Call call = runPart(problem.getKey().toArray(String[]::new), script("echo ran", "Write-Output ran"),
+					OUTSIDE_PROJECT, Map.of("TMPDIR", temporary.toString()));
+
+				requireThat(call.status(), "status").isEqualTo(2);
+				requireThat(call.output(), "output").isEmpty();
+				requireThat(call.error(), "error").
+					isEqualTo("run-part: " + problem.getValue() + EOL + SHELL.runPartUsage() + EOL);
+			}
+			try (Stream<Path> files = Files.list(temporary))
+			{
+				requireThat(files.toList(), "files").isEmpty();
+			}
+		}
+	}
+
+	/**
+	 * Returns the message of the exception that converting text that names no path on this platform throws.
+	 *
+	 * @param text the text
+	 * @return the message
+	 */
+	private static String invalidPathMessage(String text)
+	{
+		try
+		{
+			Path.of(text);
+		}
+		catch (InvalidPathException e)
+		{
+			return e.getMessage();
+		}
+		throw new AssertionError("The platform accepts the path " + text);
 	}
 
 	/**
@@ -844,7 +1181,7 @@ public final class CodexRunPartTest
 	private static Path savedOutput(Map<String, String> environment, String content) throws IOException
 	{
 		Path saved = ACCESS.createSavedOutput(environment, new PrintStream(new ByteArrayOutputStream(),
-			true, UTF_8), Yielding.waiting(), GitProjects.IGNORING).orElseThrow();
+			true, UTF_8), Yielding.waiting(), GitProjects.IGNORING, null, new ArrayList<>()).orElseThrow();
 		return Files.writeString(saved, content, UTF_8);
 	}
 
@@ -876,12 +1213,27 @@ public final class CodexRunPartTest
 	private static Call runPart(String command, boolean terminal, Path workingDirectory,
 		Map<String, String> environment) throws IOException
 	{
-		return runPart(command, terminal, workingDirectory, READ_PART, OVERRIDES, environment);
+		return runPart(new String[0], command, terminal, workingDirectory, READ_PART, OVERRIDES, environment);
 	}
 
 	/**
-	 * Runs {@code run-part} from a plugin's {@code bin} folder. The command's own standard error, which reaches the
-	 * caller only when {@code run-part} cannot save the output, goes to a file that this call reads back.
+	 * Runs {@code run-part} with arguments, with standard input that is not a terminal.
+	 *
+	 * @param args             the arguments
+	 * @param command          the command on standard input
+	 * @param workingDirectory the folder that the command runs in
+	 * @param environment      the environment
+	 * @return the call's streams and exit status
+	 * @throws IOException if the file of the command's own standard error cannot be created, read or removed
+	 */
+	private static Call runPart(String[] args, String command, Path workingDirectory, Map<String, String> environment)
+		throws IOException
+	{
+		return runPart(args, command, false, workingDirectory, READ_PART, OVERRIDES, environment);
+	}
+
+	/**
+	 * Runs {@code run-part} from a plugin's {@code bin} folder, without arguments.
 	 *
 	 * @param command the command on standard input
 	 * @param terminal {@code true} if standard input is a terminal
@@ -895,13 +1247,33 @@ public final class CodexRunPartTest
 	private static Call runPart(String command, boolean terminal, Path workingDirectory, Path readPart,
 		Path overrides, Map<String, String> environment) throws IOException
 	{
+		return runPart(new String[0], command, terminal, workingDirectory, readPart, overrides, environment);
+	}
+
+	/**
+	 * Runs {@code run-part} from a plugin's {@code bin} folder. The command's own standard error, which reaches the
+	 * caller only when {@code run-part} cannot save the output, goes to a file that this call reads back.
+	 *
+	 * @param args the arguments
+	 * @param command the command on standard input
+	 * @param terminal {@code true} if standard input is a terminal
+	 * @param workingDirectory the folder that the command runs in
+	 * @param readPart the path of the plugin's {@code read-part} launcher
+	 * @param overrides the folder of the programs that the command finds before the caller's {@code PATH}
+	 * @param environment the environment
+	 * @return the call's streams and exit status
+	 * @throws IOException if the file of the command's own standard error cannot be created, read or removed
+	 */
+	private static Call runPart(String[] args, String command, boolean terminal, Path workingDirectory,
+		Path readPart, Path overrides, Map<String, String> environment) throws IOException
+	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path streams = cleanup.add(Files.createTempDirectory("run-part-streams-"));
 			Path commandError = streams.resolve("stderr");
 			ByteArrayOutputStream output = new ByteArrayOutputStream();
 			ByteArrayOutputStream error = new ByteArrayOutputStream();
-			int status = CodexRunPart.run(new String[0], new ByteArrayInputStream(command.getBytes(UTF_8)), terminal,
+			int status = CodexRunPart.run(args, new ByteArrayInputStream(command.getBytes(UTF_8)), terminal,
 				workingDirectory, SHELL, readPart, overrides, environment, output, new PrintStream(error, true, UTF_8),
 				Redirect.to(commandError.toFile()), Yielding.waiting());
 			return new Call(output.toString(UTF_8), error.toString(UTF_8), status, readIfPresent(commandError));

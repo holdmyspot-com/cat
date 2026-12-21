@@ -1,0 +1,3 @@
+service: shipping
+{{setting}}: 12
+log_level: info

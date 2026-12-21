@@ -1,0 +1,2 @@
+release: {{release}}
+log_level: info

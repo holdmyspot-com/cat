@@ -332,7 +332,8 @@ public final class BundledRuleAudienceTest
 				if (platform.isWindows())
 					runPart = "& " + ShellQuoting.powerShell(bin.resolve("run-part.cmd").toString());
 				else
-					runPart = ShellQuoting.posix(bin.resolve("run-part").toString()) + " <<'EOF'";
+					runPart = ShellQuoting.posix(bin.resolve("run-part").toString()) +
+						" --project '${CAT_PROJECT_ROOT}' <<'EOF'";
 				for (String codex : List.of(loader.loadSessionForMainAgent(plugin, null, project, "codex").
 					readingGuidance(), loader.loadForSubagent(plugin, project, "codex", "cat:reviewer")))
 				{

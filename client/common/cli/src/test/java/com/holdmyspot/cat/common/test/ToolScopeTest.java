@@ -13,6 +13,7 @@ import com.holdmyspot.cat.common.fakes.test.TestToolScope;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -210,6 +211,135 @@ public final class ToolScopeTest
 					isEqualTo(project.resolve(".cat/sessions/" + SESSION_ID));
 			}
 			requireThat(Files.exists(home.resolve(".cat/sessions")), "homeSessionsRootExists").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a project that the caller names and that holds the session's CAT session directory is the session's
+	 * project without a record of the session: the directory gets its {@code temp/} folder and its marker, and the
+	 * project's {@code .gitignore} is left alone because the directory already existed.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void namedProjectNeedsNoRecord() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-"));
+			Path home = cleanup.add(Files.createTempDirectory("cat-home-"));
+			Path directory = Files.createDirectories(project.resolve(".cat/sessions/" + SESSION_ID));
+
+			// No record of the session exists, so reading the harness's record would fail
+			try (ToolScope scope = ToolScope.forSession(environment(HARNESS_A, SESSION_ID, home), List.of(HARNESS_A),
+				Yielding.waiting(), GitProjects.NOT_IGNORING))
+			{
+				requireThat(scope.acceptProject(project), "refusal").isEmpty();
+				SessionDirectory session = scope.requireSessionDirectory();
+				requireThat(session.directory(), "directory").isEqualTo(directory.toAbsolutePath().normalize());
+				requireThat(session.temp(), "temp").isDirectory();
+				requireThat(session.marker(), "marker").isRegularFile();
+			}
+			requireThat(Files.exists(project.resolve(".gitignore")), "gitignoreExists").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a project that the caller names is refused, with a reason that names the folder that is missing or
+	 * is not a folder, when it does not hold the session's CAT session directory, that nothing is created in it, and
+	 * that the scope then finds the session's project in the harness's record.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void projectWithoutSessionFolderIsRefused() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path recorded = cleanup.add(Files.createTempDirectory("cat-project-"));
+			Path home = cleanup.add(Files.createTempDirectory("cat-home-"));
+			Path temporary = cleanup.add(Files.createTempDirectory("cat-named-"));
+			SessionRecords.write(HARNESS_A, home.resolve(".harness-a"), SESSION_ID, recorded);
+			// A folder that holds no CAT session directory for the session: the reason names the session's folder
+			Path withoutSession = Files.createDirectories(temporary.resolve("without-session"));
+			Path otherSession = Files.createDirectories(temporary.resolve("other-session"));
+			Files.createDirectories(otherSession.resolve(".cat/sessions/" + OTHER_SESSION_ID));
+			Path sessionIsFile = Files.createDirectories(temporary.resolve("session-is-file"));
+			Files.createDirectories(sessionIsFile.resolve(".cat/sessions"));
+			Files.writeString(sessionIsFile.resolve(".cat/sessions/" + SESSION_ID), "");
+			Map<Path, String> reasons = new LinkedHashMap<>();
+			reasons.put(withoutSession, withoutSession.resolve(".cat/sessions/" + SESSION_ID) + " does not exist");
+			reasons.put(otherSession, otherSession.resolve(".cat/sessions/" + SESSION_ID) + " does not exist");
+			reasons.put(sessionIsFile, sessionIsFile.resolve(".cat/sessions/" + SESSION_ID) + " is not a folder");
+			// A path that is not a folder: the reason names that path
+			Path missing = temporary.resolve("missing");
+			Path file = Files.writeString(temporary.resolve("file"), "");
+			reasons.put(missing, missing + " does not exist");
+			reasons.put(file, file + " is not a folder");
+
+			for (Map.Entry<Path, String> entry : reasons.entrySet())
+			{
+				try (ToolScope scope = ToolScope.forSession(environment(HARNESS_A, SESSION_ID, home), List.of(HARNESS_A),
+					Yielding.waiting(), GitProjects.IGNORING))
+				{
+					requireThat(scope.acceptProject(entry.getKey()), "refusal").isEqualTo(Optional.of(entry.getValue()));
+					requireThat(scope.requireSessionDirectory().projectRoot(), "projectRoot").
+						isEqualTo(recorded.toAbsolutePath().normalize());
+				}
+			}
+			requireThat(Files.exists(withoutSession.resolve(".cat")), "createdInRefusedProject").isFalse();
+			requireThat(Files.exists(otherSession.resolve(".cat/sessions/" + SESSION_ID)), "createdInOtherProject").
+				isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that the home folder that the caller names is refused as the session's project, even when it holds the
+	 * session's CAT session directory, and that the scope then finds the session's project in the harness's record.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void namedHomeFolderIsRefused() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = cleanup.add(Files.createTempDirectory("cat-home-")).toRealPath();
+			Files.createDirectories(home.resolve(".cat/sessions/" + SESSION_ID));
+			Path project = Files.createDirectories(home.resolve("project"));
+			SessionRecords.write(HARNESS_A, home.resolve(".harness-a"), SESSION_ID, project);
+			try (ToolScope scope = ToolScope.forSession(environment(HARNESS_A, SESSION_ID, home), List.of(HARNESS_A),
+				Yielding.waiting(), GitProjects.IGNORING))
+			{
+				requireThat(scope.acceptProject(home).orElseThrow(), "refusal").contains(home.toString()).
+					contains("cannot be a CAT project");
+				requireThat(scope.requireSessionDirectory().directory(), "directory").
+					isEqualTo(project.resolve(".cat/sessions/" + SESSION_ID));
+			}
+			requireThat(Files.exists(home.resolve(".cat/sessions/" + SESSION_ID + "/temp")), "tempInHome").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a project that the caller names is ignored when no session variable is set, so that the scope has
+	 * no CAT session directory.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void namedProjectWithoutSessionIsIgnored() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-"));
+			Path home = cleanup.add(Files.createTempDirectory("cat-home-"));
+			Files.createDirectories(project.resolve(".cat/sessions/" + SESSION_ID));
+			try (ToolScope scope = ToolScope.forSession(Map.of("HOME", home.toString(), "USERPROFILE", home.toString()),
+				List.of(HARNESS_A), Yielding.waiting(), GitProjects.IGNORING))
+			{
+				requireThat(scope.acceptProject(project), "refusal").isEmpty();
+				requireThat(scope.sessionDirectory(), "sessionDirectory").isEmpty();
+			}
 		}
 	}
 

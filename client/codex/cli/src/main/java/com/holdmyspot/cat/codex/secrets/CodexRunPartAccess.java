@@ -10,6 +10,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -19,18 +20,31 @@ import java.util.Optional;
 public interface CodexRunPartAccess
 {
 	/**
+	 * Returns the project that the text after {@code --project} names.
+	 *
+	 * @param argument       the text after {@code --project}
+	 * @param unsavedReasons receives the reason why the text names no path on this platform, which is the first
+	 *                       reason why the output cannot be saved if it then cannot be saved
+	 * @return the project, or an empty {@code Optional} if the text names no path on this platform
+	 */
+	Optional<Path> projectArgument(String argument, List<String> unsavedReasons);
+
+	/**
 	 * Creates the empty file that saves a command's output, in a new folder of its own.
 	 *
-	 * @param environment      the environment of the JVM
-	 * @param error            receives the notice about the project's {@code .gitignore} when creating the CAT
-	 *                         session directory changed that file or could not
-	 * @param waiting          how the command waits between the attempts of a retried operation
-	 * @param git              answers what Git ignores in the project, asked only when this call creates the CAT
-	 *                         session directory
+	 * @param environment    the environment of the JVM
+	 * @param error          receives the notice about the project's {@code .gitignore} when creating the CAT
+	 *                       session directory changed that file or could not
+	 * @param waiting        how the command waits between the attempts of a retried operation
+	 * @param git            answers what Git ignores in the project, asked only when this call creates the CAT
+	 *                       session directory
+	 * @param project        the project that {@code --project} names, or null when the call names none
+	 * @param unsavedReasons receives each reason why the file cannot be created, after the reasons that it already
+	 *                       holds; this call adds nothing when it creates the file
 	 * @return the file, or an empty {@code Optional} if the folder or the file cannot be created
 	 */
 	Optional<Path> createSavedOutput(Map<String, String> environment, PrintStream error,
-		Waiting waiting, SessionIgnore.GitQueries git);
+		Waiting waiting, SessionIgnore.GitQueries git, Path project, List<String> unsavedReasons);
 
 	/**
 	 * Returns the command that the shell runs.
@@ -73,7 +87,9 @@ public interface CodexRunPartAccess
 	 * Returns the text that ends the standard output of {@code run-part} when it cannot save the output.
 	 *
 	 * @param endsWithLine {@code true} if the command's standard output is empty or ends with a line feed
-	 * @return the line {@code [End of output]}, after a line feed if {@code endsWithLine} is {@code false}
+	 * @param reasons      the reasons why the output was not saved, at least one
+	 * @return the line {@code [End of output. Not saved: <reasons>]}, with the reasons separated by {@code ; }, after a
+	 *   line feed if {@code endsWithLine} is {@code false}
 	 */
-	String unsavedEnd(boolean endsWithLine);
+	String unsavedEnd(boolean endsWithLine, List<String> reasons);
 }

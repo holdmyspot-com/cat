@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,6 +18,10 @@ import java.util.Optional;
  * the user's home folder or contains it, which {@link HomeProject} refuses as a CAT project, the scope refuses to open
  * the session's directory. When the harness has no usable record of the session, the scope refuses and names the
  * session and the store that it checked.
+ * <p>
+ * A tool's caller may name the project instead ({@link #acceptProject(Path)}). The scope takes that project, without
+ * reading the record, only when it already holds the session's CAT session directory, which the harness's session
+ * start creates, and is not refused as a CAT project.
  */
 public abstract class AbstractToolScope extends AbstractJvmScope implements ToolScope
 {
@@ -90,20 +95,80 @@ public abstract class AbstractToolScope extends AbstractJvmScope implements Tool
 		ensureOpen();
 		if (sessionDirectory != null)
 			return Optional.of(sessionDirectory);
+		SessionHarness harness = namingHarness();
+		if (harness == null)
+			return Optional.empty();
+		String sessionId = environment.get(harness.sessionVariable()).strip();
+		Path configurationDirectory = harness.configurationDirectory(environment, Platform.current().homeVariable());
+		SessionProject session = SessionProject.resolve(harness, sessionId, configurationDirectory, json());
+		requireUsableProject(session.project());
+		sessionDirectory = SessionDirectory.open(session.project(), sessionId, harness, configurationDirectory,
+			clock().instant(), json(), git);
+		return Optional.of(sessionDirectory);
+	}
+
+	@Override
+	public Optional<String> acceptProject(Path project) throws IOException
+	{
+		requireThat(project, "project").isNotNull();
+		ensureOpen();
+		if (sessionDirectory != null)
+			throw new IllegalStateException("The session directory was already found: " + sessionDirectory.directory());
+		SessionHarness harness = namingHarness();
+		if (harness == null)
+			return Optional.empty();
+		String sessionId = environment.get(harness.sessionVariable()).strip();
+		Path absoluteProject = project.toAbsolutePath().normalize();
+		Optional<String> notFolder = notFolder(absoluteProject);
+		if (notFolder.isPresent())
+			return notFolder;
+		Path directory = SessionDirectory.resolve(absoluteProject, sessionId, json()).directory();
+		notFolder = notFolder(directory);
+		if (notFolder.isPresent())
+			return notFolder;
+		String home = environment.get(Platform.current().homeVariable());
+		if (home != null && !home.isBlank())
+		{
+			Optional<String> refusal = HomeProject.refusal(absoluteProject, Path.of(home));
+			if (refusal.isPresent())
+				return refusal;
+		}
+		Path configurationDirectory = harness.configurationDirectory(environment, Platform.current().homeVariable());
+		sessionDirectory = SessionDirectory.open(absoluteProject, sessionId, harness, configurationDirectory,
+			clock().instant(), json(), git);
+		return Optional.empty();
+	}
+
+	/**
+	 * Returns the first harness whose session variable is set.
+	 *
+	 * @return the harness, or null if no harness's session variable is set to text that is not blank
+	 */
+	private SessionHarness namingHarness()
+	{
 		for (SessionHarness harness : harnesses)
 		{
 			String sessionId = environment.get(harness.sessionVariable());
-			if (sessionId == null || sessionId.isBlank())
-				continue;
-			Path configurationDirectory = harness.configurationDirectory(environment,
-				Platform.current().homeVariable());
-			SessionProject session = SessionProject.resolve(harness, sessionId.strip(), configurationDirectory, json());
-			requireUsableProject(session.project());
-			sessionDirectory = SessionDirectory.open(session.project(), sessionId.strip(), harness,
-				configurationDirectory, clock().instant(), json(), git);
-			return Optional.of(sessionDirectory);
+			if (sessionId != null && !sessionId.isBlank())
+				return harness;
 		}
-		return Optional.empty();
+		return null;
+	}
+
+	/**
+	 * Returns why a path is not an existing folder.
+	 *
+	 * @param path an absolute path
+	 * @return {@code <path> does not exist} or {@code <path> is not a folder}; or empty if the path is an existing
+	 *   folder
+	 */
+	private static Optional<String> notFolder(Path path)
+	{
+		if (Files.isDirectory(path))
+			return Optional.empty();
+		if (Files.notExists(path))
+			return Optional.of(path + " does not exist");
+		return Optional.of(path + " is not a folder");
 	}
 
 	@Override

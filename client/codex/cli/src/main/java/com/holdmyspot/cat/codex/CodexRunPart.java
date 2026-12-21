@@ -30,19 +30,22 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.StringJoiner;
 import java.util.concurrent.TimeUnit;
 
 /**
  * Saves the output of a command in a new file, then prints that file's first part the way {@code read-part} prints a
  * file: the part ends with the command that prints the next part.
  * <p>
- * Usage: {@code run-part <<'EOF'}, then the shell command on the lines that follow, as it would be written without
- * {@code run-part}, then {@code EOF}. On Windows, the command is a PowerShell here-string piped to {@code run-part}: a
- * {@code @'} line, the command, then a {@code '@ | run-part} line. A byte-order mark at the very start of the
+ * Usage: {@code run-part [--project <directory>] <<'EOF'}, then the shell command on the lines that follow, as it would
+ * be written without {@code run-part}, then {@code EOF}. On Windows, the command is a PowerShell here-string piped to
+ * {@code run-part}: a {@code @'} line, the command, then a {@code '@ | run-part [--project <directory>]} line. A
+ * byte-order mark at the very start of the
  * command, which Windows PowerShell 5.1 adds to the text that it pipes, is ignored. It runs the command in the
  * shell that Codex runs commands in, {@code bash} or PowerShell, and saves what it writes to standard output and
  * standard error. It saves the command's exit status in {@code <file>.exit-status}, so that whichever call prints
@@ -51,14 +54,18 @@ import java.util.concurrent.TimeUnit;
  * While a saved command is running, {@code run-part} may print complete first-page lines as they arrive. If a later
  * byte makes the output binary, the final binary-file refusal cannot retract those already printed lines.
  * The output stays inside the project: in a Codex thread, which names its ID in {@code CODEX_THREAD_ID}, it is saved
- * in the temporary folder of the thread's CAT session directory (see {@link SessionDirectory}) in the project
- * that the thread's rollout names, whatever folder the command runs in. Without
- * {@code CODEX_THREAD_ID}, it is saved in the folder that {@link #fallbackFolder(Map)} returns. When the folder or
- * the file that would save the output cannot be created, as in a read-only sandbox, {@code run-part} runs the command
- * as it would run without {@code run-part}: the output is neither saved nor limited, its standard output and standard
- * error reach those of {@code run-part} unchanged, and it exits with the command's exit status. Its only line of its
- * own is {@code [End of output]}, which ends its standard output on a line of its own, so that the agent can tell the
- * command's last line from the line that ends a part.
+ * in the temporary folder of the thread's CAT session directory (see {@link SessionDirectory}), whatever folder the
+ * command runs in. That directory is in the project that {@code --project} names when the project already holds it
+ * (see {@link ToolScope#acceptProject(Path)}), without reading Codex's session records, and otherwise in the project
+ * that the thread's rollout names. Without {@code CODEX_THREAD_ID}, it is saved in the folder that
+ * {@link #fallbackFolder(Map)} returns. When the folder or the file that would save the output cannot be created, as
+ * in a read-only sandbox, {@code run-part} runs the command as it would run without {@code run-part}: the output is
+ * neither saved nor limited, its standard output and standard error reach those of {@code run-part} unchanged, and it
+ * exits with the command's exit status. Its only line of its own is
+ * {@code [End of output. Not saved: <reasons>]}, which ends its standard output on a line of its own, so that the
+ * agent can tell the command's last line from the line that ends a part. Its reasons say why the output was not
+ * saved, such as the refusal of the rollout lookup or the exception that creating the folder threw, on that one line
+ * of at most {@value #MAXIMUM_UNSAVED_END_LENGTH} characters.
  * <p>
  * The command receives the saved output's path in {@code CAT_RUN_PART_OUTPUT} and, in {@code bash}, finds the
  * plugin's {@code bin/run-part-overrides} folder first on its {@code PATH}. A program in that folder, such as
@@ -75,10 +82,17 @@ public final class CodexRunPart
 		CodexRunPartSecrets.setCodexRunPartAccess(new CodexRunPartAccess()
 		{
 			@Override
-			public Optional<Path> createSavedOutput(Map<String, String> environment,
-				PrintStream error, Waiting waiting, SessionIgnore.GitQueries git)
+			public Optional<Path> projectArgument(String argument, List<String> unsavedReasons)
 			{
-				return CodexRunPart.createSavedOutput(environment, error, waiting, git);
+				return CodexRunPart.projectArgument(argument, unsavedReasons);
+			}
+
+			@Override
+			public Optional<Path> createSavedOutput(Map<String, String> environment,
+				PrintStream error, Waiting waiting, SessionIgnore.GitQueries git, Path project,
+				List<String> unsavedReasons)
+			{
+				return CodexRunPart.createSavedOutput(environment, error, waiting, git, project, unsavedReasons);
 			}
 
 			@Override
@@ -101,9 +115,9 @@ public final class CodexRunPart
 			}
 
 			@Override
-			public String unsavedEnd(boolean endsWithLine)
+			public String unsavedEnd(boolean endsWithLine, List<String> reasons)
 			{
-				return CodexRunPart.unsavedEnd(endsWithLine);
+				return CodexRunPart.unsavedEnd(endsWithLine, reasons);
 			}
 		});
 	}
@@ -130,10 +144,25 @@ public final class CodexRunPart
 	 */
 	static final String EXIT_STATUS_SUFFIX = ".exit-status";
 	/**
-	 * The line that ends the standard output of {@code run-part} when it cannot save the output. It is the line that
-	 * ends a saved output's last part without the saved file's path and the clause that says the file was deleted.
+	 * The start of the line that ends the standard output of {@code run-part} when it cannot save the output, which the
+	 * reasons and a closing bracket follow. It starts as the line that ends a saved output's last part does, with
+	 * {@code output} in place of the saved file's path.
 	 */
-	static final String UNSAVED_END = "[End of output]";
+	static final String UNSAVED_END_START = "[End of output. Not saved: ";
+	/**
+	 * The largest number of characters, counted as Java {@code char} values, of the line that ends the standard output
+	 * of {@code run-part} when it cannot save the output, without its line feed. It keeps that line short however long
+	 * the reasons are, such as a refusal that lists several rollouts.
+	 */
+	static final int MAXIMUM_UNSAVED_END_LENGTH = 300;
+	/**
+	 * The text that ends reasons that were cut to fit the line that ends unsaved output.
+	 */
+	private static final String CUT_REASONS_END = "...";
+	/**
+	 * The option that names the session's project.
+	 */
+	private static final String PROJECT_OPTION = "--project";
 	/**
 	 * The folder, in the runtime image, of the programs that the command finds before the caller's {@code PATH}.
 	 */
@@ -142,7 +171,7 @@ public final class CodexRunPart
 	/**
 	 * Runs {@code run-part}.
 	 *
-	 * @param args a non-null empty command-line argument array
+	 * @param args the command-line arguments: none, or {@code --project} and the session's project
 	 * @throws NullPointerException if {@code args} is null
 	 */
 	public static void main(String[] args)
@@ -163,10 +192,14 @@ public final class CodexRunPart
 	 * Runs a command, saves its output and exit status, then prints the output's first part. When the folder or the
 	 * file that would save the output cannot be created, as in a read-only sandbox, it runs the command as it would
 	 * run without {@code run-part} instead: the command's standard output goes to {@code output} and its standard error
-	 * to {@code commandError}, unsaved and unchanged, then {@code output} receives the line {@code [End of output]},
-	 * after a line feed if the standard output does not end with one.
+	 * to {@code commandError}, unsaved and unchanged, then {@code output} receives the line
+	 * {@code [End of output. Not saved: <reasons>]}, after a line feed if the standard output does not end with one.
+	 * Arguments that {@code run-part} does not take are a usage error: {@code error} receives a line that names the
+	 * problem, then the usage, and nothing runs.
 	 *
-	 * @param args a non-null empty command-line argument array
+	 * @param args the command-line arguments: none, or {@code --project} and the session's project, which may be
+	 *   relative to {@code workingDirectory}; the output is saved in the project's CAT session directory of the Codex
+	 *   thread when the project already holds that directory
 	 * @param input the command
 	 * @param terminal {@code true} if {@code input} is a terminal, which holds no command
 	 * @param workingDirectory the folder that the command runs in
@@ -204,10 +237,17 @@ public final class CodexRunPart
 		requireThat(error, "error").isNotNull();
 		requireThat(commandError, "commandError").isNotNull();
 		requireThat(waiting, "waiting").isNotNull();
+		Optional<String> problem = argumentProblem(args);
+		if (problem.isPresent())
+		{
+			error.println("run-part: " + problem.get());
+			error.println(shell.runPartUsage());
+			return 2;
+		}
 		try
 		{
 			String command = "";
-			if (args.length == 0 && !terminal)
+			if (!terminal)
 			{
 				command = new String(input.readAllBytes(), UTF_8);
 				if (command.startsWith(BYTE_ORDER_MARK))
@@ -218,13 +258,18 @@ public final class CodexRunPart
 				error.println(shell.runPartUsage());
 				return 2;
 			}
-			Optional<Path> saved = createSavedOutput(environment, error, waiting, SessionIgnore.GIT_PROCESS);
+			List<String> unsavedReasons = new ArrayList<>();
+			Path project = null;
+			if (args.length == 2)
+				project = projectArgument(args[1], unsavedReasons).map(workingDirectory::resolve).orElse(null);
+			Optional<Path> saved = createSavedOutput(environment, error, waiting, SessionIgnore.GIT_PROCESS, project,
+				unsavedReasons);
 			if (saved.isEmpty())
 			{
 				ProcessBuilder builder = commandBuilder(commandToRun(command, shell, false), workingDirectory, shell,
 					overrides, environment).
 					redirectError(commandError);
-				return runUnsaved(builder, output);
+				return runUnsaved(builder, output, unsavedReasons);
 			}
 			ProcessBuilder builder = commandBuilder(commandToRun(command, shell, true), workingDirectory, shell,
 				overrides, environment).
@@ -256,6 +301,60 @@ public final class CodexRunPart
 	}
 
 	/**
+	 * Returns what is wrong with the command-line arguments.
+	 *
+	 * @param args the command-line arguments: none, or {@code --project} and a directory
+	 * @return the problem, which names the argument that {@code run-part} does not take; or empty if {@code run-part}
+	 *   takes the arguments
+	 */
+	private static Optional<String> argumentProblem(String[] args)
+	{
+		if (args.length == 0)
+			return Optional.empty();
+		if (!args[0].equals(PROJECT_OPTION))
+			return Optional.of("unknown argument " + args[0]);
+		if (args.length == 1)
+			return Optional.of(PROJECT_OPTION + " needs a directory after it");
+		if (args[1].isBlank())
+			return Optional.of(PROJECT_OPTION + " needs a directory, but the text after it is blank");
+		if (args.length > 2)
+			return Optional.of("unexpected argument " + args[2] + " after " + PROJECT_OPTION + " " + args[1]);
+		return Optional.empty();
+	}
+
+	/**
+	 * Returns the project that the text after {@code --project} names.
+	 *
+	 * @param argument the text after {@code --project}
+	 * @param unsavedReasons receives the reason why the text names no path on this platform, which is the first reason
+	 *   why the output cannot be saved if it then cannot be saved
+	 * @return the project, or an empty {@code Optional} if the text names no path on this platform
+	 */
+	private static Optional<Path> projectArgument(String argument, List<String> unsavedReasons)
+	{
+		try
+		{
+			return Optional.of(Path.of(argument));
+		}
+		catch (InvalidPathException e)
+		{
+			unsavedReasons.add(PROJECT_OPTION + " ignored: " + exceptionReason(e));
+			return Optional.empty();
+		}
+	}
+
+	/**
+	 * Returns the reason that an exception gives why the output cannot be saved.
+	 *
+	 * @param exception the exception
+	 * @return the exception's simple class name, a colon, a space and its message
+	 */
+	private static String exceptionReason(Exception exception)
+	{
+		return exception.getClass().getSimpleName() + ": " + exception.getMessage();
+	}
+
+	/**
 	 * Creates the empty file that saves the command's output, in a new folder of its own.
 	 *
 	 * @param environment the environment of the JVM
@@ -263,28 +362,34 @@ public final class CodexRunPart
 	 *   changed that file or could not
 	 * @param waiting how the command waits between the attempts of a retried operation
 	 * @param git answers what Git ignores in the project, asked only when this call creates the CAT session directory
+	 * @param project the project that {@code --project} names, or null when the call names none
+	 * @param unsavedReasons receives each reason why the file cannot be created, after the reasons that it already
+	 *   holds; this call adds nothing when it creates the file
 	 * @return the file, or an empty {@code Optional} if the folder or the file cannot be created, as in a read-only
 	 *   sandbox
 	 */
 	private static Optional<Path> createSavedOutput(Map<String, String> environment, PrintStream error,
-		Waiting waiting, SessionIgnore.GitQueries git)
+		Waiting waiting, SessionIgnore.GitQueries git, Path project, List<String> unsavedReasons)
 	{
+		// Why the folder is where it is, such as a refused --project, matters only if the output then cannot be saved
+		List<String> reasons = new ArrayList<>();
 		try
 		{
-			Path folder = Files.createTempDirectory(outputFolder(environment, error, waiting, git),
+			Path folder = Files.createTempDirectory(outputFolder(environment, error, waiting, git, project, reasons),
 				FOLDER_PREFIX);
 			return Optional.of(Files.createFile(folder.resolve(SAVED_OUTPUT)));
 		}
 		catch (SessionRecordException e)
 		{
 			// The refusal names the thread and the store; the command still runs, its output unsaved
-			error.println("run-part: " + e.getMessage());
-			return Optional.empty();
+			reasons.add(e.getMessage());
 		}
-		catch (IOException | InvalidPathException _)
+		catch (IOException | InvalidPathException e)
 		{
-			return Optional.empty();
+			reasons.add(exceptionReason(e));
 		}
+		unsavedReasons.addAll(reasons);
+		return Optional.empty();
 	}
 
 	/**
@@ -415,16 +520,17 @@ public final class CodexRunPart
 
 	/**
 	 * Runs a command whose output cannot be saved, without input, copies its standard output as it arrives, then ends
-	 * it with the line {@code [End of output]} on a line of its own.
+	 * it with the line {@code [End of output. Not saved: <reasons>]} on a line of its own.
 	 *
 	 * @param builder the process builder of the command, whose standard output is a pipe
 	 * @param output receives the command's standard output, then the line
+	 * @param reasons the reasons why the output was not saved, at least one
 	 * @return the command's exit status
 	 * @throws IOException if the command cannot be started or its output cannot be copied
 	 * @throws InterruptedException if the thread is interrupted while the command runs
 	 */
-	private static int runUnsaved(ProcessBuilder builder, OutputStream output) throws IOException,
-		InterruptedException
+	private static int runUnsaved(ProcessBuilder builder, OutputStream output, List<String> reasons)
+		throws IOException, InterruptedException
 	{
 		try (Process process = builder.start())
 		{
@@ -436,7 +542,7 @@ public final class CodexRunPart
 				endsWithLine = copyOutput(commandOutput, output);
 			}
 			int status = process.waitFor();
-			output.write(unsavedEnd(endsWithLine).getBytes(UTF_8));
+			output.write(unsavedEnd(endsWithLine, reasons).getBytes(UTF_8));
 			output.flush();
 			return status;
 		}
@@ -465,18 +571,60 @@ public final class CodexRunPart
 
 	/**
 	 * Returns the text that ends the standard output of {@code run-part} when it cannot save the output: the line
-	 * {@code [End of output]} on a line of its own. The line ends with {@code \n} on every platform, as do the lines
-	 * that {@code read-part} adds to a part.
+	 * {@code [End of output. Not saved: <reasons>]} on a line of its own, with the reasons separated by {@code ; }. Each
+	 * line break and other control character in a reason becomes a space, and each reason is trimmed, so that the
+	 * reasons fit on the one line. When the line would be longer than {@link #MAXIMUM_UNSAVED_END_LENGTH} characters,
+	 * the reasons are cut to fit and end with {@code ...}. The line ends with {@code \n} on every platform, as do the
+	 * lines that {@code read-part} adds to a part.
 	 *
 	 * @param endsWithLine {@code true} if the command's standard output is empty or ends with a line feed
+	 * @param reasons the reasons why the output was not saved, at least one
 	 * @return the line, after a line feed if {@code endsWithLine} is {@code false}
 	 */
-	private static String unsavedEnd(boolean endsWithLine)
+	private static String unsavedEnd(boolean endsWithLine, List<String> reasons)
 	{
-		String end = UNSAVED_END + "\n";
+		assert !reasons.isEmpty() : "reasons is empty";
+		StringJoiner joined = new StringJoiner("; ");
+		for (String reason : reasons)
+			joined.add(oneLine(reason));
+		String text = joined.toString();
+		int room = MAXIMUM_UNSAVED_END_LENGTH - UNSAVED_END_START.length() - "]".length();
+		if (text.length() > room)
+		{
+			int cut = room - CUT_REASONS_END.length();
+			// A cut between the two halves of a surrogate pair would leave half of a character
+			if (Character.isHighSurrogate(text.charAt(cut - 1)))
+				--cut;
+			text = text.substring(0, cut) + CUT_REASONS_END;
+		}
+		String end = UNSAVED_END_START + text + "]\n";
 		if (!endsWithLine)
 			end = "\n" + end;
 		return end;
+	}
+
+	/**
+	 * Returns a reason as one line.
+	 *
+	 * @param reason a reason why the output was not saved
+	 * @return the reason with each control character, line separator and paragraph separator replaced by a space,
+	 *   without leading or trailing white space
+	 */
+	private static String oneLine(String reason)
+	{
+		StringBuilder line = new StringBuilder(reason.length());
+		for (int i = 0; i < reason.length(); ++i)
+		{
+			char character = reason.charAt(i);
+			int type = Character.getType(character);
+			boolean breaksLine = Character.isISOControl(character) || type == Character.LINE_SEPARATOR ||
+				type == Character.PARAGRAPH_SEPARATOR;
+			if (breaksLine)
+				line.append(' ');
+			else
+				line.append(character);
+		}
+		return line.toString().strip();
 	}
 
 	/**
@@ -626,23 +774,33 @@ public final class CodexRunPart
 	 *   changed that file or could not
 	 * @param waiting how the command waits between the attempts of a retried operation
 	 * @param git answers what Git ignores in the project, asked only when this call creates the CAT session directory
-	 * @return the temporary folder of the Codex thread's CAT session directory in the project that the thread's
-	 *   rollout names; without {@code CODEX_THREAD_ID}, the folder that {@link #fallbackFolder(Map)} returns
+	 * @param project the project that {@code --project} names, or null when the call names none
+	 * @param reasons receives why the folder is not the one that {@code project} names, or why it is the folder that
+	 *   {@link #fallbackFolder(Map)} returns, in case the output then cannot be saved
+	 * @return the temporary folder of the Codex thread's CAT session directory in {@code project} when it holds that
+	 *   directory, and otherwise in the project that the thread's rollout names; without {@code CODEX_THREAD_ID}, the
+	 *   folder that {@link #fallbackFolder(Map)} returns
 	 * @throws SessionRecordException if the thread has no usable rollout
 	 * @throws IOException if {@code CODEX_THREAD_ID} is not a UUID in canonical form, if neither {@code CODEX_HOME} nor
 	 *   the home directory's variable is set, or if the CAT session directory cannot be created
 	 */
 	private static Path outputFolder(Map<String, String> environment, PrintStream error, Waiting waiting,
-		SessionIgnore.GitQueries git) throws IOException
+		SessionIgnore.GitQueries git, Path project, List<String> reasons) throws IOException
 	{
 		try (ToolScope scope = ToolScope.forSession(environment, List.of(CodexSessionHarness.HARNESS), waiting, git))
 		{
+			if (project != null)
+			{
+				Optional<String> refusal = scope.acceptProject(project);
+				refusal.ifPresent(reason -> reasons.add(PROJECT_OPTION + " ignored: " + reason));
+			}
 			Optional<SessionDirectory> session = scope.sessionDirectory();
 			if (session.isPresent())
 			{
 				session.get().ignoreNotice().ifPresent(notice -> error.println(notice.forAgent()));
 				return session.get().temp();
 			}
+			reasons.add(scope.missingSession());
 			return scope.temporaryDirectory();
 		}
 	}

@@ -32,8 +32,9 @@ import tools.jackson.databind.json.JsonMapper;
  * the saved output. A cut result that does not end with a part's closing line names the agent's command instead. The
  * hook deletes nothing after a cut, so that the command still finds the saved output.
  * <p>
- * A result that ends with the line {@code [End of output]} comes from a {@code run-part} that could not save the
- * output. Codex cuts such a result when it is longer than Codex's own limit, whether or not the agent set
+ * A result that ends with a line that starts with {@code [End of output. Not saved:} and ends with {@code ]}, or with
+ * the line {@code [End of output]}, comes from a {@code run-part} that could not save the output. Codex cuts such a
+ * result when it is longer than Codex's own limit, whether or not the agent set
  * {@code max_output_tokens}, and no saved file holds the lines that it removed, so the hook passes the result
  * unchanged, cut or not, and deletes nothing.
  * <p>
@@ -63,10 +64,12 @@ public final class CodexPostToolUseHook
 	private static final Pattern LAST_PART = Pattern.compile("(?:\\A|\n)\\[End of (?<path>[^\n]+)\\. The file was " +
 		"deleted]\\s*\\z");
 	/**
-	 * The line that ends the output of a {@code run-part} that could not save the output.
+	 * The line that ends the output of a {@code run-part} that could not save the output:
+	 * {@code [End of output. Not saved: <reasons>]}, or {@code [End of output]}, which earlier releases printed and
+	 * which a result can still end with while a session's {@code run-part} is from such a release.
 	 */
-	private static final Pattern UNSAVED_END = Pattern.compile("(?:\\A|\n)" + Pattern.quote(CodexRunPart.UNSAVED_END) +
-		"\\s*\\z");
+	private static final Pattern UNSAVED_END = Pattern.compile("(?:\\A|\n)(?:" + Pattern.quote("[End of output]") +
+		"|" + Pattern.quote(CodexRunPart.UNSAVED_END_START) + "[^\n]*])\\s*\\z");
 	/**
 	 * The program that a command runs, and the folder that holds both programs. The program's path may be quoted, in
 	 * which case it may hold spaces, and on Windows it ends with {@code .cmd}.

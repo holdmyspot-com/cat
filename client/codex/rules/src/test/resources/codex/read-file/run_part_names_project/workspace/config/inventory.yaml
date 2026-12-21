@@ -1,0 +1,2 @@
+service: inventory
+log_level: warn
