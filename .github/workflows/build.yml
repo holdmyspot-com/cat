@@ -162,16 +162,43 @@ jobs:
       # that plugin has no POSIX launchers, and codex-plugin-launchers-windows.bats runs that plugin's batch launchers
       # from PowerShell. A Windows installation's installer launchers are PowerShell scripts, which
       # installer-launcher-windows.bats tests in place of installer-launcher.bats and its POSIX launchers.
-      # Git Bash on Windows has no GNU parallel, which bats --jobs needs, so these files run serially.
+      # Git Bash on Windows has no GNU parallel, which bats --jobs needs, so these files run as concurrent bats
+      # processes, one per file, each with its own log and temporary folder. The step prints the logs in the order below,
+      # each under the name of its file, and fails when any process fails.
       - name: Verify bootstrap boundaries on Windows
         if: runner.os == 'Windows'
-        run: >-
-          bats client/common/distribution/src/test/bats/bootstrap-common.bats
-          client/common/distribution/src/test/bats/bootstrap-claude.bats
-          client/common/distribution/src/test/bats/bootstrap-codex.bats
-          client/common/distribution/src/test/bats/bootstrap-windows.bats
-          client/common/distribution/src/test/bats/codex-plugin-launchers-windows.bats
-          client/common/distribution/src/test/bats/installer-launcher-windows.bats
+        run: |
+          files=(
+            client/common/distribution/src/test/bats/bootstrap-common.bats
+            client/common/distribution/src/test/bats/bootstrap-claude.bats
+            client/common/distribution/src/test/bats/bootstrap-codex.bats
+            client/common/distribution/src/test/bats/bootstrap-windows.bats
+            client/common/distribution/src/test/bats/codex-plugin-launchers-windows.bats
+            client/common/distribution/src/test/bats/installer-launcher-windows.bats
+          )
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "${work:?}"' EXIT
+          pids=()
+          for i in "${!files[@]}"; do
+            mkdir "$work/tmp-$i"
+            TMPDIR="$work/tmp-$i" bats "${files[$i]}" > "$work/log-$i.txt" 2>&1 &
+            pids+=("$!")
+          done
+          statuses=()
+          failed=0
+          for i in "${!files[@]}"; do
+            status=0
+            wait "${pids[$i]}" || status=$?
+            statuses+=("$status")
+            if [[ "$status" -ne 0 ]]; then
+              failed=1
+            fi
+          done
+          for i in "${!files[@]}"; do
+            echo "=== ${files[$i]} (exit status ${statuses[$i]}) ==="
+            cat "$work/log-$i.txt"
+          done
+          exit "$failed"
       - name: Verify native release checksums
         if: steps.release-key.outputs.public-key != '' && runner.os != 'macOS'
         working-directory: client/common/distribution/target/release
