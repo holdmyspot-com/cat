@@ -216,7 +216,7 @@ public final class SandboxProbeTest
 	 * @throws IOException          if the process cannot be closed
 	 * @throws InterruptedException if a wait is interrupted
 	 */
-	@Test
+	@Test(timeOut = 10_000)
 	public void keepsOutputWhilePipeStaysOpen() throws IOException, InterruptedException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories();
@@ -250,7 +250,7 @@ public final class SandboxProbeTest
 	 * @throws IOException          if the process cannot be closed
 	 * @throws InterruptedException if a wait is interrupted
 	 */
-	@Test
+	@Test(timeOut = 10_000)
 	public void stopsReadingProgramThatSurvivesItsStop() throws IOException, InterruptedException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories();

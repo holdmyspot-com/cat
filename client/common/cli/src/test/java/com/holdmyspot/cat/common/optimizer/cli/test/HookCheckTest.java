@@ -18,6 +18,10 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import org.testng.SkipException;
 import org.testng.annotations.Test;
@@ -92,6 +96,55 @@ public final class HookCheckTest
 				directory.resolve("home"), directory);
 
 			requireThat(EscapedWriter.foundPipeClosed(writer), "pipeClosed").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that the comparison ends although the JDK's drain of an exited hook's output, which does not end while a
+	 * process outside the process tree keeps writing, started before the comparison read that output.
+	 *
+	 * @throws IOException          if a fixture cannot be written
+	 * @throws InterruptedException if the wait for the comparison is interrupted
+	 * @throws ExecutionException   if the comparison fails
+	 * @throws TimeoutException     if the comparison does not end
+	 */
+	@Test(timeOut = 10_000)
+	public void endsWhileDrainHoldsHookOutput()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			FakeHarnessCli session = new FakeHarnessCli(_ ->
+			{
+			});
+			FakeHarnessCli trial = new FakeHarnessCli(_ ->
+			{
+			}))
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-hook-check-"));
+			Path project = Files.createDirectory(directory.resolve("project"));
+			session.drainForeverAfterExit();
+			session.exit();
+			trial.exit();
+			HookInvocation hook = new HookInvocation("The hook", List.of("hook"), Map.of(), "{}",
+				Duration.ofMillis(20));
+			HookInspection inspection = new HookInspection(List.of(new HookPair(hook, hook)), Optional.empty());
+			FutureTask<HookCheck.Result> comparison = new FutureTask<>(() -> HookCheck.comparePrepared(inspection,
+				(_, _, trialHome) ->
+				{
+					if (trialHome.isPresent())
+						return trial;
+					return session;
+				}, project, project, directory.resolve("home"), directory));
+			try
+			{
+				Thread.ofVirtual().start(comparison);
+
+				requireThat(comparison.get(8, TimeUnit.SECONDS).failures(), "failures").isEmpty();
+			}
+			finally
+			{
+				session.releasePipes();
+			}
 		}
 	}
 

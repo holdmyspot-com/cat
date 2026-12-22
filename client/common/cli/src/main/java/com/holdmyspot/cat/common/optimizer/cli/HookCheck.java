@@ -19,11 +19,13 @@ import com.holdmyspot.cat.common.runner.HookComparisonRequest;
 import com.holdmyspot.cat.common.runner.HookComparisonResult;
 import com.holdmyspot.cat.common.runner.TrialPluginInput;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -35,6 +37,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Runs the hooks that run before the model acts, at session start or prompt submission, without a model: once in a
@@ -49,6 +52,10 @@ public final class HookCheck
 	 */
 	public static final String PROMPT = "Describe this project.";
 	private static final int MAXIMUM_OUTPUT_BYTES = 1024 * 1024;
+	/**
+	 * The longest wait for a hook's process to close.
+	 */
+	private static final Duration PROCESS_CLOSE_WAIT = Duration.ofSeconds(1);
 
 	/**
 	 * Prevents instantiation.
@@ -218,7 +225,8 @@ public final class HookCheck
 		environment.putAll(hook.environment());
 		// The copies lie inside the user's repository, which the hook must not find in place of the project's
 		HarnessEnvironment.preventGitDiscoveryAbove(environment, project.getParent());
-		try (Process process = launcher.start(builder, directory, trialHome);
+		Process process = launcher.start(builder, directory, trialHome);
+		try (Closeable _ = () -> close(process);
 			ProcessOutput standardOutput = ProcessOutput.outlastingExit(process, process.getInputStream());
 			ProcessOutput standardError = ProcessOutput.outlastingExit(process, process.getErrorStream()))
 		{
@@ -262,6 +270,41 @@ public final class HookCheck
 				error.cancel(true);
 			}
 		}
+	}
+
+	/**
+	 * Closes a hook's process, waiting at most {@link #PROCESS_CLOSE_WAIT}. {@link Process#close()} closes the process's
+	 * streams, which waits for the JDK's drain of a stream, and that does not end while a process outside the hook's
+	 * process tree keeps writing. The close then finishes on its own thread once the drain ends.
+	 *
+	 * @param process the hook's process
+	 * @throws IOException if closing the process fails in time
+	 */
+	private static void close(Process process) throws IOException
+	{
+		AtomicReference<IOException> failure = new AtomicReference<>();
+		Thread closing = Thread.startVirtualThread(() ->
+		{
+			try
+			{
+				process.close();
+			}
+			catch (IOException e)
+			{
+				failure.set(e);
+			}
+		});
+		try
+		{
+			closing.join(PROCESS_CLOSE_WAIT);
+		}
+		catch (InterruptedException _)
+		{
+			Thread.currentThread().interrupt();
+		}
+		IOException thrown = failure.get();
+		if (thrown != null)
+			throw thrown;
 	}
 
 	/**

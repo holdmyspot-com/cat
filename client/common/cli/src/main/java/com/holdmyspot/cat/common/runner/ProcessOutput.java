@@ -35,9 +35,9 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * A stream that was created by the constructor does not see that a running process closed its output: it ends only once
  * the process exits.
  * <p>
- * If the stream has to end because of an exit or {@link #endAfterAvailable()}, but its thread is still waiting in a
- * call on the pipe after about half a second, the stream ends without that thread. The thread then stays until the call
- * returns, and a process that holds the pipe can write to it until then.
+ * If the stream has to end because of an exit or {@link #endAfterAvailable()}, but its thread is still waiting for the
+ * pipe or in a call on it after about half a second, the stream ends without that thread. The thread then stays until
+ * the wait or the call returns, and a process that holds the pipe can write to it until then.
  */
 public final class ProcessOutput extends InputStream
 {
@@ -91,6 +91,9 @@ public final class ProcessOutput extends InputStream
 	private boolean gaveUp;
 	private boolean ending;
 	private boolean endsAtExit;
+	/**
+	 * Whether the pipe's thread is waiting for the pipe or in a call on it.
+	 */
 	private boolean usingPipe;
 	private long pipeCalls;
 	private IOException failure;
@@ -437,7 +440,9 @@ public final class ProcessOutput extends InputStream
 			if (end == End.WITH_PIPE_AFTER_EXIT)
 			{
 				// The JDK drains and closes the pipe at the process's exit once it gets the stream's monitor. Holding the
-				// monitor keeps the pipe open for what is written after the exit.
+				// monitor keeps the pipe open for what is written after the exit. A drain that already started holds the
+				// monitor, so the wait for it counts as a use of the pipe, which lets a caller give up on this thread.
+				startUsingPipe();
 				synchronized (pipe)
 				{
 					holdsPipe.countDown();
@@ -455,6 +460,22 @@ public final class ProcessOutput extends InputStream
 		finally
 		{
 			publishEnd(thrown);
+		}
+	}
+
+	/**
+	 * Records that the pipe's thread is about to wait for the pipe.
+	 */
+	private void startUsingPipe()
+	{
+		lock.lock();
+		try
+		{
+			usingPipe = true;
+		}
+		finally
+		{
+			lock.unlock();
 		}
 	}
 

@@ -288,4 +288,45 @@ public final class ProcessOutputTest
 			}
 		}
 	}
+
+	/**
+	 * Verifies that a stream that outlasts the exit, whose thread has not taken hold of the pipe when the JDK starts
+	 * draining it, can still be ended and closed without waiting for the drain.
+	 *
+	 * @throws IOException          if the stream cannot be closed
+	 * @throws InterruptedException if the wait for the read is interrupted
+	 * @throws ExecutionException   if the read fails
+	 * @throws TimeoutException     if the read or the close does not end
+	 */
+	@Test(timeOut = 10_000)
+	public void endsWhileDrainHeldStreamFirst()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		try (FakeHarnessCli process = new FakeHarnessCli(_ ->
+		{
+		}))
+		{
+			process.holdPipesAfterExit();
+			process.drainForeverAfterExit();
+			process.exit();
+			try
+			{
+				FutureTask<Integer> read = new FutureTask<>(() ->
+				{
+					try (ProcessOutput output = ProcessOutput.outlastingExit(process, process.getInputStream()))
+					{
+						output.endAfterAvailable();
+						return output.read();
+					}
+				});
+				Thread.ofVirtual().start(read);
+
+				requireThat(read.get(READ_LIMIT.toMillis(), TimeUnit.MILLISECONDS), "read").isEqualTo(-1);
+			}
+			finally
+			{
+				process.releasePipes();
+			}
+		}
+	}
 }

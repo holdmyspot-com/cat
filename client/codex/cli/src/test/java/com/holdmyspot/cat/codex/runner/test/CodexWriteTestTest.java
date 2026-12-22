@@ -815,7 +815,7 @@ public final class CodexWriteTestTest
 	 * @throws IOException          if the test filesystem cannot be used
 	 * @throws InterruptedException if a wait is interrupted
 	 */
-	@Test
+	@Test(timeOut = 10_000)
 	public void readsResultsWhilePipesStayOpen() throws IOException, InterruptedException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories();
@@ -853,7 +853,7 @@ public final class CodexWriteTestTest
 	 * @throws IOException          if the test filesystem cannot be used
 	 * @throws InterruptedException if a wait is interrupted
 	 */
-	@Test
+	@Test(timeOut = 10_000)
 	public void stopsReadingCodexThatSurvivesItsStop() throws IOException, InterruptedException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories();

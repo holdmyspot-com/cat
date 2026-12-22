@@ -43,6 +43,11 @@ public final class CodexProcess implements HarnessProcess
 	 */
 	private static final Duration EXIT_TIMEOUT = Duration.ofSeconds(10);
 	/**
+	 * How long {@link #close()} waits for Codex to exit by itself after its input is closed, before it terminates the
+	 * process tree. It matches the time that a Claude session gets.
+	 */
+	private static final Duration STOP_GRACE = Duration.ofSeconds(10);
+	/**
 	 * How long {@link #inspectHooks(Path)} waits for the app-server's answers.
 	 */
 	static final Duration HOOK_INSPECTION_TIMEOUT = Duration.ofSeconds(15);
@@ -929,11 +934,13 @@ public final class CodexProcess implements HarnessProcess
 	}
 
 	/**
-	 * Closes app-server input, waits for the app-server to exit, and then copies the rollouts of its threads into the
-	 * nested session's harness session transcripts directory if the nested session keeps them, so that what each thread's
-	 * model received outlives the Codex home.
+	 * Closes app-server input, waits for the app-server to exit by itself, and then copies the rollouts of its threads
+	 * into the nested session's harness session transcripts directory if the nested session keeps them, so that what each
+	 * thread's model received outlives the Codex home. Terminates the process tree if the app-server has not exited when
+	 * the grace period ends, or if the thread is interrupted while it waits.
 	 *
-	 * @throws IOException if closing input fails or the rollouts cannot be copied
+	 * @throws IOException if closing input fails, the thread is interrupted, the process tree cannot be terminated, or
+	 *                     the rollouts cannot be copied
 	 */
 	@Override
 	public void close() throws IOException
@@ -941,9 +948,11 @@ public final class CodexProcess implements HarnessProcess
 		synchronized (input)
 		{
 			input.close();
-			try (ProcessOutput _ = standardOutput)
+			try (ProcessOutput _ = standardOutput;
+				Closeable _ = standardError::close)
 			{
-				process.waitFor();
+				if (!exitsAfterInputCloses())
+					HarnessProcessTermination.terminateKeepingOutput(process, "Codex");
 				standardError.await();
 				// A turn that another thread reads needs what Codex printed, which closing would discard
 				outputReader.join(OUTPUT_WAIT);
@@ -955,6 +964,25 @@ public final class CodexProcess implements HarnessProcess
 			}
 			if (transcripts != null)
 				transcripts.copy();
+		}
+	}
+
+	/**
+	 * Waits up to {@link #STOP_GRACE} for Codex to exit after its input has closed.
+	 *
+	 * @return {@code true} if Codex exited; {@code false} if it is still running, or if the wait was interrupted, which
+	 *   stops waiting and leaves the thread interrupted
+	 */
+	private boolean exitsAfterInputCloses()
+	{
+		try
+		{
+			return process.waitFor(STOP_GRACE.toMillis(), TimeUnit.MILLISECONDS);
+		}
+		catch (InterruptedException _)
+		{
+			Thread.currentThread().interrupt();
+			return false;
 		}
 	}
 
