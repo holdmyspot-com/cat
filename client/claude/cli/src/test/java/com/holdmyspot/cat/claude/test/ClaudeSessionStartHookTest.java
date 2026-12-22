@@ -457,6 +457,38 @@ public final class ClaudeSessionStartHookTest
 	}
 
 	/**
+	 * Verifies SubagentStart still writes the subagent's rules file, with every lazy rule on its own path, when the
+	 * rule-copies folder that the subagent shares with its parent session cannot be created, and reports that failure in
+	 * one line.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void writesSubagentRulesFileWithoutRuleCopies() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-"));
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			write(project, ".cat/rules/common/routing.md",
+				"Before building, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/build.md`.");
+			write(project, ".cat/rules/include/build.md", "Build guidance");
+			Path directory = project.resolve(".cat/sessions").resolve(SESSION_ID);
+			// A regular file where the rule-copies folder belongs
+			Path copies = write(directory, "rule-copies", "Not a folder");
+
+			HookResult result = invokeSubagent("{\"cwd\":" + jsonString(project) + ",\"session_id\":\"" + SESSION_ID +
+				"\",\"agent_id\":\"a1b2c3\"}", Map.of("CLAUDE_PLUGIN_ROOT", plugin.toString()), project);
+			String rules = Files.readString(referencedFile(context(result)));
+
+			requireThat(rules, "rules").contains("lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/build.md`.").
+				doesNotContain(copies.toString());
+			requireThat(result.error().strip().lines().toList(), "errorLines").size().isEqualTo(1);
+			requireThat(result.error(), "error").contains(copies.toString());
+		}
+	}
+
+	/**
 	 * Verifies a subagent shares its parent session's rule-copies folder, whose subagent rules file names those
 	 * copies, and that SubagentStart leaves every copy in the folder, including one that no rule names any more.
 	 *

@@ -15,7 +15,6 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.time.Instant;
@@ -1726,13 +1725,14 @@ public final class ProjectRuleLoaderTest
 			// A rewrite sets the last-modified time to the time of the rewrite, which differs from this earlier time
 			FileTime earlier = FileTime.from(Instant.now().minus(Duration.ofDays(1)).truncatedTo(ChronoUnit.SECONDS));
 			Files.setLastModifiedTime(copy, earlier);
-			Object identity = Files.readAttributes(copy, BasicFileAttributes.class).fileKey();
+			// A rewrite replaces the copy with another file, so the hard link keeps the copy's earlier file. Windows reports
+			// no fileKey for any file, so comparing file keys cannot tell a rewrite there from an untouched copy.
+			Path earlierFile = Files.createLink(plugin.resolve("earlier-copy.md"), copy);
 
 			loader.loadForSubagent(plugin, null, project, "harnessa", "worker", copies);
 
-			BasicFileAttributes attributes = Files.readAttributes(copy, BasicFileAttributes.class);
-			requireThat(attributes.lastModifiedTime(), "lastModifiedTime").isEqualTo(earlier);
-			requireThat(attributes.fileKey(), "fileKey").isEqualTo(identity);
+			requireThat(Files.isSameFile(copy, earlierFile), "copyIsEarlierFile").isTrue();
+			requireThat(Files.getLastModifiedTime(copy), "lastModifiedTime").isEqualTo(earlier);
 			requireThat(Files.readString(copy), "copy").isEqualTo("Build guidance");
 		}
 	}
@@ -1791,6 +1791,48 @@ public final class ProjectRuleLoaderTest
 				{"Before\n\n<!-- cat:include ../fragments/missing.md -->\n", "include"},
 				{"---\nagents: [\"main\"]\nBuild guidance", "frontmatter"}
 			};
+	}
+
+	/**
+	 * Verifies a lazy rule whose copy cannot be rendered because the resolver of a rule variable that the rule uses
+	 * throws an unchecked exception stays on its own path in the context, the loader reports the rule file and the cause
+	 * in one line, and the other lazy rule keeps its copy and the rest of the rules load.
+	 *
+	 * @throws IOException if the rules cannot be written or read
+	 */
+	@Test
+	public void keepsPathWhenResolverThrowsUnchecked() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
+			Path copies = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			write(project, ".cat/rules/common/other.md", "Other injected guidance");
+			write(project, ".cat/rules/common/routing.md",
+				"Before building, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/good.md`. " +
+				"Before testing, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/guides/broken.md`.");
+			write(project, ".cat/rules/include/good.md", "Good guidance");
+			write(project, ".cat/rules/guides/broken.md", "Build with ${CAT_RULE_BROKEN}.");
+			ByteArrayOutputStream errorBytes = new ByteArrayOutputStream();
+			ProjectRuleLoader loader = new ProjectRuleLoader(scope.yaml(), Platform.current(),
+				Map.of("BROKEN", () ->
+				{
+					throw new IllegalArgumentException("Resolver refuses the value");
+				}), new PrintStream(errorBytes, true, StandardCharsets.UTF_8));
+
+			String context = loader.loadForMainAgent(plugin, null, project, "harnessa", copies);
+
+			String report = errorBytes.toString(StandardCharsets.UTF_8);
+			requireThat(context, "context").contains("Other injected guidance").
+				contains("lazy load `" + copies.resolve("project/include/good.md") + "`.").
+				contains("lazy load `${CAT_PROJECT_ROOT}/.cat/rules/guides/broken.md`.").
+				doesNotContain(copies.resolve("project/guides/broken.md").toString());
+			requireThat(copiedFiles(copies), "copiedFiles").isEqualTo(List.of("project/include/good.md"));
+			requireThat(report.strip().lines().count(), "reportLines").isEqualTo(1L);
+			requireThat(report, "report").contains(project.resolve(".cat/rules/guides/broken.md").toString()).
+				contains("Resolver refuses the value");
+		}
 	}
 
 	/**
@@ -1905,6 +1947,45 @@ public final class ProjectRuleLoaderTest
 			requireThat(copies, "copies").isRegularFile();
 			requireThat(report.strip().lines().count(), "reportLines").isEqualTo(1L);
 			requireThat(report, "report").contains(copies.toString());
+		}
+	}
+
+	/**
+	 * Verifies a rule whose copy cannot be rendered and a rule-copies folder that cannot be created are two failures
+	 * with two causes, so the report holds one line for each, and every lazy rule stays on its own path in the context.
+	 *
+	 * @throws IOException if the rules cannot be written or read
+	 */
+	@Test
+	public void reportsRuleAndFolderFailuresApart() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
+			Path scratch = cleanup.add(Files.createTempDirectory("cat-rule-copies-")).toAbsolutePath().normalize();
+			// A regular file where the folder belongs
+			Path copies = Files.writeString(scratch.resolve("rule-copies"), "Not a folder");
+			write(project, ".cat/rules/common/routing.md",
+				"Before testing, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/guides/broken.md`. " +
+				"Before building, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/good.md`.");
+			write(project, ".cat/rules/guides/broken.md", "Build with ${CAT_RULE_NO_SUCH_VARIABLE}.");
+			write(project, ".cat/rules/include/good.md", "Good guidance");
+			ByteArrayOutputStream errorBytes = new ByteArrayOutputStream();
+			ProjectRuleLoader loader = new ProjectRuleLoader(scope.yaml(), Platform.current(), Map.of(),
+				new PrintStream(errorBytes, true, StandardCharsets.UTF_8));
+
+			String context = loader.loadForMainAgent(plugin, null, project, "harnessa", copies);
+
+			List<String> reportLines = errorBytes.toString(StandardCharsets.UTF_8).strip().lines().toList();
+			requireThat(context, "context").
+				contains("lazy load `${CAT_PROJECT_ROOT}/.cat/rules/guides/broken.md`.").
+				contains("lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/good.md`.").
+				doesNotContain(copies.toString());
+			requireThat(reportLines, "reportLines").size().isEqualTo(2);
+			requireThat(reportLines.get(0), "ruleLine").contains(project.resolve(".cat/rules/guides/broken.md").toString()).
+				contains("NO_SUCH_VARIABLE");
+			requireThat(reportLines.get(1), "folderLine").contains(copies.toString());
 		}
 	}
 

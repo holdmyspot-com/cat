@@ -30,7 +30,6 @@ import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
@@ -180,7 +179,8 @@ public final class ProjectRuleLoader
 	private final PrintStream error;
 
 	/**
-	 * Creates a loader backed by a YAML mapper that loads the rules for the current platform.
+	 * Creates a loader backed by a YAML mapper that loads the rules for the current platform. It writes the failures to
+	 * provide a rule copy to {@link System#err}, as the three-argument constructor describes.
 	 *
 	 * @param yamlMapper a non-null YAML parser
 	 * @throws NullPointerException if {@code yamlMapper} is null
@@ -191,7 +191,8 @@ public final class ProjectRuleLoader
 	}
 
 	/**
-	 * Creates a loader backed by a YAML mapper.
+	 * Creates a loader backed by a YAML mapper. It writes the failures to provide a rule copy to {@link System#err}, as
+	 * the three-argument constructor describes.
 	 *
 	 * @param yamlMapper a non-null YAML parser
 	 * @param platform   the platform whose fragments the rules' includes name
@@ -207,6 +208,9 @@ public final class ProjectRuleLoader
 	 * <p>
 	 * Rendered rule bodies substitute the values. Session context also defines variables used by bundled lazy rules,
 	 * so an agent reading those files directly can interpret their references. Resolvers run only for used variables.
+	 * <p>
+	 * The loader writes one line to {@link System#err} for each failure to render or write the copy of a project or user
+	 * rule, and one line for a failure to create or write the rule-copies folder. It loads the rest of the rules.
 	 *
 	 * @param yamlMapper a non-null YAML parser
 	 * @param platform   the platform whose fragments the rules' includes name
@@ -1753,12 +1757,14 @@ public final class ProjectRuleLoader
 	 * Rendering a rule queues the rule behind each copy that it names, and {@link #writeQueued()} renders and writes the
 	 * queued rules, one after another, until a copy names no rule that is not queued yet.
 	 * <p>
-	 * <b>Failures:</b> A copy that cannot be rendered or written, such as one whose rule uses an unknown rule variable
-	 * or whose file cannot be created, is reported on the loader's error stream in one line and is unavailable from then
-	 * on: {@link #copyOf} returns nothing for its rule, so the context and the other copies name the rule itself. A copy
-	 * that failed after the context named it makes the loader render the context again with this writer's unavailable
-	 * rules. When the rule-copies folder itself cannot be created or written, {@link #writeQueued()} reports that in one
-	 * line and stops, and {@link #isFolderUnusable()} returns {@code true}.
+	 * <b>Failures:</b> A copy that cannot be rendered or written, such as one whose rule uses an unknown rule variable,
+	 * uses a variable whose resolver throws an unchecked exception, or whose file cannot be created, is reported on the
+	 * loader's error stream in one line and is unavailable from then on: {@link #copyOf} returns nothing for its rule,
+	 * so the context and the other copies name the rule itself. A copy that failed after the context named it makes the
+	 * loader render the context again with this writer's unavailable rules. When the rule-copies folder itself cannot be
+	 * created or written, {@link #writeQueued()} reports that in one line and stops, and {@link #isFolderUnusable()}
+	 * returns {@code true}. Each failure has its own line: a rule whose copy failed and then a folder that cannot be
+	 * written give two lines, because the rule's cause and the folder's cause differ.
 	 * <p>
 	 * <b>Stale copies:</b> A load writes each copy when it runs, which is when a session or a subagent starts, and never
 	 * deletes one, because the agents of a session share the folder and a subagent's start must not remove a copy that
@@ -1863,8 +1869,10 @@ public final class ProjectRuleLoader
 
 		/**
 		 * Renders and writes each queued rule, including the rules that the writing queues. A rule whose copy cannot be
-		 * rendered or written becomes unavailable and is reported; the writer goes on with the next rule. It stops, after
-		 * reporting that, once the rule-copies folder proves unusable.
+		 * rendered or written, whether the cause is an {@link IOException} or an unchecked exception such as the one that
+		 * a rule variable's resolver throws, becomes unavailable and is reported; the writer goes on with the next rule.
+		 * It stops, after reporting that, once the rule-copies folder proves unusable. A rule whose copy failed and the
+		 * folder's failure are two failures, so the report holds one line for each.
 		 */
 		private void writeQueued()
 		{
@@ -1876,7 +1884,7 @@ public final class ProjectRuleLoader
 				{
 					body = render(rule);
 				}
-				catch (IOException | JacksonException e)
+				catch (IOException | RuntimeException e)
 				{
 					fail(rule, e);
 					continue;
@@ -1886,7 +1894,7 @@ public final class ProjectRuleLoader
 				{
 					writeCopy(copy, body);
 				}
-				catch (IOException e)
+				catch (IOException | RuntimeException e)
 				{
 					Optional<IOException> folderFailure = folderFailure();
 					if (folderFailure.isPresent())
@@ -1906,8 +1914,7 @@ public final class ProjectRuleLoader
 		 *
 		 * @param rule the rule
 		 * @return the content of the rule's copy
-		 * @throws IOException      if the rule is not a regular file, is too large, or has invalid content
-		 * @throws JacksonException if the rule's frontmatter is not valid YAML
+		 * @throws IOException if the rule is not a regular file, is too large, or has invalid content
 		 */
 		private String render(RuleToCopy rule) throws IOException
 		{

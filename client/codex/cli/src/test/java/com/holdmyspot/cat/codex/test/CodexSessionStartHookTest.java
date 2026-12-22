@@ -189,6 +189,39 @@ public final class CodexSessionStartHookTest
 	}
 
 	/**
+	 * Verifies a SubagentStart whose input names the subagent's own thread through {@code agent_id} still gives the
+	 * subagent its rules, with every lazy rule on its own path, when the rule-copies folder of that thread's CAT session
+	 * directory cannot be created, and reports that failure in one line.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void givesSubagentRulesWithoutRuleCopies() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-session-start-"));
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			writeReadingGuidance(plugin);
+			writeLazyRules(project);
+			String agentId = "019a2b3c-9a8b-7c6d-8e5f-0a1b2c3d4e5f";
+			Path agentDirectory = project.resolve(".cat/sessions").resolve(agentId);
+			// A regular file where the rule-copies folder belongs
+			Path copies = Files.writeString(Files.createDirectories(agentDirectory).resolve("rule-copies"), "Not a folder");
+
+			HookResult result = invokeSubagent("{\"session_id\":\"" + sessionId() + "\",\"agent_id\":\"" + agentId +
+				"\",\"cwd\":" + jsonString(project) + ",\"agent_type\":\"cat:worker\"}",
+				Map.of("PLUGIN_ROOT", plugin.toString()), project);
+
+			requireThat(Files.readString(agentDirectory.resolve("rules.md"), UTF_8), "subagentRules").
+				contains("lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/build.md`.").
+				doesNotContain(copies.toString());
+			requireThat(result.error().strip().lines().toList(), "errorLines").size().isEqualTo(1);
+			requireThat(result.error(), "error").contains(copies.toString());
+		}
+	}
+
+	/**
 	 * Verifies a SubagentStart whose input names no {@code agent_id} shares its parent session's CAT session directory,
 	 * so the copies of the lazily loaded rules go to the parent's rule-copies folder and the rules that the hook returns
 	 * name them.
