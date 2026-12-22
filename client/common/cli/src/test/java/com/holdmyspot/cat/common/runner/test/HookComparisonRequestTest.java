@@ -1,6 +1,8 @@
 package com.holdmyspot.cat.common.runner.test;
 
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.optimizer.proposal.HookReport;
+import com.holdmyspot.cat.common.runner.HookComparisonResult;
 import com.holdmyspot.cat.common.runner.HookComparisonLaunch;
 import com.holdmyspot.cat.common.runner.HookComparisonRequest;
 import com.holdmyspot.cat.common.runner.RequestArchive;
@@ -29,6 +31,22 @@ import static org.testng.Assert.expectThrows;
 public final class HookComparisonRequestTest
 {
 	private static final JsonMapper JSON = JsonMapper.builder().build();
+
+	/**
+	 * Confirms that the runner's result document carries the hooks that could not be compared to the caller.
+	 *
+	 * @throws IOException if the document cannot be parsed
+	 */
+	@Test
+	public void resultKeepsUncomparedHooks() throws IOException
+	{
+		HookComparisonResult result = new HookComparisonResult(new HookReport(1, List.of(), List.of("startup hook")),
+			List.of(), List.of());
+
+		HookComparisonResult parsed = HookComparisonResult.parse(result.document(JSON));
+
+		requireThat(parsed, "parsed").isEqualTo(result);
+	}
 
 	/**
 	 * Confirms that the private launch preserves the broker's selected executables and complete owner policy.

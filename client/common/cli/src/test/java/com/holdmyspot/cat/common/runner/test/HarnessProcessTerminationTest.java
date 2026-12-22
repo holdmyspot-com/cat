@@ -6,6 +6,7 @@ import com.holdmyspot.cat.common.Pause;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.runner.HarnessProcessTermination;
+import com.holdmyspot.cat.common.runner.fakes.test.FakeHarnessCli;
 import com.holdmyspot.cat.common.test.ChildJvm;
 import com.holdmyspot.cat.common.test.ExpiredExit;
 import com.holdmyspot.cat.common.test.FakeProcessHandle;
@@ -21,6 +22,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
@@ -140,6 +143,83 @@ public final class HarnessProcessTerminationTest
 
 		requireThat(runner.isAlive(), "runner.alive").isFalse();
 		requireThat(child.isAlive(), "child.alive").isFalse();
+	}
+
+	/**
+	 * Verifies that a stop requested by a thread that is already interrupted stops forcibly a process that ignores the
+	 * request to stop, and reports the interruption.
+	 *
+	 * @throws InterruptedException if waiting for the stopping thread is interrupted
+	 * @throws IOException          if the process cannot be closed
+	 */
+	@Test(timeOut = 10_000)
+	public void interruptedStopIsForced() throws InterruptedException, IOException
+	{
+		try (FakeHarnessCli process = new FakeHarnessCli(_ ->
+		{
+		}))
+		{
+			process.ignoreNormalStops();
+			AtomicReference<IOException> failure = new AtomicReference<>();
+			AtomicBoolean interrupted = new AtomicBoolean();
+			Thread stopper = Thread.ofPlatform().start(() ->
+			{
+				Thread.currentThread().interrupt();
+				stopKeepingOutput(process, failure);
+				interrupted.set(Thread.currentThread().isInterrupted());
+			});
+
+			stopper.join();
+
+			requireThat(process.isAlive(), "process.isAlive()").isFalse();
+			requireThat(failure.get(), "failure").isNotNull();
+			requireThat(interrupted.get(), "interrupted").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that an interrupt that arrives while a stop waits for a process that ignores the request to stop makes
+	 * the stop forced.
+	 *
+	 * @throws InterruptedException if waiting for the stopping thread is interrupted
+	 * @throws IOException          if the process cannot be closed
+	 */
+	@Test(timeOut = 10_000)
+	public void interruptDuringStopForcesIt() throws InterruptedException, IOException
+	{
+		try (FakeHarnessCli process = new FakeHarnessCli(_ ->
+		{
+		}))
+		{
+			process.ignoreNormalStops();
+			AtomicReference<IOException> failure = new AtomicReference<>();
+			Thread stopper = Thread.ofPlatform().start(() -> stopKeepingOutput(process, failure));
+			requireThat(process.awaitExitWait(Duration.ofSeconds(5)), "waiting").isTrue();
+
+			stopper.interrupt();
+			stopper.join();
+
+			requireThat(process.isAlive(), "process.isAlive()").isFalse();
+			requireThat(failure.get(), "failure").isNotNull();
+		}
+	}
+
+	/**
+	 * Stops a process tree, keeping its output readable.
+	 *
+	 * @param process the process
+	 * @param failure receives the failure of the stop
+	 */
+	private static void stopKeepingOutput(Process process, AtomicReference<IOException> failure)
+	{
+		try
+		{
+			HarnessProcessTermination.terminateKeepingOutput(process, "harness");
+		}
+		catch (IOException e)
+		{
+			failure.set(e);
+		}
 	}
 
 	/**

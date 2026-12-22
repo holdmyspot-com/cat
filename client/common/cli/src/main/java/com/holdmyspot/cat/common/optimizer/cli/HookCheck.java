@@ -199,7 +199,8 @@ public final class HookCheck
 
 	/**
 	 * Runs one hook as the harness runs it. What a process that the hook started prints after the hook exited counts
-	 * too, as long as it arrives within the hook's time limit.
+	 * too, as long as it arrives within the hook's time limit. The outcome records whether all of the output was read,
+	 * which it may not be while a process outside the hook's process tree keeps writing to it.
 	 *
 	 * @param launcher  starts the confined hook
 	 * @param hook      the hook
@@ -250,8 +251,9 @@ public final class HookCheck
 					standardError.endAtExit();
 					HarnessProcessTermination.terminateForciblyKeepingOutput(process, hook.name());
 				}
-				return new Outcome(exitStatus, resultBy(end, output, standardOutput),
-					resultBy(end, error, standardError), hook.timeout());
+				String printed = resultBy(end, output, standardOutput);
+				boolean outputRead = !standardOutput.leftOutputUnread();
+				return new Outcome(exitStatus, printed, resultBy(end, error, standardError), hook.timeout(), outputRead);
 			}
 			catch (ExecutionException e)
 			{
@@ -422,7 +424,7 @@ public final class HookCheck
 	 * The result of running the hooks.
 	 *
 	 * @param failures each hook that succeeds in the user's sessions and fails in trials, as a sentence fragment
-	 * @param report   the number of hooks that ran and those whose output differs
+	 * @param report   the number of hooks that ran, those whose output differs and those not compared
 	 * @param unapproved the native inspection's approval limitations, when observed
 	 */
 	public record Result(List<String> failures, HookReport report, Optional<List<String>> unapproved)
@@ -431,7 +433,7 @@ public final class HookCheck
 		 * Creates a result.
 		 *
 		 * @param failures each hook that succeeds in the user's sessions and fails in trials, as a sentence fragment
-		 * @param report   the number of hooks that ran and those whose output differs
+		 * @param report   the number of hooks that ran, those whose output differs and those not compared
 		 * @param unapproved the native inspection's approval limitations, when observed
 		 * @throws NullPointerException if any of the arguments are null
 		 */

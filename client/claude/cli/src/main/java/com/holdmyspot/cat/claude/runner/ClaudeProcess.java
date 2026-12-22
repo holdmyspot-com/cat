@@ -30,6 +30,8 @@ import java.util.StringJoiner;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantLock;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -67,6 +69,11 @@ public final class ClaudeProcess implements HarnessProcess
 	private final HarnessRunnerScope scope;
 	private final Process process;
 	private final OutputStreamWriter input;
+	/**
+	 * Guards writes to {@link #input}. A lock instead of the input's monitor, so that {@link #close()} can stop waiting
+	 * for a writer that waits for Claude.
+	 */
+	private final Lock inputLock = new ReentrantLock();
 	/**
 	 * Claude's standard-output lines in arrival order, followed by one {@link OutputLine} that marks the end of the
 	 * stream.
@@ -293,7 +300,8 @@ public final class ClaudeProcess implements HarnessProcess
 				turnInterrupted = interruptRequested;
 				turnPrepared = false;
 				interruptPending = false;
-				synchronized (input)
+				inputLock.lock();
+				try
 				{
 					input.write(ClaudeStreamingProtocol.userTurn(request));
 					if (interruptRequested)
@@ -302,6 +310,10 @@ public final class ClaudeProcess implements HarnessProcess
 						input.write(ClaudeStreamingProtocol.interrupt("cat-interrupt-" + interruptsSent));
 					}
 					input.flush();
+				}
+				finally
+				{
+					inputLock.unlock();
 				}
 			}
 			StringBuilder events = new StringBuilder();
@@ -551,10 +563,15 @@ public final class ClaudeProcess implements HarnessProcess
 	public void steer(String request) throws IOException
 	{
 		requireThat(request, "request").isNotBlank();
-		synchronized (input)
+		inputLock.lock();
+		try
 		{
 			input.write(ClaudeStreamingProtocol.userTurn(request));
 			input.flush();
+		}
+		finally
+		{
+			inputLock.unlock();
 		}
 	}
 
@@ -605,10 +622,15 @@ public final class ClaudeProcess implements HarnessProcess
 				throw new IOException("Claude process is no longer alive");
 			++interruptsSent;
 			turnInterrupted = true;
-			synchronized (input)
+			inputLock.lock();
+			try
 			{
 				input.write(ClaudeStreamingProtocol.interrupt("cat-interrupt-" + interruptsSent));
 				input.flush();
+			}
+			finally
+			{
+				inputLock.unlock();
 			}
 		}
 	}
@@ -676,16 +698,30 @@ public final class ClaudeProcess implements HarnessProcess
 	/**
 	 * Closes input and waits for Claude to exit by itself, which lets it save its session and end its own background
 	 * tasks, and then copies the session's transcripts if the process keeps them. Terminates the process tree only if
-	 * Claude has not exited when the grace period ends.
+	 * Claude has not exited when the grace period ends, or if the thread is interrupted while it waits. When another
+	 * thread is still writing to Claude after the grace period, the process tree is terminated first, which fails that
+	 * write.
 	 *
-	 * @throws IOException if closing input fails or the transcripts cannot be copied
+	 * @throws IOException if closing input fails, the thread is interrupted, the process tree cannot be terminated, or
+	 *                     the transcripts cannot be copied
 	 */
 	@Override
 	public void close() throws IOException
 	{
-		synchronized (input)
+		// A write to the input, or a wait for an answer to it, holds the lock for as long as Claude keeps running
+		boolean stopped = HarnessProcessTermination.lockStoppingHolder(inputLock, process, stopGrace, "Claude");
+		try
 		{
-			input.close();
+			try
+			{
+				input.close();
+			}
+			catch (IOException e)
+			{
+				// What a write left unsent cannot reach a process that was stopped
+				if (!stopped)
+					throw e;
+			}
 			// A child can keep standard error open after Claude exits, leaving the evaluator waiting for more output.
 			// Stop the harness process tree first, then close the streams once no harness child can write to them.
 			try (ProcessOutput _ = standardOutput;
@@ -701,6 +737,10 @@ public final class ClaudeProcess implements HarnessProcess
 			standardError.await();
 			if (transcripts != null)
 				transcripts.copy();
+		}
+		finally
+		{
+			inputLock.unlock();
 		}
 	}
 

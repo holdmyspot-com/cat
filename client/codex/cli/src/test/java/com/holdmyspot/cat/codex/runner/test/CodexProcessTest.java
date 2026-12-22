@@ -1045,6 +1045,7 @@ public final class CodexProcessTest
 		{
 			AppServer server = new AppServer(id -> List.of(turnStarted(id)), NO_ANSWER);
 			server.process.keepRunningWhenInputCloses();
+			server.process.ignoreNormalStops();
 			AtomicReference<IOException> failure = new AtomicReference<>();
 			try (CodexProcess process = server.start(directories))
 			{
@@ -1066,13 +1067,134 @@ public final class CodexProcessTest
 					closer.join(Duration.ofSeconds(5));
 
 					requireThat(closer.isAlive(), "closing").isFalse();
-					requireThat(server.process.terminationRequests(), "terminationRequests").isEqualTo(1);
+					requireThat(server.process.isAlive(), "childAlive").isFalse();
+					// The request to stop, which the child ignores, and then the forced stop
+					requireThat(server.process.terminationRequests(), "terminationRequests").isEqualTo(2);
 					requireThat(failure.get(), "failure").isNotNull();
 				}
 				finally
 				{
 					server.process.exit();
 				}
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a session gives Codex time to exit by itself before stopping it: a Codex that exits some time after
+	 * its input closed is not asked to stop.
+	 *
+	 * @throws IOException          if the process cannot be started
+	 * @throws InterruptedException if a wait is interrupted
+	 * @throws ExecutionException   if the close fails
+	 * @throws TimeoutException     if the close does not finish
+	 */
+	@Test(timeOut = 10_000)
+	public void closeLetsCodexExitByItself()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		try (TemporaryDirectories directories = new TemporaryDirectories();
+			ExecutorService executor = Executors.newSingleThreadExecutor())
+		{
+			AppServer server = new AppServer(id -> List.of(turnStarted(id)), NO_ANSWER);
+			server.process.keepRunningWhenInputCloses();
+			try (CodexProcess process = server.start(directories))
+			{
+				try
+				{
+					Future<?> close = executor.submit(() -> closeSession(process));
+					requireThat(server.process.awaitExitWait(Duration.ofSeconds(5)), "waiting").isTrue();
+
+					server.process.exit();
+					close.get(5, TimeUnit.SECONDS);
+
+					requireThat(server.process.terminationRequests(), "terminationRequests").isEqualTo(0);
+				}
+				finally
+				{
+					server.process.exit();
+				}
+			}
+		}
+	}
+
+	/**
+	 * Verifies that closing a session stops a Codex that stopped reading its input while a turn request waits to be
+	 * written, instead of waiting for the write.
+	 *
+	 * @throws IOException          if the process cannot be started
+	 * @throws InterruptedException if a wait is interrupted
+	 * @throws ExecutionException   if the close fails
+	 * @throws TimeoutException     if the close does not finish
+	 */
+	@Test(timeOut = 10_000)
+	public void closeEndsBlockedTurnRequest()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		try (ExecutorService executor = Executors.newFixedThreadPool(2))
+		{
+			AppServer server = new AppServer(id -> List.of(turnStarted(id)), NO_ANSWER);
+			try (CodexProcess process = new CodexProcess(server.process, new TestHarnessRunnerScope(), false, null, null,
+				Duration.ofMillis(20)))
+			{
+				process.initialize(PROJECT, "", "", "");
+				try
+				{
+					server.process.keepRunningWhenInputCloses();
+					server.process.stallInput();
+					Future<HarnessProcessResult> turn = executor.submit(() -> process.sendTurn("Evaluate the evidence."));
+					requireThat(server.process.awaitStalledInput(Duration.ofSeconds(5)), "writing").isTrue();
+
+					executor.submit(() -> closeSession(process)).get(5, TimeUnit.SECONDS);
+
+					requireThat(server.process.isAlive(), "childAlive").isFalse();
+					expectThrows(ExecutionException.class, () -> turn.get(5, TimeUnit.SECONDS));
+				}
+				finally
+				{
+					server.process.exit();
+				}
+			}
+		}
+	}
+
+	/**
+	 * Verifies that closing a session stops a Codex that never answers the handshake, instead of waiting for the
+	 * initialization that waits for the answer.
+	 *
+	 * @throws IOException          if the process cannot be closed
+	 * @throws InterruptedException if a wait is interrupted
+	 * @throws ExecutionException   if the close fails
+	 * @throws TimeoutException     if the close does not finish
+	 */
+	@Test(timeOut = 10_000)
+	public void closeEndsUnansweredInitialization()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		CountDownLatch requested = new CountDownLatch(1);
+		try (FakeHarnessCli codex = new FakeHarnessCli(_ -> requested.countDown());
+			ExecutorService executor = Executors.newFixedThreadPool(2);
+			CodexProcess process = new CodexProcess(codex, new TestHarnessRunnerScope(), false, null, null,
+				Duration.ofMillis(20)))
+		{
+			codex.keepRunningWhenInputCloses();
+			try
+			{
+				Future<?> initialization = executor.submit(() ->
+				{
+					process.initialize(PROJECT, "", "", "");
+					return null;
+				});
+				requireThat(requested.await(5, TimeUnit.SECONDS), "requested").isTrue();
+
+				executor.submit(() -> closeSession(process)).get(5, TimeUnit.SECONDS);
+
+				requireThat(codex.isAlive(), "childAlive").isFalse();
+				expectThrows(ExecutionException.class, () -> initialization.get(5, TimeUnit.SECONDS));
+			}
+			finally
+			{
+				codex.exit();
 			}
 		}
 	}

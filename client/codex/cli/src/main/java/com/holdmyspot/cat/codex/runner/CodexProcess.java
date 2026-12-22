@@ -29,6 +29,7 @@ import java.util.Optional;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -85,6 +86,11 @@ public final class CodexProcess implements HarnessProcess
 	private final HarnessRunnerScope scope;
 	private final OutputStreamWriter input;
 	/**
+	 * Guards writes to {@link #input}. A lock instead of the input's monitor, so that {@link #close()} can stop waiting
+	 * for a writer that waits for Codex.
+	 */
+	private final ReentrantLock inputLock = new ReentrantLock();
+	/**
 	 * Codex's standard-output lines in arrival order, followed by one {@link OutputLine} that marks the end of the
 	 * stream. A turn waits on this queue rather than on the pipe, because interrupting a thread does not end a read of
 	 * a pipe, and a caller that stops a turn by interrupting its thread would otherwise wait for Codex forever.
@@ -106,9 +112,13 @@ public final class CodexProcess implements HarnessProcess
 	 * session's harness session can continue after its runner ends.
 	 */
 	private final HarnessSessionTranscripts transcripts;
+	/**
+	 * How long {@link #close()} waits for Codex to exit after its input is closed before it terminates the process tree.
+	 */
+	private final Duration stopGrace;
 	private final StringBuilder startupEvents = new StringBuilder();
 	/**
-	 * Whether the app-server handshake has started; guarded by {@link #input}.
+	 * Whether the app-server handshake has started; guarded by {@link #inputLock}.
 	 */
 	private boolean protocolStarted;
 	/**
@@ -116,12 +126,12 @@ public final class CodexProcess implements HarnessProcess
 	 */
 	private volatile String rollout = "";
 	/**
-	 * The next JSON-RPC request identifier; guarded by {@link #input}.
+	 * The next JSON-RPC request identifier; guarded by {@link #inputLock}.
 	 */
 	private long nextRequestId = 3;
 	/**
 	 * The root thread's identifier, or {@code null} until Codex answers the {@code thread/start} request; written while
-	 * {@link #input} is held.
+	 * {@link #inputLock} is held.
 	 */
 	private volatile String threadId;
 	private String effort = "";
@@ -130,21 +140,21 @@ public final class CodexProcess implements HarnessProcess
 	 */
 	private final String answerSchema;
 	/**
-	 * Indicates whether a turn has been requested and has not yet ended; guarded by {@link #input}.
+	 * Indicates whether a turn has been requested and has not yet ended; guarded by {@link #inputLock}.
 	 */
 	private boolean turnActive;
 	/**
 	 * The active turn's identifier, or {@code null} until Codex answers the {@code turn/start} request; guarded by
-	 * {@link #input}.
+	 * {@link #inputLock}.
 	 */
 	private String turnId;
 	/**
-	 * Indicates whether the caller has prepared a turn that it has not yet sent; guarded by {@link #input}.
+	 * Indicates whether the caller has prepared a turn that it has not yet sent; guarded by {@link #inputLock}.
 	 */
 	private boolean turnPrepared;
 	/**
 	 * Indicates whether the caller asked to interrupt the active turn, or the prepared turn before sending it; guarded
-	 * by {@link #input}.
+	 * by {@link #inputLock}.
 	 */
 	private boolean interruptRequested;
 
@@ -179,8 +189,31 @@ public final class CodexProcess implements HarnessProcess
 	public CodexProcess(Process process, HarnessRunnerScope scope, boolean verifyCatHookDelivery,
 		HarnessSessionTranscripts transcripts, String answerSchema)
 	{
+		this(process, scope, verifyCatHookDelivery, transcripts, answerSchema, STOP_GRACE);
+	}
+
+	/**
+	 * Wraps a started Codex app-server process and sets how long closing it waits for Codex.
+	 *
+	 * @param process               the started Codex app-server process
+	 * @param scope                 services owned for this app-server lifetime
+	 * @param verifyCatHookDelivery whether CAT hook configuration and delegated-hook delivery must be verified
+	 * @param transcripts           copies the rollouts of the app-server's threads once it exits, or {@code null} if
+	 *                              the nested session keeps no session transcripts
+	 * @param answerSchema          the JSON schema that each turn's final answer follows, as JSON text, or
+	 *                              {@code null} if the answers follow no schema
+	 * @param stopGrace             how long {@link #close()} waits for Codex to exit after closing its input, before
+	 *                              it terminates the process tree
+	 * @throws NullPointerException     if {@code process}, {@code scope} or {@code stopGrace} are null
+	 * @throws IllegalArgumentException if {@code stopGrace} is negative
+	 */
+	public CodexProcess(Process process, HarnessRunnerScope scope, boolean verifyCatHookDelivery,
+		HarnessSessionTranscripts transcripts, String answerSchema, Duration stopGrace)
+	{
 		requireThat(process, "process").isNotNull();
 		requireThat(scope, "scope").isNotNull();
+		requireThat(stopGrace, "stopGrace").isGreaterThanOrEqualTo(Duration.ZERO);
+		this.stopGrace = stopGrace;
 		this.process = process;
 		this.scope = scope;
 		this.verifyCatHookDelivery = verifyCatHookDelivery;
@@ -314,7 +347,8 @@ public final class CodexProcess implements HarnessProcess
 		requireThat(developerInstructions, "developerInstructions").isNotNull();
 		requireThat(effort, "effort").isNotNull();
 		this.effort = effort;
-		synchronized (input)
+		inputLock.lock();
+		try
 		{
 			initializeProtocol(null);
 			if (verifyCatHookDelivery || !boundHooks.isEmpty())
@@ -341,6 +375,10 @@ public final class CodexProcess implements HarnessProcess
 					developerInstructions, permissionProfile);
 			}
 			threadId = threadId(readResponse(2, thread, null));
+		}
+		finally
+		{
+			inputLock.unlock();
 		}
 	}
 
@@ -395,7 +433,8 @@ public final class CodexProcess implements HarnessProcess
 		if (!workingDirectory.isAbsolute())
 			throw new IllegalArgumentException("workingDirectory must be absolute");
 		Deadline end = new Deadline(timer, timer.nanoTime() + deadline.toNanos());
-		synchronized (input)
+		inputLock.lock();
+		try
 		{
 			String awaited = "initialize";
 			try
@@ -422,12 +461,16 @@ public final class CodexProcess implements HarnessProcess
 				}
 			}
 		}
+		finally
+		{
+			inputLock.unlock();
+		}
 	}
 
 	/**
 	 * Describes an inspection that Codex did not answer by its deadline, with what Codex printed on its standard error
 	 * and the lines that it sent in place of the answers, so that the cause can be found without repeating the
-	 * inspection. The caller holds {@link #input} and has stopped Codex.
+	 * inspection. The caller holds {@link #inputLock} and has stopped Codex.
 	 *
 	 * @param deadline how long Codex had to answer
 	 * @param awaited the method of the request whose answer Codex owed
@@ -479,7 +522,7 @@ public final class CodexProcess implements HarnessProcess
 	}
 
 	/**
-	 * Performs the app-server handshake while the caller holds {@link #input}.
+	 * Performs the app-server handshake while the caller holds {@link #inputLock}.
 	 *
 	 * @param deadline when to stop waiting for the app-server's answer, or {@code null} to wait as long as it takes
 	 * @throws IOException if the app-server was already initialized or the handshake fails
@@ -494,7 +537,7 @@ public final class CodexProcess implements HarnessProcess
 	}
 
 	/**
-	 * Reads the full hook response while the caller holds {@link #input}.
+	 * Reads the full hook response while the caller holds {@link #inputLock}.
 	 *
 	 * @param workingDirectory the absolute project directory
 	 * @param deadline when to stop waiting for the app-server's answer, or {@code null} to wait as long as it takes
@@ -533,10 +576,15 @@ public final class CodexProcess implements HarnessProcess
 	@Override
 	public void prepareTurn()
 	{
-		synchronized (input)
+		inputLock.lock();
+		try
 		{
 			turnPrepared = true;
 			interruptRequested = false;
+		}
+		finally
+		{
+			inputLock.unlock();
 		}
 	}
 
@@ -585,7 +633,8 @@ public final class CodexProcess implements HarnessProcess
 		long turnRequestId;
 		String startup;
 		StringBuilder events;
-		synchronized (input)
+		inputLock.lock();
+		try
 		{
 			if (threadId == null)
 				throw new IOException("Codex app-server was not initialized");
@@ -601,6 +650,10 @@ public final class CodexProcess implements HarnessProcess
 			startup = startupEvents.toString();
 			events = new StringBuilder(startup);
 			startupEvents.setLength(0);
+		}
+		finally
+		{
+			inputLock.unlock();
 		}
 		// The turn reads output without holding the input lock, so interrupt() can write a request while it waits.
 		try
@@ -629,10 +682,15 @@ public final class CodexProcess implements HarnessProcess
 				if (turnCompletedFor(line, threadId))
 				{
 					boolean interrupted;
-					synchronized (input)
+					inputLock.lock();
+					try
 					{
 						turnActive = false;
 						interrupted = interruptRequested;
+					}
+					finally
+					{
+						inputLock.unlock();
 					}
 					HarnessProcessResult result = completedTurn(events.toString(), line, assistantMessages, interrupted);
 					if (result.completed() && transcripts != null)
@@ -651,10 +709,15 @@ public final class CodexProcess implements HarnessProcess
 		}
 		finally
 		{
-			synchronized (input)
+			inputLock.lock();
+			try
 			{
 				turnActive = false;
 				turnId = null;
+			}
+			finally
+			{
+				inputLock.unlock();
 			}
 		}
 	}
@@ -741,7 +804,8 @@ public final class CodexProcess implements HarnessProcess
 	@Override
 	public void interrupt() throws IOException
 	{
-		synchronized (input)
+		inputLock.lock();
+		try
 		{
 			if (interruptRequested)
 				return;
@@ -755,17 +819,21 @@ public final class CodexProcess implements HarnessProcess
 			if (turnId != null)
 				writeInterrupt();
 		}
+		finally
+		{
+			inputLock.unlock();
+		}
 	}
 
 	/**
 	 * Writes the {@code turn/interrupt} request for the identified active turn. The caller must hold the
-	 * {@link #input} lock.
+	 * {@link #inputLock} lock.
 	 *
 	 * @throws IOException if the request cannot be written to Codex
 	 */
 	private void writeInterrupt() throws IOException
 	{
-		assert Thread.holdsLock(input);
+		assert inputLock.isHeldByCurrentThread();
 		assert turnId != null;
 		input.write(CodexAppServerProtocol.turnInterrupt(nextRequestId, threadId, turnId));
 		nextRequestId += 1;
@@ -787,11 +855,16 @@ public final class CodexProcess implements HarnessProcess
 		JsonNode id = event.path("result").path("turn").path("id");
 		if (!id.isString() || id.stringValue().isBlank())
 			return;
-		synchronized (input)
+		inputLock.lock();
+		try
 		{
 			turnId = id.stringValue();
 			if (interruptRequested)
 				writeInterrupt();
+		}
+		finally
+		{
+			inputLock.unlock();
 		}
 	}
 
@@ -937,7 +1010,9 @@ public final class CodexProcess implements HarnessProcess
 	 * Closes app-server input, waits for the app-server to exit by itself, and then copies the rollouts of its threads
 	 * into the nested session's harness session transcripts directory if the nested session keeps them, so that what each
 	 * thread's model received outlives the Codex home. Terminates the process tree if the app-server has not exited when
-	 * the grace period ends, or if the thread is interrupted while it waits.
+	 * the grace period ends, or if the thread is interrupted while it waits. When another thread is still writing to the
+	 * app-server or waiting for its answer after the grace period, the process tree is terminated first, which fails that
+	 * call.
 	 *
 	 * @throws IOException if closing input fails, the thread is interrupted, the process tree cannot be terminated, or
 	 *                     the rollouts cannot be copied
@@ -945,9 +1020,20 @@ public final class CodexProcess implements HarnessProcess
 	@Override
 	public void close() throws IOException
 	{
-		synchronized (input)
+		// A write to the input, or a wait for an answer to it, holds the lock for as long as Codex keeps running
+		boolean stopped = HarnessProcessTermination.lockStoppingHolder(inputLock, process, stopGrace, "Codex");
+		try
 		{
-			input.close();
+			try
+			{
+				input.close();
+			}
+			catch (IOException e)
+			{
+				// What a write left unsent cannot reach a process that was stopped
+				if (!stopped)
+					throw e;
+			}
 			try (ProcessOutput _ = standardOutput;
 				Closeable _ = standardError::close)
 			{
@@ -965,10 +1051,14 @@ public final class CodexProcess implements HarnessProcess
 			if (transcripts != null)
 				transcripts.copy();
 		}
+		finally
+		{
+			inputLock.unlock();
+		}
 	}
 
 	/**
-	 * Waits up to {@link #STOP_GRACE} for Codex to exit after its input has closed.
+	 * Waits up to {@link #stopGrace} for Codex to exit after its input has closed.
 	 *
 	 * @return {@code true} if Codex exited; {@code false} if it is still running, or if the wait was interrupted, which
 	 *   stops waiting and leaves the thread interrupted
@@ -977,7 +1067,7 @@ public final class CodexProcess implements HarnessProcess
 	{
 		try
 		{
-			return process.waitFor(STOP_GRACE.toMillis(), TimeUnit.MILLISECONDS);
+			return process.waitFor(stopGrace.toMillis(), TimeUnit.MILLISECONDS);
 		}
 		catch (InterruptedException _)
 		{

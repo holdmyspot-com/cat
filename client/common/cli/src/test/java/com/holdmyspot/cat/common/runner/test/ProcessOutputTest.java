@@ -132,6 +132,8 @@ public final class ProcessOutputTest
 
 				requireThat(new String(first, UTF_8), "first").isEqualTo("written\n");
 				requireThat(read.get(READ_LIMIT.toMillis(), TimeUnit.MILLISECONDS), "read").isEqualTo(-1);
+				// The stream was waiting for output that had not arrived, so it left none behind
+				requireThat(output.leftOutputUnread(), "leftOutputUnread").isFalse();
 			}
 			finally
 			{
@@ -217,6 +219,48 @@ public final class ProcessOutputTest
 
 				requireThat(read.get(READ_LIMIT.toMillis(), TimeUnit.MILLISECONDS), "read").isEqualTo(-1);
 				reader.join();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a stream that ends without having got at the pipe, because the JDK's drain holds it, reports that
+	 * it left output unread.
+	 *
+	 * @throws IOException          if the stream cannot be closed
+	 * @throws InterruptedException if the wait for the read is interrupted
+	 * @throws ExecutionException   if the read fails
+	 * @throws TimeoutException     if the read does not end
+	 */
+	@Test(timeOut = 10_000)
+	public void reportsOutputLeftBehindDrain()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		try (FakeHarnessCli process = new FakeHarnessCli(_ ->
+		{
+		}))
+		{
+			process.drainForeverAfterExit();
+			process.emit("written");
+			process.exit();
+			try
+			{
+				FutureTask<Boolean> read = new FutureTask<>(() ->
+				{
+					try (ProcessOutput output = ProcessOutput.outlastingExit(process, process.getInputStream()))
+					{
+						output.endAfterAvailable();
+						output.readAllBytes();
+						return output.leftOutputUnread();
+					}
+				});
+				Thread.ofVirtual().start(read);
+
+				requireThat(read.get(READ_LIMIT.toMillis(), TimeUnit.MILLISECONDS), "leftOutputUnread").isTrue();
+			}
+			finally
+			{
+				process.releasePipes();
 			}
 		}
 	}

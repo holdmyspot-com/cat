@@ -2592,12 +2592,24 @@ public final class OptimizerCoreTest
 		 */
 		void earlyHooks(List<String> commands, Path pluginRoot)
 		{
+			earlyHooks(commands, pluginRoot, Duration.ofSeconds(30));
+		}
+
+		/**
+		 * Sets the hooks that run at session start, each with a time limit.
+		 *
+		 * @param commands   the hooks' commands
+		 * @param pluginRoot the directory that the hooks receive in {@code PLUGIN_ROOT}
+		 * @param timeout    how long each hook may run
+		 */
+		void earlyHooks(List<String> commands, Path pluginRoot, Duration timeout)
+		{
 			Map<String, String> environment = Map.of("PLUGIN_ROOT", pluginRoot.toString());
 			List<HookInvocation> hooks = new ArrayList<>();
 			for (String command : commands)
 			{
 				hooks.add(new HookInvocation("the SessionStart hook `" + command + "` of `.claude/settings.json`",
-					List.of("sh", "-c", command), environment, "{}", Duration.ofSeconds(30)));
+					List.of("sh", "-c", command), environment, "{}", timeout));
 			}
 			port.earlyHooks(hooks);
 		}
@@ -8617,6 +8629,54 @@ public final class OptimizerCoreTest
 				contains(plugin + "|").
 				contains("/trial/project").
 				contains("/session/project");
+		}
+	}
+
+	/**
+	 * Verifies that a hook whose output could not be read is listed in the stored proposal as not compared. Reading
+	 * gives up on each of the four streams only after about half a second, so the test takes more than one second.
+	 *
+	 * @throws Exception if a project fixture or command fails
+	 */
+	@Test(timeOut = 30_000)
+	public void proposalListsHookThatCouldNotBeCompared() throws Exception
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories();
+			FakeHarnessCli session = new FakeHarnessCli(_ ->
+			{
+			});
+			FakeHarnessCli trial = new FakeHarnessCli(_ ->
+			{
+			}))
+		{
+			Repository repository = repository(scope, _ -> singleTestDerivation());
+			// The comparison takes in output until the hook's time limit
+			repository.sessions().earlyHooks(List.of("serve"), repository.root(), Duration.ofMillis(20));
+			session.drainForeverAfterExit();
+			session.exit();
+			trial.drainForeverAfterExit();
+			trial.exit();
+			repository.scope().hookLauncher = Optional.of((_, _, trialHome) ->
+			{
+				if (trialHome.isPresent())
+					return trial;
+				return session;
+			});
+			try
+			{
+				CommandResult result = repository.core().start(Path.of("CLAUDE.md"));
+
+				requireThat(proposalText(result), "proposal").isNotNull().contains("""
+					These hooks could not be compared, because part of their output was not read:
+
+					- The SessionStart hook `serve` of `.claude/settings.json`
+					""");
+			}
+			finally
+			{
+				session.releasePipes();
+				trial.releasePipes();
+			}
 		}
 	}
 

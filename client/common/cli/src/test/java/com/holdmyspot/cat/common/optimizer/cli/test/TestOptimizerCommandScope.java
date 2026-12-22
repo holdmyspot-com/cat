@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.fakes.test.GitProjects;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
+import com.holdmyspot.cat.common.optimizer.cli.HookCheck;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.contract.AgentTier;
 import com.holdmyspot.cat.common.optimizer.contract.RoleAgent;
@@ -166,6 +167,10 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 		void act() throws IOException;
 	}
 	private String worktreeRefusal;
+	/**
+	 * Starts the processes of the startup-hook comparison in place of real ones.
+	 */
+	Optional<HookCheck.Launcher> hookLauncher = Optional.empty();
 	Consumer<String> backgroundNotice = _ ->
 	{
 	};
@@ -179,6 +184,15 @@ final class TestOptimizerCommandScope<S extends SessionPort> extends AbstractOpt
 	{
 		return nativeUnapprovedHooks.map(unapproved -> (_, _, _, _) ->
 			new HookInspection(List.of(), Optional.of(unapproved)));
+	}
+
+	@Override
+	protected Process startHookProcess(ProcessBuilder builder, Path scratch, Optional<Path> trialHome)
+		throws IOException
+	{
+		if (hookLauncher.isPresent())
+			return hookLauncher.get().start(builder, scratch, trialHome);
+		return super.startHookProcess(builder, scratch, trialHome);
 	}
 
 	@Override

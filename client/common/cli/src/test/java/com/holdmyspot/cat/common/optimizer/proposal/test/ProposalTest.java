@@ -2418,6 +2418,26 @@ public final class ProposalTest
 	}
 
 	/**
+	 * Verifies that the proposal lists each hook whose output could not be compared.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void listsHooksThatCouldNotBeCompared() throws InvalidProposalException
+	{
+		HookReport report = new HookReport(1, List.of(),
+			List.of("the SessionStart hook `serve` of `.claude/settings.json`"));
+
+		String text = hookProposal(report).render();
+
+		requireThat(text, "text").contains("""
+			These hooks could not be compared, because part of their output was not read:
+
+			- The SessionStart hook `serve` of `.claude/settings.json`
+			""").doesNotContain("These hooks print different output");
+	}
+
+	/**
 	 * Returns a trial plugin that the project builds, whose one mapping writes the project's {@code source/rules} over
 	 * the build output's {@code rules/codex}.
 	 *

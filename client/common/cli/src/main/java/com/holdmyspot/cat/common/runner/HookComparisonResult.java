@@ -21,7 +21,7 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * The observations returned by an authenticated native hook comparison.
  *
- * @param report the number and output differences of the compared hooks
+ * @param report the number of hooks that ran, their output differences and those that could not be compared
  * @param failures the hooks that succeeded in production and failed in the trial
  * @param unapproved staged plugin hooks that lacked verified approval
  */
@@ -31,7 +31,8 @@ public record HookComparisonResult(HookReport report, List<String> failures, Lis
 	 * The most bytes in one comparison response, including captured hook output.
 	 */
 	public static final int MAXIMUM_BYTES = 16 * 1024 * 1024;
-	private static final Set<String> RESULT_FIELDS = Set.of("checked", "differences", "failures", "unapproved");
+	private static final Set<String> RESULT_FIELDS = Set.of("checked", "differences", "uncompared",
+		"failures", "unapproved");
 	private static final Set<String> DIFFERENCE_FIELDS = Set.of("hook", "trial", "session");
 
 	/**
@@ -65,6 +66,7 @@ public record HookComparisonResult(HookReport report, List<String> failures, Lis
 			difference.trial().forEach(item.putArray("trial")::add);
 			difference.session().forEach(item.putArray("session")::add);
 		}
+		report.uncompared().forEach(root.putArray("uncompared")::add);
 		failures.forEach(root.putArray("failures")::add);
 		unapproved.forEach(root.putArray("unapproved")::add);
 		return root;
@@ -82,7 +84,8 @@ public record HookComparisonResult(HookReport report, List<String> failures, Lis
 		requireFields(root, RESULT_FIELDS);
 		JsonNode checked = root.path("checked");
 		JsonNode differences = root.path("differences");
-		if (!checked.isInt() || !differences.isArray() || checked.intValue() < differences.size())
+		List<String> uncompared = strings(root.path("uncompared"));
+		if (!checked.isInt() || !differences.isArray() || checked.intValue() < differences.size() + uncompared.size())
 			throw new IOException("Invalid checked count or differences in the hook comparison result");
 		List<HookDifference> result = new ArrayList<>();
 		for (JsonNode item : differences)
@@ -93,7 +96,8 @@ public record HookComparisonResult(HookReport report, List<String> failures, Lis
 				throw new IOException("A hook comparison difference requires a hook name");
 			result.add(new HookDifference(hook.asString(), strings(item.path("trial")), strings(item.path("session"))));
 		}
-		return new HookComparisonResult(new HookReport(checked.intValue(), result), strings(root.path("failures")),
+		return new HookComparisonResult(new HookReport(checked.intValue(), result, uncompared),
+			strings(root.path("failures")),
 			strings(root.path("unapproved")));
 	}
 

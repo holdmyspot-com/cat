@@ -11,8 +11,9 @@ import java.util.Optional;
 
 /**
  * Evaluates the hooks that run before the model acts from how each one ended in the user's sessions and in a trial's
- * workspace. A hook that succeeds in the user's sessions and fails in trials fails the check; any other hook whose
- * output differs is a difference that the proposal lists.
+ * workspace. A hook that succeeds in the user's sessions and fails in trials fails the check. Of the other hooks, the
+ * proposal lists those whose output differs and those whose output could not be compared because part of it was not
+ * read.
  */
 public final class HookComparison
 {
@@ -31,7 +32,8 @@ public final class HookComparison
 	/**
 	 * Compares how each hook ended in the user's sessions and in a trial's workspace. A difference shows at most three
 	 * lines of each output from the first line that differs; a failure names how the hook ended in trials and the last
-	 * three lines of its error output.
+	 * three lines of its error output. A hook that does not fail the check, and whose output was not read whole in either
+	 * place, is reported as not compared.
 	 *
 	 * @param runs how each hook ended in both places, in the order that the hooks ran
 	 * @return the hooks that succeed in the user's sessions and fail in trials, each as a sentence fragment that
@@ -43,11 +45,17 @@ public final class HookComparison
 		requireThat(runs, "runs").isNotNull();
 		List<String> failures = new ArrayList<>();
 		List<HookReport.HookDifference> differences = new ArrayList<>();
+		List<String> uncompared = new ArrayList<>();
 		for (Run run : runs)
 		{
 			if (run.session().succeeded() && !run.trial().succeeded())
 			{
 				failures.add(run.hook() + " " + run.trial().describeFailure());
+				continue;
+			}
+			if (!run.session().outputRead() || !run.trial().outputRead())
+			{
+				uncompared.add(run.hook());
 				continue;
 			}
 			List<String> sessionLines = run.session().output().lines().toList();
@@ -64,7 +72,7 @@ public final class HookComparison
 					from(sessionLines, first)));
 			}
 		}
-		return new Verdict(failures, new HookReport(runs.size(), differences));
+		return new Verdict(failures, new HookReport(runs.size(), differences, uncompared));
 	}
 
 	/**
@@ -88,8 +96,10 @@ public final class HookComparison
 	 * @param output     the hook's standard output
 	 * @param error      the hook's error output
 	 * @param timeout    how long the harness lets the hook run
+	 * @param outputRead whether all of the hook's standard output was read
 	 */
-	public record Outcome(Optional<Integer> exitStatus, String output, String error, Duration timeout)
+	public record Outcome(Optional<Integer> exitStatus, String output, String error, Duration timeout,
+		boolean outputRead)
 	{
 		/**
 		 * Creates an outcome.
@@ -98,6 +108,7 @@ public final class HookComparison
 		 * @param output     the hook's standard output
 		 * @param error      the hook's error output
 		 * @param timeout    how long the harness lets the hook run
+		 * @param outputRead whether all of the hook's standard output was read
 		 * @throws NullPointerException if any of the arguments are null
 		 */
 		public Outcome
@@ -168,7 +179,7 @@ public final class HookComparison
 	 * What the comparison found.
 	 *
 	 * @param failures each hook that succeeds in the user's sessions and fails in trials, as a sentence fragment
-	 * @param report   the number of hooks that ran and those whose output differs
+	 * @param report   the number of hooks that ran, those whose output differs and those not compared
 	 */
 	public record Verdict(List<String> failures, HookReport report)
 	{
@@ -176,7 +187,7 @@ public final class HookComparison
 		 * Creates a verdict.
 		 *
 		 * @param failures each hook that succeeds in the user's sessions and fails in trials, as a sentence fragment
-		 * @param report   the number of hooks that ran and those whose output differs
+		 * @param report   the number of hooks that ran, those whose output differs and those not compared
 		 * @throws NullPointerException if any of the arguments are null
 		 */
 		public Verdict

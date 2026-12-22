@@ -56,7 +56,7 @@ public final class HookComparisonTest
 	public void hookThatTimesOutInTrialsFails()
 	{
 		Run run = new Run(HOOK, ended(0, "", ""),
-			new Outcome(Optional.empty(), "", "  \n", TIMEOUT));
+			new Outcome(Optional.empty(), "", "  \n", TIMEOUT, true));
 
 		Verdict result = HookComparison.compare(List.of(run));
 
@@ -131,6 +131,33 @@ public final class HookComparisonTest
 	}
 
 	/**
+	 * Verifies that a hook whose output was not read whole, in either place, is listed as not compared, and is listed
+	 * neither as different nor left out as equal, whether the parts that were read differ or match.
+	 */
+	@Test
+	public void unreadOutputIsNotCompared()
+	{
+		Run trialUnread = new Run("first", ended(0, "same\n", ""), partlyRead("other\n"));
+		Run sessionUnread = new Run("second", partlyRead("same\n"), ended(0, "same\n", ""));
+
+		Verdict result = HookComparison.compare(List.of(trialUnread, sessionUnread));
+
+		requireThat(result.failures(), "failures").isEmpty();
+		requireThat(result.report(), "report").isEqualTo(new HookReport(2, List.of(), List.of("first", "second")));
+	}
+
+	/**
+	 * Returns how a hook ended when it succeeded and part of its output was not read.
+	 *
+	 * @param output the part that was read
+	 * @return the outcome
+	 */
+	private static Outcome partlyRead(String output)
+	{
+		return new Outcome(Optional.of(0), output, "", TIMEOUT, false);
+	}
+
+	/**
 	 * Returns how a hook ended when it exited.
 	 *
 	 * @param status the hook's exit status
@@ -140,6 +167,6 @@ public final class HookComparisonTest
 	 */
 	private static Outcome ended(int status, String output, String error)
 	{
-		return new Outcome(Optional.of(status), output, error, TIMEOUT);
+		return new Outcome(Optional.of(status), output, error, TIMEOUT, true);
 	}
 }

@@ -26,6 +26,8 @@ import java.util.stream.Stream;
  * input ends the child. The child has no operating-system process, so {@link #pid()} fails, which makes any attempt
  * to signal it fail the test.
  * <p>
+ * The child obeys every request to stop unless {@link #ignoreNormalStops()} was called.
+ * <p>
  * Standard output and standard error behave as the pipe streams of a JDK {@link Process} do on Linux. A stream ends
  * only when the child closes it or exits, never because the child is silent. {@code read} and {@code available} share
  * one lock, so {@code available} does not return while another thread waits in {@code read}. Closing a stream does not
@@ -75,6 +77,12 @@ public final class FakeHarnessCli extends Process
 	 */
 	private final List<Runnable> exitActions = new ArrayList<>();
 	private volatile boolean keepsRunningWhenInputCloses;
+	private volatile boolean ignoresNormalStops;
+	private volatile boolean stallsInput;
+	/**
+	 * Released when a flush of the child's standard input first waits for the child.
+	 */
+	private final CountDownLatch inputStalled = new CountDownLatch(1);
 	private final AtomicInteger terminationRequests = new AtomicInteger();
 	/**
 	 * The lines that the child wrote and that can be read only once it is stopped, guarded by this list's monitor.
@@ -419,6 +427,36 @@ public final class FakeHarnessCli extends Process
 	}
 
 	/**
+	 * Makes the child keep running when it is asked to stop through {@link #destroy()} or its process handle's
+	 * {@code destroy()}, as a child that ignores {@code SIGTERM} does. A forced stop still ends it.
+	 */
+	public void ignoreNormalStops()
+	{
+		ignoresNormalStops = true;
+	}
+
+	/**
+	 * Makes the child stop reading its standard input: from now on, a flush of it waits until the child ends and then
+	 * fails, as a write to a full pipe does.
+	 */
+	public void stallInput()
+	{
+		stallsInput = true;
+	}
+
+	/**
+	 * Waits until a flush of the child's standard input waits for the child.
+	 *
+	 * @param limit how long to wait
+	 * @return {@code true} once one does, or {@code false} if the limit passed first
+	 * @throws InterruptedException if the wait is interrupted
+	 */
+	public boolean awaitStalledInput(Duration limit) throws InterruptedException
+	{
+		return inputStalled.await(limit.toNanos(), TimeUnit.NANOSECONDS);
+	}
+
+	/**
 	 * Returns how many times the runner asked the child to terminate, through {@link #destroy()} or its process handle.
 	 * Closing the child's standard input is not a termination request.
 	 *
@@ -517,18 +555,36 @@ public final class FakeHarnessCli extends Process
 	@Override
 	public void destroy()
 	{
+		discardUnread();
+		stop(false);
+	}
+
+	@Override
+	public Process destroyForcibly()
+	{
+		discardUnread();
+		stop(true);
+		return this;
+	}
+
+	/**
+	 * Loses the lines that the child wrote and the runner has not read, as closing the streams does.
+	 */
+	private void discardUnread()
+	{
 		synchronized (unread)
 		{
 			unread.clear();
 			unreadError = null;
 		}
-		stop();
 	}
 
 	/**
 	 * Ends the child on a request to terminate, delivering the lines that {@link #leaveUnread(String...)} holds.
+	 *
+	 * @param forced whether the stop is forced, which a child cannot ignore
 	 */
-	private void stop()
+	private void stop(boolean forced)
 	{
 		synchronized (unread)
 		{
@@ -541,7 +597,7 @@ public final class FakeHarnessCli extends Process
 		terminationRequests.incrementAndGet();
 		if (survivesStops)
 			refusedExit.completeExceptionally(new IllegalStateException("The child survives its stop"));
-		else if (isAlive())
+		else if (isAlive() && (forced || !ignoresNormalStops))
 			exit();
 	}
 
@@ -564,6 +620,16 @@ public final class FakeHarnessCli extends Process
 		{
 			if (!keepsRunningWhenInputCloses && isAlive())
 				exit();
+		}
+
+		@Override
+		public void flush() throws IOException
+		{
+			if (!stallsInput)
+				return;
+			inputStalled.countDown();
+			awaitUninterruptibly(exited);
+			throw new IOException("Broken pipe");
 		}
 
 		@Override
@@ -800,14 +866,15 @@ public final class FakeHarnessCli extends Process
 		@Override
 		public boolean destroy()
 		{
-			stop();
+			stop(false);
 			return true;
 		}
 
 		@Override
 		public boolean destroyForcibly()
 		{
-			return destroy();
+			stop(true);
+			return true;
 		}
 
 		@Override

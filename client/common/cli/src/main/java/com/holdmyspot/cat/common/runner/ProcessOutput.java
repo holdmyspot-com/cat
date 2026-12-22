@@ -38,6 +38,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  * If the stream has to end because of an exit or {@link #endAfterAvailable()}, but its thread is still waiting for the
  * pipe or in a call on it after about half a second, the stream ends without that thread. The thread then stays until
  * the wait or the call returns, and a process that holds the pipe can write to it until then.
+ * {@link #leftOutputUnread()} tells whether output may be missing from a stream that ended that way.
  */
 public final class ProcessOutput extends InputStream
 {
@@ -96,6 +97,14 @@ public final class ProcessOutput extends InputStream
 	 */
 	private boolean usingPipe;
 	private long pipeCalls;
+	/**
+	 * Whether the pipe's thread is in a read of a pipe that had nothing to read.
+	 */
+	private boolean awaitingOutput;
+	/**
+	 * Whether the stream ended while output may still have been unread.
+	 */
+	private boolean leftUnread;
 	private IOException failure;
 
 	/**
@@ -242,6 +251,9 @@ public final class ProcessOutput extends InputStream
 					// Closing the pipe does not end the call, but keeps the JDK from draining the pipe once it returns
 					ended = true;
 					gaveUp = true;
+					// A read of an empty pipe returns as soon as output arrives, so a thread that is still in one has
+					// nothing to deliver. A thread that is held up anywhere else may not have got at the output yet.
+					leftUnread = !awaitingOutput;
 					closePipe(new AtomicReference<>());
 					return -1;
 				}
@@ -279,6 +291,25 @@ public final class ProcessOutput extends InputStream
 			if (closed)
 				return 0;
 			return limit - position;
+		}
+		finally
+		{
+			lock.unlock();
+		}
+	}
+
+	/**
+	 * Indicates whether the stream ended while output that the process or its descendants wrote may still have been
+	 * unread. Call this after the stream ended. Any thread may call this.
+	 *
+	 * @return {@code true} if part of the output may be missing from what the stream delivered
+	 */
+	public boolean leftOutputUnread()
+	{
+		lock.lock();
+		try
+		{
+			return leftUnread;
 		}
 		finally
 		{
@@ -480,6 +511,22 @@ public final class ProcessOutput extends InputStream
 	}
 
 	/**
+	 * Records that the pipe's thread is about to read a pipe that has nothing to read.
+	 */
+	private void startAwaitingOutput()
+	{
+		lock.lock();
+		try
+		{
+			awaitingOutput = true;
+		}
+		finally
+		{
+			lock.unlock();
+		}
+	}
+
+	/**
 	 * Hands the pipe's bytes to the caller until the stream ends.
 	 *
 	 * @throws IOException if the pipe cannot be read or closed
@@ -506,7 +553,10 @@ public final class ProcessOutput extends InputStream
 			else if (remaining >= 0)
 				count = -1;
 			else if (end == End.AT_EXIT_OR_WITH_PIPE || end == End.WITH_PIPE_AFTER_EXIT && exited)
+			{
+				startAwaitingOutput();
 				count = pipe.read(buffer, 0, buffer.length);
+			}
 			if (count == -1)
 			{
 				// Closed before the caller learns of the end, so that the pipe is closed by then
@@ -580,6 +630,7 @@ public final class ProcessOutput extends InputStream
 		try
 		{
 			usingPipe = false;
+			awaitingOutput = false;
 			++pipeCalls;
 			// A caller that was told that the stream ended is given nothing that arrives afterwards
 			if (ended)

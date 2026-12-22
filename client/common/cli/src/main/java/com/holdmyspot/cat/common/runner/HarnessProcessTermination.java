@@ -11,6 +11,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.locks.Lock;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
@@ -73,13 +74,14 @@ public final class HarnessProcessTermination
 	/**
 	 * Stops a process tree, such as a harness's before its runner publishes a terminal result. The processes are asked
 	 * to stop, those that remain are stopped forcibly, and the method returns once each of them has exited, so that none
-	 * of them still holds its working directory or a file open. Output of the process that was not read yet may be
-	 * lost; a caller that reads it afterwards uses {@link #terminateKeepingOutput(Process, String)}.
+	 * of them still holds its working directory or a file open. An interrupted thread does not wait for the processes to
+	 * stop by themselves: they are stopped forcibly, and the method fails once each of them has exited. Output of the
+	 * process that was not read yet may be lost; a caller that reads it afterwards uses
+	 * {@link #terminateKeepingOutput(Process, String)}.
 	 *
 	 * @param process the process whose tree is stopped
 	 * @param name    what the process is, for diagnostics
-	 * @throws IOException if interruption prevents termination from being confirmed, or a process does not exit after it
-	 *                     is stopped forcibly
+	 * @throws IOException if the thread is interrupted, or a process does not exit after it is stopped forcibly
 	 */
 	public static void terminate(Process process, String name) throws IOException
 	{
@@ -93,8 +95,7 @@ public final class HarnessProcessTermination
 	 * @param process the process whose tree is stopped
 	 * @param name    what the process is, for diagnostics
 	 * @throws NullPointerException if any of the arguments are null
-	 * @throws IOException          if interruption prevents termination from being confirmed, or a process does not exit
-	 *                              after it is stopped forcibly
+	 * @throws IOException          if the thread is interrupted, or a process does not exit after it is stopped forcibly
 	 */
 	public static void terminateKeepingOutput(Process process, String name) throws IOException
 	{
@@ -162,12 +163,13 @@ public final class HarnessProcessTermination
 
 		/**
 		 * Stops forcibly the processes that outlast the wait for them to stop, and returns once each process of the tree
-		 * has exited.
+		 * has exited. An interrupt ends that wait: the processes are stopped forcibly at once, and the method fails once
+		 * each of them has exited.
 		 *
 		 * @param name what the process is, for diagnostics
 		 * @throws NullPointerException if {@code name} is null
-		 * @throws IOException          if interruption prevents termination from being confirmed, or a process does not
-		 *                              exit after it is stopped forcibly
+		 * @throws IOException          if the thread is interrupted, or a process does not exit after it is stopped
+		 *                              forcibly
 		 */
 		public void await(String name) throws IOException
 		{
@@ -183,8 +185,7 @@ public final class HarnessProcessTermination
 	 * @param descendants the descendants that were listed then, to which this method adds those that it finds later
 	 * @param streams     what stopping does to the process's streams
 	 * @param name        what the process is, for diagnostics
-	 * @throws IOException if interruption prevents termination from being confirmed, or a process does not exit after it
-	 *                     is stopped forcibly
+	 * @throws IOException if the thread is interrupted, or a process does not exit after it is stopped forcibly
 	 */
 	private static void awaitStop(Process process, List<ProcessHandle> descendants, Streams streams, String name)
 		throws IOException
@@ -192,21 +193,39 @@ public final class HarnessProcessTermination
 		try
 		{
 			if (!process.waitFor(GRACEFUL_TERMINATION_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS))
-			{
-				// Listed while the process runs, because Linux and macOS give its children another parent once it exits
-				List<ProcessHandle> remaining = process.toHandle().descendants().toList();
-				remaining.forEach(ProcessHandle::destroyForcibly);
-				descendants.addAll(remaining);
-				streams.stopForcibly(process);
-				awaitForcedExit(process.onExit(), name);
-			}
+				stopOutlasting(process, descendants, streams, name);
 		}
 		catch (InterruptedException e)
 		{
 			Thread.currentThread().interrupt();
-			throw new IOException("Interrupted while waiting for " + name + " and its descendants to exit", e);
+			// The caller has no time to give the processes, but none of them may keep running
+			if (process.isAlive())
+				stopOutlasting(process, descendants, streams, name);
+			stopDescendants(process, descendants, name);
+			throw new IOException("Interrupted while waiting for " + name + " and its descendants to exit, so they " +
+				"were stopped forcibly", e);
 		}
 		stopDescendants(process, descendants, name);
+	}
+
+	/**
+	 * Stops forcibly a process that did not stop when asked, and its descendants, and waits for the process to exit.
+	 *
+	 * @param process     the process
+	 * @param descendants the descendants that were listed, to which this method adds those that it finds now
+	 * @param streams     what stopping does to the process's streams
+	 * @param name        what the process is, for diagnostics
+	 * @throws IOException if the process does not exit
+	 */
+	private static void stopOutlasting(Process process, List<ProcessHandle> descendants, Streams streams, String name)
+		throws IOException
+	{
+		// Listed while the process runs, because Linux and macOS give its children another parent once it exits
+		List<ProcessHandle> remaining = process.toHandle().descendants().toList();
+		remaining.forEach(ProcessHandle::destroyForcibly);
+		descendants.addAll(remaining);
+		streams.stopForcibly(process);
+		awaitForcedExit(process.onExit(), name);
 	}
 
 	/**
@@ -268,6 +287,40 @@ public final class HarnessProcessTermination
 		process.toHandle().descendants().forEach(ProcessHandle::destroyForcibly);
 		if (process.isAlive())
 			process.destroyForcibly();
+	}
+
+	/**
+	 * Takes a lock that guards writes to a process's input. A write to a process that stopped reading lasts until the
+	 * process ends, and a wait for its answer can last as long, so a lock that stays taken for longer than the given time
+	 * is freed by stopping the process tree forcibly, keeping its output readable. An interrupted thread does not wait:
+	 * it stops the process tree at once, and stays interrupted.
+	 *
+	 * @param lock    the lock, which the calling thread does not hold; it holds the lock once this method returns
+	 * @param process the process whose tree is stopped if the lock stays taken
+	 * @param wait    how long to wait for the lock before stopping the process
+	 * @param name    what the process is, for diagnostics
+	 * @return whether the process tree was stopped
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if a process does not exit after it is stopped, in which case the lock is not taken
+	 */
+	public static boolean lockStoppingHolder(Lock lock, Process process, Duration wait, String name) throws IOException
+	{
+		requireThat(lock, "lock").isNotNull();
+		requireThat(wait, "wait").isNotNull();
+		if (lock.tryLock())
+			return false;
+		try
+		{
+			if (lock.tryLock(wait.toNanos(), TimeUnit.NANOSECONDS))
+				return false;
+		}
+		catch (InterruptedException _)
+		{
+			Thread.currentThread().interrupt();
+		}
+		terminateForciblyKeepingOutput(process, name);
+		lock.lock();
+		return true;
 	}
 
 	/**

@@ -288,6 +288,12 @@ public final class Markdown
 					append("  - In your sessions: ").append(outputLines(difference.session())).append('\n');
 			}
 		}
+		if (!hooks.uncompared().isEmpty())
+		{
+			text.append("\nThese hooks could not be compared, because part of their output was not read:\n\n");
+			for (String hook : hooks.uncompared())
+				text.append("- ").append(Character.toUpperCase(hook.charAt(0))).append(hook.substring(1)).append('\n');
+		}
 		text.append('\n').append(Proposal.DERIVED_LOADING_LIMIT).append('\n');
 		if (hooks.checked() > 0)
 			text.append('\n').append(Proposal.HOOK_CHECK_LIMIT).append('\n');

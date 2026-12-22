@@ -102,7 +102,7 @@ final class HookReportFile
 	}
 
 	/**
-	 * Writes the count and differences of a report.
+	 * Writes the count, differences and uncompared hooks of a report.
 	 *
 	 * @param reportNode the document to describe the report in
 	 * @param report the result of checking the hooks
@@ -126,6 +126,8 @@ final class HookReportFile
 			ArrayNode session = node.putArray("session");
 			difference.session().forEach(session::add);
 		}
+		ArrayNode uncompared = reportNode.putArray("uncompared");
+		report.uncompared().forEach(uncompared::add);
 	}
 
 	/**
@@ -213,6 +215,7 @@ final class HookReportFile
 		}
 		int checked = 0;
 		List<HookReport.HookDifference> differences = new ArrayList<>();
+		List<String> uncompared = new ArrayList<>();
 		for (Map.Entry<Harness, HookReport> entry : reports.entrySet())
 		{
 			checked = Math.addExact(checked, entry.getValue().checked());
@@ -222,12 +225,14 @@ final class HookReportFile
 				differences.add(new HookReport.HookDifference(label + difference.hook(), difference.trial(),
 					difference.session()));
 			}
+			for (String hook : entry.getValue().uncompared())
+				uncompared.add(label + hook);
 		}
-		return new HookReport(checked, differences);
+		return new HookReport(checked, differences, uncompared);
 	}
 
 	/**
-	 * Reads the count and differences of a report in either format.
+	 * Reads the count, differences and uncompared hooks of a report in either format.
 	 *
 	 * @param root the report's document
 	 * @return the stored report
@@ -240,7 +245,7 @@ final class HookReportFile
 			differences.add(new HookReport.HookDifference(node.path("hook").asString(), strings(node.path("trial")),
 				strings(node.path("session"))));
 		}
-		return new HookReport(root.path("checked").asInt(), differences);
+		return new HookReport(root.path("checked").asInt(), differences, strings(root.path("uncompared")));
 	}
 
 	/**

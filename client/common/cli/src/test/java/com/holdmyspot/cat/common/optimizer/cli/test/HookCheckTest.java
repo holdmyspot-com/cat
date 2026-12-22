@@ -149,6 +149,96 @@ public final class HookCheckTest
 	}
 
 	/**
+	 * Verifies that a hook whose output could not be read in one of the two runs is listed as not compared, not as
+	 * printing no output there.
+	 *
+	 * @throws IOException          if a fixture cannot be written
+	 * @throws InterruptedException if the wait for the comparison is interrupted
+	 * @throws ExecutionException   if the comparison fails
+	 * @throws TimeoutException     if the comparison does not end
+	 */
+	@Test(timeOut = 10_000)
+	public void doesNotCompareOutputUnreadInOneRun()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		requireUncompared(false, true);
+	}
+
+	/**
+	 * Verifies that a hook whose different outputs could be read in neither run is listed as not compared, not left out
+	 * as printing the same output.
+	 *
+	 * @throws IOException          if a fixture cannot be written
+	 * @throws InterruptedException if the wait for the comparison is interrupted
+	 * @throws ExecutionException   if the comparison fails
+	 * @throws TimeoutException     if the comparison does not end
+	 */
+	@Test(timeOut = 10_000)
+	public void doesNotCompareOutputUnreadInBothRuns()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		requireUncompared(true, true);
+	}
+
+	/**
+	 * Compares a hook that prints {@code A} in the user's sessions and {@code B} in the trial, and requires it to be
+	 * listed as not compared.
+	 *
+	 * @param sessionUnread whether the output of the run in the user's sessions cannot be read
+	 * @param trialUnread   whether the output of the trial run cannot be read
+	 * @throws IOException          if a fixture cannot be written
+	 * @throws InterruptedException if the wait for the comparison is interrupted
+	 * @throws ExecutionException   if the comparison fails
+	 * @throws TimeoutException     if the comparison does not end
+	 */
+	private static void requireUncompared(boolean sessionUnread, boolean trialUnread)
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			FakeHarnessCli session = new FakeHarnessCli(_ ->
+			{
+			});
+			FakeHarnessCli trial = new FakeHarnessCli(_ ->
+			{
+			}))
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-hook-check-"));
+			Path project = Files.createDirectory(directory.resolve("project"));
+			session.emit("A");
+			trial.emit("B");
+			if (sessionUnread)
+				session.drainForeverAfterExit();
+			if (trialUnread)
+				trial.drainForeverAfterExit();
+			session.exit();
+			trial.exit();
+			HookInvocation hook = new HookInvocation("The hook", List.of("hook"), Map.of(), "{}",
+				Duration.ofMillis(20));
+			HookInspection inspection = new HookInspection(List.of(new HookPair(hook, hook)), Optional.empty());
+			FutureTask<HookCheck.Result> comparison = new FutureTask<>(() -> HookCheck.comparePrepared(inspection,
+				(_, _, trialHome) ->
+				{
+					if (trialHome.isPresent())
+						return trial;
+					return session;
+				}, project, project, directory.resolve("home"), directory));
+			try
+			{
+				Thread.ofVirtual().start(comparison);
+
+				HookCheck.Result result = comparison.get(8, TimeUnit.SECONDS);
+				requireThat(result.report().uncompared(), "uncompared").isEqualTo(List.of("The hook"));
+				requireThat(result.report().differences(), "differences").isEmpty();
+			}
+			finally
+			{
+				session.releasePipes();
+				trial.releasePipes();
+			}
+		}
+	}
+
+	/**
 	 * Verifies that output that a hook's background child prints after the hook exits counts in the comparison.
 	 *
 	 * @throws IOException          if a fixture cannot be written
@@ -204,6 +294,7 @@ public final class HookCheckTest
 
 			requireThat(result.failures(), "failures").isEmpty();
 			requireThat(result.report().differences(), "differences").isEmpty();
+			requireThat(result.report().uncompared(), "uncompared").isEmpty();
 			// Lets the writer end; the read that was waiting for the hook's output takes what it writes
 			EscapedWriter.foundPipeClosed(writer);
 		}

@@ -32,6 +32,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
 import org.testng.annotations.DataProvider;
@@ -1014,6 +1015,98 @@ public final class ClaudeProcessTest
 			process.sendTurn("Reply LAUNCHED.");
 
 			requireThat(process.harnessSessionId(), "afterInit").isEqualTo(Optional.of("s"));
+		}
+	}
+
+	/**
+	 * Verifies that an interrupted close stops at once a Claude that keeps running after its input closed and ignores
+	 * the request to stop.
+	 *
+	 * @throws InterruptedException if waiting for the closing thread is interrupted
+	 * @throws IOException          if the process cannot be closed
+	 */
+	@Test(timeOut = 10_000)
+	public void interruptedCloseStopsClaude() throws InterruptedException, IOException
+	{
+		try (FakeHarnessCli claude = new FakeHarnessCli(_ ->
+		{
+		}))
+		{
+			claude.keepRunningWhenInputCloses();
+			claude.ignoreNormalStops();
+			AtomicBoolean failed = new AtomicBoolean();
+			try (ClaudeProcess process = new ClaudeProcess(new TestHarnessRunnerScope(), claude))
+			{
+				Thread closer = Thread.ofPlatform().unstarted(() ->
+				{
+					Thread.currentThread().interrupt();
+					try
+					{
+						closeSession(process);
+					}
+					catch (UncheckedIOException _)
+					{
+						failed.set(true);
+					}
+				});
+				try
+				{
+					closer.start();
+					closer.join(Duration.ofSeconds(5));
+
+					requireThat(closer.isAlive(), "closing").isFalse();
+					requireThat(claude.isAlive(), "childAlive").isFalse();
+					requireThat(failed.get(), "failed").isTrue();
+				}
+				finally
+				{
+					claude.exit();
+				}
+			}
+		}
+	}
+
+	/**
+	 * Verifies that closing a session stops a Claude that stopped reading its input while a direction waits to be
+	 * written, instead of waiting for the write.
+	 *
+	 * @throws IOException          if the process cannot be closed
+	 * @throws InterruptedException if a wait is interrupted
+	 * @throws ExecutionException   if the close fails
+	 * @throws TimeoutException     if the close does not finish
+	 */
+	@Test(timeOut = 10_000)
+	public void closeEndsBlockedWrite()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		try (FakeHarnessCli claude = new FakeHarnessCli(_ ->
+		{
+		});
+			ExecutorService executor = Executors.newFixedThreadPool(2);
+			ClaudeProcess process = new ClaudeProcess(new TestHarnessRunnerScope(), claude, null, null,
+				Duration.ofMillis(20)))
+		{
+			claude.keepRunningWhenInputCloses();
+			claude.stallInput();
+			try
+			{
+				Future<?> write = executor.submit(() ->
+				{
+					process.steer("Stop and report.");
+					return null;
+				});
+				requireThat(claude.awaitStalledInput(Duration.ofSeconds(5)), "writing").isTrue();
+				Future<?> close = executor.submit(() -> closeSession(process));
+
+				close.get(5, TimeUnit.SECONDS);
+
+				requireThat(claude.isAlive(), "childAlive").isFalse();
+				expectThrows(ExecutionException.class, () -> write.get(5, TimeUnit.SECONDS));
+			}
+			finally
+			{
+				claude.exit();
+			}
 		}
 	}
 
