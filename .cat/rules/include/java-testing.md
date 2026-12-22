@@ -14,13 +14,11 @@ assertion helpers. Assert observable values and behavior, not merely that a resu
 
 Document every test method with the behavior it verifies.
 
-A harness CLI, such as `claude` or `codex`, is a dependency that needs a live account: replace it with a test double,
-and use this project's real classes for everything else.
+A harness CLI, such as `claude` or `codex`, is a dependency that needs a live account: replace it with a test double.
 
-A test states the outcome that its requirement demands and survives any correct reimplementation: it asserts no library
-call, call order or call count. Never replace one of this project's own classes with a double; a test may use a
-test-specific method of the class instead. A double stands in only for a slow third-party program, such as Git, a
-harness or GitHub.
+A test survives any correct reimplementation: it asserts no library call, call order or call count. Never replace one of
+this project's own classes with a double; a test may use a test-specific method of the class instead. A double stands in
+only for a slow third-party program, such as Git, a harness or GitHub.
 
 ### Exceptions
 
@@ -28,8 +26,7 @@ For an expected exception, use TestNG's `expectedExceptions` and, when relevant,
 regular expression matches the complete message, so wrap a substring in `.*`. For an accepting case, call the method
 directly; an unexpected exception fails the test.
 
-Declare only the narrowest checked exception each test or fixture helper can propagate. Never declare `throws Exception`
-or `throws Throwable`; inspect the invoked APIs and declare their concrete checked type, such as `IOException`.
+Never declare `throws Exception` or `throws Throwable`.
 
 ### Isolation and Testability
 

@@ -66,25 +66,16 @@ member's class is in a published package, or when you write code that uses refle
 
 ### Tests
 
-Test through accessible behavior when it proves the required contract. When a test, or code in another package, must
-directly exercise behavior that it cannot reach, lazy load
-`${CAT_PLUGIN_ROOT}/rules/include/java/reflection.md` if you have not already loaded it, and decide by what code outside
-this project can see. A package is internal when its module does not export it, or exports it only to modules that this
-repository builds, such as the module's own test module; an export to a module that this repository does not build makes
-the package published, as does an unqualified export.
+When a test, or code in another package, must directly exercise behavior that it cannot reach, lazy load
+`${CAT_PLUGIN_ROOT}/rules/include/java/reflection.md` if you have not already loaded it.
 
-- In an internal package, widen or add as the test needs: make the type and the member `public` when the caller is in
-	another package or module, or add a member that delegates to the existing operation. Write no façade. Check first that
-	no exported type extends the class or returns it; the shipped rule says what to do when one does. When choosing method
-	or type visibility, lazy load `${CAT_PROJECT_ROOT}/.cat/rules/include/java-class-design.md`.
-- In a published package, keep each member at its production-required visibility. Expose the member the tests need
-	through a narrow, typed SharedSecrets façade that delegates to it, and export the secrets package only to the test
-	module. A type in such a package that the tests name may become public.
+- In an internal package, widen or add as that rule directs. When choosing method or type visibility there, lazy load
+	`${CAT_PROJECT_ROOT}/.cat/rules/include/java-class-design.md`.
+- In a published package, a type that the tests name may become public.
 - A test fake that must override a non-public hook cannot use a façade. Make the hook `protected` if its package is
 	published, or `public` if the package is internal.
 
-In every package, do not add a mutable seam, such as a setter or hook that replaces behavior, or a second implementation
-of the behavior, and do not export a package to the test module unless its tests need it.
+In every package, do not export a package to the test module unless its tests need it.
 
 Tests use Maven and TestNG. Keep them under `src/test/java`, named as described under Test Module and Package Names.
 Run the complete quality gate with `client/mvnw -q -f client/pom.xml verify`; `test` and `compile` do not run every
