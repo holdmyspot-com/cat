@@ -193,6 +193,8 @@ create_bundled_plugin()
 	[ "${status}" -eq 0 ]
 	grep -Fx -- '[--version]' "${bin}/java-invocation.txt"
 	[ -z "$(grep 'AOTCache' "${bin}/java-invocation.txt")" ]
+	# The wrapper turns the startup cache's log on
+	grep -Fx -- '[-Xlog:aot*=info,cds*=info:stderr]' "${bin}/java-invocation.txt"
 
 	# The launcher passes a cache by its presence, and leaves its use to Java
 	mkdir "${bin}/aot"

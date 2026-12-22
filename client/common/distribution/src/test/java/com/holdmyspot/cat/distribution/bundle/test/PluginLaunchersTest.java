@@ -21,14 +21,29 @@ import org.testng.annotations.Test;
 public final class PluginLaunchersTest
 {
 	/**
-	 * The options of every launcher's JVM: warnings on standard error only, except reports of a startup cache that
-	 * Java cannot use, performance data kept in the process, UTF-8 output on every platform, Basic proxy logins allowed
-	 * for HTTPS tunnels, and a native access grant for the common module only.
+	 * The options of every launcher's JVM that choose what Java logs: warnings on standard error only, except reports
+	 * of a startup cache that Java cannot use.
 	 */
-	private static final String VM_OPTIONS = "-Xlog:all=off:stdout -Xlog:all=warning:stderr " +
-		"\"-Xlog:aot*=off:stderr\" \"-Xlog:cds*=off:stderr\" -XX:+PerfDisableSharedMem " +
-		"-Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 " +
-		"-Djdk.http.auth.tunneling.disabledSchemes= --enable-native-access=com.holdmyspot.cat.common.cli";
+	private static final String LOG_OPTIONS = "-Xlog:all=off:stdout -Xlog:all=warning:stderr " +
+		"\"-Xlog:aot*=off:stderr\" \"-Xlog:cds*=off:stderr\"";
+	/**
+	 * The options of every launcher's JVM after the logging options: performance data kept in the process, UTF-8 output
+	 * on every platform, Basic proxy logins allowed for HTTPS tunnels, and a native access grant for the common module
+	 * only.
+	 */
+	private static final String OTHER_OPTIONS = "-XX:+PerfDisableSharedMem -Dstdout.encoding=UTF-8 " +
+		"-Dstderr.encoding=UTF-8 -Djdk.http.auth.tunneling.disabledSchemes= " +
+		"--enable-native-access=com.holdmyspot.cat.common.cli";
+	/**
+	 * The options of the JVM of every program's launcher.
+	 */
+	private static final String VM_OPTIONS = LOG_OPTIONS + " " + OTHER_OPTIONS;
+	/**
+	 * The options of the {@code java} wrapper's JVM: those of a launcher, with the startup cache's log turned on right
+	 * after the logging options, so that it holds what Java says about the cache while it reads the later ones.
+	 */
+	private static final String WRAPPER_OPTIONS = LOG_OPTIONS + " \"-Xlog:aot*=info,cds*=info:stderr\" " +
+		OTHER_OPTIONS;
 	private static final Launcher READ_PART = new Launcher("read-part", "app", "example.Main");
 	private static final Launcher SESSION_START = new Launcher("session-start", "app", "example.Hook");
 
@@ -61,7 +76,7 @@ public final class PluginLaunchersTest
 				doesNotContain("bwrap");
 			requireThat(Files.readString(bin.resolve("java")), "wrapper").
 				contains("exec \"$cat_launcher_java\" ${cat_launcher_cache:+\"$cat_launcher_cache\"} \\\n" +
-					"  ${cat_launcher_tmpdir:+\"$cat_launcher_tmpdir\"} " + VM_OPTIONS +
+					"  ${cat_launcher_tmpdir:+\"$cat_launcher_tmpdir\"} " + WRAPPER_OPTIONS +
 					" --module-path \"$cat_launcher_bin/runtime/modules\" \"$@\"\n");
 		}
 	}
@@ -90,6 +105,8 @@ public final class PluginLaunchersTest
 					"\"%JAVA%\" %CACHE% " + VM_OPTIONS + " --module-path \"%BIN%\\runtime\\modules\" " +
 					"--add-modules org.slf4j.nop -m app/example.Main %*\r\n").
 				contains("\r\nexit /b 3\r\n");
+			requireThat(Files.readString(bin.resolve("java.cmd")), "batchWrapper").
+				contains("\"%JAVA%\" %CACHE% " + WRAPPER_OPTIONS + " --module-path \"%BIN%\\runtime\\modules\" %*\r\n");
 			requireThat(batch.replace("\r\n", ""), "lineEndings").doesNotContain("\n");
 		}
 	}

@@ -28,6 +28,19 @@ public final class StartupCache
 	 */
 	public static final Path FILE = DIRECTORY.resolve("session-start.aot");
 	/**
+	 * The log of the training that wrote the cache or failed to, and of the check run that used the cache, relative to
+	 * the plugin directory. It lies in the cache's folder, so copies of a plugin directory and its packaged identity
+	 * leave it out, and it is removed with the plugin directory.
+	 */
+	public static final Path LOG = DIRECTORY.resolve("training.log");
+	/**
+	 * The Java option that makes a launch log what it does with a startup cache, down to information level, on standard
+	 * error. It overrides an earlier option that switches that logging off on standard error, for what Java logs after it
+	 * reads this option; Java logs some messages while it reads an option, so the option must also precede such an option
+	 * for the log to hold them.
+	 */
+	public static final String LOGGING_OPTION = "-Xlog:aot*=info,cds*=info:stderr";
+	/**
 	 * The description of how to train the cache, relative to the plugin directory.
 	 */
 	public static final Path TRAINING = PluginDirectory.BIN.resolve("startup-cache-training.json");

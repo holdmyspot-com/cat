@@ -257,6 +257,12 @@ public final class Releases
 				}
 			}
 			entry(tar, top + "/version", pluginVersion, 0644);
+			// A plugin that describes how to train its startup cache and has no java wrapper to train it with
+			if (defect.equals("untrainable"))
+			{
+				entry(tar, top + "/bin/startup-cache-training.json", "{\"format\":1,\"arguments\":[\"--flag\"]," +
+					"\"plugin_root_variable\":\"PLUGIN_ROOT\",\"input\":\"\"}", 0644);
+			}
 			entry(tar, top + "/agents/reviewer.toml", "name = 'new'", 0644);
 			switch (defect)
 			{

@@ -11,17 +11,23 @@ import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import com.holdmyspot.cat.common.runner.PluginDirectory;
 import com.holdmyspot.cat.common.runner.RuntimeRequirement;
 import com.holdmyspot.cat.common.runner.StartupCache;
+import com.holdmyspot.cat.common.installer.engine.StartupCacheReport.Launch;
+import com.holdmyspot.cat.common.installer.engine.internal.FailureText;
 import com.holdmyspot.cat.common.installer.secrets.StartupCacheTrainerAccess;
 import com.holdmyspot.cat.common.installer.secrets.StartupCacheTrainerSecrets;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -40,11 +46,22 @@ import tools.jackson.databind.JsonNode;
  * it, and the wrapper runs the plugin's own {@code bin/runtime}, which is the runtime that is to run the plugin. Only
  * the wrapper of an older release reads a runtime binding, which the installer writes for it to name that same
  * folder. The program runs against a scratch home, temporary folder and project that are removed afterwards, with an
- * environment that holds nothing of the caller's except its program search path, and its output is discarded. A plugin
- * directory that cannot be trained keeps no cache and no partial file, and its launchers start without one. Ordinary
- * training misses do not fail the operation; an invalid training description or a cache or scratch folder that cannot
- * be removed is reported. A process with administrative rights trains nothing, so that the plugin's program never runs
- * with those rights.
+ * environment that holds nothing of the caller's except its program search path. A plugin directory that cannot be
+ * trained keeps no cache and no partial file, and its launchers start without one. Ordinary training misses do not
+ * fail the operation; an invalid training description or a cache or training scratch folder that cannot be removed is
+ * reported. A process with administrative rights trains nothing, so that the plugin's program never runs with those
+ * rights.
+ * <p>
+ * Java can leave part of a cache out, or reject it, and still run the program, only slower. So the training keeps its
+ * launches' output, with Java's log of what it does with the cache, in {@link StartupCache#LOG}, and after it wrote the
+ * cache it runs the program once more from it, against scratch folders of its own. The result carries a warning when
+ * that output says that something is wrong with the cache, as {@link StartupCacheReport} decides, or when the cache
+ * could not be written or checked. A log or a check run that fails does not fail the operation.
+ * <p>
+ * Each launch passes {@link StartupCache#LOGGING_OPTION}, which follows the wrapper's options that switch that logging
+ * off. Java logs some messages while it reads an option, before it reads this one, so the plugin's {@code java} wrapper
+ * also turns the logging on before its other options. Only these launches log the cache: the plugin's launchers keep
+ * that logging off.
  */
 public final class StartupCacheTrainer
 {
@@ -134,17 +151,19 @@ public final class StartupCacheTrainer
 	}
 
 	/**
-	 * Replaces a plugin directory's startup cache with one trained at the directory's location. When this process runs
-	 * with administrative rights, the plugin has no training description, or either Java launch fails or takes too long,
-	 * the directory is left without a cache. An invalid description or a failed cache or scratch removal is reported.
+	 * Replaces a plugin directory's startup cache with one trained at the directory's location, and checks it by running
+	 * the program from it. When this process runs with administrative rights, the plugin has no training description, or
+	 * a launch that records or writes the cache fails or takes too long, the directory is left without a cache. An
+	 * invalid description or a failed cache or training scratch removal is reported. An earlier log is removed with the
+	 * earlier cache, and the directory has a log only when a launch was to run.
 	 *
 	 * @param plugin the plugin directory
-	 * @return {@code true} if the cache was written
+	 * @return whether the cache was written and what the installer reports about it
 	 * @throws NullPointerException if {@code plugin} is null
-	 * @throws IOException          if the training description is invalid or a cache or scratch folder cannot be
-	 *                              removed
+	 * @throws IOException          if the training description is invalid or a cache or training scratch folder cannot
+	 *                              be removed
 	 */
-	public boolean train(Path plugin) throws IOException
+	public TrainingResult train(Path plugin) throws IOException
 	{
 		requireThat(plugin, "plugin").isNotNull();
 		Path cacheDirectory = plugin.resolve(StartupCache.DIRECTORY);
@@ -153,6 +172,7 @@ public final class StartupCacheTrainer
 		IOException descriptionFailure = null;
 		RuntimeException programmingFailure = null;
 		Path work = null;
+		StartupCacheReport report = new StartupCacheReport();
 		try
 		{
 			boolean elevatedProcess = elevated.getAsBoolean();
@@ -167,33 +187,17 @@ public final class StartupCacheTrainer
 						Training training = Training.read(description);
 						try
 						{
+							TrainingLog log = new TrainingLog(plugin.resolve(StartupCache.LOG), report);
+							log.create();
 							work = StateFiles.createTemporaryDirectory(scratch, "training-");
-							Path configuration = work.resolve("tmp").resolve("session-start.aotconf");
-							TrainingLaunch recording = plan(plugin, training, work,
-								List.of("-XX:AOTMode=record", "-XX:AOTConfiguration=" + configuration), System.getenv(),
-								Platform.current());
-							for (Path directory : recording.directories())
-								Files.createDirectory(directory);
-							Files.writeString(recording.input(), training.input(), UTF_8);
-							OptionalInt recorded = launch(recording);
-							if (succeeded(recorded, Files.isRegularFile(configuration, NOFOLLOW_LINKS)))
-							{
-								Files.createDirectories(cacheDirectory);
-								Path partial = cacheDirectory.resolve(StartupCache.FILE.getFileName() + ".partial");
-								TrainingLaunch writing = plan(plugin, training, work, List.of("-XX:AOTMode=create",
-									"-XX:AOTConfiguration=" + configuration, "-XX:AOTCache=" + partial), System.getenv(),
-									Platform.current());
-								OptionalInt created = launch(writing);
-								if (succeeded(created, Files.isRegularFile(partial, NOFOLLOW_LINKS)))
-								{
-									Files.move(partial, plugin.resolve(StartupCache.FILE), StandardCopyOption.ATOMIC_MOVE);
-									written = true;
-								}
-							}
+							written = writeCache(plugin, training, work, log);
+							if (written)
+								check(plugin, training, log);
 						}
-						catch (IOException _)
+						catch (IOException e)
 						{
-							// Training is optional when its inputs or Java launches are unavailable.
+							// The cache only makes the programs start faster, so the operation goes on without it
+							report.addFailure("CAT could not write the cache: " + FailureText.describe(e) + ".");
 						}
 						catch (InterruptedException _)
 						{
@@ -235,8 +239,138 @@ public final class StartupCacheTrainer
 		}
 		if (cleanupFailure != null)
 			throw cleanupFailure;
-		return written;
+		return new TrainingResult(written, report.warning(plugin.resolve(StartupCache.LOG)));
 	}
+
+	/**
+	 * Records what the program loads and writes the cache from that record.
+	 *
+	 * @param plugin   the plugin directory, which holds no cache
+	 * @param training the plugin's training description
+	 * @param work     the training's scratch folder
+	 * @param log      runs the launches and keeps their output
+	 * @return {@code true} if the cache was written; otherwise the log's report says why
+	 * @throws IOException          if a launch cannot be prepared or started, or the cache cannot be moved into place
+	 * @throws InterruptedException if the thread is interrupted while a launch runs
+	 */
+	private boolean writeCache(Path plugin, Training training, Path work, TrainingLog log)
+		throws IOException, InterruptedException
+	{
+		Path configuration = work.resolve("tmp").resolve("session-start.aotconf");
+		TrainingLaunch recording = plan(plugin, training, work, List.of(StartupCache.LOGGING_OPTION,
+			"-XX:AOTMode=record", "-XX:AOTConfiguration=" + configuration), System.getenv(), Platform.current());
+		prepare(recording, training);
+		OptionalInt recorded = log.run(Launch.RECORD, recording);
+		if (!succeeded(recorded, Files.isRegularFile(configuration, NOFOLLOW_LINKS)))
+		{
+			log.report.addFailure("CAT could not write the cache: the launch that records what the program loads " +
+				ending(recorded) + ".");
+			return false;
+		}
+
+		Path cacheDirectory = plugin.resolve(StartupCache.DIRECTORY);
+		Files.createDirectories(cacheDirectory);
+		Path partial = partialCache(cacheDirectory);
+		TrainingLaunch writing = plan(plugin, training, work, List.of(StartupCache.LOGGING_OPTION,
+			"-XX:AOTMode=create", "-XX:AOTConfiguration=" + configuration, "-XX:AOTCache=" + partial), System.getenv(),
+			Platform.current());
+		OptionalInt created = log.run(Launch.CREATE, writing);
+		if (!succeeded(created, Files.isRegularFile(partial, NOFOLLOW_LINKS)))
+		{
+			log.report.addFailure("CAT could not write the cache: the launch that writes it " + ending(created) + ".");
+			return false;
+		}
+		Files.move(partial, plugin.resolve(StartupCache.FILE), StandardCopyOption.ATOMIC_MOVE);
+		return true;
+	}
+
+	/**
+	 * Runs the program once from the finished cache, against scratch folders that nothing else has used, so that the log
+	 * holds what Java says about the cache when it uses it. A training without a log runs no check, because only the
+	 * log shows what Java says. Every failure goes into the log's report.
+	 *
+	 * @param plugin   the plugin directory, which holds the cache
+	 * @param training the plugin's training description
+	 * @param log      runs the launch and keeps its output
+	 * @throws InterruptedException if the thread is interrupted while the program runs
+	 */
+	private void check(Path plugin, Training training, TrainingLog log) throws InterruptedException
+	{
+		if (!log.created)
+			return;
+		Path work = null;
+		try
+		{
+			work = StateFiles.createTemporaryDirectory(scratch, "check-");
+			TrainingLaunch checking = plan(plugin, training, work, List.of(StartupCache.LOGGING_OPTION),
+				System.getenv(), Platform.current());
+			prepare(checking, training);
+			OptionalInt status = log.run(Launch.CHECK, checking);
+			// The check run has no file to write
+			if (!succeeded(status, true))
+				log.report.addFailure("The check run " + ending(status) + ".");
+		}
+		catch (IOException e)
+		{
+			log.report.addFailure("CAT could not run the check of the cache: " + FailureText.describe(e) + ".");
+		}
+		finally
+		{
+			if (work != null)
+			{
+				try
+				{
+					cleanUp(true, plugin.resolve(StartupCache.DIRECTORY), work, deleteTree, waiting);
+				}
+				catch (IOException e)
+				{
+					log.report.addFailure("The check run's scratch folder " + work + " could not be removed: " +
+						FailureText.describe(e) + ".");
+				}
+			}
+		}
+	}
+
+	/**
+	 * Creates the scratch folders and the standard input that a launch needs.
+	 *
+	 * @param launch   the launch
+	 * @param training the plugin's training description
+	 * @throws IOException if they cannot be created
+	 */
+	private static void prepare(TrainingLaunch launch, Training training) throws IOException
+	{
+		for (Path directory : launch.directories())
+			Files.createDirectory(directory);
+		Files.writeString(launch.input(), training.input(), UTF_8);
+	}
+
+	/**
+	 * Says how a launch that did not do what it was to do ended.
+	 *
+	 * @param status the status that the launch ended with, or empty if it did not end within the time limit
+	 * @return the words that follow the launch's name in a sentence
+	 */
+	private String ending(OptionalInt status)
+	{
+		if (status.isEmpty())
+			return "did not end within " + timeout.toSeconds() + " seconds";
+		if (status.getAsInt() != 0)
+			return "ended with status " + status.getAsInt();
+		return "wrote no file";
+	}
+
+	/**
+	 * Returns the file that the cache is written to before it is moved into place.
+	 *
+	 * @param cacheDirectory the plugin's cache folder
+	 * @return the file
+	 */
+	private static Path partialCache(Path cacheDirectory)
+	{
+		return cacheDirectory.resolve(StartupCache.FILE.getFileName() + ".partial");
+	}
+
 	/**
 	 * Plans one Java launch of a training: the plugin's {@code java} wrapper with the launch's options and the training's
 	 * arguments, in an environment that holds the caller's program search path, the variables that Windows programs need
@@ -312,21 +446,23 @@ public final class StartupCacheTrainer
 	}
 
 	/**
-	 * Starts a planned launch once, discarding its output and stopping it, with every process that it started, when it
-	 * takes too long. It waits for those processes to terminate before the training's scratch files can be removed.
+	 * Starts a planned launch once, stopping it, with every process that it started, when it takes too long. It waits for
+	 * those processes to terminate before the training's scratch files can be removed.
 	 *
 	 * @param launch the launch
+	 * @param output receives the launch's standard output and standard error
 	 * @return the status that the program ended with, or empty if it did not end within the time limit
 	 * @throws IOException          if the program cannot be started
 	 * @throws InterruptedException if the thread is interrupted while waiting
 	 */
-	private OptionalInt launch(TrainingLaunch launch) throws IOException, InterruptedException
+	private OptionalInt launch(TrainingLaunch launch, ProcessBuilder.Redirect output)
+		throws IOException, InterruptedException
 	{
 		ProcessBuilder builder = new ProcessBuilder(launch.command()).
 			directory(launch.directory().toFile()).
 			redirectInput(launch.input().toFile()).
-			redirectOutput(ProcessBuilder.Redirect.DISCARD).
-			redirectError(ProcessBuilder.Redirect.DISCARD);
+			redirectOutput(output).
+			redirectErrorStream(true);
 		builder.environment().clear();
 		builder.environment().putAll(launch.environment());
 		try (Process process = ExecutableFiles.retrying(waiting).run(builder))
@@ -354,15 +490,16 @@ public final class StartupCacheTrainer
 	}
 
 	/**
-	 * Ends a training: removes its scratch folder and, unless it wrote the cache, the plugin's cache folder, which may
-	 * hold a partial file. It attempts both removals and reports any failures.
+	 * Ends a training: removes its scratch folder and, unless it wrote the cache, the cache and the partial file that
+	 * the plugin's cache folder may hold. A cache folder that holds the training's log keeps only the log, which says why
+	 * there is no cache; one without a log is removed. It attempts every removal and reports any failures.
 	 *
 	 * @param written        {@code true} if the training wrote the cache
 	 * @param cacheDirectory the plugin's cache folder, which may be absent
 	 * @param work           the training's scratch folder, or {@code null} if the training made none
 	 * @param waiting        creates pauses between required cleanup attempts
 	 * @throws NullPointerException if {@code cacheDirectory} and/or {@code waiting} are null
-	 * @throws IOException          if a required folder cannot be removed or a cleanup pause fails
+	 * @throws IOException          if a required file or folder cannot be removed or a cleanup pause fails
 	 */
 	public static void cleanUp(boolean written, Path cacheDirectory, Path work, Waiting waiting) throws IOException
 	{
@@ -378,7 +515,7 @@ public final class StartupCacheTrainer
 	 * @param deleteTree     removes a cache or scratch tree
 	 * @param waiting        creates pauses between required cleanup attempts
 	 * @throws NullPointerException if {@code cacheDirectory}, {@code deleteTree} or {@code waiting} is null
-	 * @throws IOException          if a required folder cannot be removed or a cleanup pause fails
+	 * @throws IOException          if a required file or folder cannot be removed or a cleanup pause fails
 	 */
 	private static void cleanUp(boolean written, Path cacheDirectory, Path work, TreeDeleter deleteTree,
 		Waiting waiting) throws IOException
@@ -389,30 +526,34 @@ public final class StartupCacheTrainer
 		boolean interrupted = Thread.interrupted();
 		try
 		{
-			IOException failure = null;
+			List<Path> doomed = new ArrayList<>();
 			if (!written)
 			{
-				try
+				Path log = cacheDirectory.resolve(StartupCache.LOG.getFileName());
+				if (Files.isRegularFile(log, NOFOLLOW_LINKS))
 				{
-					deleteWithRetry(cacheDirectory, deleteTree, waiting);
+					doomed.add(cacheDirectory.resolve(StartupCache.FILE.getFileName()));
+					doomed.add(partialCache(cacheDirectory));
 				}
-				catch (IOException cacheFailure)
-				{
-					failure = cacheFailure;
-				}
+				else
+					doomed.add(cacheDirectory);
 			}
 			if (work != null)
+				doomed.add(work);
+
+			IOException failure = null;
+			for (Path path : doomed)
 			{
 				try
 				{
-					deleteWithRetry(work, deleteTree, waiting);
+					deleteWithRetry(path, deleteTree, waiting);
 				}
-				catch (IOException scratchFailure)
+				catch (IOException removalFailure)
 				{
 					if (failure == null)
-						failure = scratchFailure;
+						failure = removalFailure;
 					else
-						failure.addSuppressed(scratchFailure);
+						failure.addSuppressed(removalFailure);
 				}
 			}
 			if (failure != null)
@@ -453,6 +594,94 @@ public final class StartupCacheTrainer
 	}
 
 	/**
+	 * Runs the launches of one training, appends their output to the training's log and reads what that output says
+	 * about the cache.
+	 */
+	private final class TrainingLog
+	{
+		private final Path file;
+		private final StartupCacheReport report;
+		private boolean created;
+
+		/**
+		 * Creates the log of one training, which writes nothing yet.
+		 *
+		 * @param file   the log
+		 * @param report collects what the launches' output says
+		 */
+		private TrainingLog(Path file, StartupCacheReport report)
+		{
+			this.file = file;
+			this.report = report;
+		}
+
+		/**
+		 * Creates the empty log. When it cannot be created, the report says so, and the launches' output is discarded.
+		 */
+		private void create()
+		{
+			try
+			{
+				Files.createDirectories(file.getParent());
+				Files.write(file, new byte[0]);
+				created = true;
+			}
+			catch (IOException e)
+			{
+				report.addMissingLog("CAT could not write the log of the training to " + file +
+					", so the cache is unchecked: " + FailureText.describe(e) + ".");
+			}
+		}
+
+		/**
+		 * Runs one launch, appends its command and output to the log and adds the output to the report.
+		 *
+		 * @param kind   the launch's part in the training
+		 * @param launch the launch
+		 * @return the status that the program ended with, or empty if it did not end within the time limit
+		 * @throws IOException          if the program cannot be started or the launch cannot be added to the log
+		 * @throws InterruptedException if the thread is interrupted while waiting
+		 */
+		private OptionalInt run(Launch kind, TrainingLaunch launch) throws IOException, InterruptedException
+		{
+			if (!created)
+				return launch(launch, ProcessBuilder.Redirect.DISCARD);
+			Files.writeString(file, "=== " + kind + ": " + String.join(" ", launch.command()) + " ===\n", UTF_8,
+				StandardOpenOption.APPEND);
+			long start = Files.size(file);
+			try
+			{
+				return launch(launch, ProcessBuilder.Redirect.appendTo(file.toFile()));
+			}
+			finally
+			{
+				read(kind, start);
+			}
+		}
+
+		/**
+		 * Adds what a launch appended to the log to the report. When the log cannot be read, the report says so.
+		 *
+		 * @param kind  the launch's part in the training
+		 * @param start the position in the log at which the launch's output starts
+		 */
+		private void read(Launch kind, long start)
+		{
+			try (InputStream input = Files.newInputStream(file))
+			{
+				input.skipNBytes(start);
+				// A byte that is not UTF-8 becomes a replacement character instead of failing the read
+				report.addOutput(kind, new InputStreamReader(input, UTF_8));
+			}
+			catch (IOException e)
+			{
+				report.addFailure("CAT could not read the log of the training, so the cache is unchecked: " +
+					FailureText.describe(e) + ".");
+			}
+		}
+	}
+
+	/**
 	 * Removes one cache or scratch tree.
 	 */
 	@FunctionalInterface
@@ -465,6 +694,28 @@ public final class StartupCacheTrainer
 		 * @throws IOException if the tree cannot be removed
 		 */
 		void delete(Path path) throws IOException;
+	}
+
+	/**
+	 * What a training did.
+	 *
+	 * @param written indicates whether the plugin directory has its startup cache
+	 * @param warning the sentences that tell the user that something is wrong with the cache or that it could not be
+	 *                checked, or empty when the training found nothing wrong or ran nothing
+	 */
+	public record TrainingResult(boolean written, Optional<String> warning)
+	{
+		/**
+		 * Creates the result.
+		 *
+		 * @param written indicates whether the plugin directory has its startup cache
+		 * @param warning the sentences about the cache, or empty
+		 * @throws NullPointerException if {@code warning} is null
+		 */
+		public TrainingResult
+		{
+			requireThat(warning, "warning").isNotNull();
+		}
 	}
 
 	/**

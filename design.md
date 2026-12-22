@@ -5630,6 +5630,35 @@ folder, a release with D207 leaves the data migrations and a `pending-training` 
 installed version therefore still runs the data migrations that are pending, trains the startup cache and deletes the
 marker when the marker exists, and asks for the approval of CAT's hooks, whenever it finds its version active.
 
+**The installer keeps the log of its startup cache training and reports what is wrong with the cache (user approval,
+2026-12-22).** The startup cache only makes the plugin's programs start faster: Java runs a program without the part of
+a cache that it left out or rejected, so a training can succeed and leave a slow cache whose only sign is a log line.
+Every install and update that trains the cache therefore keeps the output of the launch that records what the program
+loads, of the launch that writes the cache and of a check run in `bin/aot/training.log` of the version folder. That file
+lies in the cache's folder, which release packaging, copies of a plugin directory and the plugin's identity already
+leave out; it survives the removal of the training's scratch folders, stays when the cache could not be written, and is
+removed with the version folder. These three launches alone pass `-Xlog:aot*=info,cds*=info:stderr`, which follows the
+options of the `java` wrapper and so overrides the launchers' `-Xlog:aot*=off:stderr` and `-Xlog:cds*=off:stderr`. That
+is not enough by itself: Java logs some messages while it reads an option, such as `optimized module handling: disabled
+due to incompatible property`, so an option of the wrapper that precedes the one passed at the end logs them while the
+log is still off (observed on Java 27). The `java` wrapper, which only the training runs, therefore also turns the log
+on itself, right after the two options that turn it off and before its other options. The programs' launchers are
+unchanged, so normal runs log as before. The check run runs the session-start program as the recording launch does, from
+the finished cache and against new scratch folders, so it has no lasting effect.
+
+The installer adds one warning to its result when a cache line of the output is a warning or an error, or says at any
+level that the cache or a part of it was left out, rejected, disabled or not used; when the check run never says that
+Java opened the cache; or when the cache could not be written or checked. The warning names up to 20 different lines and
+the log. A problem with the log or the check run does not fail the operation. A healthy training of CAT's plugins on
+Java 27 writes these lines that read like a problem, which are not reported for the launch that writes them: while it
+records, `Skipping <class>: used only when dumping CDS archive`, `Skipping <class>: dynamically generated`,
+`regenerate_class excluding klass java/lang/invoke/...` (Java keeps no such class by design) and `Full module graph =
+disabled` (a record holds no module graph); while it writes the cache, `Disabled all JVMTI agents during
+-XX:AOTMode=create`, `full module graph: disabled` and `initial full module graph: disabled` (what the record it reads
+holds), `JVM_StartThread() ignored: <thread>` (that launch runs no thread of the program) and `Using AOT-linked classes:
+false` (the record has none). The check run has no such line, so every one of these is reported there. Lines of other
+parts of Java and the program's own output are not reported.
+
 **An install checks the new release before it deletes the older ones (user ruling, 2026-12-09; D260).** An install, an
 update, a downgrade and the install of another build first set the new release up, with its settings entries, and then
 check it. Only when the check passes does the installer delete every older release; when it fails, the installer rolls

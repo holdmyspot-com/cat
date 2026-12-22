@@ -15,6 +15,7 @@ import com.holdmyspot.cat.common.installer.engine.LinkSafeDeletion;
 import com.holdmyspot.cat.common.installer.engine.StartupCacheTrainer;
 import com.holdmyspot.cat.common.installer.engine.StartupCacheTrainer.Training;
 import com.holdmyspot.cat.common.installer.engine.StartupCacheTrainer.TrainingLaunch;
+import com.holdmyspot.cat.common.installer.engine.StartupCacheTrainer.TrainingResult;
 import com.holdmyspot.cat.common.installer.fakes.test.StartupTrainingApplication;
 import com.holdmyspot.cat.common.installer.secrets.StartupCacheTrainerSecrets;
 import com.holdmyspot.cat.common.runner.StartupCache;
@@ -29,6 +30,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
@@ -40,10 +42,12 @@ import org.testng.annotations.Test;
  * Tests writing a plugin directory's startup cache after the plugin directory is activated.
  * <p>
  * What a training runs and what it does with a launch's outcome are decisions, so the tests call the methods that make
- * them. The only claim about real Java, that it accepts a cache which a training wrote through a plugin's wrapper, is
- * not tested: Java is trusted to do what it documents, and the Bats tests of the wrapper,
- * {@code jlink-launchers.bats} and {@code codex-plugin-launchers-windows.bats}, run it against a stub in place of Java
- * and check only the cache option that the wrapper passes.
+ * them; {@link StartupCacheReportTest} covers what a launch's output says about the cache. Two tests of that output
+ * cross the boundary to real Java: one shows that the launches' logging option overrides a wrapper that switches the
+ * cache's logging off and that the check run uses the cache that the training wrote, and one shows that a message that
+ * Java logs while it reads an option is reported when the wrapper turns the logging on before that option. The Bats
+ * tests of the wrapper, {@code jlink-launchers.bats} and {@code codex-plugin-launchers-windows.bats}, run it against a
+ * stub in place of Java and check the options that the wrapper passes.
  */
 public final class StartupCacheTrainerTest
 {
@@ -436,6 +440,30 @@ public final class StartupCacheTrainerTest
 	}
 
 	/**
+	 * A training that did not write the cache keeps the log in the cache folder, which says why, and removes the cache
+	 * and the partial file.
+	 *
+	 * @throws IOException if the fixture cannot be created or inspected
+	 */
+	@Test
+	public void failedTrainingKeepsLog() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(testDirectory("startup-cache-fails-log-")).toRealPath();
+			Path cacheFolder = root.resolve("plugin").resolve(StartupCache.DIRECTORY);
+			Files.createDirectories(cacheFolder);
+			Path log = Files.writeString(root.resolve("plugin").resolve(StartupCache.LOG), "what Java said");
+			Files.writeString(root.resolve("plugin").resolve(StartupCache.FILE), "a cache");
+			Files.writeString(cacheFolder.resolve(StartupCache.FILE.getFileName() + ".partial"), "part of a cache");
+
+			StartupCacheTrainer.cleanUp(false, cacheFolder, null, NO_WAIT);
+
+			requireThat(entries(cacheFolder), "cacheEntries").isEqualTo(List.of(log.getFileName().toString()));
+		}
+	}
+
+	/**
 	 * A training that wrote the cache keeps it and removes its scratch folder.
 	 *
 	 * @throws IOException if the fixture cannot be created or inspected
@@ -459,8 +487,8 @@ public final class StartupCacheTrainerTest
 	}
 
 	/**
-	 * A plugin whose {@code java} wrapper cannot be started gets no startup cache, and an earlier activation's cache
-	 * is removed.
+	 * A plugin whose {@code java} wrapper cannot be started gets no startup cache, an earlier activation's cache is
+	 * removed, and the training reports the failure with the log that it keeps.
 	 *
 	 * @throws IOException if the fixture cannot be created or inspected
 	 */
@@ -475,11 +503,154 @@ public final class StartupCacheTrainerTest
 			Files.writeString(plugin.resolve(StartupCache.FILE), "a cache of an earlier activation");
 			Path scratch = root.resolve("scratch");
 
-			boolean written = new StartupCacheTrainer(scratch, Duration.ofMinutes(1), NOT_ELEVATED, NO_WAIT).train(plugin);
+			TrainingResult result = new StartupCacheTrainer(scratch, Duration.ofMinutes(1), NOT_ELEVATED, NO_WAIT).
+				train(plugin);
 
-			requireThat(written, "written").isFalse();
-			requireThat(Files.exists(plugin.resolve(StartupCache.DIRECTORY), NOFOLLOW_LINKS), "cacheFolder").isFalse();
+			requireThat(result.written(), "written").isFalse();
+			requireThat(entries(plugin.resolve(StartupCache.DIRECTORY)), "cacheEntries").
+				isEqualTo(List.of(StartupCache.LOG.getFileName().toString()));
+			requireThat(result.warning().orElse(""), "warning").
+				contains(plugin.resolve(StartupCache.LOG).toString());
 			requireThat(entries(scratch), "scratchEntries").isEmpty();
+		}
+	}
+
+	/**
+	 * A training writes the cache through a wrapper that switches the cache's logging off, as the plugin's launchers do,
+	 * runs the program from the finished cache once more, and keeps in the log what Java says about the cache during
+	 * those launches and what the program prints. A healthy cache gives no warning.
+	 *
+	 * @throws IOException if the fixture cannot be created or inspected
+	 */
+	@Test
+	public void trainingLogsAndChecksCache() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(testDirectory("startup-cache-checks-")).toRealPath();
+			Path plugin = javaPlugin(root.resolve("plugin"), "");
+			Path scratch = root.resolve("scratch");
+
+			TrainingResult result = new StartupCacheTrainer(scratch, Duration.ofMinutes(1), NOT_ELEVATED, NO_WAIT).
+				train(plugin);
+
+			requireThat(result.written(), "written").isTrue();
+			requireThat(result.warning(), "warning").isEqualTo(Optional.empty());
+			String log = Files.readString(plugin.resolve(StartupCache.LOG));
+			requireThat(log, "log").contains("Opened AOT cache " + plugin.resolve(StartupCache.FILE));
+			// The recording launch and the check run run the program; the cache-writing launch does not
+			requireThat(log.lines().filter("started"::equals).count(), "programRuns").isEqualTo(2L);
+			requireThat(entries(scratch), "scratchEntries").isEmpty();
+		}
+	}
+
+	/**
+	 * An option that keeps Java from using part of the cache, which Java reports only at information level and while it
+	 * reads its options, is reported when the wrapper turns the cache's log on before that option, as the plugin's
+	 * {@code java} wrapper does. The cache is still written.
+	 *
+	 * @throws IOException if the fixture cannot be created or inspected
+	 */
+	@Test
+	public void trainingReportsIncompatibleOption() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(testDirectory("startup-cache-incompatible-")).toRealPath();
+			Path plugin = javaPlugin(root.resolve("plugin"),
+				"\"" + StartupCache.LOGGING_OPTION + "\" --illegal-native-access=deny");
+
+			TrainingResult result = new StartupCacheTrainer(root.resolve("scratch"), Duration.ofMinutes(1), NOT_ELEVATED,
+				NO_WAIT).train(plugin);
+
+			requireThat(result.written(), "written").isTrue();
+			requireThat(result.warning().orElse(""), "warning").
+				contains("optimized module handling: disabled due to incompatible property").
+				contains(plugin.resolve(StartupCache.LOG).toString());
+		}
+	}
+
+	/**
+	 * A check run that fails leaves the written cache in place and is reported.
+	 *
+	 * @throws IOException if the fixture cannot be created or inspected
+	 */
+	@Test
+	public void failedCheckKeepsCache() throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("The stand-in for Java is a POSIX script");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(testDirectory("startup-cache-check-fails-")).toRealPath();
+			Path plugin = standInPlugin(root.resolve("plugin"));
+
+			TrainingResult result = new StartupCacheTrainer(root.resolve("scratch"), Duration.ofMinutes(1),
+				NOT_ELEVATED, NO_WAIT).train(plugin);
+
+			requireThat(result.written(), "written").isTrue();
+			requireThat(Files.isRegularFile(plugin.resolve(StartupCache.FILE), NOFOLLOW_LINKS), "cache").isTrue();
+			requireThat(result.warning().orElse(""), "warning").contains("check run ended with status 1").
+				contains(plugin.resolve(StartupCache.LOG).toString());
+		}
+	}
+
+	/**
+	 * A log that cannot be written does not stop the training from writing the cache, and is reported.
+	 *
+	 * @throws IOException if the fixture cannot be created or inspected
+	 */
+	@Test
+	public void unwritableLogKeepsCache() throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("The stand-in for Java is a POSIX script");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(testDirectory("startup-cache-unwritable-log-")).toRealPath();
+			Path plugin = standInPlugin(root.resolve("plugin"));
+			AtomicBoolean blockLog = new AtomicBoolean(true);
+			// A folder that appears at the log's path once the earlier cache is removed keeps the log from being written
+			StartupCacheTrainer trainer = trainer(root.resolve("scratch"), path ->
+			{
+				TemporaryDirectories.deleteRecursively(path);
+				if (blockLog.getAndSet(false))
+					Files.createDirectories(plugin.resolve(StartupCache.LOG));
+			}, NO_WAIT);
+
+			TrainingResult result = trainer.train(plugin);
+
+			requireThat(result.written(), "written").isTrue();
+			requireThat(result.warning().orElse(""), "warning").contains("could not write the log").
+				contains(plugin.resolve(StartupCache.LOG).toString());
+		}
+	}
+
+	/**
+	 * A scratch folder of the check run that cannot be removed does not fail the training, and is reported.
+	 *
+	 * @throws IOException if the fixture cannot be created or inspected
+	 */
+	@Test
+	public void checkScratchFailureIsReported() throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("The stand-in for Java is a POSIX script");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(testDirectory("startup-cache-check-scratch-")).toRealPath();
+			Path plugin = standInPlugin(root.resolve("plugin"));
+			StartupCacheTrainer trainer = trainer(root.resolve("scratch"), path ->
+			{
+				if (path.getFileName().toString().startsWith("check-"))
+					throw new IOException("refused removal");
+				TemporaryDirectories.deleteRecursively(path);
+			}, NO_WAIT);
+
+			TrainingResult result = trainer.train(plugin);
+
+			requireThat(result.written(), "written").isTrue();
+			requireThat(result.warning().orElse(""), "warning").contains("refused removal");
 		}
 	}
 
@@ -520,7 +691,7 @@ public final class StartupCacheTrainerTest
 				Waiting closing = _ -> inherited::close;
 
 				boolean written = new StartupCacheTrainer(root.resolve("scratch"), Duration.ofMinutes(1), NOT_ELEVATED,
-					closing).train(plugin);
+					closing).train(plugin).written();
 
 				requireThat(written, "written").isTrue();
 				requireThat(Files.isRegularFile(plugin.resolve(StartupCache.FILE), NOFOLLOW_LINKS), "cache").isTrue();
@@ -532,7 +703,8 @@ public final class StartupCacheTrainerTest
 
 	/**
 	 * Interrupting a training after its fixture process publishes its ID and is observed running stops that process and
-	 * leaves the plugin without a startup cache. A separate test application owns this real process boundary.
+	 * leaves the plugin without a startup cache, only the log. A separate test application owns this real process
+	 * boundary.
 	 * <p>
 	 * The fixture process must start and signal readiness before the test application interrupts training. That ordering
 	 * exercises cleanup after a child has already started.
@@ -546,15 +718,17 @@ public final class StartupCacheTrainerTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(testDirectory("startup-cache-stops-")).toRealPath();
-			Path plugin = javaPlugin(root.resolve("plugin"));
+			Path plugin = javaPlugin(root.resolve("plugin"), "");
 			Path scratch = root.resolve("scratch");
 			Path readyPath = root.resolve("fixture-process.pid");
 			Files.writeString(plugin.resolve(StartupCache.TRAINING),
-				StartupCacheFixtures.description(List.of(StartupProgram.class.getName(), "--hold", readyPath.toString())),
+				StartupCacheFixtures.description(List.of("-m", StartupCacheFixtures.MODULE + "/" +
+					StartupProgram.class.getName(), "--hold", readyPath.toString())),
 				UTF_8);
 			StartupTrainingApplication.cancel(plugin, scratch, readyPath);
 
-			requireThat(Files.exists(plugin.resolve(StartupCache.DIRECTORY), NOFOLLOW_LINKS), "cacheFolder").isFalse();
+			requireThat(entries(plugin.resolve(StartupCache.DIRECTORY)), "cacheEntries").
+				isEqualTo(List.of(StartupCache.LOG.getFileName().toString()));
 			requireThat(entries(scratch), "scratchEntries").isEmpty();
 		}
 	}
@@ -581,7 +755,8 @@ public final class StartupCacheTrainerTest
 			// Stands in for the check of a process with administrative rights
 			BooleanSupplier elevated = () -> true;
 
-			boolean written = new StartupCacheTrainer(scratch, Duration.ofMinutes(1), elevated, NO_WAIT).train(plugin);
+			boolean written = new StartupCacheTrainer(scratch, Duration.ofMinutes(1), elevated, NO_WAIT).
+				train(plugin).written();
 
 			requireThat(written, "written").isFalse();
 			requireThat(Files.exists(scratch, NOFOLLOW_LINKS), "scratchMade").isFalse();
@@ -607,7 +782,8 @@ public final class StartupCacheTrainerTest
 			Files.writeString(plugin.resolve(StartupCache.FILE), "a cache of an earlier activation");
 			Path scratch = root.resolve("scratch");
 
-			boolean written = new StartupCacheTrainer(scratch, Duration.ofMinutes(1), NOT_ELEVATED, NO_WAIT).train(plugin);
+			boolean written = new StartupCacheTrainer(scratch, Duration.ofMinutes(1), NOT_ELEVATED, NO_WAIT).
+				train(plugin).written();
 
 			requireThat(written, "written").isFalse();
 			requireThat(Files.exists(scratch, NOFOLLOW_LINKS), "scratchMade").isFalse();
@@ -840,28 +1016,56 @@ public final class StartupCacheTrainerTest
 	}
 
 	/**
-	 * Creates a plugin, bound to the testing JVM's runtime, whose {@code java} wrapper runs real Java with the
-	 * {@link StartupProgram} in a jar as the class path.
+	 * Creates a plugin whose {@code java} wrapper is a script in place of Java: a launch that records or writes a cache
+	 * writes the file that its options name, and any other launch, such as the check run, fails.
 	 *
 	 * @param plugin the plugin directory, which must not exist
 	 * @return the plugin directory
 	 * @throws IOException if the fixture cannot be created
 	 */
-	private static Path javaPlugin(Path plugin) throws IOException
+	private static Path standInPlugin(Path plugin) throws IOException
+	{
+		describedPlugin(plugin);
+		Path wrapper = Files.writeString(plugin.resolve("bin/java"), """
+			#!/bin/sh
+			for option; do
+				case "$option" in
+					-XX:AOTConfiguration=*) configuration=${option#*=} ;;
+					-XX:AOTCache=*) cache=${option#*=} ;;
+				esac
+			done
+			if [ -n "$cache" ]; then : > "$cache"; elif [ -n "$configuration" ]; then : > "$configuration"; else exit 1; fi
+			""");
+		Files.setPosixFilePermissions(wrapper, PosixFilePermissions.fromString("rwx------"));
+		return plugin;
+	}
+
+	/**
+	 * Creates a plugin, bound to the testing JVM's runtime, whose {@code java} wrapper runs real Java with the
+	 * {@link StartupProgram} in a modular jar on the module path.
+	 *
+	 * @param plugin     the plugin directory, which must not exist
+	 * @param jvmOptions further options of the wrapper's JVM, after those that switch the cache's logging off; empty for
+	 *                   none
+	 * @return the plugin directory
+	 * @throws IOException if the fixture cannot be created
+	 */
+	private static Path javaPlugin(Path plugin, String jvmOptions) throws IOException
 	{
 		Path bin = Files.createDirectories(plugin.resolve("bin"));
 		Files.createDirectories(bin.resolve("modules"));
 		Files.write(plugin.resolve(StartupCacheFixtures.JAR), StartupCacheFixtures.jar(StartupProgram.class));
 		if (Platform.current().isWindows())
-			Files.writeString(bin.resolve("java.cmd"), StartupCacheFixtures.windowsWrapper());
+			Files.writeString(bin.resolve("java.cmd"), StartupCacheFixtures.windowsWrapper(jvmOptions));
 		else
 		{
-			Path wrapper = Files.writeString(bin.resolve("java"), StartupCacheFixtures.posixWrapper());
+			Path wrapper = Files.writeString(bin.resolve("java"), StartupCacheFixtures.posixWrapper(jvmOptions));
 			requireThat(wrapper.toFile().setExecutable(true), "executable").isTrue();
 		}
 		Files.writeString(bin.resolve("runtime-binding"), Path.of(System.getProperty("java.home")) + "\n", UTF_8);
 		Files.writeString(plugin.resolve(StartupCache.TRAINING),
-			StartupCacheFixtures.description(List.of(StartupProgram.class.getName())), UTF_8);
+			StartupCacheFixtures.description(List.of("-m",
+			StartupCacheFixtures.MODULE + "/" + StartupProgram.class.getName())), UTF_8);
 		return plugin;
 	}
 

@@ -41,6 +41,19 @@ public final class LauncherValuesTest
 	}
 
 	/**
+	 * Verifies that the option with which the {@code java} wrapper turns the startup cache's log on is the one that the
+	 * installer's training passes, quoted for the shells.
+	 *
+	 * @throws IOException if the values cannot be read
+	 */
+	@Test
+	public void cacheLogOptionMatchesTheTraining() throws IOException
+	{
+		requireThat(read().get("CACHE_LOG_OPTION"), "cacheLogOption").
+			isEqualTo("\"" + StartupCache.LOGGING_OPTION + "\"");
+	}
+
+	/**
 	 * Returns a path of a plugin relative to the plugin's {@code bin} folder.
 	 *
 	 * @param path a path of a plugin

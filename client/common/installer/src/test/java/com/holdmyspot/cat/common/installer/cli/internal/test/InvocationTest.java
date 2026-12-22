@@ -37,6 +37,7 @@ import com.holdmyspot.cat.common.installer.secrets.InstallerProcessSecrets;
 import com.holdmyspot.cat.common.installer.secrets.ProcessHarnessCliSecrets;
 import com.holdmyspot.cat.common.installer.trust.TrustException;
 import com.holdmyspot.cat.common.installer.trust.TrustPolicy;
+import com.holdmyspot.cat.common.runner.StartupCache;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -1255,6 +1256,40 @@ public final class InvocationTest
 			requireThat(result.path("launcher").stringValue(), "launcher").isEqualTo(launcher.toString());
 			requireThat(result.path("permissions").path("settings.json").get(0).stringValue(), "permission").
 				isEqualTo("entry");
+		}
+	}
+
+	/**
+	 * A first install whose startup cache cannot be trained reports the installation and warns with the log of the
+	 * training.
+	 *
+	 * @throws IOException    if the fixture cannot be created or the output cannot be read
+	 * @throws TrustException if the release's policy is invalid
+	 */
+	@Test
+	public void installWarnsOfStartupCache() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(testDirectory("invocation-cache-warning-")).toRealPath();
+			Path archive = PluginArchive.create(root.resolve("download"), List.of(trusted("release-key", keyPair())));
+			// The plugin describes how to train its startup cache and has no java wrapper to train it with
+			Files.writeString(archive.resolve(StartupCache.TRAINING), "{\"format\":1,\"arguments\":[\"--flag\"]," +
+				"\"plugin_root_variable\":\"PLUGIN_ROOT\",\"input\":\"\"}");
+			Path home = Files.createDirectory(root.resolve("home"));
+			Path user = Files.createDirectory(root.resolve("user"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path tools = RecordingIntegration.program(root.resolve("tools")).getParent();
+
+			Run run = run(archive, project, installEnvironment(user, tools), List.of(new RegisteredProvider()),
+				new RecordingIntegration(), Platform.current(), command ->
+				{
+					throw new AssertionError("Started " + command);
+				}, "--home", home.toString(), "install", "--harness", "harness-a");
+
+			requireThat(run.status, "status").withContext(run.output, "output").isEqualTo(0);
+			Path log = home.resolve("plugins/cache/cat/cat").resolve(PluginArchive.VERSION).resolve(StartupCache.LOG);
+			requireThat(run.result().path("warnings").path(0).asString(""), "warning").contains(log.toString());
 		}
 	}
 

@@ -263,7 +263,7 @@ public final class StartupTrainingApplication
 				requireThat(running, "processesAliveBeforeDeleting").isEmpty();
 				TemporaryDirectories.deleteRecursively(path);
 			}, waiting);
-		FutureTask<Boolean> trainingResult = new FutureTask<>(() -> trainer.train(plugin));
+		FutureTask<Boolean> trainingResult = new FutureTask<>(() -> trainer.train(plugin).written());
 		Thread trainingThread = new Thread(trainingResult, "startup-cache-training");
 		ProcessHandle fixtureProcess = null;
 		try (WatchService readiness = readinessDirectory.getFileSystem().newWatchService())
@@ -280,11 +280,11 @@ public final class StartupTrainingApplication
 			requireThat(written, "written").isFalse();
 			requireThat(trainingThread.isInterrupted(), "trainingThreadInterrupted").isTrue();
 			requireThat(fixtureProcess.isAlive(), "fixtureProcess").isFalse();
-			requireThat(Files.exists(plugin.resolve(StartupCache.DIRECTORY), NOFOLLOW_LINKS), "cacheFolder").isFalse();
+			requireThat(Files.exists(plugin.resolve(StartupCache.FILE), NOFOLLOW_LINKS), "cache").isFalse();
 			requireThat(entries(scratch), "scratchEntries").isEmpty();
-			String jar = plugin.resolve("bin/modules/fixture.jar").toString();
+			String modules = plugin.resolve("bin/modules").toString();
 			List<ProcessHandle> running = ProcessHandle.allProcesses().
-				filter(process -> process.info().commandLine().map(line -> line.contains(jar)).orElse(false)).toList();
+				filter(process -> process.info().commandLine().map(line -> line.contains(modules)).orElse(false)).toList();
 			requireThat(running, "stillRunning").isEmpty();
 			return written;
 		}

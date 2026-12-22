@@ -42,4 +42,4 @@ fi
 cat_launcher_tmpdir=
 @TMPDIR@
 exec "$cat_launcher_java" ${cat_launcher_cache:+"$cat_launcher_cache"} \
-  ${cat_launcher_tmpdir:+"$cat_launcher_tmpdir"} @VM_OPTIONS@ --module-path "$cat_launcher_bin/@MODULES@" @ARGUMENTS@"$@"
+  ${cat_launcher_tmpdir:+"$cat_launcher_tmpdir"} @LOG_OPTIONS@ @CACHE_LOG@@VM_OPTIONS@ --module-path "$cat_launcher_bin/@MODULES@" @ARGUMENTS@"$@"

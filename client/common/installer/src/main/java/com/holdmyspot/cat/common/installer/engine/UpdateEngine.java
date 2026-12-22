@@ -827,7 +827,7 @@ public final class UpdateEngine
 				return result(Result.REFUSED, active.version(), null, consentRequest.get().question(), List.of());
 		}
 		PluginInstall steps = new PluginInstall(integration, session.cli(), session.replacer(), waiting);
-		Optional<Boolean> startupCache = Optional.empty();
+		Optional<StartupCacheTrainer.TrainingResult> startupCache = Optional.empty();
 		PluginInstall.InstalledEntries entries;
 		boolean incomplete;
 		try
@@ -976,7 +976,7 @@ public final class UpdateEngine
 					FailureText.describe(e), List.of(state.rollback()), active.consistent(), keyIds());
 			}
 		}
-		Optional<Boolean> startupCache;
+		Optional<StartupCacheTrainer.TrainingResult> startupCache;
 		PluginInstall.InstalledEntries entries;
 		boolean registering = false;
 		try
@@ -1248,17 +1248,22 @@ public final class UpdateEngine
 	}
 
 	/**
-	 * Returns an outcome with the result of training the startup cache, when the installer trained it.
+	 * Returns an outcome with the result of training the startup cache and its warning, when the installer trained it.
 	 *
 	 * @param outcome      the outcome
-	 * @param startupCache whether the cache was written, or empty when the installer did not train it
+	 * @param startupCache what the training did, or empty when the installer did not train the cache
 	 * @return the outcome
 	 */
-	private static UpdateResult withStartupCache(UpdateResult outcome, Optional<Boolean> startupCache)
+	private static UpdateResult withStartupCache(UpdateResult outcome,
+		Optional<StartupCacheTrainer.TrainingResult> startupCache)
 	{
 		if (startupCache.isEmpty())
 			return outcome;
-		return outcome.withAotCache(startupCache.get());
+		UpdateResult trained = outcome.withAotCache(startupCache.get().written());
+		Optional<String> warning = startupCache.get().warning();
+		if (warning.isEmpty())
+			return trained;
+		return trained.withWarning(warning.get());
 	}
 
 	/**

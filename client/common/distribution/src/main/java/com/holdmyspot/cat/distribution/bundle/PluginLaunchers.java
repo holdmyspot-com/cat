@@ -32,7 +32,8 @@ import java.util.Set;
  * When the plugin holds its installation-written {@link StartupCache startup cache}, a launcher passes it to Java with
  * {@code -XX:AOTCache}. Java skips a cache that it cannot use, such as one trained at another path or a truncated one,
  * and the launcher's logging options keep Java from reporting that, so a cache never changes what the program's caller
- * sees.
+ * sees. The {@value #JAVA_WRAPPER} wrapper, which the startup cache training runs, turns that log on again right after
+ * those options, so that the training's log holds what Java says about the cache.
  * <p>
  * On Linux, Java ignores {@code TMPDIR} and keeps its temporary files in {@code /tmp}, which a sandboxed session
  * cannot write to. When {@code TMPDIR} is set and not empty, a POSIX launcher therefore passes it to Java as
@@ -71,24 +72,34 @@ public final class PluginLaunchers
 	 */
 	public static final String JAVA_WRAPPER = "java";
 	/**
-	 * The options of every launcher's JVM. The CLI's standard output carries structured responses, so JVM warnings go to
-	 * standard error instead of corrupting that channel. HotSpot would otherwise write its performance counters to
-	 * the memory-mapped file {@code /tmp/hsperfdata_<user>/<pid>}. Sandboxed sessions run in their own PID namespaces,
-	 * so JVMs of different sessions can have the same PID and overwrite each other's file, and {@code /tmp} is
-	 * read-only inside a sandbox; HotSpot always puts the file in {@code /tmp}, so {@code java.io.tmpdir} cannot move
-	 * it. Only outside monitoring tools such as {@code jps} and {@code jstat} read the file, and no JVM reads another's,
-	 * so CAT's JVMs lose nothing by keeping the counters in the process; their startup sharing comes from the
-	 * startup cache. Java writes its
-	 * standard streams in the console's or the system's character set, which on Windows is not UTF-8, while the
-	 * harnesses read UTF-8. On Windows, the common module reads the program's arguments from the process's command line
-	 * through native code, because the Java launcher loses the characters that the system's code page lacks. A host
-	 * that reaches the network only through a proxy that asks for a Basic login names that login in its proxy URL, and
-	 * the JDK refuses to send a Basic login when it opens an HTTPS tunnel through a proxy unless the property
-	 * {@code jdk.http.auth.tunneling.disabledSchemes} is empty, so without it a release download from such a host
-	 * fails. The empty value stays one word in both launchers, because neither quotes nor splits within an option.
-	 * Java reports a startup cache that it cannot use in its {@code aot} and {@code cds} logs; the options that turn
-	 * those logs off follow the one that shows warnings and errors, because a later option overrides an earlier one
-	 * for the same output. They are quoted, so that the POSIX shell never expands their {@code *} as a file name pattern.
+	 * The options of every launcher's JVM that choose what Java logs. The CLI's standard output carries structured
+	 * responses, so JVM warnings go to standard error instead of corrupting that channel. Java reports a startup cache
+	 * that it cannot use in its {@code aot} and {@code cds} logs; the options that turn those logs off follow the one
+	 * that shows warnings and errors, because a later option overrides an earlier one for the same output. They are
+	 * quoted, so that the POSIX shell never expands their {@code *} as a file name pattern.
+	 */
+	private static final String LOG_OPTIONS = LauncherTemplates.value("LOG_OPTIONS");
+	/**
+	 * The option with which the {@value #JAVA_WRAPPER} wrapper turns the startup cache's log on again. Java logs some
+	 * messages while it reads an option, such as that the option keeps it from using part of the cache, so this one
+	 * follows {@link #LOG_OPTIONS} and precedes {@link #VM_OPTIONS}. It is quoted for the reason given there.
+	 */
+	private static final String CACHE_LOG_OPTION = LauncherTemplates.value("CACHE_LOG_OPTION");
+	/**
+	 * The options of every launcher's JVM that follow those that choose what Java logs. HotSpot would otherwise write
+	 * its performance counters to the memory-mapped file {@code /tmp/hsperfdata_<user>/<pid>}. Sandboxed sessions run
+	 * in their own PID namespaces, so JVMs of different sessions can have the same PID and overwrite each other's file,
+	 * and {@code /tmp} is read-only inside a sandbox; HotSpot always puts the file in {@code /tmp}, so {@code
+	 * java.io.tmpdir} cannot move it. Only outside monitoring tools such as {@code jps} and {@code jstat} read the
+	 * file, and no JVM reads another's, so CAT's JVMs lose nothing by keeping the counters in the process; their
+	 * startup sharing comes from the startup cache. Java writes its standard streams in the console's or the system's
+	 * character set, which on Windows is not UTF-8, while the harnesses read UTF-8. On Windows, the common module reads
+	 * the program's arguments from the process's command line through native code, because the Java launcher loses the
+	 * characters that the system's code page lacks. A host that reaches the network only through a proxy that asks for
+	 * a Basic login names that login in its proxy URL, and the JDK refuses to send a Basic login when it opens an HTTPS
+	 * tunnel through a proxy unless the property {@code jdk.http.auth.tunneling.disabledSchemes} is empty, so without
+	 * it a release download from such a host fails. The empty value stays one word in both launchers, because neither
+	 * quotes nor splits within an option.
 	 */
 	private static final String VM_OPTIONS = LauncherTemplates.value("VM_OPTIONS");
 	/**
@@ -120,9 +131,11 @@ public final class PluginLaunchers
 	/**
 	 * The resource that holds the POSIX launcher. Its tokens are {@code PROGRAM}, the program that its comment names,
 	 * {@code JAVA}, the name of the runtime's {@code java} program, {@code STATUS}, the exit status of an unusable
-	 * runtime, {@code VM_OPTIONS}, {@code ARGUMENTS}, the arguments that precede the caller's, {@code CACHE},
-	 * {@code RUNTIME} and {@code MODULES}, the paths from {@code bin/} to the startup cache, to the runtime and to the
-	 * modules, and {@code TMPDIR}, the lines that pass {@code TMPDIR} to Java.
+	 * runtime, {@code LOG_OPTIONS}, {@code CACHE_LOG}, the {@value #JAVA_WRAPPER} wrapper's option that turns the
+	 * cache's log on, followed by a space, and empty in a program's launcher, {@code VM_OPTIONS}, {@code ARGUMENTS}, the
+	 * arguments that precede the caller's, {@code CACHE}, {@code RUNTIME} and {@code MODULES}, the paths from
+	 * {@code bin/} to the startup cache, to the runtime and to the modules, and {@code TMPDIR}, the lines that pass
+	 * {@code TMPDIR} to Java.
 	 */
 	private static final String POSIX_TEMPLATE = "launcher.sh.template";
 	/**
@@ -196,15 +209,15 @@ public final class PluginLaunchers
 			String program = launcher.module() + "/" + launcher.mainClass();
 			String arguments = String.join(" ", programArguments(launcher)) + " ";
 			if (posix)
-				writePosix(bin.resolve(launcher.name()), program, platform, arguments);
+				writePosix(bin.resolve(launcher.name()), program, platform, "", arguments);
 			if (platform.isWindows())
-				writeBatch(bin.resolve(launcher.name() + ".cmd"), program, arguments);
+				writeBatch(bin.resolve(launcher.name() + ".cmd"), program, "", arguments);
 		}
 		String wrapper = "java with the plugin's modules";
 		if (posix)
-			writePosix(bin.resolve(JAVA_WRAPPER), wrapper, platform, "");
+			writePosix(bin.resolve(JAVA_WRAPPER), wrapper, platform, CACHE_LOG_OPTION + " ", "");
 		if (platform.isWindows())
-			writeBatch(bin.resolve(JAVA_WRAPPER + ".cmd"), wrapper, "");
+			writeBatch(bin.resolve(JAVA_WRAPPER + ".cmd"), wrapper, CACHE_LOG_OPTION + " ", "");
 	}
 
 	/**
@@ -213,10 +226,11 @@ public final class PluginLaunchers
 	 * @param path      the launcher's path
 	 * @param program   the program that the launcher's comment names
 	 * @param platform  the platform that the plugin runs on
+	 * @param cacheLog  the option that turns the startup cache's log on, followed by a space, or empty for none
 	 * @param arguments the arguments, each followed by a space, that precede the caller's
 	 * @throws IOException if the launcher cannot be written
 	 */
-	private static void writePosix(Path path, String program, Platform platform, String arguments)
+	private static void writePosix(Path path, String program, Platform platform, String cacheLog, String arguments)
 		throws IOException
 	{
 		String javaName = "java";
@@ -227,10 +241,12 @@ public final class PluginLaunchers
 			javaName = "java.exe";
 			tmpdirLines = IGNORE_TMPDIR;
 		}
-		Files.writeString(path, LauncherTemplates.fill(POSIX_TEMPLATE, Map.of("PROGRAM", program, "JAVA", javaName,
-			"STATUS", String.valueOf(UNUSABLE_RUNTIME_STATUS), "VM_OPTIONS", VM_OPTIONS, "ARGUMENTS", arguments,
-			"CACHE", CACHE_FROM_BIN.replace('\\', '/'), "MODULES", MODULES_FROM_BIN.replace('\\', '/'),
-			"TMPDIR", tmpdirLines, "RUNTIME", RUNTIME_FROM_BIN)), UTF_8);
+		Files.writeString(path, LauncherTemplates.fill(POSIX_TEMPLATE, Map.ofEntries(Map.entry("PROGRAM", program),
+			Map.entry("JAVA", javaName), Map.entry("STATUS", String.valueOf(UNUSABLE_RUNTIME_STATUS)),
+			Map.entry("LOG_OPTIONS", LOG_OPTIONS), Map.entry("CACHE_LOG", cacheLog), Map.entry("VM_OPTIONS", VM_OPTIONS),
+			Map.entry("ARGUMENTS", arguments), Map.entry("CACHE", CACHE_FROM_BIN.replace('\\', '/')),
+			Map.entry("MODULES", MODULES_FROM_BIN.replace('\\', '/')), Map.entry("TMPDIR", tmpdirLines),
+			Map.entry("RUNTIME", RUNTIME_FROM_BIN))), UTF_8);
 		PosixFileAttributeView attributes = Files.getFileAttributeView(path, PosixFileAttributeView.class);
 		if (attributes != null)
 			attributes.setPermissions(LAUNCHER_PERMISSIONS);
@@ -241,13 +257,15 @@ public final class PluginLaunchers
 	 *
 	 * @param path      the launcher's path
 	 * @param program   the program that the launcher's comment names
+	 * @param cacheLog  the option that turns the startup cache's log on, followed by a space, or empty for none
 	 * @param arguments the arguments, each followed by a space, that precede the caller's
 	 * @throws IOException if the launcher cannot be written
 	 */
-	private static void writeBatch(Path path, String program, String arguments) throws IOException
+	private static void writeBatch(Path path, String program, String cacheLog, String arguments) throws IOException
 	{
-		String content = LauncherTemplates.fill(BATCH_TEMPLATE, Map.of("PROGRAM", program, "VM_OPTIONS", VM_OPTIONS,
-			"ARGUMENTS", arguments, "STATUS", String.valueOf(UNUSABLE_RUNTIME_STATUS),
+		String content = LauncherTemplates.fill(BATCH_TEMPLATE, Map.of("PROGRAM", program, "LOG_OPTIONS", LOG_OPTIONS,
+			"CACHE_LOG", cacheLog, "VM_OPTIONS", VM_OPTIONS, "ARGUMENTS", arguments,
+			"STATUS", String.valueOf(UNUSABLE_RUNTIME_STATUS),
 			"CACHE", CACHE_FROM_BIN.replace('/', '\\'), "MODULES", MODULES_FROM_BIN.replace('/', '\\'),
 			"RUNTIME", RUNTIME_FROM_BIN.replace('/', '\\')));
 		Files.writeString(path, content.replace("\n", "\r\n"), UTF_8);

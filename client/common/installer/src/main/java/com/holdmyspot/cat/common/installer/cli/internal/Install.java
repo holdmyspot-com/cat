@@ -220,8 +220,8 @@ public final class Install
 		activation.installCompanions(home, versionFolder);
 		migration.apply(versionFolder, migrationFile.getParent(), migrations, platform.isWindows());
 		Path scratch = InstallerState.of(installation.dataDirectory(), harness).trainingScratch();
-		boolean startupCache = new StartupCacheTrainer(scratch, TRAINING_LIMIT, elevation, waiting).
-			train(versionFolder);
+		StartupCacheTrainer.TrainingResult training = new StartupCacheTrainer(scratch, TRAINING_LIMIT, elevation,
+			waiting).train(versionFolder);
 
 		TrustPolicy policy = TrustPolicy.of(defaults.keys(), defaults.releaseBaseUrl(), defaults.minimum(),
 			defaults.maximumMajor(), Map.of(harness, home), Map.of(harness, command));
@@ -240,10 +240,13 @@ public final class Install
 			entries = entries.withWarning(HarnessProgram.replacementNotice(recorded, command, policyFile, integration,
 				home, others, environment, userHome, workingDirectory));
 		}
+		if (training.warning().isPresent())
+			entries = entries.withWarning(training.warning().get());
 		Optional<String> recommendation = integration.sandboxRecommendation(platform, home);
 		if (recommendation.isPresent())
 			entries = entries.withNotice(recommendation.get());
-		return new Outcome(version, before, versionFolder, installer, startupCache, entries, policy);
+		return new Outcome(version, before, versionFolder, installer, training.written(), entries,
+			policy);
 	}
 
 	/**

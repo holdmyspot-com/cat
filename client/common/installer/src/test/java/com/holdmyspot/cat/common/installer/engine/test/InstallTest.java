@@ -14,6 +14,7 @@ import com.holdmyspot.cat.common.installer.engine.UpdateResult.Result;
 import com.holdmyspot.cat.common.installer.trust.TrustException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import com.holdmyspot.cat.common.runner.StartupCache;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -96,6 +97,30 @@ public final class InstallTest
 			requireThat(result.aotCache(), "aotCache").isEqualTo(Optional.of(false));
 			requireThat(fixture.provider.installed(fixture.home).version(), "installed").
 				isEqualTo(Optional.of(Releases.pluginVersion("1.1")));
+		}
+	}
+
+	/**
+	 * An install whose startup cache cannot be trained still installs the plugin, and warns with the log of the
+	 * training.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if the test policy is invalid
+	 */
+	@Test
+	public void warnsOfStartupCacheProblem() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			EngineFixture fixture = new EngineFixture(cleanup.add(testDirectory("install-cache-warning-")),
+				new ReleaseCatalog("1.0", NO_MIGRATION).addDefective("1.1", "untrainable"));
+
+			UpdateResult result = fixture.install("v1.1");
+
+			requireThat(result.result(), "result").withContext(result.message(), "message").
+				isEqualTo(Result.INSTALLED);
+			requireThat(result.aotCache(), "aotCache").isEqualTo(Optional.of(false));
+			requireThat(String.join("\n", result.warnings()), "warnings").contains(StartupCache.LOG.toString());
 		}
 	}
 

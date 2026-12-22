@@ -7,7 +7,8 @@
 # unchanged, apart from the JVM options and loader variables that it discards, and passes the program's output and exit
 # status through. It sets Java's temporary folder to a set, non-empty TMPDIR, and refuses a runtime without an
 # executable java with one line naming the runtime and exit status 3. A launcher passes Java the plugin's startup
-# cache when the cache exists. What Java does with the cache, and the programs' own behavior, are tested in Java.
+# cache when the cache exists, and only the java wrapper turns that cache's log on. What Java does with the cache, and
+# the programs' own behavior, are tested in Java.
 
 bats_require_minimum_version 1.5.0
 
@@ -204,6 +205,25 @@ SCRIPT
 	printf '%s\n' "${output}" | grep -Fxq '[-Xlog:aot*=off:stderr]'
 	printf '%s\n' "${output}" | grep -Fxq '[-Xlog:cds*=off:stderr]'
 	[ "$(printf '%s\n' "${output}" | grep -c 'aot1\|cds1')" -eq 0 ]
+}
+
+@test "only the java wrapper turns the startup cache's log on, after the options that turn it off" {
+	create_echo_runtime_plugin
+	mkdir "${TEST_ROOT}/work"
+	# The name that the option would expand to if it were unquoted
+	: > "${TEST_ROOT}/work/-Xlog:aot1=info,cds1=info:stderr"
+	cd "${TEST_ROOT}/work"
+
+	run "${PLUGIN}/bin/java"
+
+	[ "${status}" -eq 0 ]
+	printf '%s\n' "${output}" | grep -F -A1 -- '[-Xlog:cds*=off:stderr]' |
+		grep -Fxq -- '[-Xlog:aot*=info,cds*=info:stderr]'
+
+	run "${PLUGIN}/bin/plugin-info"
+
+	[ "${status}" -eq 0 ]
+	[ "$(printf '%s\n' "${output}" | grep -c '=info')" -eq 0 ]
 }
 
 @test "a launcher sets Java's temporary folder to a set, non-empty TMPDIR and leaves Java's own for an empty one" {
