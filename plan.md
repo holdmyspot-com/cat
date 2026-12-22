@@ -3096,26 +3096,34 @@ including mappings of one source into several plugins; the old two-plugin refusa
 - **Handoffs:** an agent hands a file to another session by its absolute path. The receiving session reads it in place,
 	or moves it into its own session directory to take over its cleanup.
 - **Saved output (user request, 2026-10-16; kept after a cut: user ruling, 2026-12-22):** the Codex PostToolUse hook
-	deletes a saved output once the agent has seen its last part, unless Codex has cut any part of it. After a cut of a
-	result, the hook creates the empty file `output.txt.kept` beside each saved output that the command or the result
-	names, without determining which of them lost lines, and nothing deletes a kept output before session cleanup: the
-	sweep removes it with its session's directory, and elsewhere, such as in the temporary folder that `run-part` falls
-	back to, it stays until something else cleans that folder. The hook does not track whether a cut part is read again.
+	deletes a saved output once the agent has seen its last part, until Codex cuts any command's result in the session.
+	From then on it deletes no saved output of that session and leaves them all for session cleanup; it does not work
+	out which output was cut. It recognizes a cut by Codex's two markers, and both launchers pass the hook only events
+	that mention `run-part` or `read-part` or hold a marker. It records the cut once, as the empty file
+	`saved-outputs-kept-<thread_id>` in the session directory's `temp`, where `run-part` saves the thread's output,
+	and in the fallback folder, whose outputs the thread may also read. The thread is the event's `agent_id`, else its `session_id`, so a
+	subagent and the agent that started it record separately, each with its own session directory. A thread with a
+	record deletes no output, and no other session of the project deletes its output. The hook does not track whether a
+	cut part is read again. The sweep removes kept outputs with their session's directory; in the fallback folder they
+	stay until something else cleans it.
 	The last part of a saved output ends with `[End of <path>. The file was deleted]`, or with
-	`[End of <path>. The file is kept]` when the output is kept. In a CAT session directory, the hook deletes the files
-	of the output's `run-part-*` folder and creates the empty file `output.txt.deleted` there, and the folder stays until
-	the sweep removes the session's directory. Elsewhere, nothing would remove that folder, so the hook removes it and
-	keeps no record. `read-part` says that an output was deleted after its last part was read only when that file
-	exists, and says of a path whose `run-part-*` folder does not exist that no such saved output exists and that the
-	path may have been copied wrongly. It never claims a deletion without the file, because a missing output alone does
-	not show that CAT deleted it. The hook deletes when a `read-part` or `run-part` result that Codex did not cut ends
-	with one of the two lines above, and only when `<path>` is `output.txt` in a `run-part-*` folder directly inside a
-	`temp` directory that `SessionWorkDirectory` provides or that `run-part` falls back to, with
-	`output.txt.exit-status` beside it, so a file that the agent named itself is never deleted. A failed deletion is
-	reported on standard error and leaves the result unchanged. A result whose command the hook cannot read, such as a
-	Code Mode script's, and output whose last part the agent never reads stay: in a session directory until the sweep
-	removes it, and elsewhere until something else cleans the temporary folder. Parts are not deleted one by one: they
-	are ranges of one file that `read-part` sizes at each call.
+	`[End of <path>. The file is kept]` when the output is kept. `run-part` creates `output.txt.delete-after-read` with
+	each output, and only an output with it is deleted, so outputs that an earlier build saved, the ones it had marked
+	as cut included, are left for session cleanup. No install migration converts the earlier cut records: install
+	migrations run only between release versions and change only the plugin data directory. In a CAT session directory,
+	the hook deletes the files of the output's `run-part-*` folder and creates the empty file `output.txt.deleted`
+	there, and the folder stays until the sweep removes the session's directory. Elsewhere, nothing would remove that
+	folder, so the hook removes it and keeps no record. `read-part` says that an output was deleted after its last part
+	was read only when that file exists, and says of a path whose `run-part-*` folder does not exist that no such saved
+	output exists and that the path may have been copied wrongly. It never claims a deletion without the file, because a
+	missing output alone does not show that CAT deleted it. The hook deletes when a `read-part` or `run-part` result
+	that Codex did not cut ends with one of the two lines above, and only when `<path>` is `output.txt` in a
+	`run-part-*` folder directly inside a `temp` directory that `SessionWorkDirectory` provides or that `run-part` falls
+	back to, with `output.txt.exit-status` beside it, so a file that the agent named itself is never deleted. A failed
+	deletion or record is reported on standard error. A result whose command the hook cannot read, such as a Code Mode
+	script's, and output whose last part the agent never reads stay: in a session directory until the sweep removes it,
+	and elsewhere until something else cleans the temporary folder. Parts are not deleted one by one: they are ranges of
+	one file that `read-part` sizes at each call.
 - **Rule text:** the injected `CAT_TEMP` statements (`cat-env.md` for Claude; `temporary-directory.md` for Codex on
 	POSIX and Windows) name the session's directory, with the session ID filled in by the hook. Update
 	`.cat/rules/include/workflow-temporary-resources.md`, the Codex hooks README, and the Javadoc of `HookScope`,
@@ -3137,9 +3145,9 @@ including mappings of one source into several plugins; the old two-plugin refusa
 	`CodexRunnerCliTest` (the default run root under the session's `temp`; `--run-root` required without a variable),
 	`ToolScopeTest`, `CodexPostToolUseHookTest` (an uncut last part deletes its saved output, leaving only
 	`output.txt.deleted` in a session directory and no folder elsewhere, from `run-part` and from `read-part`; kept:
-	every output that a cut command or result names, even after its last part is read uncut, a file outside a `run-part-*` folder, one without
-	`output.txt.exit-status`, and a result that is not a last part; a failed deletion reported with the result
-	unchanged).
+	every output after a cut of any command's result, an output without the deletion mark, a file outside a
+	`run-part-*` folder, one without `output.txt.exit-status`, and a result that is not a last part; a cut recorded
+	during a deletion; a failed record and a failed deletion reported).
 - **Exit:** unit tests pass; the full build passes in a session and with both variables unset; in each harness, a live
 	session's injected rules name `.cat/work/<session-id>/temp`, that directory and its marker exist, and `run-part` saves
 	its output there; a Codex subagent's `run-part` saves into the directory that its injected rules name; with one

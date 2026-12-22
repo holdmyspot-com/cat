@@ -526,10 +526,10 @@ public final class CodexSessionStartHookTest
 			Files.writeString(transcript, "{}\n", UTF_8);
 			Path goneDirectory = writeOldMarker(project, gone, configuration);
 			Path archivedDirectory = writeOldMarker(project, archived, configuration);
-			// Saved output that Codex cut, which only the removal of its session directory deletes
+			// Saved output kept after Codex cut a result, which only the removal of its session directory deletes
 			Path output = Files.createDirectories(goneDirectory.resolve("temp/run-part-1"));
 			Files.writeString(output.resolve("output.txt"), "a\n", UTF_8);
-			Files.createFile(output.resolve("output.txt.kept"));
+			Files.createFile(goneDirectory.resolve("temp/saved-outputs-kept-" + gone));
 
 			HookResult result = invoke(event(project), Map.of("PLUGIN_ROOT", plugin.toString(), "CODEX_HOME",
 				configuration.toString()), project);

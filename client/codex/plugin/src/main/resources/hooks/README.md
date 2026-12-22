@@ -46,24 +46,26 @@ decision whose reason is a single line: the output was cut off because the agent
 `read-part` command that prints the same part again from the saved output, to run without the limit. Codex shows the
 reason to the model in place of the whole result.
 
-After a cut of any command's result that mentions `run-part` or `read-part`, such as in a saved output's path, the hook
-also keeps each output that `run-part` saved and that the command or the result names, by creating the empty file
-`output.txt.kept` in the output's `run-part-*` folder. It does not determine which of those outputs lost lines. No
-later result deletes a kept output, whether the agent reads all of it, filters it, or runs other commands after
-reading it: it stays until its CAT session directory is removed, and outside a session until something else cleans the
-temporary folder. An output that neither the command nor the result names, such as one that a command reaches only
-through a relative path, is not kept.
+After a cut of any command's result, the hook deletes no saved output for the rest of the session, and it does not
+determine which output lost lines. It records the cut as the empty file `saved-outputs-kept-<thread_id>` in the `temp/`
+folder of the thread's CAT session directory, where `run-part` saves the thread's output, and in the folder that
+`TMPDIR` or `TEMP` names, where `run-part` saves output outside a Codex thread. The thread is the subagent that the event's `agent_id` names,
+and otherwise the session of `session_id`. A thread with a recorded cut deletes no output, its own or another's, and
+no other session of the project deletes that thread's output. Kept outputs stay until their CAT session directory is
+removed, and outside a session until something else cleans the temporary folder.
 
 The last part of a saved output ends with `[End of <path>. The file was deleted]`, or for a kept output with
-`[End of <path>. The file is kept]`. When a result that Codex did not cut ends with such a line, and `<path>` is an
-output that `run-part` saved and that is not kept, the hook deletes the files of the `run-part-*` folder that holds it
-and leaves the result unchanged. In a CAT session directory, it then creates the empty file `<path>.deleted` there;
-elsewhere, it removes the folder too. `read-part` says that an output was deleted after its last part was read only
-when `<path>.deleted` exists; for a path whose `run-part-*` folder does not exist, it says that no such saved output
-exists and that the path may have been copied wrongly.
+`[End of <path>. The file is kept]`. `run-part` marks each output that it saves with the empty file
+`output.txt.delete-after-read`, and the hook deletes no output without that mark, such as one that an earlier build
+saved. When a result that Codex did not cut ends with such a line, `<path>` is a marked output that `run-part` saved and
+no cut is recorded, the hook deletes the files of the `run-part-*` folder that holds it and leaves the result
+unchanged. In a CAT session directory, it then creates the empty file `<path>.deleted` there; elsewhere, it removes the
+folder too. `read-part` says that an output was deleted after its last part was read only when `<path>.deleted`
+exists; for a path whose `run-part-*` folder does not exist, it says that no such saved output exists and that the path
+may have been copied wrongly.
 
-A failure to keep or delete is reported on standard error, and a cut result is still replaced. The launcher passes
-every other event over without starting Java.
+A failure to record a cut or to delete is reported on standard error, and a cut result is still replaced. The launcher
+starts Java only for an event that mentions `run-part` or `read-part` or holds a marker of a cut result.
 
 ## Windows
 
@@ -72,7 +74,7 @@ launcher, such as `$env:PLUGIN_ROOT\hooks\session-start.cmd`, with PowerShell's 
 is a string, which PowerShell prints instead of running. Each `.cmd` launcher runs CAT's `bin\<name>.cmd`. A
 batch file cannot read the event and pass it on unchanged, so the `PostToolUse` command reads the event as UTF-8 in
 PowerShell and starts `post-tool-use.cmd`, piping the event to it as UTF-8, only when the event mentions `run-part` or
-`read-part`.
+`read-part` or holds a marker of a cut result.
 
 The hook's environment has `USERPROFILE` but no `HOME`, so CAT finds the user's home directory through `USERPROFILE`
 on Windows.

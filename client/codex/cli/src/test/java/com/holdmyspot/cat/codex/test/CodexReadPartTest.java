@@ -516,23 +516,32 @@ public final class CodexReadPartTest
 
 	/**
 	 * Verifies that the last part of an output that the PostToolUse hook keeps says that the file is kept, not that it
-	 * was deleted.
+	 * was deleted: an output that {@code run-part} did not mark as one to delete after it is read, and every output once
+	 * the hook has recorded that Codex cut a result of the thread.
 	 *
 	 * @throws IOException if the file cannot be written
 	 */
 	@Test
 	public void keptOutputDoesNotClaimDeletion() throws IOException
 	{
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		String thread = "01a147d8-bf56-7283-92b4-12dcaeb53738";
+		for (boolean marked : List.of(true, false))
 		{
-			Path temporary = cleanup.add(Files.createTempDirectory("read-part-"));
-			Path file = savedOutput(temporary, "a\n");
-			Files.createFile(Path.of(file + ".kept"));
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				Path temporary = cleanup.add(Files.createTempDirectory("read-part-"));
+				Path file = savedOutput(temporary, "a\n");
+				if (marked)
+					Files.createFile(temporary.resolve("saved-outputs-kept-" + thread));
+				else
+					Files.delete(Path.of(file + ".delete-after-read"));
 
-			Call call = readPart(Map.of("TMPDIR", temporary.toString()), file.toString());
+				Call call = readPart(Map.of("TMPDIR", temporary.toString(), "CODEX_THREAD_ID", thread), file.toString());
 
-			requireThat(call.status(), "status").isEqualTo(0);
-			requireThat(call.output(), "output").isEqualTo("a\n[End of " + file + ". The file is kept]\n");
+				requireThat(call.status(), "status").isEqualTo(0);
+				requireThat(call.output(), "output").withContext(marked, "cutRecorded").
+					isEqualTo("a\n[End of " + file + ". The file is kept]\n");
+			}
 		}
 	}
 
@@ -574,6 +583,7 @@ public final class CodexReadPartTest
 		Path folder = Files.createTempDirectory(Files.createDirectories(temporary), "run-part-");
 		Path saved = Files.writeString(folder.resolve("output.txt"), content);
 		Files.writeString(Path.of(saved + ".exit-status"), "0\n");
+		Files.createFile(Path.of(saved + ".delete-after-read"));
 		return saved;
 	}
 

@@ -37,8 +37,9 @@ import java.util.stream.Stream;
  * take, so that the agent can weigh reading the rest against a narrower command, and names the command that prints
  * the next part. The last part ends with
  * {@code [End of <path>. The file was deleted]}, which tells the agent not to print the output again: the Codex
- * PostToolUse hook deletes the output once it sees the last part uncut. The hook keeps an output whose lines Codex
- * cut, and the last part of a kept output ends with {@code [End of <path>. The file is kept]} instead. A part that
+ * PostToolUse hook deletes the output once it sees the last part uncut. The hook keeps every output once Codex has cut
+ * a result of the session, and an output that {@code run-part} did not mark as one to delete, and the last part of a
+ * kept output ends with {@code [End of <path>. The file is kept]} instead. A part that
  * more parts follow exits with status 0. The last part exits with the exit status that
  * {@code <path>.exit-status} holds, which {@code run-part} saves for the command whose output {@code <path>} holds.
  * {@code read-part} refuses every file that {@code run-part} did not save. It says that a saved output was deleted
@@ -244,7 +245,8 @@ public final class CodexReadPart
 			long budget = pageLimit;
 			if (budget == 0)
 				budget = limit(environment);
-			boolean kept = Files.exists(file.resolveSibling(CodexRunPart.SAVED_OUTPUT + CodexRunPart.KEPT_SUFFIX));
+			boolean kept = !CodexRunPart.hasDeletionMark(file) ||
+				CodexRunPart.isCutRecorded(file, environment.getOrDefault("CODEX_THREAD_ID", ""));
 			Part part = new Part(path, shell.command(readPart.toString(), path), budget, count,
 				Files.size(file), kept);
 			long line = parse(position.group("line"), Long.MAX_VALUE);

@@ -8,6 +8,7 @@ import com.holdmyspot.cat.codex.CodexPostToolUseHook;
 import com.holdmyspot.cat.codex.CodexPostToolUseHook.FolderEmptying;
 import com.holdmyspot.cat.codex.CodexReadPart;
 import com.holdmyspot.cat.codex.CommandShell;
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -15,13 +16,12 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.io.UncheckedIOException;
 import java.nio.file.AccessDeniedException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermission;
-import java.nio.file.attribute.PosixFilePermissions;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
@@ -32,16 +32,15 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
-import org.testng.SkipException;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Verifies that the Codex PostToolUse hook replaces a {@code run-part} or {@code read-part} result that Codex cut with
- * the command that prints the same part again, keeps every saved output of a cut result, deletes any other output
- * after its last part is shown uncut, recording the deletion only in a CAT session directory, and leaves every result
- * that it does not replace unchanged.
+ * the command that prints the same part again, stops deleting saved outputs for the rest of a session once Codex has
+ * cut any result of it, deletes an output after its last part is shown uncut until then, recording the deletion only
+ * in a CAT session directory, and leaves every result that it does not replace unchanged.
  */
 public final class CodexPostToolUseHookTest
 {
@@ -53,6 +52,10 @@ public final class CodexPostToolUseHookTest
 	 * A Codex thread ID in canonical form.
 	 */
 	private static final String SESSION_ID = "01a147d8-bf56-7283-92b4-12dcaeb53738";
+	/**
+	 * The thread ID of a subagent of that thread, or of another session.
+	 */
+	private static final String OTHER_ID = "01a147d8-bf56-7283-92b4-12dcaeb53739";
 
 	/**
 	 * Creates a test instance.
@@ -579,109 +582,145 @@ public final class CodexPostToolUseHookTest
 	}
 
 	/**
-	 * Verifies that a cut of any part keeps the saved output, even after that part and then the last part are read
-	 * uncut, in a session directory and in the fallback folder.
+	 * Verifies that once Codex cuts the result of any command, with either of its markers, no saved output of the session
+	 * is deleted, neither one that already exists nor one that is saved later, and that {@code read-part} says that each
+	 * is kept.
 	 *
 	 * @throws IOException if the test folders cannot be used
 	 */
 	@Test
-	public void cutKeepsOutputAfterEveryLaterRead() throws IOException
+	public void cutOfAnyResultStopsDeletion() throws IOException
 	{
 		// Requirement: R-W13
+		List<String> cuts = List.of("Warning: truncated output (original token count: 20000)\nx\n",
+			"x\n…9 tokens truncated…\ny\n");
 		for (boolean inSession : List.of(true, false))
 		{
-			for (boolean cutLastPart : List.of(true, false))
+			for (String cutResult : cuts)
 			{
 				try (TemporaryDirectories cleanup = new TemporaryDirectories())
 				{
 					Fixture fixture = fixture(cleanup, inSession);
-					String result = morePart(fixture.saved(), "5");
-					if (cutLastPart)
-						result = lastPart("z", fixture.saved());
 
-					reason(fixture.invoke(readPart(fixture.saved(), "2"), cut(result)));
-					fixture.readUncut("2", result);
-					fixture.readUncut("40", lastPart("z", fixture.saved()));
-					fixture.readUncut("40", keptLastPart("z", fixture.saved()));
+					requireUnchanged(fixture.invoke("cat notes.md", cutResult));
+					Path later = savedOutput(fixture.saved().getParent().getParent(), true);
 
-					requireThat(fixture.saved(), "saved").withContext(inSession, "inSession").
-						withContext(cutLastPart, "cutLastPart").isRegularFile();
+					for (Path output : List.of(fixture.saved(), later))
+					{
+						requireUnchanged(fixture.invoke(readPart(output, "1"), lastPart("z", output)));
+						requireThat(output, "output").withContext(inSession, "inSession").
+							withContext(cutResult, "cutResult").isRegularFile();
+						requireThat(readOutput(output, fixture.thread(SESSION_ID)), "readOutput").
+							endsWith(". The file is kept]\n");
+					}
 				}
 			}
 		}
 	}
 
 	/**
-	 * Verifies that a cut result keeps every saved output that the command or the result names: a filtered command, a
-	 * command that prints after the read, a part without its closing line, a command that runs both programs, a path in
-	 * a variable, and a command that reads the file without either program.
+	 * Verifies that a cut result of one session does not stop deletion in another session of the same project.
 	 *
 	 * @throws IOException if the test folders cannot be used
 	 */
 	@Test
-	public void cutKeepsEveryNamedOutput() throws IOException
+	public void cutOfAnotherSessionDoesNotStopDeletion() throws IOException
 	{
 		// Requirement: R-W13
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Fixture fixture = fixture(cleanup, false);
-			Path saved = fixture.saved();
-			String quoted = CommandShell.POSIX.quote(saved.toString());
-			String runPart = BIN + "run-part <<'EOF'\nls\nEOF";
-			// Each command, then its cut result
-			Map<String, String> cuts = Map.of(
-				readPart(saved, "5") + " | tail -n 3", "c\n",
-				readPart(saved, "2") + "; echo done", "done\n",
-				readPart(saved, "400"), "[" + saved + " ends before position 400]\n",
-				runPart + "\n" + readPart(saved, "40"), "z\n",
-				runPart + "; echo done", lastPart("z", saved) + "done\n",
-				BIN + "read-part \"$file\" 2; echo done", morePart(saved, "5") + "done\n",
-				"cat " + quoted, "a\n",
-				"file=" + quoted + "; " + BIN + "read-part \"$file\"; echo done", "done\n",
-				"sed -n 1,5p <" + quoted, "a\n");
+			Fixture fixture = fixture(cleanup, true);
+			Path project = project(fixture.saved());
+			CodexRollouts.write(Path.of(fixture.environment().get("CODEX_HOME")), OTHER_ID, OTHER_ID, project, project);
+			Files.createDirectories(project.resolve(".cat/sessions").resolve(OTHER_ID).resolve("temp"));
 
-			for (Map.Entry<String, String> entry : cuts.entrySet())
-			{
-				Path output = savedOutput(saved.getParent().getParent(), true);
-				String command = entry.getKey().replace(saved.toString(), output.toString());
-				String result = entry.getValue().replace(saved.toString(), output.toString());
+			requireUnchanged(invoke(CommandShell.POSIX, new ByteArrayInputStream(event(OTHER_ID, null, "cat notes.md",
+				cut("x\n"))), fixture.environment(), TemporaryDirectories::deleteContents));
 
-				HookResult hook = fixture.invoke(command, cut(result));
-				requireThat(hook.error(), "error").withContext(command, "command").isEmpty();
-				requireUnchanged(fixture.invoke(readPart(output, "99"), lastPart("z", output)));
-
-				requireThat(output, "output").withContext(command, "command").isRegularFile();
-			}
+			requireThat(readOutput(fixture.saved(), fixture.thread(SESSION_ID)), "readOutput").
+				endsWith(". The file was deleted]\n");
+			requireUnchanged(fixture.invokeLastPart(TemporaryDirectories::deleteContents));
+			fixture.requireGone();
 		}
 	}
 
 	/**
-	 * Verifies that one cut result of a command that reads two files keeps both of them.
+	 * Verifies that the event of a subagent's command, which names the subagent in {@code agent_id}, stops
+	 * deletion in the subagent's own CAT session directory.
 	 *
 	 * @throws IOException if the test folders cannot be used
 	 */
 	@Test
-	public void cutOfTwoReadsKeepsBothOutputs() throws IOException
+	public void cutOfSubagentStopsItsDeletion() throws IOException
 	{
 		// Requirement: R-W13
-		for (CommandShell shell : CommandShell.values())
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			Fixture fixture = fixture(cleanup, true);
+			Path project = project(fixture.saved());
+			CodexRollouts.write(Path.of(fixture.environment().get("CODEX_HOME")), OTHER_ID, SESSION_ID, project, project);
+			Path saved = savedOutput(project.resolve(".cat/sessions").resolve(OTHER_ID).resolve("temp"), true);
+
+			requireUnchanged(invoke(CommandShell.POSIX, new ByteArrayInputStream(event(SESSION_ID, OTHER_ID,
+				"cat notes.md", cut("x\n"))), fixture.environment(), TemporaryDirectories::deleteContents));
+			requireUnchanged(invoke(CommandShell.POSIX, new ByteArrayInputStream(event(SESSION_ID, OTHER_ID,
+				readPart(saved, "1"), lastPart("z", saved))), fixture.environment(), TemporaryDirectories::deleteContents));
+
+			requireThat(saved, "saved").isRegularFile();
+			requireThat(readOutput(saved, fixture.thread(OTHER_ID)), "readOutput").endsWith(". The file is kept]\n");
+		}
+	}
+
+	/**
+	 * Verifies that a session whose result Codex cut deletes no output that another session saved in the same project.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void cutKeepsOutputOfAnotherSession() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup, true);
+			Path saved = savedOutput(project(fixture.saved()).resolve(".cat/sessions").resolve(OTHER_ID).
+				resolve("temp"), true);
+
+			requireUnchanged(fixture.invoke("cat notes.md", cut("x\n")));
+			requireUnchanged(fixture.invoke(readPart(saved, "1"), lastPart("z", saved)));
+
+			requireThat(saved, "saved").isRegularFile();
+			requireThat(readOutput(saved, fixture.thread(SESSION_ID)), "readOutput").endsWith(". The file is kept]\n");
+		}
+	}
+
+	/**
+	 * Verifies that an output that an earlier build saved, which its {@code run-part} did not mark as one to delete after
+	 * it is read, is not deleted, whether or not that build had recorded a cut of it, and that
+	 * {@code read-part} says that it is kept.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void outputOfEarlierBuildIsNotDeleted() throws IOException
+	{
+		for (boolean inSession : List.of(true, false))
+		{
+			for (boolean recordedCut : List.of(true, false))
 			{
-				Fixture fixture = fixture(cleanup, false);
-				Path first = fixture.saved();
-				Path second = savedOutput(first.getParent().getParent(), true);
-				String launcher = BIN + shell.launcher("read-part");
-				String command = shell.command(launcher, first.toString(), "2") + "; " +
-					shell.command(launcher, second.toString(), "2");
-
-				reason(invoke(shell, command, cut("z\n"), fixture.environment()));
-
-				for (Path output : List.of(first, second))
+				try (TemporaryDirectories cleanup = new TemporaryDirectories())
 				{
-					requireUnchanged(invoke(shell, shell.command(launcher, output.toString()), lastPart("z", output),
-						fixture.environment()));
-					requireThat(output, "output").withContext(shell, "shell").isRegularFile();
+					Fixture fixture = fixture(cleanup, inSession);
+					Files.delete(Path.of(fixture.saved() + ".delete-after-read"));
+					if (recordedCut)
+						Files.createFile(Path.of(fixture.saved() + ".kept"));
+
+					requireUnchanged(fixture.invokeLastPart(TemporaryDirectories::deleteContents));
+
+					requireThat(fixture.saved(), "saved").withContext(inSession, "inSession").
+						withContext(recordedCut, "recordedCut").isRegularFile();
+					requireThat(readOutput(fixture.saved(), fixture.thread(SESSION_ID)), "readOutput").
+						endsWith(". The file is kept]\n");
 				}
 			}
 		}
@@ -723,35 +762,6 @@ public final class CodexPostToolUseHookTest
 
 			requireThat(reason(fixture.invoke(command, cut(morePart(fixture.saved(), "99")))), "reason").
 				isEqualTo(INSTRUCTION + readPart(fixture.saved(), "1") + "]\n");
-		}
-	}
-
-	/**
-	 * Verifies that a cut result of a file that {@code run-part} did not save writes nothing beside it.
-	 *
-	 * @throws IOException if the test folders cannot be used
-	 */
-	@Test
-	public void cutResultOfUnsavedFileWritesNothing() throws IOException
-	{
-		// Requirement: R-W13
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path temporary = cleanup.add(Files.createTempDirectory("post-tool-use-test-"));
-			Path withoutStatus = savedOutput(temporary, false);
-			Path folder = Files.createDirectories(temporary.resolve("notes"));
-			Path outside = Files.writeString(folder.resolve("output.txt"), "z\n");
-			Files.writeString(folder.resolve("output.txt.exit-status"), "0\n");
-
-			for (Path file : List.of(withoutStatus, outside))
-			{
-				List<String> before = names(file.getParent());
-				for (String result : List.of(morePart(file, "5"), lastPart("z", file)))
-					reason(invoke(CommandShell.POSIX, readPart(file, "2"), cut(result),
-						Map.of("TMPDIR", temporary.toString())));
-
-				requireThat(names(file.getParent()), "files").isEqualTo(before);
-			}
 		}
 	}
 
@@ -857,31 +867,57 @@ public final class CodexPostToolUseHookTest
 	}
 
 	/**
-	 * Verifies that a saved output that cannot be marked as kept is reported, and that the cut result is still replaced
-	 * by the instruction to print the part again.
+	 * Verifies that a cut that cannot be recorded is reported, and that the cut result is still replaced by the
+	 * instruction to print the part again. A file stands where the session's temporary directory belongs.
 	 *
 	 * @throws IOException if the test folders cannot be used
 	 */
 	@Test
-	public void reportsFailedMarkAndRepairsResult() throws IOException
+	public void reportsFailedRecordAndRepairsResult() throws IOException
 	{
 		// Requirement: R-W13
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Fixture fixture = fixture(cleanup, false);
-			Path folder = fixture.saved().getParent();
-			Set<PosixFilePermission> permissions = readOnly(folder);
-			try
-			{
-				HookResult hook = fixture.invoke(readPart(fixture.saved(), "2"), cut(morePart(fixture.saved(), "99")));
+			Path project = cleanup.add(Files.createTempDirectory("post-tool-use-test-"));
+			Path session = Files.createDirectories(project.resolve(".cat/sessions").resolve(SESSION_ID));
+			Files.createFile(session.resolve("temp"));
+			Map<String, String> environment = codexHome(project,
+				cleanup.add(Files.createTempDirectory("post-tool-use-home-")));
+			Path saved = project.resolve("output.txt");
 
-				requireThat(hook.error(), "error").startsWith("CAT PostToolUse: Cannot keep the saved output");
-				requireThat(JSON.readTree(hook.output()).path("reason").stringValue(), "reason").
-					isEqualTo(INSTRUCTION + readPart(fixture.saved(), "2") + "]\n");
-			}
-			finally
+			HookResult hook = invoke(CommandShell.POSIX, readPart(saved, "2"), cut(morePart(saved, "99")), environment);
+
+			requireThat(hook.error(), "error").startsWith("CAT PostToolUse: Cannot record that Codex cut a result").
+				contains("FileAlreadyExistsException").contains(session.resolve("temp").toString());
+			requireThat(JSON.readTree(hook.output()).path("reason").stringValue(), "reason").
+				isEqualTo(INSTRUCTION + readPart(saved, "2") + "]\n");
+		}
+	}
+
+	/**
+	 * Verifies that a cut that another hook records while a deletion is under way stops the deletion's next attempt.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void cutDuringDeletionStopsIt() throws IOException
+	{
+		// Requirement: R-W13
+		for (boolean inSession : List.of(true, false))
+		{
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
 			{
-				Files.setPosixFilePermissions(folder, permissions);
+				Fixture fixture = fixture(cleanup, inSession);
+
+				HookResult hook = fixture.invokeLastPart(folder ->
+				{
+					requireUnchanged(fixture.invoke("cat notes.md", cut("x\n")));
+					// Fails this attempt, as another hook's change to the folder does
+					throw new FileSystemException(folder.toString());
+				});
+
+				requireUnchanged(hook);
+				requireThat(fixture.saved(), "saved").withContext(inSession, "inSession").isRegularFile();
 			}
 		}
 	}
@@ -1066,9 +1102,74 @@ public final class CodexPostToolUseHookTest
 		assert cleanup != null;
 		Path root = cleanup.add(Files.createTempDirectory("post tool use test-"));
 		if (inSession)
-			return new Fixture(savedOutput(root.resolve(".cat/sessions").resolve(SESSION_ID).resolve("temp"), true),
-				Map.of(), true);
-		return new Fixture(savedOutput(root, true), Map.of("TMPDIR", root.toString()), false);
+		{
+			Path saved = savedOutput(root.resolve(".cat/sessions").resolve(SESSION_ID).resolve("temp"), true);
+			Map<String, String> environment = new HashMap<>(codexHome(root,
+				cleanup.add(Files.createTempDirectory("post-tool-use-home-"))));
+			environment.put("TMPDIR", Files.createDirectories(root.resolve("tmp")).toString());
+			return new Fixture(saved, environment, true);
+		}
+		// An output that run-part saved outside a Codex thread, in TMPDIR
+		Map<String, String> environment = new HashMap<>(codexHome(root.resolve("project"), root.resolve("home")));
+		environment.put("TMPDIR", root.toString());
+		return new Fixture(savedOutput(root, true), environment, false);
+	}
+
+	/**
+	 * Writes the rollout of the session's thread in a new Codex home.
+	 *
+	 * @param project the project that the rollout names
+	 * @param home the user's home folder
+	 * @return the variables that locate the Codex home and the home folder
+	 * @throws IOException if the folders cannot be created
+	 */
+	private static Map<String, String> codexHome(Path project, Path home) throws IOException
+	{
+		assert project != null;
+		assert home != null;
+		Path codexHome = Files.createDirectories(project.resolve("codex"));
+		Files.createDirectories(home);
+		// An existing session directory, so that the hook asks Git nothing
+		Path temp = project.resolve(".cat/sessions").resolve(SESSION_ID).resolve("temp");
+		if (Files.notExists(temp.getParent()))
+			Files.createDirectories(temp);
+		CodexRollouts.write(codexHome, SESSION_ID, SESSION_ID, project, project);
+		return Map.of("CODEX_HOME", codexHome.toString(), Platform.current().homeVariable(), home.toString());
+	}
+
+	/**
+	 * Returns the project of a saved output that is in a session directory.
+	 *
+	 * @param saved the saved output
+	 * @return the project
+	 */
+	private static Path project(Path saved)
+	{
+		assert saved != null;
+		// <project>/.cat/sessions/<id>/temp/run-part-*/output.txt
+		Path project = saved;
+		for (int i = 0; i < 6; ++i)
+			project = project.getParent();
+		return project;
+	}
+
+	/**
+	 * Returns what {@code read-part} prints for a saved output, requiring that it succeeds.
+	 *
+	 * @param saved the saved output
+	 * @param environment the environment of {@code read-part}
+	 * @return its standard output
+	 */
+	private static String readOutput(Path saved, Map<String, String> environment)
+	{
+		assert saved != null;
+		assert environment != null;
+		ByteArrayOutputStream output = new ByteArrayOutputStream();
+		ByteArrayOutputStream error = new ByteArrayOutputStream();
+		int status = CodexReadPart.run(new String[]{saved.toString()}, CommandShell.POSIX, Path.of(BIN, "read-part"),
+			environment, output, new PrintStream(error, true, UTF_8));
+		requireThat(status, "status").withContext(error.toString(UTF_8), "error").isEqualTo(0);
+		return output.toString(UTF_8);
 	}
 
 	/**
@@ -1113,22 +1214,6 @@ public final class CodexPostToolUseHookTest
 	{
 		assert result != null;
 		return "…9 tokens truncated…\n" + result;
-	}
-
-	/**
-	 * Returns the names of the entries of a folder, in order.
-	 *
-	 * @param folder the folder
-	 * @return the names
-	 * @throws IOException if the folder cannot be listed
-	 */
-	private static List<String> names(Path folder) throws IOException
-	{
-		assert folder != null;
-		try (Stream<Path> files = Files.list(folder))
-		{
-			return files.map(file -> file.getFileName().toString()).sorted().toList();
-		}
 	}
 
 	/**
@@ -1180,6 +1265,7 @@ public final class CodexPostToolUseHookTest
 		assert temporary != null;
 		Path folder = Files.createTempDirectory(Files.createDirectories(temporary), "run-part-");
 		Path saved = Files.writeString(folder.resolve("output.txt"), "a\nz\n");
+		Files.createFile(folder.resolve("output.txt.delete-after-read"));
 		if (exitStatus)
 			Files.writeString(folder.resolve("output.txt.exit-status"), "0\n");
 		return saved.toAbsolutePath().normalize();
@@ -1228,23 +1314,6 @@ public final class CodexPostToolUseHookTest
 	}
 
 	/**
-	 * Removes the permission to add entries to a folder.
-	 *
-	 * @param folder the folder
-	 * @return the folder's permissions before the change
-	 * @throws IOException if the permissions cannot be read or changed
-	 */
-	private static Set<PosixFilePermission> readOnly(Path folder) throws IOException
-	{
-		assert folder != null;
-		if (!folder.getFileSystem().supportedFileAttributeViews().contains("posix"))
-			throw new SkipException("The file system has no POSIX permissions");
-		Set<PosixFilePermission> permissions = Files.getPosixFilePermissions(folder);
-		Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString("r-x------"));
-		return permissions;
-	}
-
-	/**
 	 * Returns a Bash PostToolUse event.
 	 *
 	 * @param command the shell command that the agent ran
@@ -1253,10 +1322,28 @@ public final class CodexPostToolUseHookTest
 	 */
 	private static byte[] event(String command, String result)
 	{
+		return event(SESSION_ID, null, command, result);
+	}
+
+	/**
+	 * Returns the Bash PostToolUse event of a session or of its subagent.
+	 *
+	 * @param sessionId the event's {@code session_id}
+	 * @param agentId the subagent's thread ID, or null for the main agent
+	 * @param command the shell command that the agent ran
+	 * @param result the command's result as Codex showed it
+	 * @return the event
+	 */
+	private static byte[] event(String sessionId, String agentId, String command, String result)
+	{
+		assert sessionId != null;
 		assert command != null;
 		assert result != null;
-		return JSON.writeValueAsBytes(Map.of("hook_event_name", "PostToolUse", "tool_name", "Bash",
-			"tool_input", Map.of("command", command), "tool_response", result));
+		Map<String, Object> event = new HashMap<>(Map.of("hook_event_name", "PostToolUse", "session_id", sessionId,
+			"tool_name", "Bash", "tool_input", Map.of("command", command), "tool_response", result));
+		if (agentId != null)
+			event.put("agent_id", agentId);
+		return JSON.writeValueAsBytes(event);
 	}
 
 	/**
@@ -1305,7 +1392,8 @@ public final class CodexPostToolUseHookTest
 	 *
 	 * @param shell the shell that ran the event's command
 	 * @param input the event
-	 * @param environment the hook's environment
+	 * @param environment the hook's environment; without {@code CODEX_HOME}, the hook gets a new Codex home whose
+	 *   thread has no CAT session directory
 	 * @param emptying deletes the files of a saved output's folder
 	 * @return the captured streams
 	 */
@@ -1315,8 +1403,22 @@ public final class CodexPostToolUseHookTest
 		assert input != null;
 		ByteArrayOutputStream output = new ByteArrayOutputStream();
 		ByteArrayOutputStream error = new ByteArrayOutputStream();
-		CodexPostToolUseHook.run(new String[0], shell, environment, emptying, input, output,
-			new PrintStream(error, true, UTF_8));
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Map<String, String> variables = new HashMap<>(environment);
+			if (!variables.containsKey("CODEX_HOME"))
+			{
+				Path home = cleanup.add(Files.createTempDirectory("post-tool-use-home-"));
+				variables.putAll(codexHome(home.resolve("project"), home.resolve("home")));
+				variables.putIfAbsent("TMPDIR", home.toString());
+			}
+			CodexPostToolUseHook.run(new String[0], shell, variables, emptying, input, output,
+				new PrintStream(error, true, UTF_8));
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
 		return new HookResult(output.toString(UTF_8), error.toString(UTF_8));
 	}
 
@@ -1359,6 +1461,19 @@ public final class CodexPostToolUseHookTest
 		}
 
 		/**
+		 * Returns the environment of a command of a thread.
+		 *
+		 * @param threadId the thread's ID
+		 * @return the environment
+		 */
+		private Map<String, String> thread(String threadId)
+		{
+			Map<String, String> variables = new HashMap<>(environment);
+			variables.put("CODEX_THREAD_ID", threadId);
+			return variables;
+		}
+
+		/**
 		 * Runs the hook on the result of a POSIX command.
 		 *
 		 * @param command the command
@@ -1368,18 +1483,6 @@ public final class CodexPostToolUseHookTest
 		private HookResult invoke(String command, String result)
 		{
 			return CodexPostToolUseHookTest.invoke(CommandShell.POSIX, command, result, environment);
-		}
-
-		/**
-		 * Runs the hook on an uncut result of a {@code read-part} command, requiring that it passes unchanged without a
-		 * report.
-		 *
-		 * @param position the position that the command names
-		 * @param result the command's result
-		 */
-		private void readUncut(String position, String result)
-		{
-			requireUnchanged(invoke(readPart(saved, position), result));
 		}
 
 		/**

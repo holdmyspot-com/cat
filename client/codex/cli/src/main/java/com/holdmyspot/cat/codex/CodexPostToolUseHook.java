@@ -4,7 +4,9 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SessionDirectory;
+import com.holdmyspot.cat.common.SessionIgnore;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.Pause;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -15,21 +17,22 @@ import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Replaces a {@code run-part} or {@code read-part} result that Codex cut with the command that prints the same part
- * again, keeps every saved output whose lines Codex cut, and deletes any other {@code run-part} output once the agent
- * has seen its last part.
+ * again, and deletes each {@code run-part} output once the agent has seen its last part, until Codex cuts any result
+ * of the session.
  * <p>
  * Both programs print parts that Codex shows whole unless the agent sets {@code max_output_tokens}, in which case Codex
  * removes lines from the middle of the part. Codex shows this hook the result after its cut but not the call's
@@ -38,12 +41,14 @@ import tools.jackson.databind.json.JsonMapper;
  * agent set {@code max_output_tokens}, and names the {@code read-part} command that prints the same part again from
  * the saved output. A cut result that does not end with a part's closing line names the agent's command instead.
  * <p>
- * After a cut of any command's result, the hook keeps each output that {@code run-part} saved and that the command or
- * the result names, by creating the empty file {@code <path>.kept} beside it. It does not determine which of those
- * outputs lost lines. No later result deletes a kept output: it stays until its CAT session directory is removed, and
- * outside a session until something else cleans the temporary folder. A path is named when it is a word of a line, as
- * the shell reads it, or part of the line that ends a part. An output that neither names, such as one that a command
- * reaches only through a relative path, is not kept.
+ * After a cut of any command's result, the hook deletes no saved output for the rest of the session, and it does not
+ * determine which output lost lines. It records the cut once, as an empty file that names the thread, in the
+ * temporary folder of the thread's CAT session directory, where {@code run-part} saves the thread's output, and in
+ * the folder that {@link CodexRunPart#fallbackFolder(Map)} returns, whose outputs the thread may also read. The thread
+ * is the subagent that the event's {@code agent_id} names, and otherwise the session that {@code session_id} names. The
+ * thread then deletes no output, its own or another's, and no other session of the project deletes the thread's output.
+ * The kept outputs stay until their CAT session directory is removed, and outside a session until something else
+ * cleans the temporary folder.
  * <p>
  * The position at which the repeated part starts is the one that the first {@code read-part} call of the command names.
  * The words of a call end at an unquoted line break, at a redirection or at a character that ends a command, and a call
@@ -58,17 +63,18 @@ import tools.jackson.databind.json.JsonMapper;
  * unchanged, cut or not, and deletes nothing.
  * <p>
  * A result that Codex did not cut and that ends with {@code [End of <path>. The file was deleted]} shows the agent the
- * whole last part of a saved output. When {@code <path>} is a file that {@code run-part} saved and that is not kept,
- * the hook deletes the files of its folder and leaves the result unchanged, since that line already tells the agent
- * that the file is gone. In a CAT session directory, it keeps the folder and creates the empty file
- * {@code <path>.deleted} in it, from which {@code read-part} knows why the output is gone; the folder is removed with
- * the session directory. Elsewhere, where no CAT session removes it, the hook removes the folder too and keeps no
- * record of the deletion. Output whose last part the agent never sees uncut stays, as does all output while Codex runs
- * no hooks. Every other result passes unchanged.
+ * whole last part of a saved output. When {@code <path>} is a file that {@code run-part} saved and marked as one to
+ * delete, and no cut is recorded, the hook deletes the files of its folder and leaves the result unchanged, since that
+ * line already tells the agent that the file is gone. In a CAT session directory, it keeps the folder and creates the
+ * empty file {@code <path>.deleted} in it, from which {@code read-part} knows why the output is gone; the folder is
+ * removed with the session directory. Elsewhere, where no CAT session removes it, the hook removes the folder too and
+ * keeps no record of the deletion. Output whose last part the agent never sees uncut stays, as does all output while
+ * Codex runs no hooks. Every other result passes unchanged.
  * <p>
  * The hooks of commands that run at once may run at once, on the same saved output too: each of those that delete the
- * output succeeds. An output whose cut result reaches this hook while or after another hook deletes it cannot be read
- * again, and {@code read-part} then reports that the output is gone.
+ * output succeeds. A deletion that is retried stops when a cut has been recorded in the meantime. An output whose cut
+ * result reaches this hook while or after another hook deletes it cannot be read again, and {@code read-part} then
+ * reports that the output is gone.
  */
 public final class CodexPostToolUseHook
 {
@@ -90,18 +96,9 @@ public final class CodexPostToolUseHook
 	 */
 	private static final String CLOSING = "\\[End of (?<path>[^\n]+)\\. The file (?:was deleted|is kept)]";
 	/**
-	 * {@link #CLOSING} anywhere in a result.
-	 */
-	private static final Pattern ANY_LAST_PART = Pattern.compile(CLOSING);
-	/**
 	 * {@link #CLOSING} at the end of a result.
 	 */
 	private static final Pattern LAST_PART = Pattern.compile("(?:\\A|\n)" + CLOSING + "\\s*\\z");
-	/**
-	 * The start of a word that may name a path: after a space, or after a character that precedes a path in an
-	 * assignment, a redirection or a subshell.
-	 */
-	private static final Pattern WORD_START = Pattern.compile("(?<![^\\s=<>(])(?=\\S)");
 	/**
 	 * The line that ends the output of a {@code run-part} that could not save the output:
 	 * {@code [End of output. Not saved: <reasons>]}, or {@code [End of output]}, which earlier releases printed and
@@ -193,14 +190,15 @@ public final class CodexPostToolUseHook
 
 	/**
 	 * Processes one Codex PostToolUse event. A failure is reported on {@code error} without stopping the session, which
-	 * would lose more output than the cut did. A cut result whose saved output cannot be kept is still replaced by the
-	 * command that prints it again. Every other failure leaves the result unchanged, and the hook writes no response: a
+	 * would lose more output than the cut did. A result whose cut cannot be recorded is still replaced by the command
+	 * that prints it again. Every other failure leaves the result unchanged, and the hook writes no response: a
 	 * saved output that cannot be deleted stays, and {@code <path>.deleted} is not created for it.
 	 *
 	 * @param args a non-null empty command-line argument array
 	 * @param shell the shell that ran the agent's command, and that runs the command that the repaired result names
 	 * @param environment the hook's environment, whose {@code TMPDIR} or {@code TEMP} names the folder in which
-	 *   {@code run-part} saves output outside a session (see {@link CodexRunPart#fallbackFolder(Map)})
+	 *   {@code run-part} saves output outside a session (see {@link CodexRunPart#fallbackFolder(Map)}), and whose
+	 *   {@code CODEX_HOME}, or else the user's home folder, locates the thread's rollout, which names the project
 	 * @param emptying deletes the files of a saved output's folder once the agent has seen the last part uncut
 	 * @param input non-null harness hook input
 	 * @param output non-null harness hook output
@@ -233,7 +231,7 @@ public final class CodexPostToolUseHook
 			boolean wasCut = CUT.matcher(result.stringValue()).find();
 			// Any command can read a saved output, so this does not depend on the program that the command runs
 			if (wasCut)
-				keepNamedOutputs(shell, command.stringValue(), result.stringValue(), environment, error);
+				recordCut(event, environment, error);
 			// The command without the input of run-part, whose text runs no program in this call
 			String calls = withoutRunPartInput(shell, command.stringValue());
 			Matcher script = SCRIPT.matcher(calls);
@@ -256,7 +254,7 @@ public final class CodexPostToolUseHook
 				return;
 			Optional<Path> saved = absolutePath(lastPart.group("path"));
 			if (saved.isPresent() && CodexRunPart.isSavedOutput(saved.get(), environment))
-				delete(saved.get(), emptying);
+				delete(saved.get(), threadId(event), emptying);
 		}
 		catch (IOException | IllegalArgumentException | JacksonException e)
 		{
@@ -356,79 +354,83 @@ public final class CodexPostToolUseHook
 	}
 
 	/**
-	 * Keeps every output that {@code run-part} saved and that a command or its cut result names, by creating the file
-	 * that marks it as kept. An output that cannot be kept is reported.
+	 * Returns the ID of the thread that ran an event's command: the subagent's, and otherwise the session's.
 	 *
-	 * @param shell the shell that ran the command
-	 * @param command the command
-	 * @param result the command's result as Codex showed it
-	 * @param environment the hook's environment
-	 * @param error receives the report of an output that cannot be kept
-	 * @throws IOException if the process temporary directory cannot be created
+	 * @param event the event
+	 * @return the ID, or an empty string if the event names neither
 	 */
-	private static void keepNamedOutputs(CommandShell shell, String command, String result,
-		Map<String, String> environment, PrintStream error) throws IOException
+	private static String threadId(JsonNode event)
 	{
-		Stream<String> closingPaths = ANY_LAST_PART.matcher(result).results().map(match -> match.group(1));
-		List<Path> named = Stream.of(namedWords(shell, command), namedWords(shell, result), closingPaths).
-			flatMap(words -> words).
-			map(CodexPostToolUseHook::absolutePath).
-			flatMap(Optional::stream).
-			distinct().
-			toList();
-		for (Path path : named)
+		JsonNode agent = event.path("agent_id");
+		if (agent.isString())
+			return agent.stringValue();
+		return event.path("session_id").asString("");
+	}
+
+	/**
+	 * Records that Codex cut a result of the event's thread, in the folder in which {@code run-part} saves the thread's
+	 * output, and in the folder that {@link CodexRunPart#fallbackFolder(Map)} returns, whose outputs the thread may
+	 * also read. A record that cannot be created is reported.
+	 *
+	 * @param event the event
+	 * @param environment the hook's environment
+	 * @param error receives the reports, and the notice about the project's {@code .gitignore} if this call creates the
+	 *   thread's CAT session directory
+	 */
+	private static void recordCut(JsonNode event, Map<String, String> environment, PrintStream error)
+	{
+		String threadId = threadId(event);
+		Map<String, String> variables = new HashMap<>(environment);
+		variables.put("CODEX_THREAD_ID", threadId);
+		try
 		{
-			if (!CodexRunPart.isSavedOutput(path, environment))
-				continue;
-			try
-			{
-				Files.createFile(keptMarker(path));
-			}
-			catch (FileAlreadyExistsException _)
-			{
-				// Kept by an earlier cut
-			}
-			catch (IOException e)
-			{
-				error.println("CAT " + EVENT_NAME + ": Cannot keep the saved output, so reading its last part deletes it: " +
-					e);
-			}
+			createRecord(CodexRunPart.fallbackFolder(environment), threadId);
+		}
+		catch (IOException | InvalidPathException e)
+		{
+			reportUnrecorded(e, error);
+		}
+		try
+		{
+			createRecord(CodexRunPart.outputFolder(variables, error, Pause::sleeping, SessionIgnore.GIT_PROCESS, null,
+				new ArrayList<>()), threadId);
+		}
+		catch (IOException | InvalidPathException e)
+		{
+			reportUnrecorded(e, error);
 		}
 	}
 
 	/**
-	 * Returns the words of a text that may name a saved output: each word, as the shell reads it, of each line that
-	 * holds the file name of a saved output.
+	 * Creates the record of a thread's cut in a folder, unless an earlier cut created it.
 	 *
-	 * @param shell the shell whose quoting the text uses
-	 * @param text a command or a result
-	 * @return the words, without the double quotes that a PowerShell command for a {@code .cmd} launcher holds inside
-	 *   its single-quoted string
+	 * @param temporary the folder
+	 * @param threadId the thread's ID
+	 * @throws IOException if the record cannot be created
 	 */
-	private static Stream<String> namedWords(CommandShell shell, String text)
+	private static void createRecord(Path temporary, String threadId) throws IOException
 	{
-		return text.lines().
-			filter(line -> line.contains(CodexRunPart.SAVED_OUTPUT)).
-			flatMap(line -> WORD_START.matcher(line).results().
-				flatMap(start -> shell.words(line.substring(start.start())).stream()).
-				flatMap(words -> words.stream().limit(1))).
-			map(word ->
-			{
-				if (word.length() > 1 && word.startsWith("\"") && word.endsWith("\""))
-					return word.substring(1, word.length() - 1);
-				return word;
-			});
+		Files.createDirectories(temporary);
+		try
+		{
+			Files.createFile(CodexRunPart.cutRecord(temporary, threadId));
+		}
+		catch (FileAlreadyExistsException _)
+		{
+			// Recorded by an earlier cut
+		}
 	}
 
 	/**
-	 * Returns the file whose existence keeps a saved output.
+	 * Reports a cut that could not be recorded.
 	 *
-	 * @param saved the saved output
-	 * @return the file's path
+	 * @param cause why it could not
+	 * @param error receives the report
 	 */
-	private static Path keptMarker(Path saved)
+	private static void reportUnrecorded(Exception cause, PrintStream error)
 	{
-		return saved.resolveSibling(CodexRunPart.SAVED_OUTPUT + CodexRunPart.KEPT_SUFFIX);
+		error.println("CAT " + EVENT_NAME + ": Cannot record that Codex cut a result, so saved outputs may still be " +
+			"deleted: " + cause);
 	}
 
 	/**
@@ -481,23 +483,27 @@ public final class CodexPostToolUseHook
 
 	/**
 	 * Deletes a saved output whose last part the agent has seen, unless the output is kept. In a CAT session directory,
-	 * it then records the deletion in the output's folder; elsewhere, it removes that folder. Another hook may delete or
-	 * keep the same output at the same time.
+	 * it then records the deletion in the output's folder; elsewhere, it removes that folder. Another hook may delete the
+	 * same output, or record a cut, at the same time.
 	 *
 	 * @param saved the saved output
+	 * @param threadId the ID of the thread that has seen the last part
 	 * @param emptying deletes the files of the output's folder
 	 * @throws IOException if a file or the folder cannot be deleted, or the record of the deletion cannot be created; a
 	 *   deletion that fails is not recorded
 	 */
-	private static void delete(Path saved, FolderEmptying emptying) throws IOException
+	private static void delete(Path saved, String threadId, FolderEmptying emptying) throws IOException
 	{
+		// Looked up only once, since the deletion itself removes the mark
+		if (!CodexRunPart.hasDeletionMark(saved))
+			return;
 		Path folder = saved.getParent();
 		// A record outside a session directory would stay after every session, one folder for each output
 		boolean keepsFolder = SessionDirectory.isTemporaryDirectory(folder.getParent());
 		for (int attempt = 1; ; ++attempt)
 		{
-			// Looked up before each attempt, since another hook may keep the output while this one retries
-			if (Files.exists(keptMarker(saved)))
+			// Looked up before each attempt, since another hook may record a cut while this one retries
+			if (CodexRunPart.isCutRecorded(saved, threadId))
 				return;
 			try
 			{

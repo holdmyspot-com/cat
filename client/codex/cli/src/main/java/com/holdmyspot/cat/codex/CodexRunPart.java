@@ -151,10 +151,16 @@ public final class CodexRunPart
 	 */
 	static final String DELETED_SUFFIX = ".deleted";
 	/**
-	 * The text appended to a saved output's path to name the empty file that keeps the output: the PostToolUse hook
-	 * creates it after Codex cut a result that names the output, and deletes no output that has it.
+	 * The text appended to a saved output's path to name the empty file with which {@code run-part} marks an output
+	 * that the PostToolUse hook deletes once the agent has seen its last part. The hook deletes no output without it.
 	 */
-	static final String KEPT_SUFFIX = ".kept";
+	static final String DELETE_AFTER_READ_SUFFIX = ".delete-after-read";
+	/**
+	 * The start of the name of the empty file that records that Codex cut a result of a thread, after which no saved
+	 * output of the thread is deleted: the thread's ID follows, and the file is in the folder that holds the thread's
+	 * {@code run-part-*} folders.
+	 */
+	private static final String CUT_RECORD_PREFIX = "saved-outputs-kept-";
 	/**
 	 * The start of the line that ends the standard output of {@code run-part} when it cannot save the output, which the
 	 * reasons and a closing bracket follow. It starts as the line that ends a saved output's last part does, with
@@ -367,7 +373,8 @@ public final class CodexRunPart
 	}
 
 	/**
-	 * Creates the empty file that saves the command's output, in a new folder of its own.
+	 * Creates the empty file that saves the command's output, in a new folder of its own, which also gets the mark that
+	 * lets the PostToolUse hook delete the output once it has been read.
 	 *
 	 * @param environment the environment of the JVM
 	 * @param error receives the notice about the project's {@code .gitignore} when creating the CAT session directory
@@ -389,6 +396,7 @@ public final class CodexRunPart
 		{
 			Path folder = Files.createTempDirectory(outputFolder(environment, error, waiting, git, project, reasons),
 				FOLDER_PREFIX);
+			Files.createFile(folder.resolve(SAVED_OUTPUT + DELETE_AFTER_READ_SUFFIX));
 			return Optional.of(Files.createFile(folder.resolve(SAVED_OUTPUT)));
 		}
 		catch (SessionRecordException e)
@@ -796,7 +804,7 @@ public final class CodexRunPart
 	 * @throws IOException if {@code CODEX_THREAD_ID} is not a UUID in canonical form, if neither {@code CODEX_HOME} nor
 	 *   the home directory's variable is set, or if the CAT session directory cannot be created
 	 */
-	private static Path outputFolder(Map<String, String> environment, PrintStream error, Waiting waiting,
+	static Path outputFolder(Map<String, String> environment, PrintStream error, Waiting waiting,
 		SessionIgnore.GitQueries git, Path project, List<String> reasons) throws IOException
 	{
 		try (ToolScope scope = ToolScope.forSession(environment, List.of(CodexSessionHarness.HARNESS), waiting, git))
@@ -876,6 +884,49 @@ public final class CodexRunPart
 		return Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS) &&
 			Files.isRegularFile(normalized, LinkOption.NOFOLLOW_LINKS) &&
 			Files.isRegularFile(folder.resolve(SAVED_OUTPUT + EXIT_STATUS_SUFFIX), LinkOption.NOFOLLOW_LINKS);
+	}
+
+	/**
+	 * Returns the file whose existence records that Codex cut a result of a thread.
+	 *
+	 * @param temporary the folder that holds the thread's {@code run-part-*} folders
+	 * @param threadId the thread's ID
+	 * @return the file's path
+	 */
+	static Path cutRecord(Path temporary, String threadId)
+	{
+		return temporary.resolve(CUT_RECORD_PREFIX + threadId);
+	}
+
+	/**
+	 * Indicates whether {@code run-part} marked a saved output as one to delete once its last part has been seen.
+	 *
+	 * @param saved the saved output
+	 * @return {@code true} if the output is marked
+	 */
+	static boolean hasDeletionMark(Path saved)
+	{
+		return Files.exists(saved.resolveSibling(SAVED_OUTPUT + DELETE_AFTER_READ_SUFFIX));
+	}
+
+	/**
+	 * Indicates whether Codex has cut a result of the thread that reads a saved output, or of the session that saved it.
+	 * The other session's record is looked up beside the CAT session directory that holds the output.
+	 *
+	 * @param saved the saved output, in a folder for which {@link #isOutputFolder(Path, Map)} holds
+	 * @param threadId the ID of the thread that reads the output
+	 * @return {@code true} if a cut is recorded, so the output is kept
+	 */
+	static boolean isCutRecorded(Path saved, String threadId)
+	{
+		Path temporary = saved.toAbsolutePath().normalize().getParent().getParent();
+		if (Files.exists(cutRecord(temporary, threadId)))
+			return true;
+		if (!SessionDirectory.isTemporaryDirectory(temporary))
+			return false;
+		Path session = temporary.getParent();
+		return Files.exists(cutRecord(temporary, session.getFileName().toString())) ||
+			Files.exists(cutRecord(session.resolveSibling(threadId).resolve(temporary.getFileName()), threadId));
 	}
 
 	/**

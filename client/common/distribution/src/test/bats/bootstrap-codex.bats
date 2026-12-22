@@ -3,7 +3,8 @@
 # Tests how the release's entry script codex-installer.sh runs the installer's install for Codex, from installing for
 # Codex in any shell to choosing Codex's home as the harness home, how it refuses Windows, where PowerShell installs
 # Codex, and the PowerShell command that it prints for that, that each command of the plugin's hooks manifest starts its
-# hook, that the PostToolUse command passes on only the events of run-part and read-part, and that the Codex plugin's
+# hook, that the PostToolUse command passes on only the events of run-part and read-part and
+# those of cut results, and that the Codex plugin's
 # own POSIX hook launcher gives its program the caller's environment and passes its exit status through, and that the
 # session-start hook launcher gives the user Codex's entry command when its program fails. A stub stands in for each
 # program that a hook launcher starts, whose own behavior is tested in Java.
@@ -236,7 +237,7 @@ replace_codex_program()
 	[ "${commands}" -eq 2 ]
 }
 
-@test "the Codex PostToolUse hook passes only a run-part or read-part event to the plugin's program" {
+@test "the Codex PostToolUse hook passes only a run-part, read-part or cut-result event to the plugin's program" {
 	plugin="${TEST_ROOT}/cat plugin's \$HOME hooks"
 	install_plugin_hooks codex "${plugin}"
 	replace_codex_program "${plugin}" post-tool-use started
@@ -255,10 +256,26 @@ replace_codex_program()
 	[ "${output}" = "started"$'\n'"${read_part_event}" ] ||
 		[ "${output}" = "started"$'\n'"${PIPED_MARK}${read_part_event}" ]
 
-	run --separate-stderr codex_manifest_command "${plugin}" PostToolUse 0 '{"tool_input":{"command":"ls"}}'
+	# A result of any command that holds one of Codex's two markers of a cut result
+	for cut_event in \
+		'{"tool_input":{"command":"ls"},"tool_response":"Warning: truncated output (original token count: 20000)"}' \
+		'{"tool_input":{"command":"ls"},"tool_response":"a…120 tokens truncated…b"}'; do
+		run --separate-stderr codex_manifest_command "${plugin}" PostToolUse 0 "${cut_event}"
 
-	[ "${status}" -eq 0 ]
-	[ -z "${output}" ]
+		[ "${status}" -eq 0 ]
+		output="${output//$'\r'/}"
+		# Windows PowerShell 5.1 passes on the text that it decoded as UTF-8, so the event arrives unchanged
+		[ "${output}" = "started"$'\n'"${cut_event}" ] || [ "${output}" = "started"$'\n'"${PIPED_MARK}${cut_event}" ]
+	done
+
+	# Other events, including ones that hold only part of a marker, do not start the program
+	for other_event in '{"tool_input":{"command":"ls"}}' \
+		'{"tool_input":{"command":"ls"},"tool_response":"Warning: 3 files; tokens truncated by the parser"}'; do
+		run --separate-stderr codex_manifest_command "${plugin}" PostToolUse 0 "${other_event}"
+
+		[ "${status}" -eq 0 ]
+		[ -z "${output}" ]
+	done
 }
 
 # The caller's variables include the names that the launchers once used for their own working values, and a
