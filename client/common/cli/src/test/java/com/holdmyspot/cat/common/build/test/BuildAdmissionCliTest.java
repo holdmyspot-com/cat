@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.build.BuildAdmissionCli;
 import com.holdmyspot.cat.common.build.BuildObservations;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.secrets.BuildAdmissionCliSecrets;
+import com.holdmyspot.cat.common.test.ChildJvm;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -191,9 +192,6 @@ public final class BuildAdmissionCliTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("build-cli-main-")).toRealPath();
-			String modulePath = System.getProperty("jdk.module.path");
-			if (modulePath == null || modulePath.isBlank())
-				throw new IllegalStateException("The test JVM did not expose jdk.module.path");
 			Files.createDirectories(root.resolve("project"));
 			Path context = writeContext(root, UUID.fromString(Files.readString(
 				Path.of("/proc/sys/kernel/random/boot_id")).strip()));
@@ -203,15 +201,9 @@ public final class BuildAdmissionCliTest
 			Path temporary = Files.createDirectories(root.resolve("temporary"));
 			Path home = Files.createDirectories(root.resolve("home"));
 			Path output = root.resolve("cli-output.txt");
-			Path javaExecutable = Path.of(System.getProperty("java.home"), "bin", "java");
-			ProcessBuilder builder = new ProcessBuilder(javaExecutable.toString(),
-				"-XX:+PerfDisableSharedMem",
-				"-Djava.io.tmpdir=" + temporary,
-				"-Duser.home=" + home,
-				"--enable-native-access=com.holdmyspot.cat.common.cli",
-				"--module-path", modulePath,
-				"--module", "com.holdmyspot.cat.common.cli/com.holdmyspot.cat.common.build.BuildAdmissionCli",
-				"run", "--context", context.toString(), "--plan", plan.toString(), "--evidence", evidence.toString());
+			ProcessBuilder builder = new ProcessBuilder(ChildJvm.command(List.of("-Djava.io.tmpdir=" + temporary,
+				"-Duser.home=" + home), BuildAdmissionCli.class, "run", "--context", context.toString(), "--plan",
+				plan.toString(), "--evidence", evidence.toString()));
 			builder.directory(root.toFile());
 			builder.redirectErrorStream(true);
 			builder.redirectOutput(output.toFile());

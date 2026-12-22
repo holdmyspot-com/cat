@@ -6,12 +6,12 @@ import com.holdmyspot.cat.common.FileLocks;
 import com.holdmyspot.cat.common.LockFileOpener;
 import com.holdmyspot.cat.common.Pause;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
-import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
 import com.holdmyspot.cat.common.runner.HarnessCapacityWaitExpiredException;
 import com.holdmyspot.cat.common.secrets.HarnessCapacitySecrets;
+import com.holdmyspot.cat.common.test.ChildJvm;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
@@ -567,15 +567,9 @@ public final class HarnessCapacityTest
 	 */
 	private static String capacityProcess(Path directory) throws IOException, InterruptedException
 	{
-		String executable = "java";
-		if (Platform.current().isWindows())
-			executable = "java.exe";
-		Path java = Path.of(System.getProperty("java.home"), "bin", executable);
-		String classes = System.getProperty("jdk.module.path", System.getProperty("java.class.path"));
-		ProcessBuilder builder = new ProcessBuilder(java.toString(), "-XX:+PerfDisableSharedMem",
-			"-Djava.io.tmpdir=" + directory,
-			"-Duser.home=" + directory.resolve("absent-home"), "-cp", classes, CapacityHoldProcess.class.getName(),
-			directory.toString(), HOLD_START.toString()).directory(directory.toFile()).redirectErrorStream(true);
+		ProcessBuilder builder = new ProcessBuilder(ChildJvm.command(List.of("-Djava.io.tmpdir=" + directory,
+			"-Duser.home=" + directory.resolve("absent-home")), CapacityHoldProcess.class, directory.toString(),
+			HOLD_START.toString())).directory(directory.toFile()).redirectErrorStream(true);
 		try (Process process = builder.start())
 		{
 			boolean exited = process.waitFor(CHILD_JVM_EXIT_TIMEOUT);

@@ -1,6 +1,5 @@
 package com.holdmyspot.cat.common.runner.launcher.test;
 
-import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.ProcessFolder;
 import com.holdmyspot.cat.common.runner.launcher.ProcessHandleTable;
@@ -9,6 +8,7 @@ import com.holdmyspot.cat.common.runner.launcher.ProcessTable;
 import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import com.holdmyspot.cat.common.secrets.HarnessProcessesSecrets;
+import com.holdmyspot.cat.common.test.ChildJvm;
 import java.io.IOException;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -16,9 +16,7 @@ import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.testng.annotations.Test;
@@ -66,13 +64,7 @@ public final class ProcessHandleTableTest extends ProcessTableContract
 	@Override
 	protected LiveProcess start() throws IOException
 	{
-		String executable = "java";
-		if (Platform.current().isWindows())
-			executable = "java.exe";
-		Path java = Path.of(System.getProperty("java.home"), "bin", executable);
-		String classes = System.getProperty("jdk.module.path", System.getProperty("java.class.path"));
-		List<String> command = new ArrayList<>(List.of(java.toString(), "-XX:+PerfDisableSharedMem",
-			"-XX:TieredStopAtLevel=1", "-cp", classes, Leaf.class.getName()));
+		List<String> command = ChildJvm.command(List.of("-XX:TieredStopAtLevel=1"), Leaf.class);
 		Process leaf = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
 		try
 		{

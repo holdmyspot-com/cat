@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.common.runner.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.common.FileLocks;
@@ -20,7 +21,10 @@ import com.holdmyspot.cat.common.runner.SessionSlots;
 import com.holdmyspot.cat.common.runner.policy.HarnessProcesses;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
+import com.holdmyspot.cat.common.test.ChildJvm;
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -577,9 +581,12 @@ public final class SessionSlotsTest
 				new ProcessHandleLiveness());
 			SessionSlots.Slot development = slots.acquire(false);
 			NestedSession developmentSession = interruptedSession(jvm, development, SESSION_ID);
-			try (Process harness = new ProcessBuilder(ProcessHandle.current().info().command().orElseThrow(), "-cp",
-				System.getProperty("java.class.path"), InterruptedRunnerProcess.class.getName(), "harness").start())
+			try (Process harness = new ProcessBuilder(ChildJvm.command(List.of(), InterruptedRunnerProcess.class,
+				"harness", "ready")).start())
 			{
+				// The harness prints once its own code runs, so a later end of it is the slots' doing
+				requireThat(new BufferedReader(new InputStreamReader(harness.getInputStream(), UTF_8)).readLine(),
+					"harnessOutput").isEqualTo("ready");
 				String start = HarnessProcesses.system().find(harness.pid()).flatMap(ProcessDescription::start).
 					orElseThrow();
 				NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), development.root(),

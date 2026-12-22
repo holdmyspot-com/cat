@@ -59,6 +59,7 @@ exec "$cat_launcher_java" ${cat_launcher_tmpdir:+"$cat_launcher_tmpdir"} -Xshare
 	-XX:+PerfDisableSharedMem -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 \
 	-Djdk.http.auth.tunneling.disabledSchemes= \
 	--enable-native-access=com.holdmyspot.cat.common.cli \
+	--illegal-native-access=deny \
 	-Djava.util.logging.config.file="$cat_launcher_runtime/conf/logging.properties" \
 	--module-path "$cat_launcher_bin/@MODULES@" --add-modules org.slf4j.nop \
 	-m com.holdmyspot.cat.common.installer/com.holdmyspot.cat.common.installer.cli.InstallerMain "$@"

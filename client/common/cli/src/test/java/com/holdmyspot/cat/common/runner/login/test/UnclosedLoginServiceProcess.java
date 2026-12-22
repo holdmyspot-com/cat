@@ -4,6 +4,7 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.runner.login.CodexLoginService;
 import com.holdmyspot.cat.common.runner.login.CodexLoginSource;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
+import com.holdmyspot.cat.common.test.ChildJvm;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -43,13 +44,8 @@ public final class UnclosedLoginServiceProcess
 	 */
 	public static Process launch(Path server, String ending) throws IOException
 	{
-		String executable = "java";
-		if (Platform.current().isWindows())
-			executable = "java.exe";
-		Path java = Path.of(System.getProperty("java.home"), "bin", executable);
-		String classes = System.getProperty("jdk.module.path", System.getProperty("java.class.path"));
-		return new ProcessBuilder(java.toString(), "-XX:+PerfDisableSharedMem", "-cp", classes,
-			UnclosedLoginServiceProcess.class.getName(), server.toString(), ending).
+		return new ProcessBuilder(ChildJvm.command(List.of(), UnclosedLoginServiceProcess.class, server.toString(),
+			ending)).
 			redirectError(ProcessBuilder.Redirect.INHERIT).start();
 	}
 

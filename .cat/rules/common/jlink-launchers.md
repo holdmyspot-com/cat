@@ -105,4 +105,5 @@ which launchers the generated Windows plugin holds, and `codex-plugin-launchers-
 generated from the template by that path from PowerShell. The Claude plugin keeps both launchers.
 
 The JVM options include `-Dstdout.encoding=UTF-8` and `-Dstderr.encoding=UTF-8`, so a program writes UTF-8 whatever
-the console's code page, and `--enable-native-access` for the module that holds `CommandLineArguments`.
+the console's code page. They also include `--enable-native-access` for the module that holds `CommandLineArguments`
+and `--illegal-native-access=deny`, so Java refuses native access to every other module instead of warning.

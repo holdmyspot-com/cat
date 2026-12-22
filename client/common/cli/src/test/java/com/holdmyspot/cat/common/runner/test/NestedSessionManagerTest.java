@@ -15,7 +15,6 @@ import static java.time.ZoneOffset.UTC;
 import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.common.FileLocks;
-import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
@@ -36,6 +35,7 @@ import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
 import com.holdmyspot.cat.common.secrets.HarnessProcessesSecrets;
 import com.holdmyspot.cat.common.secrets.NestedSessionManagerSecrets;
 import com.holdmyspot.cat.common.secrets.ProcessHandleLivenessSecrets;
+import com.holdmyspot.cat.common.test.ChildJvm;
 import com.holdmyspot.cat.common.test.FakeProcessHandle;
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -2862,14 +2862,9 @@ public final class NestedSessionManagerTest
 			TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-"));
-			String executable = "java";
-			if (Platform.current().isWindows())
-				executable = "java.exe";
-			Path java = Path.of(System.getProperty("java.home"), "bin", executable);
-			String classes = System.getProperty("jdk.module.path", System.getProperty("java.class.path"));
-			try (Process runner = new ProcessBuilder(java.toString(), "-XX:+PerfDisableSharedMem",
-				"-Djava.io.tmpdir=" + root, "-cp", classes, InterruptedRunnerProcess.class.getName(), "runner",
-				root.toString()).redirectError(ProcessBuilder.Redirect.INHERIT).start())
+			try (Process runner = new ProcessBuilder(ChildJvm.command(List.of("-Djava.io.tmpdir=" + root),
+				InterruptedRunnerProcess.class, "runner", root.toString())).
+				redirectError(ProcessBuilder.Redirect.INHERIT).start())
 			{
 				String[] ready = new BufferedReader(new InputStreamReader(runner.getInputStream(), UTF_8)).readLine().
 					split(" ");

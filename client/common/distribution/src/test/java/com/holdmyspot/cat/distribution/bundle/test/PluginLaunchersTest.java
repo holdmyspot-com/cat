@@ -23,12 +23,13 @@ public final class PluginLaunchersTest
 	/**
 	 * The options of every launcher's JVM: warnings on standard error only, except reports of a startup cache that
 	 * Java cannot use, performance data kept in the process, UTF-8 output on every platform, Basic proxy logins allowed
-	 * for HTTPS tunnels, and native access for the common module.
+	 * for HTTPS tunnels, and native access for the common module and no other.
 	 */
 	private static final String VM_OPTIONS = "-Xlog:all=off:stdout -Xlog:all=warning:stderr " +
 		"\"-Xlog:aot*=off:stderr\" \"-Xlog:cds*=off:stderr\" -XX:+PerfDisableSharedMem " +
 		"-Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 " +
-		"-Djdk.http.auth.tunneling.disabledSchemes= --enable-native-access=com.holdmyspot.cat.common.cli";
+		"-Djdk.http.auth.tunneling.disabledSchemes= --enable-native-access=com.holdmyspot.cat.common.cli " +
+		"--illegal-native-access=deny";
 	private static final Launcher READ_PART = new Launcher("read-part", "app", "example.Main");
 	private static final Launcher SESSION_START = new Launcher("session-start", "app", "example.Hook");
 

@@ -56,7 +56,8 @@ public final class ProcessHarnessCliTest
 			if (systemRoot != null)
 				environment.put("SystemRoot", systemRoot);
 			Path java = Path.of(System.getProperty("java.home"), "bin", "java");
-			HarnessCommand command = new HarnessCommand(List.of(java.toString(), "-XX:+PerfDisableSharedMem", "-cp",
+			HarnessCommand command = new HarnessCommand(List.of(java.toString(), "-XX:+PerfDisableSharedMem",
+				"--illegal-native-access=deny", "-cp",
 				testClasses().toString(),
 				FakeHarnessProgram.class.getName(), "fixed"), environment);
 
@@ -93,7 +94,8 @@ public final class ProcessHarnessCliTest
 			if (systemRoot != null)
 				environment.put("SystemRoot", systemRoot);
 			Path java = Path.of(System.getProperty("java.home"), "bin", "java");
-			HarnessCommand command = new HarnessCommand(List.of(java.toString(), "-XX:+PerfDisableSharedMem", "-cp",
+			HarnessCommand command = new HarnessCommand(List.of(java.toString(), "-XX:+PerfDisableSharedMem",
+				"--illegal-native-access=deny", "-cp",
 				testClasses().toString(), FakeHarnessProgram.class.getName(), "fixed"), environment);
 
 			try (Process process = new ProcessHarnessCli(command, home).start(List.of("app-server")))

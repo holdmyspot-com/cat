@@ -233,7 +233,8 @@ public final class WaitUntilTest
 		{
 			Path folder = cleanup.add(Files.createTempDirectory("wait-until-shell-")).toAbsolutePath();
 			WaitUntil.CommandStarter starter = WaitUntil.shellStarter(
-				command -> List.of(java, "-XX:+PerfDisableSharedMem", "-version"), folder);
+				command -> List.of(java, "-XX:+PerfDisableSharedMem", "--illegal-native-access=deny", "-version"),
+				folder);
 			try (Process process = starter.start("ignored"))
 			{
 				String output = new String(process.getInputStream().readAllBytes(), UTF_8);
@@ -435,16 +436,10 @@ public final class WaitUntilTest
 			{
 				Path directory = cleanup.add(Files.createTempDirectory(DIRECTORY_PREFIX)).toAbsolutePath();
 				Path completionFile = directory.resolve(COMPLETION_FILE_NAME);
-				String javaExecutable = ProcessHandle.current().info().command().orElseThrow();
-				String modulePath = System.getProperty("jdk.module.path");
-				requireThat(modulePath, "modulePath").isNotNull();
 				// The child only waits for a file, so the cheapest compiler and collector shorten its startup
-				List<String> command = List.of(javaExecutable, "-XX:+PerfDisableSharedMem",
-					"-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC",
-					"-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"),
-					"-Duser.home=", "--module-path", modulePath, "--module",
-					"com.holdmyspot.cat.common.cli.test/" + WaitUntilCommandProcess.class.getName(),
-					completionFile.toString(), stdout, stderr, Integer.toString(status));
+				List<String> command = ChildJvm.command(List.of("-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC",
+					"-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"), "-Duser.home="),
+					WaitUntilCommandProcess.class, completionFile.toString(), stdout, stderr, Integer.toString(status));
 				WaitUntil.CommandStarter starter = WaitUntil.shellStarter(ignored -> command, directory);
 				process = starter.start("fixture");
 				awaitReady(process);

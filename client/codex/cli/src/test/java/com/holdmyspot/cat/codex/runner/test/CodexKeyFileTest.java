@@ -163,7 +163,8 @@ public final class CodexKeyFileTest
 
 		requireThat(invocation.program(), "program").isEqualTo(javaHome.resolve("bin").resolve(name).toString());
 		requireThat(invocation.arguments(), "arguments").contains("--module-path").contains("modules").
-			contains("-m").contains(keyFile.toString());
+			contains("-m").contains(keyFile.toString()).contains("--illegal-native-access=deny").
+			contains("--enable-native-access=com.holdmyspot.cat.common.cli");
 		requireThat(invocation.arguments().getLast(), "last").isEqualTo(keyFile.toString());
 	}
 

@@ -42,6 +42,7 @@ if (-not (Test-Path -LiteralPath $java -PathType Leaf))
 $javaArguments = @('-Xshare:auto', '-Xlog:all=off:stdout', '-Xlog:all=warning:stderr',
 	'-XX:+PerfDisableSharedMem', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8',
 	'-Djdk.http.auth.tunneling.disabledSchemes=', '--enable-native-access=com.holdmyspot.cat.common.cli',
+	'--illegal-native-access=deny',
 	"-Djava.util.logging.config.file=$(Join-Path $runtime 'conf\logging.properties')",
 	'--module-path', (Join-Path $PSScriptRoot '@MODULES@'), '--add-modules', 'org.slf4j.nop',
 	'-m', 'com.holdmyspot.cat.common.installer/com.holdmyspot.cat.common.installer.cli.InstallerMain') + $args

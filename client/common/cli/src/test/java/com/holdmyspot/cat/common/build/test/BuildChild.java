@@ -1,12 +1,12 @@
 package com.holdmyspot.cat.common.build.test;
 
+import com.holdmyspot.cat.common.test.ChildJvm;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardWatchEventKinds;
 import java.nio.file.WatchService;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import tools.jackson.databind.JsonNode;
@@ -17,7 +17,6 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public final class BuildChild
 {
-	private static final String TEST_MODULE = "com.holdmyspot.cat.common.cli.test";
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 	/**
 	 * How long a fixture process may stay live without publishing its readiness before the wait for it fails.
@@ -106,18 +105,7 @@ public final class BuildChild
 	 */
 	public static List<String> fixtureCommand(String... arguments)
 	{
-		String modulePath = System.getProperty("jdk.module.path");
-		if (modulePath == null || modulePath.isBlank())
-			throw new IllegalStateException("The test JVM did not expose jdk.module.path");
-		List<String> command = new ArrayList<>();
-		command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
-		command.add("-XX:+PerfDisableSharedMem");
-		command.add("--module-path");
-		command.add(modulePath);
-		command.add("--module");
-		command.add(TEST_MODULE + "/" + BuildChild.class.getName());
-		command.addAll(List.of(arguments));
-		return List.copyOf(command);
+		return ChildJvm.command(List.of(), BuildChild.class, arguments);
 	}
 
 	/**

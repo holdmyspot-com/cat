@@ -93,7 +93,8 @@ public final class CodexKeyFileCommand
 		if (platform.isWindows())
 			name = "java.exe";
 		List<String> command = new ArrayList<>(List.of("-XX:+PerfDisableSharedMem",
-			"--enable-native-access=com.holdmyspot.cat.common.cli"));
+			"--enable-native-access=com.holdmyspot.cat.common.cli",
+			"--illegal-native-access=deny"));
 		if (modulePath != null)
 		{
 			command.add("--module-path");

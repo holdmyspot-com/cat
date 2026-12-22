@@ -1,7 +1,6 @@
 package com.holdmyspot.cat.common.test;
 
 import com.holdmyspot.cat.common.ExecutableFiles;
-import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import java.io.IOException;
@@ -13,6 +12,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -194,19 +194,13 @@ public final class ExecutableProcessContractTest extends ProcessEofContract
 			try (TestJvmScope scope = new TestJvmScope())
 			{
 				Path directory = cleanup.add(Files.createTempDirectory(scope.temporaryDirectory(), "process-contract-"));
-				String executable = "java";
-				if (Platform.current().isWindows())
-					executable = "java.exe";
-				Path java = Path.of(System.getProperty("java.home"), "bin", executable);
 				String childScenario;
 				if (completionChild)
 					childScenario = "COMPLETION_STATUS";
 				else
 					childScenario = scenario.name();
-				ProcessBuilder builder = new ProcessBuilder(java.toString(), "-XX:+PerfDisableSharedMem",
-					"-Djava.io.tmpdir=" + directory, "-Duser.home=" + directory.resolve("absent-home"),
-					"--module-path", System.getProperty("jdk.module.path"), "--module",
-					"com.holdmyspot.cat.common.cli.test/" + LifecycleProcess.class.getName(), childScenario);
+				ProcessBuilder builder = new ProcessBuilder(ChildJvm.command(List.of("-Djava.io.tmpdir=" + directory,
+					"-Duser.home=" + directory.resolve("absent-home")), LifecycleProcess.class, childScenario));
 				builder.directory(directory.toFile());
 				ExecutableFiles executables = new ExecutableFiles(() ->
 				{

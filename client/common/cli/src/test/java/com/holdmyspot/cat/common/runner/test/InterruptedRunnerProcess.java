@@ -5,6 +5,7 @@ import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.runner.NestedSession;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.runner.ProcessTreeStop;
+import com.holdmyspot.cat.common.test.ChildJvm;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -36,9 +37,9 @@ public final class InterruptedRunnerProcess
 	/**
 	 * With {@code runner} and a results folder, creates a nested session there, starts its harness, prints the nested
 	 * session's directory and the harness's process identifier, and records the nested session failed once the harness
-	 * ends. With {@code harness}, runs until it is stopped.
+	 * ends. With {@code harness}, runs until it is stopped; a second argument makes it first print that argument.
 	 *
-	 * @param args {@code runner} and the absolute results folder, or {@code harness}
+	 * @param args {@code runner} and the absolute results folder, or {@code harness} and optionally a line to print
 	 * @throws IOException          if the nested session cannot be created or its harness cannot start
 	 * @throws InterruptedException if the runner is interrupted while it waits for its harness
 	 */
@@ -46,6 +47,11 @@ public final class InterruptedRunnerProcess
 	{
 		if (args[0].equals("harness"))
 		{
+			if (args.length > 1)
+			{
+				System.out.println(args[1]);
+				System.out.flush();
+			}
 			// The harness runs until it is stopped
 			new CountDownLatch(1).await();
 			return;
@@ -69,9 +75,8 @@ public final class InterruptedRunnerProcess
 			Yielding.fileReplacer());
 		NestedSession nestedSession = manager.create("harness");
 		manager.recordHarnessSession(nestedSession, HARNESS_SESSION_ID);
-		try (Process harness = new ProcessBuilder(List.of(ProcessHandle.current().info().command().orElseThrow(), "-cp",
-			System.getProperty("java.class.path"), InterruptedRunnerProcess.class.getName(), "harness")).
-			inheritIO().start())
+		try (Process harness = new ProcessBuilder(ChildJvm.command(List.of(), InterruptedRunnerProcess.class,
+			"harness")).inheritIO().start())
 		{
 			System.out.println(nestedSession.directory() + " " + harness.pid());
 			System.out.flush();

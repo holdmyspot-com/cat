@@ -85,6 +85,16 @@ create_plugin_installer()
 	write_runtime "${PLUGIN}/bin/runtime" plugin 0
 }
 
+@test "the plugin's PowerShell installer launcher grants native access to the common module and refuses it to every other module" {
+	create_plugin_installer
+
+	run powershell_file "${PLUGIN}/bin/installer.ps1" status
+
+	[ "${status}" -eq 0 ]
+	java_arguments "${PLUGIN}/bin" | grep -Fqx '[--enable-native-access=com.holdmyspot.cat.common.cli]'
+	java_arguments "${PLUGIN}/bin" | grep -Fqx '[--illegal-native-access=deny]'
+}
+
 # Windows PowerShell parses the command line that Git Bash builds for -File itself, so an argument that holds a space,
 # a quotation mark or nothing reaches the launcher only if that parsing keeps it, and reaches java.exe only if the
 # launcher quotes it again for the Microsoft C runtime's rules.

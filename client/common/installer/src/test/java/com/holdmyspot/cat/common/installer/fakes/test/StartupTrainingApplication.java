@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.Waiting;
 import com.holdmyspot.cat.common.installer.engine.StartupCacheTrainer;
 import com.holdmyspot.cat.common.installer.secrets.StartupCacheTrainerSecrets;
 import com.holdmyspot.cat.common.runner.StartupCache;
+import com.holdmyspot.cat.common.test.ChildJvm;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -96,16 +97,8 @@ public final class StartupTrainingApplication
 			Path stdout = directory.resolve("stdout.txt");
 			Path stderr = directory.resolve("stderr.txt");
 			Path temporary = Files.createDirectory(directory.resolve("tmp"));
-			String executable = "java";
-			if (Platform.current().isWindows())
-				executable = "java.exe";
-			Path java = Path.of(System.getProperty("java.home"), "bin", executable);
-			List<String> command = new ArrayList<>(List.of(java.toString(), "-XX:+PerfDisableSharedMem",
-				"-Djava.io.tmpdir=" + temporary, "-Duser.home=" + directory.resolve("absent-home"),
-				"--module-path", System.getProperty("jdk.module.path"), "--module",
-				"com.holdmyspot.cat.common.installer.test/" + StartupTrainingApplication.class.getName()));
-			command.addAll(List.of(arguments));
-			ProcessBuilder builder = new ProcessBuilder(command);
+			ProcessBuilder builder = new ProcessBuilder(ChildJvm.command(List.of("-Djava.io.tmpdir=" + temporary,
+				"-Duser.home=" + directory.resolve("absent-home")), StartupTrainingApplication.class, arguments));
 			builder.directory(directory.toFile());
 			builder.environment().clear();
 			copyWindowsLaunchEnvironment(builder);
