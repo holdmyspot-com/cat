@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.testng.Assert.expectThrows;
 
+import com.holdmyspot.cat.common.runner.fakes.test.EscapedWriter;
 import com.holdmyspot.cat.claude.runner.ClaudeProcess.LineEffect;
 import com.holdmyspot.cat.claude.runner.ClaudeProcess.TurnBoundary;
 import com.holdmyspot.cat.claude.runner.ClaudeProcess;
@@ -1280,6 +1281,60 @@ public final class ClaudeProcessTest
 			requireThat(claude.terminationRequests(), "terminationRequests").isGreaterThan(0);
 			requireThat(claude.isAlive(), "claude.isAlive()").isFalse();
 			requireThat(claude.requests().size(), "requests").isEqualTo(1);
+		}
+	}
+
+	/**
+	 * Verifies that a process that left Claude's process tree, and keeps writing to Claude's standard output after the
+	 * runner stopped Claude, does not keep a turn that fails at Claude Code's sandbox report reading that output.
+	 *
+	 * @throws IOException if the recording cannot be read or the process cannot be closed
+	 */
+	// Requirement: R-I16
+	@Test(timeOut = 8_000)
+	public void endsSandboxFailureDespiteEscapee() throws IOException
+	{
+		FakeHarnessCli claude = new FakeHarnessCli(_ ->
+		{
+		});
+		try (ClaudeProcess process = new ClaudeProcess(new TestHarnessRunnerScope(), claude))
+		{
+			claude.keepWritingAfterExit("still writing");
+			claude.emit(STATE_RUNNING);
+			claude.emit(recorded("sandbox-start", "bridge-sockets-report-stopped.jsonl").toArray(String[]::new));
+
+			TerminalHarnessTurnFailure failure = expectThrows(TerminalHarnessTurnFailure.class,
+				() -> process.sendTurn("Run four commands."));
+
+			requireThat(failure.result().terminal(), "terminal").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that closing does not wait for a process that left Claude's process tree and holds Claude's standard
+	 * error open, and that closing closes the pipe.
+	 *
+	 * @throws IOException if the process cannot be started or closed
+	 */
+	@Test(timeOut = 8_000)
+	public void closesDespiteEscapee() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-claude-escaped-"));
+			Path writer = Files.createDirectory(directory.resolve("writer"));
+			Path ready = directory.resolve("ready");
+			try (Process claude = new ProcessBuilder("sh", "-c", EscapedWriter.start(2, writer) + "; : > '" +
+				ready + "'; exec sleep 30").start())
+			{
+				try (ClaudeProcess _ = new ClaudeProcess(new TestHarnessRunnerScope(), claude, null, null, Duration.ZERO))
+				{
+					while (!Files.exists(ready) && claude.isAlive())
+						Thread.onSpinWait();
+				}
+
+				requireThat(EscapedWriter.foundPipeClosed(writer), "pipeClosed").isTrue();
+			}
 		}
 	}
 

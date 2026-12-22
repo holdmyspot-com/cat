@@ -11,8 +11,11 @@ import com.holdmyspot.cat.common.runner.HarnessProcessStarter;
 import com.holdmyspot.cat.common.runner.HarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.HarnessSessionTranscripts;
 import com.holdmyspot.cat.common.runner.HarnessStandardError;
+import com.holdmyspot.cat.common.runner.HarnessProcessTermination;
+import com.holdmyspot.cat.common.runner.ProcessOutput;
 
 import java.io.BufferedReader;
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -78,6 +81,10 @@ public final class CodexProcess implements HarnessProcess
 	 * a pipe, and a caller that stops a turn by interrupting its thread would otherwise wait for Codex forever.
 	 */
 	private final BlockingQueue<OutputLine> output = new LinkedBlockingQueue<>();
+	/**
+	 * Codex's standard output, which the output reader thread reads.
+	 */
+	private final ProcessOutput standardOutput;
 	private final HarnessStandardError standardError;
 	private final boolean verifyCatHookDelivery;
 	/**
@@ -167,9 +174,10 @@ public final class CodexProcess implements HarnessProcess
 		this.transcripts = transcripts;
 		this.answerSchema = answerSchema;
 		input = new OutputStreamWriter(process.getOutputStream(), UTF_8);
-		standardError = new HarnessStandardError(process.getErrorStream());
+		standardError = new HarnessStandardError(new ProcessOutput(process, process.getErrorStream()));
+		standardOutput = new ProcessOutput(process, process.getInputStream());
 		// The output reader thread owns Codex's standard output and closes it when the stream ends.
-		Thread.ofVirtual().start(() -> readOutput(process.getInputStream()));
+		Thread.ofVirtual().start(() -> readOutput(standardOutput));
 	}
 
 	/**
@@ -384,8 +392,20 @@ public final class CodexProcess implements HarnessProcess
 			}
 			catch (DeadlineExceeded e)
 			{
-				process.destroyForcibly();
-				throw new IOException(noHookState(deadline, awaited), e);
+				try (ProcessOutput _ = standardOutput;
+					Closeable _ = standardError::close)
+				{
+					try
+					{
+						HarnessProcessTermination.terminateForciblyKeepingOutput(process, "Codex");
+					}
+					catch (IOException stopFailure)
+					{
+						// The missed deadline is what failed the inspection, whether or not Codex stopped
+						e.addSuppressed(stopFailure);
+					}
+					throw new IOException(noHookState(deadline, awaited), e);
+				}
 			}
 		}
 	}
@@ -910,7 +930,7 @@ public final class CodexProcess implements HarnessProcess
 		synchronized (input)
 		{
 			input.close();
-			try
+			try (ProcessOutput _ = standardOutput)
 			{
 				process.waitFor();
 				standardError.await();

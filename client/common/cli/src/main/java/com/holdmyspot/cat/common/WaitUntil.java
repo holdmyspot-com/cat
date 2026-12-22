@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.runner.HarnessProcessTermination;
+import com.holdmyspot.cat.common.runner.ProcessOutput;
 import com.holdmyspot.cat.common.secrets.WaitUntilAccess;
 import com.holdmyspot.cat.common.secrets.WaitUntilSecrets;
 import com.holdmyspot.cat.common.secrets.WaitUntilTimer;
@@ -11,6 +12,7 @@ import com.holdmyspot.cat.common.secrets.WaitUntilTimer;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.PrintStream;
 import java.nio.charset.CodingErrorAction;
 import java.nio.ByteBuffer;
@@ -543,7 +545,12 @@ public final class WaitUntil
 			if (run == null)
 				continue;
 			run.requestStop();
-			waits.add(() -> run.awaitStop(command.text, error));
+			waits.add(() ->
+			{
+				boolean exited = run.awaitStop(command.text, error);
+				run.closeStreams();
+				return exited;
+			});
 		}
 		List<CompletableFuture<Boolean>> stops = waits.stream().
 			map(wait -> CompletableFuture.supplyAsync(wait, waitExecutor)).toList();
@@ -656,6 +663,10 @@ public final class WaitUntil
 	{
 		private final Process process;
 		/**
+		 * The process's output, which the reader reads.
+		 */
+		private final ProcessOutput stream;
+		/**
 		 * Collects the run's output.
 		 */
 		private final OutputTail tail = new OutputTail();
@@ -685,8 +696,8 @@ public final class WaitUntil
 		Run(Process process, Runnable onExit)
 		{
 			this.process = process;
-			reader = CompletableFuture.runAsync(() -> tail.readFrom(process.getInputStream()),
-				Thread::startVirtualThread);
+			stream = new ProcessOutput(process, process.getInputStream());
+			reader = CompletableFuture.runAsync(() -> tail.readFrom(stream), Thread::startVirtualThread);
 			process.onExit().thenRun(onExit);
 		}
 
@@ -709,6 +720,34 @@ public final class WaitUntil
 				// The exit status and the output are already read, so a stream that fails to close changes no result
 			}
 			return status;
+		}
+
+		/**
+		 * Closes the streams of a run whose processes were asked to stop, once the reader has taken in what the output
+		 * holds. Unlike {@link Process#close()}, this never waits for the process to exit.
+		 */
+		void closeStreams()
+		{
+			// A process that did not exit would otherwise keep the reader waiting for more
+			stream.endAfterAvailable();
+			try
+			{
+				awaitReader();
+			}
+			catch (InterruptedException _)
+			{
+				Thread.currentThread().interrupt();
+			}
+			try (ProcessOutput _ = stream;
+				OutputStream _ = process.getOutputStream();
+				InputStream _ = process.getErrorStream())
+			{
+				// Closing them is all that there is to do
+			}
+			catch (IOException _)
+			{
+				// The output is read, so a stream that fails to close changes no result
+			}
 		}
 
 		/**

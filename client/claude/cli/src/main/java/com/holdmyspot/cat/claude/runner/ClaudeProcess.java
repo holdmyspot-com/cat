@@ -7,12 +7,14 @@ import com.holdmyspot.cat.common.runner.HarnessProcess;
 import com.holdmyspot.cat.common.runner.HarnessEventListener;
 import com.holdmyspot.cat.common.runner.HarnessProcessResult;
 import com.holdmyspot.cat.common.runner.TerminalHarnessTurnFailure;
+import com.holdmyspot.cat.common.runner.ProcessOutput;
 import com.holdmyspot.cat.common.runner.HarnessProcessTermination;
 import com.holdmyspot.cat.common.runner.HarnessProcessStarter;
 import com.holdmyspot.cat.common.runner.HarnessSessionTranscripts;
 import com.holdmyspot.cat.common.runner.HarnessStandardError;
 
 import java.io.BufferedReader;
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -70,6 +72,10 @@ public final class ClaudeProcess implements HarnessProcess
 	 * stream.
 	 */
 	private final BlockingQueue<OutputLine> output = new LinkedBlockingQueue<>();
+	/**
+	 * Claude's standard output, which the output reader thread reads.
+	 */
+	private final ProcessOutput standardOutput;
 	private final HarnessStandardError standardError;
 	/**
 	 * Finds Claude Code's report that its command sandbox failed to start. One sandbox serves all of the process's turns,
@@ -180,10 +186,11 @@ public final class ClaudeProcess implements HarnessProcess
 		this.projectDirectory = projectDirectory;
 		this.transcripts = transcripts;
 		input = new OutputStreamWriter(process.getOutputStream(), UTF_8);
-		standardError = new HarnessStandardError(process.getErrorStream());
+		standardError = new HarnessStandardError(new ProcessOutput(process, process.getErrorStream()));
 		sandboxStartReport = new SandboxStartReport(scope.json());
+		standardOutput = new ProcessOutput(process, process.getInputStream());
 		// The output reader thread owns Claude's standard output and closes it when the stream ends.
-		Thread.ofVirtual().start(() -> readOutput(process.getInputStream()));
+		Thread.ofVirtual().start(() -> readOutput(standardOutput));
 	}
 
 	/**
@@ -673,10 +680,15 @@ public final class ClaudeProcess implements HarnessProcess
 		{
 			input.close();
 			// A child can keep standard error open after Claude exits, leaving the evaluator waiting for more output.
-			// Stop the harness process tree first, then close the stream once no harness child can write to it.
-			if (!exitsAfterInputCloses())
-				HarnessProcessTermination.terminate(process, "Claude");
-			standardError.close();
+			// Stop the harness process tree first, then close the streams once no harness child can write to them.
+			try (ProcessOutput _ = standardOutput;
+				Closeable _ = standardError::close)
+			{
+				if (!exitsAfterInputCloses())
+					HarnessProcessTermination.terminateKeepingOutput(process, "Claude");
+				// Takes in what Claude wrote on its standard error before it ended, before closing discards it
+				standardError.await(DRAIN_TIMEOUT);
+			}
 			standardError.await();
 			if (transcripts != null)
 				transcripts.copy();

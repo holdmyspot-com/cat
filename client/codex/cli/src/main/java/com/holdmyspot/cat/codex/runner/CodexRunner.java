@@ -859,7 +859,7 @@ public final class CodexRunner
 		{
 			try
 			{
-				HarnessProcessTermination.terminate(rawProcess, "codex");
+				HarnessProcessTermination.terminateKeepingOutput(rawProcess, "codex");
 				if (rawProcess.isAlive())
 					throw new IOException("Codex child remained alive after launch cleanup");
 			}

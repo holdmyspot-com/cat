@@ -11,9 +11,11 @@ import com.holdmyspot.cat.common.Waiting;
 import com.holdmyspot.cat.common.WritabilityProbe;
 import com.holdmyspot.cat.common.WriteProbeCleanup;
 import com.holdmyspot.cat.common.WriteProbeResult;
+import com.holdmyspot.cat.common.runner.ProcessOutput;
 import com.holdmyspot.cat.common.runner.HarnessProcessTermination;
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.file.Path;
@@ -45,8 +47,9 @@ import tools.jackson.databind.json.JsonMapper;
  * that it ran the command, or that a folder is writable, settles nothing.
  * <p>
  * A folder is settled only by the output of the exact command that this class asks for. When Claude Code does not
- * start, does not end, cannot be stopped, does not call Bash, calls it with another command, or gets an error or an
- * output that is not the command's, every folder stays untested and the answer names the cause.
+ * start, does not end, does not call Bash, calls it with another command, or gets an error or an output that is not
+ * the command's, every folder stays untested and the answer names the cause. A result that arrived settles the folders
+ * even when Claude Code cannot be stopped afterwards.
  * <p>
  * Run it outside the sandbox, as the request server does: it starts a program that may not start inside one, and it
  * deletes the files that the command could not delete from inside.
@@ -253,6 +256,8 @@ public final class ClaudeWriteProbe implements WritabilityProbe
 	 * @param command the command that the model is asked to run
 	 * @return the result's text, or why there is none
 	 */
+	// drain() closes the output on every path that reads it, once the reader has taken in what there is
+	@SuppressWarnings("PMD.CloseResource")
 	private Outcome run(String command)
 	{
 		Process process;
@@ -273,7 +278,8 @@ public final class ClaudeWriteProbe implements WritabilityProbe
 		}
 		Transcript transcript = new Transcript(command);
 		CompletableFuture<Void> resultSeen = new CompletableFuture<>();
-		Thread reader = Thread.ofVirtual().start(() -> read(process, transcript, resultSeen));
+		ProcessOutput output = new ProcessOutput(process, process.getInputStream());
+		Thread reader = Thread.ofVirtual().start(() -> read(output, transcript, resultSeen));
 		try
 		{
 			try (OutputStream input = process.getOutputStream())
@@ -300,7 +306,6 @@ public final class ClaudeWriteProbe implements WritabilityProbe
 		}
 		catch (InterruptedException _)
 		{
-			Thread.currentThread().interrupt();
 			try
 			{
 				HarnessProcessTermination.terminateForcibly(process, "Claude Code");
@@ -309,11 +314,15 @@ public final class ClaudeWriteProbe implements WritabilityProbe
 			{
 				// The interruption is why the test has no result, whether or not Claude Code stopped
 			}
+			output.endAfterAvailable();
+			drain(reader, output);
+			Thread.currentThread().interrupt();
 			return Outcome.failed("the test was interrupted");
 		}
 		// Once the Bash call has returned, nothing else that Claude Code does matters: stop it and keep the cost down. A
 		// program that has ended needs no stop. The output stays readable, because a program that ran out of time may
 		// have printed the result without the reader having read it
+		Optional<String> stopFailure = Optional.empty();
 		if (process.isAlive())
 		{
 			try
@@ -322,18 +331,60 @@ public final class ClaudeWriteProbe implements WritabilityProbe
 			}
 			catch (IOException e)
 			{
-				return Outcome.failed("could not stop Claude Code: " + e.getMessage());
+				stopFailure = Optional.of("could not stop Claude Code: " + e.getMessage());
+				output.endAfterAvailable();
 			}
 		}
+		drain(reader, output);
+		if (stopFailure.isEmpty())
+			return transcript.outcome(timedOut, timeout, exitStatus(process));
+		// A result that arrived stands, whether or not Claude Code stopped
+		Outcome outcome = transcript.outcome(timedOut, timeout, Optional.empty());
+		if (outcome.failure().isPresent())
+			return Outcome.failed(stopFailure.get());
+		return outcome;
+	}
+
+	/**
+	 * Waits for the reader to take in the rest of Claude Code's output, and then ends it. The reader has ended once
+	 * this method returns.
+	 *
+	 * @param reader the thread that reads the output
+	 * @param output the output
+	 */
+	private static void drain(Thread reader, ProcessOutput output)
+	{
+		boolean interrupted = false;
 		try
 		{
 			reader.join(OUTPUT_TIMEOUT);
 		}
 		catch (InterruptedException _)
 		{
-			Thread.currentThread().interrupt();
+			interrupted = true;
 		}
-		return transcript.outcome(timedOut, timeout, exitStatus(process));
+		try
+		{
+			output.close();
+		}
+		catch (IOException _)
+		{
+			// The output is read, and the reader ends whether or not the pipe closes
+		}
+		while (true)
+		{
+			try
+			{
+				reader.join();
+				break;
+			}
+			catch (InterruptedException _)
+			{
+				interrupted = true;
+			}
+		}
+		if (interrupted)
+			Thread.currentThread().interrupt();
 	}
 
 	/**
@@ -390,13 +441,13 @@ public final class ClaudeWriteProbe implements WritabilityProbe
 	/**
 	 * Reads Claude Code's output until it ends.
 	 *
-	 * @param process    Claude Code's process
+	 * @param output     Claude Code's output
 	 * @param transcript records the output
 	 * @param resultSeen completed when the Bash call of the command has returned
 	 */
-	private void read(Process process, Transcript transcript, CompletableFuture<Void> resultSeen)
+	private void read(InputStream output, Transcript transcript, CompletableFuture<Void> resultSeen)
 	{
-		try (BufferedReader lines = new BufferedReader(new InputStreamReader(process.getInputStream(), UTF_8)))
+		try (BufferedReader lines = new BufferedReader(new InputStreamReader(output, UTF_8)))
 		{
 			String line = lines.readLine();
 			while (line != null)

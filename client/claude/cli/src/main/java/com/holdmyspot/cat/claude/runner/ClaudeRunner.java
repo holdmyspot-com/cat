@@ -932,7 +932,7 @@ public final class ClaudeRunner
 		{
 			try
 			{
-				HarnessProcessTermination.terminate(rawProcess, "claude");
+				HarnessProcessTermination.terminateKeepingOutput(rawProcess, "claude");
 				if (rawProcess.isAlive())
 					throw new IOException("Claude child remained alive after launch cleanup");
 			}
@@ -1993,7 +1993,8 @@ public final class ClaudeRunner
 		private void stop(String reason)
 		{
 			process.descendants().forEach(ProcessHandle::destroyForcibly);
-			process.destroyForcibly();
+			// Stopped through its handle, which leaves the output that was not read yet readable
+			process.toHandle().destroyForcibly();
 			refusal = reason;
 		}
 

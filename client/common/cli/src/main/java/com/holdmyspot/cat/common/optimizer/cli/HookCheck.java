@@ -2,6 +2,8 @@ package com.holdmyspot.cat.common.optimizer.cli;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.runner.ProcessOutput;
+import com.holdmyspot.cat.common.runner.HarnessProcessTermination;
 import com.holdmyspot.cat.common.BoundedInput;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.cli.AbstractOptimizerCommandScope.HookPairResolver;
@@ -216,10 +218,13 @@ public final class HookCheck
 		HarnessEnvironment.preventGitDiscoveryAbove(environment, project.getParent());
 		try (Process process = launcher.start(builder, directory, trialHome))
 		{
-			FutureTask<String> output = new FutureTask<>(() -> BoundedInput.readUtf8(process.getInputStream(),
-				hook.name(), MAXIMUM_OUTPUT_BYTES, "Startup-hook output"));
-			FutureTask<String> error = new FutureTask<>(() -> BoundedInput.readUtf8(process.getErrorStream(),
-				hook.name(), MAXIMUM_OUTPUT_BYTES, "Startup-hook error output"));
+			// Neither read waits for a process that left the hook's process tree and holds a pipe open
+			FutureTask<String> output = new FutureTask<>(() -> BoundedInput.readUtf8(
+				new ProcessOutput(process, process.getInputStream()), hook.name(), MAXIMUM_OUTPUT_BYTES,
+				"Startup-hook output"));
+			FutureTask<String> error = new FutureTask<>(() -> BoundedInput.readUtf8(
+				new ProcessOutput(process, process.getErrorStream()), hook.name(), MAXIMUM_OUTPUT_BYTES,
+				"Startup-hook error output"));
 			Thread.startVirtualThread(output);
 			Thread.startVirtualThread(error);
 			Thread input = Thread.startVirtualThread(() -> sendInput(process, hook.input()));
@@ -229,10 +234,7 @@ public final class HookCheck
 				if (process.waitFor(hook.timeout().toMillis(), TimeUnit.MILLISECONDS))
 					exitStatus = Optional.of(process.exitValue());
 				else
-				{
-					stop(process);
-					process.waitFor();
-				}
+					HarnessProcessTermination.terminateForciblyKeepingOutput(process, hook.name());
 				return new Outcome(exitStatus, output.get(), error.get(), hook.timeout());
 			}
 			catch (ExecutionException e)
@@ -242,7 +244,7 @@ public final class HookCheck
 			finally
 			{
 				if (process.isAlive())
-					stop(process);
+					HarnessProcessTermination.terminateForciblyKeepingOutput(process, hook.name());
 				input.interrupt();
 				output.cancel(true);
 				error.cancel(true);
@@ -266,17 +268,6 @@ public final class HookCheck
 		{
 			// A process that reads no input still has a valid exit status and output.
 		}
-	}
-
-	/**
-	 * Ends a timed-out or interrupted hook and its descendants.
-	 *
-	 * @param process the hook process
-	 */
-	private static void stop(Process process)
-	{
-		process.descendants().forEach(ProcessHandle::destroyForcibly);
-		process.destroyForcibly();
 	}
 
 	/**

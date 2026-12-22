@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.holdmyspot.cat.common.runner.fakes.test.EscapedWriter;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.WaitUntil;
 import com.holdmyspot.cat.common.secrets.WaitUntilSecrets;
@@ -963,6 +964,30 @@ public final class WaitUntilTest
 	}
 
 	/**
+	 * Verifies that stopping a command at the deadline closes its output, although a process that left the command's
+	 * process tree still holds it.
+	 *
+	 * @throws IOException          if a fixture cannot be written
+	 * @throws InterruptedException if the wait is interrupted
+	 */
+	@Test(timeOut = 8_000)
+	public void closesOutputThatAnEscapedProcessHolds() throws IOException, InterruptedException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path writer = cleanup.add(Files.createTempDirectory("cat-wait-escaped-"));
+			String command = EscapedWriter.start(1, writer) + "; exec sleep 30";
+			ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+			new WaitUntil(text -> new ProcessBuilder("sh", "-c", text).redirectErrorStream(true).start(),
+				new PrintStream(output, true, UTF_8), new PrintStream(output, true, UTF_8)).
+				run(List.of("--deadline", "200ms", "--watch", command));
+
+			requireThat(EscapedWriter.foundPipeClosed(writer), "pipeClosed").isTrue();
+		}
+	}
+
+	/**
 	 * A process whose output, exit status and duration a test controls.
 	 */
 	private static final class FakeProcess extends Process implements CommandProcessContract.Fixture
@@ -1360,6 +1385,19 @@ public final class WaitUntilTest
 			boolean isClosed()
 			{
 				return closed;
+			}
+
+			/**
+			 * Returns nothing for a delayed output until the process is destroyed, as a reader that runs late sees it.
+			 */
+			@Override
+			public int available() throws IOException
+			{
+				if (closed)
+					throw new IOException("Stream closed");
+				if (outputUnread && !process.destroyed)
+					return 0;
+				return bytes.available();
 			}
 
 			@Override

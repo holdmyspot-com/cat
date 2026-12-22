@@ -76,8 +76,28 @@ public final class FakeHarnessCli extends Process
 	 * The lines that the child wrote and that can be read only once it is stopped, guarded by this list's monitor.
 	 */
 	private final List<String> unread = new ArrayList<>();
+	/**
+	 * Chunks of the standard error that {@link #leaveUnreadError(String)} holds; an empty chunk marks its end.
+	 */
+	private final BlockingQueue<byte[]> heldError = new LinkedBlockingQueue<>();
+	/**
+	 * The standard error that can be read only once the child is stopped, or {@code null}, guarded by {@link #unread}.
+	 */
+	private byte[] unreadError;
+	private volatile boolean holdsError;
+	private volatile boolean survivesStops;
+	/**
+	 * The line that a process outside the child's process tree keeps writing to the child's standard output once the
+	 * child has exited, or {@code null} without such a process.
+	 */
+	private volatile byte[] escapedLine;
+	/**
+	 * Fails once a child that survives stops is asked to stop, so that a wait for its exit ends without a time limit
+	 * passing.
+	 */
+	private final CompletableFuture<Process> refusedExit = new CompletableFuture<>();
 	private final OutputStream standardInput = new ChildInput();
-	private final InputStream outputStream = new ChildOutput();
+	private final InputStream outputStream = new ChildOutput(standardOutput);
 
 	/**
 	 * Creates a running child.
@@ -140,6 +160,44 @@ public final class FakeHarnessCli extends Process
 	}
 
 	/**
+	 * Models text that the child wrote to its standard error pipe and that the caller has not read yet: the stream that
+	 * {@link #getErrorStream()} returns after this call delivers it once the child is stopped through its process
+	 * handle, and loses it when the child is stopped through {@link #destroy()}.
+	 *
+	 * @param text the text
+	 */
+	public void leaveUnreadError(String text)
+	{
+		synchronized (unread)
+		{
+			unreadError = text.getBytes(UTF_8);
+			holdsError = true;
+		}
+	}
+
+	/**
+	 * Makes the child keep running however it is stopped, as a child that the operating system cannot end does. A stop
+	 * through its process handle still delivers the unread lines, and a wait for its exit that uses
+	 * {@link #onExit()} then fails at once.
+	 */
+	public void surviveStops()
+	{
+		survivesStops = true;
+	}
+
+	/**
+	 * Models a process that left the child's process tree and keeps writing a line to the child's standard output once
+	 * the child has exited, on a platform that leaves the pipe open: the output never ends, and always has more to
+	 * read.
+	 *
+	 * @param line the line, without its line terminator
+	 */
+	public void keepWritingAfterExit(String line)
+	{
+		escapedLine = (line + "\n").getBytes(UTF_8);
+	}
+
+	/**
 	 * Makes reading the child's standard output fail with an {@link IOException} that carries a message, once the
 	 * caller has read the lines emitted before this call. Reads after that failure report the end of the stream. The
 	 * child stays alive.
@@ -157,7 +215,11 @@ public final class FakeHarnessCli extends Process
 	 */
 	public void exit()
 	{
-		standardOutput.add(new byte[0]);
+		if (escapedLine == null)
+			standardOutput.add(new byte[0]);
+		else
+			standardOutput.add(escapedLine);
+		heldError.add(new byte[0]);
 		markExited();
 	}
 
@@ -252,6 +314,8 @@ public final class FakeHarnessCli extends Process
 	@Override
 	public InputStream getErrorStream()
 	{
+		if (holdsError)
+			return new ChildOutput(heldError);
 		return new ByteArrayInputStream(standardError);
 	}
 
@@ -283,11 +347,20 @@ public final class FakeHarnessCli extends Process
 	}
 
 	@Override
+	public CompletableFuture<Process> onExit()
+	{
+		if (survivesStops)
+			return refusedExit.copy();
+		return super.onExit();
+	}
+
+	@Override
 	public void destroy()
 	{
 		synchronized (unread)
 		{
 			unread.clear();
+			unreadError = null;
 		}
 		stop();
 	}
@@ -301,9 +374,14 @@ public final class FakeHarnessCli extends Process
 		{
 			emit(unread.toArray(String[]::new));
 			unread.clear();
+			if (unreadError != null)
+				heldError.add(unreadError);
+			unreadError = null;
 		}
 		terminationRequests.incrementAndGet();
-		if (isAlive())
+		if (survivesStops)
+			refusedExit.completeExceptionally(new IllegalStateException("The child survives its stop"));
+		else if (isAlive())
 			exit();
 	}
 
@@ -354,9 +432,37 @@ public final class FakeHarnessCli extends Process
 	 */
 	private final class ChildOutput extends InputStream
 	{
+		private final BlockingQueue<byte[]> chunks;
 		private byte[] current = new byte[0];
 		private int position;
 		private boolean ended;
+
+		/**
+		 * Creates a stream.
+		 *
+		 * @param chunks the chunks that the stream delivers
+		 */
+		private ChildOutput(BlockingQueue<byte[]> chunks)
+		{
+			this.chunks = chunks;
+		}
+
+		/**
+		 * Returns how many bytes can be read without blocking, as a pipe reports them. A pending read failure counts as
+		 * one byte, so that a caller reads it.
+		 */
+		@Override
+		public int available()
+		{
+			if (ended)
+				return 0;
+			int count = current.length - position;
+			for (byte[] chunk : chunks)
+				count += chunk.length;
+			if (count == 0 && chunks == standardOutput && escapedLine != null && !isAlive())
+				return escapedLine.length;
+			return count;
+		}
 
 		@Override
 		public int read() throws IOException
@@ -374,7 +480,10 @@ public final class FakeHarnessCli extends Process
 				return 0;
 			while (!ended && position == current.length)
 			{
-				current = takeChunk();
+				if (chunks == standardOutput && escapedLine != null && !isAlive() && chunks.isEmpty())
+					current = escapedLine;
+				else
+					current = takeChunk();
 				position = 0;
 				if (current == readFailure)
 				{
@@ -408,7 +517,7 @@ public final class FakeHarnessCli extends Process
 				{
 					try
 					{
-						return standardOutput.take();
+						return chunks.take();
 					}
 					catch (InterruptedException _)
 					{

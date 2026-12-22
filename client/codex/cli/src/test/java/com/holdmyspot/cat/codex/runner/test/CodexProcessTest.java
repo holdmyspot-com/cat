@@ -596,6 +596,54 @@ public final class CodexProcessTest
 	}
 
 	/**
+	 * Verifies that what Codex printed on its standard error, and had not been read when the inspection deadline
+	 * passed, is part of the failure.
+	 *
+	 * @throws IOException if the test process cannot close
+	 */
+	@Test(timeOut = 10_000)
+	public void keepsUnreadStandardErrorAtDeadline() throws IOException
+	{
+		AppServer server = new AppServer(NO_ANSWER, NO_ANSWER).ignoringHookList(
+			"{\"method\":\"account/chatgptAuthTokens/refresh\",\"id\":7,\"params\":{}}", "");
+		server.process.leaveUnreadError("Read-only file system (os error 30)");
+		try (CodexProcess process = new CodexProcess(server.process, new TestHarnessRunnerScope(), false, null))
+		{
+			IOException failure = expectThrows(IOException.class, () -> process.inspectHooks(PROJECT,
+				Duration.ofMillis(200), new ExpiringAfter("account/chatgptAuthTokens/refresh")));
+
+			requireThat(failure.getMessage(), "message").contains("Read-only file system (os error 30)");
+		}
+	}
+
+	/**
+	 * Verifies that an inspection that Codex never answers ends once its deadline passes on the system's clock, and
+	 * stops Codex. Codex answers no request, so the failure does not depend on how fast the machine is.
+	 *
+	 * @throws IOException if the test process cannot close
+	 */
+	@Test(timeOut = 10_000)
+	public void stopsCodexWhenTheRealDeadlinePasses() throws IOException
+	{
+		FakeHarnessCli codex = new FakeHarnessCli(_ ->
+		{
+		});
+		try (CodexProcess process = new CodexProcess(codex, new TestHarnessRunnerScope(), false, null))
+		{
+			long start = System.nanoTime();
+
+			IOException failure = expectThrows(IOException.class,
+				() -> process.inspectHooks(PROJECT, Duration.ofMillis(50)));
+
+			requireThat(Duration.ofNanos(System.nanoTime() - start), "elapsed").
+				isGreaterThanOrEqualTo(Duration.ofMillis(50));
+			requireThat(failure.getMessage(), "message").contains("inspection deadline of 50 ms").
+				contains("waiting for the answer to initialize");
+			requireThat(codex.isAlive(), "codex.isAlive()").isFalse();
+		}
+	}
+
+	/**
 	 * A session that depends on CAT instructions refuses disabled native hooks before creating a thread.
 	 *
 	 * @throws IOException if the test process cannot close

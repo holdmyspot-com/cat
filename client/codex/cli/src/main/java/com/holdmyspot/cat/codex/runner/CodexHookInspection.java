@@ -171,7 +171,7 @@ final class CodexHookInspection
 				catch (IOException e)
 				{
 					// Closing the process waits for it to exit, which a failed inspection does not make it do
-					raw.destroyForcibly();
+					raw.toHandle().destroyForcibly();
 					String kind = "owner";
 					if (plugins.isEmpty())
 						kind = "trial";

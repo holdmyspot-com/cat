@@ -399,6 +399,51 @@ public final class ClaudeWriteTestTest
 	}
 
 	/**
+	 * Verifies that a Bash result that arrived settles the folders, and that the files that the command left are
+	 * deleted, when Claude Code does not exit after it is stopped.
+	 *
+	 * @throws IOException if a fixture cannot be written
+	 */
+	@Test(timeOut = 20_000)
+	public void keepsResultWhenClaudeDoesNotExit() throws IOException
+	{
+		// Requirement: R-I58
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path folder = fixture.folder("folder");
+			List<Path> folders = List.of(folder);
+			String name = WriteProbeCommand.NAME_PREFIX + "0123456789abcdef0123456789abcdef";
+			Path left = Files.createFile(folder.resolve(name));
+			ClaudeDouble claude = fixture.claude().init().calls(CALL, "Bash", command(fixture, folders)).
+				result(CALL, results(new WriteProbeResult.Created(folder.toString(), name, false)), false);
+			try (FakeHarnessCli running = new FakeHarnessCli(_ ->
+			{
+			}))
+			{
+				running.keepRunningWhenInputCloses();
+				running.surviveStops();
+				running.emit(claude.lines().toArray(String[]::new));
+				ExecutableFiles executables = ExecutableFilesSecrets.getExecutableFilesAccess().create(Thread::yield,
+					Clock.systemUTC(), _ -> running);
+				ClaudeWriteProbe probe = new ClaudeWriteProbe(claude.write(), fixture.project(), fixture.environment(),
+					fixture.launch, fixture.writeProbe(), json, executables, Yielding.waiting(), Duration.ofSeconds(10));
+
+				try
+				{
+					requireThat(probe.test(folders), "answers").isEqualTo(Map.of(folder, Result.Created.INSTANCE));
+					requireThat(Files.exists(left), "leftExists").isFalse();
+				}
+				finally
+				{
+					// Closing waits for the child to exit, which no stop makes it do
+					running.exit();
+				}
+			}
+		}
+	}
+
+	/**
 	 * Verifies that the answer is taken, and the program stopped, as soon as the Bash call has returned, so that the
 	 * model's last turn is not waited for and does not cost anything.
 	 *

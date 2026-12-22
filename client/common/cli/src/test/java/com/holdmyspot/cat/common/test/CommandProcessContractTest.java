@@ -248,6 +248,14 @@ public final class CommandProcessContractTest
 			}
 
 			@Override
+			public int available() throws IOException
+			{
+				if (closed)
+					throw new IOException("Stream closed");
+				return bytes.available();
+			}
+
+			@Override
 			public int read() throws IOException
 			{
 				if (closed)
