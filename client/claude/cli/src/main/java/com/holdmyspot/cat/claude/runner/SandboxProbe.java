@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.claude.runner.ClaudeSessionSandbox.ProbeResult;
 import com.holdmyspot.cat.common.ExecutableFiles;
+import com.holdmyspot.cat.common.runner.ProcessOutput;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -33,11 +34,6 @@ public final class SandboxProbe
 	 * The most bytes of a program's output that the probe keeps.
 	 */
 	private static final int MAXIMUM_OUTPUT_BYTES = 8192;
-	/**
-	 * How long the probe waits for the rest of a finished program's output.
-	 */
-	private static final Duration OUTPUT_TIMEOUT = Duration.ofSeconds(5);
-
 	/**
 	 * Runs a program that tries to start a sandbox, once.
 	 *
@@ -74,7 +70,8 @@ public final class SandboxProbe
 				e.getMessage());
 		}
 		AtomicReference<String> output = new AtomicReference<>("");
-		Thread reader = Thread.ofVirtual().start(() -> output.set(readOutput(process.getInputStream())));
+		ProcessOutput stream = new ProcessOutput(process, process.getInputStream());
+		Thread reader = Thread.ofVirtual().start(() -> output.set(readOutput(stream)));
 		try
 		{
 			process.getOutputStream().close();
@@ -84,7 +81,8 @@ public final class SandboxProbe
 				return new ProbeResult(ProbeResult.NOT_FINISHED, String.join(" ", command) + " did not end within " +
 					TIMEOUT.toSeconds() + " seconds");
 			}
-			reader.join(OUTPUT_TIMEOUT);
+			// Ends without a limit, because the stream ends once the program has exited
+			reader.join();
 		}
 		catch (IOException e)
 		{
@@ -97,6 +95,11 @@ public final class SandboxProbe
 			Thread.currentThread().interrupt();
 			process.destroyForcibly();
 			return new ProbeResult(ProbeResult.NOT_FINISHED, String.join(" ", command) + " was interrupted");
+		}
+		finally
+		{
+			// A program that could not be stopped never exits, so this is what ends the reader
+			stream.endAfterAvailable();
 		}
 		return new ProbeResult(process.exitValue(), output.get().strip());
 	}

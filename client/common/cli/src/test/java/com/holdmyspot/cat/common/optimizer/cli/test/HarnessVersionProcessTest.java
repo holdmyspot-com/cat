@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.optimizer.cli.HarnessVersion;
+import com.holdmyspot.cat.common.runner.fakes.test.FakeHarnessCli;
 import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 import com.holdmyspot.cat.common.test.NpmInstalls;
 import java.io.IOException;
@@ -19,6 +20,8 @@ import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import org.testng.SkipException;
 import org.testng.annotations.Test;
@@ -172,5 +175,118 @@ public final class HarnessVersionProcessTest
 		Path harness = Files.writeString(programs.resolve("harness"), "#!/bin/sh\necho harness 1.2.3\n");
 		requireThat(harness.toFile().setExecutable(true, false), "executable").isTrue();
 		return harness;
+	}
+
+	/**
+	 * Verifies that the launcher returns what a command wrote although a process outside its process tree still holds
+	 * both pipes open, and that it stops reading them.
+	 *
+	 * @throws IOException          if the process cannot be closed
+	 * @throws ExecutionException   if the command cannot be run
+	 * @throws InterruptedException if a wait is interrupted
+	 * @throws TimeoutException     if the launcher does not return
+	 */
+	@Test
+	public void returnsOutputWhilePipesStayOpen()
+		throws IOException, ExecutionException, InterruptedException, TimeoutException
+	{
+		try (FakeHarnessCli process = new FakeHarnessCli(_ ->
+		{
+		}))
+		{
+			process.holdPipesAfterExit();
+			process.emit("harness 1.2.3");
+			process.printError("warning");
+			process.exit();
+			try
+			{
+				HarnessVersion.Output output = BoundedCall.run(() -> starting(process).run(
+					List.of("harness", "--version")));
+
+				requireThat(output.stdout(), "stdout").isEqualTo("harness 1.2.3\n");
+				requireThat(output.stderr(), "stderr").isEqualTo("warning");
+				requireThat(process.awaitOutputClosed(BoundedCall.LIMIT), "outputClosed").isTrue();
+				requireThat(process.awaitErrorClosed(BoundedCall.LIMIT), "errorClosed").isTrue();
+			}
+			finally
+			{
+				process.releasePipes();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a command that does not end in time and cannot be stopped fails the check, instead of leaving it
+	 * to wait for the command's output.
+	 *
+	 * @throws IOException if the process cannot be closed
+	 */
+	@Test
+	public void failsWhenCommandSurvivesItsStop() throws IOException
+	{
+		try (FakeHarnessCli process = new FakeHarnessCli(_ ->
+		{
+		}))
+		{
+			process.holdPipesAfterExit();
+			process.outlastTimedWaits();
+			process.surviveStops();
+			try
+			{
+				ExecutionException failure = expectThrows(ExecutionException.class, () -> BoundedCall.run(() ->
+					starting(process).run(List.of("harness", "--version"))));
+
+				requireThat(failure.getCause().getMessage(), "message").contains("did not end");
+			}
+			finally
+			{
+				process.releasePipes();
+				process.exit();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that an interrupted check stops the command and returns, instead of waiting for the command's output.
+	 *
+	 * @throws IOException if the process cannot be closed
+	 */
+	@Test
+	public void interruptStopsCommand() throws IOException
+	{
+		try (FakeHarnessCli process = new FakeHarnessCli(_ ->
+		{
+		}))
+		{
+			process.holdPipesAfterExit();
+			try
+			{
+				ExecutionException failure = expectThrows(ExecutionException.class, () -> BoundedCall.run(() ->
+				{
+					Thread.currentThread().interrupt();
+					return starting(process).run(List.of("harness", "--version"));
+				}));
+
+				requireThat(failure.getCause() instanceof InterruptedException, "interrupted").isTrue();
+				requireThat(process.isAlive(), "process.isAlive()").isFalse();
+			}
+			finally
+			{
+				process.releasePipes();
+				process.exit();
+			}
+		}
+	}
+
+	/**
+	 * Returns a launcher that starts a given process in place of the command.
+	 *
+	 * @param process the process
+	 * @return the launcher
+	 */
+	private static HarnessVersion.Launcher starting(Process process)
+	{
+		return HarnessVersion.process(ExecutableFilesSecrets.getExecutableFilesAccess().create(() -> {},
+			new ManualClock(Instant.EPOCH), _ -> process));
 	}
 }

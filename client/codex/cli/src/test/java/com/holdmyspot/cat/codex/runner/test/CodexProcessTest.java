@@ -18,6 +18,7 @@ import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -829,8 +830,8 @@ public final class CodexProcessTest
 	}
 
 	/**
-	 * Verifies the bridge reports an incomplete turn after stdout EOF, remains pending while the child is alive, and
-	 * includes the child's status after its independent exit.
+	 * Verifies that the bridge sees stdout EOF while the child runs, remains pending while the child is alive, and
+	 * reports an incomplete turn with the child's status after its independent exit.
 	 *
 	 * @throws IOException            if the turn fails
 	 * @throws InterruptedException   if waiting for the turn is interrupted
@@ -853,6 +854,8 @@ public final class CodexProcessTest
 				{
 					Future<HarnessProcessResult> turn = executor.submit(() -> process.sendTurn("Evaluate the evidence."));
 					server.awaitTurnRequest();
+					// The bridge waits for the child's exit only once it has seen the output end
+					requireThat(server.process.awaitExitWait(Duration.ofSeconds(5)), "exitAwaited").isTrue();
 					expectThrows(TimeoutException.class, () -> turn.get(100, TimeUnit.MILLISECONDS));
 					requireThat(server.process.isAlive(), "childAliveAfterOutputEnds").isTrue();
 					server.process.exit();
@@ -871,6 +874,138 @@ public final class CodexProcessTest
 			{
 				server.process.exit();
 			}
+		}
+	}
+
+	/**
+	 * Verifies that a turn fails when Codex closes its standard output and standard error but does not exit.
+	 *
+	 * @throws IOException            if the process cannot be closed
+	 * @throws InterruptedException   if waiting for the turn is interrupted
+	 * @throws TimeoutException       if the turn does not finish
+	 */
+	@Test(timeOut = 10_000)
+	public void failsTurnOnClosedOutput() throws IOException, InterruptedException,
+		TimeoutException
+	{
+		try (TemporaryDirectories directories = new TemporaryDirectories();
+			ExecutorService executor = Executors.newSingleThreadExecutor())
+		{
+			AppServer server = new AppServer(id -> List.of(turnStarted(id)), NO_ANSWER);
+			// The bridge's wait for the exit reports at once that its limit passed
+			server.process.outlastTimedWaits();
+			try (CodexProcess process = server.start(directories))
+			{
+				try
+				{
+					Future<HarnessProcessResult> turn = executor.submit(() -> process.sendTurn("Evaluate the evidence."));
+					server.awaitTurnRequest();
+					server.process.closeOutput();
+					server.process.closeError();
+
+					ExecutionException failure = expectThrows(ExecutionException.class,
+						() -> turn.get(5, TimeUnit.SECONDS));
+
+					requireThat(failure.getCause().getMessage(), "message").isEqualTo(
+						"Codex closed its output but did not exit within 10 seconds");
+				}
+				finally
+				{
+					server.process.exit();
+				}
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a request without a deadline fails when Codex closes its standard output before it answers, and
+	 * keeps running with its standard error open.
+	 *
+	 * @throws IOException            if the process cannot be closed
+	 * @throws InterruptedException   if waiting for the request is interrupted
+	 * @throws TimeoutException       if the request does not finish
+	 */
+	@Test(timeOut = 10_000)
+	public void failsThreadStartOnClosedOutput() throws IOException, InterruptedException,
+		TimeoutException
+	{
+		try (TemporaryDirectories directories = new TemporaryDirectories();
+			ExecutorService executor = Executors.newSingleThreadExecutor())
+		{
+			AppServer server = new AppServer(id -> List.of(turnStarted(id)), NO_ANSWER).closingOutputAtThreadStart();
+			try
+			{
+				Future<CodexProcess> start = executor.submit(() -> server.start(directories));
+
+				ExecutionException failure = expectThrows(ExecutionException.class, () -> start.get(5, TimeUnit.SECONDS));
+
+				requireThat(failure.getCause().getMessage(), "message").startsWith("Codex app-server ended before");
+			}
+			finally
+			{
+				server.process.exit();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that closing the session while a turn is being read keeps the output that Codex printed before it
+	 * exited, even when the thread that reads it has not read it yet.
+	 *
+	 * @throws IOException            if the process cannot be closed
+	 * @throws InterruptedException   if waiting for a thread is interrupted
+	 * @throws ExecutionException     if the turn fails
+	 * @throws TimeoutException       if the turn does not finish
+	 */
+	@Test(timeOut = 10_000)
+	public void closeKeepsOutputNotReadYet() throws IOException, InterruptedException, ExecutionException,
+		TimeoutException
+	{
+		try (TemporaryDirectories directories = new TemporaryDirectories();
+			ExecutorService executor = Executors.newSingleThreadExecutor())
+		{
+			AppServer server = new AppServer(id -> List.of(turnStarted(id)), NO_ANSWER);
+			try (CodexProcess process = server.start(directories))
+			{
+				Thread closer = Thread.ofPlatform().unstarted(() -> closeSession(process));
+				try
+				{
+					server.process.stallReads();
+					Future<HarnessProcessResult> turn = executor.submit(() -> process.sendTurn("Evaluate the evidence."));
+					server.awaitTurnRequest();
+					server.process.emit(agentMessage(ROOT_THREAD, "done"),
+						turnCompleted(ROOT_THREAD, ROOT_TURN, "completed"));
+					server.process.exit();
+					closer.start();
+					// A close that does not wait for the output returns within this time, discarding the output
+					closer.join(Duration.ofMillis(50));
+					server.process.resumeReads();
+
+					requireThat(turn.get(5, TimeUnit.SECONDS).assistantResponse(), "assistantResponse").isEqualTo("done");
+					closer.join();
+				}
+				finally
+				{
+					server.process.resumeReads();
+				}
+			}
+		}
+	}
+
+	/**
+	 * Closes a session on a thread of its own, as a caller that stops the session while a turn is read does.
+	 *
+	 * @param process the session
+	 */
+	private static void closeSession(CodexProcess process)
+	{
+		try
+		{
+			process.close();
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
 		}
 	}
 
@@ -1092,6 +1227,7 @@ public final class CodexProcessTest
 		private final CountDownLatch turnRequested = new CountDownLatch(1);
 		private volatile long turnRequestId;
 		private volatile boolean closesOutputAfterTurnStart;
+		private volatile boolean closesOutputAtThreadStart;
 		private volatile boolean notifiesThreadStarted;
 		private volatile String threadStartError = "";
 		private volatile boolean endsAtStartup;
@@ -1134,6 +1270,18 @@ public final class CodexProcessTest
 		private AppServer closingOutputAfterTurnStart()
 		{
 			closesOutputAfterTurnStart = true;
+			return this;
+		}
+
+		/**
+		 * Makes the app-server close its stdout in place of answering {@code thread/start}, while leaving the process
+		 * alive.
+		 *
+		 * @return this app-server
+		 */
+		private AppServer closingOutputAtThreadStart()
+		{
+			closesOutputAtThreadStart = true;
 			return this;
 		}
 
@@ -1331,7 +1479,9 @@ public final class CodexProcessTest
 				}
 				case "thread/start" ->
 				{
-					if (threadStartError.isEmpty())
+					if (closesOutputAtThreadStart)
+						process.closeOutput();
+					else if (threadStartError.isEmpty())
 					{
 						if (notifiesThreadStarted)
 							process.emit(threadStarted(request.path("params").path("model").asString("")));

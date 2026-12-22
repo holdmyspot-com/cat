@@ -76,6 +76,10 @@ public final class ClaudeProcess implements HarnessProcess
 	 * Claude's standard output, which the output reader thread reads.
 	 */
 	private final ProcessOutput standardOutput;
+	/**
+	 * Moves Claude's standard output into {@link #output}.
+	 */
+	private final Thread outputReader;
 	private final HarnessStandardError standardError;
 	/**
 	 * Finds Claude Code's report that its command sandbox failed to start. One sandbox serves all of the process's turns,
@@ -188,14 +192,15 @@ public final class ClaudeProcess implements HarnessProcess
 		input = new OutputStreamWriter(process.getOutputStream(), UTF_8);
 		standardError = new HarnessStandardError(new ProcessOutput(process, process.getErrorStream()));
 		sandboxStartReport = new SandboxStartReport(scope.json());
-		standardOutput = new ProcessOutput(process, process.getInputStream());
+		// A turn has to see Claude close its output while Claude runs on, to fail instead of waiting for more
+		standardOutput = ProcessOutput.endingWithPipe(process, process.getInputStream());
 		// The output reader thread owns Claude's standard output and closes it when the stream ends.
-		Thread.ofVirtual().start(() -> readOutput(standardOutput));
+		outputReader = Thread.ofVirtual().start(() -> readOutput(standardOutput));
 	}
 
 	/**
 	 * Moves each line of Claude's standard output into {@link #output} so a turn can wait for the next line with a
-	 * deadline. Ends with one end-of-stream entry when Claude closes its output or reading fails.
+	 * deadline. Ends with one end-of-stream entry when Claude closes its output or exits, or reading fails.
 	 *
 	 * @param stream Claude's standard output
 	 */
@@ -349,11 +354,13 @@ public final class ClaudeProcess implements HarnessProcess
 			output.add(next);
 			if (next.failure() != null)
 				throw new IOException("Unable to read Claude output", next.failure());
+			// The exit comes first: a Claude that closed its output but runs on can keep its standard error open
+			int exitStatus = exitStatus();
 			String error = standardError.await();
 			String diagnostic = "Claude process ended before result";
 			if (!error.isBlank())
 				diagnostic += ": " + error;
-			return new HarnessProcessResult(exitStatus(), events.toString(), diagnostic);
+			return new HarnessProcessResult(exitStatus, events.toString(), diagnostic);
 		}
 		finally
 		{
@@ -688,10 +695,28 @@ public final class ClaudeProcess implements HarnessProcess
 					HarnessProcessTermination.terminateKeepingOutput(process, "Claude");
 				// Takes in what Claude wrote on its standard error before it ended, before closing discards it
 				standardError.await(DRAIN_TIMEOUT);
+				// A turn that another thread reads needs what Claude printed, which closing would discard
+				awaitOutputReader();
 			}
 			standardError.await();
 			if (transcripts != null)
 				transcripts.copy();
+		}
+	}
+
+	/**
+	 * Waits for the output reader to take in the rest of the output of the Claude process, which has ended. An
+	 * interrupt stops waiting.
+	 */
+	private void awaitOutputReader()
+	{
+		try
+		{
+			outputReader.join(DRAIN_TIMEOUT);
+		}
+		catch (InterruptedException _)
+		{
+			Thread.currentThread().interrupt();
 		}
 	}
 

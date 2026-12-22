@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.WritabilityProbe;
 import com.holdmyspot.cat.common.WriteProbeCleanup;
 import com.holdmyspot.cat.common.WriteProbeResult;
 import com.holdmyspot.cat.common.runner.HarnessProcessTermination;
+import com.holdmyspot.cat.common.runner.ProcessOutput;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -58,7 +59,6 @@ public final class CodexWriteTest implements WritabilityProbe
 	 * The longest that a line of {@code codex}'s error output is quoted in a message.
 	 */
 	private static final int MAXIMUM_QUOTED_CHARACTERS = 300;
-	private static final Duration OUTPUT_TIMEOUT = Duration.ofSeconds(5);
 	private static final Pattern REFUSED_OPTION = Pattern.compile("unexpected argument '([^']+)'");
 
 	/**
@@ -303,10 +303,11 @@ public final class CodexWriteTest implements WritabilityProbe
 		AtomicReference<String> stderr = new AtomicReference<>("");
 		byte[] input = String.join("\n", folders).concat("\n").getBytes(UTF_8);
 		Thread writer = Thread.ofVirtual().start(() -> writeInput(process.getOutputStream(), input));
-		Thread outputReader = Thread.ofVirtual().start(() -> stdout.set(readOutput(process.getInputStream(),
-			MAXIMUM_OUTPUT_BYTES)));
-		Thread errorReader = Thread.ofVirtual().start(() -> stderr.set(readOutput(process.getErrorStream(),
-			MAXIMUM_ERROR_BYTES)));
+		// Neither stream waits for a process that left codex's process tree and holds a pipe open
+		ProcessOutput output = new ProcessOutput(process, process.getInputStream());
+		ProcessOutput error = new ProcessOutput(process, process.getErrorStream());
+		Thread outputReader = Thread.ofVirtual().start(() -> stdout.set(readOutput(output, MAXIMUM_OUTPUT_BYTES)));
+		Thread errorReader = Thread.ofVirtual().start(() -> stderr.set(readOutput(error, MAXIMUM_ERROR_BYTES)));
 		try
 		{
 			if (!process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS))
@@ -314,8 +315,9 @@ public final class CodexWriteTest implements WritabilityProbe
 				throw new IOException("`codex sandbox` did not end within " + timeout.toSeconds() + " seconds" +
 					seconds(timeout));
 			}
-			outputReader.join(OUTPUT_TIMEOUT);
-			errorReader.join(OUTPUT_TIMEOUT);
+			// These end without a limit, because each stream ends once codex has exited
+			outputReader.join();
+			errorReader.join();
 		}
 		catch (InterruptedException e)
 		{
@@ -326,9 +328,18 @@ public final class CodexWriteTest implements WritabilityProbe
 		{
 			// Stop what codex started too and wait for it, so that nothing that it started goes on running in the
 			// session's working directory
-			if (process.isAlive())
-				HarnessProcessTermination.terminate(process, "codex");
-			writer.interrupt();
+			try
+			{
+				if (process.isAlive())
+					HarnessProcessTermination.terminate(process, "codex");
+			}
+			finally
+			{
+				// A codex that could not be stopped never exits, so this is what ends the readers
+				output.endAfterAvailable();
+				error.endAfterAvailable();
+				writer.interrupt();
+			}
 		}
 		return new Output(process.exitValue(), stdout.get(), stderr.get());
 	}

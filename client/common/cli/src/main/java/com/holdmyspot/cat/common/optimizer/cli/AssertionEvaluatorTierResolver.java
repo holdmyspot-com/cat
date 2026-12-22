@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolu
 import com.holdmyspot.cat.common.optimizer.port.AssertionEvaluatorTiers;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
 import com.holdmyspot.cat.common.runner.PluginDirectory;
+import com.holdmyspot.cat.common.runner.ProcessOutput;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -142,16 +143,31 @@ public final class AssertionEvaluatorTierResolver implements AssertionEvaluatorT
 		return command ->
 		{
 			Process process = executables.run(new ProcessBuilder(command));
+			// Neither stream waits for a process that left the command's process tree and holds a pipe open
+			ProcessOutput output = new ProcessOutput(process, process.getInputStream());
+			ProcessOutput error = new ProcessOutput(process, process.getErrorStream());
 			try (ExecutorService readers = Executors.newVirtualThreadPerTaskExecutor())
 			{
-				Future<String> stdout = readers.submit(() -> readAll(process.getInputStream()));
-				Future<String> stderr = readers.submit(() -> readAll(process.getErrorStream()));
-				if (!process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS))
+				try
 				{
-					process.destroyForcibly();
-					throw new IOException("The command " + command + " did not end in " + TIMEOUT_SECONDS + " seconds.");
+					Future<String> stdout = readers.submit(() -> readAll(output));
+					Future<String> stderr = readers.submit(() -> readAll(error));
+					if (!process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS))
+					{
+						throw new IOException("The command " + command + " did not end in " + TIMEOUT_SECONDS +
+							" seconds.");
+					}
+					return new Output(process.exitValue(), stdout.get(), stderr.get());
 				}
-				return new Output(process.exitValue(), stdout.get(), stderr.get());
+				finally
+				{
+					// Runs before the executor's close, which waits for both reads. A command that could not be stopped
+					// never exits, so ending its streams is what ends them.
+					if (process.isAlive())
+						process.destroyForcibly();
+					output.endAfterAvailable();
+					error.endAfterAvailable();
+				}
 			}
 			catch (ExecutionException e)
 			{

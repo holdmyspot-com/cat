@@ -5,6 +5,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.HarnessExecutable;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.runner.ProcessOutput;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -99,16 +100,31 @@ public final class HarnessVersion
 			resolved.set(0, program.program().toString());
 			program.applyTo(builder.environment());
 			Process process = executables.run(builder.command(resolved));
+			// Neither stream waits for a process that left the command's process tree and holds a pipe open
+			ProcessOutput output = new ProcessOutput(process, process.getInputStream());
+			ProcessOutput error = new ProcessOutput(process, process.getErrorStream());
 			try (ExecutorService readers = Executors.newVirtualThreadPerTaskExecutor())
 			{
-				Future<String> stdout = readers.submit(() -> readAll(process.getInputStream()));
-				Future<String> stderr = readers.submit(() -> readAll(process.getErrorStream()));
-				if (!process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS))
+				try
 				{
-					process.destroyForcibly();
-					throw new IOException("The command " + command + " did not end in " + TIMEOUT_SECONDS + " seconds.");
+					Future<String> stdout = readers.submit(() -> readAll(output));
+					Future<String> stderr = readers.submit(() -> readAll(error));
+					if (!process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS))
+					{
+						throw new IOException("The command " + command + " did not end in " + TIMEOUT_SECONDS +
+							" seconds.");
+					}
+					return new Output(stdout.get(), stderr.get());
 				}
-				return new Output(stdout.get(), stderr.get());
+				finally
+				{
+					// Runs before the executor's close, which waits for both reads. A command that could not be stopped
+					// never exits, so ending its streams is what ends them.
+					if (process.isAlive())
+						process.destroyForcibly();
+					output.endAfterAvailable();
+					error.endAfterAvailable();
+				}
 			}
 			catch (ExecutionException e)
 			{

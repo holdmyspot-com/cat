@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.cli.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.optimizer.cli.HookCheck;
 import com.holdmyspot.cat.common.optimizer.port.HookInspection;
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import org.testng.SkipException;
 import org.testng.annotations.Test;
 
 /**
@@ -90,6 +92,67 @@ public final class HookCheckTest
 				directory.resolve("home"), directory);
 
 			requireThat(EscapedWriter.foundPipeClosed(writer), "pipeClosed").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that output that a hook's background child prints after the hook exits counts in the comparison.
+	 *
+	 * @throws IOException          if a fixture cannot be written
+	 * @throws InterruptedException if the comparison is interrupted
+	 */
+	@Test(timeOut = 10_000)
+	public void comparesLateOutputOfBackgroundChild() throws IOException, InterruptedException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("Needs a POSIX shell");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-hook-check-"));
+			Path project = Files.createDirectory(directory.resolve("project"));
+			HookInvocation silent = new HookInvocation("The hook", List.of("sh", "-c", "echo early"), Map.of(), "{}",
+				Duration.ofSeconds(5));
+			HookInvocation late = new HookInvocation("The hook",
+				List.of("sh", "-c", "sleep 0.2; echo early; (sleep 0.1; echo late) &"), Map.of(), "{}",
+				Duration.ofSeconds(5));
+			HookInspection inspection = new HookInspection(List.of(new HookPair(silent, late)), Optional.empty());
+
+			HookCheck.Result result = HookCheck.comparePrepared(inspection, (builder, _, _) -> builder.start(), project,
+				project, directory.resolve("home"), directory);
+
+			requireThat(result.report().differences().toString(), "differences").contains("late");
+		}
+	}
+
+	/**
+	 * Verifies that a process that left the process tree of a hook that exited, and holds the hook's output open, keeps
+	 * the comparison waiting no longer than the hook's time limit.
+	 *
+	 * @throws IOException          if a fixture cannot be written
+	 * @throws InterruptedException if the comparison is interrupted
+	 */
+	@Test(timeOut = 8_000)
+	public void endsAtLimitDespiteEscapedHolder() throws IOException, InterruptedException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-hook-check-"));
+			Path project = Files.createDirectory(directory.resolve("project"));
+			Path writer = Files.createDirectory(directory.resolve("writer"));
+			HookInvocation quick = new HookInvocation("The hook", List.of("sh", "-c", "echo done"), Map.of(), "{}",
+				Duration.ofSeconds(5));
+			HookInvocation escaping = new HookInvocation("The hook",
+				List.of("sh", "-c", EscapedWriter.start(1, writer) + "; sleep 0.1; echo done"), Map.of(), "{}",
+				Duration.ofMillis(400));
+			HookInspection inspection = new HookInspection(List.of(new HookPair(quick, escaping)), Optional.empty());
+
+			HookCheck.Result result = HookCheck.comparePrepared(inspection, (builder, _, _) -> builder.start(), project,
+				project, directory.resolve("home"), directory);
+
+			requireThat(result.failures(), "failures").isEmpty();
+			requireThat(result.report().differences(), "differences").isEmpty();
+			// Lets the writer end; the read that was waiting for the hook's output takes what it writes
+			EscapedWriter.foundPipeClosed(writer);
 		}
 	}
 }

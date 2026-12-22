@@ -34,6 +34,7 @@ import java.util.Queue;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * Runs the hooks that run before the model acts, at session start or prompt submission, without a model: once in a
@@ -190,7 +191,8 @@ public final class HookCheck
 	}
 
 	/**
-	 * Runs one hook as the harness runs it.
+	 * Runs one hook as the harness runs it. What a process that the hook started prints after the hook exited counts
+	 * too, as long as it arrives within the hook's time limit.
 	 *
 	 * @param launcher  starts the confined hook
 	 * @param hook      the hook
@@ -216,15 +218,15 @@ public final class HookCheck
 		environment.putAll(hook.environment());
 		// The copies lie inside the user's repository, which the hook must not find in place of the project's
 		HarnessEnvironment.preventGitDiscoveryAbove(environment, project.getParent());
-		try (Process process = launcher.start(builder, directory, trialHome))
+		try (Process process = launcher.start(builder, directory, trialHome);
+			ProcessOutput standardOutput = ProcessOutput.outlastingExit(process, process.getInputStream());
+			ProcessOutput standardError = ProcessOutput.outlastingExit(process, process.getErrorStream()))
 		{
-			// Neither read waits for a process that left the hook's process tree and holds a pipe open
-			FutureTask<String> output = new FutureTask<>(() -> BoundedInput.readUtf8(
-				new ProcessOutput(process, process.getInputStream()), hook.name(), MAXIMUM_OUTPUT_BYTES,
-				"Startup-hook output"));
-			FutureTask<String> error = new FutureTask<>(() -> BoundedInput.readUtf8(
-				new ProcessOutput(process, process.getErrorStream()), hook.name(), MAXIMUM_OUTPUT_BYTES,
-				"Startup-hook error output"));
+			long end = System.nanoTime() + hook.timeout().toNanos();
+			FutureTask<String> output = new FutureTask<>(() -> BoundedInput.readUtf8(standardOutput, hook.name(),
+				MAXIMUM_OUTPUT_BYTES, "Startup-hook output"));
+			FutureTask<String> error = new FutureTask<>(() -> BoundedInput.readUtf8(standardError, hook.name(),
+				MAXIMUM_OUTPUT_BYTES, "Startup-hook error output"));
 			Thread.startVirtualThread(output);
 			Thread.startVirtualThread(error);
 			Thread input = Thread.startVirtualThread(() -> sendInput(process, hook.input()));
@@ -234,8 +236,14 @@ public final class HookCheck
 				if (process.waitFor(hook.timeout().toMillis(), TimeUnit.MILLISECONDS))
 					exitStatus = Optional.of(process.exitValue());
 				else
+				{
+					// What a hook that ran out of time printed ends with the hook, not with a process that it left behind
+					standardOutput.endAtExit();
+					standardError.endAtExit();
 					HarnessProcessTermination.terminateForciblyKeepingOutput(process, hook.name());
-				return new Outcome(exitStatus, output.get(), error.get(), hook.timeout());
+				}
+				return new Outcome(exitStatus, resultBy(end, output, standardOutput),
+					resultBy(end, error, standardError), hook.timeout());
 			}
 			catch (ExecutionException e)
 			{
@@ -244,11 +252,39 @@ public final class HookCheck
 			finally
 			{
 				if (process.isAlive())
+				{
+					standardOutput.endAtExit();
+					standardError.endAtExit();
 					HarnessProcessTermination.terminateForciblyKeepingOutput(process, hook.name());
+				}
 				input.interrupt();
 				output.cancel(true);
 				error.cancel(true);
 			}
+		}
+	}
+
+	/**
+	 * Returns what a read of a hook's output delivered, ending the read with what has arrived once a time passes.
+	 *
+	 * @param end    the time, as {@link System#nanoTime()} counts it
+	 * @param read   the read
+	 * @param stream the stream that the read takes from
+	 * @return the output
+	 * @throws ExecutionException   if the read fails
+	 * @throws InterruptedException if the thread is interrupted while it waits
+	 */
+	private static String resultBy(long end, FutureTask<String> read, ProcessOutput stream)
+		throws ExecutionException, InterruptedException
+	{
+		try
+		{
+			return read.get(end - System.nanoTime(), TimeUnit.NANOSECONDS);
+		}
+		catch (TimeoutException _)
+		{
+			stream.endAfterAvailable();
+			return read.get();
 		}
 	}
 

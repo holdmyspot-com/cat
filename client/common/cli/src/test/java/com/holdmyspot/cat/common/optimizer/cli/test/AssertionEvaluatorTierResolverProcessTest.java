@@ -5,14 +5,20 @@ import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.optimizer.campaign.Harness;
 import com.holdmyspot.cat.common.optimizer.cli.AssertionEvaluatorTierResolver;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorTierResolution;
+import com.holdmyspot.cat.common.runner.fakes.test.FakeHarnessCli;
+import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.Optional;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeoutException;
 import org.testng.annotations.Test;
 
 /**
@@ -140,5 +146,126 @@ public final class AssertionEvaluatorTierResolverProcessTest
 			requireThat(script.toFile().setExecutable(true, false), "executable").isTrue();
 		}
 		return artifact;
+	}
+
+	/**
+	 * Verifies that the resolver reads the profile that the launcher printed although a process outside its process
+	 * tree still holds both pipes open, and that it stops reading them.
+	 *
+	 * @throws IOException          if the process cannot be closed
+	 * @throws ExecutionException   if the launcher cannot be run
+	 * @throws InterruptedException if a wait is interrupted
+	 * @throws TimeoutException     if the resolver does not return
+	 */
+	@Test
+	public void resolvesWhilePipesStayOpen()
+		throws IOException, ExecutionException, InterruptedException, TimeoutException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			FakeHarnessCli process = new FakeHarnessCli(_ ->
+			{
+			}))
+		{
+			Path artifact = cleanup.add(Files.createTempDirectory("cat-tier-resolver-"));
+			process.holdPipesAfterExit();
+			process.emit("owner=agent:assertion-evaluator-low", "model=haiku", "effort=medium");
+			process.exit();
+			try
+			{
+				Optional<AssertionEvaluatorTierResolution> resolution = BoundedCall.run(() ->
+					starting(artifact, process).resolve("assertion-evaluator-low"));
+
+				requireThat(resolution, "resolution").isEqualTo(Optional.of(
+					new AssertionEvaluatorTierResolution("assertion-evaluator-low", "haiku", "medium")));
+				requireThat(process.awaitOutputClosed(BoundedCall.LIMIT), "outputClosed").isTrue();
+				requireThat(process.awaitErrorClosed(BoundedCall.LIMIT), "errorClosed").isTrue();
+			}
+			finally
+			{
+				process.releasePipes();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a launcher that does not end in time and cannot be stopped fails the resolution, instead of leaving
+	 * it to wait for the launcher's output.
+	 *
+	 * @throws IOException if the process cannot be closed
+	 */
+	@Test
+	public void failsWhenLauncherSurvivesItsStop() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			FakeHarnessCli process = new FakeHarnessCli(_ ->
+			{
+			}))
+		{
+			Path artifact = cleanup.add(Files.createTempDirectory("cat-tier-resolver-"));
+			process.holdPipesAfterExit();
+			process.outlastTimedWaits();
+			process.surviveStops();
+			try
+			{
+				ExecutionException failure = expectThrows(ExecutionException.class, () -> BoundedCall.run(() ->
+					starting(artifact, process).resolve("assertion-evaluator-low")));
+
+				requireThat(failure.getCause().getMessage(), "message").contains("did not end");
+			}
+			finally
+			{
+				process.releasePipes();
+				process.exit();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that an interrupted resolution stops the launcher and returns, instead of waiting for the launcher's
+	 * output.
+	 *
+	 * @throws IOException if the process cannot be closed
+	 */
+	@Test
+	public void interruptStopsLauncher() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			FakeHarnessCli process = new FakeHarnessCli(_ ->
+			{
+			}))
+		{
+			Path artifact = cleanup.add(Files.createTempDirectory("cat-tier-resolver-"));
+			process.holdPipesAfterExit();
+			try
+			{
+				ExecutionException failure = expectThrows(ExecutionException.class, () -> BoundedCall.run(() ->
+				{
+					Thread.currentThread().interrupt();
+					return starting(artifact, process).resolve("assertion-evaluator-low");
+				}));
+
+				requireThat(failure.getCause() instanceof InterruptedException, "interrupted").isTrue();
+				requireThat(process.isAlive(), "process.isAlive()").isFalse();
+			}
+			finally
+			{
+				process.releasePipes();
+				process.exit();
+			}
+		}
+	}
+
+	/**
+	 * Returns a resolver that starts a given process in place of the artifact's launcher.
+	 *
+	 * @param artifact the artifact's directory
+	 * @param process  the process
+	 * @return the resolver
+	 */
+	private static AssertionEvaluatorTierResolver starting(Path artifact, Process process)
+	{
+		return AssertionEvaluatorTierResolver.installed(artifact, Harness.CLAUDE,
+			ExecutableFilesSecrets.getExecutableFilesAccess().create(() -> {}, new ManualClock(Instant.EPOCH),
+				_ -> process));
 	}
 }

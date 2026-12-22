@@ -52,6 +52,10 @@ public final class CodexProcess implements HarnessProcess
 	 */
 	private static final Duration STANDARD_ERROR_WAIT = Duration.ofSeconds(2);
 	/**
+	 * The longest that closing waits for the output reader to take in the rest of an exited app-server's output.
+	 */
+	private static final Duration OUTPUT_WAIT = Duration.ofSeconds(5);
+	/**
 	 * The most lines that a failed hook inspection names among the lines that Codex sent in place of an answer.
 	 */
 	private static final int MAXIMUM_NAMED_LINES = 20;
@@ -85,6 +89,10 @@ public final class CodexProcess implements HarnessProcess
 	 * Codex's standard output, which the output reader thread reads.
 	 */
 	private final ProcessOutput standardOutput;
+	/**
+	 * Moves Codex's standard output into {@link #output}.
+	 */
+	private final Thread outputReader;
 	private final HarnessStandardError standardError;
 	private final boolean verifyCatHookDelivery;
 	/**
@@ -175,14 +183,15 @@ public final class CodexProcess implements HarnessProcess
 		this.answerSchema = answerSchema;
 		input = new OutputStreamWriter(process.getOutputStream(), UTF_8);
 		standardError = new HarnessStandardError(new ProcessOutput(process, process.getErrorStream()));
-		standardOutput = new ProcessOutput(process, process.getInputStream());
+		// A request has to see Codex close its output while Codex runs on, to fail instead of waiting for more
+		standardOutput = ProcessOutput.endingWithPipe(process, process.getInputStream());
 		// The output reader thread owns Codex's standard output and closes it when the stream ends.
-		Thread.ofVirtual().start(() -> readOutput(standardOutput));
+		outputReader = Thread.ofVirtual().start(() -> readOutput(standardOutput));
 	}
 
 	/**
 	 * Moves each line of Codex's standard output into {@link #output}. Ends with one end-of-stream entry when Codex
-	 * closes its output or reading fails.
+	 * closes its output or exits, or reading fails.
 	 *
 	 * @param stream Codex's standard output
 	 */
@@ -628,10 +637,12 @@ public final class CodexProcess implements HarnessProcess
 				line = nextLine();
 			}
 			String diagnostic = "Codex app-server ended before turn completion";
+			// The exit comes first: a Codex that closed its output but runs on can keep its standard error open
+			int exitStatus = exitStatus();
 			String error = standardError.await();
 			if (!error.isBlank())
 				diagnostic += ": " + error;
-			return new HarnessProcessResult(exitStatus(), events.toString(), diagnostic);
+			return new HarnessProcessResult(exitStatus, events.toString(), diagnostic);
 		}
 		finally
 		{
@@ -934,6 +945,8 @@ public final class CodexProcess implements HarnessProcess
 			{
 				process.waitFor();
 				standardError.await();
+				// A turn that another thread reads needs what Codex printed, which closing would discard
+				outputReader.join(OUTPUT_WAIT);
 			}
 			catch (InterruptedException e)
 			{
@@ -1052,7 +1065,8 @@ public final class CodexProcess implements HarnessProcess
 
 	/**
 	 * Returns the failure of an app-server that ended while it started, with what it printed on its standard error,
-	 * which names the cause, once that stream has ended.
+	 * which names the cause. It waits for that stream to end only briefly, because an app-server that closed its
+	 * standard output can run on with its standard error open.
 	 *
 	 * @param stage when the app-server ended, such as {@code "before responding to request 1"}
 	 * @param cause the failure to write to the app-server, or {@code null} if its output ended
@@ -1062,7 +1076,7 @@ public final class CodexProcess implements HarnessProcess
 	private IOException ended(String stage, IOException cause) throws IOException
 	{
 		String diagnostic = "Codex app-server ended " + stage;
-		String error = standardError.await().strip();
+		String error = standardError.await(STANDARD_ERROR_WAIT).strip();
 		if (!error.isEmpty())
 			diagnostic += ": " + error;
 		return new IOException(diagnostic, cause);

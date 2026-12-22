@@ -2,11 +2,11 @@ package com.holdmyspot.cat.common.runner.fakes.test;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -25,6 +25,11 @@ import java.util.stream.Stream;
  * runner writes to the child's standard input is recorded and passed to a test-supplied handler, and closing that
  * input ends the child. The child has no operating-system process, so {@link #pid()} fails, which makes any attempt
  * to signal it fail the test.
+ * <p>
+ * Standard output and standard error behave as the pipe streams of a JDK {@link Process} do on Linux. A stream ends
+ * only when the child closes it or exits, never because the child is silent. {@code read} and {@code available} share
+ * one lock, so {@code available} does not return while another thread waits in {@code read}. Closing a stream does not
+ * end a read that is waiting, and reading a closed stream fails.
  * <p>
  * Protocol lines come from caller-owned recordings: Claude Code 2.1.286 timelines under
  * {@code client/claude/cli/src/test/resources/runner/turn-boundary} and
@@ -71,20 +76,18 @@ public final class FakeHarnessCli extends Process
 	private final List<Runnable> exitActions = new ArrayList<>();
 	private volatile boolean keepsRunningWhenInputCloses;
 	private final AtomicInteger terminationRequests = new AtomicInteger();
-	private volatile byte[] standardError = new byte[0];
 	/**
 	 * The lines that the child wrote and that can be read only once it is stopped, guarded by this list's monitor.
 	 */
 	private final List<String> unread = new ArrayList<>();
 	/**
-	 * Chunks of the standard error that {@link #leaveUnreadError(String)} holds; an empty chunk marks its end.
+	 * Chunks of the child's standard error; an empty chunk marks the end of the stream.
 	 */
-	private final BlockingQueue<byte[]> heldError = new LinkedBlockingQueue<>();
+	private final BlockingQueue<byte[]> standardError = new LinkedBlockingQueue<>();
 	/**
 	 * The standard error that can be read only once the child is stopped, or {@code null}, guarded by {@link #unread}.
 	 */
 	private byte[] unreadError;
-	private volatile boolean holdsError;
 	private volatile boolean survivesStops;
 	/**
 	 * The line that a process outside the child's process tree keeps writing to the child's standard output once the
@@ -97,7 +100,23 @@ public final class FakeHarnessCli extends Process
 	 */
 	private final CompletableFuture<Process> refusedExit = new CompletableFuture<>();
 	private final OutputStream standardInput = new ChildInput();
-	private final InputStream outputStream = new ChildOutput(standardOutput);
+	private volatile boolean holdsPipes;
+	private volatile boolean outlastsTimedWaits;
+	private final CountDownLatch outputClosed = new CountDownLatch(1);
+	private final CountDownLatch errorClosed = new CountDownLatch(1);
+	private final ChildOutput outputStream = new ChildOutput(standardOutput, outputClosed);
+	private final ChildOutput errorStream = new ChildOutput(standardError, errorClosed);
+	/**
+	 * Released when a thread that reads the child's standard output may copy what has arrived.
+	 */
+	private volatile CountDownLatch outputReadable = new CountDownLatch(0);
+	private volatile boolean drainsForever;
+	private final CountDownLatch drainStarted = new CountDownLatch(1);
+	private final CountDownLatch pipesReleased = new CountDownLatch(1);
+	/**
+	 * Released when a caller first waits for the child's exit with a time limit.
+	 */
+	private final CountDownLatch exitAwaited = new CountDownLatch(1);
 
 	/**
 	 * Creates a running child.
@@ -149,20 +168,20 @@ public final class FakeHarnessCli extends Process
 	}
 
 	/**
-	 * Sets the text that the child prints on its standard error, which a caller reads from the stream that
-	 * {@link #getErrorStream()} returns after this call.
+	 * Prints text on the child's standard error.
 	 *
 	 * @param text the text
 	 */
 	public void printError(String text)
 	{
-		standardError = text.getBytes(UTF_8);
+		if (!text.isEmpty())
+			standardError.add(text.getBytes(UTF_8));
 	}
 
 	/**
 	 * Models text that the child wrote to its standard error pipe and that the caller has not read yet: the stream that
-	 * {@link #getErrorStream()} returns after this call delivers it once the child is stopped through its process
-	 * handle, and loses it when the child is stopped through {@link #destroy()}.
+	 * {@link #getErrorStream()} returns delivers it once the child is stopped through its process handle, and loses it
+	 * when the child is stopped through {@link #destroy()}.
 	 *
 	 * @param text the text
 	 */
@@ -171,7 +190,6 @@ public final class FakeHarnessCli extends Process
 		synchronized (unread)
 		{
 			unreadError = text.getBytes(UTF_8);
-			holdsError = true;
 		}
 	}
 
@@ -198,6 +216,101 @@ public final class FakeHarnessCli extends Process
 	}
 
 	/**
+	 * Models a process that left the child's process tree and holds the child's standard output and standard error
+	 * open without writing to them: neither ends when the child exits, and a read of either one waits until
+	 * {@link #releasePipes()}. Call it before the child exits.
+	 */
+	public void holdPipesAfterExit()
+	{
+		holdsPipes = true;
+	}
+
+	/**
+	 * Ends the streams that {@link #holdPipesAfterExit()} holds open, as the exit of the process that holds them does,
+	 * so that no read is left waiting once a test ends.
+	 */
+	public void releasePipes()
+	{
+		standardOutput.add(new byte[0]);
+		standardError.add(new byte[0]);
+		pipesReleased.countDown();
+	}
+
+	/**
+	 * Makes each wait with a time limit report at once that the running child has not exited, so that a test reaches a
+	 * caller's time limit without letting it pass.
+	 */
+	public void outlastTimedWaits()
+	{
+		outlastsTimedWaits = true;
+	}
+
+	/**
+	 * Waits for the caller to close the child's standard output.
+	 *
+	 * @param limit how long to wait
+	 * @return {@code true} once it was closed, or {@code false} if the limit passed first
+	 * @throws InterruptedException if the wait is interrupted
+	 */
+	public boolean awaitOutputClosed(Duration limit) throws InterruptedException
+	{
+		return outputClosed.await(limit.toNanos(), TimeUnit.NANOSECONDS);
+	}
+
+	/**
+	 * Waits for the caller to close the child's standard error.
+	 *
+	 * @param limit how long to wait
+	 * @return {@code true} once it was closed, or {@code false} if the limit passed first
+	 * @throws InterruptedException if the wait is interrupted
+	 */
+	public boolean awaitErrorClosed(Duration limit) throws InterruptedException
+	{
+		return errorClosed.await(limit.toNanos(), TimeUnit.NANOSECONDS);
+	}
+
+	/**
+	 * Delays every thread that reads the child's standard output before it copies what has arrived, as a thread that
+	 * the operating system has not scheduled yet is delayed, until {@link #resumeReads()}. A read that is still delayed
+	 * when the stream is closed fails.
+	 */
+	public void stallReads()
+	{
+		outputReadable = new CountDownLatch(1);
+	}
+
+	/**
+	 * Lets the reads that {@link #stallReads()} delays go on.
+	 */
+	public void resumeReads()
+	{
+		outputReadable.countDown();
+	}
+
+	/**
+	 * Models the JDK's drain of a pipe when its process exits while a process outside the process tree never stops
+	 * writing to it: from the exit until {@link #releasePipes()}, {@code read}, {@code available} and {@code close} of
+	 * the child's standard output do not return. The drain holds the locks that those methods take, as
+	 * {@code java.lang.ProcessImpl.ProcessPipeInputStream.processExited} does in OpenJDK 27.
+	 */
+	public void drainForeverAfterExit()
+	{
+		drainsForever = true;
+	}
+
+	/**
+	 * Waits until a caller waits for the child's exit with a time limit.
+	 *
+	 * @param limit how long to wait
+	 * @return {@code true} once a caller did, or {@code false} if the limit passed first
+	 * @throws InterruptedException if the wait is interrupted
+	 */
+	public boolean awaitExitWait(Duration limit) throws InterruptedException
+	{
+		return exitAwaited.await(limit.toNanos(), TimeUnit.NANOSECONDS);
+	}
+
+	/**
 	 * Makes reading the child's standard output fail with an {@link IOException} that carries a message, once the
 	 * caller has read the lines emitted before this call. Reads after that failure report the end of the stream. The
 	 * child stays alive.
@@ -215,12 +328,50 @@ public final class FakeHarnessCli extends Process
 	 */
 	public void exit()
 	{
-		if (escapedLine == null)
-			standardOutput.add(new byte[0]);
-		else
-			standardOutput.add(escapedLine);
-		heldError.add(new byte[0]);
+		if (!holdsPipes)
+		{
+			if (escapedLine == null)
+				standardOutput.add(new byte[0]);
+			else
+				standardOutput.add(escapedLine);
+			standardError.add(new byte[0]);
+		}
+		if (drainsForever)
+			startDrain();
 		markExited();
+	}
+
+	/**
+	 * Starts the drain that {@link #drainForeverAfterExit()} describes and waits until it holds the locks.
+	 */
+	private void startDrain()
+	{
+		Thread.ofVirtual().start(() -> outputStream.holdLocksUntil(drainStarted, pipesReleased));
+		awaitUninterruptibly(drainStarted);
+	}
+
+	/**
+	 * Waits for a latch, ignoring interrupts, whose status stays set.
+	 *
+	 * @param latch the latch
+	 */
+	private static void awaitUninterruptibly(CountDownLatch latch)
+	{
+		boolean interrupted = false;
+		while (true)
+		{
+			try
+			{
+				latch.await();
+				break;
+			}
+			catch (InterruptedException _)
+			{
+				interrupted = true;
+			}
+		}
+		if (interrupted)
+			Thread.currentThread().interrupt();
 	}
 
 	/**
@@ -287,6 +438,14 @@ public final class FakeHarnessCli extends Process
 	}
 
 	/**
+	 * Closes the child's stderr without ending the child. The caller must use {@link #exit()} or termination to end it.
+	 */
+	public void closeError()
+	{
+		standardError.add(new byte[0]);
+	}
+
+	/**
 	 * Returns the lines the runner has written to the child's standard input.
 	 *
 	 * @return a snapshot of the request lines in write order
@@ -314,9 +473,7 @@ public final class FakeHarnessCli extends Process
 	@Override
 	public InputStream getErrorStream()
 	{
-		if (holdsError)
-			return new ChildOutput(heldError);
-		return new ByteArrayInputStream(standardError);
+		return errorStream;
 	}
 
 	@Override
@@ -329,6 +486,9 @@ public final class FakeHarnessCli extends Process
 	@Override
 	public boolean waitFor(long timeout, TimeUnit unit) throws InterruptedException
 	{
+		exitAwaited.countDown();
+		if (outlastsTimedWaits)
+			return exited.getCount() == 0;
 		return exited.await(timeout, unit);
 	}
 
@@ -375,7 +535,7 @@ public final class FakeHarnessCli extends Process
 			emit(unread.toArray(String[]::new));
 			unread.clear();
 			if (unreadError != null)
-				heldError.add(unreadError);
+				standardError.add(unreadError);
 			unreadError = null;
 		}
 		terminationRequests.incrementAndGet();
@@ -425,7 +585,8 @@ public final class FakeHarnessCli extends Process
 	}
 
 	/**
-	 * The child's standard output as the runner reads it: blocks until the test emits a line or ends the child.
+	 * The child's standard output or standard error as the runner reads it: blocks until the child writes, closes the
+	 * stream or exits.
 	 * <p>
 	 * Interrupting the reading thread does not end the wait, just as {@code Thread.interrupt} does not unblock a read
 	 * of a real child's pipe; the thread's interrupt status stays set.
@@ -433,6 +594,11 @@ public final class FakeHarnessCli extends Process
 	private final class ChildOutput extends InputStream
 	{
 		private final BlockingQueue<byte[]> chunks;
+		private final CountDownLatch closed;
+		/**
+		 * Held while the stream is closed, and by a drain.
+		 */
+		private final Object closeLock = new Object();
 		private byte[] current = new byte[0];
 		private int position;
 		private boolean ended;
@@ -441,10 +607,50 @@ public final class FakeHarnessCli extends Process
 		 * Creates a stream.
 		 *
 		 * @param chunks the chunks that the stream delivers
+		 * @param closed released when the caller closes the stream
 		 */
-		private ChildOutput(BlockingQueue<byte[]> chunks)
+		private ChildOutput(BlockingQueue<byte[]> chunks, CountDownLatch closed)
 		{
 			this.chunks = chunks;
+			this.closed = closed;
+		}
+
+		@Override
+		public void close()
+		{
+			synchronized (closeLock)
+			{
+				closed.countDown();
+			}
+		}
+
+		/**
+		 * Holds the stream's locks, as the JDK's drain at process exit does.
+		 *
+		 * @param started released once the locks are held
+		 * @param release ends the drain
+		 */
+		private void holdLocksUntil(CountDownLatch started, CountDownLatch release)
+		{
+			synchronized (this)
+			{
+				synchronized (closeLock)
+				{
+					started.countDown();
+					awaitUninterruptibly(release);
+				}
+			}
+		}
+
+		/**
+		 * Fails if the stream was closed.
+		 *
+		 * @throws IOException if it was
+		 */
+		private void requireOpen() throws IOException
+		{
+			if (closed.getCount() == 0)
+				throw new IOException("Stream closed");
 		}
 
 		/**
@@ -452,16 +658,20 @@ public final class FakeHarnessCli extends Process
 		 * one byte, so that a caller reads it.
 		 */
 		@Override
-		public int available()
+		public int available() throws IOException
 		{
-			if (ended)
-				return 0;
-			int count = current.length - position;
-			for (byte[] chunk : chunks)
-				count += chunk.length;
-			if (count == 0 && chunks == standardOutput && escapedLine != null && !isAlive())
-				return escapedLine.length;
-			return count;
+			synchronized (this)
+			{
+				requireOpen();
+				if (ended)
+					return 0;
+				int count = current.length - position;
+				for (byte[] chunk : chunks)
+					count += chunk.length;
+				if (count == 0 && chunks == standardOutput && escapedLine != null && !isAlive())
+					return escapedLine.length;
+				return count;
+			}
 		}
 
 		@Override
@@ -476,30 +686,37 @@ public final class FakeHarnessCli extends Process
 		@Override
 		public int read(byte[] buffer, int offset, int length) throws IOException
 		{
-			if (length == 0)
-				return 0;
-			while (!ended && position == current.length)
+			synchronized (this)
 			{
-				if (chunks == standardOutput && escapedLine != null && !isAlive() && chunks.isEmpty())
-					current = escapedLine;
-				else
-					current = takeChunk();
-				position = 0;
-				if (current == readFailure)
+				requireOpen();
+				if (length == 0)
+					return 0;
+				while (!ended && position == current.length)
 				{
-					current = new byte[0];
-					ended = true;
-					throw new IOException(readFailureMessage);
+					if (chunks == standardOutput && escapedLine != null && !isAlive() && chunks.isEmpty())
+						current = escapedLine;
+					else
+						current = takeChunk();
+					position = 0;
+					if (current == readFailure)
+					{
+						current = new byte[0];
+						ended = true;
+						throw new IOException(readFailureMessage);
+					}
+					if (current.length == 0)
+						ended = true;
 				}
-				if (current.length == 0)
-					ended = true;
+				if (chunks == standardOutput)
+					awaitUninterruptibly(outputReadable);
+				requireOpen();
+				if (ended)
+					return -1;
+				int count = Math.min(length, current.length - position);
+				System.arraycopy(current, position, buffer, offset, count);
+				position += count;
+				return count;
 			}
-			if (ended)
-				return -1;
-			int count = Math.min(length, current.length - position);
-			System.arraycopy(current, position, buffer, offset, count);
-			position += count;
-			return count;
 		}
 
 		/**

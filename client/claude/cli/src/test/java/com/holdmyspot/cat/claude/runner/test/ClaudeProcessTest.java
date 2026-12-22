@@ -18,6 +18,7 @@ import com.holdmyspot.cat.common.runner.fakes.test.TestHarnessRunnerScope;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -1115,7 +1116,8 @@ public final class ClaudeProcessTest
 	}
 
 	/**
-	 * Verifies an incomplete turn remains pending after child stdout EOF until the child exits with status 37.
+	 * Verifies that the runner sees child stdout EOF while the child runs, and that the incomplete turn then remains
+	 * pending until the child exits with status 37.
 	 *
 	 * @throws IOException            if the turn fails
 	 * @throws InterruptedException   if waiting for the turn is interrupted
@@ -1141,6 +1143,8 @@ public final class ClaudeProcessTest
 							process.sendTurn("Launch a background child.", _ -> {}));
 						requireThat(turnSubmitted.await(5, TimeUnit.SECONDS), "turnSubmitted").isTrue();
 						claude.closeOutput();
+						// The runner waits for the child's exit only once it has seen the output end
+						requireThat(claude.awaitExitWait(Duration.ofSeconds(5)), "exitAwaited").isTrue();
 						expectThrows(TimeoutException.class, () -> turn.get(100, TimeUnit.MILLISECONDS));
 						requireThat(claude.isAlive(), "childAliveAfterOutputEnds").isTrue();
 						claude.exit();
@@ -1160,6 +1164,142 @@ public final class ClaudeProcessTest
 					claude.exit();
 				}
 			}
+		}
+	}
+
+	/**
+	 * Verifies that a turn fails when Claude closes its standard output and standard error but does not exit.
+	 *
+	 * @throws IOException            if the process cannot be closed
+	 * @throws InterruptedException   if waiting for the turn is interrupted
+	 * @throws TimeoutException       if the turn does not finish
+	 */
+	@Test(timeOut = 10_000)
+	public void failsTurnOnClosedOutput() throws IOException, InterruptedException,
+		TimeoutException
+	{
+		CountDownLatch turnSubmitted = new CountDownLatch(1);
+		try (ExecutorService executor = Executors.newSingleThreadExecutor();
+			FakeHarnessCli claude = new FakeHarnessCli(_ -> turnSubmitted.countDown()))
+		{
+			// The runner's wait for the exit reports at once that its limit passed
+			claude.outlastTimedWaits();
+			try (ClaudeProcess process = new ClaudeProcess(new TestHarnessRunnerScope(), claude))
+			{
+				try
+				{
+					Future<HarnessProcessResult> turn = executor.submit(() -> process.sendTurn("Reply."));
+					requireThat(turnSubmitted.await(5, TimeUnit.SECONDS), "turnSubmitted").isTrue();
+					claude.closeOutput();
+					claude.closeError();
+
+					ExecutionException failure = expectThrows(ExecutionException.class,
+						() -> turn.get(5, TimeUnit.SECONDS));
+
+					requireThat(failure.getCause().getMessage(), "message").isEqualTo(
+						"Claude closed its output but did not exit within 10 seconds");
+				}
+				finally
+				{
+					claude.exit();
+				}
+			}
+		}
+	}
+
+	/**
+	 * Verifies that neither a turn nor closing the session waits for a process that holds Claude's standard output open
+	 * after Claude exited.
+	 *
+	 * @throws IOException            if the process cannot be closed
+	 * @throws InterruptedException   if waiting for the turn is interrupted
+	 * @throws ExecutionException     if the turn fails
+	 * @throws TimeoutException       if the turn does not finish
+	 */
+	@Test(timeOut = 10_000)
+	public void endsTurnWhileExitedOutputIsHeld() throws IOException, InterruptedException, ExecutionException,
+		TimeoutException
+	{
+		CountDownLatch turnSubmitted = new CountDownLatch(1);
+		try (ExecutorService executor = Executors.newSingleThreadExecutor();
+			FakeHarnessCli claude = new FakeHarnessCli(_ -> turnSubmitted.countDown(), 37))
+		{
+			claude.holdPipesAfterExit();
+			try (ClaudeProcess process = new ClaudeProcess(new TestHarnessRunnerScope(), claude))
+			{
+				try
+				{
+					Future<HarnessProcessResult> turn = executor.submit(() -> process.sendTurn("Reply."));
+					requireThat(turnSubmitted.await(5, TimeUnit.SECONDS), "turnSubmitted").isTrue();
+					claude.exit();
+
+					requireThat(turn.get(5, TimeUnit.SECONDS).exitCode(), "exitCode").isEqualTo(37);
+				}
+				finally
+				{
+					claude.releasePipes();
+				}
+			}
+		}
+	}
+
+	/**
+	 * Verifies that closing the session while a turn is being read keeps the output that Claude printed before it
+	 * exited, even when the thread that reads it has not read it yet.
+	 *
+	 * @throws IOException            if the process cannot be closed
+	 * @throws InterruptedException   if waiting for a thread is interrupted
+	 * @throws ExecutionException     if the turn fails
+	 * @throws TimeoutException       if the turn does not finish
+	 */
+	@Test(timeOut = 10_000)
+	public void closeKeepsOutputNotReadYet() throws IOException, InterruptedException, ExecutionException,
+		TimeoutException
+	{
+		CountDownLatch turnSubmitted = new CountDownLatch(1);
+		try (ExecutorService executor = Executors.newSingleThreadExecutor();
+			FakeHarnessCli claude = new FakeHarnessCli(_ -> turnSubmitted.countDown()))
+		{
+			claude.stallReads();
+			try (ClaudeProcess process = new ClaudeProcess(new TestHarnessRunnerScope(), claude))
+			{
+				Thread closer = Thread.ofPlatform().unstarted(() -> closeSession(process));
+				try
+				{
+					Future<HarnessProcessResult> turn = executor.submit(() -> process.sendTurn("Reply TWO."));
+					requireThat(turnSubmitted.await(5, TimeUnit.SECONDS), "turnSubmitted").isTrue();
+					claude.emit(STATE_RUNNING, INIT, MESSAGE_START, SECOND_REPLY, SECOND_RESULT, STATE_IDLE);
+					claude.exit();
+					closer.start();
+					// A close that does not wait for the output returns within this time, discarding the output
+					closer.join(Duration.ofMillis(50));
+					claude.resumeReads();
+
+					requireThat(turn.get(5, TimeUnit.SECONDS).assistantResponse(), "assistantResponse").isEqualTo("TWO");
+					closer.join();
+				}
+				finally
+				{
+					claude.resumeReads();
+				}
+			}
+		}
+	}
+
+	/**
+	 * Closes a session on a thread of its own, as a caller that stops the session while a turn is read does.
+	 *
+	 * @param process the session
+	 */
+	private static void closeSession(ClaudeProcess process)
+	{
+		try
+		{
+			process.close();
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
 		}
 	}
 

@@ -4,14 +4,20 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.claude.runner.ClaudeSessionSandbox.ProbeResult;
 import com.holdmyspot.cat.claude.runner.SandboxProbe;
+import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
+import com.holdmyspot.cat.common.runner.fakes.test.FakeHarnessCli;
+import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -24,6 +30,8 @@ import org.testng.annotations.Test;
  */
 public final class SandboxProbeTest
 {
+	private static final Duration PIPE_CLOSE_LIMIT = Duration.ofSeconds(5);
+
 	/**
 	 * Creates the test.
 	 */
@@ -199,5 +207,87 @@ public final class SandboxProbeTest
 		if (PortableFiles.hasModes(file.getParent()))
 			Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwxr-xr-x"));
 		return file;
+	}
+
+	/**
+	 * Verifies that the probe keeps what a finished program printed although a process outside its process tree still
+	 * holds the pipe open, and that it stops reading the pipe.
+	 *
+	 * @throws IOException          if the process cannot be closed
+	 * @throws InterruptedException if a wait is interrupted
+	 */
+	@Test
+	public void keepsOutputWhilePipeStaysOpen() throws IOException, InterruptedException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			FakeHarnessCli process = new FakeHarnessCli(_ ->
+			{
+			}))
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-sandbox-probe-"));
+			process.holdPipesAfterExit();
+			process.emit("sandbox started");
+			process.exit();
+			try
+			{
+				ProbeResult result = SandboxProbe.run(List.of("probe"), directory, Map.of(),
+					starting(process));
+
+				requireThat(result.exitStatus(), "status").isEqualTo(0);
+				requireThat(result.output(), "output").isEqualTo("sandbox started");
+				requireThat(process.awaitOutputClosed(PIPE_CLOSE_LIMIT), "outputClosed").isTrue();
+			}
+			finally
+			{
+				process.releasePipes();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that the probe stops reading the pipe of a program that does not end in time and cannot be stopped.
+	 *
+	 * @throws IOException          if the process cannot be closed
+	 * @throws InterruptedException if a wait is interrupted
+	 */
+	@Test
+	public void stopsReadingProgramThatSurvivesItsStop() throws IOException, InterruptedException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			FakeHarnessCli process = new FakeHarnessCli(_ ->
+			{
+			}))
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("cat-sandbox-probe-"));
+			process.holdPipesAfterExit();
+			process.keepRunningWhenInputCloses();
+			process.outlastTimedWaits();
+			process.surviveStops();
+			try
+			{
+				ProbeResult result = SandboxProbe.run(List.of("probe"), directory, Map.of(),
+					starting(process));
+
+				requireThat(result.exitStatus(), "status").isEqualTo(ProbeResult.NOT_FINISHED);
+				requireThat(process.awaitOutputClosed(PIPE_CLOSE_LIMIT), "outputClosed").isTrue();
+			}
+			finally
+			{
+				process.releasePipes();
+				process.exit();
+			}
+		}
+	}
+
+	/**
+	 * Returns what starts a given process in place of the program.
+	 *
+	 * @param process the process
+	 * @return the executable-file runner
+	 */
+	private static ExecutableFiles starting(Process process)
+	{
+		return ExecutableFilesSecrets.getExecutableFilesAccess().create(() -> {}, new ManualClock(Instant.EPOCH),
+			_ -> process);
 	}
 }

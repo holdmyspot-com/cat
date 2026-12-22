@@ -23,6 +23,7 @@ import com.holdmyspot.cat.common.WriteProbeResult.Created;
 import com.holdmyspot.cat.common.WriteProbeResult.Refused;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
+import com.holdmyspot.cat.common.runner.fakes.test.FakeHarnessCli;
 import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 import com.holdmyspot.cat.common.test.NpmInstalls;
 import java.io.File;
@@ -54,6 +55,7 @@ import org.testng.annotations.Test;
  */
 public final class CodexWriteTestTest
 {
+	private static final Duration PIPE_CLOSE_LIMIT = Duration.ofSeconds(5);
 	private static final Duration TIMEOUT = Duration.ofSeconds(30);
 	private static final String FIXED_SUFFIX = "0123456789abcdef0123456789abcdef";
 
@@ -804,5 +806,94 @@ public final class CodexWriteTestTest
 			requireThat(session.sandboxRecommendation("exec", "task").orElse(""), "recommendation").
 				contains("CAT cannot tell which one Codex applies here").contains("[windows] sandbox = \"mxc\"");
 		}
+	}
+
+	/**
+	 * The results that a finished command printed count although a process outside its process tree still holds both
+	 * pipes open, and the test stops reading them.
+	 *
+	 * @throws IOException          if the test filesystem cannot be used
+	 * @throws InterruptedException if a wait is interrupted
+	 */
+	@Test
+	public void readsResultsWhilePipesStayOpen() throws IOException, InterruptedException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			FakeHarnessCli process = new FakeHarnessCli(_ ->
+			{
+			}))
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("codex-pipes-")).toRealPath();
+			Path folder = Files.createDirectory(directory.resolve("folder"));
+			Session session = new Session(new Selection.Profile("p"), directory, List.of(), Optional.empty());
+			process.holdPipesAfterExit();
+			try (TestJvmScope scope = new TestJvmScope(Files.createDirectory(directory.resolve("tmp")),
+				starting(process)))
+			{
+				process.emit(printed(scope, new Created(folder.toString(), "x", true)).strip());
+				process.exit();
+
+				Map<Path, Result> answers = writeTest(scope, directory.resolve("codex"), session, TIMEOUT).
+					test(List.of(folder));
+
+				requireThat(answers, "answers").isEqualTo(Map.of(folder, Result.Created.INSTANCE));
+				requireThat(process.awaitOutputClosed(PIPE_CLOSE_LIMIT), "outputClosed").isTrue();
+				requireThat(process.awaitErrorClosed(PIPE_CLOSE_LIMIT), "errorClosed").isTrue();
+			}
+			finally
+			{
+				process.releasePipes();
+			}
+		}
+	}
+
+	/**
+	 * The test stops reading the pipes of a {@code codex} that does not end in time and cannot be stopped.
+	 *
+	 * @throws IOException          if the test filesystem cannot be used
+	 * @throws InterruptedException if a wait is interrupted
+	 */
+	@Test
+	public void stopsReadingCodexThatSurvivesItsStop() throws IOException, InterruptedException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			FakeHarnessCli process = new FakeHarnessCli(_ ->
+			{
+			}))
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("codex-survives-")).toRealPath();
+			Path folder = Files.createDirectory(directory.resolve("folder"));
+			Session session = new Session(new Selection.Profile("p"), directory, List.of(), Optional.empty());
+			process.holdPipesAfterExit();
+			process.keepRunningWhenInputCloses();
+			process.outlastTimedWaits();
+			process.surviveStops();
+			try (TestJvmScope scope = new TestJvmScope(Files.createDirectory(directory.resolve("tmp")),
+				starting(process)))
+			{
+				expectThrows(IOException.class, () -> writeTest(scope, directory.resolve("codex"), session, TIMEOUT).
+					test(List.of(folder)));
+
+				requireThat(process.awaitOutputClosed(PIPE_CLOSE_LIMIT), "outputClosed").isTrue();
+				requireThat(process.awaitErrorClosed(PIPE_CLOSE_LIMIT), "errorClosed").isTrue();
+			}
+			finally
+			{
+				process.releasePipes();
+				process.exit();
+			}
+		}
+	}
+
+	/**
+	 * Returns what starts a given process in place of {@code codex}.
+	 *
+	 * @param process the process
+	 * @return the executable-file runner
+	 */
+	private static ExecutableFiles starting(Process process)
+	{
+		return ExecutableFilesSecrets.getExecutableFilesAccess().create(() -> {}, new ManualClock(Instant.EPOCH),
+			_ -> process);
 	}
 }

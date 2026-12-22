@@ -3,21 +3,27 @@ package com.holdmyspot.cat.common.runner.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.ProcessOutput;
+import com.holdmyspot.cat.common.runner.fakes.test.EscapedWriter;
 import com.holdmyspot.cat.common.runner.fakes.test.FakeHarnessCli;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import org.testng.SkipException;
 import org.testng.annotations.Test;
 
 /**
  * Tests when {@link ProcessOutput} ends. {@link FakeHarnessCli} stands in for a process whose pipe stays open after it
- * exits or while it runs.
+ * exits or while it runs; two tests start a real process, to check the same on a real pipe.
  */
 public final class ProcessOutputTest
 {
@@ -72,6 +78,118 @@ public final class ProcessOutputTest
 	}
 
 	/**
+	 * Verifies that a stream that ends with its pipe ends when a running process closes its output.
+	 *
+	 * @throws IOException if the output cannot be read
+	 */
+	@Test(timeOut = 10_000)
+	public void endsWhenRunningProcessClosesPipe()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		try (FakeHarnessCli process = new FakeHarnessCli(_ ->
+		{
+		}))
+		{
+			process.emit("written");
+			process.closeOutput();
+			try (ProcessOutput output = ProcessOutput.endingWithPipe(process, process.getInputStream()))
+			{
+				requireThat(readToEnd(output), "output").isEqualTo("written\n");
+				requireThat(process.isAlive(), "process.isAlive()").isTrue();
+			}
+			finally
+			{
+				process.exit();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a stream that was waiting in a read when the process exited ends although another process holds
+	 * the pipe open and writes nothing, and that closing it does not wait either.
+	 *
+	 * @throws IOException          if the stream cannot be read or closed
+	 * @throws InterruptedException if a wait is interrupted
+	 * @throws ExecutionException   if the read fails
+	 * @throws TimeoutException     if the read does not end
+	 */
+	@Test(timeOut = 10_000)
+	public void endsAfterExitWhilePipeIsHeld()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		try (FakeHarnessCli process = new FakeHarnessCli(_ ->
+		{
+		}))
+		{
+			process.holdPipesAfterExit();
+			process.emit("written");
+			try (ProcessOutput output = ProcessOutput.endingWithPipe(process, process.getInputStream()))
+			{
+				byte[] first = output.readNBytes("written\n".length());
+				FutureTask<Integer> read = new FutureTask<>(output::read);
+				Thread.ofVirtual().start(read);
+				process.exit();
+
+				requireThat(new String(first, UTF_8), "first").isEqualTo("written\n");
+				requireThat(read.get(READ_LIMIT.toMillis(), TimeUnit.MILLISECONDS), "read").isEqualTo(-1);
+			}
+			finally
+			{
+				process.releasePipes();
+			}
+		}
+	}
+
+	/**
+	 * Verifies on a real pipe that a stream that ends with its pipe delivers the output of a process that closes it and
+	 * keeps running.
+	 *
+	 * @throws IOException if the process cannot be started or read
+	 */
+	@Test(timeOut = 10_000)
+	public void seesRealProcessCloseItsOutput()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("Needs a POSIX shell");
+		Process process = new ProcessBuilder("sh", "-c", "printf written; exec >&-; exec sleep 30").start();
+		try (ProcessOutput output = ProcessOutput.endingWithPipe(process, process.getInputStream()))
+		{
+			requireThat(readToEnd(output), "output").isEqualTo("written");
+			requireThat(process.isAlive(), "process.isAlive()").isTrue();
+		}
+		finally
+		{
+			process.destroyForcibly();
+		}
+	}
+
+	/**
+	 * Verifies on a real pipe that a stream that ends with its pipe ends, and closes without waiting, after its process
+	 * exited while a process outside its process tree holds the pipe open.
+	 *
+	 * @throws IOException if a fixture cannot be written or the process cannot be started or read
+	 */
+	@Test(timeOut = 8_000)
+	public void endsWhileRealEscapeeHoldsPipe() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path writer = cleanup.add(Files.createTempDirectory("cat-process-output-"));
+			try (Process process = new ProcessBuilder("sh", "-c",
+				EscapedWriter.start(1, writer) + "; sleep 0.1; printf written").start())
+			{
+				try (ProcessOutput output = ProcessOutput.endingWithPipe(process, process.getInputStream()))
+				{
+					requireThat(new String(output.readAllBytes(), UTF_8), "output").isEqualTo("written");
+				}
+				// Lets the writer end
+				EscapedWriter.foundPipeClosed(writer);
+			}
+		}
+	}
+
+	/**
 	 * Verifies that closing the stream ends a read that waits for output.
 	 *
 	 * @throws IOException          if the stream cannot be closed
@@ -90,6 +208,10 @@ public final class ProcessOutputTest
 			{
 				FutureTask<Integer> read = new FutureTask<>(output::read);
 				Thread reader = Thread.ofVirtual().start(read);
+				// The read is waiting for output once its thread waits with a time limit
+				while (reader.getState() != Thread.State.TIMED_WAITING && reader.isAlive())
+					Thread.yield();
+				requireThat(read.isDone(), "readDone").isFalse();
 
 				closeWhileRead(output);
 
@@ -97,6 +219,23 @@ public final class ProcessOutputTest
 				reader.join();
 			}
 		}
+	}
+
+	/**
+	 * Reads a stream to its end, failing instead of waiting if it does not end.
+	 *
+	 * @param output the stream
+	 * @return what it delivered
+	 * @throws InterruptedException if the wait for the read is interrupted
+	 * @throws ExecutionException   if the read fails
+	 * @throws TimeoutException     if the stream does not end
+	 */
+	private static String readToEnd(ProcessOutput output)
+		throws InterruptedException, ExecutionException, TimeoutException
+	{
+		FutureTask<byte[]> read = new FutureTask<>(output::readAllBytes);
+		Thread.ofVirtual().start(read);
+		return new String(read.get(READ_LIMIT.toMillis(), TimeUnit.MILLISECONDS), UTF_8);
 	}
 
 	/**
@@ -108,5 +247,45 @@ public final class ProcessOutputTest
 	private static void closeWhileRead(ProcessOutput output) throws IOException
 	{
 		output.close();
+	}
+
+	/**
+	 * Verifies that neither a read nor closing the stream waits for the JDK's drain of the pipe at process exit, which
+	 * does not end while a process outside the process tree never stops writing.
+	 *
+	 * @throws IOException          if the stream cannot be closed
+	 * @throws InterruptedException if the wait for the read is interrupted
+	 * @throws ExecutionException   if the read fails
+	 * @throws TimeoutException     if the read or the close does not end
+	 */
+	@Test(timeOut = 10_000)
+	public void endsWhileDrainHoldsStream()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		try (FakeHarnessCli process = new FakeHarnessCli(_ ->
+		{
+		}))
+		{
+			process.holdPipesAfterExit();
+			process.drainForeverAfterExit();
+			process.exit();
+			try
+			{
+				FutureTask<Integer> read = new FutureTask<>(() ->
+				{
+					try (ProcessOutput output = new ProcessOutput(process, process.getInputStream()))
+					{
+						return output.read();
+					}
+				});
+				Thread.ofVirtual().start(read);
+
+				requireThat(read.get(READ_LIMIT.toMillis(), TimeUnit.MILLISECONDS), "read").isEqualTo(-1);
+			}
+			finally
+			{
+				process.releasePipes();
+			}
+		}
 	}
 }
