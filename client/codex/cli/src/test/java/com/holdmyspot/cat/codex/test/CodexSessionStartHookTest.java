@@ -503,8 +503,8 @@ public final class CodexSessionStartHookTest
 
 	/**
 	 * Verifies SessionStart removes the CAT session directory of another session whose marker is older than a day and
-	 * whose transcript the configuration directory no longer holds, and keeps the directory of a session whose transcript
-	 * is archived.
+	 * whose transcript the configuration directory no longer holds, with the kept output that it holds, and keeps the
+	 * directory of a session whose transcript is archived.
 	 *
 	 * @throws IOException if the test filesystem cannot be used
 	 */
@@ -526,6 +526,10 @@ public final class CodexSessionStartHookTest
 			Files.writeString(transcript, "{}\n", UTF_8);
 			Path goneDirectory = writeOldMarker(project, gone, configuration);
 			Path archivedDirectory = writeOldMarker(project, archived, configuration);
+			// Saved output that Codex cut, which only the removal of its session directory deletes
+			Path output = Files.createDirectories(goneDirectory.resolve("temp/run-part-1"));
+			Files.writeString(output.resolve("output.txt"), "a\n", UTF_8);
+			Files.createFile(output.resolve("output.txt.kept"));
 
 			HookResult result = invoke(event(project), Map.of("PLUGIN_ROOT", plugin.toString(), "CODEX_HOME",
 				configuration.toString()), project);

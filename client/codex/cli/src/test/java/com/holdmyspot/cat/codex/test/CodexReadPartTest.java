@@ -515,6 +515,28 @@ public final class CodexReadPartTest
 	}
 
 	/**
+	 * Verifies that the last part of an output that the PostToolUse hook keeps says that the file is kept, not that it
+	 * was deleted.
+	 *
+	 * @throws IOException if the file cannot be written
+	 */
+	@Test
+	public void keptOutputDoesNotClaimDeletion() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = cleanup.add(Files.createTempDirectory("read-part-"));
+			Path file = savedOutput(temporary, "a\n");
+			Files.createFile(Path.of(file + ".kept"));
+
+			Call call = readPart(Map.of("TMPDIR", temporary.toString()), file.toString());
+
+			requireThat(call.status(), "status").isEqualTo(0);
+			requireThat(call.output(), "output").isEqualTo("a\n[End of " + file + ". The file is kept]\n");
+		}
+	}
+
+	/**
 	 * Verifies that a file that holds a NUL byte is refused as binary.
 	 *
 	 * @throws IOException if the file cannot be written

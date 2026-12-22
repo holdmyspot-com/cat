@@ -36,9 +36,10 @@ import java.util.stream.Stream;
  * the line that ends the part; that line says how many of the output's bytes remain and the fewest parts that they
  * take, so that the agent can weigh reading the rest against a narrower command, and names the command that prints
  * the next part. The last part ends with
- * {@code [End of <path>. The file was deleted]}. That line tells the agent not to print the output again: the Codex
- * PostToolUse hook deletes the output once it sees the last part uncut and no part that Codex cut still waits to be
- * read again uncut. A part that more parts follow exits with status 0. The last part exits with the exit status that
+ * {@code [End of <path>. The file was deleted]}, which tells the agent not to print the output again: the Codex
+ * PostToolUse hook deletes the output once it sees the last part uncut. The hook keeps an output whose lines Codex
+ * cut, and the last part of a kept output ends with {@code [End of <path>. The file is kept]} instead. A part that
+ * more parts follow exits with status 0. The last part exits with the exit status that
  * {@code <path>.exit-status} holds, which {@code run-part} saves for the command whose output {@code <path>} holds.
  * {@code read-part} refuses every file that {@code run-part} did not save. It says that a saved output was deleted
  * after its last part was read only when the output's folder holds the hook's record of that deletion,
@@ -243,8 +244,9 @@ public final class CodexReadPart
 			long budget = pageLimit;
 			if (budget == 0)
 				budget = limit(environment);
+			boolean kept = Files.exists(file.resolveSibling(CodexRunPart.SAVED_OUTPUT + CodexRunPart.KEPT_SUFFIX));
 			Part part = new Part(path, shell.command(readPart.toString(), path), budget, count,
-				Files.size(file));
+				Files.size(file), kept);
 			long line = parse(position.group("line"), Long.MAX_VALUE);
 			int column = 1;
 			if (position.group("byte") != null)
@@ -677,8 +679,9 @@ public final class CodexReadPart
 	 * @param limit the number of bytes that a part may take after JSON escaping
 	 * @param count the number of lines of the file
 	 * @param size the number of bytes of the file
+	 * @param kept {@code true} if the PostToolUse hook keeps the file
 	 */
-	private record Part(String path, String command, long limit, long count, long size)
+	private record Part(String path, String command, long limit, long count, long size, boolean kept)
 	{
 		/**
 		 * Returns the budget left after reserving the largest possible page ending.
@@ -690,7 +693,7 @@ public final class CodexReadPart
 		 */
 		static long streamingLimit(String path, String command, long limit)
 		{
-			Part part = new Part(path, command, limit, Long.MAX_VALUE, Long.MAX_VALUE);
+			Part part = new Part(path, command, limit, Long.MAX_VALUE, Long.MAX_VALUE, false);
 			byte[] footer = part.footer(String.valueOf(Long.MAX_VALUE), 0, false);
 			byte[] closing = part.closing();
 			return limit - Math.max(shownLength(footer, 0, footer.length), shownLength(closing, 0, closing.length));
@@ -873,7 +876,10 @@ public final class CodexReadPart
 		 */
 		private byte[] closing()
 		{
-			return ("[End of " + path + ". The file was deleted]\n").getBytes(UTF_8);
+			String fate = "was deleted";
+			if (kept)
+				fate = "is kept";
+			return ("[End of " + path + ". The file " + fate + "]\n").getBytes(UTF_8);
 		}
 
 		/**
