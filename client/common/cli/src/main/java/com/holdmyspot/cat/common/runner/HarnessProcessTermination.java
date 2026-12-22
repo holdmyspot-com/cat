@@ -2,7 +2,12 @@ package com.holdmyspot.cat.common.runner;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -16,19 +21,24 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 public final class HarnessProcessTermination
 {
 	private static final Duration GRACEFUL_TERMINATION_TIMEOUT = Duration.ofSeconds(5);
+	/**
+	 * The longest wait for a process that was stopped forcibly to exit.
+	 */
+	private static final Duration FORCED_EXIT_TIMEOUT = Duration.ofSeconds(30);
 
 	/**
-	 * Stops the process tree before its runner publishes a terminal result.
+	 * Stops the process tree before its runner publishes a terminal result. The processes are asked to stop, those that
+	 * remain are stopped forcibly, and the method returns once each of them has exited, so that none of them still holds
+	 * its working directory or a file open.
 	 *
-	 * @param process the live harness process
-	 *
+	 * @param process     the live harness process
 	 * @param harnessName the harness name for diagnostics
-	 *
-	 * @throws IOException if interruption prevents termination from being confirmed
+	 * @throws IOException if interruption prevents termination from being confirmed, or a process does not exit after it
+	 *                     is stopped forcibly
 	 */
 	public static void terminate(Process process, String harnessName) throws IOException
 	{
-		List<ProcessHandle> descendants = process.toHandle().descendants().toList();
+		List<ProcessHandle> descendants = new ArrayList<>(process.toHandle().descendants().toList());
 		descendants.forEach(ProcessHandle::destroy);
 		if (process.isAlive())
 			process.destroy();
@@ -36,18 +46,20 @@ public final class HarnessProcessTermination
 		{
 			if (!process.waitFor(GRACEFUL_TERMINATION_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS))
 			{
-				process.toHandle().descendants().forEach(ProcessHandle::destroyForcibly);
+				// Listed while the process runs, because Linux and macOS give its children another parent once it exits
+				List<ProcessHandle> remaining = process.toHandle().descendants().toList();
+				remaining.forEach(ProcessHandle::destroyForcibly);
+				descendants.addAll(remaining);
 				process.destroyForcibly();
 				process.waitFor();
 			}
-			descendants.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
-			process.toHandle().descendants().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
 		}
 		catch (InterruptedException e)
 		{
 			Thread.currentThread().interrupt();
 			throw new IOException("Interrupted while waiting for " + harnessName + " and its descendants to exit", e);
 		}
+		stopDescendants(process, descendants, harnessName);
 	}
 
 	/**
@@ -106,6 +118,75 @@ public final class HarnessProcessTermination
 		process.toHandle().descendants().forEach(ProcessHandle::destroyForcibly);
 		if (process.isAlive())
 			process.destroyForcibly();
+	}
+
+	/**
+	 * Stops a process tree at once, without asking its processes to stop first, and returns once each of its processes
+	 * has exited. An interrupted thread waits for the exits too, and stays interrupted.
+	 *
+	 * @param process the process whose tree is stopped
+	 * @param name    what the process is, for diagnostics
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if a process does not exit after it is stopped
+	 */
+	public static void terminateForcibly(Process process, String name) throws IOException
+	{
+		requireThat(process, "process").isNotNull();
+		requireThat(name, "name").isNotNull();
+		// Listed while the process runs, because Linux and macOS give its children another parent once it exits
+		List<ProcessHandle> descendants = process.toHandle().descendants().toList();
+		// The process first, so that it cannot react to the end of a child by starting another
+		process.destroyForcibly();
+		descendants.forEach(ProcessHandle::destroyForcibly);
+		awaitForcedExit(process.onExit(), name);
+		stopDescendants(process, descendants, name);
+	}
+
+	/**
+	 * Stops forcibly what remains of the tree of a process that has exited, and returns once each of those processes has
+	 * exited.
+	 *
+	 * @param process the process that has exited
+	 * @param listed  the descendants that were listed while the process ran
+	 * @param name    what the process is, for diagnostics
+	 * @throws IOException if a process does not exit
+	 */
+	private static void stopDescendants(Process process, List<ProcessHandle> listed, String name) throws IOException
+	{
+		Set<ProcessHandle> remaining = new LinkedHashSet<>(listed);
+		// Windows keeps an exited process's ID as the parent ID of its children, so this also finds a child that the
+		// process started after its descendants were listed
+		process.toHandle().descendants().forEach(remaining::add);
+		for (ProcessHandle descendant : List.copyOf(remaining))
+		{
+			// The ID of a process that has exited may belong to another one, whose children are not part of this tree
+			if (descendant.isAlive())
+				descendant.descendants().forEach(remaining::add);
+		}
+		remaining.forEach(ProcessHandle::destroyForcibly);
+		// A process exits some time after it is stopped, and until then it holds its working directory and files open
+		awaitForcedExit(CompletableFuture.allOf(remaining.stream().map(ProcessHandle::onExit).
+			toArray(CompletableFuture<?>[]::new)), name);
+	}
+
+	/**
+	 * Waits for processes that were stopped forcibly to exit, however the waiting thread is interrupted.
+	 *
+	 * @param exit completes once the processes have exited
+	 * @param name what the process whose tree is stopped is, for diagnostics
+	 * @throws IOException if they do not exit within {@link #FORCED_EXIT_TIMEOUT}
+	 */
+	private static void awaitForcedExit(CompletableFuture<?> exit, String name) throws IOException
+	{
+		try
+		{
+			exit.orTimeout(FORCED_EXIT_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS).join();
+		}
+		catch (CompletionException e)
+		{
+			throw new IOException(name + ", or a process that it started, did not exit within " +
+				FORCED_EXIT_TIMEOUT.toSeconds() + " seconds of being stopped", e);
+		}
 	}
 
 	/**

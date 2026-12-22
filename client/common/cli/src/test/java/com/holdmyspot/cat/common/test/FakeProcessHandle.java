@@ -8,7 +8,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongFunction;
 import java.util.stream.Stream;
 
@@ -61,6 +63,8 @@ public final class FakeProcessHandle implements ProcessHandle, ProcessHandle.Inf
 	 */
 	private final CountDownLatch ended;
 	private final List<FakeProcessHandle> children;
+	private final AtomicReference<FakeProcessHandle> startedWhenStopped = new AtomicReference<>();
+	private volatile boolean exitsWhenAwaited;
 
 	/**
 	 * Indicates whether the terminator asked this process to stop, without distinguishing the stopping mechanism.
@@ -100,7 +104,34 @@ public final class FakeProcessHandle implements ProcessHandle, ProcessHandle.Inf
 		this.pid = pid;
 		this.start = start;
 		this.ended = ended;
-		this.children = List.of(children);
+		this.children = new CopyOnWriteArrayList<>(List.of(children));
+	}
+
+	/**
+	 * Makes a request to stop this process end it only once something waits for its exit, as an operating system ends
+	 * a process some time after the request.
+	 *
+	 * @return this
+	 */
+	public FakeProcessHandle exitingWhenAwaited()
+	{
+		exitsWhenAwaited = true;
+		return this;
+	}
+
+	/**
+	 * Makes this process start a child when it is first asked to stop, as a process does that starts one between the
+	 * listing of its children and its end.
+	 *
+	 * @param child the child
+	 * @return this
+	 * @throws NullPointerException if {@code child} is null
+	 */
+	public FakeProcessHandle startingWhenStopped(FakeProcessHandle child)
+	{
+		requireThat(child, "child").isNotNull();
+		startedWhenStopped.set(child);
+		return this;
 	}
 
 	/**
@@ -152,16 +183,28 @@ public final class FakeProcessHandle implements ProcessHandle, ProcessHandle.Inf
 	@Override
 	public boolean destroy()
 	{
-		stopRequested = true;
-		ended.countDown();
-		return true;
+		return stop();
 	}
 
 	@Override
 	public boolean destroyForcibly()
 	{
+		return stop();
+	}
+
+	/**
+	 * Records a request to stop and, unless the process ends only once it is awaited, ends the process.
+	 *
+	 * @return {@code true}
+	 */
+	private boolean stop()
+	{
 		stopRequested = true;
-		ended.countDown();
+		FakeProcessHandle child = startedWhenStopped.getAndSet(null);
+		if (child != null)
+			children.add(child);
+		if (!exitsWhenAwaited)
+			ended.countDown();
 		return true;
 	}
 
@@ -198,6 +241,8 @@ public final class FakeProcessHandle implements ProcessHandle, ProcessHandle.Inf
 	@Override
 	public CompletableFuture<ProcessHandle> onExit()
 	{
+		if (exitsWhenAwaited && stopRequested)
+			ended.countDown();
 		if (!isAlive())
 			return CompletableFuture.completedFuture(this);
 		return CompletableFuture.supplyAsync(() ->

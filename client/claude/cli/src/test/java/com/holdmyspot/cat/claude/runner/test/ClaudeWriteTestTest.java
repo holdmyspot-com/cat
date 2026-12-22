@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.WritabilityProbe.Result;
 import com.holdmyspot.cat.common.WriteProbeCommand;
 import com.holdmyspot.cat.common.WriteProbeResult;
+import com.holdmyspot.cat.common.fakes.test.ExecutableScripts;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
@@ -21,7 +22,6 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -584,16 +584,17 @@ public final class ClaudeWriteTestTest
 			Path arguments = fixture.root().resolve("arguments.txt");
 			Path input = fixture.root().resolve("input.txt");
 			Path launcher = Files.createDirectory(fixture.root().resolve("bin")).resolve("write-probe");
-			Files.writeString(launcher, "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + arguments + "'\ncat > '" + input + "'\n",
-				UTF_8);
-			Files.setPosixFilePermissions(launcher, PosixFilePermissions.fromString("rwxr-xr-x"));
+			// The shell runs the script, so nothing retries a start that Linux refuses because a process that another
+			// test forked still holds the script open
+			ExecutableScripts.write(launcher,
+				"#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + arguments + "'\ncat > '" + input + "'\n");
 			String command = ClaudeWriteProbe.command(launcher, List.of(first, second));
 
 			Process shell = new ProcessBuilder("sh", "-c", command).redirectErrorStream(true).start();
-			shell.getInputStream().readAllBytes();
+			String shellOutput = new String(shell.getInputStream().readAllBytes(), UTF_8);
 			int exit = shell.waitFor();
 
-			requireThat(exit, "exit").isEqualTo(0);
+			requireThat(exit, "exit").withContext(shellOutput, "shellOutput").isEqualTo(0);
 			requireThat(Files.readString(arguments, UTF_8), "arguments").isEqualTo("--stdin\n");
 			requireThat(Files.readString(input, UTF_8), "input").isEqualTo(first + "\n" + second + "\n");
 			ByteArrayOutputStream output = new ByteArrayOutputStream();

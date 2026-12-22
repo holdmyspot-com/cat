@@ -5,6 +5,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.CommandLineArguments;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.runner.HarnessProcessTermination;
 import com.holdmyspot.cat.common.runner.SecretFile;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import java.io.IOException;
@@ -766,8 +767,27 @@ public final class CodexLoginService implements AutoCloseable
 		}
 		finally
 		{
-			process.descendants().forEach(ProcessHandle::destroyForcibly);
-			process.destroyForcibly();
+			stop(process, described);
+		}
+	}
+
+	/**
+	 * Stops a token command and what it started, and returns once they have exited, so that none of them still holds the
+	 * command's working directory.
+	 *
+	 * @param process   the command's process
+	 * @param described what the command is, for the refusal
+	 * @throws LoginRefusal if the command cannot be stopped
+	 */
+	private static void stop(Process process, String described) throws LoginRefusal
+	{
+		try
+		{
+			HarnessProcessTermination.terminateForcibly(process, described);
+		}
+		catch (IOException e)
+		{
+			throw new LoginRefusal(e.getMessage(), e);
 		}
 	}
 

@@ -43,6 +43,46 @@ public final class HarnessProcessTerminationTest
 	}
 
 	/**
+	 * Verifies that ending a nested session returns only once its children and grandchildren have exited, not merely
+	 * once they were asked to stop: until then, a child keeps its working directory open, which on Windows cannot be
+	 * deleted.
+	 *
+	 * @throws IOException if termination fails
+	 */
+	@Test
+	public void terminateWaitsForDescendants() throws IOException
+	{
+		FakeProcessHandle grandchild = new FakeProcessHandle(3, "1", true).exitingWhenAwaited();
+		FakeProcessHandle child = new FakeProcessHandle(2, "1", true, grandchild).exitingWhenAwaited();
+		FakeProcessHandle parent = new FakeProcessHandle(1, "1", true, child);
+
+		HarnessProcessTermination.terminate(new FakeProcess(parent), "harness");
+
+		requireThat(child.isAlive(), "child.alive").isFalse();
+		requireThat(grandchild.isAlive(), "grandchild.alive").isFalse();
+	}
+
+	/**
+	 * Verifies that a forced stop returns only once the process's children have exited, including one that the process
+	 * started after its children were first listed.
+	 *
+	 * @throws IOException if termination fails
+	 */
+	@Test
+	public void forcedStopWaitsForDescendants() throws IOException
+	{
+		FakeProcessHandle child = new FakeProcessHandle(2, "1", true).exitingWhenAwaited();
+		FakeProcessHandle late = new FakeProcessHandle(3, "1", true).exitingWhenAwaited();
+		FakeProcessHandle parent = new FakeProcessHandle(1, "1", true, child).startingWhenStopped(late);
+
+		HarnessProcessTermination.terminateForcibly(new FakeProcess(parent), "harness");
+
+		requireThat(parent.isAlive(), "parent.alive").isFalse();
+		requireThat(child.isAlive(), "child.alive").isFalse();
+		requireThat(late.isAlive(), "late.alive").isFalse();
+	}
+
+	/**
 	 * Verifies that shutdown stops the nested session's process, children and grandchildren.
 	 */
 	@Test
