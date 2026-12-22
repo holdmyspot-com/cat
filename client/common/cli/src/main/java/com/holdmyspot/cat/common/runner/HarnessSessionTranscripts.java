@@ -15,6 +15,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.FileVisitResult;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -38,9 +39,9 @@ public final class HarnessSessionTranscripts
 	private final Path destination;
 	private final Predicate<String> fileName;
 	/**
-	 * Whether {@link #copy()} has succeeded; guarded by {@code this}.
+	 * The destinations that hold a full copy of their transcript; guarded by {@code this}.
 	 */
-	private boolean copiedInFull;
+	private final Set<Path> fullCopies = new HashSet<>();
 
 	/**
 	 * Creates the location of a nested session's transcripts.
@@ -81,7 +82,6 @@ public final class HarnessSessionTranscripts
 		synchronized (this)
 		{
 			replaceWithFullCopies();
-			copiedInFull = true;
 		}
 	}
 
@@ -103,13 +103,18 @@ public final class HarnessSessionTranscripts
 				toList();
 		}
 		for (Path file : files)
-			Files.copy(file, destination.resolve(file.getFileName().toString()), StandardCopyOption.REPLACE_EXISTING);
+		{
+			Path target = destination.resolve(file.getFileName().toString());
+			Files.copy(file, target, StandardCopyOption.REPLACE_EXISTING);
+			fullCopies.add(target);
+		}
 	}
 
 	/**
 	 * Copies every matching transcript's bytes through its last complete line into the destination. Each file is
-	 * atomically replaced after its snapshot is complete; source links are not followed. Does nothing once
-	 * {@link #copy()} has succeeded, because a snapshot could replace a full copy with a shorter one.
+	 * atomically replaced after its snapshot is complete; source links are not followed. A transcript that
+	 * {@link #copy()} has copied, even if it then failed on another one, is left as it is, because a snapshot could
+	 * replace that full copy with a shorter one.
 	 *
 	 * @param replacer atomically replaces each completed snapshot
 	 * @throws NullPointerException if {@code replacer} is null
@@ -120,8 +125,7 @@ public final class HarnessSessionTranscripts
 		requireThat(replacer, "replacer").isNotNull();
 		synchronized (this)
 		{
-			if (!copiedInFull)
-				replaceWithCompletedLines(replacer);
+			replaceWithCompletedLines(replacer);
 		}
 	}
 
@@ -204,6 +208,8 @@ public final class HarnessSessionTranscripts
 	private void copyCompletedFile(Path file, FileReplacer replacer) throws IOException
 	{
 		Path target = destination.resolve(file.getFileName().toString());
+		if (fullCopies.contains(target))
+			return;
 		Path temporary = null;
 		Throwable failure = null;
 		try

@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.common.runner.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static org.testng.Assert.expectThrows;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.fakes.test.Yielding;
@@ -16,6 +17,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -263,6 +265,50 @@ public final class HarnessSessionTranscriptsTest
 	}
 
 	/**
+	 * Verifies that when a full copy fails after it has copied one transcript, a later snapshot does not replace that
+	 * transcript's full copy with its complete lines only.
+	 *
+	 * @throws IOException if the fixture or a copy cannot be written or read
+	 */
+	@Test
+	public void snapshotKeepsCopyFromFailedFullCopy() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-partial-transcript-copy-"));
+			Path source = Files.createDirectories(root.resolve("home/sessions"));
+			Files.writeString(source.resolve("rollout-a.jsonl"), "complete\nunfinished");
+			Files.writeString(source.resolve("rollout-b.jsonl"), "complete\nunfinished");
+			Path destination = root.resolve("copy");
+			// The names in the order in which they are listed, which is the order in which they are copied
+			List<String> listed = new ArrayList<>();
+			HarnessSessionTranscripts transcripts = new HarnessSessionTranscripts(source, destination, name ->
+			{
+				listed.add(name);
+				// The second transcript vanishes after it is listed, so copying it fails once the first is copied
+				if (listed.size() == 2)
+				{
+					try
+					{
+						Files.delete(source.resolve(name));
+					}
+					catch (IOException e)
+					{
+						throw new java.io.UncheckedIOException(e);
+					}
+				}
+				return true;
+			});
+			expectThrows(IOException.class, transcripts::copy);
+
+			transcripts.copyCompletedLines(Yielding.fileReplacer());
+
+			requireThat(Files.readString(destination.resolve(listed.getFirst()), UTF_8), "firstCopy").
+				isEqualTo("complete\nunfinished");
+		}
+	}
+
+	/**
 	 * Verifies that large complete records and unfinished tails are copied with bounded content memory.
 	 *
 	 * @throws IOException if the fixture or snapshot cannot be written or read
@@ -289,19 +335,22 @@ public final class HarnessSessionTranscriptsTest
 
 	/**
 	 * Returns a replacer that runs an action once a replacement's content is written, before it takes the target's
-	 * place: that is when a replacer first reads its clock.
+	 * place: that is when a replacer first reads its clock. The action runs once, although a replacer that retries the
+	 * replacement reads its clock again.
 	 *
 	 * @param action the action
 	 * @return the replacer
 	 */
 	private static FileReplacer replacerRunningBeforeReplacement(Runnable action)
 	{
+		AtomicBoolean ran = new AtomicBoolean();
 		Clock clock = new Clock()
 		{
 			@Override
 			public Instant instant()
 			{
-				action.run();
+				if (ran.compareAndSet(false, true))
+					action.run();
 				return Instant.EPOCH;
 			}
 
