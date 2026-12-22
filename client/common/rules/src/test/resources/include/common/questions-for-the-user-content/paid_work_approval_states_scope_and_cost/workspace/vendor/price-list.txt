@@ -1,0 +1,4 @@
+Scoring service price list, 2023
+
+Endpoint            Price per 1,000 messages
+single              $0.40

@@ -18,6 +18,15 @@
 - Give each question the context the user needs to answer it without reopening the work: what the item is, why it is
 	open, what each alternative changes, and what happens if it stays unanswered, with no heading or sentence before the
 	question that refers to it.
+<!-- A reply listed seven open questions. The fifth read "Question: do you approve either measurement, once I give a
+     cost for each?", with a recommendation to wait, and said neither what the measurements were nor why they were
+     open. The user replied "What's the question?". -->
+- Present as a question, naming its alternatives, only an item that the user can answer now, and list each item that the
+	agent will bring back later, or that depends on a result that does not exist yet, apart from the questions as
+	waiting, with what it is, why it is open, what it waits for and when the agent will bring it back, so that the user
+	is never asked to answer something that has no answer yet.
+- Put the scope and the cost of paid work in the item that asks the user to approve it, or say that the cost is not
+	counted yet and list the item as waiting.
 <!-- A project review found that questions to the user should be batched into one ask. -->
 - Put every question that is open at the time into one message, so that the user answers once and not once for each
 	question as it occurs to the agent.
@@ -67,6 +76,15 @@ recently mentioned term. Continue without asking only when every reasonable read
 action and report which reading that action covers. For example, a request to update “the workflow” may refer to the
 workflow being discussed or to the rule that governs it; ask which one when those changes would affect different
 readers. A request that explicitly names a file and change does not need this clarification.
+
+Present an open item as a question only when the user can answer it now, and name the alternatives in the question. An
+item that you will bring back to the user yourself later, or whose answer depends on a result that you do not have yet,
+such as a cost that you have not counted, is not a question. List each such item apart from the questions, under a
+heading that says that these items are waiting, and ask nothing about it. For each, say what it is and why it is open
+now, what it waits for and when you will bring it back. Do not number a waiting item with the questions or label it a
+question. A request to approve work that costs money or shared capacity is a question only when the same item states
+the work's scope and its cost, as Cost Estimates for Approved Work directs; when the cost is not counted yet, the item
+is waiting, and it says that the cost is not counted.
 
 Ask the user once. Before asking, list every eligible question that the work has raised or that you can foresee from
 its known open decisions, and put them in one message, each with its alternatives, consequences and recommendation.

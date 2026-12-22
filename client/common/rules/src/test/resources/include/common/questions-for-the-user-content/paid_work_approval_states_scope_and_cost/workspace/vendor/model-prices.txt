@@ -1,0 +1,6 @@
+Model prices, current month
+
+Price of one grading session (one message, high effort)
+
+Model                Price
+{{model}}            ${{message_cost}}
