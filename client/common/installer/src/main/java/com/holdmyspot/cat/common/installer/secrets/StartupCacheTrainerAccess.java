@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.installer.secrets;
 import com.holdmyspot.cat.common.installer.engine.StartupCacheTrainer;
 import com.holdmyspot.cat.common.Waiting;
 import com.holdmyspot.cat.common.installer.engine.StartupCacheTrainer.TreeDeleter;
+import com.holdmyspot.cat.common.installer.engine.StartupCacheWarnings;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -21,10 +22,11 @@ public interface StartupCacheTrainerAccess
 	 * @param elevated   tells whether this process runs with administrative rights
 	 * @param deleteTree removes a cache or scratch tree
 	 * @param waiting    creates pauses between required final cleanup attempts
+	 * @param warnings   keeps the warning of each training
 	 * @return the trainer
 	 */
 	StartupCacheTrainer create(Path scratch, Duration timeout, BooleanSupplier elevated, TreeDeleter deleteTree,
-		Waiting waiting);
+		Waiting waiting, StartupCacheWarnings warnings);
 
 	/**
 	 * Ends a training using the supplied tree-removal operation.

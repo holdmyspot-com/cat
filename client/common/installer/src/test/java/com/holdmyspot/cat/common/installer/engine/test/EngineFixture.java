@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.installation.HarnessInstallation;
 import com.holdmyspot.cat.common.installation.PluginVersion;
 import com.holdmyspot.cat.common.installer.engine.InstallEnvironment;
 import com.holdmyspot.cat.common.installer.engine.InstallRequest;
+import com.holdmyspot.cat.common.installer.engine.StartupCacheWarnings;
 import com.holdmyspot.cat.common.installer.engine.Preparation;
 import com.holdmyspot.cat.common.installer.engine.ReleaseSource;
 import com.holdmyspot.cat.common.installer.engine.UpdateEngine;
@@ -397,7 +398,7 @@ final class EngineFixture
 		BooleanSupplier elevation) throws TrustException
 	{
 		return new UpdateEngine(data(), catalog.policy(home, MINIMUM), source, provider, platform, clock, waiting,
-			lockWait, elevation, migrations, probe);
+			lockWait, elevation, new StartupCacheWarnings(), migrations, probe);
 	}
 
 	/**

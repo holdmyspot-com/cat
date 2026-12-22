@@ -143,6 +143,19 @@ public final class StartupCacheReport
 	public Optional<String> warning(Path log)
 	{
 		requireThat(log, "log").isNotNull();
+		Optional<String> warning = warningWithoutLog();
+		if (logMissing)
+			return warning;
+		return warning.map(text -> text + " The log of the training is " + log + ".");
+	}
+
+	/**
+	 * Returns the warning of {@link #warning(Path)} without the sentence that names the log, for a log that is gone.
+	 *
+	 * @return the warning, or empty when nothing was added that is wrong
+	 */
+	Optional<String> warningWithoutLog()
+	{
 		boolean unchecked = checked && !opened;
 		if (lines.isEmpty() && failures.isEmpty() && !unchecked)
 			return Optional.empty();
@@ -159,8 +172,6 @@ public final class StartupCacheReport
 				warning.append("; and more such lines");
 			warning.append('.');
 		}
-		if (!logMissing)
-			warning.append(" The log of the training is ").append(log).append('.');
 		return Optional.of(warning.toString());
 	}
 

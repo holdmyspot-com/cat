@@ -56,7 +56,8 @@ import tools.jackson.databind.JsonNode;
  * launches' output, with Java's log of what it does with the cache, in {@link StartupCache#LOG}, and after it wrote the
  * cache it runs the program once more from it, against scratch folders of its own. The result carries a warning when
  * that output says that something is wrong with the cache, as {@link StartupCacheReport} decides, or when the cache
- * could not be written or checked. A log or a check run that fails does not fail the operation.
+ * could not be written or checked. A log or a check run that fails does not fail the operation. The trainer also gives
+ * each warning to the operation's {@link StartupCacheWarnings}, including the warning of a training that throws.
  * <p>
  * Each launch passes {@link StartupCache#LOGGING_OPTION}, which follows the wrapper's options that switch that logging
  * off. Java logs some messages while it reads an option, before it reads this one, so the plugin's {@code java} wrapper
@@ -83,6 +84,7 @@ public final class StartupCacheTrainer
 	private final BooleanSupplier elevated;
 	private final TreeDeleter deleteTree;
 	private final Waiting waiting;
+	private final StartupCacheWarnings warnings;
 
 	static
 	{
@@ -90,9 +92,9 @@ public final class StartupCacheTrainer
 		{
 			@Override
 			public StartupCacheTrainer create(Path scratch, Duration timeout, BooleanSupplier elevated,
-				TreeDeleter deleteTree, Waiting waiting)
+				TreeDeleter deleteTree, Waiting waiting, StartupCacheWarnings warnings)
 			{
-				return new StartupCacheTrainer(scratch, timeout, elevated, deleteTree, waiting);
+				return new StartupCacheTrainer(scratch, timeout, elevated, deleteTree, waiting, warnings);
 			}
 
 			@Override
@@ -109,17 +111,19 @@ public final class StartupCacheTrainer
 	 *
 	 * @param scratch  the directory below which each training launch gets its scratch folders, which is created when
 	 *                 absent
-	 * @param timeout  the longest time that each of a training's two Java launches may take before it is stopped
+	 * @param timeout  the longest time that each of a training's three Java launches may take before it is stopped
 	 * @param elevated tells whether this process runs with administrative rights, such as
 	 *                 {@link ProcessElevation#isElevated()}
 	 * @param waiting  creates pauses between required final cleanup attempts and between the attempts to start the
 	 *                 plugin's {@code java} wrapper
+	 * @param warnings keeps the warning of each training for the operation that trains
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code timeout} is not positive
 	 */
-	public StartupCacheTrainer(Path scratch, Duration timeout, BooleanSupplier elevated, Waiting waiting)
+	public StartupCacheTrainer(Path scratch, Duration timeout, BooleanSupplier elevated, Waiting waiting,
+		StartupCacheWarnings warnings)
 	{
-		this(scratch, timeout, elevated, StateFiles::delete, waiting);
+		this(scratch, timeout, elevated, StateFiles::delete, waiting, warnings);
 	}
 
 	/**
@@ -127,27 +131,30 @@ public final class StartupCacheTrainer
 	 *
 	 * @param scratch    the directory below which each training launch gets its scratch folders, which is created when
 	 *                   absent
-	 * @param timeout    the longest time that each of a training's two Java launches may take before it is stopped
+	 * @param timeout    the longest time that each of a training's three Java launches may take before it is stopped
 	 * @param elevated   tells whether this process runs with administrative rights
 	 * @param deleteTree removes a cache or scratch tree
 	 * @param waiting    creates pauses between required final cleanup attempts and between the attempts to start the
 	 *                   plugin's {@code java} wrapper
+	 * @param warnings   keeps the warning of each training for the operation that trains
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code timeout} is not positive
 	 */
 	private StartupCacheTrainer(Path scratch, Duration timeout, BooleanSupplier elevated, TreeDeleter deleteTree,
-		Waiting waiting)
+		Waiting waiting, StartupCacheWarnings warnings)
 	{
 		requireThat(scratch, "scratch").isNotNull();
 		requireThat(timeout, "timeout").isGreaterThan(Duration.ZERO);
 		requireThat(elevated, "elevated").isNotNull();
 		requireThat(deleteTree, "deleteTree").isNotNull();
 		requireThat(waiting, "waiting").isNotNull();
+		requireThat(warnings, "warnings").isNotNull();
 		this.scratch = scratch.toAbsolutePath().normalize();
 		this.timeout = timeout;
 		this.elevated = elevated;
 		this.deleteTree = deleteTree;
 		this.waiting = waiting;
+		this.warnings = warnings;
 	}
 
 	/**
@@ -166,13 +173,37 @@ public final class StartupCacheTrainer
 	public TrainingResult train(Path plugin) throws IOException
 	{
 		requireThat(plugin, "plugin").isNotNull();
+		StartupCacheReport report = new StartupCacheReport();
+		Path log = plugin.resolve(StartupCache.LOG);
+		try
+		{
+			boolean written = replaceCache(plugin, report);
+			return new TrainingResult(written, report.warning(log));
+		}
+		finally
+		{
+			// A training that throws returns no result, and a step after this one can fail
+			warnings.add(report, log);
+		}
+	}
+
+	/**
+	 * Replaces a plugin directory's startup cache, as {@link #train(Path)} describes.
+	 *
+	 * @param plugin the plugin directory
+	 * @param report receives what is wrong with the cache
+	 * @return {@code true} if the cache was written
+	 * @throws IOException if the training description is invalid or a cache or training scratch folder cannot be
+	 *                     removed
+	 */
+	private boolean replaceCache(Path plugin, StartupCacheReport report) throws IOException
+	{
 		Path cacheDirectory = plugin.resolve(StartupCache.DIRECTORY);
 		deleteTree.delete(cacheDirectory);
 		boolean written = false;
 		IOException descriptionFailure = null;
 		RuntimeException programmingFailure = null;
 		Path work = null;
-		StartupCacheReport report = new StartupCacheReport();
 		try
 		{
 			boolean elevatedProcess = elevated.getAsBoolean();
@@ -239,7 +270,7 @@ public final class StartupCacheTrainer
 		}
 		if (cleanupFailure != null)
 			throw cleanupFailure;
-		return new TrainingResult(written, report.warning(plugin.resolve(StartupCache.LOG)));
+		return written;
 	}
 
 	/**

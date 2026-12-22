@@ -8,6 +8,7 @@ import com.holdmyspot.cat.common.installation.PluginVersion;
 import com.holdmyspot.cat.common.installer.activation.InstalledState;
 import com.holdmyspot.cat.common.installer.engine.InstallRequest;
 import com.holdmyspot.cat.common.installer.engine.InstallerState;
+import com.holdmyspot.cat.common.installer.engine.StartupCacheWarnings;
 import com.holdmyspot.cat.common.installer.engine.UpdateEngine;
 import com.holdmyspot.cat.common.installer.engine.UpdateResult;
 import com.holdmyspot.cat.common.installer.engine.UpdateResult.Result;
@@ -330,7 +331,8 @@ public final class InstallTest
 			UpdateEngine engine = new UpdateEngine(provider.dataDirectory(realHome), catalog.policy(home, "1.0"),
 				catalog.source(), provider, "linux-x64", Clock.systemUTC(), interval -> () ->
 			{
-			}, Duration.ZERO, () -> false, new RecordingMigrations(), new RecordingProbe());
+			}, Duration.ZERO, () -> false, new StartupCacheWarnings(), new RecordingMigrations(),
+				new RecordingProbe());
 
 			UpdateResult result = engine.install("v1.1", new InstallRequest(integration.session(),
 				root.resolve("download/plugin"), List.of(), root.resolve("user/.cat/locks"),

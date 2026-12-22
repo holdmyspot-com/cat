@@ -21,6 +21,7 @@ import com.holdmyspot.cat.common.installer.engine.EnvironmentRecord;
 import com.holdmyspot.cat.common.installer.engine.InstallEnvironment;
 import com.holdmyspot.cat.common.installer.engine.InstallerState;
 import com.holdmyspot.cat.common.installer.engine.PluginInstall;
+import com.holdmyspot.cat.common.installer.engine.StartupCacheWarnings;
 import com.holdmyspot.cat.common.installer.engine.test.RegisteredProvider;
 import com.holdmyspot.cat.common.installer.engine.test.RecordingMigrations;
 import com.holdmyspot.cat.common.installer.engine.test.RecordingIntegration;
@@ -1235,7 +1236,7 @@ public final class InstallCommandTest
 				}, () -> false, migrations, new EntryCommand(Platform.current(), environment, null),
 				interval -> () ->
 				{
-				});
+				}, new StartupCacheWarnings());
 			return install.install("harness-a", requestedHome, environment, user, workingDirectory, provider,
 				integration, others, _ -> false, new InstallEnvironment(
 					List.of(new InstallEnvironment.Home("HOME", "The user's home folder", user)), "installer",

@@ -29,6 +29,7 @@ import com.holdmyspot.cat.common.installer.trust.ReleaseVersion;
 import com.holdmyspot.cat.common.installer.trust.TrustException;
 import com.holdmyspot.cat.common.installer.trust.TrustPolicy;
 import com.holdmyspot.cat.common.installer.trust.TrustedKey;
+import com.holdmyspot.cat.common.runner.StartupCache;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -939,6 +940,154 @@ public final class UpdateEntriesTest
 	}
 
 	/**
+	 * An update whose later step fails after the startup cache training warned, and whose rollback removes the version
+	 * folder with the training's log, reports the warning once, next to the failure, without naming a log.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void rolledBackUpdateKeepsCacheWarning() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-cache-rolled-back-")), OLDER);
+			fixture.publishUntrainablePlugin();
+			fixture.installed.fail("installPermissions");
+
+			fixture.update(UPDATE);
+
+			Run copy = fixture.started.getFirst().run();
+			requireThat(copy.status, "status").withContext(copy.output, "output").isEqualTo(Result.FAILED.exitStatus());
+			requireThat(copy.result().path("message").stringValue(), "message").contains("installPermissions");
+			requireThat(onlyCacheWarning(copy.result()), "warning").contains("CAT could not write the cache: ").
+				doesNotContain("The log of the training");
+			requireThat(Files.exists(fixture.trainingLog()), "logExists").isFalse();
+		}
+	}
+
+	/**
+	 * A rollback that puts back the log of an earlier training, which the version folder held before the update,
+	 * names no log, because that file does not say what the warning reports.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void restoredEarlierLogIsNotNamed() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-cache-earlier-log-")), OLDER);
+			fixture.publishUntrainablePlugin();
+			Files.createDirectories(fixture.trainingLog().getParent());
+			Files.writeString(fixture.trainingLog(), "The log of an earlier training\n");
+			fixture.installed.fail("installPermissions");
+
+			fixture.update(UPDATE);
+
+			Run copy = fixture.started.getFirst().run();
+			requireThat(copy.status, "status").withContext(copy.output, "output").isEqualTo(Result.FAILED.exitStatus());
+			requireThat(Files.readString(fixture.trainingLog()), "log").isEqualTo("The log of an earlier training\n");
+			requireThat(onlyCacheWarning(copy.result()), "warning").doesNotContain("The log of the training");
+		}
+	}
+
+	/**
+	 * An update that restores the earlier version because the installed version's installer fails reports the warning
+	 * of the training once, next to that failure.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void restoreAfterFailedRunKeepsCacheWarning() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-cache-failed-run-")), OTHER_BUILD);
+			fixture.publishUntrainablePlugin();
+			fixture.installed.fail("installPermissions");
+
+			Run update = fixture.runCopy(OTHER_BUILD, UPDATE);
+
+			requireThat(update.status, "status").withContext(update.output, "output").
+				isEqualTo(Result.FAILED.exitStatus());
+			requireThat(update.result().path("message").stringValue(), "message").
+				contains("could not write its settings entries");
+			requireThat(onlyCacheWarning(update.result()), "warning").contains("CAT could not write the cache: ").
+				doesNotContain("The log of the training");
+		}
+	}
+
+	/**
+	 * An update whose new release fails the check that ends it, after the installed version's installer ran, restores
+	 * the earlier version and reports the warning of the training once.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void failedFinalCheckKeepsCacheWarning() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-cache-failed-check-")), OTHER_BUILD);
+			fixture.publishUntrainablePlugin();
+			fixture.checkFailure = "The release cannot start.";
+
+			Run update = fixture.runCopy(OTHER_BUILD, UPDATE);
+
+			requireThat(update.status, "status").withContext(update.output, "output").
+				isEqualTo(Result.FAILED.exitStatus());
+			requireThat(update.result().path("message").stringValue(), "message").contains("failed its check");
+			requireThat(onlyCacheWarning(update.result()), "warning").doesNotContain("The log of the training");
+		}
+	}
+
+	/**
+	 * An install of the build that the harness already has, which trains the startup cache that an earlier installer
+	 * left to it and then fails to write the settings entries, reports the warning once, naming the log.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void failedRepairKeepsCacheWarning() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-cache-repair-")), PluginArchive.VERSION);
+			fixture.leaveTrainingPending();
+			fixture.installed.fail("installPermissions");
+
+			Run update = fixture.runInstalledFolder(UPDATE);
+
+			requireThat(update.status, "status").withContext(update.output, "output").
+				isEqualTo(Result.FAILED.exitStatus());
+			requireThat(update.result().path("message").stringValue(), "message").contains("installPermissions");
+			requireThat(onlyCacheWarning(update.result()), "warning").
+				contains("The log of the training is " + fixture.trainingLog() + ".");
+			requireThat(fixture.trainingLog(), "log").isRegularFile();
+		}
+	}
+
+	/**
+	 * Returns the one warning about the startup cache that a result lists.
+	 *
+	 * @param result the printed result
+	 * @return the warning
+	 * @throws IllegalArgumentException if the result lists no or several such warnings
+	 */
+	private static String onlyCacheWarning(JsonNode result)
+	{
+		List<String> warnings = ReportedSentences.of(result, "warnings").stream().
+			filter(warning -> warning.startsWith("CAT's startup cache may not work")).toList();
+		requireThat(warnings, "cacheWarnings").withContext(result, "result").size().isEqualTo(1);
+		return warnings.getFirst();
+	}
+
+	/**
 	 * Returns a replacer whose isolated files never need a retry wait.
 	 *
 	 * @return the replacer
@@ -1009,7 +1158,15 @@ public final class UpdateEntriesTest
 		 */
 		private final String active;
 		private final Map<String, String> environment;
-		private final PluginRelease source;
+		/**
+		 * The extracted plugin archive that release 1.2 publishes.
+		 */
+		private final Path published;
+		/**
+		 * The key that signs release 1.2.
+		 */
+		private final KeyPair key;
+		private PluginRelease source;
 		/**
 		 * The harness integration of the active version.
 		 */
@@ -1090,14 +1247,61 @@ public final class UpdateEntriesTest
 			Files.writeString(marketplaceBin.resolve("VERSION"), active + "\n");
 			Files.writeString(RecordingIntegration.registeredVersion(home), active + "\n");
 
-			KeyPair key = keyPair();
+			this.key = keyPair();
 			TrustedKey releaseKey = trusted("cat-release", key);
 			Path policyFile = home.resolve("plugins/data/cat-cat/policy.json");
 			Files.createDirectories(policyFile.getParent());
 			TrustPolicy.of(List.of(releaseKey), RELEASE_BASE_URL, ReleaseVersion.parse("1.0"), 1,
 				Map.of("harness-a", home), Map.of("harness-a", command)).write(policyFile, replacer());
-			Path published = PluginArchive.create(root.resolve("published"), List.of(releaseKey));
+			this.published = PluginArchive.create(root.resolve("published"), List.of(releaseKey));
 			this.source = new PluginRelease(published, "harness-a", key, RELEASE_BASE_URL);
+		}
+
+		/**
+		 * Publishes release 1.2 anew with a plugin that describes how to train its startup cache and has no java
+		 * wrapper to train it with, so that each training of it warns.
+		 *
+		 * @throws IOException if the release cannot be published
+		 */
+		private void publishUntrainablePlugin() throws IOException
+		{
+			describeTraining(published);
+			source = new PluginRelease(published, "harness-a", key, RELEASE_BASE_URL);
+		}
+
+		/**
+		 * Leaves the training of the active version's startup cache, which has no java wrapper to train it with, to the
+		 * next install, as an installer that could not train it does.
+		 *
+		 * @throws IOException if the marker cannot be written
+		 */
+		private void leaveTrainingPending() throws IOException
+		{
+			describeTraining(versionFolder(active));
+			Path state = Files.createDirectories(home.resolve("plugins/data/cat-cat/state/harness-a"));
+			Files.writeString(state.resolve("pending-training"), "");
+		}
+
+		/**
+		 * Gives a plugin folder a training description.
+		 *
+		 * @param plugin the plugin folder
+		 * @throws IOException if the description cannot be written
+		 */
+		private static void describeTraining(Path plugin) throws IOException
+		{
+			Files.writeString(plugin.resolve(StartupCache.TRAINING), "{\"format\":1,\"arguments\":[\"--flag\"]," +
+				"\"plugin_root_variable\":\"PLUGIN_ROOT\",\"input\":\"\"}");
+		}
+
+		/**
+		 * Returns the log of the training of release 1.2's version folder.
+		 *
+		 * @return the log
+		 */
+		private Path trainingLog()
+		{
+			return versionFolder(PluginArchive.VERSION).resolve(StartupCache.LOG);
 		}
 
 		/**

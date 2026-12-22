@@ -88,46 +88,49 @@ public final class UpdateEngine
 	 * Creates an engine with a ten-minute lock wait and a check of administrative rights, which decides whether startup
 	 * cache training launches.
 	 *
-	 * @param dataDirectory the harness's protected CAT data directory
-	 * @param policy        protected policy
-	 * @param source        release transport
-	 * @param activation    the selected harness's activation provider
-	 * @param platform      the release platform identifier
-	 * @param clock         operation time source
-	 * @param waiting       creates pauses between lock attempts
-	 * @param elevation     tells whether this process runs with administrative rights
-	 * @param probe         checks an installed release and lists the running programs
+	 * @param dataDirectory        the harness's protected CAT data directory
+	 * @param policy               protected policy
+	 * @param source               release transport
+	 * @param activation           the selected harness's activation provider
+	 * @param platform             the release platform identifier
+	 * @param clock                operation time source
+	 * @param waiting              creates pauses between lock attempts
+	 * @param elevation            tells whether this process runs with administrative rights
+	 * @param startupCacheWarnings keeps each startup cache training's warning, for the caller that reports a failure
+	 * @param probe                checks an installed release and lists the running programs
 	 * @throws NullPointerException     if any argument is null
 	 * @throws IllegalArgumentException if {@code platform} is blank
 	 */
 	public UpdateEngine(Path dataDirectory, TrustPolicy policy, ReleaseSource source, PluginActivation activation,
-		String platform, Clock clock, Waiting waiting, BooleanSupplier elevation, ReleaseProbe probe)
+		String platform, Clock clock, Waiting waiting, BooleanSupplier elevation, StartupCacheWarnings startupCacheWarnings,
+		ReleaseProbe probe)
 	{
 		this(dataDirectory, policy, source, activation, platform, clock, waiting, OperationLock.WAIT, elevation,
-			new ProcessMigrationRunner(), probe);
+			startupCacheWarnings, new ProcessMigrationRunner(), probe);
 	}
 
 	/**
 	 * Creates an engine with an explicit lock wait, check of administrative rights, which decides whether startup
 	 * cache training launches, and runner of data migration scripts.
 	 *
-	 * @param dataDirectory the harness's protected CAT data directory
-	 * @param policy        protected policy
-	 * @param source        release transport
-	 * @param activation    the selected harness's activation provider
-	 * @param platform      the release platform identifier
-	 * @param clock         operation time source
-	 * @param waiting       creates pauses between lock attempts
-	 * @param lockWait      nonnegative maximum wait for the harness lock
-	 * @param elevation     tells whether this process runs with administrative rights
-	 * @param migrations    runs the data migration scripts of the release that install installs
-	 * @param probe         checks an installed release and lists the running programs
+	 * @param dataDirectory        the harness's protected CAT data directory
+	 * @param policy               protected policy
+	 * @param source               release transport
+	 * @param activation           the selected harness's activation provider
+	 * @param platform             the release platform identifier
+	 * @param clock                operation time source
+	 * @param waiting              creates pauses between lock attempts
+	 * @param lockWait             nonnegative maximum wait for the harness lock
+	 * @param elevation            tells whether this process runs with administrative rights
+	 * @param startupCacheWarnings keeps each startup cache training's warning, for the caller that reports a failure
+	 * @param migrations           runs the data migration scripts of the release that install installs
+	 * @param probe                checks an installed release and lists the running programs
 	 * @throws NullPointerException if any argument is null
 	 * @throws IllegalArgumentException if {@code platform} is blank or {@code lockWait} is negative
 	 */
 	public UpdateEngine(Path dataDirectory, TrustPolicy policy, ReleaseSource source, PluginActivation activation,
 		String platform, Clock clock, Waiting waiting, Duration lockWait, BooleanSupplier elevation,
-		MigrationRunner migrations, ReleaseProbe probe)
+		StartupCacheWarnings startupCacheWarnings, MigrationRunner migrations, ReleaseProbe probe)
 	{
 		requireThat(dataDirectory, "dataDirectory").isNotNull();
 		requireThat(policy, "policy").isNotNull();
@@ -138,6 +141,7 @@ public final class UpdateEngine
 		requireThat(waiting, "waiting").isNotNull();
 		requireThat(lockWait, "lockWait").isGreaterThanOrEqualTo(Duration.ZERO);
 		requireThat(elevation, "elevation").isNotNull();
+		requireThat(startupCacheWarnings, "startupCacheWarnings").isNotNull();
 		requireThat(migrations, "migrations").isNotNull();
 		requireThat(probe, "probe").isNotNull();
 		this.probe = probe;
@@ -155,7 +159,8 @@ public final class UpdateEngine
 		this.lockWait = lockWait;
 		this.migrations = migrations;
 		Path trainingScratch = state.trainingScratch();
-		this.trainer = new StartupCacheTrainer(trainingScratch, Duration.ofMinutes(1), elevation, waiting);
+		this.trainer = new StartupCacheTrainer(trainingScratch, Duration.ofMinutes(1), elevation, waiting,
+			startupCacheWarnings);
 	}
 
 	/**

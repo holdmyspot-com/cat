@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.Waiting;
 import com.holdmyspot.cat.common.installer.engine.StartupCacheTrainer;
+import com.holdmyspot.cat.common.installer.engine.StartupCacheWarnings;
 import com.holdmyspot.cat.common.installer.secrets.StartupCacheTrainerSecrets;
 import com.holdmyspot.cat.common.runner.StartupCache;
 import com.holdmyspot.cat.common.test.ChildJvm;
@@ -262,7 +263,7 @@ public final class StartupTrainingApplication
 					map(ProcessHandle::pid).toList();
 				requireThat(running, "processesAliveBeforeDeleting").isEmpty();
 				TemporaryDirectories.deleteRecursively(path);
-			}, waiting);
+			}, waiting, new StartupCacheWarnings());
 		FutureTask<Boolean> trainingResult = new FutureTask<>(() -> trainer.train(plugin).written());
 		Thread trainingThread = new Thread(trainingResult, "startup-cache-training");
 		ProcessHandle fixtureProcess = null;

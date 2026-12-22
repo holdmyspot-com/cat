@@ -10,6 +10,7 @@ import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.installer.activation.HarnessCommand;
 import com.holdmyspot.cat.common.installer.engine.InstallRequest;
 import com.holdmyspot.cat.common.installer.engine.LinkSafeDeletion;
+import com.holdmyspot.cat.common.installer.engine.StartupCacheWarnings;
 import com.holdmyspot.cat.common.installer.engine.UninstallResult;
 import com.holdmyspot.cat.common.installer.engine.Uninstaller;
 import com.holdmyspot.cat.common.installer.engine.UpdateEngine;
@@ -460,7 +461,8 @@ public final class UninstallTest
 				signed.maximumMajor(), signed.harnesses(), Map.of("harness-a",
 					new HarnessCommand(List.of(program.toString()), Map.of())));
 			UpdateEngine engine = new UpdateEngine(data, trust, catalog.source(), new RegisteredProvider(), "linux-x64",
-				Clock.systemUTC(), interval -> () -> {}, () -> false, new RecordingProbe());
+				Clock.systemUTC(), interval -> () -> {}, () -> false, new StartupCacheWarnings(),
+				new RecordingProbe());
 			RecordingIntegration integration = new RecordingIntegration().
 				maintain(Map.of("settings.json", List.of("entry"))).fail("unregister");
 			InstallRequest request = new InstallRequest(integration.session(), root.resolve("download/plugin"),

@@ -16,6 +16,7 @@ import com.holdmyspot.cat.common.installer.engine.StartupCacheTrainer;
 import com.holdmyspot.cat.common.installer.engine.StartupCacheTrainer.Training;
 import com.holdmyspot.cat.common.installer.engine.StartupCacheTrainer.TrainingLaunch;
 import com.holdmyspot.cat.common.installer.engine.StartupCacheTrainer.TrainingResult;
+import com.holdmyspot.cat.common.installer.engine.StartupCacheWarnings;
 import com.holdmyspot.cat.common.installer.fakes.test.StartupTrainingApplication;
 import com.holdmyspot.cat.common.installer.secrets.StartupCacheTrainerSecrets;
 import com.holdmyspot.cat.common.runner.StartupCache;
@@ -503,8 +504,8 @@ public final class StartupCacheTrainerTest
 			Files.writeString(plugin.resolve(StartupCache.FILE), "a cache of an earlier activation");
 			Path scratch = root.resolve("scratch");
 
-			TrainingResult result = new StartupCacheTrainer(scratch, Duration.ofMinutes(1), NOT_ELEVATED, NO_WAIT).
-				train(plugin);
+			TrainingResult result = new StartupCacheTrainer(scratch, Duration.ofMinutes(1), NOT_ELEVATED, NO_WAIT,
+				new StartupCacheWarnings()).train(plugin);
 
 			requireThat(result.written(), "written").isFalse();
 			requireThat(entries(plugin.resolve(StartupCache.DIRECTORY)), "cacheEntries").
@@ -531,8 +532,8 @@ public final class StartupCacheTrainerTest
 			Path plugin = javaPlugin(root.resolve("plugin"), "");
 			Path scratch = root.resolve("scratch");
 
-			TrainingResult result = new StartupCacheTrainer(scratch, Duration.ofMinutes(1), NOT_ELEVATED, NO_WAIT).
-				train(plugin);
+			TrainingResult result = new StartupCacheTrainer(scratch, Duration.ofMinutes(1), NOT_ELEVATED, NO_WAIT,
+				new StartupCacheWarnings()).train(plugin);
 
 			requireThat(result.written(), "written").isTrue();
 			requireThat(result.warning(), "warning").isEqualTo(Optional.empty());
@@ -561,7 +562,7 @@ public final class StartupCacheTrainerTest
 				"\"" + StartupCache.LOGGING_OPTION + "\" --illegal-native-access=deny");
 
 			TrainingResult result = new StartupCacheTrainer(root.resolve("scratch"), Duration.ofMinutes(1), NOT_ELEVATED,
-				NO_WAIT).train(plugin);
+				NO_WAIT, new StartupCacheWarnings()).train(plugin);
 
 			requireThat(result.written(), "written").isTrue();
 			requireThat(result.warning().orElse(""), "warning").
@@ -586,12 +587,71 @@ public final class StartupCacheTrainerTest
 			Path plugin = standInPlugin(root.resolve("plugin"));
 
 			TrainingResult result = new StartupCacheTrainer(root.resolve("scratch"), Duration.ofMinutes(1),
-				NOT_ELEVATED, NO_WAIT).train(plugin);
+				NOT_ELEVATED, NO_WAIT, new StartupCacheWarnings()).train(plugin);
 
 			requireThat(result.written(), "written").isTrue();
 			requireThat(Files.isRegularFile(plugin.resolve(StartupCache.FILE), NOFOLLOW_LINKS), "cache").isTrue();
 			requireThat(result.warning().orElse(""), "warning").contains("check run ended with status 1").
 				contains(plugin.resolve(StartupCache.LOG).toString());
+		}
+	}
+
+	/**
+	 * A training whose scratch folder cannot be removed throws, and the operation's warnings still hold what the
+	 * training found, naming the log that it left.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void cleanupFailureKeepsWarning() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(testDirectory("startup-cache-warning-kept-")).toRealPath();
+			Path plugin = describedPlugin(root.resolve("plugin"));
+			Path scratch = root.resolve("scratch");
+			StartupCacheWarnings warnings = new StartupCacheWarnings();
+			StartupCacheTrainer trainer = StartupCacheTrainerSecrets.getStartupCacheTrainerAccess().create(scratch,
+				Duration.ofMinutes(1), NOT_ELEVATED, path ->
+				{
+					if (path.startsWith(scratch))
+						throw new IOException("scratch removal failed");
+					LinkSafeDeletion.delete(path, path.getParent(), NO_WAIT);
+				}, NO_WAIT, warnings);
+
+			trainFailure(trainer, plugin);
+
+			List<String> listed = warnings.addedTo(List.of("Another warning."));
+			requireThat(listed, "listed").size().isEqualTo(2);
+			requireThat(listed.getFirst(), "first").isEqualTo("Another warning.");
+			requireThat(listed.getLast(), "warning").contains("CAT could not write the cache: ").
+				contains("The log of the training is " + plugin.resolve(StartupCache.LOG) + ".");
+		}
+	}
+
+	/**
+	 * A failure that already lists a training's warning lists it once, and names no log once the log is removed.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void listedWarningIsAddedOnce() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(testDirectory("startup-cache-warning-once-")).toRealPath();
+			Path plugin = describedPlugin(root.resolve("plugin"));
+			StartupCacheWarnings warnings = new StartupCacheWarnings();
+			String warning = new StartupCacheTrainer(root.resolve("scratch"), Duration.ofMinutes(1), NOT_ELEVATED,
+				NO_WAIT, warnings).train(plugin).warning().orElseThrow();
+
+			requireThat(warnings.addedTo(List.of(warning)), "kept").isEqualTo(List.of(warning));
+
+			Files.delete(plugin.resolve(StartupCache.LOG));
+			List<String> removed = warnings.addedTo(List.of(warning));
+			requireThat(removed, "removed").size().isEqualTo(1);
+			requireThat(warning, "warning").startsWith(removed.getFirst());
+			requireThat(removed.getFirst(), "removedWarning").doesNotContain("The log of the training");
 		}
 	}
 
@@ -691,7 +751,7 @@ public final class StartupCacheTrainerTest
 				Waiting closing = _ -> inherited::close;
 
 				boolean written = new StartupCacheTrainer(root.resolve("scratch"), Duration.ofMinutes(1), NOT_ELEVATED,
-					closing).train(plugin).written();
+					closing, new StartupCacheWarnings()).train(plugin).written();
 
 				requireThat(written, "written").isTrue();
 				requireThat(Files.isRegularFile(plugin.resolve(StartupCache.FILE), NOFOLLOW_LINKS), "cache").isTrue();
@@ -755,8 +815,8 @@ public final class StartupCacheTrainerTest
 			// Stands in for the check of a process with administrative rights
 			BooleanSupplier elevated = () -> true;
 
-			boolean written = new StartupCacheTrainer(scratch, Duration.ofMinutes(1), elevated, NO_WAIT).
-				train(plugin).written();
+			boolean written = new StartupCacheTrainer(scratch, Duration.ofMinutes(1), elevated, NO_WAIT,
+				new StartupCacheWarnings()).train(plugin).written();
 
 			requireThat(written, "written").isFalse();
 			requireThat(Files.exists(scratch, NOFOLLOW_LINKS), "scratchMade").isFalse();
@@ -782,8 +842,8 @@ public final class StartupCacheTrainerTest
 			Files.writeString(plugin.resolve(StartupCache.FILE), "a cache of an earlier activation");
 			Path scratch = root.resolve("scratch");
 
-			boolean written = new StartupCacheTrainer(scratch, Duration.ofMinutes(1), NOT_ELEVATED, NO_WAIT).
-				train(plugin).written();
+			boolean written = new StartupCacheTrainer(scratch, Duration.ofMinutes(1), NOT_ELEVATED, NO_WAIT,
+				new StartupCacheWarnings()).train(plugin).written();
 
 			requireThat(written, "written").isFalse();
 			requireThat(Files.exists(scratch, NOFOLLOW_LINKS), "scratchMade").isFalse();
@@ -969,7 +1029,7 @@ public final class StartupCacheTrainerTest
 		Waiting waiting)
 	{
 		return StartupCacheTrainerSecrets.getStartupCacheTrainerAccess().create(scratch, Duration.ofMinutes(1),
-			NOT_ELEVATED, deleteTree, waiting);
+			NOT_ELEVATED, deleteTree, waiting, new StartupCacheWarnings());
 	}
 
 	/**

@@ -41,6 +41,7 @@ import com.holdmyspot.cat.common.installer.engine.ReleaseConnection;
 import com.holdmyspot.cat.common.installer.engine.ReleaseProbe;
 import com.holdmyspot.cat.common.installer.engine.ShellStartupFiles;
 import com.holdmyspot.cat.common.installer.engine.StagedInstall;
+import com.holdmyspot.cat.common.installer.engine.StartupCacheWarnings;
 import com.holdmyspot.cat.common.installer.engine.internal.FailureText;
 import com.holdmyspot.cat.common.installer.trust.ReleaseVersion;
 import com.holdmyspot.cat.common.runner.PluginDirectory;
@@ -148,6 +149,10 @@ public final class Invocation
 	 * operations and before it is known.
 	 */
 	private InstallTarget installTarget;
+	/**
+	 * The warnings of the startup cache trainings that the operation ran, which a failure's result lists too.
+	 */
+	private final StartupCacheWarnings startupCacheWarnings = new StartupCacheWarnings();
 
 	/**
 	 * Creates one process invocation that downloads releases over HTTPS, with its other boundaries explicit.
@@ -455,7 +460,7 @@ public final class Invocation
 			try (ReleaseConnection source = sources.open(managed.policy().releaseBaseUrl()))
 			{
 				UpdateEngine engine = new UpdateEngine(locations.data(), managed.policy(), source, managed.activation(),
-					platform.id(), clock, waiting, elevation, probe());
+					platform.id(), clock, waiting, elevation, startupCacheWarnings, probe());
 				HarnessIntegration integration = integrations.stream().
 					filter(candidate -> candidate.harness().equals(own)).findFirst().orElseThrow();
 				UpdateResult status;
@@ -765,7 +770,7 @@ public final class Invocation
 		try (ReleaseConnection source = sources.open(managed.policy().releaseBaseUrl()))
 		{
 			UpdateEngine engine = new UpdateEngine(locations.data(), managed.policy(), source, managed.activation(),
-				platform.id(), clock, waiting, elevation, probe());
+				platform.id(), clock, waiting, elevation, startupCacheWarnings, probe());
 			UserConsent consent = new UserConsent(arguments.createProfile());
 			Preparation preparation = engine.prepare(arguments.tag(), request(managed, locations.image(), consent,
 				installEnvironment, arguments.switchEnvironment()));
@@ -1102,7 +1107,7 @@ public final class Invocation
 		try (ReleaseConnection source = sources.open(managed.policy().releaseBaseUrl()))
 		{
 			UpdateEngine engine = new UpdateEngine(locations.data(), managed.policy(), source, managed.activation(),
-				platform.id(), clock, waiting, elevation, probe());
+				platform.id(), clock, waiting, elevation, startupCacheWarnings, probe());
 			result = engine.installOther(activation, release, install);
 		}
 		return install.print(result);
@@ -1210,7 +1215,7 @@ public final class Invocation
 					try (ReleaseConnection source = sources.open(managed.policy().releaseBaseUrl()))
 					{
 						UpdateEngine engine = new UpdateEngine(installation.dataDirectory(), managed.policy(), source,
-							activation, platform.id(), clock, waiting, elevation, probe());
+							activation, platform.id(), clock, waiting, elevation, startupCacheWarnings, probe());
 						UserConsent consent = new UserConsent(arguments.createProfile());
 						InstallRequest request = request(managed, startedFrom.orElse(image), consent,
 							installEnvironment, arguments.switchEnvironment());
@@ -1796,7 +1801,7 @@ public final class Invocation
 		try
 		{
 			outcome = new Install(plugin, platform, replacer, cliFactory, elevation,
-				new ProcessMigrationRunner(), entryCommand, waiting).
+				new ProcessMigrationRunner(), entryCommand, waiting, startupCacheWarnings).
 				install(harness, arguments.home(), environment, userHome, workingDirectory, activation, integration, others,
 					consent, installEnvironment);
 		}
@@ -1965,7 +1970,8 @@ public final class Invocation
 
 	/**
 	 * Writes exactly one encoded result object, then deletes the folders that the outcome leaves for deletion once the
-	 * installer no longer needs its own files.
+	 * installer no longer needs its own files. A failure's object also lists the warning of each startup cache training
+	 * that the operation ran.
 	 *
 	 * @param result    the operation outcome
 	 * @param object    the outcome's encoding
@@ -1983,12 +1989,29 @@ public final class Invocation
 			appendDiagnostic(arguments, locations, result.message());
 			if (installTarget != null)
 				putInstalledVersion(object);
+			putStartupCacheWarnings(object);
 		}
 		String text = ReportAudience.text(object, describesToPerson, productName(result.harness()), reportedEntries);
 		stdout.println(text);
 		stdout.flush();
 		new ExitDeletion(platform, environment, starter, stderr).delete(result.exitDeletions());
 		return result.result().exitStatus();
+	}
+
+	/**
+	 * Puts into the encoding of a failed operation the warnings of its startup cache trainings. A failure's result is
+	 * built from the step that failed, so it does not hold what an earlier training said about the cache.
+	 *
+	 * @param object the encoding of the failure, which receives the warnings
+	 */
+	private void putStartupCacheWarnings(ObjectNode object)
+	{
+		List<String> listed = new ArrayList<>();
+		for (JsonNode warning : object.path("warnings"))
+			listed.add(warning.stringValue());
+		List<String> warnings = startupCacheWarnings.addedTo(listed);
+		if (!warnings.isEmpty())
+			object.set("warnings", mapper.valueToTree(warnings));
 	}
 
 	/**

@@ -24,6 +24,7 @@ import com.holdmyspot.cat.common.installer.engine.PluginInstall;
 import com.holdmyspot.cat.common.installer.engine.PluginInstall.InstalledEntries;
 import com.holdmyspot.cat.common.installer.engine.ShellStartupFiles;
 import com.holdmyspot.cat.common.installer.engine.StartupCacheTrainer;
+import com.holdmyspot.cat.common.installer.engine.StartupCacheWarnings;
 import com.holdmyspot.cat.common.installer.trust.ReleaseVersion;
 import com.holdmyspot.cat.common.installer.trust.TrustException;
 import com.holdmyspot.cat.common.installer.trust.TrustException.Reason;
@@ -79,26 +80,31 @@ public final class Install
 	private final MigrationRunner migrations;
 	private final EntryCommand entryCommand;
 	private final Waiting waiting;
+	private final StartupCacheWarnings startupCacheWarnings;
 
 	/**
 	 * Creates the install of the extracted plugin archive.
 	 *
-	 * @param image      the plugin folder of the extracted archive, the archive's top directory
-	 * @param platform   the current platform
-	 * @param replacer   atomically replaces the policy
-	 * @param cliFactory runs the harness program that install discovers
-	 * @param elevation  tells whether this process runs with administrative rights; the startup cache is not trained
-	 *                   with those rights
-	 * @param migrations runs the data migration scripts of the archive's release
-	 * @param entryCommand writes the CAT entry command that a refusal tells the user to run
-	 * @param waiting    creates the pauses between the retries of a deletion
+	 * @param image                the plugin folder of the extracted archive, the archive's top directory
+	 * @param platform             the current platform
+	 * @param replacer             atomically replaces the policy
+	 * @param cliFactory           runs the harness program that install discovers
+	 * @param elevation            tells whether this process runs with administrative rights; the startup cache is not
+	 *                             trained with those rights
+	 * @param migrations           runs the data migration scripts of the archive's release
+	 * @param entryCommand         writes the CAT entry command that a refusal tells the user to run
+	 * @param waiting              creates the pauses between the retries of a deletion
+	 * @param startupCacheWarnings keeps the training's warning, for the caller that reports a failure
 	 * @throws NullPointerException if any of the arguments are null
 	 */
 	public Install(Path image, Platform platform, FileReplacer replacer, HarnessCliFactory cliFactory,
-		BooleanSupplier elevation, MigrationRunner migrations, EntryCommand entryCommand, Waiting waiting)
+		BooleanSupplier elevation, MigrationRunner migrations, EntryCommand entryCommand, Waiting waiting,
+		StartupCacheWarnings startupCacheWarnings)
 	{
 		requireThat(waiting, "waiting").isNotNull();
 		this.waiting = waiting;
+		requireThat(startupCacheWarnings, "startupCacheWarnings").isNotNull();
+		this.startupCacheWarnings = startupCacheWarnings;
 		requireThat(image, "image").isNotNull();
 		requireThat(platform, "platform").isNotNull();
 		requireThat(replacer, "replacer").isNotNull();
@@ -221,7 +227,7 @@ public final class Install
 		migration.apply(versionFolder, migrationFile.getParent(), migrations, platform.isWindows());
 		Path scratch = InstallerState.of(installation.dataDirectory(), harness).trainingScratch();
 		StartupCacheTrainer.TrainingResult training = new StartupCacheTrainer(scratch, TRAINING_LIMIT, elevation,
-			waiting).train(versionFolder);
+			waiting, startupCacheWarnings).train(versionFolder);
 
 		TrustPolicy policy = TrustPolicy.of(defaults.keys(), defaults.releaseBaseUrl(), defaults.minimum(),
 			defaults.maximumMajor(), Map.of(harness, home), Map.of(harness, command));
