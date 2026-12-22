@@ -1374,6 +1374,43 @@ public final class SessionRequestForwarderTest
 	}
 
 	/**
+	 * Verifies that what a requested session's runner wrote to standard error reaches the launch's standard error when
+	 * the session completes, and that a session that does not complete states its reason only.
+	 *
+	 * @param outcome the response status
+	 * @param shown   whether the launch shows the runner's standard error
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "runnerWarnings")
+	public void showsRunnerWarnings(String outcome, boolean shown) throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "forward-")).
+				toRealPath());
+			fixture.runnerStderr = "harness-a-runner has a warning\n";
+
+			fixture.forwardServed("harness-a", new String[]{"--project", fixture.project.toString(), "--model", "model-a",
+				"--effort", "effort-a"}, new StringReader(RECORDS), new ByteArrayOutputStream(), outcome);
+
+			requireThat(fixture.errors.toString().contains("harness-a-runner has a warning"), "shown").
+				withContext(fixture.errors, "errors").isEqualTo(shown);
+		}
+	}
+
+	/**
+	 * Supplies response statuses and whether a launch with that status shows the runner's standard error.
+	 *
+	 * @return the statuses and whether the runner's standard error is shown
+	 */
+	@DataProvider
+	public Object[][] runnerWarnings()
+	{
+		return new Object[][]{{"completed", true}, {"refused", false}};
+	}
+
+	/**
 	 * Supplies options that only the parent runner may choose.
 	 *
 	 * @return each option with its arguments
@@ -1728,6 +1765,10 @@ public final class SessionRequestForwarderTest
 		final Path project;
 		final Map<String, String> entries = new HashMap<>();
 		final StringWriter errors = new StringWriter();
+		/**
+		 * What the requested session's runner wrote to standard error, which the request server keeps in the response.
+		 */
+		String runnerStderr = "";
 
 	/**
 		 * Creates the fixture.
@@ -1810,6 +1851,7 @@ public final class SessionRequestForwarderTest
 						readRequest();
 						Files.createDirectories(response);
 						Files.writeString(response.resolve("transcript.jsonl"), TRANSCRIPT);
+						Files.writeString(response.resolve("runner.stderr"), runnerStderr);
 						JsonMapper json = JsonMapper.builder().build();
 						json.writeValue(response.resolve("response.json").toFile(), json.createObjectNode().
 							put("status", outcome).put("reason", "").

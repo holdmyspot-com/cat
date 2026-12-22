@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -362,7 +363,8 @@ public final class CodexHarnessHomeLaunchTest
 			ChildPolicy bound = new ChildPolicy(List.of(root), List.of(), List.of(), List.of(), Set.of(), false).
 				unsandboxed();
 			login = CodexAuthentication.ofHarnessHome(home).open(environment);
-			return new CodexRunner(Yielding.waiting(), artifact -> artifact).start(root.resolve("artifact"), project,
+			return new CodexRunner(Yielding.waiting(), artifact -> artifact, new PrintWriter(Writer.nullWriter())).
+				start(root.resolve("artifact"), project,
 				workspace, List.of(), manager, executable, environment, "gpt-6-luna", "low", false, null, List.of(),
 				List.of(), 0, false, 0, bound, _ ->
 				{

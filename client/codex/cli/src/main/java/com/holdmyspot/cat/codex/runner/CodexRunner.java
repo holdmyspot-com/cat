@@ -8,6 +8,7 @@ import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 import com.holdmyspot.cat.codex.installer.CodexIntegration;
 import com.holdmyspot.cat.codex.layout.CodexInstallation;
 import com.holdmyspot.cat.codex.layout.CodexSystemFolder;
+import com.holdmyspot.cat.codex.optimizer.CodexHookApprovals;
 import com.holdmyspot.cat.codex.optimizer.InstalledPlugins;
 import com.holdmyspot.cat.codex.runner.CodexSessionSandbox.ReadDenials;
 import com.holdmyspot.cat.common.BoundedInput;
@@ -55,6 +56,7 @@ import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 
 import java.io.IOException;
+import java.io.PrintWriter;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -75,6 +77,7 @@ import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Creates an isolated Codex configuration and starts one persistent Codex CLI process, optionally with CAT.
@@ -122,16 +125,18 @@ public final class CodexRunner
 	private static final String EARLIER_LAYOUT_STAGING = ".codex-moving";
 	private final Waiting waiting;
 	private final ArtifactCheck artifactCheck;
+	private final PrintWriter notices;
 
 	/**
 	 * Creates a Codex artifact runner. Each nested session obtains executable-file services from its owned scope.
 	 *
 	 * @param waiting how each nested session waits between the attempts of a retried operation
-	 * @throws NullPointerException if {@code waiting} is null
+	 * @param notices receives what a launch tells the person who started it about a session that starts
+	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public CodexRunner(Waiting waiting)
+	public CodexRunner(Waiting waiting, PrintWriter notices)
 	{
-		this(waiting, artifact -> HarnessArtifact.validate(artifact, MANIFEST));
+		this(waiting, artifact -> HarnessArtifact.validate(artifact, MANIFEST), notices);
 	}
 
 	/**
@@ -141,14 +146,17 @@ public final class CodexRunner
 	 *
 	 * @param waiting       how each nested session waits between the attempts of a retried operation
 	 * @param artifactCheck checks the artifact that a launch names
+	 * @param notices       receives what a launch tells the person who started it about a session that starts
 	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public CodexRunner(Waiting waiting, ArtifactCheck artifactCheck)
+	public CodexRunner(Waiting waiting, ArtifactCheck artifactCheck, PrintWriter notices)
 	{
 		requireThat(waiting, "waiting").isNotNull();
 		requireThat(artifactCheck, "artifactCheck").isNotNull();
+		requireThat(notices, "notices").isNotNull();
 		this.waiting = waiting;
 		this.artifactCheck = artifactCheck;
+		this.notices = notices;
 	}
 
 	/**
@@ -616,7 +624,7 @@ public final class CodexRunner
 					isolatedEnvironment, executables, replacer, (setup, step) ->
 						HarnessCommand.execute(setup, worktree, isolatedEnvironment, executables, manager, nestedSession, step));
 				boundHooks = copyBoundTrialHooks(trialPlugins, hostHome, codexFolder, project, worktree, temporaryDirectory,
-					executable, bound.asParentPolicy(), environment, scope);
+					executable, bound.asParentPolicy(), environment, scope, notices);
 				if (!boundHooks.isEmpty())
 					CodexPluginHooks.saveBindings(scope.json(), hookBindings, boundHooks);
 			}
@@ -2118,20 +2126,72 @@ public final class CodexRunner
 	 * @param policy the authenticated parent policy
 	 * @param environment the launcher environment
 	 * @param scope the runner's process services
+	 * @param notices receives one line if a trial plugin is CAT's and declares hooks, but none of them gets an approval
 	 * @return the transferred keys and full hashes, to verify before creating a thread
+	 * @throws NullPointerException if any of the arguments are null
 	 * @throws IOException if an approval source or native observation cannot be verified
 	 */
-	private static Map<String, String> copyBoundTrialHooks(List<TrialPluginInput> inputs, Path hostHome,
+	public static Map<String, String> copyBoundTrialHooks(List<TrialPluginInput> inputs, Path hostHome,
 		Path isolatedHome, Path project, Path worktree, Path scratch, String executable, ParentPolicy policy,
-		Map<String, String> environment, AbstractHarnessRunnerScope scope) throws IOException
+		Map<String, String> environment, AbstractHarnessRunnerScope scope, PrintWriter notices) throws IOException
 	{
+		requireThat(inputs, "inputs").isNotNull();
+		requireThat(hostHome, "hostHome").isNotNull();
+		requireThat(isolatedHome, "isolatedHome").isNotNull();
+		requireThat(project, "project").isNotNull();
+		requireThat(worktree, "worktree").isNotNull();
+		requireThat(scratch, "scratch").isNotNull();
+		requireThat(executable, "executable").isNotBlank();
+		requireThat(policy, "policy").isNotNull();
+		requireThat(environment, "environment").isNotNull();
+		requireThat(scope, "scope").isNotNull();
+		requireThat(notices, "notices").isNotNull();
 		TrialHookEvidence evidence = inspectTrialHooks(inputs, hostHome, isolatedHome, project, worktree, scratch,
 			executable, policy, environment, Optional.empty(), scope);
 		Map<String, String> hashes = new LinkedHashMap<>();
 		for (CodexPluginHooks.Binding binding : evidence.bindings())
 			hashes.put(binding.trialKey(), binding.hash());
 		CodexConnectionConfiguration.copyBoundHooks(configuration(isolatedHome), hashes);
+		reportUnboundCatHooks(inputs, hashes.keySet(), environment, scope.json(), notices);
 		return hashes;
+	}
+
+	/**
+	 * Writes one line if CAT's plugin is a trial plugin and declares hooks, but none of them got an approval, so that
+	 * the session, which runs without them, does not look like one that runs them. The line holds no text of the user's
+	 * configuration.
+	 *
+	 * @param inputs      the installed trial plugins
+	 * @param boundKeys   the trial hook keys that got an approval
+	 * @param environment the launcher environment
+	 * @param json        the JSON mapper
+	 * @param notices     receives the line
+	 * @throws IOException if a trial plugin's manifest or hooks cannot be read
+	 */
+	private static void reportUnboundCatHooks(List<TrialPluginInput> inputs, Set<String> boundKeys,
+		Map<String, String> environment, JsonMapper json, PrintWriter notices) throws IOException
+	{
+		for (TrialPluginInput input : inputs)
+		{
+			String repository = PluginManifest.repository(input.path(), MANIFEST).orElse(null);
+			if (!PluginInfo.isCatRepository(repository) || !CodexHookApprovals.declaresHooks(input.path(), json))
+				continue;
+			String name = PluginManifest.name(input.path(), MANIFEST);
+			String trialKeyPrefix = name + "@" + name + ":";
+			if (boundKeys.stream().anyMatch(key -> key.startsWith(trialKeyPrefix)))
+				continue;
+			String remedy;
+			// Without bubblewrap the runner cannot ask Codex about approvals, so approving hooks would change nothing
+			if (linuxBubblewrap(environment).isPresent())
+			{
+				remedy = "This can happen when Codex reports them as modified or untrusted, as after a CAT update: " +
+					"run `codex` in your own Codex home, open `/hooks` and approve CAT's hooks.";
+			}
+			else
+				remedy = "The runner can check your approvals only on Linux with `bwrap` on the PATH.";
+			notices.println("codex-runner copied no approval of CAT's hooks into the session's Codex home, so CAT's " +
+				"hooks do not run in this session. " + remedy);
+		}
 	}
 
 	/**

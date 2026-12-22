@@ -93,6 +93,23 @@ public final class CodexHookApprovals
 	}
 
 	/**
+	 * Returns whether a plugin declares a hook of any event.
+	 *
+	 * @param plugin the plugin directory
+	 * @param json   the JSON mapper
+	 * @return {@code true} if a declaration that Codex loads from the plugin names an event
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if the manifest is missing or invalid, or a file cannot be read
+	 */
+	public static boolean declaresHooks(Path plugin, JsonMapper json) throws IOException
+	{
+		requireThat(plugin, "plugin").isNotNull();
+		requireThat(json, "json").isNotNull();
+		return sources(plugin::resolve, json).stream().anyMatch(
+			source -> !source.declaration().path("hooks").isEmpty());
+	}
+
+	/**
 	 * Returns the hook declarations that Codex loads from a plugin: each hooks file that the manifest names, each
 	 * inline declaration in the manifest, or the default hooks file when the manifest declares no hooks.
 	 *

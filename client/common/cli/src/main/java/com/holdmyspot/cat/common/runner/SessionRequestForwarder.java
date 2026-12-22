@@ -131,7 +131,8 @@ public final class SessionRequestForwarder
 	 * @param requests the nested session's requests directory
 	 * @param pause    paces checks for the session's progress
 	 * @param output   receives the session's transcript when {@code --output} is absent
-	 * @param errors   receives the reason when the session does not complete
+	 * @param errors   receives the reason when the session does not complete, and what the session's runner wrote to
+	 *                 standard error when it does
 	 * @return {@code 0} if the session completed, {@code 75} if it found no capacity, {@code 2} if the nested session
 	 *         allows no further session, or {@code 1} otherwise
 	 * @throws IllegalArgumentException if an option is unknown, incomplete, repeated or chosen by the parent runner, if
@@ -162,7 +163,8 @@ public final class SessionRequestForwarder
 	 *                             session, or {@code null} inside one
 	 * @param pause                paces checks for the session's progress
 	 * @param output               receives the session's transcript when {@code --output} is absent
-	 * @param errors               receives the reason when the session does not complete
+	 * @param errors               receives the reason when the session does not complete, and what the session's runner
+	 *                             wrote to standard error when it does
 	 * @return {@code 0} if the session completed, {@code 75} if it found no capacity, {@code 2} if the session was
 	 *         refused, or {@code 1} otherwise
 	 * @throws NullPointerException     if any argument other than {@code defaultResultsFolder} is null, or if
@@ -199,7 +201,8 @@ public final class SessionRequestForwarder
 	 *                             results folder
 	 * @param pause                paces checks for the session's progress
 	 * @param output               receives the session's transcript when {@code --output} is absent
-	 * @param errors               receives the reason when the session does not complete
+	 * @param errors               receives the reason when the session does not complete, and what the session's runner
+	 *                             wrote to standard error when it does
 	 * @return {@code 0} if the session completed, {@code 75} if it found no capacity, {@code 2} if the session was
 	 *         refused, or {@code 1} otherwise
 	 * @throws NullPointerException     if any argument other than {@code defaultResultsFolder} is null, or if
@@ -311,7 +314,8 @@ public final class SessionRequestForwarder
 	 * they are copied. A copy that takes long enough to report its progress, including one that replaces a move that
 	 * cannot rename, writes its progress records to {@code records}, and the receipt lists the summary of each such copy,
 	 * its runner's and the launch's, as the reason why the session's end waited. A summary of the runner's copy that
-	 * is malformed is left out of the receipt, and its reason goes to {@code errors}.
+	 * is malformed is left out of the receipt, and its reason goes to {@code errors}. A completed session's runner states
+	 * no reason, so what it wrote to standard error goes to {@code errors} too.
 	 *
 	 * @param route                the runner that serves the request
 	 * @param harness              the harness of the runner launcher
@@ -324,8 +328,8 @@ public final class SessionRequestForwarder
 	 * @param clock                times a copy of the session's results
 	 * @param mover                renames the files and directories of the session's results outside a nested session
 	 * @param records              receives the copy's progress records, where the session's transcript goes
-	 * @param errors               receives the reason why the copy's progress records stopped, and why the response's
-	 *                             summary of its runner's copy was ignored
+	 * @param errors               receives a completed session's runner warnings, the reason why the copy's progress
+	 *                             records stopped, and why the response's summary of its runner's copy was ignored
 	 * @return the reason why the copy of the session's nested session is incomplete, or empty if it is complete or the
 	 *   launch copies none
 	 * @throws IOException if the receipt or the session's nested session cannot be copied
@@ -348,6 +352,13 @@ public final class SessionRequestForwarder
 			{
 				errors.println("The runner's results copy summary was ignored: " + e.getMessage());
 			}
+		}
+		// A completed session states no reason, so its runner's warnings would otherwise reach nobody
+		if (response.path("status").asString().equals("completed"))
+		{
+			String warnings = SessionRequestBroker.runnerDiagnostic(responses(requests, id), "");
+			if (!warnings.isEmpty())
+				errors.println(warnings);
 		}
 		Path childReceipt = responses(requests, id).resolve("receipt.json");
 		boolean keepsReceipt = launch.receipt() != null && Files.isRegularFile(childReceipt);

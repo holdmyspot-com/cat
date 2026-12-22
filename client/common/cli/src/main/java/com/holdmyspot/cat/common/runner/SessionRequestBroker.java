@@ -1924,7 +1924,7 @@ public final class SessionRequestBroker implements Closeable
 	 * @param fallback  the reason to give if the diagnostic is unavailable
 	 * @return the runner's reason or the fallback
 	 */
-	private static String runnerDiagnostic(Path directory, String fallback)
+	static String runnerDiagnostic(Path directory, String fallback)
 	{
 		Path file = directory.resolve(RequestedSessionStarter.ERROR_FILE);
 		if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS))

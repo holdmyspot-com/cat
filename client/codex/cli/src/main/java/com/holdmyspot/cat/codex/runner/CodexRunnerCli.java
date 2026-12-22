@@ -459,7 +459,7 @@ public final class CodexRunnerCli
 		Path home = Platform.current().homeDirectory(environment);
 		try (JvmScope process = new MainJvmScope(environment, waiting))
 		{
-			serve(process, args, new BufferedReader(input), new OutputStreamWriter(output, UTF_8),
+			serve(process, args, new BufferedReader(input), new OutputStreamWriter(output, UTF_8), errors,
 				environment, maximum -> HarnessCapacity.forHome(process.fileLocks(), home, HARNESS_ID, maximum,
 					process.waiting()));
 			return 0;
@@ -620,6 +620,7 @@ public final class CodexRunnerCli
 	 * @param args the {@code serve} command and its options
 	 * @param input the bridge input
 	 * @param output the bridge output
+	 * @param errors receives what the runner tells the person who started the launch about a session that starts
 	 * @param environment the host environment
 	 * @param capacityForMaximum creates the shared harness capacity for the {@code --max-concurrency} value that the
 	 *   command selected. The bridge waits for a permit before it starts Codex.
@@ -634,12 +635,13 @@ public final class CodexRunnerCli
 	 * @throws IOException             if the policy bound cannot be read, or runner startup, the harness, or bridge
 	 *                                 I/O fails
 	 */
-	public static void serve(JvmScope process, String[] args, Reader input, Writer output,
+	public static void serve(JvmScope process, String[] args, Reader input, Writer output, PrintWriter errors,
 		Map<String, String> environment, IntFunction<HarnessCapacity> capacityForMaximum) throws IOException
 	{
 		requireThat(args, "args").isNotNull();
 		requireThat(input, "input").isNotNull();
 		requireThat(output, "output").isNotNull();
+		requireThat(errors, "errors").isNotNull();
 		requireThat(environment, "environment").isNotNull();
 		requireThat(process, "process").isNotNull();
 		requireThat(capacityForMaximum, "capacityForMaximum").isNotNull();
@@ -720,7 +722,7 @@ public final class CodexRunnerCli
 					{
 						AtomicReference<ChildPolicy> policy = new AtomicReference<>();
 						List<TrialPluginInput> trialPlugins = options.trialPluginInputs(CodexRunner.MANIFEST);
-						HarnessRunnerBridge.serve(() -> new CodexRunner(process.waiting()).start(cat, options.project(),
+						HarnessRunnerBridge.serve(() -> new CodexRunner(process.waiting(), errors).start(cat, options.project(),
 							options.workspace(), trialPlugins, manager, "codex", environment, options.model(),
 							options.effort(), options.installCat(), agent, options.readOnlyEvidence(),
 							options.deniedReads(), toolOutputTokenLimit, options.sessionTranscripts(),

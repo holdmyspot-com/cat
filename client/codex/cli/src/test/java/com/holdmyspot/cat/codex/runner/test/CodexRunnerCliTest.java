@@ -41,6 +41,7 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -303,7 +304,7 @@ public final class CodexRunnerCliTest
 				try (HarnessCapacity.Permit _ = capacity.acquire())
 				{
 					CodexRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(),
-						CodexSourceHomes.runnerEnvironment(root), _ -> capacity);
+						new PrintWriter(Writer.nullWriter()), CodexSourceHomes.runnerEnvironment(root), _ -> capacity);
 					throw new AssertionError("The bridge did not give up waiting for capacity");
 				}
 				catch (HarnessCapacityWaitExpiredException _)
@@ -392,7 +393,7 @@ public final class CodexRunnerCliTest
 			"--effort", "low", "--policy-bound", policyBound(root).toString()};
 		try
 		{
-			CodexRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(),
+			CodexRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), new PrintWriter(Writer.nullWriter()),
 				CodexSourceHomes.runnerEnvironment(root), _ ->
 			{
 				throw new IllegalStateException("Capacity requested");
@@ -442,7 +443,7 @@ public final class CodexRunnerCliTest
 				{
 					// Taking capacity comes before starting Codex, so a refusal that takes none starts no session
 					CodexRunnerCli.serve(jvm, args.toArray(String[]::new), new StringReader(""), new StringWriter(),
-						CodexSourceHomes.runnerEnvironment(root), _ ->
+						new PrintWriter(Writer.nullWriter()), CodexSourceHomes.runnerEnvironment(root), _ ->
 						{
 							throw new AssertionError("The launch took a capacity slot");
 						});
@@ -621,7 +622,7 @@ public final class CodexRunnerCliTest
 	private static void start(TestJvmScope jvm, Path root, List<String> args) throws IOException
 	{
 		CodexRunnerCli.serve(jvm, args.toArray(String[]::new), new StringReader(""), new StringWriter(),
-			CodexSourceHomes.runnerEnvironment(root), _ ->
+			new PrintWriter(Writer.nullWriter()), CodexSourceHomes.runnerEnvironment(root), _ ->
 		{
 			throw new AssertionError("The launch took a capacity slot");
 		});
@@ -1047,7 +1048,7 @@ public final class CodexRunnerCliTest
 				"gpt-6-luna", "--effort", "low"};
 			try
 			{
-				CodexRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(),
+				CodexRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), new PrintWriter(Writer.nullWriter()),
 					CodexSourceHomes.runnerEnvironment(root), _ ->
 				{
 					throw new AssertionError("The launch took a capacity slot");
@@ -1084,7 +1085,7 @@ public final class CodexRunnerCliTest
 			try
 			{
 				CodexRunnerCli.serve(jvm, requested.toArray(String[]::new), new StringReader(""),
-					new StringWriter(), CodexSourceHomes.runnerEnvironment(root), _ ->
+					new StringWriter(), new PrintWriter(Writer.nullWriter()), CodexSourceHomes.runnerEnvironment(root), _ ->
 				{
 					throw new IllegalStateException("Capacity requested");
 				});
@@ -1118,7 +1119,7 @@ public final class CodexRunnerCliTest
 				extra.toString()};
 
 			InvalidArgumentsException refusal = expectThrows(InvalidArgumentsException.class, () ->
-				CodexRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(),
+				CodexRunnerCli.serve(jvm, args, new StringReader(""), new StringWriter(), new PrintWriter(Writer.nullWriter()),
 					CodexSourceHomes.runnerEnvironment(root), _ ->
 				{
 					throw new AssertionError("The launch took a capacity slot");
