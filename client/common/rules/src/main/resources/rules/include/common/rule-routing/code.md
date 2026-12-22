@@ -83,6 +83,9 @@ When writing or changing code that runs several processes at once that together 
 memory, such as browsers, encoders or workers that each load large data, lazy load
 `../memory-headroom/process-count.md`.
 
+When writing, changing or running a step that builds a file only to make a program faster, such as a startup cache or
+a profile, lazy load `../speed-only-files.md`.
+
 Before choosing or applying a change, or adding functionality, that is meant to improve the performance of a program or
 build, including a slow build, workflow, or test, lazy load `../performance-changes.md`.
 

@@ -38,6 +38,9 @@ delegated its work, then continues only work that does not depend on the correct
 When a compiler, linter, or static-analysis check reports a warning or finding, lazy load `../diagnostic-suppression.md`
 before choosing how to resolve it, including before searching the project for how it handled the same finding.
 
+When finding why a program starts slowly, or why a startup cache, a profile or another file that only adds speed does
+not work, lazy load `../speed-only-files.md`.
+
 Before starting another run of an operation that failed and that is expensive to run in full, such as a hosted build,
 a long local build, or a long probe, lazy load `../diagnostic-runs.md`.
 

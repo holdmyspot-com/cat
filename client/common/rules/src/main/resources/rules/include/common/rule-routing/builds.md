@@ -66,6 +66,9 @@ load it before running a build, a test run, a package or a verification command.
 When writing or changing a CI step that deletes preinstalled tools, caches or other files to free disk space on a
 runner, or when a job failed for lack of disk space, lazy load `../runner-disk-space.md`.
 
+When writing, changing or running a step that builds a file only to make a program faster, such as a startup cache or
+a profile, lazy load `../speed-only-files.md`.
+
 Before choosing or applying a change, or adding functionality, that is meant to improve the performance of a program or
 build, including a slow build, workflow, or test, lazy load `../performance-changes.md`.
 
