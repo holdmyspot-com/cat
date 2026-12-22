@@ -3,12 +3,14 @@ package com.holdmyspot.cat.common.runner.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.runner.HarnessProcessTermination;
+import com.holdmyspot.cat.common.test.ExpiredExit;
 import com.holdmyspot.cat.common.test.FakeProcessHandle;
 import org.testng.annotations.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -83,6 +85,52 @@ public final class HarnessProcessTerminationTest
 	}
 
 	/**
+	 * Verifies that ending a nested session reports a process that does not exit after it is stopped forcibly, instead
+	 * of waiting for it without a time limit.
+	 *
+	 * @throws IOException when the process does not exit, as the test expects
+	 */
+	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp = ".*did not exit.*")
+	public void terminateBoundsWaitForExit() throws IOException
+	{
+		FakeProcessHandle parent = new FakeProcessHandle(1, "1", true).neverExiting();
+
+		HarnessProcessTermination.terminate(new FakeProcess(parent), "harness");
+	}
+
+	/**
+	 * Verifies that stopping a runner reports a runner that does not exit after it is stopped forcibly, instead of
+	 * waiting for it without a time limit.
+	 *
+	 * @throws IOException when the runner does not exit, as the test expects
+	 */
+	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp = ".*did not exit.*")
+	public void stopRunnerBoundsWaitForExit() throws IOException
+	{
+		FakeProcessHandle runner = new FakeProcessHandle(1, "1", true).neverExiting();
+
+		HarnessProcessTermination.stopRunner(new FakeProcess(runner));
+	}
+
+	/**
+	 * Verifies that stopping a runner returns only once a child that outlives the runner and ignores the request to
+	 * stop has exited.
+	 *
+	 * @throws IOException if termination fails
+	 */
+	@Test
+	public void stopRunnerWaitsForStubbornChild() throws IOException
+	{
+		FakeProcessHandle child = new FakeProcessHandle(2, "1", true).ignoringStopRequests().exitingWhenAwaited();
+		FakeProcessHandle runner = new FakeProcessHandle(1, "1", true, child);
+
+		HarnessProcessTermination.stopRunner(new FakeProcess(runner));
+
+		requireThat(runner.isAlive(), "runner.alive").isFalse();
+		requireThat(child.isAlive(), "child.alive").isFalse();
+	}
+
+	/**
 	 * Verifies that shutdown stops the nested session's process, children and grandchildren.
 	 */
 	@Test
@@ -144,7 +192,18 @@ public final class HarnessProcessTerminationTest
 		@Override
 		public int waitFor()
 		{
+			if (isAlive())
+				throw new AssertionError("Waits without a time limit for a process that does not exit");
 			return exitValue();
+		}
+
+		@Override
+		public CompletableFuture<Process> onExit()
+		{
+			CompletableFuture<ProcessHandle> exit = handle.onExit();
+			if (exit instanceof ExpiredExit)
+				return new ExpiredExit<>();
+			return exit.thenApply(_ -> this);
 		}
 
 		@Override

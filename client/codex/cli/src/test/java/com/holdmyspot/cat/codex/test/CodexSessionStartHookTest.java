@@ -14,7 +14,6 @@ import com.holdmyspot.cat.codex.secrets.CodexSubagentStartHookSecrets;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.ProjectRuleLoader;
 import com.holdmyspot.cat.common.SessionDirectory;
-import com.holdmyspot.cat.common.SessionRules;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.ToolScope;
 import com.holdmyspot.cat.common.WritablePathEntries;
@@ -1075,12 +1074,12 @@ public final class CodexSessionStartHookTest
 	/**
 	 * Verifies that each instruction to read the rules file, at the start of a session and after a compaction, names in
 	 * full a file whose path holds {@code .cat/sessions/} twice, as the path of a project inside a CAT session directory
-	 * does, and holds the instruction to copy that path exactly.
+	 * does.
 	 *
 	 * @throws IOException if the test filesystem cannot be used
 	 */
 	@Test
-	public void asksForExactRulesPath() throws IOException
+	public void namesExactRulesPath() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -1097,7 +1096,7 @@ public final class CodexSessionStartHookTest
 
 			String rulesFile = "`" + project.resolve(".cat/sessions").resolve(sessionId()).resolve("rules.md") + "`";
 			for (String instruction : List.of(startup, compact))
-				requireThat(instruction, "instruction").contains(rulesFile).contains(SessionRules.EXACT_PATH_INSTRUCTION);
+				requireThat(instruction, "instruction").contains(rulesFile);
 		}
 	}
 

@@ -65,6 +65,12 @@ public final class FakeProcessHandle implements ProcessHandle, ProcessHandle.Inf
 	private final List<FakeProcessHandle> children;
 	private final AtomicReference<FakeProcessHandle> startedWhenStopped = new AtomicReference<>();
 	private volatile boolean exitsWhenAwaited;
+	private volatile boolean ignoresStopRequests;
+	private volatile boolean neverExits;
+	/**
+	 * Indicates whether a termination operation that the process does not ignore was invoked, so that the process ends.
+	 */
+	private volatile boolean ending;
 
 	/**
 	 * Indicates whether the terminator asked this process to stop, without distinguishing the stopping mechanism.
@@ -116,6 +122,31 @@ public final class FakeProcessHandle implements ProcessHandle, ProcessHandle.Inf
 	public FakeProcessHandle exitingWhenAwaited()
 	{
 		exitsWhenAwaited = true;
+		return this;
+	}
+
+	/**
+	 * Makes this process ignore a request to stop, as an operating system process does that handles the request and
+	 * goes on: only {@link #destroyForcibly()} ends it. Until then, each wait for its exit that has a time limit finds
+	 * the limit passed at once.
+	 *
+	 * @return this
+	 */
+	public FakeProcessHandle ignoringStopRequests()
+	{
+		ignoresStopRequests = true;
+		return this;
+	}
+
+	/**
+	 * Makes this process never exit, however it is stopped, as an operating system process does that is blocked in the
+	 * kernel. Each wait for its exit that has a time limit finds the limit passed at once.
+	 *
+	 * @return this
+	 */
+	public FakeProcessHandle neverExiting()
+	{
+		neverExits = true;
 		return this;
 	}
 
@@ -183,26 +214,30 @@ public final class FakeProcessHandle implements ProcessHandle, ProcessHandle.Inf
 	@Override
 	public boolean destroy()
 	{
-		return stop();
+		return stop(false);
 	}
 
 	@Override
 	public boolean destroyForcibly()
 	{
-		return stop();
+		return stop(true);
 	}
 
 	/**
-	 * Records a request to stop and, unless the process ends only once it is awaited, ends the process.
+	 * Records a request to stop and, unless the process ignores it or ends only once it is awaited, ends the process.
 	 *
+	 * @param forced {@code true} for a forced stop
 	 * @return {@code true}
 	 */
-	private boolean stop()
+	private boolean stop(boolean forced)
 	{
 		stopRequested = true;
 		FakeProcessHandle child = startedWhenStopped.getAndSet(null);
 		if (child != null)
 			children.add(child);
+		if (neverExits || (ignoresStopRequests && !forced))
+			return true;
+		ending = true;
 		if (!exitsWhenAwaited)
 			ended.countDown();
 		return true;
@@ -241,10 +276,12 @@ public final class FakeProcessHandle implements ProcessHandle, ProcessHandle.Inf
 	@Override
 	public CompletableFuture<ProcessHandle> onExit()
 	{
-		if (exitsWhenAwaited && stopRequested)
+		if (exitsWhenAwaited && ending)
 			ended.countDown();
 		if (!isAlive())
 			return CompletableFuture.completedFuture(this);
+		if (neverExits || (ignoresStopRequests && !ending))
+			return new ExpiredExit<>();
 		return CompletableFuture.supplyAsync(() ->
 		{
 			try

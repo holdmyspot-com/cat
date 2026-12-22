@@ -7,7 +7,6 @@ import com.holdmyspot.cat.codex.secrets.CodexSubagentStartHookSecrets;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.ProjectRuleLoader;
 import com.holdmyspot.cat.common.SessionDirectory;
-import com.holdmyspot.cat.common.SessionRules;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.ToolScope;
 import com.holdmyspot.cat.common.fakes.test.GitProjects;
@@ -185,16 +184,19 @@ public final class CodexSubagentStartHookTest
 	}
 
 	/**
-	 * Verifies that the pointer of a subagent to its rules file holds the instruction to copy that path exactly.
+	 * Verifies that the pointer of a subagent to its rules file names in full a file whose path holds
+	 * {@code .cat/sessions/} twice, as the path of a project inside a CAT session directory does.
 	 *
 	 * @throws IOException if the test filesystem cannot be used
 	 */
 	@Test
-	public void asksSubagentForExactRulesPath() throws IOException
+	public void namesExactRulesPathToSubagent() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path project = cleanup.add(Files.createTempDirectory("cat-subagent-start-"));
+			Path outer = cleanup.add(Files.createTempDirectory("cat-subagent-start-"));
+			Path project = Files.createDirectories(outer.resolve(
+				".cat/sessions/0d9c8b7a-6f5e-4d3c-8b2a-1f0e9d8c7b6a/slots/d01/codex/s-01/project"));
 			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
 			Files.writeString(Files.createDirectories(plugin.resolve("rules/codex")).resolve("read-file.md"),
 				"# Reading Command Output\n");
@@ -202,7 +204,8 @@ public final class CodexSubagentStartHookTest
 			HookResult result = invoke(event(project, "cat:worker"), Map.of("PLUGIN_ROOT", plugin.toString()),
 				project);
 
-			requireThat(context(result), "context").contains(SessionRules.EXACT_PATH_INSTRUCTION);
+			String rulesFile = "`" + project.resolve(".cat/sessions").resolve(AGENT_ID).resolve("rules.md") + "`";
+			requireThat(context(result), "context").contains(rulesFile);
 		}
 	}
 

@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.holdmyspot.cat.common.runner.HarnessProcessTermination;
 import com.holdmyspot.cat.common.secrets.WaitUntilAccess;
 import com.holdmyspot.cat.common.secrets.WaitUntilSecrets;
 import com.holdmyspot.cat.common.secrets.WaitUntilTimer;
@@ -47,7 +48,10 @@ import java.util.regex.Pattern;
  * The commands run in the harness's shell, in the current folder.
  * <p>
  * As soon as one operation finishes, the wait prints {@code succeeded: <command>} or {@code failed: <command>}
- * followed by the command's last output, stops every other command, and exits with 0 or 1 respectively. When the
+ * followed by the command's last output, stops every other command, and exits with 0 or 1 respectively. Whenever the
+ * wait stops a command, it asks the command's processes to stop, stops forcibly those that remain, and waits until
+ * they have exited. When a process does not exit even then, the wait stops waiting for it after a time limit, names its
+ * command on standard error and exits with 3 after printing the outcome. When the
  * deadline passes first, it stops the commands, prints each command with its last output, including output that a
  * watched command wrote but that the wait had not yet read, and exits with 124. When a command
  * cannot start, or a check exits with any other status three times in a row, it prints that command and its last
@@ -107,7 +111,8 @@ public final class WaitUntil
 	 */
 	private static final int DEADLINE_PASSED = 124;
 	/**
-	 * The exit status of a wait that ended because a command cannot start or a check misbehaved.
+	 * The exit status of a wait that failed because a command cannot start, a check misbehaved or a command's process
+	 * does not exit.
 	 */
 	private static final int COMMAND_ERROR = 3;
 	/**
@@ -153,6 +158,10 @@ public final class WaitUntil
 	 * The commands of the current wait.
 	 */
 	private final List<Command> commands = new ArrayList<>();
+	/**
+	 * {@code true} once the commands are being stopped, after which no run starts. Guarded by {@link #commands}.
+	 */
+	private boolean terminated;
 	/**
 	 * The commands whose current run ended, in the order that they ended.
 	 */
@@ -234,9 +243,11 @@ public final class WaitUntil
 	 *
 	 * @param args the command-line arguments
 	 * @return 0 if the first operation to finish succeeded, 1 if it failed, 2 for a usage error, 3 if a command cannot
-	 *   start or a check exits with an unexpected status three times in a row, or 124 if the deadline passed first
+	 *   start, a check exits with an unexpected status three times in a row or a command's process does not exit after
+	 *   it is stopped, or 124 if the deadline passed first
 	 * @throws NullPointerException if {@code args} is null
-	 * @throws InterruptedException if the thread is interrupted while waiting; the commands are stopped first
+	 * @throws InterruptedException if the thread is interrupted while waiting, or {@link #terminate()} ends the wait;
+	 *   the commands are stopped first
 	 */
 	public int run(List<String> args) throws InterruptedException
 	{
@@ -275,14 +286,19 @@ public final class WaitUntil
 			return usage("Missing --deadline");
 		if (commands.isEmpty())
 			return usage("Missing --check or --watch");
+		int status;
+		boolean stopped;
 		try
 		{
-			return await(deadline, interval);
+			status = await(deadline, interval);
 		}
 		finally
 		{
-			terminate();
+			stopped = stopCommands();
 		}
+		if (!stopped)
+			return COMMAND_ERROR;
+		return status;
 	}
 
 	/**
@@ -336,7 +352,7 @@ public final class WaitUntil
 	 * @param deadline the time after which the wait ends
 	 * @param interval the time between the end of a check's run and its next run
 	 * @return the wait's exit status
-	 * @throws InterruptedException if the thread is interrupted while waiting
+	 * @throws InterruptedException if the thread is interrupted while waiting, or {@link #terminate()} ends the wait
 	 */
 	private int await(Duration deadline, Duration interval) throws InterruptedException
 	{
@@ -369,6 +385,9 @@ public final class WaitUntil
 			if (deadlineAt - now <= 0)
 				return deadlinePassed(deadline);
 			Command command = timer.poll(ended, Duration.ofNanos(wakeAt - now));
+			// A command that terminate() stopped ends as a failed one does, which is not its operation's outcome
+			if (isTerminated())
+				throw new InterruptedException("The wait was terminated");
 			if (command == null)
 				continue;
 			int status = command.finish();
@@ -446,7 +465,7 @@ public final class WaitUntil
 		// A running command keeps its output open, so a run's reader ends only once the command stops. Stopping the
 		// commands first lets the report include the output that a command wrote before the deadline but that its reader
 		// had not yet taken in, instead of depending on how soon the reader thread ran.
-		terminate();
+		stopCommands();
 		output.println("deadline passed after " + deadline + " before any operation finished");
 		for (Command command : commands)
 		{
@@ -475,16 +494,49 @@ public final class WaitUntil
 	}
 
 	/**
-	 * Stops every command that is still running, together with the processes that it started. A caller that is
-	 * terminated before the wait ends uses this to leave no command behind.
+	 * Stops every command that is still running, together with the processes that it started, and returns once they have
+	 * exited or the time limit of the wait for them has passed. A caller that is terminated before the wait ends uses
+	 * this to leave no command behind. The wait then starts no further run, and {@link #run(List)} ends by throwing
+	 * {@link InterruptedException}.
 	 */
 	public void terminate()
 	{
-		for (Command command : List.copyOf(commands))
+		stopCommands();
+	}
+
+	/**
+	 * Stops every command that is still running and keeps any further run from starting.
+	 *
+	 * @return {@code false} if a process of a command did not exit, which is reported on the error stream
+	 */
+	private boolean stopCommands()
+	{
+		List<Command> started;
+		synchronized (commands)
+		{
+			terminated = true;
+			started = List.copyOf(commands);
+		}
+		boolean exited = true;
+		for (Command command : started)
 		{
 			Run run = command.run;
-			if (run != null)
-				run.stop();
+			if (run != null && !run.stop(command.text, error))
+				exited = false;
+		}
+		return exited;
+	}
+
+	/**
+	 * Indicates whether the commands are being stopped.
+	 *
+	 * @return {@code true} once no further run may start
+	 */
+	private boolean isTerminated()
+	{
+		synchronized (commands)
+		{
+			return terminated;
 		}
 	}
 
@@ -528,21 +580,27 @@ public final class WaitUntil
 		}
 
 		/**
-		 * Starts a run, which adds this command to {@link #ended} when its process exits.
+		 * Starts a run, which adds this command to {@link #ended} when its process exits. Once the commands are being
+		 * stopped, no run starts.
 		 *
 		 * @return {@code false} if the run cannot start
 		 */
 		boolean start()
 		{
-			try
+			synchronized (commands)
 			{
-				run = new Run(starter.start(text), () -> ended.add(this));
-			}
-			catch (IOException e)
-			{
-				++unexpected;
-				lastOutput = e.getMessage() + "\n";
-				return false;
+				if (terminated)
+					return true;
+				try
+				{
+					run = new Run(starter.start(text), () -> ended.add(this));
+				}
+				catch (IOException e)
+				{
+					++unexpected;
+					lastOutput = e.getMessage() + "\n";
+					return false;
+				}
 			}
 			return true;
 		}
@@ -576,6 +634,14 @@ public final class WaitUntil
 		 * The reader of the run's output, which completes when the output ends.
 		 */
 		private final CompletableFuture<Void> reader;
+		/**
+		 * {@code true} once stopping the run's processes was attempted. Guarded by this run's monitor.
+		 */
+		private boolean stopAttempted;
+		/**
+		 * {@code true} if the attempt saw the run's processes exit. Guarded by this run's monitor.
+		 */
+		private boolean exited;
 
 		/**
 		 * Starts reading the output of a started process.
@@ -653,12 +719,32 @@ public final class WaitUntil
 		}
 
 		/**
-		 * Stops the run's process and the processes that it started.
+		 * Stops the run's process and the processes that it started, and waits until they have exited. Only the first
+		 * call stops them; a call during it waits for its result.
+		 *
+		 * @param command the run's command, for diagnostics
+		 * @param error   receives the reason when a process does not exit
+		 * @return {@code false} if a process did not exit
 		 */
-		void stop()
+		boolean stop(String command, PrintStream error)
 		{
-			process.descendants().forEach(ProcessHandle::destroy);
-			process.destroy();
+			synchronized (this)
+			{
+				if (!stopAttempted)
+				{
+					stopAttempted = true;
+					try
+					{
+						HarnessProcessTermination.terminate(process, "The command");
+						exited = true;
+					}
+					catch (IOException e)
+					{
+						error.println("could not stop: " + command + " (" + e.getMessage() + ")");
+					}
+				}
+				return exited;
+			}
 		}
 	}
 

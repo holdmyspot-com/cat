@@ -3,6 +3,7 @@ package com.holdmyspot.cat.codex.runner.test;
 import com.holdmyspot.cat.codex.layout.CodexSystemFolder;
 import com.holdmyspot.cat.codex.optimizer.CodexHookProcess;
 import com.holdmyspot.cat.codex.runner.CodexHookConfinement;
+import com.holdmyspot.cat.codex.runner.CodexPluginHooks;
 import com.holdmyspot.cat.codex.runner.CodexRunner;
 import com.holdmyspot.cat.codex.runner.CodexStartupHookComparison;
 import com.holdmyspot.cat.common.ExecutableFiles;
@@ -395,6 +396,73 @@ public final class CodexProjectBuiltCatHooksTest
 				contains("CAT's hooks do not run in this session").
 				contains("only on Linux with `bwrap` on the PATH").
 				doesNotContain("/hooks");
+		}
+	}
+
+	/**
+	 * A resumed launch of a session whose start copied no approval of CAT's hooks tells the person who resumes it that
+	 * the hooks do not run, and that only a new session picks up approvals.
+	 *
+	 * @throws IOException if the fixture cannot be written or the hooks cannot be resumed
+	 */
+	@Test
+	public void warnsOnResumeWhenNoCatHookIsBound() throws IOException
+	{
+		try (Fixture fixture = new Fixture(CAT_REPOSITORY, Confinement.BUBBLEWRAP))
+		{
+			fixture.declareHooks();
+			fixture.listOwnerHooksAs("modified", HOOKS);
+			fixture.bindAtLaunch(fixture.bin);
+
+			List<String> notices = fixture.bindAtResume();
+
+			requireThat(notices.size(), "notices.size()").withContext(notices, "notices").isEqualTo(1);
+			requireThat(notices.getFirst(), "notice").
+				contains("CAT's hooks do not run in this session").
+				contains("start a new session").
+				doesNotContain("sha256");
+		}
+	}
+
+	/**
+	 * A resumed launch of a session whose start copied at least one approval of CAT's hooks says nothing.
+	 *
+	 * @throws IOException if the fixture cannot be written or the hooks cannot be resumed
+	 */
+	@Test
+	public void silentOnResumeWhenOneCatHookIsBound() throws IOException
+	{
+		try (Fixture fixture = new Fixture(CAT_REPOSITORY, Confinement.BUBBLEWRAP))
+		{
+			fixture.declareHooks();
+			fixture.listOwnerHooksAs("modified", HOOKS.subList(1, HOOKS.size()));
+			fixture.bindAtLaunch(fixture.bin);
+
+			requireThat(fixture.bindAtResume(), "notices").isEmpty();
+		}
+	}
+
+	/**
+	 * A resumed launch whose trial plugin's folder is gone still resumes, and says that it could not check whether
+	 * CAT's hooks run.
+	 *
+	 * @throws IOException if the fixture cannot be written or the hooks cannot be resumed
+	 */
+	@Test
+	public void resumesWithoutPluginFolder() throws IOException
+	{
+		try (Fixture fixture = new Fixture(CAT_REPOSITORY, Confinement.BUBBLEWRAP))
+		{
+			fixture.declareHooks();
+			fixture.listOwnerHooksAs("modified", HOOKS);
+			fixture.bindAtLaunch(fixture.bin);
+			Files.delete(fixture.built.resolve(".codex-plugin/plugin.json"));
+
+			List<String> notices = fixture.bindAtResume();
+
+			requireThat(notices.size(), "notices.size()").withContext(notices, "notices").isEqualTo(1);
+			requireThat(notices.getFirst(), "notice").contains("could not check").
+				contains(fixture.built.toString());
 		}
 	}
 
@@ -822,10 +890,36 @@ public final class CodexProjectBuiltCatHooksTest
 		private List<String> bindAtLaunch(Path tools) throws IOException
 		{
 			StringWriter notices = new StringWriter();
-			CodexRunner.copyBoundTrialHooks(List.of(new TrialPluginInput(built, Optional.empty())), host, trialHome, project,
-				trial, trialHome, "codex", policy(), Map.of("PATH", tools.toString()), scope,
-				new PrintWriter(notices, true));
+			Map<String, String> bound = CodexRunner.copyBoundTrialHooks(List.of(new TrialPluginInput(built,
+				Optional.empty())), host, trialHome, project, trial, trialHome, "codex", policy(),
+				Map.of("PATH", tools.toString()), scope, new PrintWriter(notices, true));
+			if (!bound.isEmpty())
+				CodexPluginHooks.saveBindings(json, hookBindings(), bound);
 			return notices.toString().lines().toList();
+		}
+
+		/**
+		 * Reads the project-built plugin's hook approvals as a launch that resumes the session does.
+		 *
+		 * @return the lines that the launch tells the person who started it
+		 * @throws IOException if the approvals cannot be read
+		 */
+		private List<String> bindAtResume() throws IOException
+		{
+			StringWriter notices = new StringWriter();
+			CodexRunner.resumeBoundTrialHooks(List.of(new TrialPluginInput(built, Optional.empty())), hookBindings(),
+				trialHome, false, Map.of("PATH", bin.toString()), json, new PrintWriter(notices, true));
+			return notices.toString().lines().toList();
+		}
+
+		/**
+		 * Returns the file in which the start records the hook approvals that it copied.
+		 *
+		 * @return the file
+		 */
+		private Path hookBindings()
+		{
+			return root.resolve("codex-hook-bindings.json");
 		}
 
 		/**

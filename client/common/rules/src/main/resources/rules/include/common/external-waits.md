@@ -57,7 +57,8 @@ wait operation, wait on that operation. Otherwise, such as for a hosted build, a
 - `wait-until` exits as soon as the operation finishes, printing `succeeded: <command>` or `failed: <command>` and the
 	command's last output, with status 0 or 1 respectively. When the deadline passes first, it prints each command's last
 	output and exits with 124. When a command cannot start, or a check exits with another status three times in a row,
-	it prints that command's output and exits with 3.
+	it prints that command's output and exits with 3. It also exits with 3 when a process of a command that it stopped
+	does not exit: standard error names that command, and an outcome that it printed still holds.
 
 Never wait with a loop that you write yourself, such as `until grep -q done build.log; do sleep 10; done`. It has no
 deadline, and it runs for ever when the word never reaches the file, for example because the build that was to write it

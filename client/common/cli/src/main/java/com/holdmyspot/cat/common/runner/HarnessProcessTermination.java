@@ -16,7 +16,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 
 /**
- * Terminates a harness process and every descendant that remains visible to its process handle.
+ * Terminates a process, such as a harness, and every descendant that remains visible to its process handle.
  */
 public final class HarnessProcessTermination
 {
@@ -27,16 +27,16 @@ public final class HarnessProcessTermination
 	private static final Duration FORCED_EXIT_TIMEOUT = Duration.ofSeconds(30);
 
 	/**
-	 * Stops the process tree before its runner publishes a terminal result. The processes are asked to stop, those that
-	 * remain are stopped forcibly, and the method returns once each of them has exited, so that none of them still holds
-	 * its working directory or a file open.
+	 * Stops a process tree, such as a harness's before its runner publishes a terminal result. The processes are asked
+	 * to stop, those that remain are stopped forcibly, and the method returns once each of them has exited, so that none
+	 * of them still holds its working directory or a file open.
 	 *
-	 * @param process     the live harness process
-	 * @param harnessName the harness name for diagnostics
+	 * @param process the process whose tree is stopped
+	 * @param name    what the process is, for diagnostics
 	 * @throws IOException if interruption prevents termination from being confirmed, or a process does not exit after it
 	 *                     is stopped forcibly
 	 */
-	public static void terminate(Process process, String harnessName) throws IOException
+	public static void terminate(Process process, String name) throws IOException
 	{
 		List<ProcessHandle> descendants = new ArrayList<>(process.toHandle().descendants().toList());
 		descendants.forEach(ProcessHandle::destroy);
@@ -51,26 +51,28 @@ public final class HarnessProcessTermination
 				remaining.forEach(ProcessHandle::destroyForcibly);
 				descendants.addAll(remaining);
 				process.destroyForcibly();
-				process.waitFor();
+				awaitForcedExit(process.onExit(), name);
 			}
 		}
 		catch (InterruptedException e)
 		{
 			Thread.currentThread().interrupt();
-			throw new IOException("Interrupted while waiting for " + harnessName + " and its descendants to exit", e);
+			throw new IOException("Interrupted while waiting for " + name + " and its descendants to exit", e);
 		}
-		stopDescendants(process, descendants, harnessName);
+		stopDescendants(process, descendants, name);
 	}
 
 	/**
 	 * Stops a runner and every process that it started. The runner is asked to stop before its descendants, so that it
 	 * sees its own stop before its harness ends and records no end for its nested session: a nested session whose runner
 	 * its server stopped stays unended, so that its harness session can continue. The descendants that remain once the
-	 * runner has ended are stopped too, forcibly if they outlast {@link #GRACEFUL_TERMINATION_TIMEOUT}.
+	 * runner has ended are stopped too, forcibly if they outlast {@link #GRACEFUL_TERMINATION_TIMEOUT}. The method
+	 * returns once the runner and each of those descendants has exited.
 	 *
 	 * @param runner the runner
 	 * @throws NullPointerException if {@code runner} is null
-	 * @throws IOException          if interruption prevents termination from being confirmed
+	 * @throws IOException          if interruption prevents termination from being confirmed, or a process does not exit
+	 *                              after it is stopped forcibly
 	 */
 	public static void stopRunner(Process runner) throws IOException
 	{
@@ -84,7 +86,7 @@ public final class HarnessProcessTermination
 				if (!runner.waitFor(GRACEFUL_TERMINATION_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS))
 				{
 					runner.destroyForcibly();
-					runner.waitFor();
+					awaitForcedExit(runner.onExit(), "The runner");
 				}
 			}
 			List<ProcessHandle> remaining = descendants.stream().filter(ProcessHandle::isAlive).toList();
@@ -97,9 +99,10 @@ public final class HarnessProcessTermination
 				}
 				catch (ExecutionException | TimeoutException _)
 				{
-					descendant.destroyForcibly();
+					// Stopped forcibly below, with a wait for its exit
 				}
 			}
+			stopDescendants(runner, remaining, "The runner");
 		}
 		catch (InterruptedException e)
 		{

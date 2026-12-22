@@ -33,7 +33,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
-import java.util.stream.Stream;
 import org.testng.annotations.Test;
 
 /**
@@ -169,6 +168,82 @@ public final class WaitUntilTest
 			contains("pending: status").contains("running");
 		requireThat(starter.destroyed("watch"), "destroyed").isTrue();
 		requireThat(starter.timer.elapsed(), "elapsed").isEqualTo(Duration.ofMillis(150));
+	}
+
+	/**
+	 * Verifies that the wait ends only once every process of its watched and checked commands has exited, also a
+	 * command and a child of it that ignore the request to stop.
+	 */
+	@Test
+	public void waitStopsCommandsThatIgnoreStopRequest() throws InterruptedException, IOException
+	{
+		FakeProcessHandle child = new FakeProcessHandle(2, "1", true).ignoringStopRequests().exitingWhenAwaited();
+		try (FakeProcess watch = FakeProcess.ignoringStopRequest("watching", child);
+			FakeProcess check = FakeProcess.ignoringStopRequest("checking"))
+		{
+			FakeStarter starter = new FakeStarter();
+			starter.add("watch", watch);
+			starter.add("status", check);
+			Outcome outcome = run(starter, "--deadline", "150ms", "--watch", "watch", "--check", "status");
+
+			requireThat(outcome.status(), "status").isEqualTo(124);
+			requireThat(watch.isAlive(), "watch.alive").isFalse();
+			requireThat(child.isAlive(), "child.alive").isFalse();
+			requireThat(check.isAlive(), "check.alive").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that a command that does not exit after it is stopped forcibly does not hang the wait: the wait prints
+	 * the outcome, names the command on standard error and exits with 3, after stopping the other commands.
+	 */
+	@Test
+	public void reportsCommandThatDoesNotExit() throws InterruptedException, IOException
+	{
+		try (FakeProcess other = FakeProcess.running("db: running"))
+		{
+			FakeStarter starter = new FakeStarter();
+			starter.add("web", FakeProcess.neverExiting("web: running"));
+			starter.add("db", other);
+			starter.add("api", FakeProcess.exits(0, "deployed"));
+			ByteArrayOutputStream output = new ByteArrayOutputStream();
+			ByteArrayOutputStream error = new ByteArrayOutputStream();
+			int status = WaitUntilSecrets.getWaitUntilAccess().create(starter, starter.timer,
+				new PrintStream(output, true, UTF_8), new PrintStream(error, true, UTF_8)).
+				run(List.of("--deadline", "5s", "--watch", "web", "--watch", "db", "--check", "api"));
+
+			requireThat(status, "status").isEqualTo(3);
+			requireThat(output.toString(UTF_8), "output").contains("succeeded: api");
+			requireThat(error.toString(UTF_8), "error").contains("web").contains("did not exit");
+			requireThat(other.isAlive(), "other.alive").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that once {@link WaitUntil#terminate()} is called during a wait, as when the harness stops
+	 * {@code wait-until}, the wait starts no further run and reports no outcome for a command that it stopped.
+	 */
+	@Test
+	public void terminatedWaitStartsNoRun() throws InterruptedException
+	{
+		FakeStarter starter = new FakeStarter();
+		starter.add("watch", FakeProcess.running("queued"));
+		starter.add("status", FakeProcess.exits(75, "running"), FakeProcess.exits(0, "deployed"));
+		ByteArrayOutputStream output = new ByteArrayOutputStream();
+		WaitUntil wait = WaitUntilSecrets.getWaitUntilAccess().create(starter, starter.timer,
+			new PrintStream(output, true, UTF_8), new PrintStream(OutputStream.nullOutputStream(), true, UTF_8));
+		starter.timer.schedule(Duration.ofMillis(5), wait::terminate);
+		try
+		{
+			wait.run(List.of("--deadline", "5s", "--interval", "10ms", "--watch", "watch", "--check", "status"));
+		}
+		catch (InterruptedException _)
+		{
+			// A terminated wait ends this way
+		}
+
+		requireThat(starter.starts("status"), "starts").isEqualTo(1);
+		requireThat(output.toString(UTF_8), "output").isEmpty();
 	}
 
 	/**
@@ -851,6 +926,18 @@ public final class WaitUntilTest
 		private final int completionStatus;
 		private volatile int status;
 		/**
+		 * {@code true} if the process ignores a request to stop, so that only a forced stop ends it.
+		 */
+		private volatile boolean ignoresStopRequest;
+		/**
+		 * {@code true} if the process never exits, however it is stopped.
+		 */
+		private volatile boolean neverExits;
+		/**
+		 * The processes that this process started.
+		 */
+		private volatile List<FakeProcessHandle> startedProcesses = List.of();
+		/**
 		 * Records whether a test stopped this fake process.
 		 */
 		volatile boolean destroyed;
@@ -909,6 +996,34 @@ public final class WaitUntilTest
 		static FakeProcess running(String output)
 		{
 			return new FakeProcess(output, 143, false, 143);
+		}
+
+		/**
+		 * Returns a process that ignores a request to stop, so that it runs until it is stopped forcibly.
+		 *
+		 * @param output   the process's output
+		 * @param children the processes that it started
+		 * @return the process
+		 */
+		static FakeProcess ignoringStopRequest(String output, FakeProcessHandle... children)
+		{
+			FakeProcess process = running(output);
+			process.ignoresStopRequest = true;
+			process.startedProcesses = List.of(children);
+			return process;
+		}
+
+		/**
+		 * Returns a process that does not exit however it is stopped.
+		 *
+		 * @param output the process's output
+		 * @return the process
+		 */
+		static FakeProcess neverExiting(String output)
+		{
+			FakeProcess process = running(output);
+			process.neverExits = true;
+			return process;
 		}
 
 		/**
@@ -977,8 +1092,17 @@ public final class WaitUntilTest
 		@Override
 		public int waitFor()
 		{
+			// Such a wait, which Process.close() also performs on a live process, might never return
+			if (!exit.isDone() && (ignoresStopRequest || neverExits))
+				throw new AssertionError("Waits without a time limit for a process that does not exit");
 			exit.join();
 			return status;
+		}
+
+		@Override
+		public boolean waitFor(long timeout, TimeUnit unit)
+		{
+			return exit.isDone();
 		}
 
 		@Override
@@ -993,9 +1117,34 @@ public final class WaitUntilTest
 		public void destroy()
 		{
 			destroyed = true;
+			if (ignoresStopRequest || neverExits)
+				return;
+			end();
+		}
+
+		@Override
+		public Process destroyForcibly()
+		{
+			destroyed = true;
+			if (!neverExits)
+				end();
+			return this;
+		}
+
+		/**
+		 * Ends the process as a stop does.
+		 */
+		private void end()
+		{
 			status = 143;
 			exit.complete(this);
 			destroyedLatch.countDown();
+		}
+
+		@Override
+		public ProcessHandle toHandle()
+		{
+			return new FakeProcessHandle(1, "1", !exit.isDone(), startedProcesses.toArray(FakeProcessHandle[]::new));
 		}
 
 		/**
@@ -1040,19 +1189,9 @@ public final class WaitUntilTest
 		@Override
 		public CompletableFuture<Process> onExit()
 		{
+			if (neverExits)
+				return new ExpiredExit<>();
 			return exit;
-		}
-
-		@Override
-		public Stream<ProcessHandle> descendants()
-		{
-			return Stream.empty();
-		}
-
-		@Override
-		public Stream<ProcessHandle> children()
-		{
-			return Stream.empty();
 		}
 
 		/**

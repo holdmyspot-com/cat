@@ -614,8 +614,8 @@ public final class CodexRunner
 				boundHooks = Map.of();
 			else if (resumes)
 			{
-				boundHooks = CodexPluginHooks.resumeBindings(scope.json(), hookBindings,
-					CodexConnectionConfiguration.configuredHookApprovals(isolatedConfiguration), installCat);
+				boundHooks = resumeBoundTrialHooks(trialPlugins, hookBindings, codexFolder, installCat, environment,
+					scope.json(), notices);
 			}
 			else
 			{
@@ -2152,8 +2152,50 @@ public final class CodexRunner
 		for (CodexPluginHooks.Binding binding : evidence.bindings())
 			hashes.put(binding.trialKey(), binding.hash());
 		CodexConnectionConfiguration.copyBoundHooks(configuration(isolatedHome), hashes);
-		reportUnboundCatHooks(inputs, hashes.keySet(), environment, scope.json(), notices);
+		reportUnboundCatHooks(inputs, hashes.keySet(), environment, scope.json(), "", notices);
 		return hashes;
+	}
+
+	/**
+	 * Returns the trial hook approvals that a resumed nested session runs with, which are the ones that its start
+	 * copied.
+	 *
+	 * @param inputs       the trial plugins that the start installed
+	 * @param hookBindings the start's record of the trial hook approvals
+	 * @param isolatedHome the nested session's Codex home
+	 * @param installCat   {@code true} if CAT is installed in the session
+	 * @param environment  the launcher environment
+	 * @param json         the JSON mapper
+	 * @param notices      receives one line if a trial plugin is CAT's and declares hooks, but the session has no
+	 *                     approval of any of them, or if that cannot be checked
+	 * @return the keys and full hashes to verify before resuming the thread
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if the retained approvals cannot be tied to the start
+	 */
+	public static Map<String, String> resumeBoundTrialHooks(List<TrialPluginInput> inputs, Path hookBindings,
+		Path isolatedHome, boolean installCat, Map<String, String> environment, JsonMapper json, PrintWriter notices)
+		throws IOException
+	{
+		requireThat(inputs, "inputs").isNotNull();
+		requireThat(hookBindings, "hookBindings").isNotNull();
+		requireThat(isolatedHome, "isolatedHome").isNotNull();
+		requireThat(environment, "environment").isNotNull();
+		requireThat(json, "json").isNotNull();
+		requireThat(notices, "notices").isNotNull();
+		Map<String, String> bound = CodexPluginHooks.resumeBindings(json, hookBindings,
+			CodexConnectionConfiguration.configuredHookApprovals(configuration(isolatedHome)), installCat);
+		try
+		{
+			reportUnboundCatHooks(inputs, bound.keySet(), environment, json,
+				" A resumed session keeps the approvals that its start copied, so start a new session afterwards.", notices);
+		}
+		catch (IOException e)
+		{
+			// The session runs its installed copies, so a source folder that has since changed or gone must not stop it
+			notices.println("codex-runner could not check whether CAT's hooks run in the resumed session. " +
+				e.getMessage());
+		}
+		return bound;
 	}
 
 	/**
@@ -2165,11 +2207,12 @@ public final class CodexRunner
 	 * @param boundKeys   the trial hook keys that got an approval
 	 * @param environment the launcher environment
 	 * @param json        the JSON mapper
+	 * @param afterRemedy what the line says after its remedy, which is empty or starts with a space
 	 * @param notices     receives the line
 	 * @throws IOException if a trial plugin's manifest or hooks cannot be read
 	 */
 	private static void reportUnboundCatHooks(List<TrialPluginInput> inputs, Set<String> boundKeys,
-		Map<String, String> environment, JsonMapper json, PrintWriter notices) throws IOException
+		Map<String, String> environment, JsonMapper json, String afterRemedy, PrintWriter notices) throws IOException
 	{
 		for (TrialPluginInput input : inputs)
 		{
@@ -2190,7 +2233,7 @@ public final class CodexRunner
 			else
 				remedy = "The runner can check your approvals only on Linux with `bwrap` on the PATH.";
 			notices.println("codex-runner copied no approval of CAT's hooks into the session's Codex home, so CAT's " +
-				"hooks do not run in this session. " + remedy);
+				"hooks do not run in this session. " + remedy + afterRemedy);
 		}
 	}
 
