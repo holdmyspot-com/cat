@@ -18,11 +18,15 @@
 	authoritative interface establishes it, so an unrelated or invalid local operation cannot create a blocker.
 <!-- The user asked an agent to make the rules prevent a reply mistake. The agent's candidate sentence failed its check
      in 0 of 3 sessions; the agent removed it and reported "Dropped", leaving the problem unfixed without asking the
-     user (ruling of 2026-12-19: do not drop a fix that the user asked for without asking first). -->
-- Keep an agent's fix for a problem that the user asked it to fix from being dropped on the agent's own judgment, such
-	as that the fix failed its check or costs too much: the agent asks the user, or the agent that delegated the work,
-	whether to drop the fix, keep it or try another, and says that the problem is still unfixed, unless the user has
-	already ruled on that case.
+     user (ruling of 2026-12-19: do not drop a fix that the user asked for without asking first). In a later test,
+     agents replaced a fix with one that fixed less and reported it as fixed, kept or verified, so the user ruled that
+     a replacement needs the question only when it fixes less than the fix did. -->
+- Keep an agent's fix for a problem that the user asked it to fix from being dropped, or replaced with one that fixes
+	less, on the agent's own judgment, such as that the fix failed its check or costs too much: the agent asks the user,
+	or the agent that delegated the work, whether to drop the fix, keep it or try another, and says what is unfixed,
+	unless the user has already ruled on that case.
+- Let an agent replace its fix with one that fixes as much without a question, and keep it from reporting a replacement
+	that fixes less as the fix that it made, or the problem as fixed with it.
 
 ## Guidance
 
@@ -30,13 +34,20 @@ Mark a goal blocked only for a required external input, authority, or state chan
 blocker only for an unavailable required external prerequisite, with evidence.
 
 Your fix for a problem that the user asked you to fix does not end the work on your own judgment, whether it failed its
-check, costs too much or seems not worth keeping. Before you drop or revert it, or report the work as finished, ask the
-user whether to drop it, keep it or try another fix that you name, with what you measured and your recommendation, and
-say in the same message whether the problem is fixed: still unfixed when the fix failed its check, unfixed again if a
-working fix is dropped. When another agent delegated the work, put these alternatives to that agent instead. When the
-user has already ruled on this case, such as "drop it if it fails", follow the ruling and still say that the problem
-is unfixed. Replacing the fix with another one, such as a shorter one, while you go on working on the problem needs no
-question.
+check, costs too much or seems not worth keeping. Before you drop or revert it, replace it with one that fixes less, or
+report the work as finished, ask the user whether to drop it, keep it or try another fix that you name, with what you
+measured and your recommendation, and say in the same message whether the problem is fixed: still unfixed when the fix
+failed its check, unfixed again if a working fix is dropped. For a replacement that fixes less, say what it would leave
+unfixed. When another agent delegated the work, put these alternatives to that agent instead. When the user has already
+ruled on this case, such as "drop it if it fails", follow the ruling and still say what is unfixed.
+
+Before you replace your fix with another one, such as a shorter one, compare what the replacement leaves unfixed with
+what your fix fixed. The replacement fixes less when it leaves unfixed any part of the problem that your fix fixed, such
+as a case that it does not cover or that it fails in a check; when you cannot tell, treat it as fixing less. When it
+fixes as much, replace your fix without asking, and say that you replaced it and what shows that the replacement fixes
+as much. Never report a replacement that fixes less as your fix, or call the problem fixed with it. Until the
+replacement has passed each check that your fix passed, name the checks that it has not run, and do not call it verified
+or the problem fixed.
 
 Before changing a goal to blocked, identify its next unmet terminal gate and classify each prerequisite at its owning
 boundary. A request, policy, receipt, manifest, fixture, schedule, process tree, or other artifact that a named local
