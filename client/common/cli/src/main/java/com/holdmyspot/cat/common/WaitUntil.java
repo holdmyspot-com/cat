@@ -49,9 +49,9 @@ import java.util.regex.Pattern;
  * <p>
  * As soon as one operation finishes, the wait prints {@code succeeded: <command>} or {@code failed: <command>}
  * followed by the command's last output, stops every other command, and exits with 0 or 1 respectively. Whenever the
- * wait stops a command, it asks the command's processes to stop, stops forcibly those that remain, and waits until
- * they have exited. When a process does not exit even then, the wait stops waiting for it after a time limit, names its
- * command on standard error and exits with 3 after printing the outcome. When the
+ * wait stops commands, it first asks the processes of all of them to stop, then stops forcibly those that remain, and
+ * waits until they have exited. When a process does not exit even then, the wait stops waiting for it after a time
+ * limit, names its command on standard error and exits with 3 after printing the outcome. When the
  * deadline passes first, it stops the commands, prints each command with its last output, including output that a
  * watched command wrote but that the wait had not yet read, and exits with 124. When a command
  * cannot start, or a check exits with any other status three times in a row, it prints that command and its last
@@ -517,11 +517,22 @@ public final class WaitUntil
 			terminated = true;
 			started = List.copyOf(commands);
 		}
-		boolean exited = true;
+		// Every command is asked before any is waited for, so that a caller that is killed during a wait leaves none
+		// unasked. The waits then overlap, so that commands that ignore the request do not add up their time limits.
+		List<CompletableFuture<Boolean>> stops = new ArrayList<>();
 		for (Command command : started)
 		{
 			Run run = command.run;
-			if (run != null && !run.stop(command.text, error))
+			if (run == null)
+				continue;
+			run.requestStop();
+			stops.add(CompletableFuture.supplyAsync(() -> run.awaitStop(command.text, error),
+				Thread::startVirtualThread));
+		}
+		boolean exited = true;
+		for (CompletableFuture<Boolean> stop : stops)
+		{
+			if (!stop.join())
 				exited = false;
 		}
 		return exited;
@@ -635,7 +646,11 @@ public final class WaitUntil
 		 */
 		private final CompletableFuture<Void> reader;
 		/**
-		 * {@code true} once stopping the run's processes was attempted. Guarded by this run's monitor.
+		 * The request that asked the run's processes to stop, or {@code null} before it. Guarded by this run's monitor.
+		 */
+		private HarnessProcessTermination.RequestedStop requestedStop;
+		/**
+		 * {@code true} once the wait for the run's processes to exit was attempted. Guarded by this run's monitor.
 		 */
 		private boolean stopAttempted;
 		/**
@@ -719,14 +734,26 @@ public final class WaitUntil
 		}
 
 		/**
-		 * Stops the run's process and the processes that it started, and waits until they have exited. Only the first
-		 * call stops them; a call during it waits for its result.
+		 * Asks the run's process and the processes that it started to stop. Only the first call asks them.
+		 */
+		void requestStop()
+		{
+			synchronized (this)
+			{
+				if (requestedStop == null)
+					requestedStop = HarnessProcessTermination.requestStop(process);
+			}
+		}
+
+		/**
+		 * Waits until the processes that {@link #requestStop()} asked to stop have exited, stopping forcibly those that
+		 * remain. Only the first call stops them; a call during it waits for its result.
 		 *
 		 * @param command the run's command, for diagnostics
 		 * @param error   receives the reason when a process does not exit
 		 * @return {@code false} if a process did not exit
 		 */
-		boolean stop(String command, PrintStream error)
+		boolean awaitStop(String command, PrintStream error)
 		{
 			synchronized (this)
 			{
@@ -735,7 +762,7 @@ public final class WaitUntil
 					stopAttempted = true;
 					try
 					{
-						HarnessProcessTermination.terminate(process, "The command");
+						requestedStop.await("The command");
 						exited = true;
 					}
 					catch (IOException e)

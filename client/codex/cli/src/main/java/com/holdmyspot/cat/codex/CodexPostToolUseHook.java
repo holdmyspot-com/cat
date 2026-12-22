@@ -3,6 +3,7 @@ package com.holdmyspot.cat.codex;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import java.io.IOException;
 import java.io.InputStream;
@@ -40,10 +41,13 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>
  * A result that Codex did not cut and that ends with {@code [End of <path>. The file was deleted]} shows the agent the
  * whole last part of a saved output. When {@code <path>} is a file that {@code run-part} saved, the hook deletes the
- * files of its folder, creates the empty file {@code <path>.deleted}, from which {@code read-part} knows why the
- * output is gone, and leaves the result unchanged, since that line already tells the agent that the file is gone.
- * That folder, and output whose last part the agent never sees uncut, stay until their session's CAT session
- * directory is removed, as does all output while Codex runs no hooks. Every other result passes unchanged.
+ * files of its folder and leaves the result unchanged, since that line already tells the agent that the file is gone.
+ * In a CAT session directory, it keeps the folder and creates the empty file {@code <path>.deleted} in it, from which
+ * {@code read-part} knows why the output is gone; the folder is removed with the session directory. Elsewhere, where
+ * no CAT session removes it, the hook removes the folder too and keeps no record of the deletion. Output whose last
+ * part the agent never sees uncut stays, as does all output while Codex runs no hooks: in a CAT session directory
+ * until that directory is removed, and elsewhere until something else cleans the temporary folder. Every other result
+ * passes unchanged.
  */
 public final class CodexPostToolUseHook
 {
@@ -115,8 +119,7 @@ public final class CodexPostToolUseHook
 	/**
 	 * Processes one Codex PostToolUse event. A failure leaves the result unchanged: the hook writes no response and
 	 * reports the failure on {@code error}, because stopping the session would lose more output than the cut did. A
-	 * saved output that cannot be deleted stays until its session's CAT session directory is removed, and
-	 * {@code <path>.deleted} is not created for it.
+	 * saved output that cannot be deleted stays, and {@code <path>.deleted} is not created for it.
 	 *
 	 * @param args a non-null empty command-line argument array
 	 * @param shell the shell that ran the agent's command, and that runs the command that the repaired result names
@@ -226,18 +229,23 @@ public final class CodexPostToolUseHook
 	}
 
 	/**
-	 * Deletes a saved output whose last part the agent has seen, then creates the file that records the deletion in the
-	 * output's folder.
+	 * Deletes a saved output whose last part the agent has seen. In a CAT session directory, it then records the
+	 * deletion in the output's folder; elsewhere, it removes that folder.
 	 *
 	 * @param saved the saved output
 	 * @param emptying deletes the files of the output's folder
-	 * @throws IOException if a file cannot be deleted, in which case the deletion is not recorded, or the record cannot
-	 *   be created
+	 * @throws IOException if a file or the folder cannot be deleted, or the record cannot be created; a deletion that
+	 *   fails is not recorded
 	 */
 	private static void delete(Path saved, FolderEmptying emptying) throws IOException
 	{
-		emptying.empty(saved.getParent());
-		Files.createFile(saved.resolveSibling(CodexRunPart.SAVED_OUTPUT + CodexRunPart.DELETED_SUFFIX));
+		Path folder = saved.getParent();
+		emptying.empty(folder);
+		// A record outside a session directory would stay after every session, one folder for each output
+		if (SessionDirectory.isTemporaryDirectory(folder.getParent()))
+			Files.createFile(saved.resolveSibling(CodexRunPart.SAVED_OUTPUT + CodexRunPart.DELETED_SUFFIX));
+		else
+			Files.delete(folder);
 	}
 
 	/**

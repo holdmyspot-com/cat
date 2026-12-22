@@ -41,8 +41,9 @@ import java.util.stream.Stream;
  * with status 0. The last part exits with the exit status that {@code <path>.exit-status} holds, which
  * {@code run-part} saves for the command whose output {@code <path>} holds. {@code read-part} refuses every file that
  * {@code run-part} did not save. It says that a saved output was deleted after its last part was read only when the
- * output's folder holds the hook's record of that deletion, {@code <path>.deleted}. For a path whose folder does not
- * exist, it says that no such saved output exists and that the path may have been copied wrongly.
+ * output's folder holds the hook's record of that deletion, {@code <path>.deleted}, which the hook keeps only in a
+ * CAT session directory. For a path whose folder does not exist, such as that of an output that the hook deleted
+ * elsewhere, it says that no such saved output exists and that the path may have been copied wrongly.
  * <p>
  * A position is {@code <line>}, or {@code <line>:<byte>} for a part that starts inside a line too long for one part.
  * Lines are printed as the file holds them, without line numbers; when a part ends inside a line, the line that ends

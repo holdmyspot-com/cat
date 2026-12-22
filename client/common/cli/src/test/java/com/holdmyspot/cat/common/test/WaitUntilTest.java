@@ -28,6 +28,7 @@ import java.util.PriorityQueue;
 import java.util.Queue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -216,6 +217,52 @@ public final class WaitUntilTest
 			requireThat(output.toString(UTF_8), "output").contains("succeeded: api");
 			requireThat(error.toString(UTF_8), "error").contains("web").contains("did not exit");
 			requireThat(other.isAlive(), "other.alive").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that every command has been asked to stop by the time the wait waits for any command to exit, so that a
+	 * {@code wait-until} that is killed during that wait has left no command unasked.
+	 */
+	@Test
+	public void asksEveryCommandToStopBeforeWaiting() throws InterruptedException, IOException
+	{
+		try (FakeProcess web = FakeProcess.ignoringStopRequest("web: running");
+			FakeProcess db = FakeProcess.ignoringStopRequest("db: running"))
+		{
+			Queue<Boolean> otherAsked = new ConcurrentLinkedQueue<>();
+			web.whileAwaited = () -> otherAsked.add(db.askedToStop);
+			db.whileAwaited = () -> otherAsked.add(web.askedToStop);
+			FakeStarter starter = new FakeStarter();
+			starter.add("web", web);
+			starter.add("db", db);
+			starter.add("api", FakeProcess.exits(0, "deployed"));
+			run(starter, "--deadline", "5s", "--watch", "web", "--watch", "db", "--check", "api");
+
+			requireThat(List.copyOf(otherAsked), "otherAsked").isEqualTo(List.of(true, true));
+		}
+	}
+
+	/**
+	 * Verifies that the wait for one command that ignores the request to stop does not delay stopping another one
+	 * forcibly.
+	 */
+	@Test
+	public void stopsStubbornCommandsTogether() throws InterruptedException, IOException
+	{
+		try (FakeProcess web = FakeProcess.ignoringStopRequest("web: running");
+			FakeProcess db = FakeProcess.ignoringStopRequest("db: running"))
+		{
+			CompletableFuture<Boolean> stoppedMeanwhile = new CompletableFuture<>();
+			// Returns as soon as db ends; the time limit only ends the test if db is left running
+			web.whileAwaited = () -> stoppedMeanwhile.complete(db.exitsWithin(Duration.ofSeconds(2)));
+			FakeStarter starter = new FakeStarter();
+			starter.add("web", web);
+			starter.add("db", db);
+			starter.add("api", FakeProcess.exits(0, "deployed"));
+			run(starter, "--deadline", "5s", "--watch", "web", "--watch", "db", "--check", "api");
+
+			requireThat(stoppedMeanwhile.getNow(false), "stoppedMeanwhile").isTrue();
 		}
 	}
 
@@ -941,6 +988,16 @@ public final class WaitUntilTest
 		 * Records whether a test stopped this fake process.
 		 */
 		volatile boolean destroyed;
+		/**
+		 * Records whether the process was asked to stop, as opposed to stopped forcibly.
+		 */
+		volatile boolean askedToStop;
+		/**
+		 * Runs while a caller waits a limited time for the process to exit.
+		 */
+		volatile Runnable whileAwaited = () ->
+		{
+		};
 
 		/**
 		 * Creates a process.
@@ -1102,6 +1159,7 @@ public final class WaitUntilTest
 		@Override
 		public boolean waitFor(long timeout, TimeUnit unit)
 		{
+			whileAwaited.run();
 			return exit.isDone();
 		}
 
@@ -1117,6 +1175,7 @@ public final class WaitUntilTest
 		public void destroy()
 		{
 			destroyed = true;
+			askedToStop = true;
 			if (ignoresStopRequest || neverExits)
 				return;
 			end();
@@ -1129,6 +1188,29 @@ public final class WaitUntilTest
 			if (!neverExits)
 				end();
 			return this;
+		}
+
+		/**
+		 * Waits for the process to exit.
+		 *
+		 * @param limit the longest wait
+		 * @return {@code true} if the process exited within {@code limit}
+		 */
+		boolean exitsWithin(Duration limit)
+		{
+			try
+			{
+				exit.get(limit.toMillis(), TimeUnit.MILLISECONDS);
+				return true;
+			}
+			catch (TimeoutException _)
+			{
+				return false;
+			}
+			catch (InterruptedException | ExecutionException e)
+			{
+				throw new AssertionError(e);
+			}
 		}
 
 		/**

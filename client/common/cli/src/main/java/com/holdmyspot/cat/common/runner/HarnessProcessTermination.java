@@ -38,10 +38,78 @@ public final class HarnessProcessTermination
 	 */
 	public static void terminate(Process process, String name) throws IOException
 	{
-		List<ProcessHandle> descendants = new ArrayList<>(process.toHandle().descendants().toList());
+		requestStop(process).await(name);
+	}
+
+	/**
+	 * Asks a process tree to stop, without waiting for any of its processes to exit. A caller that stops several trees
+	 * uses this to ask every one of them before it waits for any.
+	 *
+	 * @param process the process whose tree is asked to stop
+	 * @return the request, whose {@link RequestedStop#await(String)} finishes stopping the tree
+	 * @throws NullPointerException if {@code process} is null
+	 */
+	public static RequestedStop requestStop(Process process)
+	{
+		requireThat(process, "process").isNotNull();
+		// Listed before any process is asked to stop, because a child of an exited process gets another parent
+		List<ProcessHandle> descendants = process.toHandle().descendants().toList();
 		descendants.forEach(ProcessHandle::destroy);
 		if (process.isAlive())
 			process.destroy();
+		return new RequestedStop(process, descendants);
+	}
+
+	/**
+	 * A process tree that was asked to stop.
+	 */
+	public static final class RequestedStop
+	{
+		private final Process process;
+		/**
+		 * The descendants that were listed when the tree was asked to stop.
+		 */
+		private final List<ProcessHandle> descendants;
+
+		/**
+		 * Creates a request.
+		 *
+		 * @param process     the process whose tree was asked to stop
+		 * @param descendants the descendants that were listed then
+		 */
+		private RequestedStop(Process process, List<ProcessHandle> descendants)
+		{
+			this.process = process;
+			this.descendants = descendants;
+		}
+
+		/**
+		 * Stops forcibly the processes that outlast the wait for them to stop, and returns once each process of the tree
+		 * has exited.
+		 *
+		 * @param name what the process is, for diagnostics
+		 * @throws NullPointerException if {@code name} is null
+		 * @throws IOException          if interruption prevents termination from being confirmed, or a process does not
+		 *                              exit after it is stopped forcibly
+		 */
+		public void await(String name) throws IOException
+		{
+			requireThat(name, "name").isNotNull();
+			awaitStop(process, new ArrayList<>(descendants), name);
+		}
+	}
+
+	/**
+	 * Finishes stopping a process tree that was asked to stop.
+	 *
+	 * @param process     the process whose tree was asked to stop
+	 * @param descendants the descendants that were listed then, to which this method adds those that it finds later
+	 * @param name        what the process is, for diagnostics
+	 * @throws IOException if interruption prevents termination from being confirmed, or a process does not exit after it
+	 *                     is stopped forcibly
+	 */
+	private static void awaitStop(Process process, List<ProcessHandle> descendants, String name) throws IOException
+	{
 		try
 		{
 			if (!process.waitFor(GRACEFUL_TERMINATION_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS))

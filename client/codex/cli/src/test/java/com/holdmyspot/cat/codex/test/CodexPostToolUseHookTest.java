@@ -23,8 +23,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Verifies that the Codex PostToolUse hook replaces a {@code run-part} or {@code read-part} result that Codex cut with
- * the command that prints the same part again, deletes a saved output after its last part is shown uncut and records
- * the deletion, and leaves every result that it does not replace unchanged.
+ * the command that prints the same part again, deletes a saved output after its last part is shown uncut, recording
+ * the deletion only in a CAT session directory, and leaves every result that it does not replace unchanged.
  */
 public final class CodexPostToolUseHookTest
 {
@@ -412,13 +412,14 @@ public final class CodexPostToolUseHookTest
 			requireThat(hook.output(), "output").isEmpty();
 			requireThat(hook.error(), "error").isEmpty();
 			requireDeleted(saved);
+			requireThat(readDeleted(saved, Map.of()), "readError").contains("was deleted after its last part was read");
 		}
 	}
 
 	/**
-	 * Verifies that a {@code read-part} result that prints the last part uncut deletes the saved output in the
-	 * temporary folder that {@code run-part} falls back to outside a session and leaves the result unchanged, and that
-	 * {@code read-part} then says that the output was deleted after its last part was read.
+	 * Verifies that a {@code read-part} result that prints the last part uncut removes the whole folder of a saved
+	 * output in the temporary folder that {@code run-part} falls back to outside a session, where nothing else would
+	 * remove it, and leaves the result unchanged, and that {@code read-part} then does not claim a deletion.
 	 *
 	 * @throws IOException if the test folders cannot be used
 	 */
@@ -436,13 +437,9 @@ public final class CodexPostToolUseHookTest
 
 			requireThat(hook.output(), "output").isEmpty();
 			requireThat(hook.error(), "error").isEmpty();
-			requireDeleted(saved);
-
-			ByteArrayOutputStream error = new ByteArrayOutputStream();
-			int status = CodexReadPart.run(new String[]{saved.toString()}, CommandShell.POSIX, Path.of(BIN, "read-part"),
-				Map.of("TMPDIR", temporary.toString()), new ByteArrayOutputStream(), new PrintStream(error, true, UTF_8));
-			requireThat(status, "status").isEqualTo(1);
-			requireThat(error.toString(UTF_8), "readError").contains("was deleted after its last part was read");
+			requireRemoved(saved);
+			requireThat(readDeleted(saved, Map.of("TMPDIR", temporary.toString())), "readError").
+				contains("no saved output").doesNotContain("was deleted");
 		}
 	}
 
@@ -466,7 +463,7 @@ public final class CodexPostToolUseHookTest
 
 			requireThat(hook.output(), "output").isEmpty();
 			requireThat(hook.error(), "error").isEmpty();
-			requireDeleted(saved);
+			requireRemoved(saved);
 		}
 	}
 
@@ -605,6 +602,35 @@ public final class CodexPostToolUseHookTest
 			requireThat(files.map(file -> file.getFileName().toString()).toList(), "files").
 				isEqualTo(List.of("output.txt.deleted"));
 		}
+	}
+
+	/**
+	 * Requires that the hook removed a saved output's folder.
+	 *
+	 * @param saved the saved output
+	 */
+	private static void requireRemoved(Path saved)
+	{
+		assert saved != null;
+		requireThat(Files.exists(saved.getParent()), "folderExists").isFalse();
+	}
+
+	/**
+	 * Returns what {@code read-part} reports about a saved output that the hook deleted, requiring that it fails.
+	 *
+	 * @param saved the deleted output
+	 * @param environment the environment of {@code read-part}
+	 * @return its standard error
+	 */
+	private static String readDeleted(Path saved, Map<String, String> environment)
+	{
+		assert saved != null;
+		assert environment != null;
+		ByteArrayOutputStream error = new ByteArrayOutputStream();
+		int status = CodexReadPart.run(new String[]{saved.toString()}, CommandShell.POSIX, Path.of(BIN, "read-part"),
+			environment, new ByteArrayOutputStream(), new PrintStream(error, true, UTF_8));
+		requireThat(status, "status").isEqualTo(1);
+		return error.toString(UTF_8);
 	}
 
 	/**

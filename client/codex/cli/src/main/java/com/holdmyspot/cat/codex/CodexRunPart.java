@@ -145,8 +145,9 @@ public final class CodexRunPart
 	static final String EXIT_STATUS_SUFFIX = ".exit-status";
 	/**
 	 * The text appended to a saved output's path to name the empty file that records that the PostToolUse hook deleted
-	 * the output after its last part was read. It is then the only file of the output's folder, and tells
-	 * {@code read-part} such an output from a path that names no saved output.
+	 * the output after its last part was read, which it does for an output in a CAT session directory. It is then the
+	 * only file of the output's folder, and tells {@code read-part} such an output from a path that names no saved
+	 * output.
 	 */
 	static final String DELETED_SUFFIX = ".deleted";
 	/**

@@ -3095,20 +3095,22 @@ including mappings of one source into several plugins; the old two-plugin refusa
 - **Handoffs:** an agent hands a file to another session by its absolute path. The receiving session reads it in place,
 	or moves it into its own session directory to take over its cleanup.
 - **Saved output (user request, 2026-10-16):** the Codex PostToolUse hook deletes a saved output once the agent
-	has seen all of it: it deletes the files of the output's `run-part-*` folder and creates the empty file
-	`output.txt.deleted` there. `read-part` says that an output was deleted after its last part was read only when that
-	file exists, and says of a path whose `run-part-*` folder does not exist that no such saved output exists and that
-	the path may have been copied wrongly. Without the file, a mistyped folder name would read as output that the agent
-	had already read. The folder stays until the sweep removes the session's directory. The hook deletes when a
+	has seen all of it. In a CAT session directory, it deletes the files of the output's `run-part-*` folder and creates
+	the empty file `output.txt.deleted` there, and the folder stays until the sweep removes the session's directory.
+	Elsewhere, such as in the temporary folder that `run-part` falls back to, nothing would remove that folder, so the
+	hook removes it and keeps no record. `read-part` says that an output was deleted after its last part was read only
+	when that file exists, and says of a path whose `run-part-*` folder does not exist that no such saved output exists
+	and that the path may have been copied wrongly. It never claims a deletion without the file, because a missing
+	output alone does not show that CAT deleted it. The hook deletes when a
 	`read-part` or `run-part` result that Codex did not cut ends with `[End of <path>]`, and only when `<path>` is
 	`output.txt` in a `run-part-*` folder directly inside a `temp` directory that `SessionWorkDirectory` provides or that
 	`run-part` falls back to, with `output.txt.exit-status` beside it, so a file that the agent named itself is never
 	deleted. When the hook repairs a cut part, it records the part's position in the folder, and clears it when that part
 	comes back uncut; it does not delete while a recorded position remains, so re-reading a cut part still works. A
 	failed deletion is reported on standard error and leaves the result unchanged. A result whose command the hook cannot
-	read, such as a Code Mode script's, and output whose last part the agent never reads stay until the sweep removes the
-	session's directory. Parts are not deleted one by one: they are ranges of one file that `read-part` sizes at each
-	call.
+	read, such as a Code Mode script's, and output whose last part the agent never reads stay: in a session directory
+	until the sweep removes it, and elsewhere until something else cleans the temporary folder. Parts are not deleted
+	one by one: they are ranges of one file that `read-part` sizes at each call.
 - **Rule text:** the injected `CAT_TEMP` statements (`cat-env.md` for Claude; `temporary-directory.md` for Codex on
 	POSIX and Windows) name the session's directory, with the session ID filled in by the hook. Update
 	`.cat/rules/include/workflow-temporary-resources.md`, the Codex hooks README, and the Javadoc of `HookScope`,
@@ -3128,8 +3130,9 @@ including mappings of one source into several plugins; the old two-plugin refusa
 	and `CodexSessionStartHookTest` (the directory, the marker, the rules file's path, the injected `CAT_TEMP`),
 	`CodexRunPartTest` (output in the session's `temp`; the fallback without a variable), `HarnessRunnerOptionsTest` and
 	`CodexRunnerCliTest` (the default run root under the session's `temp`; `--run-root` required without a variable),
-	`ToolScopeTest`, `CodexPostToolUseHookTest` (an uncut last part deletes its saved output and leaves only
-	`output.txt.deleted`, from `run-part` and from `read-part`; kept: a cut last part, an uncut last part while a cut
+	`ToolScopeTest`, `CodexPostToolUseHookTest` (an uncut last part deletes its saved output, leaving only
+	`output.txt.deleted` in a session directory and no folder elsewhere, from `run-part` and from `read-part`; kept: a
+	cut last part, an uncut last part while a cut
 	part's position is recorded until that part is read uncut, a file outside a `run-part-*` folder, one without
 	`output.txt.exit-status`, and a result that is not a last part; a failed deletion reported with the result
 	unchanged).
