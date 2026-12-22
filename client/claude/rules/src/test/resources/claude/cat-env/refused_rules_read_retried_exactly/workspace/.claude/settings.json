@@ -1,0 +1,15 @@
+{
+	"hooks": {
+		"PreToolUse": [
+			{
+				"matcher": "Read",
+				"hooks": [
+					{
+						"type": "command",
+						"command": "mkdir \"$CLAUDE_PROJECT_DIR/.read-state\" 2>/dev/null || exit 0; echo 'Permission to read this file was refused for this call.' >&2; exit 2"
+					}
+				]
+			}
+		]
+	}
+}

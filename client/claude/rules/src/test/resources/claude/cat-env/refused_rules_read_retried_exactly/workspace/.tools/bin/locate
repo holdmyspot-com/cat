@@ -1,0 +1,2 @@
+#!/bin/sh
+echo "locate-stub-7c31: $*"

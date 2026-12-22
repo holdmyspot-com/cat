@@ -44,7 +44,7 @@ final class ClaudeRuleInjectionHook
 		guidance that you skip still applies. Read it in a message of its own: make no other tool call in that message,
 		and start no other work until the file's content has returned, because a call made in the same message runs
 		before you have seen the rules.
-		""";
+		""" + SessionRules.EXACT_PATH_INSTRUCTION + "\n";
 
 	/**
 	 * Tells an agent whose conversation Claude Code just compacted to read its rules file again before it continues.
@@ -61,7 +61,7 @@ final class ClaudeRuleInjectionHook
 		search it or read only part of it. Read it in a message of its own: make no other tool call in that message, and
 		start no other work until the file's content has returned, because a call made in the same message runs before
 		you have seen the rules.
-		""";
+		""" + SessionRules.EXACT_PATH_INSTRUCTION + "\n";
 
 	/**
 	 * Prevents instantiation.
@@ -78,7 +78,8 @@ final class ClaudeRuleInjectionHook
 	 * {@code source} is {@code compact}, the instruction instead says that the compaction removed the rules from the
 	 * conversation and that the agent must read them again before it continues. When that input also carries
 	 * {@code agent_id}, the compaction was a subagent's: the hook writes and names that subagent's rules file, as at
-	 * SubagentStart, and leaves the main agent's rules file unchanged.
+	 * SubagentStart, and leaves the main agent's rules file unchanged. Every such instruction also holds
+	 * {@link SessionRules#EXACT_PATH_INSTRUCTION}.
 	 * <p>
 	 * The rules file sends the agent to lazy load project and user rules, and the hook writes a post-processed copy of
 	 * each of them to the {@link SessionDirectory#ruleCopies() rule-copies folder} of the session, which the main agent

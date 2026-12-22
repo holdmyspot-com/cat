@@ -1,0 +1,4 @@
+service: billing-api
+port: 8472
+region: eu-north-2
+replicas: 6

@@ -1,0 +1,2 @@
+#!/bin/sh
+echo "bfs-stub-7c31: $*"

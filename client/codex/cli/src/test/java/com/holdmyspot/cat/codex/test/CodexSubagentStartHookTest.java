@@ -7,6 +7,7 @@ import com.holdmyspot.cat.codex.secrets.CodexSubagentStartHookSecrets;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.ProjectRuleLoader;
 import com.holdmyspot.cat.common.SessionDirectory;
+import com.holdmyspot.cat.common.SessionRules;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.ToolScope;
 import com.holdmyspot.cat.common.fakes.test.GitProjects;
@@ -180,6 +181,28 @@ public final class CodexSubagentStartHookTest
 			String afterStartInstruction = context.substring(context.indexOf(rulesFile) + rulesFile.length());
 			requireThat(afterStartInstruction, "afterStartInstruction").contains("compacted").contains(rulesFile);
 			requireThat(result.error(), "error").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that the pointer of a subagent to its rules file holds the instruction to copy that path exactly.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void asksSubagentForExactRulesPath() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path project = cleanup.add(Files.createTempDirectory("cat-subagent-start-"));
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			Files.writeString(Files.createDirectories(plugin.resolve("rules/codex")).resolve("read-file.md"),
+				"# Reading Command Output\n");
+
+			HookResult result = invoke(event(project, "cat:worker"), Map.of("PLUGIN_ROOT", plugin.toString()),
+				project);
+
+			requireThat(context(result), "context").contains(SessionRules.EXACT_PATH_INSTRUCTION);
 		}
 	}
 

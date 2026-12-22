@@ -1,0 +1,2 @@
+#!/bin/sh
+echo "fd-stub-7c31: $*"

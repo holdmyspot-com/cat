@@ -36,6 +36,10 @@ until a part's last line starts with `[End of `; that part is the last one. A la
 parts to fetch and no saved output to search, and Codex may have removed lines from the middle of a long output. To see
 more, run a narrower command.
 
+Copy each path in the command that a part's last line gives character for character, keeping every folder, even where
+folder names repeat. If that command fails, compare the paths that you ran with the paths in that line before you try
+anything else, then run the command with the line's paths.
+
 Read every part of guidance that you must follow, and of a document or command output that the user asked you to read
 in full. Read other output while its parts serve your task. When the parts that you have read show that the rest will
 not, such as a search whose matches are mostly generated, minified or dependency files, or a long log whose failure a

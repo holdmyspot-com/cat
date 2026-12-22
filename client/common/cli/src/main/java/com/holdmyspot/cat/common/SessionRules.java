@@ -15,6 +15,16 @@ import java.time.ZoneId;
 public record SessionRules(String readingGuidance, String rules)
 {
 	/**
+	 * The sentences that each harness's hook adds to an instruction to read a rules file, after the sentence that names
+	 * the file. An agent can shorten a path that holds a folder name twice, such as the path of the rules file of a
+	 * project inside a CAT session directory, which holds {@code .cat/sessions/} twice: it then asks for a file that does
+	 * not exist or that its session may not read.
+	 */
+	public static final String EXACT_PATH_INSTRUCTION = "Copy the rules file's path character for character, keeping " +
+		"every folder, even where folder names repeat. If the read is refused or fails, compare the path you used with " +
+		"the one given before you try anything else, then read the one given.";
+
+	/**
 	 * Adds the session's effective local timezone to the rules an agent receives.
 	 *
 	 * @param rules    the agent's existing rules, which may be empty

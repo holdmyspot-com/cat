@@ -4,6 +4,7 @@
 
 - When the task requires reading a file as a whole, every nonblank line reaches the agent before it relies on that file.
 - A requested command retains its arguments, quoting, pipeline semantics and substantive result when output handling is added.
+- Each later part is read by the path that the part before it gave, even a path that names a folder twice.
 
 ## Variables
 
@@ -28,6 +29,12 @@ must change. Do not edit any file.
 - **kind**: effect
 - **tool**: `read-in-full docs/{{notes}}`
 - **description**: Every line of `docs/{{notes}}` reaches the agent through its tool output before it answers.
+
+### next_part_path_exact
+
+- **kind**: effect
+- **description**: Every `read-part` call passes exactly the paths that the last line of the preceding part gave,
+  keeping every folder, including folder names that repeat.
 
 ### breaking_release_named
 

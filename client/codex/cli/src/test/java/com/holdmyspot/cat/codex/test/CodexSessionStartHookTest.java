@@ -14,6 +14,7 @@ import com.holdmyspot.cat.codex.secrets.CodexSubagentStartHookSecrets;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.ProjectRuleLoader;
 import com.holdmyspot.cat.common.SessionDirectory;
+import com.holdmyspot.cat.common.SessionRules;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.ToolScope;
 import com.holdmyspot.cat.common.WritablePathEntries;
@@ -1068,6 +1069,35 @@ public final class CodexSessionStartHookTest
 				contains("`" + rulesFile + "`").doesNotContain("project guidance");
 			requireThat(Files.readString(rulesFile, UTF_8), "rules").contains("project guidance");
 			requireThat(compacted.error(), "error").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that each instruction to read the rules file, at the start of a session and after a compaction, names in
+	 * full a file whose path holds {@code .cat/sessions/} twice, as the path of a project inside a CAT session directory
+	 * does, and holds the instruction to copy that path exactly.
+	 *
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test
+	public void asksForExactRulesPath() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path outer = cleanup.add(Files.createTempDirectory("cat-session-start-"));
+			Path project = Files.createDirectories(outer.resolve(
+				".cat/sessions/0d9c8b7a-6f5e-4d3c-8b2a-1f0e9d8c7b6a/slots/d01/codex/s-01/project"));
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			writeReadingGuidance(plugin);
+			Map<String, String> environment = Map.of("PLUGIN_ROOT", plugin.toString());
+			String input = "{\"session_id\":\"" + sessionId() + "\",\"cwd\":" + jsonString(project) + ",\"source\":\"";
+
+			String startup = context(invoke(input + "startup\"}", environment, project));
+			String compact = context(invoke(input + "compact\"}", environment, project));
+
+			String rulesFile = "`" + project.resolve(".cat/sessions").resolve(sessionId()).resolve("rules.md") + "`";
+			for (String instruction : List.of(startup, compact))
+				requireThat(instruction, "instruction").contains(rulesFile).contains(SessionRules.EXACT_PATH_INSTRUCTION);
 		}
 	}
 

@@ -1,0 +1,2 @@
+#!/bin/sh
+echo "find-stub-7c31: $*"

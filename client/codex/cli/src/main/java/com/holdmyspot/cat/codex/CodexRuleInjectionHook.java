@@ -43,7 +43,8 @@ final class CodexRuleInjectionHook
 	private static final String RULES_FILE_POINTER = "CAT's rules for this session are in `%s`. Read that whole " +
 		"file, as described above, before you plan, run another command, or respond, even when you could answer the " +
 		"request without it, then apply every instruction in it for the rest of this conversation. Do not search it, " +
-		"list its headings, or read only part of it: guidance that you skip still applies.";
+		"list its headings, or read only part of it: guidance that you skip still applies. " +
+		SessionRules.EXACT_PATH_INSTRUCTION;
 
 	/**
 	 * Heading of the context section that holds the instruction to read the rules file, except after a compaction.
@@ -60,7 +61,8 @@ final class CodexRuleInjectionHook
 		"CAT's rules from it. They are in `%s`; the summary does not hold them, even when it says that you read this " +
 		"file. Before any other tool call or reply, including the next step that the summary names, read that whole " +
 		"file, as described above, then apply every instruction in it for the rest of this conversation. Do not search " +
-		"it, list its headings, or read only part of it: guidance that you skip still applies.";
+		"it, list its headings, or read only part of it: guidance that you skip still applies. " +
+		SessionRules.EXACT_PATH_INSTRUCTION;
 
 	/**
 	 * Tells a subagent to read its own rules file whole, given the rules file of the agent that started it and then its
@@ -97,9 +99,10 @@ final class CodexRuleInjectionHook
 	 * <p>
 	 * When the SessionStart input's {@code source} is {@code compact}, the pointer instead says that the compaction
 	 * removed the rules from the conversation and that the agent must read the whole file again before any other tool
-	 * call or reply. The context then ends with a section that lists, for each user message that the compaction kept,
-	 * when it was sent and whether a later turn answered it, as the session log that the input's
-	 * {@code transcript_path} names records it; a missing or unreadable log omits the section.
+	 * call or reply. That context ends with a section that lists, for each user message that the compaction kept, when
+	 * it was sent and whether a later turn answered it, as the session log that the input's {@code transcript_path}
+	 * names records it; a missing or unreadable log omits the section. Every pointer to a rules file also holds
+	 * {@link SessionRules#EXACT_PATH_INSTRUCTION}.
 	 * <p>
 	 * A Codex subagent is a thread whose shells receive its own thread ID, the input's {@code agent_id}, so its rules
 	 * file lies in the CAT session directory of that ID rather than its parent's, and its pointer tells it not to read
