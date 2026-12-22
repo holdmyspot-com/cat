@@ -128,6 +128,8 @@ public final class ProcessOutputTest
 				byte[] first = output.readNBytes("written\n".length());
 				FutureTask<Integer> read = new FutureTask<>(output::read);
 				Thread.ofVirtual().start(read);
+				// Exits only once the read waits, so that a late reading thread cannot count as one that left output
+				requireThat(process.awaitPendingRead(READ_LIMIT), "readPending").isTrue();
 				process.exit();
 
 				requireThat(new String(first, UTF_8), "first").isEqualTo("written\n");
@@ -184,6 +186,36 @@ public final class ProcessOutputTest
 				try (ProcessOutput output = ProcessOutput.endingWithPipe(process, process.getInputStream()))
 				{
 					requireThat(new String(output.readAllBytes(), UTF_8), "output").isEqualTo("written");
+				}
+				// Lets the writer end
+				EscapedWriter.foundPipeClosed(writer);
+			}
+		}
+	}
+
+	/**
+	 * Verifies on a real pipe that a stream that outlasts the exit, once asked to end, ends although a process outside
+	 * its process tree holds the pipe open.
+	 *
+	 * @throws IOException if a fixture cannot be written or the process cannot be started or read
+	 */
+	@Test(timeOut = 8_000)
+	public void endsOnRequestWhileRealEscapeeHoldsPipe()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path writer = cleanup.add(Files.createTempDirectory("cat-process-output-"));
+			try (Process process = new ProcessBuilder("sh", "-c",
+				EscapedWriter.start(1, writer) + "; sleep 0.1; printf written").start())
+			{
+				try (ProcessOutput output = ProcessOutput.outlastingExit(process, process.getInputStream()))
+				{
+					byte[] first = output.readNBytes("written".length());
+					output.endAfterAvailable();
+
+					requireThat(new String(first, UTF_8), "first").isEqualTo("written");
+					requireThat(readToEnd(output), "rest").isEmpty();
 				}
 				// Lets the writer end
 				EscapedWriter.foundPipeClosed(writer);

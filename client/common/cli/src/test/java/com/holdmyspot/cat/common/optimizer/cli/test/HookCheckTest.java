@@ -269,7 +269,9 @@ public final class HookCheckTest
 
 	/**
 	 * Verifies that a process that left the process tree of a hook that exited, and holds the hook's output open, keeps
-	 * the comparison waiting no longer than the hook's time limit.
+	 * the comparison waiting no longer than the hook's time limit, and that the hook's output counts as read. The hook is
+	 * a fake child that exits only once its output is being waited for, so that a stalled reading thread cannot change
+	 * the result.
 	 *
 	 * @throws IOException          if a fixture cannot be written
 	 * @throws InterruptedException if the comparison is interrupted
@@ -277,26 +279,45 @@ public final class HookCheckTest
 	@Test(timeOut = 8_000)
 	public void endsAtLimitDespiteEscapedHolder() throws IOException, InterruptedException
 	{
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			FakeHarnessCli quickChild = new FakeHarnessCli(_ ->
+			{
+			});
+			FakeHarnessCli escapingChild = new FakeHarnessCli(_ ->
+			{
+			}))
 		{
 			Path directory = cleanup.add(Files.createTempDirectory("cat-hook-check-"));
 			Path project = Files.createDirectory(directory.resolve("project"));
-			Path writer = Files.createDirectory(directory.resolve("writer"));
-			HookInvocation quick = new HookInvocation("The hook", List.of("sh", "-c", "echo done"), Map.of(), "{}",
+			quickChild.emit("done");
+			quickChild.exit();
+			escapingChild.holdPipesAfterExit();
+			escapingChild.keepRunningWhenInputCloses();
+			escapingChild.exitWhenAwaited();
+			escapingChild.emit("done");
+			HookInvocation quick = new HookInvocation("The hook", List.of("quick"), Map.of(), "{}",
 				Duration.ofSeconds(5));
-			HookInvocation escaping = new HookInvocation("The hook",
-				List.of("sh", "-c", EscapedWriter.start(1, writer) + "; sleep 0.1; echo done"), Map.of(), "{}",
-				Duration.ofMillis(400));
+			HookInvocation escaping = new HookInvocation("The hook", List.of("escaping"), Map.of(), "{}",
+				Duration.ofMillis(100));
 			HookInspection inspection = new HookInspection(List.of(new HookPair(quick, escaping)), Optional.empty());
 
-			HookCheck.Result result = HookCheck.comparePrepared(inspection, (builder, _, _) -> builder.start(), project,
-				project, directory.resolve("home"), directory);
+			try
+			{
+				HookCheck.Result result = HookCheck.comparePrepared(inspection, (builder, _, _) ->
+				{
+					if (builder.command().equals(quick.command()))
+						return quickChild;
+					return escapingChild;
+				}, project, project, directory.resolve("home"), directory);
 
-			requireThat(result.failures(), "failures").isEmpty();
-			requireThat(result.report().differences(), "differences").isEmpty();
-			requireThat(result.report().uncompared(), "uncompared").isEmpty();
-			// Lets the writer end; the read that was waiting for the hook's output takes what it writes
-			EscapedWriter.foundPipeClosed(writer);
+				requireThat(result.failures(), "failures").isEmpty();
+				requireThat(result.report().differences(), "differences").isEmpty();
+				requireThat(result.report().uncompared(), "uncompared").isEmpty();
+			}
+			finally
+			{
+				escapingChild.releasePipes();
+			}
 		}
 	}
 }

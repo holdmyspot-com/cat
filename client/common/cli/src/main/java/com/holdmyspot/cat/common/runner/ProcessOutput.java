@@ -301,6 +301,10 @@ public final class ProcessOutput extends InputStream
 	/**
 	 * Indicates whether the stream ended while output that the process or its descendants wrote may still have been
 	 * unread. Call this after the stream ended. Any thread may call this.
+	 * <p>
+	 * A stream that ended without its thread while the thread was in a read of an empty pipe reports {@code false}. It
+	 * does so even if output arrived during that read and the thread did not run in time to deliver it, because the
+	 * stream cannot tell that apart from a read that is still waiting.
 	 *
 	 * @return {@code true} if part of the output may be missing from what the stream delivered
 	 */

@@ -2227,9 +2227,12 @@ The proposal lists every file of the incumbent's base source. CAT refuses, namin
 	without a model: once in the staged base source with a new, empty harness home, as a trial runs it, and once in a
 	copy of the fork with the user's home, as the user's sessions run it, each with the input that the harness documents
 	for the event and the same prompt. A hook whose output differs between the two runs is listed in the proposal with
-	the difference, since a time or Git state can differ legitimately. A hook that reads other files under another input
-	can still fail in trials, so the proposal states that limit, and a later hook that fails in trials shows in the
-	guard pilot's hook status;
+	the difference, since a time or Git state can differ legitimately. When CAT stopped reading either run's output
+	while part of it may still have been unread, as can happen while a process that the hook left behind keeps writing,
+	CAT cannot compare the two outputs: the proposal lists the hook as one that could not be compared, instead of with a
+	difference. A read that was still waiting for output that had not arrived counts as complete. A hook that reads other
+	files under another input can still fail in trials, so the proposal states that limit, and a later hook that fails in
+	trials shows in the guard pilot's hook status;
 - a candidate whose prompt system loads or runs a project file that its trials do not receive, or makes a reference
 	that `start` would refuse, contributes no candidate, and the prompt author's failure names the file. A file that the
 	prompt author writes lies inside the prompt sources, so trials receive it. So does a file that every prompt test of

@@ -11,6 +11,8 @@ import com.holdmyspot.cat.claude.runner.ClaudeProcess;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.HarnessProcessResult;
 import com.holdmyspot.cat.common.runner.HarnessSessionTranscripts;
+import com.holdmyspot.cat.common.runner.LiveNestedSession;
+import com.holdmyspot.cat.common.runner.NestedSession;
 import com.holdmyspot.cat.common.runner.TerminalHarnessTurnFailure;
 import com.holdmyspot.cat.common.runner.TurnMode;
 import com.holdmyspot.cat.common.runner.fakes.test.FakeHarnessCli;
@@ -1111,6 +1113,49 @@ public final class ClaudeProcessTest
 	}
 
 	/**
+	 * Verifies that closing a live nested session stops a Claude that stopped reading its input while a turn waits to be
+	 * written, instead of waiting for the turn.
+	 *
+	 * @throws IOException          if a fixture cannot be created or the session cannot be closed
+	 * @throws InterruptedException if a wait is interrupted
+	 * @throws ExecutionException   if the close fails
+	 * @throws TimeoutException     if the close does not finish
+	 */
+	@Test(timeOut = 10_000)
+	public void closingLiveSessionEndsBlockedTurn()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			FakeHarnessCli claude = new FakeHarnessCli(_ ->
+			{
+			});
+			ExecutorService executor = Executors.newFixedThreadPool(2);
+			ClaudeProcess process = new ClaudeProcess(new TestHarnessRunnerScope(), claude, null, null,
+				Duration.ofMillis(20));
+			LiveNestedSession session = new LiveNestedSession(new NestedSession("harness", "session-1",
+				cleanup.add(Files.createTempDirectory("cat-session-"))), process, new TestHarnessRunnerScope()))
+		{
+			claude.keepRunningWhenInputCloses();
+			claude.stallInput();
+			try
+			{
+				Future<HarnessProcessResult> turn = executor.submit(() -> session.sendTurn("Reply ONE."));
+				requireThat(claude.awaitStalledInput(Duration.ofSeconds(5)), "writing").isTrue();
+				Future<?> close = executor.submit(() -> closeSession(session));
+
+				close.get(5, TimeUnit.SECONDS);
+
+				requireThat(claude.isAlive(), "childAlive").isFalse();
+				expectThrows(ExecutionException.class, () -> turn.get(5, TimeUnit.SECONDS));
+			}
+			finally
+			{
+				claude.exit();
+			}
+		}
+	}
+
+	/**
 	 * Verifies an interrupt after a turn ends writes no request, and the process still serves the next turn.
 	 *
 	 * @throws IOException if a turn or the interrupt fails
@@ -1376,6 +1421,24 @@ public final class ClaudeProcessTest
 					claude.resumeReads();
 				}
 			}
+		}
+	}
+
+	/**
+	 * Closes a live nested session from a task that cannot throw a checked exception.
+	 *
+	 * @param session the session
+	 * @throws UncheckedIOException if the session cannot be closed
+	 */
+	private static void closeSession(LiveNestedSession session)
+	{
+		try
+		{
+			session.close();
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
 		}
 	}
 

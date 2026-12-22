@@ -7,6 +7,8 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Owns one started harness process and its isolated execution directory for multiple requests.
@@ -27,6 +29,10 @@ public final class LiveNestedSession implements AutoCloseable
 	 */
 	private final ParentPolicy ownerPolicy;
 	private final AtomicBoolean closed = new AtomicBoolean();
+	/**
+	 * Held while a turn runs.
+	 */
+	private final Lock turnLock = new ReentrantLock();
 
 	/**
 	 * Attaches a live harness process to an owned nested session.
@@ -157,11 +163,16 @@ public final class LiveNestedSession implements AutoCloseable
 		requireThat(request, "request").isNotBlank();
 		requireThat(listener, "listener").isNotNull();
 		requireThat(mode, "mode").isNotNull();
-		synchronized (process)
+		turnLock.lock();
+		try
 		{
 			if (!process.isAlive())
 				throw new IOException("Harness process is no longer alive for nested session " + nestedSession.id());
 			return process.sendTurn(request, listener, mode);
+		}
+		finally
+		{
+			turnLock.unlock();
 		}
 	}
 
@@ -264,7 +275,9 @@ public final class LiveNestedSession implements AutoCloseable
 	}
 
 	/**
-	 * Gracefully completes the live harness process.
+	 * Gracefully completes the live harness process. A turn that is still running does not delay this: the process is
+	 * closed while the turn runs, which ends the turn, if necessary by stopping the process. The session's lock and
+	 * services are released once the turn has returned.
 	 *
 	 * @throws IOException if process shutdown fails
 	 */
@@ -273,12 +286,13 @@ public final class LiveNestedSession implements AutoCloseable
 	{
 		if (!closed.compareAndSet(false, true))
 			return;
-		synchronized (process)
+		try (lock; scope)
 		{
-			try (lock; scope)
-			{
-				process.close();
-			}
+			// Not under turnLock, which a turn holds while it waits for a harness that may never answer
+			process.close();
+			// The turn still uses what is released here
+			turnLock.lock();
+			turnLock.unlock();
 		}
 	}
 }

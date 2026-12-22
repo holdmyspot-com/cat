@@ -21,6 +21,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -146,6 +147,86 @@ public final class HarnessProcessTerminationTest
 	}
 
 	/**
+	 * Verifies that stopping a runner from an interrupted thread stops forcibly a runner that ignores the request to
+	 * stop, and reports the interruption.
+	 *
+	 * @throws InterruptedException if waiting for the stopping thread is interrupted
+	 * @throws IOException          if the process cannot be closed
+	 */
+	@Test(timeOut = 10_000)
+	public void interruptedStopRunnerIsForced() throws InterruptedException, IOException
+	{
+		try (FakeHarnessCli runner = new FakeHarnessCli(_ ->
+		{
+		}))
+		{
+			runner.ignoreNormalStops();
+			AtomicReference<IOException> failure = new AtomicReference<>();
+			AtomicBoolean interrupted = new AtomicBoolean();
+
+			stopRunnerInterrupted(runner, failure, interrupted);
+
+			requireThat(runner.isAlive(), "runner.alive").isFalse();
+			requireThat(failure.get(), "failure").isNotNull();
+			requireThat(interrupted.get(), "interrupted").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that stopping a runner from an interrupted thread stops forcibly a child that outlives the runner and
+	 * ignores the request to stop.
+	 *
+	 * @throws InterruptedException if waiting for the stopping thread is interrupted
+	 */
+	@Test(timeOut = 10_000)
+	public void interruptedStopRunnerStopsStubbornChild() throws InterruptedException
+	{
+		CountDownLatch childEnded = new CountDownLatch(1);
+		// Ignores the request to stop, and its exit stays pending, so the interrupt reaches the wait for it
+		FakeProcessHandle child = new FakeProcessHandle(2, "1", childEnded).stoppedBy(forced ->
+		{
+			if (forced)
+				childEnded.countDown();
+		});
+		FakeProcessHandle runner = new FakeProcessHandle(1, "1", true, child);
+		AtomicReference<IOException> failure = new AtomicReference<>();
+		AtomicBoolean interrupted = new AtomicBoolean();
+
+		stopRunnerInterrupted(new FakeProcess(runner), failure, interrupted);
+
+		requireThat(child.isAlive(), "child.alive").isFalse();
+		requireThat(failure.get(), "failure").isNotNull();
+		requireThat(interrupted.get(), "interrupted").isTrue();
+	}
+
+	/**
+	 * Stops a runner on a thread that is already interrupted, and waits for that thread.
+	 *
+	 * @param runner      the runner
+	 * @param failure     receives the failure of the stop
+	 * @param interrupted receives whether the thread is still interrupted afterwards
+	 * @throws InterruptedException if waiting for the stopping thread is interrupted
+	 */
+	private static void stopRunnerInterrupted(Process runner, AtomicReference<IOException> failure,
+		AtomicBoolean interrupted) throws InterruptedException
+	{
+		Thread stopper = Thread.ofPlatform().start(() ->
+		{
+			Thread.currentThread().interrupt();
+			try
+			{
+				HarnessProcessTermination.stopRunner(runner);
+			}
+			catch (IOException e)
+			{
+				failure.set(e);
+			}
+			interrupted.set(Thread.currentThread().isInterrupted());
+		});
+		stopper.join();
+	}
+
+	/**
 	 * Verifies that a stop requested by a thread that is already interrupted stops forcibly a process that ignores the
 	 * request to stop, and reports the interruption.
 	 *
@@ -192,6 +273,8 @@ public final class HarnessProcessTerminationTest
 		}))
 		{
 			process.ignoreNormalStops();
+			// Only the interrupt ends the wait, however late this thread sends it
+			process.ignoreWaitLimits();
 			AtomicReference<IOException> failure = new AtomicReference<>();
 			Thread stopper = Thread.ofPlatform().start(() -> stopKeepingOutput(process, failure));
 			requireThat(process.awaitExitWait(Duration.ofSeconds(5)), "waiting").isTrue();

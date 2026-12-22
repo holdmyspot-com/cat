@@ -233,12 +233,12 @@ public final class HarnessProcessTermination
 	 * sees its own stop before its harness ends and records no end for its nested session: a nested session whose runner
 	 * its server stopped stays unended, so that its harness session can continue. The descendants that remain once the
 	 * runner has ended are stopped too, forcibly if they outlast {@link #GRACEFUL_TERMINATION_TIMEOUT}. The method
-	 * returns once the runner and each of those descendants has exited.
+	 * returns once the runner and each of those descendants has exited. An interrupted thread does not wait for them to
+	 * stop by themselves: they are stopped forcibly, and the method fails once each of them has exited.
 	 *
 	 * @param runner the runner
 	 * @throws NullPointerException if {@code runner} is null
-	 * @throws IOException          if interruption prevents termination from being confirmed, or a process does not exit
-	 *                              after it is stopped forcibly
+	 * @throws IOException          if the thread is interrupted, or a process does not exit after it is stopped forcibly
 	 */
 	public static void stopRunner(Process runner) throws IOException
 	{
@@ -273,7 +273,11 @@ public final class HarnessProcessTermination
 		catch (InterruptedException e)
 		{
 			Thread.currentThread().interrupt();
-			throw new IOException("Interrupted while waiting for the runner and its descendants to exit", e);
+			terminateForcibly(runner, "The runner");
+			// Those listed above that the runner's exit gave another parent
+			stopDescendants(runner, descendants, "The runner");
+			throw new IOException("Interrupted while waiting for the runner and its descendants to exit, so they were " +
+				"stopped forcibly", e);
 		}
 	}
 

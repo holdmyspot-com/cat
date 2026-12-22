@@ -110,6 +110,12 @@ public final class FakeHarnessCli extends Process
 	private final OutputStream standardInput = new ChildInput();
 	private volatile boolean holdsPipes;
 	private volatile boolean outlastsTimedWaits;
+	private volatile boolean ignoresWaitLimits;
+	private volatile boolean exitsWhenAwaited;
+	/**
+	 * Released when a read of the child's standard output first waits for the child to write.
+	 */
+	private final CountDownLatch readPending = new CountDownLatch(1);
 	private final CountDownLatch outputClosed = new CountDownLatch(1);
 	private final CountDownLatch errorClosed = new CountDownLatch(1);
 	private final ChildOutput outputStream = new ChildOutput(standardOutput, outputClosed);
@@ -251,6 +257,36 @@ public final class FakeHarnessCli extends Process
 	public void outlastTimedWaits()
 	{
 		outlastsTimedWaits = true;
+	}
+
+	/**
+	 * Makes each wait with a time limit last until the child exits or the waiting thread is interrupted, so that a test
+	 * that stops a caller in such a wait does not depend on how soon it does so.
+	 */
+	public void ignoreWaitLimits()
+	{
+		ignoresWaitLimits = true;
+	}
+
+	/**
+	 * Makes a wait with a time limit end the child and return only once a read of its standard output waits for the
+	 * child to write, so that a test reaches a caller's time limit with its reader already waiting.
+	 */
+	public void exitWhenAwaited()
+	{
+		exitsWhenAwaited = true;
+	}
+
+	/**
+	 * Waits until a read of the child's standard output waits for the child to write.
+	 *
+	 * @param limit how long to wait
+	 * @return {@code true} once one does, or {@code false} if the limit passed first
+	 * @throws InterruptedException if the wait is interrupted
+	 */
+	public boolean awaitPendingRead(Duration limit) throws InterruptedException
+	{
+		return readPending.await(limit.toNanos(), TimeUnit.NANOSECONDS);
 	}
 
 	/**
@@ -525,6 +561,17 @@ public final class FakeHarnessCli extends Process
 	public boolean waitFor(long timeout, TimeUnit unit) throws InterruptedException
 	{
 		exitAwaited.countDown();
+		if (exitsWhenAwaited)
+		{
+			exit();
+			readPending.await();
+			return true;
+		}
+		if (ignoresWaitLimits)
+		{
+			exited.await();
+			return true;
+		}
 		if (outlastsTimedWaits)
 			return exited.getCount() == 0;
 		return exited.await(timeout, unit);
@@ -796,6 +843,8 @@ public final class FakeHarnessCli extends Process
 			boolean interrupted = false;
 			try
 			{
+				if (chunks == standardOutput && chunks.isEmpty())
+					readPending.countDown();
 				while (true)
 				{
 					try

@@ -511,8 +511,8 @@ public final class HarnessRunnerBridge
 				}
 				catch (IOException | RuntimeException e)
 				{
-					// A running turn holds the session's monitor, so closing the session would wait for it. Interrupt the turn
-					// first so that a failure of the bridge itself does not wait for a turn that may never end.
+					// Interrupt the turn first, so that closing the session does not close the harness under a turn that can
+					// still end by itself
 					stopTurn(activeTurn);
 					throw e;
 				}
