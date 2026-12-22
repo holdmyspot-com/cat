@@ -10,6 +10,7 @@ import com.holdmyspot.cat.codex.CodexReadPart;
 import com.holdmyspot.cat.codex.CommandShell;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.fakes.test.Yielding;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -691,6 +692,73 @@ public final class CodexPostToolUseHookTest
 
 			requireThat(saved, "saved").isRegularFile();
 			requireThat(readOutput(saved, fixture.thread(SESSION_ID)), "readOutput").endsWith(". The file is kept]\n");
+		}
+	}
+
+	/**
+	 * Verifies that a session whose result Codex cut keeps an output that another session saved in another project,
+	 * and that {@code read-part} says that it is kept.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void cutKeepsOutputOfAnotherProject() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup, true);
+			Path otherProject = cleanup.add(Files.createTempDirectory("post-tool-use-other-"));
+			Path saved = savedOutput(otherProject.resolve(".cat/sessions").resolve(OTHER_ID).resolve("temp"), true);
+
+			requireUnchanged(fixture.invoke("cat notes.md", cut("x\n")));
+			requireUnchanged(fixture.invoke(readPart(saved, "1"), lastPart("z", saved)));
+
+			requireThat(saved, "saved").isRegularFile();
+			requireThat(readOutput(saved, fixture.thread(SESSION_ID)), "readOutput").endsWith(". The file is kept]\n");
+		}
+	}
+
+	/**
+	 * Verifies that the output of a thread whose result Codex cut is kept when another session reads it.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void outputOfCutThreadSurvivesAnotherSession() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup, true);
+			Path saved = fixture.saved();
+
+			requireUnchanged(fixture.invoke("cat notes.md", cut("x\n")));
+			requireUnchanged(invoke(CommandShell.POSIX, new ByteArrayInputStream(event(OTHER_ID, null,
+				readPart(saved, "1"), lastPart("z", saved))), fixture.environment(), TemporaryDirectories::deleteContents));
+
+			requireThat(saved, "saved").isRegularFile();
+		}
+	}
+
+	/**
+	 * Verifies that a cut is recorded for a result of several mebibytes, which Codex shows when the agent sets a large
+	 * {@code max_output_tokens}, so that the outputs are kept.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void cutOfLargeResultStopsDeletion() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup, true);
+
+			requireUnchanged(fixture.invoke("cat notes.md", cut("x".repeat(3 * 1024 * 1024))));
+			requireUnchanged(fixture.invokeLastPart(TemporaryDirectories::deleteContents));
+
+			requireThat(fixture.saved(), "saved").isRegularFile();
 		}
 	}
 
@@ -1413,7 +1481,7 @@ public final class CodexPostToolUseHookTest
 				variables.putIfAbsent("TMPDIR", home.toString());
 			}
 			CodexPostToolUseHook.run(new String[0], shell, variables, emptying, input, output,
-				new PrintStream(error, true, UTF_8));
+				new PrintStream(error, true, UTF_8), Yielding.waiting());
 		}
 		catch (IOException e)
 		{

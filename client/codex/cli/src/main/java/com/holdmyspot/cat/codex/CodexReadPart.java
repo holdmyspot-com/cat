@@ -246,7 +246,7 @@ public final class CodexReadPart
 			if (budget == 0)
 				budget = limit(environment);
 			boolean kept = !CodexRunPart.hasDeletionMark(file) ||
-				CodexRunPart.isCutRecorded(file, environment.getOrDefault("CODEX_THREAD_ID", ""));
+				CodexRunPart.isCutRecorded(file, environment.getOrDefault("CODEX_THREAD_ID", ""), environment);
 			Part part = new Part(path, shell.command(readPart.toString(), path), budget, count,
 				Files.size(file), kept);
 			long line = parse(position.group("line"), Long.MAX_VALUE);

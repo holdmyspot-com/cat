@@ -5,8 +5,9 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.SessionIgnore;
-import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.Pause;
+import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.Waiting;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -79,7 +80,11 @@ import tools.jackson.databind.json.JsonMapper;
 public final class CodexPostToolUseHook
 {
 	private static final String EVENT_NAME = "PostToolUse";
-	private static final int MAXIMUM_EVENT_BYTES = 1_048_576;
+	/**
+	 * The largest event that the hook reads. A cut result is as long as the agent's {@code max_output_tokens} allows,
+	 * and JSON escapes make its event longer, so the limit is several mebibytes: a rejected event records no cut.
+	 */
+	private static final int MAXIMUM_EVENT_BYTES = 16 * 1_048_576;
 	/**
 	 * Codex's markers of a result whose middle it removed.
 	 */
@@ -185,7 +190,7 @@ public final class CodexPostToolUseHook
 	{
 		requireThat(args, "args").isNotNull();
 		run(args, CommandShell.current(), Platform.current().environment(System.getenv()),
-			TemporaryDirectories::deleteContents, System.in, System.out, System.err);
+			TemporaryDirectories::deleteContents, System.in, System.out, System.err, Pause::sleeping);
 	}
 
 	/**
@@ -203,10 +208,11 @@ public final class CodexPostToolUseHook
 	 * @param input non-null harness hook input
 	 * @param output non-null harness hook output
 	 * @param error non-null diagnostic output
+	 * @param waiting how the hook waits between the attempts of a retried operation
 	 * @throws NullPointerException if any argument is null
 	 */
 	public static void run(String[] args, CommandShell shell, Map<String, String> environment, FolderEmptying emptying,
-		InputStream input, OutputStream output, PrintStream error)
+		InputStream input, OutputStream output, PrintStream error, Waiting waiting)
 	{
 		requireThat(args, "args").isNotNull();
 		requireThat(shell, "shell").isNotNull();
@@ -215,6 +221,7 @@ public final class CodexPostToolUseHook
 		requireThat(input, "input").isNotNull();
 		requireThat(output, "output").isNotNull();
 		requireThat(error, "error").isNotNull();
+		requireThat(waiting, "waiting").isNotNull();
 		JsonMapper json = JsonMapper.builder().build();
 		try
 		{
@@ -231,7 +238,7 @@ public final class CodexPostToolUseHook
 			boolean wasCut = CUT.matcher(result.stringValue()).find();
 			// Any command can read a saved output, so this does not depend on the program that the command runs
 			if (wasCut)
-				recordCut(event, environment, error);
+				recordCut(event, environment, error, waiting);
 			// The command without the input of run-part, whose text runs no program in this call
 			String calls = withoutRunPartInput(shell, command.stringValue());
 			Matcher script = SCRIPT.matcher(calls);
@@ -254,7 +261,7 @@ public final class CodexPostToolUseHook
 				return;
 			Optional<Path> saved = absolutePath(lastPart.group("path"));
 			if (saved.isPresent() && CodexRunPart.isSavedOutput(saved.get(), environment))
-				delete(saved.get(), threadId(event), emptying);
+				delete(saved.get(), threadId(event), environment, emptying);
 		}
 		catch (IOException | IllegalArgumentException | JacksonException e)
 		{
@@ -376,8 +383,10 @@ public final class CodexPostToolUseHook
 	 * @param environment the hook's environment
 	 * @param error receives the reports, and the notice about the project's {@code .gitignore} if this call creates the
 	 *   thread's CAT session directory
+	 * @param waiting how the hook waits between the attempts of a retried operation
 	 */
-	private static void recordCut(JsonNode event, Map<String, String> environment, PrintStream error)
+	private static void recordCut(JsonNode event, Map<String, String> environment, PrintStream error,
+		Waiting waiting)
 	{
 		String threadId = threadId(event);
 		Map<String, String> variables = new HashMap<>(environment);
@@ -392,7 +401,7 @@ public final class CodexPostToolUseHook
 		}
 		try
 		{
-			createRecord(CodexRunPart.outputFolder(variables, error, Pause::sleeping, SessionIgnore.GIT_PROCESS, null,
+			createRecord(CodexRunPart.outputFolder(variables, error, waiting, SessionIgnore.GIT_PROCESS, null,
 				new ArrayList<>()), threadId);
 		}
 		catch (IOException | InvalidPathException e)
@@ -488,11 +497,13 @@ public final class CodexPostToolUseHook
 	 *
 	 * @param saved the saved output
 	 * @param threadId the ID of the thread that has seen the last part
+	 * @param environment the hook's environment
 	 * @param emptying deletes the files of the output's folder
 	 * @throws IOException if a file or the folder cannot be deleted, or the record of the deletion cannot be created; a
 	 *   deletion that fails is not recorded
 	 */
-	private static void delete(Path saved, String threadId, FolderEmptying emptying) throws IOException
+	private static void delete(Path saved, String threadId, Map<String, String> environment, FolderEmptying emptying)
+		throws IOException
 	{
 		// Looked up only once, since the deletion itself removes the mark
 		if (!CodexRunPart.hasDeletionMark(saved))
@@ -503,7 +514,7 @@ public final class CodexPostToolUseHook
 		for (int attempt = 1; ; ++attempt)
 		{
 			// Looked up before each attempt, since another hook may record a cut while this one retries
-			if (CodexRunPart.isCutRecorded(saved, threadId))
+			if (CodexRunPart.isCutRecorded(saved, threadId, environment))
 				return;
 			try
 			{

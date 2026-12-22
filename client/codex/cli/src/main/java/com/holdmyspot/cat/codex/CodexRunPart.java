@@ -911,17 +911,24 @@ public final class CodexRunPart
 
 	/**
 	 * Indicates whether Codex has cut a result of the thread that reads a saved output, or of the session that saved it.
-	 * The other session's record is looked up beside the CAT session directory that holds the output.
+	 * The other session's record is looked up beside the CAT session directory that holds the output. The thread's own
+	 * record is also looked up in the folder that {@link #fallbackFolder(Map)} returns, which is the only one that a
+	 * thread of another project shares with its hook.
 	 *
 	 * @param saved the saved output, in a folder for which {@link #isOutputFolder(Path, Map)} holds
 	 * @param threadId the ID of the thread that reads the output
+	 * @param environment the environment of the JVM
 	 * @return {@code true} if a cut is recorded, so the output is kept
+	 * @throws IOException if the process temporary directory cannot be created
 	 */
-	static boolean isCutRecorded(Path saved, String threadId)
+	static boolean isCutRecorded(Path saved, String threadId, Map<String, String> environment) throws IOException
 	{
 		Path temporary = saved.toAbsolutePath().normalize().getParent().getParent();
-		if (Files.exists(cutRecord(temporary, threadId)))
+		if (Files.exists(cutRecord(temporary, threadId)) ||
+			Files.exists(cutRecord(fallbackFolder(environment), threadId)))
+		{
 			return true;
+		}
 		if (!SessionDirectory.isTemporaryDirectory(temporary))
 			return false;
 		Path session = temporary.getParent();
