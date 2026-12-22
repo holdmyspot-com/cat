@@ -167,6 +167,60 @@ public final class CodexProcessTest
 	}
 
 	/**
+	 * Verifies that a turn that completes after the process closed leaves the full rollout copy that closing wrote,
+	 * instead of replacing it with the rollout's complete lines.
+	 *
+	 * @throws IOException if the turn or the retained rollout cannot be read
+	 */
+	@Test(timeOut = 10_000)
+	public void turnCompletingAfterCloseKeepsFullRollout() throws IOException
+	{
+		try (TemporaryDirectories directories = new TemporaryDirectories())
+		{
+			Path directory = directories.add(Files.createTempDirectory("codex-closed-turn-rollouts-"));
+			Path sessions = Files.createDirectories(directory.resolve("home/sessions"));
+			Files.writeString(sessions.resolve("rollout-root.jsonl"), "complete\nunfinished");
+			AppServer server = new AppServer(id -> List.of(turnStarted(id), agentMessage(ROOT_THREAD, "done"),
+				turnCompleted(ROOT_THREAD, ROOT_TURN, "completed")), NO_ANSWER);
+			try (CodexProcess process = server.start(directory))
+			{
+				// The listener receives the completion line before the turn copies the rollouts
+				process.sendTurn("Run the trial.", line ->
+				{
+					if (line.contains("turn/completed"))
+						closeSession(process);
+				});
+
+				requireThat(Files.readString(directory.resolve("rollouts/rollout-root.jsonl")), "rollout").
+					isEqualTo("complete\nunfinished");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that closing a process whose input pipe broke with unsent bytes, so that closing the input fails too,
+	 * still stops a Codex that keeps running, and reports the failure.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test(timeOut = 10_000)
+	public void closeStopsCodexWithBrokenInput() throws IOException
+	{
+		AppServer server = new AppServer(NO_ANSWER, NO_ANSWER);
+		server.process.outlastTimedWaits();
+		try (TemporaryDirectories directories = new TemporaryDirectories();
+			CodexProcess process = server.start(directories))
+		{
+			server.process.breakInput();
+			expectThrows(IOException.class, () -> process.sendTurn("Evaluate the evidence."));
+
+			expectThrows(IOException.class, process::close);
+
+			requireThat(server.process.isAlive(), "childAlive").isFalse();
+		}
+	}
+
+	/**
 	 * Verifies that a completed turn fails when a native rollout source is not a directory.
 	 *
 	 * @throws IOException if the fixture cannot be created

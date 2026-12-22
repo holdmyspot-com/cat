@@ -23,6 +23,8 @@ import java.util.stream.Stream;
 /**
  * Locates the native session transcripts that a harness writes inside a nested session's isolated home, and copies them
  * into the nested session's {@code artifacts} directory so that they outlive the home.
+ * <p>
+ * <b>Thread Safety:</b> This class is thread-safe. Copies never overlap.
  */
 public final class HarnessSessionTranscripts
 {
@@ -35,6 +37,10 @@ public final class HarnessSessionTranscripts
 	private final Path source;
 	private final Path destination;
 	private final Predicate<String> fileName;
+	/**
+	 * Whether {@link #copy()} has succeeded; guarded by {@code this}.
+	 */
+	private boolean copiedInFull;
 
 	/**
 	 * Creates the location of a nested session's transcripts.
@@ -72,6 +78,20 @@ public final class HarnessSessionTranscripts
 	 */
 	public void copy() throws IOException
 	{
+		synchronized (this)
+		{
+			replaceWithFullCopies();
+			copiedInFull = true;
+		}
+	}
+
+	/**
+	 * Copies every transcript below the source into the destination, as {@link #copy()} describes.
+	 *
+	 * @throws IOException if the transcripts cannot be listed or copied
+	 */
+	private void replaceWithFullCopies() throws IOException
+	{
 		Files.createDirectories(destination);
 		if (!Files.isDirectory(source, LinkOption.NOFOLLOW_LINKS))
 			return;
@@ -88,7 +108,8 @@ public final class HarnessSessionTranscripts
 
 	/**
 	 * Copies every matching transcript's bytes through its last complete line into the destination. Each file is
-	 * atomically replaced after its snapshot is complete; source links are not followed.
+	 * atomically replaced after its snapshot is complete; source links are not followed. Does nothing once
+	 * {@link #copy()} has succeeded, because a snapshot could replace a full copy with a shorter one.
 	 *
 	 * @param replacer atomically replaces each completed snapshot
 	 * @throws NullPointerException if {@code replacer} is null
@@ -97,6 +118,21 @@ public final class HarnessSessionTranscripts
 	public void copyCompletedLines(FileReplacer replacer) throws IOException
 	{
 		requireThat(replacer, "replacer").isNotNull();
+		synchronized (this)
+		{
+			if (!copiedInFull)
+				replaceWithCompletedLines(replacer);
+		}
+	}
+
+	/**
+	 * Copies every matching transcript's complete lines, as {@link #copyCompletedLines(FileReplacer)} describes.
+	 *
+	 * @param replacer atomically replaces each completed snapshot
+	 * @throws IOException if source paths cannot be enumerated or read, or a snapshot cannot be written or replaced
+	 */
+	private void replaceWithCompletedLines(FileReplacer replacer) throws IOException
+	{
 		Files.createDirectories(destination);
 		BasicFileAttributes sourceAttributes;
 		try

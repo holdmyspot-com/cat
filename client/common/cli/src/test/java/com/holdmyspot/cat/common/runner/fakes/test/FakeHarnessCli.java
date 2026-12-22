@@ -79,6 +79,7 @@ public final class FakeHarnessCli extends Process
 	private volatile boolean keepsRunningWhenInputCloses;
 	private volatile boolean ignoresNormalStops;
 	private volatile boolean stallsInput;
+	private volatile boolean breaksInput;
 	/**
 	 * Released when a flush of the child's standard input first waits for the child.
 	 */
@@ -481,6 +482,15 @@ public final class FakeHarnessCli extends Process
 	}
 
 	/**
+	 * Breaks the child's standard input while the child keeps running, as a child that closes its end of the pipe does:
+	 * from now on, a flush of it fails, so bytes written to it stay unsent, and closing it does not end the child.
+	 */
+	public void breakInput()
+	{
+		breaksInput = true;
+	}
+
+	/**
 	 * Waits until a flush of the child's standard input waits for the child.
 	 *
 	 * @param limit how long to wait
@@ -665,13 +675,15 @@ public final class FakeHarnessCli extends Process
 		@Override
 		public void close()
 		{
-			if (!keepsRunningWhenInputCloses && isAlive())
+			if (!keepsRunningWhenInputCloses && !breaksInput && isAlive())
 				exit();
 		}
 
 		@Override
 		public void flush() throws IOException
 		{
+			if (breaksInput)
+				throw new IOException("Broken pipe");
 			if (!stallsInput)
 				return;
 			inputStalled.countDown();

@@ -710,7 +710,9 @@ public final class ClaudeProcess implements HarnessProcess
 	{
 		// A write to the input, or a wait for an answer to it, holds the lock for as long as Claude keeps running
 		boolean stopped = HarnessProcessTermination.lockStoppingHolder(inputLock, process, stopGrace, "Claude");
-		try
+		// The resource runs after the input's close also when that fails, such as on a broken pipe with unsent bytes,
+		// which must not leave the process running
+		try (Closeable _ = this::stopAndCopyTranscripts)
 		{
 			try
 			{
@@ -722,26 +724,37 @@ public final class ClaudeProcess implements HarnessProcess
 				if (!stopped)
 					throw e;
 			}
-			// A child can keep standard error open after Claude exits, leaving the evaluator waiting for more output.
-			// Stop the harness process tree first, then close the streams once no harness child can write to them.
-			try (ProcessOutput _ = standardOutput;
-				Closeable _ = standardError::close)
-			{
-				if (!exitsAfterInputCloses())
-					HarnessProcessTermination.terminateKeepingOutput(process, "Claude");
-				// Takes in what Claude wrote on its standard error before it ended, before closing discards it
-				standardError.await(DRAIN_TIMEOUT);
-				// A turn that another thread reads needs what Claude printed, which closing would discard
-				awaitOutputReader();
-			}
-			standardError.await();
-			if (transcripts != null)
-				transcripts.copy();
 		}
 		finally
 		{
 			inputLock.unlock();
 		}
+	}
+
+	/**
+	 * Waits for Claude, whose input {@link #close()} has closed, to exit, stopping its process tree if it does
+	 * not, closes its output streams and then copies the session's transcripts if the process keeps them.
+	 *
+	 * @throws IOException if the thread is interrupted, the process tree cannot be terminated, or the transcripts cannot
+	 *                     be copied
+	 */
+	private void stopAndCopyTranscripts() throws IOException
+	{
+		// A child can keep standard error open after Claude exits, leaving the evaluator waiting for more output.
+		// Stop the harness process tree first, then close the streams once no harness child can write to them.
+		try (ProcessOutput _ = standardOutput;
+			Closeable _ = standardError::close)
+		{
+			if (!exitsAfterInputCloses())
+				HarnessProcessTermination.terminateKeepingOutput(process, "Claude");
+			// Takes in what Claude wrote on its standard error before it ended, before closing discards it
+			standardError.await(DRAIN_TIMEOUT);
+			// A turn that another thread reads needs what Claude printed, which closing would discard
+			awaitOutputReader();
+		}
+		standardError.await();
+		if (transcripts != null)
+			transcripts.copy();
 	}
 
 	/**

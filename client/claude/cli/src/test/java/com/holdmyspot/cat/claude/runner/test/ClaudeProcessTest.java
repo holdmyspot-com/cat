@@ -1113,6 +1113,30 @@ public final class ClaudeProcessTest
 	}
 
 	/**
+	 * Verifies that closing a process whose input pipe broke with unsent bytes, so that closing the input fails too,
+	 * still stops a Claude that keeps running, and reports the failure.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test(timeOut = 10_000)
+	public void closeStopsClaudeWithBrokenInput() throws IOException
+	{
+		try (FakeHarnessCli claude = new FakeHarnessCli(_ ->
+		{
+		});
+			ClaudeProcess process = new ClaudeProcess(new TestHarnessRunnerScope(), claude, null, null,
+				Duration.ofMillis(20)))
+		{
+			claude.breakInput();
+			expectThrows(IOException.class, () -> process.steer("Stop and report."));
+
+			expectThrows(IOException.class, process::close);
+
+			requireThat(claude.isAlive(), "childAlive").isFalse();
+		}
+	}
+
+	/**
 	 * Verifies that closing a live nested session stops a Claude that stopped reading its input while a turn waits to be
 	 * written, instead of waiting for the turn.
 	 *

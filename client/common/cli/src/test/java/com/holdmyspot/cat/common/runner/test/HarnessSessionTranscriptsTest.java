@@ -4,15 +4,22 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.common.fakes.test.Yielding;
+import com.holdmyspot.cat.common.FileReplacer;
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.HarnessSessionTranscripts;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
 import org.testng.annotations.Test;
@@ -211,6 +218,51 @@ public final class HarnessSessionTranscriptsTest
 	}
 
 	/**
+	 * Verifies that a full copy made while a snapshot of complete lines is about to replace the destination is not
+	 * overwritten by that shorter snapshot.
+	 *
+	 * @throws IOException          if the fixture or a copy cannot be written or read
+	 * @throws InterruptedException if waiting for the full copy is interrupted
+	 */
+	@Test(timeOut = 10_000)
+	public void snapshotDoesNotReplaceConcurrentFullCopy() throws IOException, InterruptedException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-concurrent-transcript-"));
+			Path source = Files.createDirectories(root.resolve("home/sessions"));
+			Files.writeString(source.resolve("rollout-root.jsonl"), "complete\nunfinished");
+			Path destination = root.resolve("copy");
+			HarnessSessionTranscripts transcripts = transcripts(root, destination);
+			AtomicReference<IOException> failure = new AtomicReference<>();
+			Thread fullCopy = Thread.ofPlatform().unstarted(() ->
+			{
+				try
+				{
+					transcripts.copy();
+				}
+				catch (IOException e)
+				{
+					failure.set(e);
+				}
+			});
+
+			transcripts.copyCompletedLines(replacerRunningBeforeReplacement(() ->
+			{
+				fullCopy.start();
+				// Until the full copy has ended or waits for the snapshot
+				while (fullCopy.getState() != Thread.State.BLOCKED && fullCopy.getState() != Thread.State.TERMINATED)
+					Thread.onSpinWait();
+			}));
+			fullCopy.join();
+
+			requireThat(failure.get(), "failure").isNull();
+			requireThat(Files.readString(destination.resolve("rollout-root.jsonl"), UTF_8), "copy").
+				isEqualTo("complete\nunfinished");
+		}
+	}
+
+	/**
 	 * Verifies that large complete records and unfinished tails are copied with bounded content memory.
 	 *
 	 * @throws IOException if the fixture or snapshot cannot be written or read
@@ -233,6 +285,39 @@ public final class HarnessSessionTranscriptsTest
 			requireThat(Files.readAllBytes(destination.resolve("rollout-root.jsonl")), "completeRecord").
 				isEqualTo(record);
 		}
+	}
+
+	/**
+	 * Returns a replacer that runs an action once a replacement's content is written, before it takes the target's
+	 * place: that is when a replacer first reads its clock.
+	 *
+	 * @param action the action
+	 * @return the replacer
+	 */
+	private static FileReplacer replacerRunningBeforeReplacement(Runnable action)
+	{
+		Clock clock = new Clock()
+		{
+			@Override
+			public Instant instant()
+			{
+				action.run();
+				return Instant.EPOCH;
+			}
+
+			@Override
+			public ZoneId getZone()
+			{
+				return ZoneOffset.UTC;
+			}
+
+			@Override
+			public Clock withZone(ZoneId zone)
+			{
+				throw new UnsupportedOperationException();
+			}
+		};
+		return FileReplacer.withoutForcing(Platform.current(), Thread::yield, clock);
 	}
 
 	/**

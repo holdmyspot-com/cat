@@ -1022,7 +1022,9 @@ public final class CodexProcess implements HarnessProcess
 	{
 		// A write to the input, or a wait for an answer to it, holds the lock for as long as Codex keeps running
 		boolean stopped = HarnessProcessTermination.lockStoppingHolder(inputLock, process, stopGrace, "Codex");
-		try
+		// The resource runs after the input's close also when that fails, such as on a broken pipe with unsent bytes,
+		// which must not leave the process running
+		try (Closeable _ = this::stopAndCopyRollouts)
 		{
 			try
 			{
@@ -1034,27 +1036,38 @@ public final class CodexProcess implements HarnessProcess
 				if (!stopped)
 					throw e;
 			}
-			try (ProcessOutput _ = standardOutput;
-				Closeable _ = standardError::close)
-			{
-				if (!exitsAfterInputCloses())
-					HarnessProcessTermination.terminateKeepingOutput(process, "Codex");
-				standardError.await();
-				// A turn that another thread reads needs what Codex printed, which closing would discard
-				outputReader.join(OUTPUT_WAIT);
-			}
-			catch (InterruptedException e)
-			{
-				Thread.currentThread().interrupt();
-				throw new IOException("Interrupted while waiting for Codex to exit", e);
-			}
-			if (transcripts != null)
-				transcripts.copy();
 		}
 		finally
 		{
 			inputLock.unlock();
 		}
+	}
+
+	/**
+	 * Waits for Codex, whose input {@link #close()} has closed, to exit, stopping its process tree if it does
+	 * not, closes its output streams and then copies the rollouts if the nested session keeps them.
+	 *
+	 * @throws IOException if the thread is interrupted, the process tree cannot be terminated, or the rollouts cannot be
+	 *                     copied
+	 */
+	private void stopAndCopyRollouts() throws IOException
+	{
+		try (ProcessOutput _ = standardOutput;
+			Closeable _ = standardError::close)
+		{
+			if (!exitsAfterInputCloses())
+				HarnessProcessTermination.terminateKeepingOutput(process, "Codex");
+			standardError.await();
+			// A turn that another thread reads needs what Codex printed, which closing would discard
+			outputReader.join(OUTPUT_WAIT);
+		}
+		catch (InterruptedException e)
+		{
+			Thread.currentThread().interrupt();
+			throw new IOException("Interrupted while waiting for Codex to exit", e);
+		}
+		if (transcripts != null)
+			transcripts.copy();
 	}
 
 	/**

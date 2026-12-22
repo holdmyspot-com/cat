@@ -277,7 +277,7 @@ public final class LiveNestedSession implements AutoCloseable
 	/**
 	 * Gracefully completes the live harness process. A turn that is still running does not delay this: the process is
 	 * closed while the turn runs, which ends the turn, if necessary by stopping the process. The session's lock and
-	 * services are released once the turn has returned.
+	 * services are released once the turn has returned, also when closing the process fails.
 	 *
 	 * @throws IOException if process shutdown fails
 	 */
@@ -288,11 +288,17 @@ public final class LiveNestedSession implements AutoCloseable
 			return;
 		try (lock; scope)
 		{
-			// Not under turnLock, which a turn holds while it waits for a harness that may never answer
-			process.close();
-			// The turn still uses what is released here
-			turnLock.lock();
-			turnLock.unlock();
+			try
+			{
+				// Not under turnLock, which a turn holds while it waits for a harness that may never answer
+				process.close();
+			}
+			finally
+			{
+				// The turn still uses what is released here
+				turnLock.lock();
+				turnLock.unlock();
+			}
 		}
 	}
 }
