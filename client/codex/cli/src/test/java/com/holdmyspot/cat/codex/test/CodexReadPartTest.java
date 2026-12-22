@@ -12,6 +12,7 @@ import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -146,9 +147,10 @@ public final class CodexReadPartTest
 	}
 
 	/**
-	 * Verifies that a saved output whose folder is gone says that it was deleted after its last part was read.
+	 * Verifies that a saved output that was deleted after its last part was read, whose folder holds
+	 * {@code output.txt.deleted}, says so, and that another file name in that folder is not said to be deleted.
 	 *
-	 * @throws IOException if the file cannot be written
+	 * @throws IOException if the files cannot be written
 	 */
 	@Test
 	public void deletedOutputSaysWhy() throws IOException
@@ -159,14 +161,75 @@ public final class CodexReadPartTest
 			Path file = savedOutput(temporary, "a\n");
 			Files.delete(Path.of(file + ".exit-status"));
 			Files.delete(file);
-			Files.delete(file.getParent());
+			Files.createFile(Path.of(file + ".deleted"));
+			Map<String, String> environment = Map.of("TMPDIR", temporary.toString());
 
-			Call call = readPart(Map.of("TMPDIR", temporary.toString()), file.toString(), "2");
+			Call call = readPart(environment, file.toString(), "2");
 
 			requireThat(call.status(), "status").isEqualTo(1);
 			requireThat(call.output(), "output").isEmpty();
 			requireThat(call.error(), "error").isEqualTo("read-part: \"" + file + "\" was deleted after its last " +
 				"part was read" + EOL);
+
+			Path otherName = file.resolveSibling("outpt.txt");
+
+			Call otherCall = readPart(environment, otherName.toString());
+
+			requireThat(otherCall.status(), "otherStatus").isEqualTo(1);
+			requireThat(otherCall.error(), "otherError").isEqualTo("read-part: cannot read \"" + otherName + "\"" + EOL);
+		}
+	}
+
+	/**
+	 * Verifies that a path in a {@code run-part-*} folder that does not exist, such as a saved output's path with a
+	 * mistyped folder name, says that no such saved output exists and that the path may have been copied wrongly.
+	 *
+	 * @throws IOException if the files cannot be written
+	 */
+	@Test
+	public void missingFolderSaysNoSuchOutput() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = cleanup.add(Files.createTempDirectory("read-part-"));
+			Path file = savedOutput(temporary, "a\n");
+			Path mistyped = file.getParent().resolveSibling(file.getParent().getFileName() + "0").
+				resolve("output.txt");
+			Path session = temporary.resolve(".cat/sessions/01a147d8-bf56-7283-92b4-12dcaeb53738/temp/run-part-1/" +
+				"output.txt");
+
+			for (Path missing : List.of(mistyped, session))
+			{
+				Call call = readPart(Map.of("TMPDIR", temporary.toString()), missing.toString(), "2");
+
+				requireThat(call.status(), "status").isEqualTo(1);
+				requireThat(call.output(), "output").isEmpty();
+				requireThat(call.error(), "error").isEqualTo("read-part: no saved output \"" + missing + "\" exists; " +
+					"the path may have been copied wrongly, so compare it with the path that run-part printed" + EOL);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a {@code run-part-*} folder that lacks both the saved output and {@code output.txt.deleted}, such
+	 * as one whose files another program removed, does not say that the output was deleted after it was read.
+	 *
+	 * @throws IOException if the files cannot be written
+	 */
+	@Test
+	public void emptyFolderDoesNotClaimDeletion() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = cleanup.add(Files.createTempDirectory("read-part-"));
+			Path file = savedOutput(temporary, "a\n");
+			Files.delete(Path.of(file + ".exit-status"));
+			Files.delete(file);
+
+			Call call = readPart(Map.of("TMPDIR", temporary.toString()), file.toString());
+
+			requireThat(call.status(), "status").isEqualTo(1);
+			requireThat(call.error(), "error").isEqualTo("read-part: cannot read \"" + file + "\"" + EOL);
 		}
 	}
 

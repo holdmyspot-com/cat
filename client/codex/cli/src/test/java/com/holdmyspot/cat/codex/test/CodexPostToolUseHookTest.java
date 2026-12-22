@@ -4,8 +4,9 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.holdmyspot.cat.codex.CodexPostToolUseHook;
+import com.holdmyspot.cat.codex.CodexPostToolUseHook.FolderEmptying;
+import com.holdmyspot.cat.codex.CodexReadPart;
 import com.holdmyspot.cat.codex.CommandShell;
-import com.holdmyspot.cat.common.SessionDirectory.Removal;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -15,14 +16,15 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Verifies that the Codex PostToolUse hook replaces a {@code run-part} or {@code read-part} result that Codex cut with
- * the command that prints the same part again, deletes a saved output after its last part is shown uncut, and leaves
- * every result that it does not replace unchanged.
+ * the command that prints the same part again, deletes a saved output after its last part is shown uncut and records
+ * the deletion, and leaves every result that it does not replace unchanged.
  */
 public final class CodexPostToolUseHookTest
 {
@@ -298,7 +300,7 @@ public final class CodexPostToolUseHookTest
 
 	/**
 	 * Verifies that an uncut last part of a {@code run-part} command that names its project with {@code --project}
-	 * deletes the folder of the saved output.
+	 * deletes the saved output.
 	 *
 	 * @throws IOException if the test folders cannot be used
 	 */
@@ -315,13 +317,13 @@ public final class CodexPostToolUseHookTest
 
 			requireThat(hook.output(), "output").isEmpty();
 			requireThat(hook.error(), "error").isEmpty();
-			requireThat(Files.exists(saved.getParent()), "folderExists").isFalse();
+			requireDeleted(saved);
 		}
 	}
 
 	/**
 	 * Verifies that an uncut last part of a PowerShell {@code run-part} command that names its project with
-	 * {@code --project} deletes the folder of the saved output, whether the launcher's path is quoted or not and
+	 * {@code --project} deletes the saved output, whether the launcher's path is quoted or not and
 	 * whether the project's path holds a space or a doubled single quote.
 	 *
 	 * @throws IOException if the test folders cannot be used
@@ -346,7 +348,7 @@ public final class CodexPostToolUseHookTest
 
 				requireThat(hook.output(), "output").withContext(command, "command").isEmpty();
 				requireThat(hook.error(), "error").withContext(command, "command").isEmpty();
-				requireThat(Files.exists(saved.getParent()), "folderExists").withContext(command, "command").isFalse();
+				requireDeleted(saved);
 			}
 		}
 	}
@@ -390,7 +392,7 @@ public final class CodexPostToolUseHookTest
 	}
 
 	/**
-	 * Verifies that a {@code run-part} result whose only part Codex did not cut deletes the folder of the saved output
+	 * Verifies that a {@code run-part} result whose only part Codex did not cut deletes the saved output
 	 * in the session's temporary directory and leaves the result unchanged.
 	 *
 	 * @throws IOException if the test folders cannot be used
@@ -409,13 +411,14 @@ public final class CodexPostToolUseHookTest
 
 			requireThat(hook.output(), "output").isEmpty();
 			requireThat(hook.error(), "error").isEmpty();
-			requireThat(Files.exists(saved.getParent()), "folderExists").isFalse();
+			requireDeleted(saved);
 		}
 	}
 
 	/**
-	 * Verifies that a {@code read-part} result that prints the last part uncut deletes the folder of the saved output
-	 * in the temporary folder that {@code run-part} falls back to outside a session and leaves the result unchanged.
+	 * Verifies that a {@code read-part} result that prints the last part uncut deletes the saved output in the
+	 * temporary folder that {@code run-part} falls back to outside a session and leaves the result unchanged, and that
+	 * {@code read-part} then says that the output was deleted after its last part was read.
 	 *
 	 * @throws IOException if the test folders cannot be used
 	 */
@@ -433,13 +436,19 @@ public final class CodexPostToolUseHookTest
 
 			requireThat(hook.output(), "output").isEmpty();
 			requireThat(hook.error(), "error").isEmpty();
-			requireThat(Files.exists(saved.getParent()), "folderExists").isFalse();
+			requireDeleted(saved);
+
+			ByteArrayOutputStream error = new ByteArrayOutputStream();
+			int status = CodexReadPart.run(new String[]{saved.toString()}, CommandShell.POSIX, Path.of(BIN, "read-part"),
+				Map.of("TMPDIR", temporary.toString()), new ByteArrayOutputStream(), new PrintStream(error, true, UTF_8));
+			requireThat(status, "status").isEqualTo(1);
+			requireThat(error.toString(UTF_8), "readError").contains("was deleted after its last part was read");
 		}
 	}
 
 	/**
 	 * Verifies that the result of a command that wrote no output, whose only line is the line that ends the last part,
-	 * deletes the folder of the saved output.
+	 * deletes the saved output.
 	 *
 	 * @throws IOException if the test folders cannot be used
 	 */
@@ -457,7 +466,7 @@ public final class CodexPostToolUseHookTest
 
 			requireThat(hook.output(), "output").isEmpty();
 			requireThat(hook.error(), "error").isEmpty();
-			requireThat(Files.exists(saved.getParent()), "folderExists").isFalse();
+			requireDeleted(saved);
 		}
 	}
 
@@ -578,6 +587,23 @@ public final class CodexPostToolUseHookTest
 			requireThat(hook.output(), "output").isEmpty();
 			requireThat(hook.error(), "error").startsWith("CAT PostToolUse: ").contains("Cannot delete");
 			requireThat(saved, "saved").isRegularFile();
+			requireThat(Files.exists(Path.of(saved + ".deleted")), "deletionRecorded").isFalse();
+		}
+	}
+
+	/**
+	 * Requires that the hook deleted a saved output, leaving in its folder only the file that records the deletion.
+	 *
+	 * @param saved the saved output
+	 * @throws IOException if the folder cannot be listed
+	 */
+	private static void requireDeleted(Path saved) throws IOException
+	{
+		assert saved != null;
+		try (Stream<Path> files = Files.list(saved.getParent()))
+		{
+			requireThat(files.map(file -> file.getFileName().toString()).toList(), "files").
+				isEqualTo(List.of("output.txt.deleted"));
 		}
 	}
 
@@ -668,7 +694,7 @@ public final class CodexPostToolUseHookTest
 		Map<String, String> environment)
 	{
 		return invoke(shell, new ByteArrayInputStream(event(command, result)), environment,
-			TemporaryDirectories::deleteRecursively);
+			TemporaryDirectories::deleteContents);
 	}
 
 	/**
@@ -680,7 +706,7 @@ public final class CodexPostToolUseHookTest
 	 */
 	private static HookResult invoke(CommandShell shell, ByteArrayInputStream input)
 	{
-		return invoke(shell, input, Map.of(), TemporaryDirectories::deleteRecursively);
+		return invoke(shell, input, Map.of(), TemporaryDirectories::deleteContents);
 	}
 
 	/**
@@ -689,16 +715,16 @@ public final class CodexPostToolUseHookTest
 	 * @param shell the shell that ran the event's command
 	 * @param input the event
 	 * @param environment the hook's environment
-	 * @param removal deletes the folder of a saved output
+	 * @param emptying deletes the files of a saved output's folder
 	 * @return the captured streams
 	 */
 	private static HookResult invoke(CommandShell shell, ByteArrayInputStream input, Map<String, String> environment,
-		Removal removal)
+		FolderEmptying emptying)
 	{
 		assert input != null;
 		ByteArrayOutputStream output = new ByteArrayOutputStream();
 		ByteArrayOutputStream error = new ByteArrayOutputStream();
-		CodexPostToolUseHook.run(new String[0], shell, environment, removal, input, output,
+		CodexPostToolUseHook.run(new String[0], shell, environment, emptying, input, output,
 			new PrintStream(error, true, UTF_8));
 		return new HookResult(output.toString(UTF_8), error.toString(UTF_8));
 	}

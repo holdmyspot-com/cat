@@ -46,8 +46,11 @@ decision whose reason is a single line: the output was cut off because the agent
 `read-part` command that prints the same part again from the saved output, to run without the limit. Codex shows the
 reason to the model in place of the whole result, and the hook deletes nothing. The last part of a saved output ends
 with `[End of <path>. The file was deleted]`. When a result that Codex did not cut ends with that line and `<path>` is
-an output that `run-part` saved, the hook deletes the `run-part-*` folder that holds it and leaves the result
-unchanged. The launcher passes every other event over without starting Java.
+an output that `run-part` saved, the hook deletes the files of the `run-part-*` folder that holds it, creates the empty
+file `<path>.deleted` there and leaves the result unchanged. `read-part` says that an output was deleted after its last
+part was read only when that file exists; for a path whose `run-part-*` folder does not exist, it says that no such
+saved output exists and that the path may have been copied wrongly. The launcher passes every other event over without
+starting Java.
 
 ## Windows
 

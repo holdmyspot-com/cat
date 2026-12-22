@@ -37,14 +37,16 @@ import java.util.stream.Stream;
  * take, so that the agent can weigh reading the rest against a narrower command, and names the command that prints
  * the next part. The last part ends with
  * {@code [End of <path>. The file was deleted]}. That line tells the agent not to print the output again: the Codex
- * PostToolUse hook deletes the output's folder once it sees the last part uncut. A part that more parts follow exits
+ * PostToolUse hook deletes the output once it sees the last part uncut. A part that more parts follow exits
  * with status 0. The last part exits with the exit status that {@code <path>.exit-status} holds, which
  * {@code run-part} saves for the command whose output {@code <path>} holds. {@code read-part} refuses every file that
- * {@code run-part} did not save, and says that a saved output whose folder is gone was deleted after its last part
- * was read. A position is {@code <line>}, or {@code <line>:<byte>} for a part that
- * starts inside a line too long for one part. Lines are printed as the file holds them, without line numbers; when a
- * part ends inside a line, the line that ends the part says so. {@code read-part} refuses a file that holds a NUL byte,
- * since such a file is binary.
+ * {@code run-part} did not save. It says that a saved output was deleted after its last part was read only when the
+ * output's folder holds the hook's record of that deletion, {@code <path>.deleted}. For a path whose folder does not
+ * exist, it says that no such saved output exists and that the path may have been copied wrongly.
+ * <p>
+ * A position is {@code <line>}, or {@code <line>:<byte>} for a part that starts inside a line too long for one part.
+ * Lines are printed as the file holds them, without line numbers; when a part ends inside a line, the line that ends
+ * the part says so. {@code read-part} refuses a file that holds a NUL byte, since such a file is binary.
  */
 public final class CodexReadPart
 {
@@ -147,7 +149,8 @@ public final class CodexReadPart
 	 * @param output receives the part
 	 * @param error receives diagnostics
 	 * @return the exit status: 0 for a part that more parts follow, the saved status of the last part, 1 when the file
-	 *   is not output that {@code run-part} saved, was deleted or cannot be printed, or 2 for a usage error
+	 *   is not output that {@code run-part} saved, was deleted, does not exist or cannot be printed, or 2 for a usage
+	 *   error
 	 * @throws NullPointerException if any argument is null
 	 */
 	public static int run(String[] args, CommandShell shell, Path readPart, Map<String, String> environment,
@@ -208,9 +211,15 @@ public final class CodexReadPart
 				Path folder = file.toAbsolutePath().normalize().getParent();
 				if (folder == null || !CodexRunPart.isOutputFolder(folder, environment))
 					return notSaved(path, error);
-				if (Files.notExists(folder, LinkOption.NOFOLLOW_LINKS))
+				if (isDeletedOutput(file))
 				{
 					error.println("read-part: \"" + path + "\" was deleted after its last part was read");
+					return 1;
+				}
+				if (Files.notExists(folder, LinkOption.NOFOLLOW_LINKS))
+				{
+					error.println("read-part: no saved output \"" + path + "\" exists; the path may have been copied " +
+						"wrongly, so compare it with the path that run-part printed");
 					return 1;
 				}
 				if (Files.exists(file, LinkOption.NOFOLLOW_LINKS) && !CodexRunPart.isSavedOutput(file, environment))
@@ -255,6 +264,23 @@ public final class CodexReadPart
 			error.println("read-part: " + e.getMessage());
 			return 1;
 		}
+	}
+
+	/**
+	 * Indicates whether a path names a saved output that the PostToolUse hook deleted after its last part was read: the
+	 * path's file name is that of a saved output, and its folder, which is not a symbolic link, holds the record of the
+	 * deletion.
+	 *
+	 * @param file the path, in a folder for which {@link CodexRunPart#isOutputFolder(Path, Map)} holds
+	 * @return {@code true} if the output was deleted after its last part was read
+	 */
+	private static boolean isDeletedOutput(Path file)
+	{
+		Path normalized = file.toAbsolutePath().normalize();
+		Path record = normalized.resolveSibling(CodexRunPart.SAVED_OUTPUT + CodexRunPart.DELETED_SUFFIX);
+		return normalized.endsWith(CodexRunPart.SAVED_OUTPUT) &&
+			Files.isDirectory(normalized.getParent(), LinkOption.NOFOLLOW_LINKS) &&
+			Files.isRegularFile(record, LinkOption.NOFOLLOW_LINKS);
 	}
 
 	/**

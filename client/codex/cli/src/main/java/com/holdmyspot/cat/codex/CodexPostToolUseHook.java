@@ -3,12 +3,12 @@ package com.holdmyspot.cat.codex;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.Platform;
-import com.holdmyspot.cat.common.SessionDirectory.Removal;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
@@ -22,7 +22,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Replaces a {@code run-part} or {@code read-part} result that Codex cut with the command that prints the same part
- * again, and deletes the folder of a {@code run-part} output once the agent has seen its last part.
+ * again, and deletes a {@code run-part} output once the agent has seen its last part.
  * <p>
  * Both programs print parts that Codex shows whole unless the agent sets {@code max_output_tokens}, in which case Codex
  * removes lines from the middle of the part. Codex shows this hook the result after its cut but not the call's
@@ -40,9 +40,10 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>
  * A result that Codex did not cut and that ends with {@code [End of <path>. The file was deleted]} shows the agent the
  * whole last part of a saved output. When {@code <path>} is a file that {@code run-part} saved, the hook deletes the
- * file's folder and leaves the result unchanged, since that line already tells the agent that the file is gone.
- * Output whose last part the agent never sees uncut stays until its session's CAT session directory is removed, as
- * does all output while Codex runs no hooks. Every other result passes unchanged.
+ * files of its folder, creates the empty file {@code <path>.deleted}, from which {@code read-part} knows why the
+ * output is gone, and leaves the result unchanged, since that line already tells the agent that the file is gone.
+ * That folder, and output whose last part the agent never sees uncut, stay until their session's CAT session
+ * directory is removed, as does all output while Codex runs no hooks. Every other result passes unchanged.
  */
 public final class CodexPostToolUseHook
 {
@@ -83,6 +84,22 @@ public final class CodexPostToolUseHook
 	private static final Pattern POSITION = Pattern.compile("[1-9][0-9]*(?::[1-9][0-9]*)?");
 
 	/**
+	 * Deletes everything in the folder of a saved output and keeps the folder, such as
+	 * {@link TemporaryDirectories#deleteContents(Path)}.
+	 */
+	@FunctionalInterface
+	public interface FolderEmptying
+	{
+		/**
+		 * Deletes everything in a folder and keeps the folder.
+		 *
+		 * @param folder the folder
+		 * @throws IOException if an entry cannot be deleted
+		 */
+		void empty(Path folder) throws IOException;
+	}
+
+	/**
 	 * Runs the harness PostToolUse hook.
 	 *
 	 * @param args a non-null empty command-line argument array
@@ -92,31 +109,32 @@ public final class CodexPostToolUseHook
 	{
 		requireThat(args, "args").isNotNull();
 		run(args, CommandShell.current(), Platform.current().environment(System.getenv()),
-			TemporaryDirectories::deleteRecursively, System.in, System.out, System.err);
+			TemporaryDirectories::deleteContents, System.in, System.out, System.err);
 	}
 
 	/**
 	 * Processes one Codex PostToolUse event. A failure leaves the result unchanged: the hook writes no response and
 	 * reports the failure on {@code error}, because stopping the session would lose more output than the cut did. A
-	 * saved output that cannot be deleted stays until its session's CAT session directory is removed.
+	 * saved output that cannot be deleted stays until its session's CAT session directory is removed, and
+	 * {@code <path>.deleted} is not created for it.
 	 *
 	 * @param args a non-null empty command-line argument array
 	 * @param shell the shell that ran the agent's command, and that runs the command that the repaired result names
 	 * @param environment the hook's environment, whose {@code TMPDIR} or {@code TEMP} names the folder in which
 	 *   {@code run-part} saves output outside a session (see {@link CodexRunPart#fallbackFolder(Map)})
-	 * @param removal deletes the folder of a saved output once the agent has seen its last part uncut
+	 * @param emptying deletes the files of a saved output's folder once the agent has seen the last part uncut
 	 * @param input non-null harness hook input
 	 * @param output non-null harness hook output
 	 * @param error non-null diagnostic output
 	 * @throws NullPointerException if any argument is null
 	 */
-	public static void run(String[] args, CommandShell shell, Map<String, String> environment, Removal removal,
+	public static void run(String[] args, CommandShell shell, Map<String, String> environment, FolderEmptying emptying,
 		InputStream input, OutputStream output, PrintStream error)
 	{
 		requireThat(args, "args").isNotNull();
 		requireThat(shell, "shell").isNotNull();
 		requireThat(environment, "environment").isNotNull();
-		requireThat(removal, "removal").isNotNull();
+		requireThat(emptying, "emptying").isNotNull();
 		requireThat(input, "input").isNotNull();
 		requireThat(output, "output").isNotNull();
 		requireThat(error, "error").isNotNull();
@@ -147,7 +165,7 @@ public final class CodexPostToolUseHook
 			}
 			Optional<Path> saved = savedOutput(result.stringValue());
 			if (saved.isPresent() && CodexRunPart.isSavedOutput(saved.get(), environment))
-				removal.remove(saved.get().getParent());
+				delete(saved.get(), emptying);
 		}
 		catch (IOException | IllegalArgumentException | JacksonException e)
 		{
@@ -205,6 +223,21 @@ public final class CodexPostToolUseHook
 		{
 			return Optional.empty();
 		}
+	}
+
+	/**
+	 * Deletes a saved output whose last part the agent has seen, then creates the file that records the deletion in the
+	 * output's folder.
+	 *
+	 * @param saved the saved output
+	 * @param emptying deletes the files of the output's folder
+	 * @throws IOException if a file cannot be deleted, in which case the deletion is not recorded, or the record cannot
+	 *   be created
+	 */
+	private static void delete(Path saved, FolderEmptying emptying) throws IOException
+	{
+		emptying.empty(saved.getParent());
+		Files.createFile(saved.resolveSibling(CodexRunPart.SAVED_OUTPUT + CodexRunPart.DELETED_SUFFIX));
 	}
 
 	/**
