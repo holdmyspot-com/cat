@@ -92,9 +92,13 @@ public final class CodexKeyFileCommand
 		String name = "java";
 		if (platform.isWindows())
 			name = "java.exe";
+		// --illegal-native-access is left at its default, which only warns when another module uses native code, instead
+		// of deny: Java 27 switches off its startup cache's stored module graph, and so the cache's stored objects,
+		// whenever the option is given with any value (HotSpot's Arguments::internal_module_property_helper lists it as
+		// unsupported by the archived module graph). That made the installer's startup about three times as long
+		// (measured: median 243 ms without the option, 731 ms with deny, 709 ms with warn).
 		List<String> command = new ArrayList<>(List.of("-XX:+PerfDisableSharedMem",
-			"--enable-native-access=com.holdmyspot.cat.common.cli",
-			"--illegal-native-access=deny"));
+			"--enable-native-access=com.holdmyspot.cat.common.cli"));
 		if (modulePath != null)
 		{
 			command.add("--module-path");

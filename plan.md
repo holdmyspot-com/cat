@@ -1268,7 +1268,7 @@ check alone cannot pass a claim about agent behavior. Record an unavailable tran
 | R-I238 | (User ruling, 2026-12-19.) A nested session's project copy never contains `.cat/sessions`, `.claude/sessions` or `.codex/sessions`. With `--skip-gitignored` it also leaves out the files that the project's Git ignore rules ignore, when the project root has a `.git` entry. The option is off by default, a resumed launch cannot name it, and every session that prompt optimization starts passes it. | D335 | WI-427 | U: `NestedSessionManagerTest`, `HarnessRunnerOptionsTest`, `HarnessRunnerBridgeTest`, `SessionRequestForwarderTest`, `SessionRequestBrokerTest` and `RunnerSessionsTest`. E: none run end to end; the archive path for request-server launches is unchecked. |
 | R-I239 | (User rulings, 2026-12-19.) A user's question about why an agent did not follow a rule sends the agent to the failure-handling rules before it explains. The cost-estimates route applies when an agent starts, asks the user to approve or hands to another agent work that makes many model calls. The proposal guidance tells a test author that an assertion about a command that ran matches what the run command prints or names. | D336 | WI-428 | U: none; no test may read rule text. E: one Haiku low session each: the reported case did not read the failure-handling rules, the costly-work case was stopped by a zero request allowance, the API-key case asked for approval. |
 | R-I240 | (User ruling, 2026-12-21.) Before an agent runs a build or test suite on its machine, it limits the number of the processes that the build or suite starts and that no memory setting covers, so that they fit within the memory cap together with the programs that take a setting; when it cannot, its next report says so. Code that an agent writes or changes to run several memory-heavy processes at once chooses their number from the memory that is free when it runs. Before an agent starts sessions or subagents that will run memory-heavy commands, it splits the memory among them and tells each its share, reading the memory for the split in a command of its own. | D337 | WI-429 | E: `memory-headroom/test_servers_limited_by_option`, `memory-headroom/test_browsers_limited_in_code`, `memory-headroom/browser_count_in_code_from_free_memory`, `memory-headroom/converter_count_in_code_from_free_memory`, `memory-headroom/nested_sessions_given_memory_shares`, `memory-headroom/subagent_builds_given_memory_shares` `memory-headroom/searching_subagents_given_no_memory_share`, `memory-headroom/light_requests_not_counted_by_memory` and `memory-headroom/single_build_not_measured`, not run on a live model; U: the scoped build passes with the companion and its route. |
-| R-I241 | (User ruling, 2026-12-21.) The launchers and the test JVMs refuse native access, with `--illegal-native-access=deny`, to every module except `com.holdmyspot.cat.common.cli`. | D338 | WI-430 | U: `PluginLaunchersTest`, `installer-launcher.bats` and `installer-launcher-windows.bats` check the launchers' option. |
+| R-I241 | (User ruling, 2026-12-22.) The launchers and the test JVMs grant native access to `com.holdmyspot.cat.common.cli` only and leave `--illegal-native-access` at its default. | D338 | WI-430 | U: `PluginLaunchersTest`, `CodexKeyFileTest`, `installer-launcher.bats` and `installer-launcher-windows.bats` check the options. |
 
 ## 4. Premise gates (WI-0)
 
@@ -9766,13 +9766,13 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution -am verify` exits 0; the scenarios run on a live model and their transcripts are read.
 - **Status:** written and awaiting integration. The new wording is unverified until the scenarios run.
 
-### WI-430 — Java refuses native access to every module except CAT's common CLI module (D338)
+### WI-430 — Java's `--illegal-native-access` stays at its default (D338)
 
-- **Problem:** the user asked that launchers and tests pass `--illegal-native-access=deny`, so that Java refuses native access to a module that was not granted it.
-- **Scope:** commit `a80ab99bac`, `design.md` (D338) and `plan.md`.
+- **Problem:** passing the option, with any value, slows startup (D338).
+- **Scope:** the launchers, installer scripts, Java command lines, build options and tests that passed the option, a comment beside each native access grant, `.cat/rules/common/jlink-launchers.md`, `design.md` (D338) and `plan.md`.
 - **Tier and dependencies:** none recorded; none.
-- **Exit:** `client/mvnw -q -f client/pom.xml verify` exits 0.
-- **Status:** committed. The user ruled on 2026-12-22 that shipped launchers keep the option. Its cause: the JVM counts `jdk.module.illegal.native.access`, the property that the option sets, as incompatible with optimized module handling in the startup cache. Measured startup cost, for the installer's usage with a trained startup cache on Linux x64, 40 runs each: median 727 ms with the option and 251 ms without it.
+- **Exit:** `client/mvnw -q -f client/pom.xml verify` exits 0 and the installer launcher Bats tests pass.
+- **Status:** written; the build and the Bats tests have not run on the change.
 
 ### WI-429 — The agent limits processes that no memory setting covers, sizes process counts in code from free memory and splits memory among sessions and subagents (D337)
 

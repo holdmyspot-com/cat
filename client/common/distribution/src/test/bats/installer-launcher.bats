@@ -71,14 +71,14 @@ printf "[%s]\n" "$@"'
 	[ "$(installer_arguments)" = "$(printf '[%s]\n' status 'argument with spaces' '')" ]
 }
 
-@test "the plugin's installer launcher grants native access to the common module and refuses it to every other module" {
+@test "the plugin's installer launcher grants native access to the common module and passes no --illegal-native-access" {
 	create_plugin_installer 'printf "[%s]\n" "$@"'
 
 	run "${PLUGIN}/bin/installer" status
 
 	[ "${status}" -eq 0 ]
 	java_options | grep -Fqx '[--enable-native-access=com.holdmyspot.cat.common.cli]'
-	java_options | grep -Fqx '[--illegal-native-access=deny]'
+	[ "$(java_options | grep -c -- '--illegal-native-access')" -eq 0 ]
 }
 
 @test "the plugin's installer launcher sets Java's temporary folder to a set, non-empty TMPDIR and otherwise leaves it" {

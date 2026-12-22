@@ -39,10 +39,15 @@ if (-not (Test-Path -LiteralPath $java -PathType Leaf))
 # -XX:+PerfDisableSharedMem: without it the JVM writes its performance counters to a memory-mapped file named by
 # its process ID in a shared temporary folder, which JVMs of sandboxed sessions with their own PID namespaces
 # can share and overwrite. Only outside tools such as jps and jstat read the file, never another JVM.
+#
+# --illegal-native-access is left at its default, which only warns when another module uses native code, instead
+# of deny: Java 27 switches off its startup cache's stored module graph, and so the cache's stored objects,
+# whenever the option is given with any value (HotSpot's Arguments::internal_module_property_helper lists it as
+# unsupported by the archived module graph). That made the installer's startup about three times as long
+# (measured: median 243 ms without the option, 731 ms with deny, 709 ms with warn).
 $javaArguments = @('-Xshare:auto', '-Xlog:all=off:stdout', '-Xlog:all=warning:stderr',
 	'-XX:+PerfDisableSharedMem', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8',
 	'-Djdk.http.auth.tunneling.disabledSchemes=', '--enable-native-access=com.holdmyspot.cat.common.cli',
-	'--illegal-native-access=deny',
 	"-Djava.util.logging.config.file=$(Join-Path $runtime 'conf\logging.properties')",
 	'--module-path', (Join-Path $PSScriptRoot '@MODULES@'), '--add-modules', 'org.slf4j.nop',
 	'-m', 'com.holdmyspot.cat.common.installer/com.holdmyspot.cat.common.installer.cli.InstallerMain') + $args

@@ -105,5 +105,6 @@ which launchers the generated Windows plugin holds, and `codex-plugin-launchers-
 generated from the template by that path from PowerShell. The Claude plugin keeps both launchers.
 
 The JVM options include `-Dstdout.encoding=UTF-8` and `-Dstderr.encoding=UTF-8`, so a program writes UTF-8 whatever
-the console's code page. They also include `--enable-native-access` for the module that holds `CommandLineArguments`
-and `--illegal-native-access=deny`, so Java refuses native access to every other module instead of warning.
+the console's code page. They also include `--enable-native-access` for the module that holds `CommandLineArguments`.
+Leave `--illegal-native-access` at its default, which warns about native access by any other module: with any value,
+`deny` included, Java 27 switches off the startup cache's stored module graph and objects, which slows startup.

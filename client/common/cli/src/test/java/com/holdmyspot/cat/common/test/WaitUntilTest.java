@@ -308,7 +308,7 @@ public final class WaitUntilTest
 		{
 			Path folder = cleanup.add(Files.createTempDirectory("wait-until-shell-")).toAbsolutePath();
 			WaitUntil.CommandStarter starter = WaitUntil.shellStarter(
-				command -> List.of(java, "-XX:+PerfDisableSharedMem", "--illegal-native-access=deny", "-version"),
+				command -> List.of(java, "-XX:+PerfDisableSharedMem", "-version"),
 				folder);
 			try (Process process = starter.start("ignored"))
 			{
