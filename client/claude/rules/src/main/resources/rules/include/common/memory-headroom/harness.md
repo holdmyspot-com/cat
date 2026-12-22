@@ -9,16 +9,18 @@
 
 On Linux, WSL and Git Bash on Windows, this prefix sets `cap` to the cap in MiB, or ends the command with status 75
 when the cap is below 1 MiB. Set `r` to the sum, in MiB, of the caps of the memory-heavy commands that you started
-earlier and that still run, or to 0:
+earlier and that still run and of the shares of the sessions and subagents that you started and that still run, or to
+0. Set `s` to the memory share in MiB that the agent that started your session or subagent gave you, or to 0 when it
+gave none:
 
 ```bash
-cap=$(awk -v r=0 '/^MemTotal:/{t=$2}/^Mem(Free|Available):/{a=$2}END{f="/sys/fs/cgroup/memory.";if((getline m<(f"max"))>0&&m!="max"){getline u<(f"current");m/=1024;u/=1024;if(m<t)t=m;if(m-u<a)a=m-u}c=a-t/10;if(a/2<c)c=a/2;c-=r*1024;if(c<1024)exit 75;print int(c/1024)}' /proc/meminfo) &&
+cap=$(awk -v r=0 -v s=0 '/^MemTotal:/{t=$2}/^Mem(Free|Available):/{a=$2}END{f="/sys/fs/cgroup/memory.";if((getline m<(f"max"))>0&&m!="max"){getline u<(f"current");m/=1024;u/=1024;if(m<t)t=m;if(m-u<a)a=m-u}c=a-t/10;if(a/2<c)c=a/2;if(s&&s*1024<c)c=s*1024;c-=r*1024;if(c<1024)exit 75;print int(c/1024)}' /proc/meminfo) &&
 ```
 
 On macOS, write this prefix in its place:
 
 ```bash
-cap=$(memory_pressure | awk -v r=0 -v t="$(sysctl -n hw.memsize)" '/free percentage/{a=t*$5/100}END{if(!a)exit 2;c=a-t/10;if(a/2<c)c=a/2;c-=r*1048576;if(c<1048576)exit 75;print int(c/1048576)}') &&
+cap=$(memory_pressure | awk -v r=0 -v s=0 -v t="$(sysctl -n hw.memsize)" '/free percentage/{a=t*$5/100}END{if(!a)exit 2;c=a-t/10;if(a/2<c)c=a/2;if(s&&s*1048576<c)c=s*1048576;c-=r*1048576;if(c<1048576)exit 75;print int(c/1048576)}') &&
 ```
 
 Then use `$cap` in the program's options, for example:

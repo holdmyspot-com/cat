@@ -12,7 +12,9 @@ free memory, so use it only as a further upper bound.
 
 - The code reads the memory that the system can give a new process without swapping, and the total: on Linux
 	`MemAvailable` and `MemTotal` in `/proc/meminfo`, bounded inside a container by the cgroup's limit and use; on
-	Windows `FreePhysicalMemory` and `TotalVisibleMemorySize`. Where it cannot read them, it runs one process at a time.
+	Windows `FreePhysicalMemory` and `TotalVisibleMemorySize`; on macOS the percentage on the
+	`System-wide memory free percentage` line that `memory_pressure` prints, of the bytes that `sysctl -n hw.memsize`
+	prints. Where it cannot read them, it runs one process at a time.
 - The processes together may use the smaller of half the available memory and the available memory less 10% of the
 	total.
 - Divide that by the peak memory of one process together with the processes that it starts, measured where you can,

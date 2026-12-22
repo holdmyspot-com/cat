@@ -21,6 +21,8 @@
 	number before it runs, so that they fit within the cap together with the programs that take a setting.
 - Sessions and subagents that run memory-heavy commands each keep them within a share of memory that the agent that
 	starts them assigns, so that none sizes its cap as if it were alone.
+- The shares that an agent gives out and the caps of its own commands that are in use at once stay together within the
+	memory that it may use itself, so that no amount is promised twice.
 - When a program has neither a memory nor a parallelism option, or the agent cannot read the available memory, the
 	program runs without a limit and the agent's next report says so.
 
@@ -49,10 +51,10 @@ The available memory is what the system can give a new process without swapping:
 - On macOS: the percentage on the `System-wide memory free percentage` line that `memory_pressure` prints, of the bytes
 	that `sysctl -n hw.memsize` prints.
 
-The cap is the smaller of half the available memory and the available memory less 10% of the total. Lower it by the
-caps of the memory-heavy commands that you started earlier and that still run, because each of them can still grow
-to its cap after the reading. When the agent that started your session or subagent gave you a memory share, the cap is
-also at most that share, less those caps.
+The cap is the smaller of half the available memory and the available memory less 10% of the total. When the agent
+that started your session or subagent gave you a memory share, the cap is also at most that share. Lower it by the caps
+of the memory-heavy commands that you started earlier and that still run, and by the shares of the sessions and
+subagents that you started and that still run, because each of them can still grow to that amount after the reading.
 
 Read the memory and compute the cap in the same shell command as the program that it limits, ahead of the program,
 never in a command of its own. Lazy load `./memory-headroom/harness.md` for that reading in this harness. The reading
@@ -127,9 +129,10 @@ next report. When you cannot change that code, say in your next report that thei
 
 Each session or subagent reads the available memory without knowing about the others, so it sizes its cap as if it
 were alone. Before you start sessions or subagents that will run memory-heavy commands, split among them the available
-memory less 10% of the total, less the caps of your commands that still run, and tell each in its prompt its share in
-MiB and that the share bounds the caps of all the commands that it runs at once. Read the memory for this split in a
-command of its own, because no program starts with it.
+memory less 10% of the total, or your own memory share when that is smaller, less the caps of your commands and the
+shares of your sessions and subagents that still run, and tell each in its prompt its share in MiB and that the share
+bounds the caps of all the commands that it runs at once. Read the memory for this split in a command of its own,
+because no program starts with it.
 
 ### Builds that run at the same time
 
@@ -143,7 +146,9 @@ otherwise once a running build ends, because a build under a smaller cap fails f
 
 ### When the memory is within the reserve
 
-When the reading ends the command with status 75, the program has not started. Lazy load `./external-waits.md`, then
+When the reading ends the command with status 75, the program has not started. When the caps and shares that you
+subtracted are what leaves the cap below 1 MiB, wait for a command, session or subagent that holds one of them to end,
+then run the whole command again without its amount. Otherwise lazy load `./external-waits.md`, then
 wait for memory with `wait-until`: give it the reading alone as its `--check`, which exits with 0 once the cap is 1 MiB
 or more and with 75 until then, and `--deadline 30m`, long enough for another build on the machine to finish. While it
 waits, continue only work that starts no memory-heavy command. When the wait succeeds, run the whole command again,
