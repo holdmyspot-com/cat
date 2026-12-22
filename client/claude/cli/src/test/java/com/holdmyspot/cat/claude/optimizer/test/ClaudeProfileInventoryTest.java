@@ -162,7 +162,8 @@ public final class ClaudeProfileInventoryTest
 		}
 		requireThat(inventory.profiles(), "profiles").isEqualTo(expected);
 		requireThat(inventory.source(), "source").contains("claude --help").
-			contains("fable: `claude --help` names the alias").contains("claude-fable-5-1").
+			contains("fable: `claude --help` names the alias").contains("claude-fable-5-2").
+			contains("claude-opus-5-6").contains("claude-sonnet-5-6").
 			contains("haiku: the changelog names the haiku alias").contains("claude-haiku-5-5");
 	}
 

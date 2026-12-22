@@ -1,26 +1,26 @@
 {
 	"format_version": 1,
-	"source": "CAT's Claude inventory resource, from Claude Code 2.1.305: `claude --help` and the CLI's model catalog",
+	"source": "CAT's Claude inventory resource, from Claude Code 2.1.354: `claude --help` and the model configuration page https://code.claude.com/docs/en/model-config, read 2026-12-21",
 	"models": [
 		{
 			"model": "opus",
 			"efforts": ["low", "medium", "high", "xhigh", "max"],
-			"documentation": "`claude --help` names the alias under --model and the efforts under --effort; the model catalog lists claude-opus-5-5 with these efforts"
+			"documentation": "`claude --help` names the alias under --model and the efforts under --effort; the model configuration page resolves it to claude-opus-5-6, which has these efforts"
 		},
 		{
 			"model": "fable",
 			"efforts": ["low", "medium", "high", "xhigh", "max"],
-			"documentation": "`claude --help` names the alias under --model and the efforts under --effort; the model catalog lists claude-fable-5-1 with these efforts"
+			"documentation": "`claude --help` names the alias under --model and the efforts under --effort; the model configuration page resolves it to claude-fable-5-2, which has these efforts"
 		},
 		{
 			"model": "sonnet",
 			"efforts": ["low", "medium", "high", "xhigh", "max"],
-			"documentation": "`claude --help` names the alias under --model and the efforts under --effort; the model catalog lists claude-sonnet-5-5 with these efforts"
+			"documentation": "`claude --help` names the alias under --model and the efforts under --effort; the model configuration page resolves it to claude-sonnet-5-6, which has these efforts"
 		},
 		{
 			"model": "haiku",
 			"efforts": ["low", "medium", "high", "xhigh", "max"],
-			"documentation": "the changelog names the haiku alias (ANTHROPIC_DEFAULT_HAIKU_MODEL); the model catalog lists claude-haiku-5-5 with these efforts"
+			"documentation": "the changelog names the haiku alias (ANTHROPIC_DEFAULT_HAIKU_MODEL); the model configuration page resolves it on the Anthropic API to claude-haiku-5-5, which has these efforts, and on other providers to Haiku 4.5, which has none"
 		}
 	]
 }
