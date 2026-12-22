@@ -340,9 +340,10 @@ Each form acts on `.cat/claude/.credentials.json` in your home folder, which `CL
 
 Add `--home <dir>` to act on `<dir>/.cat/claude/.credentials.json` instead, the file that a launch with `--home <dir>`
 reads; when a runner refuses a launch for want of a credential, its message gives this command with the folder to use.
-Add `--json` as the last argument to get the result as one line of JSON. The command exits with 0 when `set` saved the
-token, `status` found a usable file or `remove` left no file; with 2 when it refused before changing anything, or when
-`status` found no usable file; and with 1 when a read or write failed, which leaves the earlier file unchanged.
+Add `--json` to get the result as one line of JSON. `--home <dir>` and `--json` follow `set`, `status` or `remove` in
+either order. The command exits with 0 when `set` saved the token, `status` found a usable file or `remove` left no
+file; with 2 when it refused before changing anything, or when `status` found no usable file; and with 1 when a read or
+write failed, which leaves the earlier file unchanged.
 
 ### Claude Code sandbox requirements
 

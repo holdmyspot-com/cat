@@ -4840,13 +4840,14 @@ starts no harness, never runs `claude setup-token` and has no sandbox exception,
 where that session's sandbox lets it. It is one command named for what it does, as CAT's launchers are (D171), not a
 form of a `cat` command: CAT has no `cat` launcher, and one would hide the system's `cat`, which the session's
 `apiKeyHelper` runs. Only the Claude Code plugin ships it, because the file serves Claude sessions only and a Codex
-session's Claude launches use the Claude Code plugin ("Runner rule" above). Each form takes these options:
+session's Claude launches use the Claude Code plugin ("Runner rule" above). The form is the first argument, and each
+form takes these options after it, in either order, each at most once:
 
 - **`--home <dir>`:** the source home, an absolute path, as for the runner launchers; the default is the user's home
 	folder, `HOME`, or `USERPROFILE` on Windows. The caller's `CLAUDE_CONFIG_DIR` changes nothing, as above. A relative
-	path is refused.
-- **`--json`**, as the last argument: the result as one line of JSON instead of a report for a person, as the
-	installer's commands give it.
+	path is refused. The word after `--home` is always the path, even when it looks like an option.
+- **`--json`:** the result, a refusal or a failure included, as one line of JSON instead of a report for a person, as
+	the installer's commands give it.
 
 The forms:
 
@@ -4873,12 +4874,12 @@ The forms:
 	or `absent` with the path, `{"result": "removed", "path": "<path>"}` with `--json`.
 
 Exit status 0 means that `set` saved the token, `status` found a usable file, or `remove` left no file. Status 2 is a
-refusal before any change: an unknown form or option, an argument other than the options, a relative `--home`, an
-empty token or one with neither prefix, a symbolic link or an entry of the wrong kind, or a run inside a nested session,
-which the launcher detects as the runner launchers do, because a session must not choose the credential that its
-parent's later launches bill; for `status`, status 2 also means that no usable file exists. Status 1 means that a read
-or write failed: the message names the path and the operating system's error, and the earlier file stays unchanged. No
-report, message or log of the command holds the token.
+refusal before any change: an unknown form or option, an option given twice, an argument other than the options, a
+relative `--home`, an empty token or one with neither prefix, a symbolic link or an entry of the wrong kind, or a run
+inside a nested session, which the launcher detects as the runner launchers do, because a session must not choose the
+credential that its parent's later launches bill; for `status`, status 2 also means that no usable file exists. Status
+1 means that a read or write failed: the message names the path and the operating system's error, and the earlier file
+stays unchanged. No report, message or log of the command holds the token.
 
 The runner's refusal of a source home without Claude authentication names this command by the launcher's absolute
 path, always with `--home <source home>`, such as

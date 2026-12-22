@@ -43,7 +43,7 @@ public final class ClaudeCredentialCli
 	 */
 	private static final String HOME_OPTION = "--home";
 	/**
-	 * The option, always the last argument, that asks for one JSON line instead of a report for a person.
+	 * The option that asks for one JSON line instead of a report for a person.
 	 */
 	private static final String JSON_OPTION = "--json";
 	/**
@@ -78,10 +78,10 @@ public final class ClaudeCredentialCli
 		  remove  Deletes the file, and .cat/claude when that leaves it empty.
 		          Example: claude-credential remove --json
 
-		Options:
+		Options, which follow the form in either order, each at most once:
 		  --home <dir>  The source home, an absolute path. The default is your home folder; CLAUDE_CONFIG_DIR does not
-		                change it.
-		  --json        As the last argument: print one JSON line instead of a report.
+		                change it. The word after --home is always this path.
+		  --json        Print one JSON line instead of a report, for a refusal or a failure too.
 
 		Exit status: 0 when set saved the token, status found a usable file or remove left no file; 2 for a refusal
 		before any change, or when status finds no usable file; 1 when a read or write failed.
@@ -127,12 +127,13 @@ public final class ClaudeCredentialCli
 	 *   <li>{@code remove} deletes the file, and {@code .cat/claude} when that leaves it empty, reporting
 	 *   {@code removed} or {@code absent}.</li>
 	 * </ul>
-	 * The source home is the absolute folder that {@code --home <dir>} names, or else the home folder that the
-	 * environment names; {@code CLAUDE_CONFIG_DIR} never changes it. With {@code --json} as the last argument, every
-	 * outcome is one JSON line on {@code stdout} with {@code result}, {@code path} and, as the outcome gives them,
-	 * {@code replaced} or {@code reason}; otherwise a success's report goes to {@code stdout} and
-	 * a refusal's or failure's reason to {@code stderr}. No output holds the token, and a refusal never repeats an
-	 * argument.
+	 * The form is the first argument. {@code --home <dir>} and {@code --json} follow it in either order, each at most
+	 * once, and the word after {@code --home} is always the path. The source home is the absolute folder that
+	 * {@code --home <dir>} names, or else the home folder that the environment names; {@code CLAUDE_CONFIG_DIR} never
+	 * changes it. When an argument other than that path is {@code --json}, every outcome is one JSON line on
+	 * {@code stdout} with {@code result} and, as the outcome gives them, {@code path}, {@code replaced} or
+	 * {@code reason}; otherwise a success's report goes to {@code stdout} and a refusal's or failure's reason to
+	 * {@code stderr}. No output holds the token, and a refusal never repeats an argument.
 	 *
 	 * @param args        the command's arguments
 	 * @param environment the command's environment
@@ -158,7 +159,8 @@ public final class ClaudeCredentialCli
 		requireThat(replacer, "replacer").isNotNull();
 		requireThat(stdout, "stdout").isNotNull();
 		requireThat(stderr, "stderr").isNotNull();
-		boolean json = args.length > 0 && args[args.length - 1].equals(JSON_OPTION);
+		Arguments arguments = Arguments.scan(args);
+		boolean json = arguments.jsonCount() > 0;
 		Report report = new Report(json, JsonMapper.builder().build(), stdout, stderr);
 
 		if (inNestedSession(environment))
@@ -174,7 +176,7 @@ public final class ClaudeCredentialCli
 		Request request;
 		try
 		{
-			request = Request.parse(args, json, environment, platform);
+			request = Request.parse(args, arguments, environment, platform);
 		}
 		catch (IllegalArgumentException e)
 		{
@@ -384,6 +386,54 @@ public final class ClaudeCredentialCli
 	}
 
 	/**
+	 * What one walk over the command's arguments finds. The walk refuses nothing, so that whether the caller asked
+	 * for JSON is known before any refusal is reported.
+	 *
+	 * @param jsonCount            how many arguments are the option {@code --json}
+	 * @param homeCount            how many arguments are the option {@code --home}
+	 * @param homePath             the word after the last {@code --home}, or {@code null} if no word follows it
+	 * @param unrecognizedPosition the position, counted from 1, of the first argument after the first one that is
+	 *                             neither an option nor a path after {@code --home}, or {@code 0} if there is none
+	 */
+	private record Arguments(int jsonCount, int homeCount, String homePath, int unrecognizedPosition)
+	{
+		/**
+		 * Walks the arguments, taking the word after {@code --home} as a path even when it looks like an option.
+		 *
+		 * @param args the command's arguments
+		 * @return what the arguments hold
+		 */
+		private static Arguments scan(String[] args)
+		{
+			int jsonCount = 0;
+			int homeCount = 0;
+			String homePath = null;
+			int unrecognizedPosition = 0;
+			for (int index = 0; index < args.length; ++index)
+			{
+				switch (args[index])
+				{
+					case JSON_OPTION -> ++jsonCount;
+					case HOME_OPTION ->
+					{
+						++homeCount;
+						++index;
+						if (index < args.length)
+							homePath = args[index];
+					}
+					default ->
+					{
+						// The first argument is the form, which the request's parser checks
+						if (index > 0 && unrecognizedPosition == 0)
+							unrecognizedPosition = index + 1;
+					}
+				}
+			}
+			return new Arguments(jsonCount, homeCount, homePath, unrecognizedPosition);
+		}
+	}
+
+	/**
 	 * The form and the source home that the arguments select.
 	 *
 	 * @param form the form
@@ -395,21 +445,19 @@ public final class ClaudeCredentialCli
 		 * Parses the command's arguments.
 		 *
 		 * @param args        the arguments
-		 * @param json        {@code true} if the last argument is {@code --json}
+		 * @param arguments   what the walk over {@code args} found
 		 * @param environment the command's environment, which names the default source home
 		 * @param platform    the platform whose home variable names the default source home
 		 * @return the request
 		 * @throws IllegalArgumentException if the arguments name no form, hold an argument that is neither an option
-		 *                                  nor the source home's path, name the source home twice, without a path or by
-		 *                                  a relative path, or hold the JSON option before the last argument, or if the
-		 *                                  source home is unknown or not a folder; the message repeats no argument
+		 *                                  nor the source home's path, give {@code --json} twice, name the source home
+		 *                                  twice, without a path or by a relative path, or if the source home is
+		 *                                  unknown or not a folder; the message repeats no argument
 		 */
-		private static Request parse(String[] args, boolean json, Map<String, String> environment, Platform platform)
+		private static Request parse(String[] args, Arguments arguments, Map<String, String> environment,
+			Platform platform)
 		{
-			int count = args.length;
-			if (json)
-				count = args.length - 1;
-			if (count == 0)
+			if (args.length == arguments.jsonCount())
 				throw new IllegalArgumentException(COMMAND + " needs a form: set, status or remove.");
 			Form form = switch (args[0])
 			{
@@ -419,30 +467,41 @@ public final class ClaudeCredentialCli
 				default -> throw new IllegalArgumentException(COMMAND + " takes set, status or remove as its first " +
 					"argument, and the first argument is none of them.");
 			};
-			Path home = null;
-			for (int index = 1; index < count; ++index)
+			if (arguments.unrecognizedPosition() > 0)
 			{
-				String argument = args[index];
-				if (argument.equals(JSON_OPTION))
-				{
-					throw new IllegalArgumentException(JSON_OPTION + " must be the last argument of " + COMMAND +
-						".");
-				}
-				if (!argument.equals(HOME_OPTION))
-				{
-					throw new IllegalArgumentException(COMMAND + " refuses argument " + (index + 1) + ", which is not " +
-						"one of its options. It never takes the token as an argument, which process listings and " +
-						"shell history would show: run " + COMMAND + " set and paste the token when it asks, or pass " +
-						"the token on standard input.");
-				}
-				if (home != null)
-					throw new IllegalArgumentException(HOME_OPTION + " may be given once.");
-				if (index + 1 >= count)
+				throw new IllegalArgumentException(COMMAND + " refuses argument " + arguments.unrecognizedPosition() +
+					", which is not one of its options. It never takes the token as an argument, which process " +
+					"listings and shell history would show: run " + COMMAND + " set and paste the token when it asks, " +
+					"or pass the token on standard input.");
+			}
+			if (arguments.jsonCount() > 1)
+				throw new IllegalArgumentException(JSON_OPTION + " may be given once.");
+			if (arguments.homeCount() > 1)
+				throw new IllegalArgumentException(HOME_OPTION + " may be given once.");
+			return new Request(form, resolveHome(arguments, environment, platform));
+		}
+
+		/**
+		 * Resolves the source home: the path after {@code --home}, or else the home folder that the environment names,
+		 * normalized.
+		 *
+		 * @param arguments   what the walk over the arguments found, with {@code --home} at most once
+		 * @param environment the command's environment, which names the default source home
+		 * @param platform    the platform whose home variable names the default source home
+		 * @return the absolute source home, which exists
+		 * @throws IllegalArgumentException if {@code --home} has no path, an invalid path or a relative one, or if the
+		 *                                  source home is unknown or not a folder
+		 */
+		private static Path resolveHome(Arguments arguments, Map<String, String> environment, Platform platform)
+		{
+			Path home = null;
+			if (arguments.homeCount() == 1)
+			{
+				if (arguments.homePath() == null)
 					throw new IllegalArgumentException(HOME_OPTION + " needs the source home's absolute path.");
-				++index;
 				try
 				{
-					home = Path.of(args[index]);
+					home = Path.of(arguments.homePath());
 				}
 				catch (InvalidPathException _)
 				{
@@ -479,7 +538,7 @@ public final class ClaudeCredentialCli
 				throw new IllegalArgumentException("The source home " + home + " is not a folder. Name an existing " +
 					"home folder with " + HOME_OPTION + " <dir>.");
 			}
-			return new Request(form, home);
+			return home;
 		}
 	}
 

@@ -176,8 +176,6 @@ public final class ClaudeCredentialCliTest
 		runs.add(new Object[]{"", Map.of(), List.of("set", "--home", "/home\u0000" + API_KEY)});
 		// A form that the command does not have
 		runs.add(new Object[]{API_KEY, Map.of(), List.of("show", "--home", "<home>")});
-		// A --json that is not the last argument
-		runs.add(new Object[]{API_KEY, Map.of(), List.of("set", "--json", "--home", "<home>")});
 		// An empty token
 		runs.add(new Object[]{" \r\n", Map.of(), List.of("set", "--home", "<home>")});
 		// A token of neither accepted form
@@ -223,6 +221,131 @@ public final class ClaudeCredentialCliTest
 			result.requireNoToken("sk-proj-fixture");
 			requireThat(Files.exists(home.resolve(".cat"), NOFOLLOW_LINKS), "cat").isFalse();
 		}
+	}
+
+	/**
+	 * {@code set --json --home <home>} saves the token that standard input holds and prints one JSON line.
+	 *
+	 * @throws IOException                if the fixture cannot be created or read
+	 * @throws CredentialRefusedException if the saved file is refused
+	 */
+	@Test
+	public void setAcceptsJsonBeforeHome() throws IOException, CredentialRefusedException
+	{
+		// Requirement: R-I18
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = home(cleanup);
+
+			Result result = run(Map.of(), SETUP_TOKEN + "\n", "set", "--json", "--home", home.toString());
+
+			requireThat(result.status(), "status").withContext(result.stdout(), "stdout").
+				withContext(result.stderr(), "stderr").isEqualTo(0);
+			requireThat(result.jsonLine(json).path("result").asString(), "result").isEqualTo("saved");
+			requireThat(ClaudeCredentialFile.read(json, home).orElseThrow().token(), "token").isEqualTo(SETUP_TOKEN);
+			result.requireNoToken(SETUP_TOKEN);
+		}
+	}
+
+	/**
+	 * {@code status --json --home <home>} reports the named home's file as one JSON line.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void statusAcceptsJsonBeforeHome() throws IOException
+	{
+		// Requirement: R-I18
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = home(cleanup);
+			run(Map.of(), API_KEY, "set", "--home", home.toString());
+
+			Result result = run(Map.of(), "", "status", "--json", "--home", home.toString());
+
+			requireThat(result.status(), "status").withContext(result.stdout(), "stdout").
+				withContext(result.stderr(), "stderr").isEqualTo(0);
+			JsonNode line = result.jsonLine(json);
+			requireThat(line.path("result").asString(), "result").isEqualTo("usable");
+			requireThat(line.path("path").asString(), "path").isEqualTo(ClaudeCredentialFile.path(home).toString());
+			result.requireNoToken(API_KEY);
+		}
+	}
+
+	/**
+	 * Returns refused runs that give {@code --json} as an option before the last argument, or repeat an option: the
+	 * environment's additions, the arguments, where {@code <home>} stands for the fixture home, and the part of the
+	 * reason that tells this refusal from the others.
+	 *
+	 * @return the environment, the arguments and the part of the reason
+	 */
+	@DataProvider
+	public static Object[][] jsonRefusals()
+	{
+		List<Object[]> runs = new ArrayList<>();
+		// --json before --home, whatever refuses the run
+		runs.add(new Object[]{Map.of(), List.of("set", "--json", "--home", "relative/home"), "relative path"});
+		runs.add(new Object[]{Map.of(), List.of("set", API_KEY, "--json", "--home", "<home>"), "refuses argument 2"});
+		runs.add(new Object[]{Map.of("CAT_NESTED_SESSION", "1"), List.of("status", "--json", "--home", "<home>"),
+			"nested session"});
+		// --json ahead of the form, which must be the first argument
+		runs.add(new Object[]{Map.of(), List.of("--json", "status", "--home", "<home>"), "as its first argument"});
+		// The word after --home is its path, so this one is not a second --json
+		runs.add(new Object[]{Map.of(), List.of("status", "--json", "--home", "--json"), "relative path"});
+		// An option given twice
+		runs.add(new Object[]{Map.of(), List.of("status", "--json", "--home", "<home>", "--json"),
+			"--json may be given once"});
+		runs.add(new Object[]{Map.of(), List.of("status", "--json", "--home", "<home>", "--home", "<home>"),
+			"--home may be given once"});
+		return runs.toArray(Object[][]::new);
+	}
+
+	/**
+	 * A refused run that gives {@code --json} exits with status 2 and prints one JSON line that names the refusal,
+	 * writes no file and prints no token.
+	 *
+	 * @param environment the environment's variables
+	 * @param arguments   the arguments, with {@code <home>} for the fixture home
+	 * @param reason      the part of the reason that tells this refusal from the others
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(dataProvider = "jsonRefusals")
+	public void refusalWithJsonIsJsonLine(Map<String, String> environment, List<String> arguments, String reason)
+		throws IOException
+	{
+		// Requirement: R-I18
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path home = home(cleanup);
+			String[] args = arguments.stream().map(argument -> argument.replace("<home>", home.toString())).
+				toArray(String[]::new);
+
+			Result result = run(environment, API_KEY, args);
+
+			requireThat(result.status(), "status").withContext(result.stdout(), "stdout").
+				withContext(result.stderr(), "stderr").isEqualTo(2);
+			JsonNode line = result.jsonLine(json);
+			requireThat(line.path("result").asString(), "result").isEqualTo("refused");
+			requireThat(line.path("reason").asString(), "reason").contains(reason);
+			requireThat(result.stderr(), "stderr").isEmpty();
+			result.requireNoToken(API_KEY);
+			requireThat(Files.exists(home.resolve(".cat"), NOFOLLOW_LINKS), "cat").isFalse();
+		}
+	}
+
+	/**
+	 * The word after {@code --home} is the source home's path even when it is {@code --json}: the run is refused as a
+	 * relative path, in a report for a person with the usage, not as a JSON line.
+	 */
+	@Test
+	public void wordAfterHomeIsNeverJsonOption()
+	{
+		// Requirement: R-I18
+		Result result = run(Map.of(), "", "status", "--home", "--json");
+
+		requireThat(result.status(), "status").withContext(result.stdout(), "stdout").isEqualTo(2);
+		requireThat(result.stdout(), "stdout").isEmpty();
+		requireThat(result.stderr(), "stderr").contains("relative path").contains("Usage: claude-credential");
 	}
 
 	/**
