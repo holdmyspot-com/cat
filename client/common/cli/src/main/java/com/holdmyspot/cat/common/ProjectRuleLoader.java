@@ -1455,6 +1455,9 @@ public final class ProjectRuleLoader
 			throw new IOException("Invalid agents frontmatter: " + path);
 		boolean allSubagents = false;
 		boolean namedSubagent = false;
+		boolean namesRecipient = false;
+		// The loop reads every entry even after one names the recipient: returning there would accept an invalid list
+		// for that recipient and refuse it for the others.
 		for (JsonNode agent : agents)
 		{
 			if (!agent.isString() || agent.asString().isBlank())
@@ -1463,7 +1466,7 @@ public final class ProjectRuleLoader
 			if (name.equals("main"))
 			{
 				if (audience.main())
-					return true;
+					namesRecipient = true;
 				continue;
 			}
 			if (name.equals("subagents"))
@@ -1473,12 +1476,13 @@ public final class ProjectRuleLoader
 			}
 			namedSubagent = true;
 			if (!audience.main() && name.equals(audience.agentType()))
-				return true;
+				namesRecipient = true;
 		}
 		if (allSubagents && namedSubagent)
 			throw new IOException("Invalid agents frontmatter: " + path +
 				" must not combine subagents with named subagent types");
-		return !audience.main() && allSubagents;
+		boolean addressesAllSubagents = !audience.main() && allSubagents;
+		return namesRecipient || addressesAllSubagents;
 	}
 
 	/**

@@ -278,6 +278,9 @@ public final class ProjectRuleLoaderTest
 			write(plugin, "rules/common/main.md", "---\nagents: [\"main\"]\n---\nmain only");
 			write(plugin, "rules/common/subagents.md", "---\nagents: [\"subagents\"]\n---\nall subagents");
 			write(plugin, "rules/common/reviewer.md", "---\nagents: [\"cat:reviewer\"]\n---\nreviewer only");
+			write(plugin, "rules/common/main-reviewer.md", "---\nagents: [\"main\", \"cat:reviewer\"]\n---\n" +
+				"primary or reviewer");
+			write(plugin, "rules/common/everyone.md", "---\nagents: [\"main\", \"subagents\"]\n---\nprimary or any child");
 
 			ProjectRuleLoader loader = new ProjectRuleLoader(scope.yaml());
 			String main = loader.loadForMainAgent(plugin, project, "claude");
@@ -285,12 +288,65 @@ public final class ProjectRuleLoaderTest
 			String explorer = loader.loadForSubagent(plugin, project, "claude", "Explore");
 
 			requireThat(main, "main").contains("all recipients").contains("main only").
+				contains("primary or reviewer").contains("primary or any child").
 				doesNotContain("all subagents").doesNotContain("reviewer only");
 			requireThat(reviewer, "reviewer").contains("all recipients").contains("all subagents").
-				contains("reviewer only").doesNotContain("main only");
+				contains("reviewer only").contains("primary or reviewer").contains("primary or any child").
+				doesNotContain("main only");
 			requireThat(explorer, "explorer").contains("all recipients").contains("all subagents").
-				doesNotContain("main only").doesNotContain("reviewer only");
+				contains("primary or any child").doesNotContain("main only").doesNotContain("reviewer only").
+				doesNotContain("primary or reviewer");
 		}
+	}
+
+	/**
+	 * Verifies that an {@code agents} list that holds an invalid entry, or that combines {@code subagents} with a named
+	 * subagent type, is refused for every recipient, including a recipient that an earlier entry of the list addresses.
+	 *
+	 * @param agents     the YAML value of the rule's {@code agents} key
+	 * @param toSubagent indicates whether the rules are loaded for a subagent instead of the main agent
+	 * @param agentType  the subagent's type, blank for the main agent
+	 * @throws IOException when the loader refuses the list, as the test expects
+	 */
+	@Test(dataProvider = "invalidAgentsLists", expectedExceptions = IOException.class,
+		expectedExceptionsMessageRegExp = "Invalid agents frontmatter: .*invalid\\.md.*")
+	public void rejectsInvalidAgentsList(String agents, boolean toSubagent, String agentType) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-"));
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-"));
+			write(plugin, "rules/common/invalid.md", "---\nagents: " + agents + "\n---\nGuidance");
+			ProjectRuleLoader loader = new ProjectRuleLoader(scope.yaml());
+
+			if (toSubagent)
+				loader.loadForSubagent(plugin, project, "harnessa", agentType);
+			else
+				loader.loadForMainAgent(plugin, project, "harnessa");
+		}
+	}
+
+	/**
+	 * Provides each invalid {@code agents} list with the main agent, a subagent type that the lists name and a subagent
+	 * type that they do not.
+	 *
+	 * @return for each combination, the list, whether the recipient is a subagent and the subagent's type
+	 */
+	@DataProvider(name = "invalidAgentsLists")
+	public Object[][] invalidAgentsLists()
+	{
+		// Only a string can name a recipient, even after an entry that already addresses one
+		List<String> nonStringEntry = List.of("[\"main\", 5]", "[\"cat:reviewer\", 5]", "[\"main\", null]");
+		// A blank entry names no recipient, even after an entry that already addresses one
+		List<String> blankEntry = List.of("[\"main\", \"\"]", "[\"cat:reviewer\", \"  \"]");
+		// "subagents" already addresses every subagent type, so a list that also names one is contradictory
+		List<String> subagentsWithNamedType = List.of("[\"main\", \"subagents\", \"cat:reviewer\"]",
+			"[\"cat:reviewer\", \"subagents\"]");
+		return Stream.of(nonStringEntry, blankEntry, subagentsWithNamedType).
+			flatMap(List::stream).
+			flatMap(agents -> Stream.of(new Object[]{agents, false, ""}, new Object[]{agents, true, "cat:reviewer"},
+				new Object[]{agents, true, "Explore"})).
+			toArray(Object[][]::new);
 	}
 
 	/**
@@ -1222,6 +1278,35 @@ public final class ProjectRuleLoaderTest
 			requireThat(sources, "sources").isEqualTo(List.of(
 				new RuleSource(personal, RuleSource.Kind.INJECTED, Optional.empty()),
 				new RuleSource(userRules.resolve("include/x.md"), RuleSource.Kind.REFERENCED, Optional.of(personal))));
+		}
+	}
+
+	/**
+	 * Verifies that a user rule that another user rule refers to is left out of the main agent's sources when its
+	 * {@code agents} frontmatter addresses only subagents, and stays in them when it names the main agent.
+	 *
+	 * @throws IOException if the rules cannot be written or read
+	 */
+	@Test
+	public void omitsReferencedSubagentUserFile() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories(); ToolScope scope = new TestToolScope())
+		{
+			Path plugin = cleanup.add(Files.createTempDirectory("cat-plugin-rules-")).toAbsolutePath().normalize();
+			Path userRules = cleanup.add(Files.createTempDirectory("cat-user-rules-")).toAbsolutePath().normalize();
+			Path project = cleanup.add(Files.createTempDirectory("cat-project-rules-")).toAbsolutePath().normalize();
+			write(userRules, "common/personal.md", "Before reviewing, load " +
+				"`${CAT_USER_RULES}/include/subagents.md` and `${CAT_USER_RULES}/include/main.md`.");
+			write(userRules, "include/subagents.md", "---\nagents: [\"subagents\"]\n---\nSubagent guidance");
+			write(userRules, "include/main.md", "---\nagents: [\"main\"]\n---\nMain guidance");
+
+			List<RuleSource> sources = new ProjectRuleLoader(scope.yaml()).sourcesForMainAgent(plugin, userRules,
+				project, "harnessa");
+
+			Path personal = userRules.resolve("common/personal.md");
+			requireThat(sources, "sources").isEqualTo(List.of(
+				new RuleSource(personal, RuleSource.Kind.INJECTED, Optional.empty()),
+				new RuleSource(userRules.resolve("include/main.md"), RuleSource.Kind.REFERENCED, Optional.of(personal))));
 		}
 	}
 
