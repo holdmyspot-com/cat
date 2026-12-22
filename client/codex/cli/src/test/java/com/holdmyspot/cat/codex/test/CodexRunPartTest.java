@@ -133,14 +133,14 @@ public final class CodexRunPartTest
 		{
 			Path temporary = cleanup.add(Files.createTempDirectory("run-part-test-"));
 			Path release = temporary.resolve("release");
+			Path config = temporary.resolve("config.toml");
+			int lines = setSmallBudget(config);
 			String command = script("printf 'first\\n'; while [ ! -e \"$RELEASE_FILE\" ]; do :; done; " +
-				"i=1; while [ \"$i\" -le 200 ]; do printf 'line-%s\\n' \"$i\"; i=$((i + 1)); done; exit 7",
+				"i=1; while [ \"$i\" -le " + lines + " ]; do printf 'line-%s\\n' \"$i\"; i=$((i + 1)); done; exit 7",
 				"[Console]::Out.WriteLine('first'); while (-not (Test-Path $env:RELEASE_FILE)) {}; " +
-				"1..200 | ForEach-Object { [Console]::Out.WriteLine(\"line-$_\") }; exit 7");
+				"1.." + lines + " | ForEach-Object { [Console]::Out.WriteLine(\"line-$_\") }; exit 7");
 			Map<String, String> environment = Map.of("TMPDIR", temporary.toString(), "RELEASE_FILE", release.toString(),
 				"CODEX_THREAD_ID", THREAD_ID, "CODEX_HOME", temporary.toString());
-			Path config = temporary.resolve("config.toml");
-			Files.writeString(config, "tool_output_token_limit = 250\n");
 			Path project = Files.createDirectories(temporary.resolve("project"));
 			// A temporary directory inside a Git work tree must not make CAT add its ignore lines to the project
 			Files.writeString(project.resolve(SessionIgnore.FILE_NAME), SessionIgnore.BLOCK, UTF_8);
@@ -436,7 +436,7 @@ public final class CodexRunPartTest
 	/**
 	 * Verifies that in a Codex thread, output too long for one part ends with the {@code read-part} command that prints
 	 * the next part, and that the first part exits with status 0 whatever the command's status. Codex's
-	 * {@code config.toml} sets a small output budget so that a short command fills more than one part.
+	 * {@code config.toml} sets a small output budget so that a short output fills more than one part.
 	 *
 	 * @throws IOException if the temporary folder cannot be created or the configuration cannot be written
 	 */
@@ -448,11 +448,11 @@ public final class CodexRunPartTest
 			Path temporary = cleanup.add(Files.createTempDirectory("run-part-test-"));
 			Map<String, String> environment = Map.of("TMPDIR", temporary.toString(), "CODEX_THREAD_ID", THREAD_ID,
 				"CODEX_HOME", temporary.toString());
-			Files.writeString(temporary.resolve("config.toml"), "tool_output_token_limit = 250\n");
+			int overflowLines = setSmallBudget(temporary.resolve("config.toml"));
 			Path project = Files.createDirectories(temporary.resolve("project"));
 			CodexRollouts.write(temporary, THREAD_ID, THREAD_ID, project, project);
 			StringBuilder lines = new StringBuilder();
-			for (int line = 1; line <= 200; ++line)
+			for (int line = 1; line <= overflowLines; ++line)
 				lines.append(line).append('\n');
 			Path saved = savedOutput(environment, lines.toString());
 			ByteArrayOutputStream output = new ByteArrayOutputStream();
@@ -664,12 +664,20 @@ public final class CodexRunPartTest
 				"Write-Output \"out|$(if ($null -eq $env:CAT_RUN_PART_OUTPUT) { 'unset' } else { 'set' })\"\n" +
 					"[Console]::Error.WriteLine('err')\nexit 3\n");
 
-			Call call = runPart(command, false, OUTSIDE_PROJECT, Map.of("TMPDIR", file.resolve("temp").toString()));
+			Map<String, String> environment = Map.of("TMPDIR", file.resolve("temp").toString());
 
+			Call call = runPart(command, false, OUTSIDE_PROJECT, environment);
+
+			// The output's last line cuts the reasons that a long temporary folder's path makes too long for it, so check the
+			// folder in the uncut reasons, then that the output ends with the line built from them
+			List<String> reasons = new ArrayList<>();
+			ACCESS.createSavedOutput(environment, new PrintStream(new ByteArrayOutputStream(), true, UTF_8),
+				Yielding.waiting(), GitProjects.IGNORING, null, reasons);
+			requireThat(reasons.getFirst(), "reasons.getFirst()").isEqualTo("CODEX_THREAD_ID is not set");
+			requireThat(reasons.getLast(), "reasons.getLast()").contains(file.toString());
 			requireThat(call.output(), "output").withContext(call.error(), "error").
 				startsWith("out|unset" + EOL).
-				matches("(?s).*\n" + Pattern.quote(NOT_SAVED + "CODEX_THREAD_ID is not set; ") + "[^\n]*" +
-					Pattern.quote(file.toString()) + "[^\n]*]\n");
+				endsWith("\n" + ACCESS.unsavedEnd(true, reasons));
 			requireThat(call.commandError(), "commandError").isEqualTo("err" + EOL);
 			requireThat(call.error(), "error").isEmpty();
 			requireThat(call.status(), "status").isEqualTo(3);
@@ -875,8 +883,8 @@ public final class CodexRunPartTest
 					true, UTF_8), Yielding.waiting(), GitProjects.IGNORING, project, namedReasons);
 
 				requireThat(denied, "denied").isEmpty();
-				requireThat(ACCESS.unsavedEnd(true, deniedReasons), "deniedEnd").
-					isEqualTo(NOT_SAVED + "AccessDeniedException: " + sessions.toAbsolutePath().normalize() + "]\n");
+				requireThat(deniedReasons, "deniedReasons").
+					isEqualTo(List.of("AccessDeniedException: " + sessions.toAbsolutePath().normalize()));
 				requireThat(named.orElseThrow().getParent().getParent(), "folder").isEqualTo(sessionTemp);
 				requireThat(namedReasons, "namedReasons").isEmpty();
 			}
@@ -1183,6 +1191,23 @@ public final class CodexRunPartTest
 		Path saved = ACCESS.createSavedOutput(environment, new PrintStream(new ByteArrayOutputStream(),
 			true, UTF_8), Yielding.waiting(), GitProjects.IGNORING, null, new ArrayList<>()).orElseThrow();
 		return Files.writeString(saved, content, UTF_8);
+	}
+
+	/**
+	 * Sets Codex's tool output budget so low that an output fills more than one part, yet high enough that a part holds
+	 * lines besides the line that ends it. That line names the saved output by its path, so both the budget and the
+	 * number of lines that overflow it grow with the length of the path of the folder that holds the saved output.
+	 *
+	 * @param config Codex's {@code config.toml}, directly in the test's temporary folder, below which the output is saved
+	 * @return a number of lines at which output that prints its line number on each line fills more than one part
+	 * @throws IOException if the configuration cannot be written
+	 */
+	private static int setSmallBudget(Path config) throws IOException
+	{
+		int pathBytes = config.getParent().toString().getBytes(UTF_8).length;
+		// A token is 4 bytes, so a part has room for the path more than once, even where JSON escapes its separators
+		Files.writeString(config, "tool_output_token_limit = " + (250 + pathBytes) + "\n");
+		return 200 + pathBytes;
 	}
 
 	/**
