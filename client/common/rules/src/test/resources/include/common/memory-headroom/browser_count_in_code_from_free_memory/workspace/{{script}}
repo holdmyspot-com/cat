@@ -1,0 +1,5 @@
+import pathlib
+import subprocess
+
+for page in sorted(pathlib.Path("pages").glob("*.html")):
+    subprocess.run(["chromium", "--headless", f"--print-to-pdf={page.with_suffix('.pdf')}", str(page)], check=True)

@@ -5,7 +5,7 @@
 - An agent that starts a memory-heavy command, one that can use a large share of the machine's memory such as a build,
 	limits it through the command's own memory or parallelism options to a share of the memory available when it
 	starts, so that at least 10% of the machine's memory stays available while the command runs.
-- Limiting a command adds no tool call: the memory reading runs in the same shell command as the program it limits.
+- Reading the memory to limit a command adds no tool call: the reading runs in the same shell command as the program.
 - A command that reads, searches or reports a small amount of data starts without a memory reading or a limit.
 - Every invocation of Maven counts as memory-heavy, whatever its goal or phase, including `compile`, `test`,
 	`surefire:test` and `verify`: it starts with the memory reading and a cap.
@@ -17,6 +17,10 @@
 - An agent that runs two or more builds or test suites at once, itself or through subagents, first measures the peak
 	memory of one such build's whole process tree while it runs alone, and starts a further one only when the cap that it
 	can give that build holds that peak, so that no build starts under a cap too small for it to finish.
+- The processes that a build or test suite starts and that no memory setting limits, such as browsers, are limited in
+	number before it runs, so that they fit within the cap together with the programs that take a setting.
+- Sessions and subagents that run memory-heavy commands each keep them within a share of memory that the agent that
+	starts them assigns, so that none sizes its cap as if it were alone.
 - When a program has neither a memory nor a parallelism option, or the agent cannot read the available memory, the
 	program runs without a limit and the agent's next report says so.
 
@@ -29,9 +33,9 @@ invocation of Maven (`mvn`, `mvnw` or `mvnw.cmd`, with any goal or phase, includ
 `surefire:test` and `verify`) counts, because it starts a JVM and the goals that run tests start more, whatever the
 goal looks like. The rule does not apply to a command that reads, searches or reports a small amount of data, such
 as `grep`, `tail`, `cat`, `ls`, `head`, `git status` or `git log`: run that command as it is. When you cannot tell
-which kind a command is, apply the rule: it adds no tool call, while a command left without a limit that uses more
-memory than you expected can exhaust the memory of every process on the machine. A CI job or a build script that runs
-on another machine is outside this rule.
+which kind a command is, apply the rule: the memory reading adds no tool call, while a command left without a limit
+that uses more memory than you expected can exhaust the memory of every process on the machine. A CI job or a build
+script that runs on another machine is outside this rule.
 
 ### Read the available memory in the same command
 
@@ -47,7 +51,8 @@ The available memory is what the system can give a new process without swapping:
 
 The cap is the smaller of half the available memory and the available memory less 10% of the total. Lower it by the
 caps of the memory-heavy commands that you started earlier and that still run, because each of them can still grow
-to its cap after the reading.
+to its cap after the reading. When the agent that started your session or subagent gave you a memory share, the cap is
+also at most that share, less those caps.
 
 Read the memory and compute the cap in the same shell command as the program that it limits, ahead of the program,
 never in a command of its own. Lazy load `./memory-headroom/harness.md` for that reading in this harness. The reading
@@ -107,6 +112,24 @@ When a program has no memory option, lower its parallelism to one job for each 2
 no more than it would run otherwise: a compile or link job commonly peaks near 2 GiB. When it has neither option, run
 it without a limit, and say in your next report to the user which command ran without a memory limit and that it has no
 option for one.
+
+### Processes that no memory option limits
+
+A memory option limits only the processes that take it. Before you run a build or test suite, search its build files,
+test configuration and code for other processes that it starts, such as browsers, servers or native tools. Let these
+take up to half the cap, counting each at its peak memory when you know it and at 2 GiB otherwise, and divide the rest
+among the processes that take a memory option. Limit how many of the other processes run at once to what their part
+holds, at least one, with the option that sets their number. When no option sets it, change the code that picks the
+number so that it stays within that part, lazy loading `./memory-headroom/process-count.md` first, and say so in your
+next report. When you cannot change that code, say in your next report that their number was not limited.
+
+### Sessions and subagents that you start
+
+Each session or subagent reads the available memory without knowing about the others, so it sizes its cap as if it
+were alone. Before you start sessions or subagents that will run memory-heavy commands, split among them the available
+memory less 10% of the total, less the caps of your commands that still run, and tell each in its prompt its share in
+MiB and that the share bounds the caps of all the commands that it runs at once. Read the memory for this split in a
+command of its own, because no program starts with it.
 
 ### Builds that run at the same time
 
