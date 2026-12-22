@@ -18,6 +18,9 @@ depends-on:
 - Apply this derivation to code-design decisions—including APIs, data representations, module boundaries, lifecycle,
 	error handling, and concurrency—as well as prompt and workflow decisions; do not turn a mechanical edit that
 	preserves an established design into an unnecessary redesign.
+- Let code, comments, documents and rules take over a behavior of another program, library or standard only for a reason
+	that holds in the current work, and otherwise use the simplest option that meets the need or call the reason
+	unverified.
 
 ## Guidance
 
@@ -51,6 +54,17 @@ not permission to skip backward design and iterative generalization. Apply the m
 recommending, adopting, extending, or editing it, including when the user only asks whether any candidate should be
 adopted. Derive the outcome each candidate serves and test it against an analogous and a dissimilar case; do not judge
 a candidate only by its overlap with existing rules.
+
+A behavior that another program, library or standard shows, such as what it reads or ignores, or which call it makes, is
+also such an input, not a requirement of the current work. Before code, a comment, a document or a rule adopts it,
+establish why that program does it and whether the current need is the same: name a case that the current work must
+handle in which the simplest other choice would fail or give a different result. The current work can have a reason of
+its own, such as to conform to the standard or to find the files that the program writes: name the case in which the
+other choice would miss that, whether or not you know why the program behaves this way. When such a case exists, adopt
+the behavior and state the reason beside the choice. Otherwise choose the simplest option that meets the actual need,
+or, when you keep the behavior although you could not establish a reason for it, say that the reason is unverified.
+Never write the behavior as a requirement or prohibition without its reason. A text that only describes what the other
+program does adopts nothing.
 
 ### Test the Scope Against Further Cases
 

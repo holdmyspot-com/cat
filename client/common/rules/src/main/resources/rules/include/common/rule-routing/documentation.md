@@ -2,7 +2,8 @@
 
 ## Design Goals
 
-- Route each documentation-writing decision to the focused rule for that kind of document before the reader writes it.
+- Route each documentation-writing decision to the focused rule for that kind of document or of statement before the
+	reader writes it.
 
 ## Guidance
 
@@ -19,6 +20,9 @@ declared outside a function body, lazy load `../../documentation/declared-values
 
 When writing or editing a source comment, including a comment in a prompt or rule file, lazy load
 `../../documentation/source-comments.md`.
+
+When a comment or document that you write or edit states, as a requirement or prohibition of the current work, what
+another program, library or standard does, lazy load `../backward-design.md`.
 
 When applying documentation conventions across existing code or documentation, lazy load
 `../actionable-documentation.md`.
