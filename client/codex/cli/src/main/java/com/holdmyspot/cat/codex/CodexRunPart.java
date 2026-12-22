@@ -151,6 +151,14 @@ public final class CodexRunPart
 	 */
 	static final String DELETED_SUFFIX = ".deleted";
 	/**
+	 * The text that, followed by {@code <line>-<byte>} or {@code unknown}, is appended to a saved output's path to name
+	 * an empty file that records a part that Codex cut: the part that starts at that byte of that line, or one whose
+	 * start the command did not tell. The PostToolUse hook creates the file and keeps the saved output while the folder
+	 * holds such a file. It deletes a file that names a position once a {@code read-part} command shows that part uncut;
+	 * no read clears the {@code unknown} one.
+	 */
+	static final String CUT_PART_SUFFIX = ".cut-";
+	/**
 	 * The start of the line that ends the standard output of {@code run-part} when it cannot save the output, which the
 	 * reasons and a closing bracket follow. It starts as the line that ends a saved output's last part does, with
 	 * {@code output} in place of the saved file's path.

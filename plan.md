@@ -3103,7 +3103,7 @@ including mappings of one source into several plugins; the old two-plugin refusa
 	when that file exists, and says of a path whose `run-part-*` folder does not exist that no such saved output exists
 	and that the path may have been copied wrongly. It never claims a deletion without the file, because a missing
 	output alone does not show that CAT deleted it. The hook deletes when a
-	`read-part` or `run-part` result that Codex did not cut ends with `[End of <path>]`, and only when `<path>` is
+	`read-part` or `run-part` result that Codex did not cut ends with `[End of <path>. The file was deleted]`, and only when `<path>` is
 	`output.txt` in a `run-part-*` folder directly inside a `temp` directory that `SessionWorkDirectory` provides or that
 	`run-part` falls back to, with `output.txt.exit-status` beside it, so a file that the agent named itself is never
 	deleted. When the hook repairs a cut part, it records the part's position in the folder, and clears it when that part

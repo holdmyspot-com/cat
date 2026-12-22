@@ -2,6 +2,7 @@ package com.holdmyspot.cat.codex.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.util.concurrent.TimeUnit.MINUTES;
 
 import com.holdmyspot.cat.codex.CodexPostToolUseHook;
 import com.holdmyspot.cat.codex.CodexPostToolUseHook.FolderEmptying;
@@ -12,10 +13,23 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.io.UncheckedIOException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.BrokenBarrierException;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
@@ -23,8 +37,9 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Verifies that the Codex PostToolUse hook replaces a {@code run-part} or {@code read-part} result that Codex cut with
- * the command that prints the same part again, deletes a saved output after its last part is shown uncut, recording
- * the deletion only in a CAT session directory, and leaves every result that it does not replace unchanged.
+ * the command that prints the same part again, keeps a saved output while a part that Codex cut has not been read
+ * again uncut, deletes the output after its last part is shown uncut otherwise, recording the deletion only in a CAT
+ * session directory, and leaves every result that it does not replace unchanged.
  */
 public final class CodexPostToolUseHookTest
 {
@@ -562,6 +577,739 @@ public final class CodexPostToolUseHookTest
 	}
 
 	/**
+	 * Verifies that an uncut last part keeps a saved output whose earlier part Codex cut, whether the cut part is one of
+	 * {@code read-part} or the first part of {@code run-part}, in a session directory and in the fallback folder.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void keepsOutputWithCutPart() throws IOException
+	{
+		// Requirement: R-W13
+		for (boolean inSession : List.of(true, false))
+		{
+			for (boolean cutRunPart : List.of(true, false))
+			{
+				try (TemporaryDirectories cleanup = new TemporaryDirectories())
+				{
+					Fixture fixture = fixture(cleanup, inSession);
+					String command = readPart(fixture.saved(), "2");
+					if (cutRunPart)
+						command = BIN + "run-part <<'EOF'\ncat notes.md\nEOF";
+
+					reason(fixture.invoke(command, cut(morePart(fixture.saved(), "5"))));
+					fixture.readUncut("40", lastPart("z", fixture.saved()));
+
+					requireThat(fixture.saved(), "saved").withContext(inSession, "inSession").
+						withContext(command, "command").isRegularFile();
+				}
+			}
+		}
+	}
+
+	/**
+	 * Verifies that reading a cut part again uncut lets the next uncut last part delete the saved output, and that the
+	 * part read again, which more parts follow, deletes nothing itself, even after the last part was read.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void deletesAfterCutPartIsReadAgain() throws IOException
+	{
+		// Requirement: R-W13
+		for (boolean inSession : List.of(true, false))
+		{
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				Fixture fixture = fixture(cleanup, inSession);
+
+				reason(fixture.invoke(readPart(fixture.saved(), "2"), cut(morePart(fixture.saved(), "5"))));
+				fixture.readUncut("40", lastPart("z", fixture.saved()));
+				fixture.readUncut("2", morePart(fixture.saved(), "5"));
+				requireThat(fixture.saved(), "saved").withContext(inSession, "inSession").isRegularFile();
+
+				fixture.readUncut("40", lastPart("z", fixture.saved()));
+
+				fixture.requireGone();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a saved output with several cut parts, one of which starts inside a split line, stays until every one
+	 * of them is read again uncut.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void keepsUntilEveryCutPartIsReadAgain() throws IOException
+	{
+		// Requirement: R-W13
+		for (boolean inSession : List.of(true, false))
+		{
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				Fixture fixture = fixture(cleanup, inSession);
+				List<String> positions = List.of("1", "3", "7:40001");
+				for (String position : positions)
+					reason(fixture.invoke(readPart(fixture.saved(), position), cut(morePart(fixture.saved(), "99"))));
+
+				for (String position : positions)
+				{
+					fixture.readUncut("99", lastPart("z", fixture.saved()));
+					requireThat(fixture.saved(), "saved").withContext(position, "unreadPosition").isRegularFile();
+					fixture.readUncut(position, morePart(fixture.saved(), "99"));
+				}
+				fixture.readUncut("99", lastPart("z", fixture.saved()));
+
+				fixture.requireGone();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a cut last part read again uncut deletes the saved output.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void deletesAfterCutLastPartIsReadAgain() throws IOException
+	{
+		// Requirement: R-W13
+		for (boolean inSession : List.of(true, false))
+		{
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				Fixture fixture = fixture(cleanup, inSession);
+
+				reason(fixture.invoke(readPart(fixture.saved(), "40"), cut(lastPart("z", fixture.saved()))));
+				fixture.readUncut("40", lastPart("z", fixture.saved()));
+
+				fixture.requireGone();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a line's number and its first byte, such as {@code 7} and {@code 7:1}, name the same position, and
+	 * that a later byte of the line names another one.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void lineAndItsFirstByteAreOnePosition() throws IOException
+	{
+		// Requirement: R-W13
+		// Positions that name one place: the position of the cut part, then the one that reads it again
+		List<List<String>> samePositions = List.of(List.of("7", "7:1"), List.of("7:1", "7"));
+		for (List<String> positions : samePositions)
+		{
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				Fixture fixture = fixture(cleanup, false);
+
+				reason(fixture.invoke(readPart(fixture.saved(), positions.getFirst()),
+					cut(morePart(fixture.saved(), "99"))));
+				fixture.readUncut(positions.getLast(), morePart(fixture.saved(), "99"));
+				fixture.readUncut("99", lastPart("z", fixture.saved()));
+
+				fixture.requireGone();
+			}
+		}
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup, false);
+
+			reason(fixture.invoke(readPart(fixture.saved(), "7:2"), cut(morePart(fixture.saved(), "99"))));
+			fixture.readUncut("7", morePart(fixture.saved(), "99"));
+			fixture.readUncut("99", lastPart("z", fixture.saved()));
+
+			requireThat(fixture.saved(), "saved").isRegularFile();
+		}
+	}
+
+	/**
+	 * Verifies that PowerShell commands whose quoted path holds spaces record a cut part and clear its record.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void powerShellRecordsAndClearsCutParts() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = cleanup.add(Files.createTempDirectory("post tool use test-"));
+			Path saved = savedOutput(temporary, true);
+			Map<String, String> environment = Map.of("TMPDIR", temporary.toString());
+			CommandShell shell = CommandShell.POWERSHELL;
+			String launcher = BIN + "read-part.cmd";
+			String runPart = "$OutputEncoding = [Text.UTF8Encoding]::new()\n@'\nGet-Content notes.md\n'@ | & " + BIN +
+				"run-part.cmd";
+			String morePart = "a\n[More output follows: 900 of the output's 1500 bytes remain, in at least 1 more part. " +
+				"To read the next part, run: " + shell.command(launcher, saved.toString(), "9") + "]\n";
+			String first = shell.command(launcher, saved.toString());
+			String third = shell.command(launcher, saved.toString(), "3");
+			String last = shell.command(launcher, saved.toString(), "9");
+
+			reason(invoke(shell, runPart, cut(morePart), environment));
+			reason(invoke(shell, third, cut(morePart), environment));
+			requireUnchanged(invoke(shell, last, lastPart("z", saved), environment));
+			requireUnchanged(invoke(shell, first, morePart, environment));
+			requireUnchanged(invoke(shell, last, lastPart("z", saved), environment));
+			requireThat(saved, "saved").isRegularFile();
+			requireUnchanged(invoke(shell, third, morePart, environment));
+			requireUnchanged(invoke(shell, last, lastPart("z", saved), environment));
+
+			requireRemoved(saved);
+		}
+	}
+
+	/**
+	 * Verifies that a descriptor number that starts a redirection, as in {@code 2>&1}, is not a position.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void redirectedDescriptorIsNotAPosition() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup, false);
+			String command = BIN + "read-part " + CommandShell.POSIX.quote(fixture.saved().toString()) + " 2>&1";
+
+			requireThat(reason(fixture.invoke(command, cut(morePart(fixture.saved(), "99")))), "reason").
+				isEqualTo(INSTRUCTION + readPart(fixture.saved(), "1") + "]\n");
+			requireUnchanged(fixture.invoke(command, morePart(fixture.saved(), "99")));
+			fixture.readUncut("99", lastPart("z", fixture.saved()));
+
+			fixture.requireGone();
+		}
+	}
+
+	/**
+	 * Verifies that an uncut result keeps the record of a cut part when it does not show that part read again: a
+	 * {@code run-part} result, a {@code read-part} command whose position is a variable, and a command whose first
+	 * {@code read-part} call names another file than the one whose part ends the result.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void otherResultsKeepCutPartRecord() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup, false);
+			Path other = savedOutput(fixture.saved().getParent().getParent(), true);
+			String quoted = CommandShell.POSIX.quote(fixture.saved().toString());
+			reason(fixture.invoke(readPart(fixture.saved(), "1"), cut(morePart(fixture.saved(), "99"))));
+			List<String> commands = List.of(BIN + "run-part <<'EOF'\ncat notes.md\nEOF",
+				BIN + "read-part " + quoted + " \"$position\"",
+				readPart(other, "1") + "; " + readPart(fixture.saved(), "5"));
+
+			for (String command : commands)
+			{
+				requireUnchanged(fixture.invoke(command, morePart(fixture.saved(), "99")));
+				fixture.readUncut("99", lastPart("z", fixture.saved()));
+
+				requireThat(fixture.saved(), "saved").withContext(command, "command").isRegularFile();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a cut result of a file that {@code run-part} did not save writes nothing beside it.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void cutResultOfUnsavedFileWritesNothing() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = cleanup.add(Files.createTempDirectory("post-tool-use-test-"));
+			Path withoutStatus = savedOutput(temporary, false);
+			Path folder = Files.createDirectories(temporary.resolve("notes"));
+			Path outside = Files.writeString(folder.resolve("output.txt"), "z\n");
+			Files.writeString(folder.resolve("output.txt.exit-status"), "0\n");
+
+			for (Path file : List.of(withoutStatus, outside))
+			{
+				List<String> before = names(file.getParent());
+				for (String result : List.of(morePart(file, "5"), lastPart("z", file)))
+					reason(invoke(CommandShell.POSIX, readPart(file, "2"), cut(result),
+						Map.of("TMPDIR", temporary.toString())));
+
+				requireThat(names(file.getParent()), "files").isEqualTo(before);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that hooks that run at once, one for each cut part, keep the record of every part.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 * @throws ExecutionException if a hook fails
+	 */
+	@Test
+	public void parallelCutsKeepEveryRecord() throws IOException, InterruptedException, ExecutionException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup, false);
+			int parts = 16;
+			CyclicBarrier allStarted = new CyclicBarrier(parts);
+			List<Callable<HookResult>> cuts = new ArrayList<>();
+			for (String position : IntStream.rangeClosed(1, parts).mapToObj(String::valueOf).toList())
+			{
+				cuts.add(() ->
+				{
+					await(allStarted);
+					return fixture.invoke(readPart(fixture.saved(), position), cut(morePart(fixture.saved(), "99")));
+				});
+			}
+
+			try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor())
+			{
+				for (Future<HookResult> hook : executor.invokeAll(cuts))
+					reason(hook.get());
+			}
+
+			// The output, its exit status, then one record for each part
+			requireThat(names(fixture.saved().getParent()), "files").size().isEqualTo(parts + 2);
+		}
+	}
+
+	/**
+	 * Verifies that two hooks that delete the same output at once both finish without a report.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 * @throws InterruptedException if the test is interrupted
+	 * @throws ExecutionException if a hook fails
+	 */
+	@Test
+	public void parallelDeletionsReportNothing() throws IOException, InterruptedException, ExecutionException
+	{
+		// Requirement: R-W13
+		for (boolean inSession : List.of(true, false))
+		{
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				Fixture fixture = fixture(cleanup, inSession);
+				CyclicBarrier bothDeleting = new CyclicBarrier(2);
+				Callable<HookResult> deletion = () ->
+				{
+					AtomicBoolean first = new AtomicBoolean(true);
+					return fixture.invokeLastPart(folder ->
+					{
+						if (first.getAndSet(false))
+							await(bothDeleting);
+						TemporaryDirectories.deleteContents(folder);
+					});
+				};
+
+				try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor())
+				{
+					for (Future<HookResult> hook : executor.invokeAll(List.of(deletion, deletion)))
+						requireUnchanged(hook.get());
+				}
+
+				fixture.requireGone();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a hook whose saved output another hook deletes first finishes without a report, whether its own
+	 * deletion then finds nothing or loses an entry that it was about to delete.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void alreadyDeletedOutputIsNotAFailure() throws IOException
+	{
+		// Requirement: R-W13
+		for (boolean inSession : List.of(true, false))
+		{
+			for (boolean losesEntry : List.of(true, false))
+			{
+				try (TemporaryDirectories cleanup = new TemporaryDirectories())
+				{
+					Fixture fixture = fixture(cleanup, inSession);
+					AtomicBoolean first = new AtomicBoolean(true);
+
+					HookResult hook = fixture.invokeLastPart(folder ->
+					{
+						if (first.getAndSet(false))
+						{
+							requireUnchanged(fixture.invokeLastPart(TemporaryDirectories::deleteContents));
+							if (losesEntry)
+								Files.delete(fixture.saved());
+						}
+						TemporaryDirectories.deleteContents(folder);
+					});
+
+					requireUnchanged(hook);
+					fixture.requireGone();
+				}
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a cut part's record that appears while a hook deletes an output outside a session directory does not
+	 * leave the output's folder behind.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void recordAddedDuringDeletionIsRemoved() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup, false);
+			AtomicBoolean first = new AtomicBoolean(true);
+
+			HookResult hook = fixture.invokeLastPart(folder ->
+			{
+				TemporaryDirectories.deleteContents(folder);
+				if (first.getAndSet(false))
+					Files.createFile(folder.resolve("output.txt.cut-2-1"));
+			});
+
+			requireUnchanged(hook);
+			requireRemoved(fixture.saved());
+		}
+	}
+
+	/**
+	 * Verifies that a file system failure that does not come from another hook is reported.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void reportsDeniedDeletion() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup, false);
+
+			HookResult hook = fixture.invokeLastPart(folder ->
+			{
+				throw new AccessDeniedException(folder.toString());
+			});
+
+			requireThat(hook.output(), "output").isEmpty();
+			requireThat(hook.error(), "error").startsWith("CAT PostToolUse: ").contains(
+				fixture.saved().getParent().toString());
+			requireThat(fixture.saved(), "saved").isRegularFile();
+		}
+	}
+
+	/**
+	 * Verifies that a cut part that cannot be recorded is still replaced by the instruction to print it again, and that
+	 * the failure is reported.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void reportsFailedRecordAndRepairsResult() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup, false);
+			// A position whose record's name is longer than a file system allows
+			String position = "1".repeat(300);
+
+			HookResult hook = fixture.invoke(readPart(fixture.saved(), position), cut(morePart(fixture.saved(), "99")));
+
+			requireThat(hook.error(), "error").startsWith("CAT PostToolUse: Cannot record the cut part");
+			requireThat(JSON.readTree(hook.output()).path("reason").stringValue(), "reason").
+				isEqualTo(INSTRUCTION + readPart(fixture.saved(), position) + "]\n");
+		}
+	}
+
+	/**
+	 * Verifies that a record that cannot be cleared is reported and keeps the saved output.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void reportsFailedClearingAndKeepsOutput() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup, false);
+			Path folder = fixture.saved().getParent();
+			List<String> before = names(folder);
+			reason(fixture.invoke(readPart(fixture.saved(), "40"), cut(lastPart("z", fixture.saved()))));
+			List<String> records = new ArrayList<>(names(folder));
+			records.removeAll(before);
+			requireThat(records, "records").size().isEqualTo(1);
+			// A directory that holds a file cannot be deleted as a record is
+			Path record = folder.resolve(records.getFirst());
+			Files.delete(record);
+			Files.createFile(Files.createDirectory(record).resolve("entry"));
+
+			HookResult hook = fixture.invoke(readPart(fixture.saved(), "40"), lastPart("z", fixture.saved()));
+
+			requireThat(hook.output(), "output").isEmpty();
+			requireThat(hook.error(), "error").startsWith("CAT PostToolUse: Cannot clear the record of a cut part");
+			requireThat(fixture.saved(), "saved").isRegularFile();
+		}
+	}
+
+	/**
+	 * Verifies that a cut part whose start the command does not tell keeps the saved output, even after the part that the
+	 * repaired result names is read again: a command that runs {@code read-part} more than once, one whose position is a
+	 * variable, and one whose call ends inside a quote.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void unknownStartKeepsOutput() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path temporary = cleanup.add(Files.createTempDirectory("post-tool-use-test-"));
+			Map<String, String> environment = Map.of("TMPDIR", temporary.toString());
+			Path saved = savedOutput(temporary, true);
+			String quoted = CommandShell.POSIX.quote(saved.toString());
+			// Each command, then the position that its repaired result names
+			Map<String, String> commands = Map.of(
+				readPart(saved, "3") + "; " + readPart(saved, "5"), "3",
+				readPart(saved, "3") + "\n" + readPart(saved, "5"), "3",
+				BIN + "run-part <<'EOF'\nls\nEOF\n" + readPart(saved, "3") + "; " + readPart(saved, "5"), "1",
+				BIN + "read-part " + quoted + " \"$pos\"", "1",
+				BIN + "run-part <<'EOF'\nls\nEOF\n" + BIN + "read-part " + quoted + " \"$pos\"", "1",
+				"bash -c \"" + BIN + "read-part " + saved.getFileName() + "\"", "1");
+
+			for (Map.Entry<String, String> command : commands.entrySet())
+			{
+				Path output = savedOutput(temporary, true);
+				String run = command.getKey().replace(saved.toString(), output.toString());
+
+				reason(invoke(CommandShell.POSIX, run, cut(morePart(output, "99")), environment));
+				requireUnchanged(invoke(CommandShell.POSIX, readPart(output, "99"), lastPart("z", output), environment));
+				requireUnchanged(invoke(CommandShell.POSIX, readPart(output, command.getValue()), morePart(output, "99"),
+					environment));
+				requireUnchanged(invoke(CommandShell.POSIX, readPart(output, "99"), lastPart("z", output), environment));
+
+				requireThat(output, "output").withContext(run, "command").isRegularFile();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that an uncut result of a command that runs {@code read-part} more than once clears no record.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void severalReadPartsClearNothing() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup, false);
+			reason(fixture.invoke(readPart(fixture.saved(), "3"), cut(morePart(fixture.saved(), "99"))));
+
+			requireUnchanged(fixture.invoke(readPart(fixture.saved(), "3") + "; " + readPart(fixture.saved(), "5"),
+				morePart(fixture.saved(), "99")));
+			fixture.readUncut("99", lastPart("z", fixture.saved()));
+
+			requireThat(fixture.saved(), "saved").isRegularFile();
+		}
+	}
+
+	/**
+	 * Verifies that {@code read-part} in the here-document of a {@code run-part} command, or in PowerShell in the
+	 * here-string that is piped to it, is not a call: the cut first part is at position {@code 1}, and reading it again
+	 * uncut lets the last part delete the output.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void hereDocumentTextIsNotACall() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup, false);
+			String script = BIN + "read-part notes.txt \"$position\"\n" + BIN + "read-part other.txt 3\n";
+			String command = BIN + "run-part --project '/work/R&D' <<'EOF'\n" + script + "EOF";
+
+			requireThat(reason(fixture.invoke(command, cut(morePart(fixture.saved(), "99")))), "reason").
+				isEqualTo(INSTRUCTION + readPart(fixture.saved(), "1") + "]\n");
+			fixture.readUncut("1", morePart(fixture.saved(), "99"));
+			fixture.readUncut("99", lastPart("z", fixture.saved()));
+
+			fixture.requireGone();
+		}
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup, false);
+			CommandShell shell = CommandShell.POWERSHELL;
+			String launcher = BIN + "read-part.cmd";
+			String saved = fixture.saved().toString();
+			String script = "& " + launcher + " notes.txt 3\n& " + launcher + " other.txt\n";
+			String command = "@'\n" + script + "'@ | & " + BIN + "run-part.cmd";
+			String morePart = "a\n[More output follows: 900 of the output's 1500 bytes remain, in at least 1 more part. " +
+				"To read the next part, run: " + shell.command(launcher, saved, "99") + "]\n";
+
+			requireThat(reason(invoke(shell, command, cut(morePart), fixture.environment())), "reason").
+				isEqualTo(INSTRUCTION + shell.command(launcher, saved, "1") + "]\n");
+			requireUnchanged(invoke(shell, shell.command(launcher, saved), morePart, fixture.environment()));
+			requireUnchanged(invoke(shell, shell.command(launcher, saved, "99"), lastPart("z", fixture.saved()),
+				fixture.environment()));
+
+			fixture.requireGone();
+		}
+	}
+
+	/**
+	 * Verifies that a call ends at an unquoted line break, so that a call that names no position is at position
+	 * {@code 1} when another line follows it.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void lineBreakEndsCall() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup, false);
+			String command = BIN + "read-part " + CommandShell.POSIX.quote(fixture.saved().toString()) + "\ntrue";
+
+			reason(fixture.invoke(command, cut(morePart(fixture.saved(), "99"))));
+			requireUnchanged(fixture.invoke(command, morePart(fixture.saved(), "99")));
+			fixture.readUncut("99", lastPart("z", fixture.saved()));
+
+			fixture.requireGone();
+		}
+	}
+
+	/**
+	 * Verifies that a position on a continued line, after a backslash in a POSIX shell and a backtick in PowerShell, is
+	 * the position of the call.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void continuedLineNamesPosition() throws IOException
+	{
+		// Requirement: R-W13
+		for (CommandShell shell : CommandShell.values())
+		{
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				Fixture fixture = fixture(cleanup, false);
+				String launcher = BIN + shell.launcher("read-part");
+				String saved = fixture.saved().toString();
+				String continuation = " \\\n3";
+				if (shell == CommandShell.POWERSHELL)
+					continuation = " `\n3";
+				String command = shell.command(launcher, saved) + continuation;
+				String morePart = "a\n[More output follows: 900 of the output's 1500 bytes remain, in at least 1 more " +
+					"part. To read the next part, run: " + shell.command(launcher, saved, "99") + "]\n";
+				String lastPart = lastPart("z", fixture.saved());
+
+				reason(invoke(shell, command, cut(morePart), fixture.environment()));
+				requireUnchanged(invoke(shell, shell.command(launcher, saved), morePart, fixture.environment()));
+				requireUnchanged(invoke(shell, shell.command(launcher, saved, "99"), lastPart, fixture.environment()));
+				requireThat(fixture.saved(), "saved").withContext(shell, "shell").isRegularFile();
+				requireUnchanged(invoke(shell, command, morePart, fixture.environment()));
+				requireUnchanged(invoke(shell, shell.command(launcher, saved, "99"), lastPart, fixture.environment()));
+
+				fixture.requireGone();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that PowerShell's redirection of all streams, {@code *>&1}, is not a position.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void allStreamsRedirectionIsNotAPosition() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup, false);
+			CommandShell shell = CommandShell.POWERSHELL;
+			String launcher = BIN + "read-part.cmd";
+			String saved = fixture.saved().toString();
+			String command = shell.command(launcher, saved) + " *>&1";
+			String morePart = "a\n[More output follows: 900 of the output's 1500 bytes remain, in at least 1 more part. " +
+				"To read the next part, run: " + shell.command(launcher, saved, "99") + "]\n";
+
+			reason(invoke(shell, command, cut(morePart), fixture.environment()));
+			requireUnchanged(invoke(shell, command, morePart, fixture.environment()));
+			requireUnchanged(invoke(shell, shell.command(launcher, saved, "99"), lastPart("z", fixture.saved()),
+				fixture.environment()));
+
+			fixture.requireGone();
+		}
+	}
+
+	/**
+	 * Verifies that a cut result without a part's closing line, of a file that {@code run-part} saved, writes nothing in
+	 * the output's folder.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void cutWithoutClosingLineWritesNothing() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup, false);
+			List<String> before = names(fixture.saved().getParent());
+
+			reason(fixture.invoke(readPart(fixture.saved(), "400"),
+				cut("[" + fixture.saved() + " ends before position 400]\n")));
+
+			requireThat(names(fixture.saved().getParent()), "files").isEqualTo(before);
+		}
+	}
+
+	/**
+	 * Verifies that an uncut {@code read-part} result without a part's closing line, at the position of a cut part,
+	 * clears nothing, so that a later uncut last part keeps the output.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void resultWithoutClosingLineClearsNothing() throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup, false);
+			reason(fixture.invoke(readPart(fixture.saved(), "3"), cut(morePart(fixture.saved(), "99"))));
+
+			fixture.readUncut("3", "a\n");
+			fixture.readUncut("99", lastPart("z", fixture.saved()));
+
+			requireThat(fixture.saved(), "saved").isRegularFile();
+		}
+	}
+
+	/**
 	 * Verifies that a deletion that fails is reported on standard error and leaves the result unchanged.
 	 *
 	 * @throws IOException if the test folders cannot be used
@@ -631,6 +1379,103 @@ public final class CodexPostToolUseHookTest
 			environment, new ByteArrayOutputStream(), new PrintStream(error, true, UTF_8));
 		requireThat(status, "status").isEqualTo(1);
 		return error.toString(UTF_8);
+	}
+
+	/**
+	 * Creates the folder of a saved output in a session directory or in the fallback folder of {@code run-part}.
+	 *
+	 * @param cleanup removes the folders that this method creates
+	 * @param inSession {@code true} to create the folder in a session directory
+	 * @return the saved output and the hook's environment for it
+	 * @throws IOException if the folders cannot be created
+	 */
+	private static Fixture fixture(TemporaryDirectories cleanup, boolean inSession) throws IOException
+	{
+		assert cleanup != null;
+		Path root = cleanup.add(Files.createTempDirectory("post tool use test-"));
+		if (inSession)
+			return new Fixture(savedOutput(root.resolve(".cat/sessions").resolve(SESSION_ID).resolve("temp"), true),
+				Map.of(), true);
+		return new Fixture(savedOutput(root, true), Map.of("TMPDIR", root.toString()), false);
+	}
+
+	/**
+	 * Returns a part that more parts follow, as {@code read-part} prints it.
+	 *
+	 * @param saved the saved output
+	 * @param next the position of the next part
+	 * @return the part
+	 */
+	private static String morePart(Path saved, String next)
+	{
+		assert saved != null;
+		assert next != null;
+		return "a\n[More output follows: 900 of the output's 1500 bytes remain, in at least 1 more part. To read the " +
+			"next part, run: " + readPart(saved, next) + "]\n";
+	}
+
+	/**
+	 * Returns a result as Codex shows it after removing lines from its middle.
+	 *
+	 * @param result the whole result
+	 * @return the cut result
+	 */
+	private static String cut(String result)
+	{
+		assert result != null;
+		return "…9 tokens truncated…\n" + result;
+	}
+
+	/**
+	 * Returns the names of the entries of a folder, in order.
+	 *
+	 * @param folder the folder
+	 * @return the names
+	 * @throws IOException if the folder cannot be listed
+	 */
+	private static List<String> names(Path folder) throws IOException
+	{
+		assert folder != null;
+		try (Stream<Path> files = Files.list(folder))
+		{
+			return files.map(file -> file.getFileName().toString()).sorted().toList();
+		}
+	}
+
+	/**
+	 * Requires that the hook passed a result unchanged and reported nothing.
+	 *
+	 * @param hook the captured streams
+	 */
+	private static void requireUnchanged(HookResult hook)
+	{
+		assert hook != null;
+		requireThat(hook.output(), "output").isEmpty();
+		requireThat(hook.error(), "error").isEmpty();
+	}
+
+	/**
+	 * Waits until every party of a barrier arrives. The time limit only ends a test whose other party failed.
+	 *
+	 * @param barrier the barrier
+	 * @throws IOException if the wait fails
+	 */
+	private static void await(CyclicBarrier barrier) throws IOException
+	{
+		assert barrier != null;
+		try
+		{
+			barrier.await(1, MINUTES);
+		}
+		catch (InterruptedException e)
+		{
+			Thread.currentThread().interrupt();
+			throw new IOException(e);
+		}
+		catch (BrokenBarrierException | TimeoutException e)
+		{
+			throw new IOException(e);
+		}
 	}
 
 	/**
@@ -769,6 +1614,85 @@ public final class CodexPostToolUseHookTest
 		JsonNode response = JSON.readTree(hook.output());
 		requireThat(response.path("decision").stringValue(), "decision").isEqualTo("block");
 		return response.path("reason").stringValue();
+	}
+
+	/**
+	 * A saved output and the environment in which the hook recognizes it.
+	 *
+	 * @param saved the saved output
+	 * @param environment the hook's environment
+	 * @param inSession {@code true} if the output is in a session directory
+	 */
+	private record Fixture(Path saved, Map<String, String> environment, boolean inSession)
+	{
+		/**
+		 * Creates a fixture.
+		 *
+		 * @param saved the saved output
+		 * @param environment the hook's environment
+		 * @param inSession {@code true} if the output is in a session directory
+		 */
+		private Fixture
+		{
+			assert saved != null;
+			assert environment != null;
+		}
+
+		/**
+		 * Runs the hook on the result of a POSIX command.
+		 *
+		 * @param command the command
+		 * @param result the command's result as Codex showed it
+		 * @return the captured streams
+		 */
+		private HookResult invoke(String command, String result)
+		{
+			return CodexPostToolUseHookTest.invoke(CommandShell.POSIX, command, result, environment);
+		}
+
+		/**
+		 * Runs the hook on an uncut result of a {@code read-part} command, requiring that it passes unchanged without a
+		 * report.
+		 *
+		 * @param position the position that the command names
+		 * @param result the command's result
+		 */
+		private void readUncut(String position, String result)
+		{
+			requireUnchanged(invoke(readPart(saved, position), result));
+		}
+
+		/**
+		 * Runs the hook on an uncut last part.
+		 *
+		 * @param emptying deletes the files of the output's folder
+		 * @return the captured streams
+		 */
+		private HookResult invokeLastPart(FolderEmptying emptying)
+		{
+			byte[] event = event(readPart(saved, "40"), lastPart("z", saved));
+			return CodexPostToolUseHookTest.invoke(CommandShell.POSIX, new ByteArrayInputStream(event), environment,
+				emptying);
+		}
+
+		/**
+		 * Requires that the hook deleted the output: leaving only the record of the deletion in a session directory, and
+		 * no folder elsewhere.
+		 */
+		private void requireGone()
+		{
+			try
+			{
+				if (inSession)
+					requireDeleted(saved);
+				else
+					requireRemoved(saved);
+			}
+			catch (IOException e)
+			{
+				throw new UncheckedIOException(e);
+			}
+		}
 	}
 
 	/**

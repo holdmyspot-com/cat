@@ -37,13 +37,14 @@ import java.util.stream.Stream;
  * take, so that the agent can weigh reading the rest against a narrower command, and names the command that prints
  * the next part. The last part ends with
  * {@code [End of <path>. The file was deleted]}. That line tells the agent not to print the output again: the Codex
- * PostToolUse hook deletes the output once it sees the last part uncut. A part that more parts follow exits
- * with status 0. The last part exits with the exit status that {@code <path>.exit-status} holds, which
- * {@code run-part} saves for the command whose output {@code <path>} holds. {@code read-part} refuses every file that
- * {@code run-part} did not save. It says that a saved output was deleted after its last part was read only when the
- * output's folder holds the hook's record of that deletion, {@code <path>.deleted}, which the hook keeps only in a
- * CAT session directory. For a path whose folder does not exist, such as that of an output that the hook deleted
- * elsewhere, it says that no such saved output exists and that the path may have been copied wrongly.
+ * PostToolUse hook deletes the output once it sees the last part uncut and no part that Codex cut still waits to be
+ * read again uncut. A part that more parts follow exits with status 0. The last part exits with the exit status that
+ * {@code <path>.exit-status} holds, which {@code run-part} saves for the command whose output {@code <path>} holds.
+ * {@code read-part} refuses every file that {@code run-part} did not save. It says that a saved output was deleted
+ * after its last part was read only when the output's folder holds the hook's record of that deletion,
+ * {@code <path>.deleted}, which the hook keeps only in a CAT session directory. For a path whose folder does not exist,
+ * such as that of an output that the hook deleted elsewhere, it says that no such saved output exists and that the path
+ * may have been copied wrongly.
  * <p>
  * A position is {@code <line>}, or {@code <line>:<byte>} for a part that starts inside a line too long for one part.
  * Lines are printed as the file holds them, without line numbers; when a part ends inside a line, the line that ends
