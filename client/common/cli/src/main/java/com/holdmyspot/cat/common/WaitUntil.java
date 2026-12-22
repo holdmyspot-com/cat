@@ -759,7 +759,7 @@ public final class WaitUntil
 			synchronized (this)
 			{
 				if (requestedStop == null)
-					requestedStop = HarnessProcessTermination.requestStop(process);
+					requestedStop = HarnessProcessTermination.requestStopKeepingOutput(process);
 			}
 		}
 

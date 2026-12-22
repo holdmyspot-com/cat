@@ -27,9 +27,54 @@ public final class HarnessProcessTermination
 	private static final Duration FORCED_EXIT_TIMEOUT = Duration.ofSeconds(30);
 
 	/**
+	 * What stopping a process does to the streams that connect the caller to it.
+	 */
+	private enum Streams
+	{
+		/**
+		 * The process is stopped through {@link Process}, which on Linux closes its streams and discards the output that
+		 * was not read yet.
+		 */
+		CLOSE,
+		/**
+		 * The process is stopped through its {@link ProcessHandle}, which leaves its streams open.
+		 */
+		KEEP_OPEN;
+
+		/**
+		 * Asks a process to stop.
+		 *
+		 * @param process the process
+		 */
+		private void stop(Process process)
+		{
+			switch (this)
+			{
+				case CLOSE -> process.destroy();
+				case KEEP_OPEN -> process.toHandle().destroy();
+			}
+		}
+
+		/**
+		 * Stops a process forcibly.
+		 *
+		 * @param process the process
+		 */
+		private void stopForcibly(Process process)
+		{
+			switch (this)
+			{
+				case CLOSE -> process.destroyForcibly();
+				case KEEP_OPEN -> process.toHandle().destroyForcibly();
+			}
+		}
+	}
+
+	/**
 	 * Stops a process tree, such as a harness's before its runner publishes a terminal result. The processes are asked
 	 * to stop, those that remain are stopped forcibly, and the method returns once each of them has exited, so that none
-	 * of them still holds its working directory or a file open.
+	 * of them still holds its working directory or a file open. Output of the process that was not read yet may be
+	 * lost; a caller that reads it afterwards uses {@link #terminateKeepingOutput(Process, String)}.
 	 *
 	 * @param process the process whose tree is stopped
 	 * @param name    what the process is, for diagnostics
@@ -38,26 +83,55 @@ public final class HarnessProcessTermination
 	 */
 	public static void terminate(Process process, String name) throws IOException
 	{
-		requestStop(process).await(name);
+		requestStop(process, Streams.CLOSE).await(name);
+	}
+
+	/**
+	 * Stops a process tree as {@link #terminate(Process, String)} does, but leaves the process's streams open, so that
+	 * the caller can still read the output that the process wrote before it stopped. The caller closes the streams.
+	 *
+	 * @param process the process whose tree is stopped
+	 * @param name    what the process is, for diagnostics
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if interruption prevents termination from being confirmed, or a process does not exit
+	 *                              after it is stopped forcibly
+	 */
+	public static void terminateKeepingOutput(Process process, String name) throws IOException
+	{
+		requestStopKeepingOutput(process).await(name);
 	}
 
 	/**
 	 * Asks a process tree to stop, without waiting for any of its processes to exit. A caller that stops several trees
-	 * uses this to ask every one of them before it waits for any.
+	 * uses this to ask every one of them before it waits for any. The process's streams stay open, also when
+	 * {@link RequestedStop#await(String)} stops it forcibly, so that the caller can still read its output. The caller
+	 * closes the streams.
 	 *
 	 * @param process the process whose tree is asked to stop
 	 * @return the request, whose {@link RequestedStop#await(String)} finishes stopping the tree
 	 * @throws NullPointerException if {@code process} is null
 	 */
-	public static RequestedStop requestStop(Process process)
+	public static RequestedStop requestStopKeepingOutput(Process process)
+	{
+		return requestStop(process, Streams.KEEP_OPEN);
+	}
+
+	/**
+	 * Asks a process tree to stop.
+	 *
+	 * @param process the process whose tree is asked to stop
+	 * @param streams what stopping does to the process's streams
+	 * @return the request
+	 */
+	private static RequestedStop requestStop(Process process, Streams streams)
 	{
 		requireThat(process, "process").isNotNull();
 		// Listed before any process is asked to stop, because a child of an exited process gets another parent
 		List<ProcessHandle> descendants = process.toHandle().descendants().toList();
 		descendants.forEach(ProcessHandle::destroy);
 		if (process.isAlive())
-			process.destroy();
-		return new RequestedStop(process, descendants);
+			streams.stop(process);
+		return new RequestedStop(process, descendants, streams);
 	}
 
 	/**
@@ -70,17 +144,20 @@ public final class HarnessProcessTermination
 		 * The descendants that were listed when the tree was asked to stop.
 		 */
 		private final List<ProcessHandle> descendants;
+		private final Streams streams;
 
 		/**
 		 * Creates a request.
 		 *
 		 * @param process     the process whose tree was asked to stop
 		 * @param descendants the descendants that were listed then
+		 * @param streams     what stopping does to the process's streams
 		 */
-		private RequestedStop(Process process, List<ProcessHandle> descendants)
+		private RequestedStop(Process process, List<ProcessHandle> descendants, Streams streams)
 		{
 			this.process = process;
 			this.descendants = descendants;
+			this.streams = streams;
 		}
 
 		/**
@@ -95,7 +172,7 @@ public final class HarnessProcessTermination
 		public void await(String name) throws IOException
 		{
 			requireThat(name, "name").isNotNull();
-			awaitStop(process, new ArrayList<>(descendants), name);
+			awaitStop(process, new ArrayList<>(descendants), streams, name);
 		}
 	}
 
@@ -104,11 +181,13 @@ public final class HarnessProcessTermination
 	 *
 	 * @param process     the process whose tree was asked to stop
 	 * @param descendants the descendants that were listed then, to which this method adds those that it finds later
+	 * @param streams     what stopping does to the process's streams
 	 * @param name        what the process is, for diagnostics
 	 * @throws IOException if interruption prevents termination from being confirmed, or a process does not exit after it
 	 *                     is stopped forcibly
 	 */
-	private static void awaitStop(Process process, List<ProcessHandle> descendants, String name) throws IOException
+	private static void awaitStop(Process process, List<ProcessHandle> descendants, Streams streams, String name)
+		throws IOException
 	{
 		try
 		{
@@ -118,7 +197,7 @@ public final class HarnessProcessTermination
 				List<ProcessHandle> remaining = process.toHandle().descendants().toList();
 				remaining.forEach(ProcessHandle::destroyForcibly);
 				descendants.addAll(remaining);
-				process.destroyForcibly();
+				streams.stopForcibly(process);
 				awaitForcedExit(process.onExit(), name);
 			}
 		}
@@ -193,7 +272,9 @@ public final class HarnessProcessTermination
 
 	/**
 	 * Stops a process tree at once, without asking its processes to stop first, and returns once each of its processes
-	 * has exited. An interrupted thread waits for the exits too, and stays interrupted.
+	 * has exited. An interrupted thread waits for the exits too, and stays interrupted. Output of the process that was
+	 * not read yet may be lost; a caller that reads it afterwards uses
+	 * {@link #terminateForciblyKeepingOutput(Process, String)}.
 	 *
 	 * @param process the process whose tree is stopped
 	 * @param name    what the process is, for diagnostics
@@ -202,12 +283,40 @@ public final class HarnessProcessTermination
 	 */
 	public static void terminateForcibly(Process process, String name) throws IOException
 	{
+		terminateForcibly(process, Streams.CLOSE, name);
+	}
+
+	/**
+	 * Stops a process tree as {@link #terminateForcibly(Process, String)} does, but leaves the process's streams open,
+	 * so that the caller can still read the output that the process wrote before it stopped. The caller closes the
+	 * streams.
+	 *
+	 * @param process the process whose tree is stopped
+	 * @param name    what the process is, for diagnostics
+	 * @throws NullPointerException if any of the arguments are null
+	 * @throws IOException          if a process does not exit after it is stopped
+	 */
+	public static void terminateForciblyKeepingOutput(Process process, String name) throws IOException
+	{
+		terminateForcibly(process, Streams.KEEP_OPEN, name);
+	}
+
+	/**
+	 * Stops a process tree at once.
+	 *
+	 * @param process the process whose tree is stopped
+	 * @param streams what stopping does to the process's streams
+	 * @param name    what the process is, for diagnostics
+	 * @throws IOException if a process does not exit after it is stopped
+	 */
+	private static void terminateForcibly(Process process, Streams streams, String name) throws IOException
+	{
 		requireThat(process, "process").isNotNull();
 		requireThat(name, "name").isNotNull();
 		// Listed while the process runs, because Linux and macOS give its children another parent once it exits
 		List<ProcessHandle> descendants = process.toHandle().descendants().toList();
 		// The process first, so that it cannot react to the end of a child by starting another
-		process.destroyForcibly();
+		streams.stopForcibly(process);
 		descendants.forEach(ProcessHandle::destroyForcibly);
 		awaitForcedExit(process.onExit(), name);
 		stopDescendants(process, descendants, name);

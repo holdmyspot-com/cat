@@ -72,6 +72,10 @@ public final class FakeHarnessCli extends Process
 	private volatile boolean keepsRunningWhenInputCloses;
 	private final AtomicInteger terminationRequests = new AtomicInteger();
 	private volatile byte[] standardError = new byte[0];
+	/**
+	 * The lines that the child wrote and that can be read only once it is stopped, guarded by this list's monitor.
+	 */
+	private final List<String> unread = new ArrayList<>();
 	private final OutputStream standardInput = new ChildInput();
 	private final InputStream outputStream = new ChildOutput();
 
@@ -107,6 +111,21 @@ public final class FakeHarnessCli extends Process
 	{
 		for (String line : lines)
 			standardOutput.add((line + "\n").getBytes(UTF_8));
+	}
+
+	/**
+	 * Models lines that the child wrote to its pipe and that the caller has not read yet: they can be read once the
+	 * child is stopped through its process handle, and are lost when it is stopped through {@link #destroy()}, which
+	 * closes the streams on Linux.
+	 *
+	 * @param lines the lines, without line terminators
+	 */
+	public void leaveUnread(String... lines)
+	{
+		synchronized (unread)
+		{
+			unread.addAll(List.of(lines));
+		}
 	}
 
 	/**
@@ -266,6 +285,23 @@ public final class FakeHarnessCli extends Process
 	@Override
 	public void destroy()
 	{
+		synchronized (unread)
+		{
+			unread.clear();
+		}
+		stop();
+	}
+
+	/**
+	 * Ends the child on a request to terminate, delivering the lines that {@link #leaveUnread(String...)} holds.
+	 */
+	private void stop()
+	{
+		synchronized (unread)
+		{
+			emit(unread.toArray(String[]::new));
+			unread.clear();
+		}
 		terminationRequests.incrementAndGet();
 		if (isAlive())
 			exit();
@@ -438,7 +474,7 @@ public final class FakeHarnessCli extends Process
 		@Override
 		public boolean destroy()
 		{
-			FakeHarnessCli.this.destroy();
+			stop();
 			return true;
 		}
 

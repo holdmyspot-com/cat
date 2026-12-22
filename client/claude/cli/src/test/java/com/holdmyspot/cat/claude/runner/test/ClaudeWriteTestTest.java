@@ -14,6 +14,7 @@ import com.holdmyspot.cat.common.WriteProbeResult;
 import com.holdmyspot.cat.common.fakes.test.ExecutableScripts;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
+import com.holdmyspot.cat.common.runner.fakes.test.FakeHarnessCli;
 import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 import com.holdmyspot.cat.common.test.NpmInstalls;
 import java.io.ByteArrayInputStream;
@@ -22,6 +23,7 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -360,6 +362,39 @@ public final class ClaudeWriteTestTest
 
 			Result.CouldNotRun cause = (Result.CouldNotRun) answers.get(folder);
 			requireThat(cause.cause(), "cause").contains("did not end");
+		}
+	}
+
+	/**
+	 * Verifies that a Bash result that the program wrote, and that nothing had read when the program's time ran out,
+	 * still answers the test.
+	 *
+	 * @throws IOException if a fixture cannot be written
+	 */
+	@Test
+	public void keepsUnreadResultAtTimeLimit() throws IOException
+	{
+		// Requirement: R-I58
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup);
+			Path folder = fixture.folder("folder");
+			List<Path> folders = List.of(folder);
+			ClaudeDouble claude = fixture.claude().init().calls(CALL, "Bash", command(fixture, folders)).
+				result(CALL, results(created(folder)), false);
+			try (FakeHarnessCli running = new FakeHarnessCli(_ ->
+			{
+			}))
+			{
+				running.keepRunningWhenInputCloses();
+				running.leaveUnread(claude.lines().toArray(String[]::new));
+				ExecutableFiles executables = ExecutableFilesSecrets.getExecutableFilesAccess().create(Thread::yield,
+					Clock.systemUTC(), _ -> running);
+				ClaudeWriteProbe probe = new ClaudeWriteProbe(claude.write(), fixture.project(), fixture.environment(),
+					fixture.launch, fixture.writeProbe(), json, executables, Yielding.waiting(), Duration.ofMillis(20));
+
+				requireThat(probe.test(folders), "answers").isEqualTo(Map.of(folder, Result.Created.INSTANCE));
+			}
 		}
 	}
 

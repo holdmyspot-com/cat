@@ -375,7 +375,7 @@ public final class ClaudeProcess implements HarnessProcess
 		assert report != null;
 		assert events != null;
 		assert listener != null;
-		HarnessProcessTermination.terminate(process, "Claude");
+		HarnessProcessTermination.terminateKeepingOutput(process, "Claude");
 		OutputLine next = nextLine(DRAIN_TIMEOUT);
 		while (next != null && next.line() != null)
 		{

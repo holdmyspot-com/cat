@@ -312,12 +312,13 @@ public final class ClaudeWriteProbe implements WritabilityProbe
 			return Outcome.failed("the test was interrupted");
 		}
 		// Once the Bash call has returned, nothing else that Claude Code does matters: stop it and keep the cost down. A
-		// program that has ended is left alone, because stopping a process discards the output that is not yet read
+		// program that has ended needs no stop. The output stays readable, because a program that ran out of time may
+		// have printed the result without the reader having read it
 		if (process.isAlive())
 		{
 			try
 			{
-				HarnessProcessTermination.terminateForcibly(process, "Claude Code");
+				HarnessProcessTermination.terminateForciblyKeepingOutput(process, "Claude Code");
 			}
 			catch (IOException e)
 			{

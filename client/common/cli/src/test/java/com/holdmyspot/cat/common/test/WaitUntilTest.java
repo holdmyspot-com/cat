@@ -172,6 +172,26 @@ public final class WaitUntilTest
 	}
 
 	/**
+	 * Verifies that when the deadline passes, the wait prints output that a watched command wrote and nothing had read
+	 * yet, both of a command that exits when asked to stop and of one that must be stopped forcibly.
+	 */
+	@Test
+	public void deadlineKeepsUnreadOutput() throws InterruptedException, IOException
+	{
+		try (FakeProcess stubborn = FakeProcess.runningWithUnreadOutput("api: unread"))
+		{
+			stubborn.ignoresStopRequest = true;
+			FakeStarter starter = new FakeStarter();
+			starter.add("web", FakeProcess.runningWithUnreadOutput("web: unread"));
+			starter.add("api", stubborn);
+			Outcome outcome = run(starter, "--deadline", "150ms", "--watch", "web", "--watch", "api");
+
+			requireThat(outcome.status(), "status").isEqualTo(124);
+			requireThat(outcome.output(), "output").contains("web: unread").contains("api: unread");
+		}
+	}
+
+	/**
 	 * Verifies that the wait ends only once every process of its watched and checked commands has exited, also a
 	 * command and a child of it that ignore the request to stop.
 	 */
@@ -1175,23 +1195,38 @@ public final class WaitUntilTest
 			return status;
 		}
 
+		/**
+		 * Asks the process to stop and discards the output that was not read yet, as {@link Process#destroy()} does on
+		 * Linux, where it closes the process's streams.
+		 */
 		@Override
 		public void destroy()
 		{
-			destroyed = true;
-			askedToStop = true;
-			if (ignoresStopRequest || neverExits)
-				return;
-			end();
+			output.close();
+			stop(false);
 		}
 
 		@Override
 		public Process destroyForcibly()
 		{
-			destroyed = true;
-			if (!neverExits)
-				end();
+			output.close();
+			stop(true);
 			return this;
+		}
+
+		/**
+		 * Stops the process and leaves its output readable.
+		 *
+		 * @param forced {@code true} for a forced stop, which the process cannot ignore
+		 */
+		private void stop(boolean forced)
+		{
+			destroyed = true;
+			if (!forced)
+				askedToStop = true;
+			if (neverExits || ignoresStopRequest && !forced)
+				return;
+			end();
 		}
 
 		/**
@@ -1230,7 +1265,8 @@ public final class WaitUntilTest
 		@Override
 		public ProcessHandle toHandle()
 		{
-			return new FakeProcessHandle(1, "1", !exit.isDone(), startedProcesses.toArray(FakeProcessHandle[]::new));
+			return new FakeProcessHandle(1, "1", !exit.isDone(), startedProcesses.toArray(FakeProcessHandle[]::new)).
+				stoppedBy(this::stop);
 		}
 
 		/**
@@ -1331,8 +1367,7 @@ public final class WaitUntilTest
 			{
 				if (closed)
 					throw new IOException("Stream closed");
-				if (outputUnread)
-					process.awaitDestroyed();
+				awaitReadable();
 				return bytes.read();
 			}
 
@@ -1341,9 +1376,21 @@ public final class WaitUntilTest
 			{
 				if (closed)
 					throw new IOException("Stream closed");
+				awaitReadable();
+				return bytes.read(buffer, offset, length);
+			}
+
+			/**
+			 * Waits until a delayed read may take the output.
+			 *
+			 * @throws IOException if the endpoint was closed meanwhile, which loses the unread output
+			 */
+			private void awaitReadable() throws IOException
+			{
 				if (outputUnread)
 					process.awaitDestroyed();
-				return bytes.read(buffer, offset, length);
+				if (closed)
+					throw new IOException("Stream closed");
 			}
 
 			@Override

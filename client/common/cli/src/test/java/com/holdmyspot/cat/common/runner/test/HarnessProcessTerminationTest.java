@@ -2,19 +2,31 @@ package com.holdmyspot.cat.common.runner.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.Pause;
+import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.runner.HarnessProcessTermination;
+import com.holdmyspot.cat.common.test.ChildJvm;
 import com.holdmyspot.cat.common.test.ExpiredExit;
 import com.holdmyspot.cat.common.test.FakeProcessHandle;
+import com.holdmyspot.cat.common.test.WaitUntilCommandProcess;
 import org.testng.annotations.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+
 /**
- * Tests that a terminated nested session's process tree stops without starting processes.
+ * Tests that a terminated nested session's process tree stops, using fake processes, and that the output of a real
+ * child process stays readable after the stops that promise it.
  */
 public final class HarnessProcessTerminationTest
 {
@@ -145,6 +157,84 @@ public final class HarnessProcessTerminationTest
 		requireThat(parent.isAlive(), "parent.alive").isFalse();
 		requireThat(child.isAlive(), "child.alive").isFalse();
 		requireThat(grandchild.isAlive(), "grandchild.alive").isFalse();
+	}
+
+	/**
+	 * Verifies that a real child process that is asked to stop leaves the output that nothing has read yet readable.
+	 *
+	 * @throws IOException          if the child cannot start, print or stop
+	 * @throws InterruptedException if the thread is interrupted
+	 */
+	@Test
+	public void terminateKeepsUnreadOutput() throws IOException, InterruptedException
+	{
+		verifyUnreadOutputSurvives(HarnessProcessTermination::terminateKeepingOutput);
+	}
+
+	/**
+	 * Verifies that a real child process that is stopped forcibly leaves the output that nothing has read yet readable.
+	 *
+	 * @throws IOException          if the child cannot start, print or stop
+	 * @throws InterruptedException if the thread is interrupted
+	 */
+	@Test
+	public void terminateForciblyKeepsUnreadOutput() throws IOException, InterruptedException
+	{
+		verifyUnreadOutputSurvives(HarnessProcessTermination::terminateForciblyKeepingOutput);
+	}
+
+	/**
+	 * Starts a child JVM, waits until its output is waiting to be read, stops it and then reads that output.
+	 *
+	 * @param termination stops the child
+	 * @throws IOException          if the child cannot start, print or stop
+	 * @throws InterruptedException if the thread is interrupted
+	 */
+	private static void verifyUnreadOutputSurvives(Termination termination) throws IOException, InterruptedException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("stop-keeps-output-")).toAbsolutePath();
+			// The child prints its line and then waits for a file that is never created
+			List<String> command = ChildJvm.command(List.of("-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC",
+				"-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"), "-Duser.home="), WaitUntilCommandProcess.class,
+				directory.resolve("completion").toString(), "", "", "0");
+			try (Process child = new ProcessBuilder(command).redirectErrorStream(true).start())
+			{
+				try
+				{
+					Pause poll = Yielding.waiting().every(Duration.ofMillis(5));
+					long limit = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+					while (child.getInputStream().available() == 0 && System.nanoTime() < limit)
+						poll.pause();
+
+					termination.stop(child, "child");
+
+					requireThat(new String(child.getInputStream().readAllBytes(), UTF_8), "output").
+						contains(WaitUntilCommandProcess.READY);
+				}
+				finally
+				{
+					child.destroyForcibly();
+				}
+			}
+		}
+	}
+
+	/**
+	 * Stops a process tree.
+	 */
+	@FunctionalInterface
+	private interface Termination
+	{
+		/**
+		 * Stops a process tree.
+		 *
+		 * @param process the process whose tree is stopped
+		 * @param name    what the process is, for diagnostics
+		 * @throws IOException if the tree cannot be stopped
+		 */
+		void stop(Process process, String name) throws IOException;
 	}
 
 	/**

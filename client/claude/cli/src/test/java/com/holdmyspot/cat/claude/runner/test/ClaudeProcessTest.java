@@ -1284,6 +1284,32 @@ public final class ClaudeProcessTest
 	}
 
 	/**
+	 * Verifies that the output that Claude printed before the runner stopped it, and that the runner had not read yet,
+	 * is part of the failed turn's output and decides whether a Bash result followed the report.
+	 *
+	 * @throws IOException if the recording cannot be read or the process cannot be closed
+	 */
+	@Test(timeOut = 10_000)
+	public void keepsUnreadOutputAtSandboxStartReport() throws IOException
+	{
+		FakeHarnessCli claude = new FakeHarnessCli(_ ->
+		{
+		});
+		List<String> lines = recorded("sandbox-start", "bridge-sockets-report-stopped.jsonl");
+		try (ClaudeProcess process = new ClaudeProcess(new TestHarnessRunnerScope(), claude))
+		{
+			claude.emit(STATE_RUNNING);
+			claude.emit(lines.toArray(String[]::new));
+			claude.leaveUnread("unread-line");
+
+			TerminalHarnessTurnFailure failure = expectThrows(TerminalHarnessTurnFailure.class,
+				() -> process.sendTurn("Run four commands."));
+
+			requireThat(failure.result().standardOutput(), "standardOutput").contains("unread-line");
+		}
+	}
+
+	/**
 	 * Verifies that a turn of a session whose sandbox started ends as before: the recorded session runs four Bash
 	 * commands inside Claude Code's sandbox, and the runner neither stops it nor reports a failure.
 	 *

@@ -11,6 +11,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.LongFunction;
 import java.util.stream.Stream;
 
@@ -76,6 +77,11 @@ public final class FakeProcessHandle implements ProcessHandle, ProcessHandle.Inf
 	 * Indicates whether the terminator asked this process to stop, without distinguishing the stopping mechanism.
 	 */
 	private volatile boolean stopRequested;
+
+	/**
+	 * Receives the stop operations instead of this handle's own lifecycle, or null when there is no such owner.
+	 */
+	private volatile Consumer<Boolean> owner;
 
 	/**
 	 * Creates a process with controlled identity and lifecycle inputs.
@@ -166,6 +172,20 @@ public final class FakeProcessHandle implements ProcessHandle, ProcessHandle.Inf
 	}
 
 	/**
+	 * Makes this handle pass each stop operation to the fake process that it belongs to, which then decides how it ends.
+	 *
+	 * @param owner receives {@code true} for a forced stop and {@code false} for a request to stop
+	 * @return this
+	 * @throws NullPointerException if {@code owner} is null
+	 */
+	public FakeProcessHandle stoppedBy(Consumer<Boolean> owner)
+	{
+		requireThat(owner, "owner").isNotNull();
+		this.owner = owner;
+		return this;
+	}
+
+	/**
 	 * Indicates whether termination of this process was requested.
 	 *
 	 * @return true if either termination operation was invoked
@@ -232,6 +252,12 @@ public final class FakeProcessHandle implements ProcessHandle, ProcessHandle.Inf
 	private boolean stop(boolean forced)
 	{
 		stopRequested = true;
+		Consumer<Boolean> delegate = owner;
+		if (delegate != null)
+		{
+			delegate.accept(forced);
+			return true;
+		}
 		FakeProcessHandle child = startedWhenStopped.getAndSet(null);
 		if (child != null)
 			children.add(child);

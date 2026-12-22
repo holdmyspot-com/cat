@@ -106,6 +106,16 @@ final class ClaudeDouble
 	}
 
 	/**
+	 * Returns the lines added so far, for a test that supplies the program's output without running the double.
+	 *
+	 * @return the lines
+	 */
+	List<String> lines()
+	{
+		return List.copyOf(lines);
+	}
+
+	/**
 	 * Adds the line that ends a turn.
 	 *
 	 * @param text the turn's last text
