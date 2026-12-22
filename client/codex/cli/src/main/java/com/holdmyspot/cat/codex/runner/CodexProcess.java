@@ -52,6 +52,23 @@ public final class CodexProcess implements HarnessProcess
 	 * The most lines that a failed hook inspection names among the lines that Codex sent in place of an answer.
 	 */
 	private static final int MAXIMUM_NAMED_LINES = 20;
+	/**
+	 * Reads {@link System#nanoTime()} and waits in real time.
+	 */
+	private static final CodexProcessTimer SYSTEM_TIMER = new CodexProcessTimer()
+	{
+		@Override
+		public long nanoTime()
+		{
+			return System.nanoTime();
+		}
+
+		@Override
+		public <E> E poll(BlockingQueue<E> queue, Duration timeout) throws InterruptedException
+		{
+			return queue.poll(timeout.toNanos(), TimeUnit.NANOSECONDS);
+		}
+	};
 	private final Process process;
 	private final HarnessRunnerScope scope;
 	private final OutputStreamWriter input;
@@ -331,11 +348,31 @@ public final class CodexProcess implements HarnessProcess
 	 */
 	public JsonNode inspectHooks(Path workingDirectory, Duration deadline) throws IOException
 	{
+		return inspectHooks(workingDirectory, deadline, SYSTEM_TIMER);
+	}
+
+	/**
+	 * Initializes a fresh app-server and returns its native hook state without starting or resuming a thread, as
+	 * {@link #inspectHooks(Path, Duration)} does, measuring the deadline through a timer. When the app-server has not
+	 * answered both the handshake and the hook request by the time that the timer reports the deadline as passed, this
+	 * method stops it.
+	 *
+	 * @param workingDirectory the absolute project directory to inspect
+	 * @param deadline         how long the handshake and the hook request may take together
+	 * @param timer            measures the deadline, and waits for Codex's output
+	 * @return the app-server's unmodified {@code hooks/list} result object
+	 * @throws NullPointerException     if any argument is null
+	 * @throws IllegalArgumentException if the working directory is relative
+	 * @throws IOException              if startup fails, Codex refuses to list hooks or Codex does not answer in time
+	 */
+	public JsonNode inspectHooks(Path workingDirectory, Duration deadline, CodexProcessTimer timer) throws IOException
+	{
 		requireThat(workingDirectory, "workingDirectory").isNotNull();
 		requireThat(deadline, "deadline").isNotNull();
+		requireThat(timer, "timer").isNotNull();
 		if (!workingDirectory.isAbsolute())
 			throw new IllegalArgumentException("workingDirectory must be absolute");
-		Deadline end = new Deadline(System.nanoTime() + deadline.toNanos());
+		Deadline end = new Deadline(timer, timer.nanoTime() + deadline.toNanos());
 		synchronized (input)
 		{
 			String awaited = "initialize";
@@ -614,7 +651,7 @@ public final class CodexProcess implements HarnessProcess
 				next = output.take();
 			else
 			{
-				next = output.poll(deadline.remainingNanos(), TimeUnit.NANOSECONDS);
+				next = deadline.poll(output);
 				if (next == null)
 					throw new DeadlineExceeded();
 			}
@@ -1035,18 +1072,22 @@ public final class CodexProcess implements HarnessProcess
 	/**
 	 * The time by which a request must be answered.
 	 *
-	 * @param endNanos the end, as a reading of {@link System#nanoTime()}
+	 * @param timer    measures the time, and waits within it
+	 * @param endNanos the end, as a reading of {@link CodexProcessTimer#nanoTime()}
 	 */
-	private record Deadline(long endNanos)
+	private record Deadline(CodexProcessTimer timer, long endNanos)
 	{
 		/**
-		 * Returns the time left.
+		 * Waits until a queue has an element or this deadline passes.
 		 *
-		 * @return the time left in nanoseconds, or zero once the deadline has passed
+		 * @param <E>   the type of the queue's elements
+		 * @param queue the queue
+		 * @return the queue's head, which this method removes, or {@code null} if the deadline passed first
+		 * @throws InterruptedException if the thread is interrupted while it waits
 		 */
-		private long remainingNanos()
+		private <E> E poll(BlockingQueue<E> queue) throws InterruptedException
 		{
-			return Math.max(0, endNanos - System.nanoTime());
+			return timer.poll(queue, Duration.ofNanos(Math.max(0, endNanos - timer.nanoTime())));
 		}
 	}
 

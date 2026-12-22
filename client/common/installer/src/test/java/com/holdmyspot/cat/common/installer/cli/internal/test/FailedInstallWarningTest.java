@@ -236,7 +236,7 @@ public final class FailedInstallWarningTest
 							return ReleaseStatusAnswer.answer(builder.command()).orElseThrow();
 						return new ExitedProgram(new CommandResult(126,
 							"{\"result\":\"failed\",\"message\":\"The release cannot start.\"}\n"));
-					}), stdout, stderr);
+					}), () -> false, stdout, stderr);
 				status = invocation.run(line.toArray(String[]::new));
 			}
 			return new Run(status, output.toString(UTF_8));

@@ -2030,7 +2030,7 @@ public final class InvocationTest
 					if (checked.isPresent())
 						return checked.get();
 					throw new AssertionError("Started " + builder.command());
-				}), stdout, stderr);
+				}), () -> false, stdout, stderr);
 			status = invocation.run(command.toArray(String[]::new));
 		}
 		return new Run(status, output.toString(UTF_8), diagnostics.toString(UTF_8));

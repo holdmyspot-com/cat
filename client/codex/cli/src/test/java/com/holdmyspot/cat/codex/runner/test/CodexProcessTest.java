@@ -5,6 +5,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.codex.runner.CodexProcess;
+import com.holdmyspot.cat.codex.runner.CodexProcessTimer;
 import com.holdmyspot.cat.codex.runner.CodexRunner;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.HarnessProcessResult;
@@ -24,6 +25,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -570,7 +572,8 @@ public final class CodexProcessTest
 	/**
 	 * When Codex does not list hooks by the deadline, the failure reports what Codex printed on its standard error and
 	 * each line that it sent in place of an answer, so that the cause can be found without repeating the inspection. The
-	 * standard-error text and the request are controlled inputs, and the client does not answer the request.
+	 * standard-error text and the request are controlled inputs, and the client does not answer the request. The deadline
+	 * passes once the client has read that request, however long reading Codex's output takes.
 	 *
 	 * @throws IOException if the test process cannot close
 	 */
@@ -582,8 +585,8 @@ public final class CodexProcessTest
 			"Read-only file system (os error 30)");
 		try (CodexProcess process = new CodexProcess(server.process, new TestHarnessRunnerScope(), false, null))
 		{
-			IOException failure = expectThrows(IOException.class,
-				() -> process.inspectHooks(PROJECT, Duration.ofMillis(200)));
+			IOException failure = expectThrows(IOException.class, () -> process.inspectHooks(PROJECT,
+				Duration.ofMillis(200), new ExpiringAfter("account/chatgptAuthTokens/refresh")));
 
 			requireThat(failure.getMessage(), "message").contains("Read-only file system (os error 30)");
 			requireThat(failure.getMessage(), "message").contains("account/chatgptAuthTokens/refresh");
@@ -977,6 +980,47 @@ public final class CodexProcessTest
 		@Override
 		public void destroy()
 		{
+		}
+	}
+
+	/**
+	 * A timer whose time stands still until a selected line of Codex's output is handed out, after which every deadline
+	 * has passed.
+	 */
+	private static final class ExpiringAfter implements CodexProcessTimer
+	{
+		/**
+		 * The longest wait for a line, which only a line that never arrives reaches.
+		 */
+		private static final Duration LINE_LIMIT = Duration.ofSeconds(5);
+		private final String lastLine;
+		private boolean expired;
+
+		/**
+		 * Creates a timer.
+		 *
+		 * @param lastLine a part of the line after which the deadline passes
+		 */
+		private ExpiringAfter(String lastLine)
+		{
+			this.lastLine = lastLine;
+		}
+
+		@Override
+		public long nanoTime()
+		{
+			return 0;
+		}
+
+		@Override
+		public <E> E poll(BlockingQueue<E> queue, Duration timeout) throws InterruptedException
+		{
+			if (expired)
+				return null;
+			E next = queue.poll(LINE_LIMIT.toNanos(), TimeUnit.NANOSECONDS);
+			// An entry of the queue holds its line, which its text therefore contains
+			expired = String.valueOf(next).contains(lastLine);
+			return next;
 		}
 	}
 

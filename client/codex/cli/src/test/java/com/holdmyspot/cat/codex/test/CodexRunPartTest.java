@@ -362,7 +362,7 @@ public final class CodexRunPartTest
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path temporary = cleanup.add(Files.createTempDirectory("run-part-test-"));
+			Path temporary = cleanup.add(Files.createTempDirectory("run-part-test-")).toRealPath();
 			Path folder = Files.createDirectories(temporary.resolve("folder"));
 
 			Call call = runPart(script("pwd", "(Get-Location).Path"), false, folder, Map.of("TMPDIR",
@@ -718,7 +718,7 @@ public final class CodexRunPartTest
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path temporary = cleanup.add(Files.createTempDirectory("run-part-test-")).toAbsolutePath();
+			Path temporary = cleanup.add(Files.createTempDirectory("run-part-test-")).toRealPath();
 			Path file = Files.writeString(temporary.resolve("file"), "");
 			Path folder = Files.createDirectories(temporary.resolve("folder"));
 			String path = Path.of("/usr/bin").toAbsolutePath() + File.pathSeparator + Path.of("/bin").toAbsolutePath();

@@ -22,10 +22,12 @@ import java.util.Optional;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -67,7 +69,14 @@ public final class WaitUntil
 			@Override
 			public WaitUntil create(CommandStarter starter, WaitUntilTimer timer, PrintStream output, PrintStream error)
 			{
-				return new WaitUntil(starter, timer, output, error);
+				return new WaitUntil(starter, timer, Thread::startVirtualThread, output, error);
+			}
+
+			@Override
+			public WaitUntil create(CommandStarter starter, WaitUntilTimer timer, Executor waitExecutor,
+				PrintStream output, PrintStream error)
+			{
+				return new WaitUntil(starter, timer, waitExecutor, output, error);
 			}
 
 			@Override
@@ -152,6 +161,10 @@ public final class WaitUntil
 
 	private final CommandStarter starter;
 	private final WaitUntilTimer timer;
+	/**
+	 * Runs the waits for the commands that are being stopped to exit.
+	 */
+	private final Executor waitExecutor;
 	private final PrintStream output;
 	private final PrintStream error;
 	/**
@@ -177,26 +190,30 @@ public final class WaitUntil
 	 */
 	public WaitUntil(CommandStarter starter, PrintStream output, PrintStream error)
 	{
-		this(starter, SYSTEM_TIMER, output, error);
+		this(starter, SYSTEM_TIMER, Thread::startVirtualThread, output, error);
 	}
 
 	/**
-	 * Creates a wait that measures time through a timer.
+	 * Creates a wait that measures time through a timer and runs its waits for stopped commands on an executor.
 	 *
-	 * @param starter starts the commands
-	 * @param timer   measures the deadline and the intervals, and waits for runs to end
-	 * @param output  receives the outcome
-	 * @param error   receives usage errors
+	 * @param starter      starts the commands
+	 * @param timer        measures the deadline and the intervals, and waits for runs to end
+	 * @param waitExecutor runs the waits for commands to exit
+	 * @param output       receives the outcome
+	 * @param error        receives usage errors
 	 * @throws NullPointerException if any argument is null
 	 */
-	private WaitUntil(CommandStarter starter, WaitUntilTimer timer, PrintStream output, PrintStream error)
+	private WaitUntil(CommandStarter starter, WaitUntilTimer timer, Executor waitExecutor, PrintStream output,
+		PrintStream error)
 	{
 		requireThat(starter, "starter").isNotNull();
 		requireThat(timer, "timer").isNotNull();
+		requireThat(waitExecutor, "waitExecutor").isNotNull();
 		requireThat(output, "output").isNotNull();
 		requireThat(error, "error").isNotNull();
 		this.starter = starter;
 		this.timer = timer;
+		this.waitExecutor = waitExecutor;
 		this.output = output;
 		this.error = error;
 	}
@@ -519,16 +536,17 @@ public final class WaitUntil
 		}
 		// Every command is asked before any is waited for, so that a caller that is killed during a wait leaves none
 		// unasked. The waits then overlap, so that commands that ignore the request do not add up their time limits.
-		List<CompletableFuture<Boolean>> stops = new ArrayList<>();
+		List<Supplier<Boolean>> waits = new ArrayList<>();
 		for (Command command : started)
 		{
 			Run run = command.run;
 			if (run == null)
 				continue;
 			run.requestStop();
-			stops.add(CompletableFuture.supplyAsync(() -> run.awaitStop(command.text, error),
-				Thread::startVirtualThread));
+			waits.add(() -> run.awaitStop(command.text, error));
 		}
+		List<CompletableFuture<Boolean>> stops = waits.stream().
+			map(wait -> CompletableFuture.supplyAsync(wait, waitExecutor)).toList();
 		boolean exited = true;
 		for (CompletableFuture<Boolean> stop : stops)
 		{

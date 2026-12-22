@@ -11,6 +11,7 @@ import com.holdmyspot.cat.common.Waiting;
 import com.holdmyspot.cat.common.WritabilityProbe;
 import com.holdmyspot.cat.common.WriteProbeCleanup;
 import com.holdmyspot.cat.common.WriteProbeResult;
+import com.holdmyspot.cat.common.runner.HarnessProcessTermination;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -44,8 +45,8 @@ import tools.jackson.databind.json.JsonMapper;
  * that it ran the command, or that a folder is writable, settles nothing.
  * <p>
  * A folder is settled only by the output of the exact command that this class asks for. When Claude Code does not
- * start, does not end, does not call Bash, calls it with another command, or gets an error or an output that is not the
- * command's, every folder stays untested and the answer names the cause.
+ * start, does not end, cannot be stopped, does not call Bash, calls it with another command, or gets an error or an
+ * output that is not the command's, every folder stays untested and the answer names the cause.
  * <p>
  * Run it outside the sandbox, as the request server does: it starts a program that may not start inside one, and it
  * deletes the files that the command could not delete from inside.
@@ -300,13 +301,29 @@ public final class ClaudeWriteProbe implements WritabilityProbe
 		catch (InterruptedException _)
 		{
 			Thread.currentThread().interrupt();
-			stop(process);
+			try
+			{
+				HarnessProcessTermination.terminateForcibly(process, "Claude Code");
+			}
+			catch (IOException _)
+			{
+				// The interruption is why the test has no result, whether or not Claude Code stopped
+			}
 			return Outcome.failed("the test was interrupted");
 		}
 		// Once the Bash call has returned, nothing else that Claude Code does matters: stop it and keep the cost down. A
 		// program that has ended is left alone, because stopping a process discards the output that is not yet read
 		if (process.isAlive())
-			stop(process);
+		{
+			try
+			{
+				HarnessProcessTermination.terminateForcibly(process, "Claude Code");
+			}
+			catch (IOException e)
+			{
+				return Outcome.failed("could not stop Claude Code: " + e.getMessage());
+			}
+		}
 		try
 		{
 			reader.join(OUTPUT_TIMEOUT);
@@ -392,17 +409,6 @@ public final class ClaudeWriteProbe implements WritabilityProbe
 		{
 			// The program ended or was stopped; what it printed before that is all that there is
 		}
-	}
-
-	/**
-	 * Stops the program and what it started.
-	 *
-	 * @param process the program's process
-	 */
-	private static void stop(Process process)
-	{
-		process.descendants().forEach(ProcessHandle::destroyForcibly);
-		process.destroyForcibly();
 	}
 
 	/**

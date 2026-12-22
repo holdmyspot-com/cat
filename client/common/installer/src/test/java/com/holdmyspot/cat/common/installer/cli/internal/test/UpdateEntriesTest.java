@@ -1682,7 +1682,7 @@ public final class UpdateEntriesTest
 					terminal, command ->
 				{
 					throw new AssertionError("Started " + command);
-				}, source::open, installers, stdout, stderr);
+				}, source::open, installers, () -> false, stdout, stderr);
 				status = invocation.run(line.toArray(String[]::new));
 			}
 			return new Run(status, output.toString(UTF_8), diagnostics.toString(UTF_8));

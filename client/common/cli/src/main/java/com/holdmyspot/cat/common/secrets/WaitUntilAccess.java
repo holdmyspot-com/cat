@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.WaitUntil.CommandStarter;
 import java.io.PrintStream;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.Executor;
 import java.util.function.Function;
 
 /**
@@ -25,6 +26,22 @@ public interface WaitUntilAccess
 	 * @throws NullPointerException if any argument is null
 	 */
 	WaitUntil create(CommandStarter starter, WaitUntilTimer timer, PrintStream output, PrintStream error);
+
+	/**
+	 * Creates a wait as {@link #create(CommandStarter, WaitUntilTimer, PrintStream, PrintStream)} does, which runs its
+	 * waits for stopped commands to exit on an executor instead of on new virtual threads, so that a test decides when
+	 * each of those waits runs.
+	 *
+	 * @param starter      starts the commands
+	 * @param timer        measures the deadline and the intervals, and waits for runs to end
+	 * @param waitExecutor runs the waits for commands to exit
+	 * @param output       receives the outcome
+	 * @param error        receives usage errors
+	 * @return the wait
+	 * @throws NullPointerException if any argument is null
+	 */
+	WaitUntil create(CommandStarter starter, WaitUntilTimer timer, Executor waitExecutor, PrintStream output,
+		PrintStream error);
 
 	/**
 	 * Returns the timer of a wait that {@link WaitUntil#WaitUntil(CommandStarter, PrintStream, PrintStream)} creates,

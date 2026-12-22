@@ -237,7 +237,11 @@ public final class WaitUntilTest
 			starter.add("web", web);
 			starter.add("db", db);
 			starter.add("api", FakeProcess.exits(0, "deployed"));
-			run(starter, "--deadline", "5s", "--watch", "web", "--watch", "db", "--check", "api");
+			// Each wait runs where it is submitted, so one submitted before the next command is asked runs before it
+			WaitUntilSecrets.getWaitUntilAccess().create(starter, starter.timer, Runnable::run,
+				new PrintStream(OutputStream.nullOutputStream(), true, UTF_8),
+				new PrintStream(OutputStream.nullOutputStream(), true, UTF_8)).
+				run(List.of("--deadline", "5s", "--watch", "web", "--watch", "db", "--check", "api"));
 
 			requireThat(List.copyOf(otherAsked), "otherAsked").isEqualTo(List.of(true, true));
 		}
