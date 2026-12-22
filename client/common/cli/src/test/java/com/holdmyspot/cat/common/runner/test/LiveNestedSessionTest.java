@@ -19,6 +19,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.testng.annotations.Test;
 
@@ -150,6 +152,38 @@ public final class LiveNestedSessionTest
 				// Lets the process be closed again when the test releases it
 				Files.delete(copies);
 			}
+		}
+	}
+
+	/**
+	 * Verifies that a turn which has not started when the session closes does not run, since the session's lock and
+	 * services are released.
+	 *
+	 * @throws IOException if a fixture cannot be created or the session cannot be closed
+	 */
+	@Test
+	public void closedSessionRunsNoTurn() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories();
+			ScriptedProcess process = new ScriptedProcess(List.of(), new ArrayList<>()))
+		{
+			NestedSession nestedSession = new NestedSession("harness", "session-1",
+				cleanup.add(Files.createTempDirectory("cat-session-")));
+			AtomicBoolean ran = new AtomicBoolean();
+			FutureTask<Void> turn;
+			try (LiveNestedSession session = new LiveNestedSession(nestedSession, process, new TestHarnessRunnerScope()))
+			{
+				turn = new FutureTask<>(session.duringTurn(() ->
+				{
+					ran.set(true);
+					return null;
+				}));
+			}
+
+			// The turn's thread gets to run only now
+			turn.run();
+
+			requireThat(ran.get(), "ran").isFalse();
 		}
 	}
 

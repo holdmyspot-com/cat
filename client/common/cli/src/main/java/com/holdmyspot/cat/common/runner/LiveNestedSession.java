@@ -6,6 +6,7 @@ import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Optional;
+import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
@@ -30,7 +31,7 @@ public final class LiveNestedSession implements AutoCloseable
 	private final ParentPolicy ownerPolicy;
 	private final AtomicBoolean closed = new AtomicBoolean();
 	/**
-	 * Held while a turn runs.
+	 * Held while a turn runs, including what its caller does with the result.
 	 */
 	private final Lock turnLock = new ReentrantLock();
 
@@ -119,6 +120,33 @@ public final class LiveNestedSession implements AutoCloseable
 	public void prepareTurn()
 	{
 		process.prepareTurn();
+	}
+
+	/**
+	 * Returns a task that runs a turn which {@link #close()} waits for, including what the turn does with the session
+	 * after the harness has replied. A task that runs only after the session is closed does nothing.
+	 *
+	 * @param turn sends the turn and uses its result
+	 * @return the task
+	 * @throws NullPointerException if {@code turn} is null
+	 */
+	public Callable<Void> duringTurn(Callable<Void> turn)
+	{
+		requireThat(turn, "turn").isNotNull();
+		return () ->
+		{
+			turnLock.lock();
+			try
+			{
+				if (closed.get())
+					return null;
+				return turn.call();
+			}
+			finally
+			{
+				turnLock.unlock();
+			}
+		};
 	}
 
 	/**
@@ -277,7 +305,8 @@ public final class LiveNestedSession implements AutoCloseable
 	/**
 	 * Gracefully completes the live harness process. A turn that is still running does not delay this: the process is
 	 * closed while the turn runs, which ends the turn, if necessary by stopping the process. The session's lock and
-	 * services are released once the turn has returned, also when closing the process fails.
+	 * services are released once the turn has returned, including a task from {@link #duringTurn(Callable)}, also when
+	 * closing the process fails.
 	 *
 	 * @throws IOException if process shutdown fails
 	 */

@@ -281,7 +281,7 @@ public final class HarnessRunnerBridge
 								// yet sent it to the harness
 								session.prepareTurn();
 								client.startTurn();
-								activeTurn = new FutureTask<>(() ->
+								activeTurn = new FutureTask<>(session.duringTurn(() ->
 								{
 									try
 									{
@@ -391,7 +391,7 @@ public final class HarnessRunnerBridge
 									{
 										client.endTurn();
 									}
-								});
+								}));
 								activeTurnThread = Thread.ofPlatform().start(activeTurn);
 								activeTurnStarted = turnStarted;
 								activeTurnInterrupted = turnInterrupted;

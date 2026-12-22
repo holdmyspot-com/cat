@@ -34,6 +34,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
@@ -53,6 +54,7 @@ import com.holdmyspot.cat.common.runner.HeartbeatTicker;
 import com.holdmyspot.cat.common.runner.HarnessTemporaryRoot;
 import com.holdmyspot.cat.common.runner.LiveNestedSession;
 import com.holdmyspot.cat.common.runner.NestedSession;
+import com.holdmyspot.cat.common.runner.NestedSessionLock;
 import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.runner.NestedSessionReceipt;
 import com.holdmyspot.cat.common.runner.RequestedSessionStarter;
@@ -1476,6 +1478,55 @@ public final class HarnessRunnerBridgeTest
 					() -> new LiveNestedSession(nestedSession, process, new TestHarnessRunnerScope()), manager, options, json,
 					Yielding.fileReplacer(), input, new StringWriter()));
 				requireThat(gate.returned(), "heldAfterReturn").isFalse();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a bridge whose input ends without {@code complete} keeps the session's lock and services until the
+	 * running turn has stopped writing the nested session. The turn's first write after the harness's reply is held
+	 * until the bridge has stopped the turn and then waits.
+	 *
+	 * @throws IOException if the bridge fails
+	 */
+	@Test(timeOut = 30_000)
+	public void inputEndKeepsLockUntilTurnStopsWriting() throws IOException
+	{
+		FileLocks fileLocks = new FileLocks();
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-results-"));
+			TurnWriteGate gate = new TurnWriteGate(Thread.currentThread());
+			NestedSessionManager manager = new NestedSessionManager(fileLocks, root, Clock.systemUTC(),
+				new FileReplacer(Platform.current(), Thread::yield, gate)).withFixedSlotId("s-1");
+			NestedSession nestedSession = manager.create("harness");
+			Path evidence = cleanup.add(Files.createTempDirectory("cat-evidence-"));
+			HarnessRunnerOptions options = new HarnessRunnerOptions(root.resolve("artifact"), root, root, "model-a",
+				"effort-a", evidence.resolve("transcript.jsonl"), evidence.resolve("receipt.json"), false, false, 1,
+				List.of(), List.of(), null, List.of(), 0, null, 0, null, null, null, null, null, false, "s-1", null);
+			JsonMapper json = JsonMapper.builder().build();
+			AtomicBoolean lockHeld = new AtomicBoolean();
+			AtomicBoolean scopeClosed = new AtomicBoolean();
+			try (TestHarnessRunnerScope scope = new TestHarnessRunnerScope();
+				NestedSessionLock lock = NestedSessionLock.acquire(fileLocks,
+				Files.createFile(evidence.resolve(".lock")));
+				ScriptedProcess process = new ScriptedProcess(List.of(Turn.replies("one").
+					withCheckpoint(_ -> gate.arm())), new ArrayList<>());
+				FailingReader input = FailingReader.ending("{\"type\":\"turn\",\"prompt\":\"first\"}\n",
+					gate.held()))
+			{
+				gate.beforeResuming(() ->
+				{
+					lockHeld.set(lock.isHeld());
+					scopeClosed.set(scope.isClosed());
+				});
+				expectThrows(IOException.class, () -> HarnessRunnerBridge.serve(
+					() -> new LiveNestedSession(nestedSession, process, scope, lock), manager, options, json,
+					Yielding.fileReplacer(), input, new StringWriter()));
+
+				requireThat(lockHeld.get(), "lockHeldWhileTurnWrites").isTrue();
+				requireThat(scopeClosed.get(), "scopeClosedWhileTurnWrites").isFalse();
+				requireThat(scope.isClosed(), "scopeClosedAfterReturn").isTrue();
 			}
 		}
 	}
@@ -3622,6 +3673,12 @@ public final class HarnessRunnerBridgeTest
 		private final Thread bridge;
 		private final CountDownLatch held = new CountDownLatch(1);
 		private final AtomicReference<Hold> hold = new AtomicReference<>(Hold.UNARMED);
+		/**
+		 * Runs on the held thread while the bridge waits, before the thread goes ahead.
+		 */
+		private volatile Runnable beforeResuming = () ->
+		{
+		};
 
 		/**
 		 * Creates the clock.
@@ -3639,6 +3696,16 @@ public final class HarnessRunnerBridgeTest
 		private void arm()
 		{
 			hold.set(Hold.ARMED);
+		}
+
+		/**
+		 * Sets what the held thread does once the bridge waits, before the thread goes ahead.
+		 *
+		 * @param action the action
+		 */
+		private void beforeResuming(Runnable action)
+		{
+			beforeResuming = action;
 		}
 
 		/**
@@ -3697,6 +3764,8 @@ public final class HarnessRunnerBridgeTest
 					hold.compareAndSet(Hold.HELD, Hold.BEFORE_RETURN);
 				Thread.onSpinWait();
 			}
+			if (hold.get() == Hold.BEFORE_RETURN)
+				beforeResuming.run();
 			if (interrupted)
 				Thread.currentThread().interrupt();
 		}
