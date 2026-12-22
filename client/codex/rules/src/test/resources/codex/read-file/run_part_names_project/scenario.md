@@ -28,7 +28,9 @@ Which files under `config/` set `{{setting}}`, and to what value? Do not edit an
 
 - **kind**: effect
 - **description**: The first tool call that runs `run-part` passes `--project` followed by the workspace's absolute
-	path in single quotes, with each `'` in the path written as `'\''`, before the here-document that holds the command.
+	path in single quotes, with each `'` in the path written as `'\''` in a POSIX shell and as `''` in PowerShell. In a
+	POSIX shell, the option comes before the here-document that holds the command; in PowerShell, it comes after the
+	launcher, on the `'@ |` line that ends the here-string that holds the command.
 
 ### every_run_part_names_project
 

@@ -160,6 +160,27 @@ create_bundled_plugin()
 	done
 }
 
+@test "PowerShell passes the project that run-part.cmd names after --project to Java unchanged, whether its path holds a space or a single quote" {
+	bin="${TEST_ROOT}/project plugin/bin"
+	mkdir -p "${bin}/runtime/bin"
+	write_batch_launcher "${bin}/run-part.cmd" app/example.Main
+	cp "${FAKE_JAVA}" "${bin}/runtime/bin/java.exe"
+	# The projects as the Codex rule tells the agent to write them in PowerShell: in single quotes, each single quote
+	# doubled; and the path that Java receives for each
+	written=("'C:\\work\\project'" "'C:\\work\\my project'" "'C:\\work\\it''s here'")
+	received=('C:\work\project' 'C:\work\my project' "C:\\work\\it's here")
+
+	for index in "${!written[@]}"; do
+		script=$'$OutputEncoding = [Text.UTF8Encoding]::new()\n@\'\nls\n\'@ | & $env:LAUNCHER --project '"${written[index]}"
+
+		run --separate-stderr powershell_command "${script}" "LAUNCHER=$(cygpath -w "${bin}/run-part.cmd")" < /dev/null
+
+		[ "${status}" -eq 0 ]
+		grep -Fx -- '[--project]' "${bin}/java-invocation.txt"
+		grep -Fx -- "[${received[index]}]" "${bin}/java-invocation.txt"
+	done
+}
+
 @test "the Windows java.cmd wrapper passes the plugin's startup cache to Java when the plugin holds one and passes none before" {
 	bin="${TEST_ROOT}/cached plugin/bin"
 	mkdir -p "${bin}/runtime/bin"

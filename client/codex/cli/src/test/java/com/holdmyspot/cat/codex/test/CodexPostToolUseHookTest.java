@@ -320,6 +320,38 @@ public final class CodexPostToolUseHookTest
 	}
 
 	/**
+	 * Verifies that an uncut last part of a PowerShell {@code run-part} command that names its project with
+	 * {@code --project} deletes the folder of the saved output, whether the launcher's path is quoted or not and
+	 * whether the project's path holds a space or a doubled single quote.
+	 *
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test
+	public void deletesAfterPowerShellRunPartWithProject() throws IOException
+	{
+		String prefix = "$OutputEncoding = [Text.UTF8Encoding]::new()\n@'\nGet-Content notes.md\n'@ | ";
+		// PowerShell commands, written the way the rule tells the agent to quote the project: an unquoted launcher with
+		// a project whose path holds a space, then a quoted launcher whose path holds a space with a project whose
+		// path holds a doubled single quote
+		List<String> commands = List.of(prefix + "& C:\\cat\\bin\\run-part.cmd --project 'C:\\work\\my project'",
+			prefix + "& 'C:\\Program Files\\cat\\bin\\run-part.cmd' --project 'C:\\work\\it''s here'");
+		for (String command : commands)
+		{
+			try (TemporaryDirectories cleanup = new TemporaryDirectories())
+			{
+				Path project = cleanup.add(Files.createTempDirectory("post-tool-use test-"));
+				Path saved = savedOutput(project.resolve(".cat/sessions").resolve(SESSION_ID).resolve("temp"), true);
+
+				HookResult hook = invoke(CommandShell.POWERSHELL, command, lastPart("a", saved), Map.of());
+
+				requireThat(hook.output(), "output").withContext(command, "command").isEmpty();
+				requireThat(hook.error(), "error").withContext(command, "command").isEmpty();
+				requireThat(Files.exists(saved.getParent()), "folderExists").withContext(command, "command").isFalse();
+			}
+		}
+	}
+
+	/**
 	 * Verifies that a result that Codex did not cut passes unchanged.
 	 */
 	@Test

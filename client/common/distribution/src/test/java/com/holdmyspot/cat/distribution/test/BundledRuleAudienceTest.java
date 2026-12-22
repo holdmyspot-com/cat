@@ -307,7 +307,8 @@ public final class BundledRuleAudienceTest
 	/**
 	 * Verifies Codex agents receive the read-file rule at startup, stating the installed plugin's directory, which
 	 * holds the {@code run-part} and {@code read-part} commands it names, while Claude agents, which do not ship those
-	 * commands, do not receive the rule. On Windows, the rule names the batch files that PowerShell runs. Both Codex
+	 * commands, do not receive the rule. On Windows, the rule names the batch files that PowerShell runs. On both
+	 * platforms, the {@code run-part} command names the session's project after {@code --project}. Both Codex
 	 * audiences get the request server's direct launch instruction before the wrapper example.
 	 *
 	 * @throws IOException if the bundled rules cannot be copied, routed, or loaded
@@ -330,7 +331,8 @@ public final class BundledRuleAudienceTest
 				String runPart;
 				Path bin = plugin.toAbsolutePath().normalize().resolve("bin");
 				if (platform.isWindows())
-					runPart = "& " + ShellQuoting.powerShell(bin.resolve("run-part.cmd").toString());
+					runPart = "& " + ShellQuoting.powerShell(bin.resolve("run-part.cmd").toString()) +
+						" --project '${CAT_PROJECT_ROOT}'";
 				else
 					runPart = ShellQuoting.posix(bin.resolve("run-part").toString()) +
 						" --project '${CAT_PROJECT_ROOT}' <<'EOF'";
