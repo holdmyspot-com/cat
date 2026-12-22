@@ -1813,7 +1813,7 @@ public final class IntegrationTest
 	}
 
 	/**
-	 * On Windows the installer reads the machine-wide configuration from the folder that Windows names, so that the
+	 * On Windows the installer reads the machine-wide configuration from the program data folder, so that the
 	 * check of {@code PATH} runs there, and reads no machine-wide managed configuration, which Codex does not read.
 	 *
 	 * @throws IOException if the test directory cannot be used
@@ -1828,7 +1828,8 @@ public final class IntegrationTest
 			Path home = Files.createDirectories(userHome.resolve(".codex"));
 			Path work = Files.createDirectories(userHome.resolve("work"));
 			Path programData = userHome.resolve("ProgramData");
-			CodexSystemFolder windows = CodexSystemFolder.of(Platform.WINDOWS_X64, () -> programData,
+			CodexSystemFolder windows = CodexSystemFolder.of(Platform.WINDOWS_X64,
+				Map.of("ProgramData", programData.toString()),
 				(key, name) -> Optional.empty());
 			Path machineTools = userHome.resolve("machine-tools");
 			Path managedTools = userHome.resolve("managed-tools");

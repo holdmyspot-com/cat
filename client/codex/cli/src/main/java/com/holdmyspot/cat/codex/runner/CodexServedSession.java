@@ -76,7 +76,7 @@ public final class CodexServedSession
 		requireThat(environment, "environment").isNotNull();
 		requireThat(plugin, "plugin").isNotNull();
 		return () -> sessions(environment, plugin, accountHome(), HarnessProcesses.system(),
-			HarnessProcesses.ancestorsOf(ProcessHandle.current()), new CodexPolicyReader(systemFiles())).find();
+			HarnessProcesses.ancestorsOf(ProcessHandle.current()), new CodexPolicyReader(systemFiles(environment))).find();
 	}
 
 	/**
@@ -364,7 +364,7 @@ public final class CodexServedSession
 	 */
 	public static String sandboxed(Path server, Map<String, String> environment)
 	{
-		return sandboxed(server, environment, accountHome(), systemFiles().slashTmp());
+		return sandboxed(server, environment, accountHome(), systemFiles(environment).slashTmp());
 	}
 
 	/**
@@ -503,10 +503,11 @@ public final class CodexServedSession
 	/**
 	 * Returns the machine-wide files that Codex reads on this machine.
 	 *
+	 * @param environment the environment of the process that reads the files
 	 * @return the files
 	 */
-	private static CodexSystemFiles systemFiles()
+	private static CodexSystemFiles systemFiles(Map<String, String> environment)
 	{
-		return CodexSystemFiles.ofThisMachine(System.getProperty("user.name", ""));
+		return CodexSystemFiles.ofThisMachine(System.getProperty("user.name", ""), environment);
 	}
 }

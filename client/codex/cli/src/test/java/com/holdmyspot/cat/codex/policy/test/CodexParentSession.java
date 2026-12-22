@@ -134,7 +134,7 @@ public final class CodexParentSession
 
 	/**
 	 * Makes the session's machine a Windows machine, whose Codex reads its machine-wide files from the program data
-	 * folder that Windows names, which here is a folder of the session's files.
+	 * folder that the {@code ProgramData} variable names, which here is a folder of the session's files.
 	 *
 	 * @param registry reads the registry of the machine
 	 * @throws IOException if the folder cannot be created
@@ -142,23 +142,18 @@ public final class CodexParentSession
 	public void onWindows(CodexSystemFolder.RegistryLookup registry) throws IOException
 	{
 		Path programData = root.resolve("ProgramData");
-		systemFolder = CodexSystemFolder.of(Platform.WINDOWS_X64, () -> programData, registry);
+		systemFolder = CodexSystemFolder.of(Platform.WINDOWS_X64, Map.of("ProgramData", programData.toString()), registry);
 		system = Files.createDirectories(systemFolder.folder());
 		platform = Platform.WINDOWS_X64;
 	}
 
 	/**
-	 * Makes the session's machine a Windows machine on which Windows names no program data folder, so that the
+	 * Makes the session's machine a Windows machine whose environment has no {@code ProgramData} variable, so that the
 	 * machine-wide files are in the folder that Codex falls back to, which is not one of the session's files.
-	 *
-	 * @param failure why Windows names no folder
 	 */
-	public void onWindowsWithoutProgramData(String failure)
+	public void onWindowsWithoutProgramData()
 	{
-		systemFolder = CodexSystemFolder.of(Platform.WINDOWS_X64, () ->
-		{
-			throw new IOException(failure);
-		}, (key, name) -> Optional.empty());
+		systemFolder = CodexSystemFolder.of(Platform.WINDOWS_X64, Map.of(), (key, name) -> Optional.empty());
 		platform = Platform.WINDOWS_X64;
 	}
 

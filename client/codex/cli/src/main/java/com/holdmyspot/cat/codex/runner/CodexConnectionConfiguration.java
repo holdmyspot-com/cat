@@ -190,8 +190,8 @@ public final class CodexConnectionConfiguration
 		{
 			throw new SessionRefusedException("CAT does not start the session: " + unsure.get() + ", so it cannot " +
 				"tell whether the Codex configuration layers that Codex merges into the session's configuration give the " +
-				"session more access than its sandbox policy allows. Make Windows name the program data folder, then " +
-				"start the session again.");
+				"session more access than its sandbox policy allows. Set the ProgramData environment variable to the " +
+				"absolute program data folder, such as C:\\ProgramData, then start the session again.");
 		}
 		requireNarrowingLayer(system.config(), false, policy);
 		Optional<Path> managed = system.managedConfig();

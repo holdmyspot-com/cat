@@ -90,8 +90,13 @@ nested session, whose sandbox its runner applies. The check reads the sandbox's 
 does: it overestimates. For Claude Code it reads the managed, command-line, local, project and user settings, and for
 Codex the machine-wide, managed, user, profile and project configuration, the command line, and the policy that the
 session's rollout records. On Linux and macOS Codex's machine-wide folder is `/etc/codex`. On Windows it is `OpenAI\Codex` in the program
-data folder that Windows names, or in `C:\ProgramData` when Windows names none, in which case CAT says that it could not
-check; Windows has no machine-wide managed configuration file, so CAT reads none there, and an administrator's registry
+data folder. Codex asks Windows for that folder, and CAT reads it from the `ProgramData` environment variable of its own
+process. A command can start CAT with another value, and Codex's `shell_environment_policy` can give a session's
+commands another value. CAT then reads other files than Codex reads, so its check and the limits that it sets for a
+child session can miss what an administrator's files there say; Codex still applies its own files to every session that
+it runs. When the variable is unset, blank or not an absolute path, CAT takes `C:\ProgramData` and says that it could not
+check, and it starts no child session for a Codex session and no sandboxed Codex child session. Windows has no
+machine-wide managed configuration file, so CAT reads none there, and an administrator's registry
 value `RequirementsPath` under `HKLM\SOFTWARE\Policies\OpenAI\Codex` moves the requirements file that a child
 session's policy reader reads. Codex reads that value as it is stored, without expanding environment variables, so
 CAT does too: a value such as `%ProgramData%\OpenAI\Codex\requirements.toml` is not an absolute path, and Codex

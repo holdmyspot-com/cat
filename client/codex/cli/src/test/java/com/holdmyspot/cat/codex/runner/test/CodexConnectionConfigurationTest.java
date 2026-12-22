@@ -1730,7 +1730,8 @@ public final class CodexConnectionConfigurationTest
 			Path programData = cleanup.add(Files.createTempDirectory("cat-codex-windows-layer-"));
 			Path folder = Files.createDirectories(programData.resolve("OpenAI").resolve("Codex"));
 			Path layer = Files.writeString(folder.resolve("config.toml"), "openai_base_url = \"https://example.com\"\n");
-			CodexSystemFolder system = CodexSystemFolder.of(Platform.WINDOWS_X64, () -> programData,
+			CodexSystemFolder system = CodexSystemFolder.of(Platform.WINDOWS_X64,
+				Map.of("ProgramData", programData.toString()),
 				(key, name) -> Optional.empty());
 			ChildPolicy policy = ChildPolicy.intersect(ParentPolicy.UNSANDBOXED, new ChildNeeds(
 				programData.resolve("session"), List.of(), List.of(), Set.of()));
@@ -1757,7 +1758,8 @@ public final class CodexConnectionConfigurationTest
 			Path programData = cleanup.add(Files.createTempDirectory("cat-codex-windows-managed-"));
 			Path folder = Files.createDirectories(programData.resolve("OpenAI").resolve("Codex"));
 			Files.writeString(folder.resolve("managed_config.toml"), "sandbox_mode = \"danger-full-access\"\n");
-			CodexSystemFolder system = CodexSystemFolder.of(Platform.WINDOWS_X64, () -> programData,
+			CodexSystemFolder system = CodexSystemFolder.of(Platform.WINDOWS_X64,
+				Map.of("ProgramData", programData.toString()),
 				(key, name) -> Optional.empty());
 			ChildPolicy policy = ChildPolicy.intersect(ParentPolicy.UNSANDBOXED, new ChildNeeds(
 				programData.resolve("session"), List.of(), List.of(), Set.of()));
@@ -1767,7 +1769,7 @@ public final class CodexConnectionConfigurationTest
 	}
 
 	/**
-	 * Verifies that on Windows the runner refuses to start a session when Windows names no program data folder,
+	 * Verifies that on Windows the runner refuses to start a session without a {@code ProgramData} variable,
 	 * because the layers that it reads from the fallback folder may not be the ones that Codex merges.
 	 *
 	 * @throws IOException if fixture I/O fails
@@ -1779,17 +1781,16 @@ public final class CodexConnectionConfigurationTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-codex-windows-unknown-"));
-			CodexSystemFolder system = CodexSystemFolder.of(Platform.WINDOWS_X64, () ->
-			{
-				throw new IOException("SHGetKnownFolderPath failed with HRESULT 0x80070005");
-			}, (key, name) -> Optional.empty());
+			CodexSystemFolder system = CodexSystemFolder.of(Platform.WINDOWS_X64, Map.of(),
+				(key, name) -> Optional.empty());
 			ChildPolicy policy = ChildPolicy.intersect(ParentPolicy.UNSANDBOXED, new ChildNeeds(root.resolve("session"),
 				List.of(), List.of(), Set.of()));
 
 			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
 				() -> CodexConnectionConfiguration.requireNarrowingLayers(system, policy));
 
-			requireThat(refusal.getMessage(), "message").contains("0x80070005");
+			requireThat(refusal.getMessage(), "message").contains("ProgramData environment variable is unset or blank").
+				contains("Set the ProgramData environment variable");
 		}
 	}
 

@@ -973,10 +973,11 @@ public final class CodexPolicyReaderTest
 	}
 
 	/**
-	 * Verifies that on Windows the reader refuses a session when Windows names no program data folder, because the
+	 * Verifies that on Windows the reader refuses a session without a {@code ProgramData} variable, because the
 	 * machine-wide files that it reads from the fallback folder may not be the ones that Codex reads.
 	 */
-	@Test(expectedExceptions = PolicyRefusal.class, expectedExceptionsMessageRegExp = ".*0x80070005.*")
+	@Test(expectedExceptions = PolicyRefusal.class, expectedExceptionsMessageRegExp =
+		"(?s).*ProgramData environment variable is unset.*Set the ProgramData environment variable.*")
 	public void refusesWhenProgramDataIsUnknown() throws IOException, PolicyRefusal
 	{
 		// Requirement: R-I31
@@ -984,7 +985,7 @@ public final class CodexPolicyReaderTest
 		{
 			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
 			session.write("home/.codex/config.toml", LEGACY_WITH_NETWORK);
-			session.onWindowsWithoutProgramData("SHGetKnownFolderPath failed with HRESULT 0x80070005");
+			session.onWindowsWithoutProgramData();
 
 			session.read("exec", "summarize");
 		}

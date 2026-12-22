@@ -66,6 +66,20 @@ public final class HarnessEnvironmentTest
 	}
 
 	/**
+	 * Verifies that a child on Windows keeps {@code ProgramData}, from which CAT in the child finds the folder of the
+	 * files that an administrator manages for every user.
+	 */
+	@Test
+	public void keepsProgramDataOnWindows()
+	{
+		// Requirement: R-I31
+		Map<String, String> result = HarnessEnvironment.scrub(Map.of("PATH", "programs", "ProgramData", "data"),
+			Platform.WINDOWS_X64);
+
+		requireThat(result.get("ProgramData"), "programData").isEqualTo("data");
+	}
+
+	/**
 	 * Verifies that the child environment keeps the Node version manager's directory, so that a {@code node} launcher
 	 * that loads the manager from {@code NVM_DIR} finds the host's Node installation although the child's home is the
 	 * nested session's home.

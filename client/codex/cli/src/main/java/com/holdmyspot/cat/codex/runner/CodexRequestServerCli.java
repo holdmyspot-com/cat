@@ -159,7 +159,7 @@ public final class CodexRequestServerCli
 				return WritablePathEntries.report(HARNESS_NAME, List.of(),
 					List.of("CAT could not find this session: " + e.messageFor(HARNESS_NAME)));
 			}
-			CodexPolicyReader reader = new CodexPolicyReader(CodexSystemFiles.ofThisMachine(userName));
+			CodexPolicyReader reader = new CodexPolicyReader(CodexSystemFiles.ofThisMachine(userName, environment));
 			return CodexPathCheck.report(found.session(), reader, found.askingThread(), platform, probe,
 				(codex, session) -> new CodexWriteTest(scope, codex, writeProbe, session, testEnvironment,
 					WRITE_TEST_TIMEOUT));

@@ -3,24 +3,30 @@ package com.holdmyspot.cat.codex.layout;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.Platform;
-import com.holdmyspot.cat.common.WindowsKnownFolders;
 import com.holdmyspot.cat.common.WindowsRegistry;
+import com.holdmyspot.cat.common.runner.HarnessEnvironment;
 import java.io.IOException;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.Optional;
 
 /**
  * Where Codex reads its machine-wide files, which an administrator manages for every user of the machine.
  * <p>
  * Codex reads the folder of {@code /etc/codex} on Linux and macOS. On Windows it reads {@code OpenAI\Codex} below the
- * program data folder that {@code SHGetKnownFolderPath(FOLDERID_ProgramData)} names, or below {@code C:\ProgramData}
- * when that call fails, and it never reads the {@code ProgramData} environment variable. Windows has no machine-wide
- * managed configuration file. The registry value {@code RequirementsPath} of {@code HKEY_LOCAL_MACHINE} key
- * {@code SOFTWARE\Policies\OpenAI\Codex}, read from the 64-bit view, moves the requirements file; nothing else moves
- * a machine-wide file.
+ * machine's program data folder, which it asks Windows for, or below {@code C:\ProgramData} when Windows does not name
+ * one. CAT finds the program data folder through the {@code ProgramData} environment variable, which Windows sets to
+ * that folder. A process can start another with a different value or without the variable, and Codex's shell
+ * environment policy can do the same to the commands of a session, so the folder that CAT names can then differ from
+ * the one that Codex reads. When the variable is unset, blank or not an absolute path, CAT takes
+ * {@code C:\ProgramData} and {@link #fallbackCause()} says why.
  * <p>
- * <b>Thread Safety:</b> This class is thread-safe if the lookups that it was given are.
+ * Windows has no machine-wide managed configuration file. The registry value {@code RequirementsPath} of
+ * {@code HKEY_LOCAL_MACHINE} key {@code SOFTWARE\Policies\OpenAI\Codex}, read from the 64-bit view, moves the
+ * requirements file.
+ * <p>
+ * <b>Thread Safety:</b> This class is thread-safe if the registry lookup that it was given is.
  */
 public final class CodexSystemFolder
 {
@@ -41,7 +47,8 @@ public final class CodexSystemFolder
 	 */
 	private static final String ROOTED_FOLDER = "/etc/codex";
 	/**
-	 * The program data folder that Codex falls back to when Windows does not name one.
+	 * The program data folder that Codex falls back to when Windows does not name one, and that CAT takes when the
+	 * {@code ProgramData} variable names no absolute folder.
 	 */
 	private static final String FALLBACK_PROGRAM_DATA = "C:\\ProgramData";
 	/**
@@ -52,21 +59,6 @@ public final class CodexSystemFolder
 	 * The registry value that moves the requirements file.
 	 */
 	private static final String REQUIREMENTS_VALUE = "RequirementsPath";
-
-	/**
-	 * Asks Windows for the program data folder.
-	 */
-	@FunctionalInterface
-	public interface ProgramDataLookup
-	{
-		/**
-		 * Returns the folder that {@code SHGetKnownFolderPath(FOLDERID_ProgramData)} names.
-		 *
-		 * @return the absolute folder
-		 * @throws IOException if Windows cannot be asked or the call fails
-		 */
-		Path programData() throws IOException;
-	}
 
 	/**
 	 * Reads the registry of Windows.
@@ -98,7 +90,7 @@ public final class CodexSystemFolder
 	 * @param managedConfig {@code true} if the platform has a machine-wide managed configuration file
 	 * @param registry      reads the value that moves the requirements file, or finds none if the platform has no
 	 *                      such value
-	 * @param fallbackCause why the folder is the one that Codex falls back to, or empty if Windows named it
+	 * @param fallbackCause why the folder is the one that Codex falls back to, or empty if it is not a fallback
 	 */
 	private CodexSystemFolder(Path folder, boolean managedConfig, RegistryLookup registry,
 		Optional<String> fallbackCause)
@@ -112,47 +104,68 @@ public final class CodexSystemFolder
 	/**
 	 * Returns the machine-wide folder of the machine that runs this process.
 	 *
+	 * @param environment the environment of the process, which names the program data folder on Windows
 	 * @return the folder
+	 * @throws NullPointerException if {@code environment} is null
 	 */
-	public static CodexSystemFolder ofThisMachine()
+	public static CodexSystemFolder ofThisMachine(Map<String, String> environment)
 	{
-		return of(Platform.current(), WindowsKnownFolders::programData, WindowsRegistry::machineText);
+		return of(Platform.current(), environment, WindowsRegistry::machineText);
 	}
 
 	/**
-	 * Returns the machine-wide folder of a platform.
+	 * Returns the machine-wide folder of a platform. For Windows it is below the folder that the {@code ProgramData}
+	 * variable of {@code environment} names, whatever the case of the variable's name, or below {@code C:\ProgramData}
+	 * when the variable is unset, blank or not an absolute path, which {@link #fallbackCause()} then reports.
 	 *
 	 * @param platform    the platform whose Codex reads the folder
-	 * @param programData asks Windows for the program data folder; called only for Windows
+	 * @param environment the environment of the process that asks; read only for Windows
 	 * @param registry    reads the registry of Windows; called only for Windows
 	 * @return the folder
 	 * @throws NullPointerException if any argument is null
 	 */
-	public static CodexSystemFolder of(Platform platform, ProgramDataLookup programData, RegistryLookup registry)
+	public static CodexSystemFolder of(Platform platform, Map<String, String> environment, RegistryLookup registry)
 	{
 		requireThat(platform, "platform").isNotNull();
-		requireThat(programData, "programData").isNotNull();
+		requireThat(environment, "environment").isNotNull();
 		requireThat(registry, "registry").isNotNull();
 		if (!platform.isWindows())
 			return at(Path.of(ROOTED_FOLDER));
-		Path base;
+		String value = platform.environment(environment).
+			getOrDefault(HarnessEnvironment.PROGRAM_DATA_VARIABLE, "");
+		Optional<Path> named = absolutePath(value);
+		Path folder = named.orElseGet(() -> Path.of(FALLBACK_PROGRAM_DATA)).resolve("OpenAI").resolve("Codex");
 		Optional<String> cause = Optional.empty();
-		try
+		if (named.isEmpty())
 		{
-			base = programData.programData();
-		}
-		catch (IOException e)
-		{
-			base = Path.of(FALLBACK_PROGRAM_DATA);
-			cause = Optional.of(e.getMessage());
-		}
-		Path folder = base.resolve("OpenAI").resolve("Codex");
-		if (cause.isPresent())
-		{
-			cause = Optional.of("Windows did not name the program data folder (" + cause.get() + "), so CAT reads " +
-				"Codex's machine-wide files from " + folder + ", where Codex itself looks when its own call fails");
+			String problem = "is not an absolute path (" + value + ")";
+			if (value.isBlank())
+				problem = "is unset or blank";
+			cause = Optional.of("the " + HarnessEnvironment.PROGRAM_DATA_VARIABLE + " environment variable " + problem +
+				", so CAT reads Codex's machine-wide files from " + folder + ", where Codex itself looks when Windows " +
+				"names no program data folder");
 		}
 		return new CodexSystemFolder(folder, false, registry, cause);
+	}
+
+	/**
+	 * Returns the absolute path that a text spells.
+	 *
+	 * @param text the text
+	 * @return the path, or empty if the text is blank, is not a path or spells a relative path
+	 */
+	private static Optional<Path> absolutePath(String text)
+	{
+		if (text.isBlank())
+			return Optional.empty();
+		try
+		{
+			return Optional.of(Path.of(text)).filter(Path::isAbsolute);
+		}
+		catch (InvalidPathException _)
+		{
+			return Optional.empty();
+		}
 	}
 
 	/**
@@ -248,7 +261,7 @@ public final class CodexSystemFolder
 	/**
 	 * Returns why the folder is the one that Codex falls back to, which CAT can only guess is the one that Codex reads.
 	 *
-	 * @return the reason, or empty if the platform named the folder
+	 * @return the reason, a clause without a final period, or empty if the folder is not a fallback
 	 */
 	public Optional<String> fallbackCause()
 	{

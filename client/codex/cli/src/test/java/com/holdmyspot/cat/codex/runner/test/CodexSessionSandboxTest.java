@@ -139,7 +139,8 @@ public final class CodexSessionSandboxTest
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-codex-windows-registry-"));
 			Path configuration = layers(root, "[windows]\nsandbox = \"mxc\"\n", "", "");
-			CodexSystemFolder system = CodexSystemFolder.of(Platform.WINDOWS_X64, () -> root, (key, name) ->
+			CodexSystemFolder system = CodexSystemFolder.of(Platform.WINDOWS_X64,
+				Map.of("ProgramData", root.toString()), (key, name) ->
 			{
 				throw new IOException("RegGetValueW failed with error 5");
 			});
@@ -165,7 +166,7 @@ public final class CodexSessionSandboxTest
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-codex-windows-relative-"));
 			Path configuration = layers(root, "[windows]\nsandbox = \"mxc\"\n", "", "");
-			CodexSystemFolder system = CodexSystemFolder.of(Platform.WINDOWS_X64, () -> root,
+			CodexSystemFolder system = CodexSystemFolder.of(Platform.WINDOWS_X64, Map.of("ProgramData", root.toString()),
 				(key, name) -> Optional.of("policy\\requirements.toml"));
 
 			IOException refusal = expectThrows(IOException.class,

@@ -217,7 +217,7 @@ public final class CodexRunnerCli
 			ParentPolicy policy = launch.policy();
 			// Only a Linux or macOS owner brokers the comparison, so no Windows implementation is selected
 			CodexHookProcess.Sandbox sandbox = new CodexHookProcess.Sandbox(Platform.current(), launch.executable(),
-				Map.of(), CodexSystemFolder.ofThisMachine());
+				Map.of(), CodexSystemFolder.ofThisMachine(environment));
 			CodexStartupHookComparison.Context context = new CodexStartupHookComparison.Context(launch.project(),
 				launch.nativeHome(), launch.executable().toString(), environment, policy, scope,
 				Optional.of(CodexHookConfinement.ofBrokeredLaunch(sandbox, launch.sandbox())));

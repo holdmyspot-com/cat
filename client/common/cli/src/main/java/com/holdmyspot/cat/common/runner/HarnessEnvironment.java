@@ -50,6 +50,11 @@ public final class HarnessEnvironment
 	 */
 	public static final String RETIRED_HOST_VARIABLE = "CAT_HOST_LOGIN";
 	/**
+	 * The name of the Windows environment variable that names the folder of the program data that every user of the
+	 * machine shares.
+	 */
+	public static final String PROGRAM_DATA_VARIABLE = "ProgramData";
+	/**
 	 * The names of the variables that name the proxy for a child's network connections, in upper and lower case.
 	 */
 	private static final List<String> PROXY_VARIABLES = List.of("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
@@ -151,11 +156,13 @@ public final class HarnessEnvironment
 	 * proxy stays reachable.
 	 * <p>
 	 * On Windows, the copy also holds {@code USERPROFILE}, {@code LOCALAPPDATA}, {@code TEMP}, {@code TMP},
-	 * {@code PATHEXT} and {@code SystemDrive}. Windows programs read the user's home directory from
-	 * {@code USERPROFILE} and its local data folder from {@code LOCALAPPDATA}; a program without {@code TEMP} and
-	 * {@code TMP} puts its temporary files in the Windows directory, which a user cannot write; PowerShell finds a
-	 * program by its name without an extension only with an extension that {@code PATHEXT} lists; and Codex's MXC
-	 * sandbox, the only Windows sandbox that denies reads without an administrator's setup, does not start without
+	 * {@code PATHEXT}, {@code SystemDrive} and {@code ProgramData}. CAT in the child finds the folder of the files that
+	 * an administrator manages for every user through {@code ProgramData}. Windows programs read the user's home
+	 * directory from {@code USERPROFILE} and its local data folder from {@code LOCALAPPDATA}; a program without
+	 * {@code TEMP} and {@code TMP} puts its temporary files in the Windows directory, which a user cannot write;
+	 * PowerShell finds a program by its name without an extension only with an extension that {@code PATHEXT} lists;
+	 * and Codex's MXC sandbox, the only Windows sandbox that denies reads without an administrator's setup, does not
+	 * start without
 	 * {@code SystemDrive} and {@code LOCALAPPDATA}.
 	 *
 	 * @param source the host environment
@@ -164,7 +171,21 @@ public final class HarnessEnvironment
 	 */
 	public static Map<String, String> scrub(Map<String, String> source)
 	{
+		return scrub(source, Platform.current());
+	}
+
+	/**
+	 * Returns what {@link #scrub(Map)} returns for a child that runs on a given platform.
+	 *
+	 * @param source   the host environment
+	 * @param platform the platform that the child runs on
+	 * @return the scrubbed environment
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public static Map<String, String> scrub(Map<String, String> source, Platform platform)
+	{
 		requireThat(source, "source").isNotNull();
+		requireThat(platform, "platform").isNotNull();
 		Map<String, String> result = new HashMap<>();
 		copy(source, result, "PATH");
 		copy(source, result, "HOME");
@@ -181,7 +202,7 @@ public final class HarnessEnvironment
 			for (String name : EXCLUSION_VARIABLES)
 				removeLoopbackExclusions(result, name);
 		}
-		if (Platform.current().isWindows())
+		if (platform.isWindows())
 		{
 			copy(source, result, "USERPROFILE");
 			copy(source, result, "LOCALAPPDATA");
@@ -189,6 +210,7 @@ public final class HarnessEnvironment
 			copy(source, result, "TMP");
 			copy(source, result, "PATHEXT");
 			copy(source, result, "SystemDrive");
+			copy(source, result, PROGRAM_DATA_VARIABLE);
 		}
 		return Map.copyOf(result);
 	}

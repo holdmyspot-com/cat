@@ -144,7 +144,7 @@ public final class CodexIntegration implements HarnessIntegration
 	 */
 	public CodexIntegration()
 	{
-		this(CodexSystemFolder.ofThisMachine());
+		this(CodexSystemFolder.ofThisMachine(Platform.current().environment(System.getenv())));
 	}
 
 	/**

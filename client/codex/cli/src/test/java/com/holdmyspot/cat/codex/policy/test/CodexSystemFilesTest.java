@@ -5,6 +5,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.codex.policy.CodexSystemFiles;
 import com.holdmyspot.cat.common.Platform;
 import java.nio.file.Path;
+import java.util.Map;
 import org.testng.annotations.Test;
 
 /**
@@ -27,7 +28,7 @@ public final class CodexSystemFilesTest
 	public void describesThisMachine()
 	{
 		// Requirement: R-I31
-		CodexSystemFiles files = CodexSystemFiles.ofThisMachine("someone");
+		CodexSystemFiles files = CodexSystemFiles.ofThisMachine("someone", Map.of());
 
 		requireThat(files.system().folder(), "folder").isAbsolute();
 		if (Platform.current().isWindows())

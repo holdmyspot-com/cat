@@ -533,7 +533,7 @@ public final class CodexRunner
 			// Codex's unelevated Windows implementation cannot deny a read and refuses a configuration that denies one, and
 			// its elevated implementation fails the session's commands when a folder that holds their working folder is
 			// denied
-			CodexSystemFolder system = CodexSystemFolder.ofThisMachine();
+			CodexSystemFolder system = CodexSystemFolder.ofThisMachine(environment);
 			ReadDenials denials = ReadDenials.WHOLE_FOLDERS;
 			if (policy.sandboxed())
 				denials = CodexSessionSandbox.readDenials(Platform.current(), policy.sandboxSelection(), system);

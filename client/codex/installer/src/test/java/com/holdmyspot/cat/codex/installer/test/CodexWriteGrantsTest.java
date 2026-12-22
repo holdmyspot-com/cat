@@ -668,7 +668,7 @@ public final class CodexWriteGrantsTest
 	}
 
 	/**
-	 * On Windows, Codex reads {@code config.toml} from the folder that Windows names, and reads no machine-wide
+	 * On Windows, Codex reads {@code config.toml} from the program data folder, and reads no machine-wide
 	 * {@code managed_config.toml}, though the folder holds a file of that name: the grants of the first are reported and
 	 * those of the second are not.
 	 *
@@ -682,7 +682,8 @@ public final class CodexWriteGrantsTest
 		{
 			Fixture fixture = new Fixture(cleanup);
 			Path programData = fixture.root.resolve("ProgramData");
-			CodexSystemFolder windows = CodexSystemFolder.of(Platform.WINDOWS_X64, () -> programData,
+			CodexSystemFolder windows = CodexSystemFolder.of(Platform.WINDOWS_X64,
+				Map.of("ProgramData", programData.toString()),
 				(key, name) -> Optional.empty());
 			Path system = fixture.root.resolve("system-tools");
 			Path managed = fixture.root.resolve("managed-tools");
@@ -717,7 +718,8 @@ public final class CodexWriteGrantsTest
 			{
 				Fixture fixture = new Fixture(cleanup);
 				Path programData = fixture.root.resolve("ProgramData");
-				CodexSystemFolder windows = CodexSystemFolder.of(Platform.WINDOWS_X64, () -> programData,
+				CodexSystemFolder windows = CodexSystemFolder.of(Platform.WINDOWS_X64,
+					Map.of("ProgramData", programData.toString()),
 					(key, name) -> Optional.empty());
 				Path tools = fixture.root.resolve("tools");
 				fixture.write(fixture.codexHome.resolve("config.toml"), "sandbox_mode = \"workspace-write\"\n" +
@@ -759,7 +761,8 @@ public final class CodexWriteGrantsTest
 			{
 				Fixture fixture = new Fixture(cleanup);
 				Path programData = fixture.root.resolve("ProgramData");
-				CodexSystemFolder windows = CodexSystemFolder.of(Platform.WINDOWS_X64, () -> programData,
+				CodexSystemFolder windows = CodexSystemFolder.of(Platform.WINDOWS_X64,
+					Map.of("ProgramData", programData.toString()),
 					(key, name) -> Optional.empty());
 				Path tools = fixture.root.resolve("tools");
 				Files.createDirectories(windows.folder());
@@ -777,8 +780,8 @@ public final class CodexWriteGrantsTest
 	}
 
 	/**
-	 * When Windows names no program data folder, the reading uses the folder that Codex falls back to, and lists the
-	 * cause among its problems, so that the user is told that CAT may have read the wrong folder.
+	 * Without a {@code ProgramData} variable on Windows, the reading uses the folder that Codex falls back to, and lists
+	 * the cause among its problems, so that the user is told that CAT may have read the wrong folder.
 	 *
 	 * @throws IOException if the test filesystem cannot be used
 	 */
@@ -789,14 +792,12 @@ public final class CodexWriteGrantsTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup);
-			CodexSystemFolder windows = CodexSystemFolder.of(Platform.WINDOWS_X64, () ->
-			{
-				throw new IOException("SHGetKnownFolderPath failed with HRESULT 0x80070005");
-			}, (key, name) -> Optional.empty());
+			CodexSystemFolder windows = CodexSystemFolder.of(Platform.WINDOWS_X64, Map.of(),
+				(key, name) -> Optional.empty());
 
 			SandboxWrites writes = CodexWriteGrants.read(fixture.session(windows));
 
-			requireThat(String.join("\n", writes.problems()), "problems").contains("0x80070005").
+			requireThat(String.join("\n", writes.problems()), "problems").contains("ProgramData environment variable").
 				contains(windows.folder().toString());
 		}
 	}

@@ -110,7 +110,8 @@ public record CodexConfiguration(List<Layer> layers, ObjectNode merged, boolean 
 		if (unsure.isPresent())
 		{
 			throw new PolicyRefusal("CAT cannot tell where Codex reads its machine-wide files from: " + unsure.get(),
-				"Make Windows name the program data folder, then start a new Codex session");
+				"Set the ProgramData environment variable to the absolute program data folder, such as " +
+					"C:\\ProgramData, then start a new Codex session");
 		}
 		Path requirements;
 		try

@@ -1404,7 +1404,7 @@ public final class CodexSessionStartHookTest
 			case "unknown program data on Windows" ->
 			{
 				session.write("home/.codex/config.toml", "sandbox_mode = \"workspace-write\"\n");
-				session.onWindowsWithoutProgramData("SHGetKnownFolderPath failed with HRESULT 0x80070005");
+				session.onWindowsWithoutProgramData();
 			}
 			default -> throw new AssertionError(name);
 		}

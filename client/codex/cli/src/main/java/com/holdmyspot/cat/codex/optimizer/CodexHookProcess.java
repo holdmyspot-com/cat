@@ -108,7 +108,7 @@ public final class CodexHookProcess
 			selected = ownerExecutable(HarnessProcesses.system(), owner);
 		else
 			selected = executable(platform, ownerEnvironment, policy, "codex");
-		return new Sandbox(platform, selected, selection, CodexSystemFolder.ofThisMachine());
+		return new Sandbox(platform, selected, selection, CodexSystemFolder.ofThisMachine(ownerEnvironment));
 	}
 
 	/**

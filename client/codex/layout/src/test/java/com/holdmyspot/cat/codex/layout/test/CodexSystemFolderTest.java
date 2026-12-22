@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -18,8 +19,8 @@ import org.testng.annotations.Test;
 /**
  * Tests {@link CodexSystemFolder}.
  * <p>
- * The tests give the folder the platform and the answers of the two Windows calls, which only Windows can make, so
- * they run on every platform.
+ * The tests give the folder the platform, the environment and the answer of the registry call, which only Windows can
+ * make, so they run on every platform.
  */
 public final class CodexSystemFolderTest
 {
@@ -47,7 +48,8 @@ public final class CodexSystemFolderTest
 
 	/**
 	 * Verifies that on Linux and macOS the folder is {@code /etc/codex}, which holds the configuration, managed
-	 * configuration and requirements files, and that neither Windows call is made.
+	 * configuration and requirements files, that the {@code ProgramData} variable is ignored and that the registry is
+	 * not read.
 	 *
 	 * @param platform the platform
 	 * @throws IOException if the requirements file's location cannot be read
@@ -56,10 +58,7 @@ public final class CodexSystemFolderTest
 	public void usesEtcCodexOnLinuxAndMacos(Platform platform) throws IOException
 	{
 		// Requirement: R-I31
-		CodexSystemFolder folder = CodexSystemFolder.of(platform, () ->
-		{
-			throw new AssertionError("Only Windows has a known folder");
-		}, (key, name) ->
+		CodexSystemFolder folder = CodexSystemFolder.of(platform, Map.of("ProgramData", "/elsewhere"), (key, name) ->
 		{
 			throw new AssertionError("Only Windows has a registry");
 		});
@@ -73,8 +72,8 @@ public final class CodexSystemFolderTest
 	}
 
 	/**
-	 * Verifies that on Windows the folder is {@code OpenAI\Codex} below the program data folder that Windows names,
-	 * and that the configuration and requirements files are in it.
+	 * Verifies that on Windows the folder is {@code OpenAI\Codex} below the folder that the {@code ProgramData}
+	 * environment variable names, and that the configuration and requirements files are in it.
 	 *
 	 * @throws IOException if the fixture cannot be created or the requirements file's location cannot be read
 	 */
@@ -86,7 +85,8 @@ public final class CodexSystemFolderTest
 		{
 			Path programData = cleanup.add(Files.createTempDirectory("cat-program-data-"));
 
-			CodexSystemFolder folder = CodexSystemFolder.of(Platform.WINDOWS_X64, () -> programData,
+			CodexSystemFolder folder = CodexSystemFolder.of(Platform.WINDOWS_X64,
+				Map.of("ProgramData", programData.toString()),
 				(key, name) -> Optional.empty());
 
 			Path codex = programData.resolve("OpenAI").resolve("Codex");
@@ -98,24 +98,90 @@ public final class CodexSystemFolderTest
 	}
 
 	/**
-	 * Verifies that when Windows cannot name the program data folder, the folder is below {@code C:\ProgramData}, as
-	 * Codex's own fallback, and that the folder says why it fell back, so that a check of the folder can say that it
-	 * could not be sure.
+	 * Verifies that on Windows, whose environment variable names ignore case, a differently cased variable names the
+	 * folder.
+	 *
+	 * @throws IOException if the fixture cannot be created
 	 */
 	@Test
-	public void fallsBackWhenWindowsNamesNoFolder()
+	public void findsVariableInAnyCaseOnWindows() throws IOException
 	{
 		// Requirement: R-I31
-		CodexSystemFolder folder = CodexSystemFolder.of(Platform.WINDOWS_ARM64, () ->
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			throw new IOException("SHGetKnownFolderPath failed with HRESULT 0x80070005");
-		}, (key, name) -> Optional.empty());
+			Path programData = cleanup.add(Files.createTempDirectory("cat-program-data-"));
+
+			CodexSystemFolder folder = CodexSystemFolder.of(Platform.WINDOWS_X64,
+				Map.of("PROGRAMDATA", programData.toString()), (key, name) -> Optional.empty());
+
+			requireThat(folder.folder(), "folder").isEqualTo(programData.resolve("OpenAI").resolve("Codex"));
+			requireThat(folder.fallbackCause(), "fallbackCause").isEqualTo(Optional.empty());
+		}
+	}
+
+	/**
+	 * Returns the environments in which the {@code ProgramData} variable holds no text: without the variable, with an
+	 * empty value and with a blank one.
+	 *
+	 * @return the environments
+	 */
+	@DataProvider
+	public static Object[][] environmentsWithoutProgramData()
+	{
+		return new Object[][]{{Map.of()}, {Map.of("ProgramData", "")}, {Map.of("ProgramData", "  ")}};
+	}
+
+	/**
+	 * Verifies that when the {@code ProgramData} variable is unset or blank, the folder is below
+	 * {@code C:\ProgramData}, as Codex's own fallback, and that the folder says why it fell back, so that a check of the
+	 * folder can say that it could not be sure.
+	 *
+	 * @param environment the environment
+	 */
+	@Test(dataProvider = "environmentsWithoutProgramData")
+	public void fallsBackWithoutProgramData(Map<String, String> environment)
+	{
+		// Requirement: R-I31
+		CodexSystemFolder folder = CodexSystemFolder.of(Platform.WINDOWS_ARM64, environment,
+			(key, name) -> Optional.empty());
 
 		Path codex = Path.of("C:\\ProgramData").resolve("OpenAI").resolve("Codex");
 		requireThat(folder.folder(), "folder").isEqualTo(codex);
 		requireThat(folder.config(), "config").isEqualTo(codex.resolve("config.toml"));
-		requireThat(folder.fallbackCause().isPresent(), "fallbackPresent").isTrue();
-		requireThat(folder.fallbackCause().get(), "fallbackCause").contains("0x80070005").contains(codex.toString());
+		requireThat(folder.fallbackCause().orElseThrow(), "fallbackCause").
+			contains("ProgramData environment variable is unset or blank").contains(codex.toString());
+	}
+
+	/**
+	 * Returns values that are not absolute paths on any platform: a bare name, a relative path and a path relative to
+	 * the current folder of a drive.
+	 *
+	 * @return the values
+	 */
+	@DataProvider
+	public static Object[][] relativeValues()
+	{
+		return new Object[][]{{"ProgramData"}, {"shared\\data"}, {"C:ProgramData"}};
+	}
+
+	/**
+	 * Verifies that a relative {@code ProgramData} value is not followed: the folder is below {@code C:\ProgramData}, and
+	 * the cause names the value.
+	 *
+	 * @param value the value of the variable
+	 */
+	@Test(dataProvider = "relativeValues")
+	public void fallsBackOnRelativeProgramData(String value)
+	{
+		// Requirement: R-I31
+		CodexSystemFolder folder = CodexSystemFolder.of(Platform.WINDOWS_X64, Map.of("ProgramData", value),
+			(key, name) -> Optional.empty());
+
+		Path codex = Path.of("C:\\ProgramData").resolve("OpenAI").resolve("Codex");
+		requireThat(folder.folder(), "folder").isEqualTo(codex);
+		requireThat(folder.fallbackCause().orElseThrow(), "fallbackCause").
+			contains("ProgramData environment variable is not an absolute path (" + value + ")").
+			contains(codex.toString());
 	}
 
 	/**
@@ -133,7 +199,8 @@ public final class CodexSystemFolderTest
 			Path codex = Files.createDirectories(programData.resolve("OpenAI").resolve("Codex"));
 			Files.writeString(codex.resolve("managed_config.toml"), "sandbox_mode = \"danger-full-access\"\n");
 
-			CodexSystemFolder folder = CodexSystemFolder.of(Platform.WINDOWS_X64, () -> programData,
+			CodexSystemFolder folder = CodexSystemFolder.of(Platform.WINDOWS_X64,
+				Map.of("ProgramData", programData.toString()),
 				(key, name) -> Optional.empty());
 
 			requireThat(folder.managedConfig(), "managedConfig").isEqualTo(Optional.empty());
@@ -156,7 +223,8 @@ public final class CodexSystemFolderTest
 			Path relocated = cleanup.add(Files.createTempDirectory("cat-policy-")).resolve("codex-requirements.toml");
 			List<String> asked = new ArrayList<>();
 
-			CodexSystemFolder folder = CodexSystemFolder.of(Platform.WINDOWS_X64, () -> programData, (key, name) ->
+			CodexSystemFolder folder = CodexSystemFolder.of(Platform.WINDOWS_X64,
+				Map.of("ProgramData", programData.toString()), (key, name) ->
 			{
 				asked.add(key + " " + name);
 				return Optional.of(relocated.toString());
@@ -182,7 +250,8 @@ public final class CodexSystemFolderTest
 		{
 			Path programData = cleanup.add(Files.createTempDirectory("cat-program-data-"));
 
-			CodexSystemFolder folder = CodexSystemFolder.of(Platform.WINDOWS_X64, () -> programData,
+			CodexSystemFolder folder = CodexSystemFolder.of(Platform.WINDOWS_X64,
+				Map.of("ProgramData", programData.toString()),
 				(key, name) -> Optional.empty());
 
 			requireThat(folder.requirements(), "requirements").
@@ -202,7 +271,8 @@ public final class CodexSystemFolderTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path programData = cleanup.add(Files.createTempDirectory("cat-program-data-"));
-			CodexSystemFolder folder = CodexSystemFolder.of(Platform.WINDOWS_X64, () -> programData,
+			CodexSystemFolder folder = CodexSystemFolder.of(Platform.WINDOWS_X64,
+				Map.of("ProgramData", programData.toString()),
 				(key, name) -> Optional.of("policy\\requirements.toml"));
 
 			IOException refusal = expectThrows(IOException.class, folder::requirements);
@@ -223,7 +293,8 @@ public final class CodexSystemFolderTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path programData = cleanup.add(Files.createTempDirectory("cat-program-data-"));
-			CodexSystemFolder folder = CodexSystemFolder.of(Platform.WINDOWS_X64, () -> programData, (key, name) ->
+			CodexSystemFolder folder = CodexSystemFolder.of(Platform.WINDOWS_X64,
+				Map.of("ProgramData", programData.toString()), (key, name) ->
 			{
 				throw new IOException("RegGetValueW failed with error 5");
 			});

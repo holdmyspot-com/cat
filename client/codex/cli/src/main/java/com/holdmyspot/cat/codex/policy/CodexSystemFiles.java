@@ -5,6 +5,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 import com.holdmyspot.cat.codex.layout.CodexSystemFolder;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The machine-wide files that Codex reads its configuration and requirements from, and the machine-wide folder that its
@@ -44,17 +45,19 @@ public record CodexSystemFiles(CodexSystemFolder system, List<Path> managedPrefe
 	/**
 	 * Returns the files that Codex reads on this machine.
 	 *
-	 * @param user the name of the user that runs Codex
+	 * @param user        the name of the user that runs Codex
+	 * @param environment the environment of the process that reads the files, which names the program data folder on
+	 *                    Windows
 	 * @return the files
-	 * @throws NullPointerException if {@code user} is null
+	 * @throws NullPointerException if any of the arguments are null
 	 */
-	public static CodexSystemFiles ofThisMachine(String user)
+	public static CodexSystemFiles ofThisMachine(String user, Map<String, String> environment)
 	{
 		requireThat(user, "user").isNotNull();
 		Path slashTmp = Path.of("/tmp");
 		if (!slashTmp.isAbsolute())
 			slashTmp = null;
-		return new CodexSystemFiles(CodexSystemFolder.ofThisMachine(), CodexAssumptions.managedPreferences(user),
+		return new CodexSystemFiles(CodexSystemFolder.ofThisMachine(environment), CodexAssumptions.managedPreferences(user),
 			slashTmp);
 	}
 }
