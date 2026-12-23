@@ -7,10 +7,12 @@ import com.holdmyspot.cat.common.installer.engine.StartupCacheWarnings;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.OptionalInt;
 import java.util.function.BooleanSupplier;
 
 /**
- * Gives the installer tests a trainer whose cache and scratch tree removal can report controlled failures.
+ * Gives the installer tests a {@link StartupCacheTrainer} whose cache and scratch tree removal can report controlled
+ * failures, and its wait for a launch that the tests supply.
  */
 public interface StartupCacheTrainerAccess
 {
@@ -40,4 +42,15 @@ public interface StartupCacheTrainerAccess
 	 */
 	void cleanUp(boolean written, Path cacheDirectory, Path work, TreeDeleter deleteTree, Waiting waiting)
 		throws IOException;
+
+	/**
+	 * Waits for a launch to end, stopping it, with every process that it started, when it takes too long.
+	 *
+	 * @param process the launch's process
+	 * @param timeout the longest time that the launch may take
+	 * @return the status that the program ended with, or empty if it did not end within {@code timeout}
+	 * @throws IOException          if a process does not exit after it is stopped
+	 * @throws InterruptedException if the thread is interrupted while waiting
+	 */
+	OptionalInt awaitLaunch(Process process, Duration timeout) throws IOException, InterruptedException;
 }

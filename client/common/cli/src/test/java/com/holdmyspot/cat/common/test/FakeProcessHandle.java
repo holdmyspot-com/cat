@@ -59,6 +59,11 @@ public final class FakeProcessHandle implements ProcessHandle, ProcessHandle.Inf
 	private final long pid;
 	private final String start;
 	/**
+	 * The instant at which the process started. The default is one at which no process of the operating system
+	 * started, so that no process that has the fake's identifier is taken for it.
+	 */
+	private volatile Instant startInstant = Instant.EPOCH;
+	/**
 	 * A count of one represents a running process; zero represents its completion. The launcher can share this
 	 * completion with its Process view so either view's termination releases the same waiters.
 	 */
@@ -117,6 +122,20 @@ public final class FakeProcessHandle implements ProcessHandle, ProcessHandle.Inf
 		this.start = start;
 		this.ended = ended;
 		this.children = new CopyOnWriteArrayList<>(List.of(children));
+	}
+
+	/**
+	 * Sets the instant at which this process started, which its information holds only while the process runs.
+	 *
+	 * @param instant the instant
+	 * @return this
+	 * @throws NullPointerException if {@code instant} is null
+	 */
+	public FakeProcessHandle startedAt(Instant instant)
+	{
+		requireThat(instant, "instant").isNotNull();
+		startInstant = instant;
+		return this;
 	}
 
 	/**
@@ -210,7 +229,9 @@ public final class FakeProcessHandle implements ProcessHandle, ProcessHandle.Inf
 	@Override
 	public Optional<Instant> startInstant()
 	{
-		throw new UnsupportedOperationException();
+		if (isAlive())
+			return Optional.of(startInstant);
+		return Optional.empty();
 	}
 
 	@Override

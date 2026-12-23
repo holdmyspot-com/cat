@@ -8,6 +8,7 @@ import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.Waiting;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
+import com.holdmyspot.cat.common.runner.HarnessProcessTermination;
 import com.holdmyspot.cat.common.runner.PluginDirectory;
 import com.holdmyspot.cat.common.runner.RuntimeRequirement;
 import com.holdmyspot.cat.common.runner.StartupCache;
@@ -102,6 +103,12 @@ public final class StartupCacheTrainer
 				Waiting waiting) throws IOException
 			{
 				StartupCacheTrainer.cleanUp(written, cacheDirectory, work, deleteTree, waiting);
+			}
+
+			@Override
+			public OptionalInt awaitLaunch(Process process, Duration timeout) throws IOException, InterruptedException
+			{
+				return StartupCacheTrainer.awaitLaunch(process, timeout);
 			}
 		});
 	}
@@ -477,13 +484,12 @@ public final class StartupCacheTrainer
 	}
 
 	/**
-	 * Starts a planned launch once, stopping it, with every process that it started, when it takes too long. It waits for
-	 * those processes to terminate before the training's scratch files can be removed.
+	 * Starts a planned launch once, stopping it, with every process that it started, when it takes too long.
 	 *
 	 * @param launch the launch
 	 * @param output receives the launch's standard output and standard error
 	 * @return the status that the program ended with, or empty if it did not end within the time limit
-	 * @throws IOException          if the program cannot be started
+	 * @throws IOException          if the program cannot be started, or a process does not exit after it is stopped
 	 * @throws InterruptedException if the thread is interrupted while waiting
 	 */
 	private OptionalInt launch(TrainingLaunch launch, ProcessBuilder.Redirect output)
@@ -496,28 +502,44 @@ public final class StartupCacheTrainer
 			redirectErrorStream(true);
 		builder.environment().clear();
 		builder.environment().putAll(launch.environment());
-		try (Process process = ExecutableFiles.retrying(waiting).run(builder))
+		// Not closed, because closing a process waits for it without a time limit, so a process that cannot be stopped
+		// would hang the operation. It has no streams to close, because all of them are redirected.
+		return awaitLaunch(ExecutableFiles.retrying(waiting).run(builder), timeout);
+	}
+
+	/**
+	 * Waits for a launch to end. A launch that takes longer than {@code timeout}, or whose wait is interrupted, is
+	 * stopped with every process that it started, and the method returns once they have ended, so that the training's
+	 * scratch files can be removed.
+	 *
+	 * @param process the launch's process
+	 * @param timeout the longest time that the launch may take
+	 * @return the status that the program ended with, or empty if it did not end within {@code timeout}
+	 * @throws IOException          if a process does not exit after it is stopped
+	 * @throws InterruptedException if the thread is interrupted while waiting for the launch. If a process then does not
+	 *                              exit after it is stopped, that failure is suppressed by this one.
+	 */
+	private static OptionalInt awaitLaunch(Process process, Duration timeout) throws IOException, InterruptedException
+	{
+		try
+		{
+			if (process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS))
+				return OptionalInt.of(process.exitValue());
+		}
+		catch (InterruptedException e)
 		{
 			try
 			{
-				if (!process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS))
-					return OptionalInt.empty();
-				return OptionalInt.of(process.exitValue());
+				HarnessProcessTermination.terminateForcibly(process, "The training launch");
 			}
-			finally
+			catch (IOException failure)
 			{
-				if (process.isAlive())
-				{
-					List<ProcessHandle> descendants = process.descendants().toList();
-					descendants.forEach(ProcessHandle::destroyForcibly);
-					process.destroyForcibly();
-					// Forced termination can return before a descendant releases its redirected input.
-					for (ProcessHandle descendant : descendants)
-						descendant.onExit().join();
-					process.onExit().join();
-				}
+				e.addSuppressed(failure);
 			}
+			throw e;
 		}
+		HarnessProcessTermination.terminateForcibly(process, "The training launch");
+		return OptionalInt.empty();
 	}
 
 	/**

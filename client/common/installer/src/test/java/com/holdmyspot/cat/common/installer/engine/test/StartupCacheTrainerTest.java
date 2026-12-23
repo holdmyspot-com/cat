@@ -20,6 +20,8 @@ import com.holdmyspot.cat.common.installer.engine.StartupCacheWarnings;
 import com.holdmyspot.cat.common.installer.fakes.test.StartupTrainingApplication;
 import com.holdmyspot.cat.common.installer.secrets.StartupCacheTrainerSecrets;
 import com.holdmyspot.cat.common.runner.StartupCache;
+import com.holdmyspot.cat.common.test.FakeProcess;
+import com.holdmyspot.cat.common.test.FakeProcessHandle;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.file.AccessDeniedException;
@@ -790,6 +792,85 @@ public final class StartupCacheTrainerTest
 			requireThat(entries(plugin.resolve(StartupCache.DIRECTORY)), "cacheEntries").
 				isEqualTo(List.of(StartupCache.LOG.getFileName().toString()));
 			requireThat(entries(scratch), "scratchEntries").isEmpty();
+		}
+	}
+
+	/**
+	 * A launch that takes too long is stopped, and its wait returns only once its process has ended, not merely once its
+	 * exit status is known: Windows publishes the status first, and until the process has ended, the training's scratch
+	 * folder cannot be removed.
+	 *
+	 * @throws IOException          if the launch cannot be stopped
+	 * @throws InterruptedException if the wait is interrupted
+	 */
+	@Test
+	// The in-memory process has no streams to close
+	@SuppressWarnings("PMD.CloseResource")
+	public void lateLaunchHasEndedWhenStopped() throws IOException, InterruptedException
+	{
+		FakeProcess process = new FakeProcess(new FakeProcessHandle(1, "1", true)).endingAfterExitStatus();
+
+		OptionalInt status = StartupCacheTrainerSecrets.getStartupCacheTrainerAccess().
+			awaitLaunch(process, Duration.ofSeconds(1));
+
+		requireThat(process.isAlive(), "process.isAlive()").isFalse();
+		requireThat(status, "status").isEqualTo(OptionalInt.empty());
+	}
+
+	/**
+	 * A launch whose process does not exit when it is stopped fails instead of being waited for without a time limit.
+	 *
+	 * @throws IOException          when the process does not exit, as the test expects
+	 * @throws InterruptedException if the wait is interrupted
+	 */
+	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp = ".*launch.*did not exit.*")
+	public void unstoppableLaunchIsReported() throws IOException, InterruptedException
+	{
+		FakeProcessHandle process = new FakeProcessHandle(1, "1", true).neverExiting();
+
+		StartupCacheTrainerSecrets.getStartupCacheTrainerAccess().
+			awaitLaunch(new FakeProcess(process), Duration.ofSeconds(1));
+	}
+
+	/**
+	 * A launch that started a process that does not exit when it is stopped fails instead of being waited for without a
+	 * time limit.
+	 *
+	 * @throws IOException          when the process does not exit, as the test expects
+	 * @throws InterruptedException if the wait is interrupted
+	 */
+	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp = ".*launch.*did not exit.*")
+	public void unstoppableChildOfLaunchIsReported() throws IOException, InterruptedException
+	{
+		FakeProcessHandle child = new FakeProcessHandle(2, "1", true).neverExiting();
+		FakeProcessHandle process = new FakeProcessHandle(1, "1", true, child);
+
+		StartupCacheTrainerSecrets.getStartupCacheTrainerAccess().
+			awaitLaunch(new FakeProcess(process), Duration.ofSeconds(1));
+	}
+
+	/**
+	 * An interrupted wait for a launch reports the interruption even if the launch's process does not exit when it is
+	 * stopped, and keeps that failure with it.
+	 */
+	@Test
+	public void interruptedLaunchReportsInterruption()
+	{
+		FakeProcessHandle process = new FakeProcessHandle(1, "1", true).neverExiting();
+		try
+		{
+			Thread.currentThread().interrupt();
+			InterruptedException failure = expectThrows(InterruptedException.class,
+				() -> StartupCacheTrainerSecrets.getStartupCacheTrainerAccess().
+					awaitLaunch(new FakeProcess(process), Duration.ofSeconds(1)));
+
+			requireThat(process.stopRequested(), "process.stopRequested()").isTrue();
+			requireThat(failure.getSuppressed()[0].getMessage(), "suppressed").contains("did not exit");
+		}
+		finally
+		{
+			// The thread belongs to the test runner
+			Thread.interrupted();
 		}
 	}
 

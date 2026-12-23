@@ -3,26 +3,29 @@ package com.holdmyspot.cat.common.runner.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.Pause;
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.runner.HarnessProcessTermination;
 import com.holdmyspot.cat.common.runner.fakes.test.FakeHarnessCli;
+import com.holdmyspot.cat.common.secrets.HarnessProcessTerminationAccess.DescendantWait;
+import com.holdmyspot.cat.common.secrets.HarnessProcessTerminationSecrets;
 import com.holdmyspot.cat.common.test.ChildJvm;
-import com.holdmyspot.cat.common.test.ExpiredExit;
+import com.holdmyspot.cat.common.test.FakeProcess;
 import com.holdmyspot.cat.common.test.FakeProcessHandle;
 import com.holdmyspot.cat.common.test.WaitUntilCommandProcess;
+import org.testng.SkipException;
 import org.testng.annotations.Test;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -98,6 +101,303 @@ public final class HarnessProcessTerminationTest
 		requireThat(parent.isAlive(), "parent.alive").isFalse();
 		requireThat(child.isAlive(), "child.alive").isFalse();
 		requireThat(late.isAlive(), "late.alive").isFalse();
+	}
+
+	/**
+	 * Verifies that a forced stop returns only once the process has ended, not merely once its exit status is known:
+	 * Windows publishes the status first, and until the process has ended, its working directory cannot be deleted.
+	 *
+	 * @throws IOException if termination fails
+	 */
+	@Test
+	// The in-memory process has no streams to close
+	@SuppressWarnings("PMD.CloseResource")
+	public void forcedStopWaitsForProcessEnd() throws IOException
+	{
+		FakeProcess process = new FakeProcess(new FakeProcessHandle(1, "1", true)).endingAfterExitStatus();
+
+		HarnessProcessTermination.terminateForcibly(process, "harness");
+
+		requireThat(process.isAlive(), "process.alive").isFalse();
+	}
+
+	/**
+	 * Verifies that ending a nested session whose process ignores the request to stop returns only once the process has
+	 * ended, not merely once its exit status is known.
+	 *
+	 * @throws IOException if termination fails
+	 */
+	@Test
+	// The in-memory process has no streams to close
+	@SuppressWarnings("PMD.CloseResource")
+	public void terminateWaitsForStubbornProcessEnd() throws IOException
+	{
+		FakeProcess process = new FakeProcess(new FakeProcessHandle(1, "1", true).ignoringStopRequests()).
+			endingAfterExitStatus();
+
+		HarnessProcessTermination.terminate(process, "harness");
+
+		requireThat(process.isAlive(), "process.alive").isFalse();
+	}
+
+	/**
+	 * Verifies that stopping a runner that ignores the request to stop returns only once the runner has ended, not merely
+	 * once its exit status is known.
+	 *
+	 * @throws IOException if termination fails
+	 */
+	@Test
+	// The in-memory process has no streams to close
+	@SuppressWarnings("PMD.CloseResource")
+	public void stopRunnerWaitsForStubbornRunnerEnd() throws IOException
+	{
+		FakeProcess runner = new FakeProcess(new FakeProcessHandle(1, "1", true).ignoringStopRequests()).
+			endingAfterExitStatus();
+
+		HarnessProcessTermination.stopRunner(runner);
+
+		requireThat(runner.isAlive(), "runner.alive").isFalse();
+	}
+
+	/**
+	 * Verifies that a forced stop by an interrupted thread still returns only once the process has ended, and leaves the
+	 * thread interrupted.
+	 *
+	 * @throws InterruptedException if waiting for the stopping thread is interrupted
+	 */
+	@Test(timeOut = 10_000)
+	// The in-memory process has no streams to close
+	@SuppressWarnings("PMD.CloseResource")
+	public void interruptedForcedStopWaitsForProcessEnd() throws InterruptedException
+	{
+		FakeProcess process = new FakeProcess(new FakeProcessHandle(1, "1", true)).endingAfterExitStatus();
+		AtomicReference<IOException> failure = new AtomicReference<>();
+		AtomicBoolean interrupted = new AtomicBoolean();
+		Thread stopper = Thread.ofPlatform().start(() ->
+		{
+			Thread.currentThread().interrupt();
+			try
+			{
+				HarnessProcessTermination.terminateForcibly(process, "harness");
+			}
+			catch (IOException e)
+			{
+				failure.set(e);
+			}
+			interrupted.set(Thread.currentThread().isInterrupted());
+		});
+
+		stopper.join();
+
+		requireThat(failure.get(), "failure").isNull();
+		requireThat(process.isAlive(), "process.alive").isFalse();
+		requireThat(interrupted.get(), "interrupted").isTrue();
+	}
+
+	/**
+	 * Verifies that a forced stop on Windows returns only once a child that already has an exit status has ended. Until
+	 * then the child, whose exit its process handle reports, holds its working directory open.
+	 *
+	 * @throws IOException if termination fails
+	 */
+	@Test
+	public void forcedStopWaitsForExitedChildEnd() throws IOException
+	{
+		FakeProcessHandle child = new FakeProcessHandle(2, "1", false);
+		FakeProcessHandle parent = new FakeProcessHandle(1, "1", true, child);
+		Set<Long> holdingFolder = ConcurrentHashMap.newKeySet();
+		holdingFolder.add(child.pid());
+
+		HarnessProcessTerminationSecrets.getHarnessProcessTerminationAccess().terminateForcibly(new FakeProcess(parent),
+			"harness", Platform.WINDOWS_X64, releasing(holdingFolder));
+
+		requireThat(holdingFolder, "holdingFolder").isEmpty();
+	}
+
+	/**
+	 * Verifies that stopping a runner on Windows returns only once a child that already has an exit status has ended.
+	 *
+	 * @throws IOException if termination fails
+	 */
+	@Test
+	public void stopRunnerWaitsForExitedChildEnd() throws IOException
+	{
+		FakeProcessHandle child = new FakeProcessHandle(2, "1", false);
+		FakeProcessHandle runner = new FakeProcessHandle(1, "1", true, child);
+		Set<Long> holdingFolder = ConcurrentHashMap.newKeySet();
+		holdingFolder.add(child.pid());
+
+		HarnessProcessTerminationSecrets.getHarnessProcessTerminationAccess().stopRunner(new FakeProcess(runner),
+			Platform.WINDOWS_X64, releasing(holdingFolder));
+
+		requireThat(holdingFolder, "holdingFolder").isEmpty();
+	}
+
+	/**
+	 * Returns a wait that lasts until a descendant has ended, and so has released its working directory.
+	 *
+	 * @param holdingFolder the identifiers of the processes that hold their working directory, from which the wait
+	 *                      removes the descendant that it waited for
+	 * @return the wait
+	 */
+	private static DescendantWait releasing(Set<Long> holdingFolder)
+	{
+		return (processId, _, _) ->
+		{
+			holdingFolder.remove(processId);
+			return true;
+		};
+	}
+
+	/**
+	 * Verifies that a forced stop on Windows reports a child that has an exit status and does not end within the time
+	 * limit.
+	 *
+	 * @throws IOException when the child does not end, as the test expects
+	 */
+	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp = "harness.*did not exit.*")
+	public void forcedStopReportsUnendedChild() throws IOException
+	{
+		FakeProcessHandle child = new FakeProcessHandle(2, "1", false);
+		FakeProcessHandle parent = new FakeProcessHandle(1, "1", true, child);
+
+		HarnessProcessTerminationSecrets.getHarnessProcessTerminationAccess().terminateForcibly(new FakeProcess(parent),
+			"harness", Platform.WINDOWS_X64, (_, _, _) -> false);
+	}
+
+	/**
+	 * Verifies that stopping a runner on Windows reports a child that has an exit status and does not end within the time
+	 * limit.
+	 *
+	 * @throws IOException when the child does not end, as the test expects
+	 */
+	@Test(expectedExceptions = IOException.class, expectedExceptionsMessageRegExp = "The runner.*did not exit.*")
+	public void stopRunnerReportsUnendedChild() throws IOException
+	{
+		FakeProcessHandle child = new FakeProcessHandle(2, "1", false);
+		FakeProcessHandle runner = new FakeProcessHandle(1, "1", true, child);
+
+		HarnessProcessTerminationSecrets.getHarnessProcessTerminationAccess().stopRunner(new FakeProcess(runner),
+			Platform.WINDOWS_X64, (_, _, _) -> false);
+	}
+
+	/**
+	 * Verifies that a forced stop on Windows waits for the child that it found, not for a later process that Windows gave
+	 * the child's identifier: the wait receives the start that the child reported while it ran, although a process that
+	 * has exited reports none.
+	 *
+	 * @throws IOException if termination fails
+	 */
+	@Test
+	public void forcedStopWaitsForChildByStart() throws IOException
+	{
+		Instant start = Instant.parse("2026-12-01T10:15:30.123Z");
+		FakeProcessHandle child = new FakeProcessHandle(2, "1", true).startedAt(start);
+		FakeProcessHandle parent = new FakeProcessHandle(1, "1", true, child);
+		AtomicReference<Instant> awaited = new AtomicReference<>();
+
+		HarnessProcessTerminationSecrets.getHarnessProcessTerminationAccess().terminateForcibly(new FakeProcess(parent),
+			"harness", Platform.WINDOWS_X64, recordingStart(awaited));
+
+		requireThat(awaited.get(), "awaited").isEqualTo(start);
+	}
+
+	/**
+	 * Verifies that stopping a runner on Windows waits for the child that it found, not for a later process that Windows
+	 * gave the child's identifier.
+	 *
+	 * @throws IOException if termination fails
+	 */
+	@Test
+	public void stopRunnerWaitsForChildByStart() throws IOException
+	{
+		Instant start = Instant.parse("2026-12-01T10:15:30.123Z");
+		FakeProcessHandle child = new FakeProcessHandle(2, "1", true).startedAt(start);
+		FakeProcessHandle runner = new FakeProcessHandle(1, "1", true, child);
+		AtomicReference<Instant> awaited = new AtomicReference<>();
+
+		HarnessProcessTerminationSecrets.getHarnessProcessTerminationAccess().stopRunner(new FakeProcess(runner),
+			Platform.WINDOWS_X64, recordingStart(awaited));
+
+		requireThat(awaited.get(), "awaited").isEqualTo(start);
+	}
+
+	/**
+	 * Returns a wait for a descendant that has ended.
+	 *
+	 * @param awaited receives the start of the descendant that is waited for
+	 * @return the wait
+	 */
+	private static DescendantWait recordingStart(AtomicReference<Instant> awaited)
+	{
+		return (_, start, _) ->
+		{
+			awaited.set(start);
+			return true;
+		};
+	}
+
+	/**
+	 * Verifies that a forced stop on a platform other than Windows, where a process that has an exit status has ended,
+	 * does not use the wait that only Windows offers.
+	 *
+	 * @throws IOException if termination fails
+	 */
+	@Test
+	public void forcedStopElsewhereNeedsOnlyExitStatus() throws IOException
+	{
+		FakeProcessHandle child = new FakeProcessHandle(2, "1", true);
+		FakeProcessHandle parent = new FakeProcessHandle(1, "1", true, child);
+
+		HarnessProcessTerminationSecrets.getHarnessProcessTerminationAccess().terminateForcibly(new FakeProcess(parent),
+			"harness", Platform.LINUX_X64, (_, _, _) ->
+			{
+				throw new IOException("Only Windows can be asked");
+			});
+
+		requireThat(child.isAlive(), "child.alive").isFalse();
+	}
+
+	/**
+	 * Verifies that a forced stop frees the working directory of a real process and of the child that it started, so
+	 * that the directory can be deleted at once.
+	 *
+	 * @throws IOException   if the processes cannot be started or stopped, or the directory cannot be deleted
+	 * @throws SkipException if the platform is not Windows, which alone refuses to delete a working directory
+	 */
+	@Test
+	public void forcedStopFreesWorkingDirectory() throws IOException
+	{
+		if (!Platform.current().isWindows())
+			throw new SkipException("Only Windows refuses to delete a running process's working directory");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path directory = cleanup.add(Files.createTempDirectory("stop-frees-directory-"));
+			Path working = Files.createDirectory(directory.resolve("working"));
+			// The command interpreter waits for the program that it starts, and both have the same working directory
+			ProcessBuilder command = new ProcessBuilder("cmd.exe", "/d", "/c", "ping -n 60 127.0.0.1 >nul").
+				directory(working.toFile()).redirectErrorStream(true);
+			try (Process parent = command.start())
+			{
+				try
+				{
+					Pause poll = Yielding.waiting().every(Duration.ofMillis(5));
+					long limit = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+					while (parent.descendants().findAny().isEmpty() && System.nanoTime() < limit)
+						poll.pause();
+					requireThat(parent.descendants().toList(), "descendants").isNotEmpty();
+
+					HarnessProcessTermination.terminateForcibly(parent, "command");
+
+					Files.delete(working);
+				}
+				finally
+				{
+					parent.descendants().forEach(ProcessHandle::destroyForcibly);
+					parent.destroyForcibly();
+				}
+			}
+		}
 	}
 
 	/**
@@ -398,97 +698,5 @@ public final class HarnessProcessTerminationTest
 		 * @throws IOException if the tree cannot be stopped
 		 */
 		void stop(Process process, String name) throws IOException;
-	}
-
-	/**
-	 * Supplies a process whose lifecycle is represented by its in-memory handle.
-	 */
-	private static final class FakeProcess extends Process
-	{
-		private final FakeProcessHandle handle;
-
-		/**
-		 * Creates a process backed by the supplied handle.
-		 *
-		 * @param handle the process identity and lifecycle
-		 */
-		private FakeProcess(FakeProcessHandle handle)
-		{
-			this.handle = handle;
-		}
-
-		@Override
-		public ProcessHandle toHandle()
-		{
-			return handle;
-		}
-
-		@Override
-		public boolean isAlive()
-		{
-			return handle.isAlive();
-		}
-
-		@Override
-		public void destroy()
-		{
-			handle.destroy();
-		}
-
-		@Override
-		public Process destroyForcibly()
-		{
-			handle.destroyForcibly();
-			return this;
-		}
-
-		@Override
-		public int waitFor()
-		{
-			if (isAlive())
-				throw new AssertionError("Waits without a time limit for a process that does not exit");
-			return exitValue();
-		}
-
-		@Override
-		public CompletableFuture<Process> onExit()
-		{
-			CompletableFuture<ProcessHandle> exit = handle.onExit();
-			if (exit instanceof ExpiredExit)
-				return new ExpiredExit<>();
-			return exit.thenApply(_ -> this);
-		}
-
-		@Override
-		public boolean waitFor(long timeout, TimeUnit unit)
-		{
-			return !isAlive();
-		}
-
-		@Override
-		public int exitValue()
-		{
-			if (isAlive())
-				throw new IllegalThreadStateException("Process is still running");
-			return 0;
-		}
-
-		@Override
-		public OutputStream getOutputStream()
-		{
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public InputStream getInputStream()
-		{
-			throw new UnsupportedOperationException();
-		}
-
-		@Override
-		public InputStream getErrorStream()
-		{
-			throw new UnsupportedOperationException();
-		}
 	}
 }

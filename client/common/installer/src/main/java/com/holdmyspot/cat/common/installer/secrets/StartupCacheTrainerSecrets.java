@@ -4,7 +4,7 @@ import com.holdmyspot.cat.common.installer.engine.StartupCacheTrainer;
 import java.lang.invoke.MethodHandles;
 
 /**
- * Supplies typed access to {@link StartupCacheTrainer}'s tree-removal boundary for its test module.
+ * Supplies typed access to {@link StartupCacheTrainer}'s tree removal and its wait for a launch for its test module.
  */
 public final class StartupCacheTrainerSecrets
 {
@@ -20,7 +20,7 @@ public final class StartupCacheTrainerSecrets
 	/**
 	 * Registers access from the owning class's initializer.
 	 *
-	 * @param access the tree-removal boundary
+	 * @param access the implementation registered by the owning class
 	 */
 	public static void setStartupCacheTrainerAccess(StartupCacheTrainerAccess access)
 	{
