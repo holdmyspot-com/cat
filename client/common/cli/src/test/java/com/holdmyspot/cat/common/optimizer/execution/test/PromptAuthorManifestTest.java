@@ -211,7 +211,7 @@ public final class PromptAuthorManifestTest
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, new ProposalSchema(json), Set.of(Path.of("CLAUDE.md")),
 			Set.of());
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(),
+			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), Map.of(), List.of(),
 			Map.of(), "", List.of(), List.of(), List.of());
 		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 		requireThat(turn, "instructions").contains("routing").contains("not_guidance").contains("smallest").
@@ -609,8 +609,8 @@ public final class PromptAuthorManifestTest
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, new ProposalSchema(json), Set.of(Path.of("CLAUDE.md")),
 			Set.of());
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(), List.of(),
-			List.of());
+			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(),
+			List.of(), List.of());
 		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
 		requireThat(turn, "instructions").contains("the `id` of a").contains("\"plain_list\"").
@@ -631,8 +631,8 @@ public final class PromptAuthorManifestTest
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, new ProposalSchema(json), Set.of(Path.of("CLAUDE.md")),
 			Set.of());
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(), List.of(),
-			List.of());
+			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(),
+			List.of(), List.of());
 		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst().
 			replaceAll("\\s+", " ");
 
@@ -743,7 +743,7 @@ public final class PromptAuthorManifestTest
 		Failure failure = new Failure(Builder.targeted("safety", "cache"), "failure", List.of(), null, List.of(),
 			List.of(), Builder.FILES);
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-			ContractFixtures.contract(), List.of(failure, failure), Map.of(), Map.of(),
+			ContractFixtures.contract(), List.of(failure, failure), Map.of(), Map.of(), Map.of(),
 			List.of(new PromptAuthorBrief.EndedAttempt(1, Outcome.BELOW_MINIMUM, Map.of(), List.of(failure.summary()),
 				List.of(), List.of())),
 			Map.of(), "", List.of(), List.of(), List.of());

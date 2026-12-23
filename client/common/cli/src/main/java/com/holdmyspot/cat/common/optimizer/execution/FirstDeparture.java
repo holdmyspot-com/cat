@@ -32,7 +32,7 @@ import java.util.regex.Pattern;
  * hold a tool call's input and output as the trial recorded them, and {@code locate} does not know whether the trial
  * ran a held-out test case. That evidence must therefore enter neither the brief that a prompt author receives nor
  * the summary of a prompt certification failure, so that no text of a held-out trial reaches a session that shapes
- * a candidate.
+ * a candidate. A {@linkplain #summary() summary} holds neither.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  *
@@ -251,6 +251,18 @@ public record FirstDeparture(AgentDecision decision, Observation observed, Optio
 	}
 
 	/**
+	 * Returns the facts of the departure without its recorded events, so that they may enter a prompt author's brief.
+	 *
+	 * @return the summary
+	 */
+	public Summary summary()
+	{
+		return new Summary(decision.requirement(), decision.recipient(), observed,
+			action.map(value -> new ActionPosition(value.order(), value.turn())), earlierActions,
+			List.copyOf(plausible()), cause(), nextComparison());
+	}
+
+	/**
 	 * Returns the actions of an agent.
 	 *
 	 * @param agent      the agent
@@ -436,6 +448,80 @@ public record FirstDeparture(AgentDecision decision, Observation observed, Optio
 		 * The instruction stands where the agent does not connect it with the decision.
 		 */
 		PLACEMENT
+	}
+
+	/**
+	 * The facts of a first departure that hold no recorded tool input or output, no message and no file's content.
+	 * <p>
+	 * <b>Thread Safety:</b> This class is thread-safe.
+	 *
+	 * @param requirementId  the identifier of the requirement that the affected decision concerns
+	 * @param agent          the agent that made the decision
+	 * @param observed       what the recorded events show of how the instructions reached that agent
+	 * @param actionPosition where the {@linkplain FirstDeparture#action() first affected action} stands; empty if the
+	 *                       events record no action of the agent
+	 * @param earlierActions how many actions the agent made before the first affected action
+	 * @param plausible      the {@linkplain FirstDeparture#plausible() explanations} that the events leave open
+	 * @param cause          the {@linkplain FirstDeparture#cause() cause}; empty if it is unknown
+	 * @param nextComparison the {@linkplain FirstDeparture#nextComparison() factor to vary next}; empty if the events
+	 *                       support at most one explanation
+	 */
+	public record Summary(String requirementId, String agent, Observation observed,
+		Optional<ActionPosition> actionPosition, int earlierActions, List<Explanation> plausible,
+		Optional<Explanation> cause, Optional<Explanation> nextComparison)
+	{
+		/**
+		 * Creates a summary.
+		 *
+		 * @param requirementId  the identifier of the requirement that the affected decision concerns
+		 * @param agent          the agent that made the decision
+		 * @param observed       what the recorded events show of how the instructions reached that agent
+		 * @param actionPosition where the first affected action stands; empty if the events record no action
+		 * @param earlierActions how many actions the agent made before the first affected action
+		 * @param plausible      the explanations that the events leave open, in the order of {@link Explanation}'s
+		 *                       constants
+		 * @param cause          the cause; empty if it is unknown
+		 * @param nextComparison the factor to vary next; empty if the events support at most one explanation
+		 * @throws NullPointerException     if any of the arguments are null, or {@code plausible} contains null
+		 * @throws IllegalArgumentException if {@code requirementId} or {@code agent} are blank, or
+		 *                                  {@code earlierActions} is negative
+		 */
+		public Summary
+		{
+			requireThat(requirementId, "requirementId").isNotBlank();
+			requireThat(agent, "agent").isNotBlank();
+			requireThat(observed, "observed").isNotNull();
+			requireThat(actionPosition, "actionPosition").isNotNull();
+			requireThat(earlierActions, "earlierActions").isGreaterThanOrEqualTo(0);
+			plausible = List.copyOf(plausible);
+			requireThat(cause, "cause").isNotNull();
+			requireThat(nextComparison, "nextComparison").isNotNull();
+		}
+	}
+
+	/**
+	 * Where a recorded action stands in its trial.
+	 * <p>
+	 * <b>Thread Safety:</b> This class is thread-safe.
+	 *
+	 * @param order the one-based position of the action among the trial's recorded events, ordered by turn and within a
+	 *              turn as recorded
+	 * @param turn  the one-based turn in which the agent made the action
+	 */
+	public record ActionPosition(int order, int turn)
+	{
+		/**
+		 * Creates a position.
+		 *
+		 * @param order the one-based position of the action among the trial's recorded events
+		 * @param turn  the one-based turn in which the agent made the action
+		 * @throws IllegalArgumentException if {@code order} or {@code turn} are less than 1
+		 */
+		public ActionPosition
+		{
+			requireThat(order, "order").isGreaterThanOrEqualTo(1);
+			requireThat(turn, "turn").isGreaterThanOrEqualTo(1);
+		}
 	}
 
 	/**

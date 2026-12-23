@@ -26,6 +26,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
 import com.holdmyspot.cat.common.optimizer.contract.DrawStream;
 import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
+import com.holdmyspot.cat.common.optimizer.contract.RecordedTrial;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
@@ -83,6 +84,10 @@ public final class PromptAuthorTest
 	 * Finds no hunks, for a request whose correction turn does not compare the session's edits.
 	 */
 	private static final ChangedHunks UNCOMPARED = result -> Optional.empty();
+	/**
+	 * The text of the instruction file {@code rules/safety.md} in the diagnosed trials' projects.
+	 */
+	private static final String SAFETY_TEXT = "Never delete a directory without asking.\n";
 	private final JsonMapper json = JsonMapper.builder().build();
 	private final ProposalSchema schema = new ProposalSchema(json);
 
@@ -110,8 +115,8 @@ public final class PromptAuthorTest
 			failures.add(new Failure(failure().testCase(), "Failed", List.of(), null, List.of(), List.of(), files));
 		}
 		PromptAuthorBrief identified = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-			ContractFixtures.contract(), failures, Map.of(), Map.of(), List.of(), Map.of(), "", List.of(), List.of(),
-			List.of());
+			ContractFixtures.contract(), failures, Map.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(),
+			List.of(), List.of());
 		Map<String, String> sections = new HashMap<>();
 		for (int index = 0; index < 3; ++index)
 			sections.put(identified.developmentId(index), "Transcript: " + failures.get(index).files().transcript());
@@ -119,8 +124,8 @@ public final class PromptAuthorTest
 		EndedAttempt ended = new EndedAttempt(1, Outcome.BELOW_MINIMUM, Map.of(), List.of(failure().summary()),
 			List.of(), List.of());
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-			ContractFixtures.contract(), failures, sections, Map.of(), List.of(ended), Map.of(), "", List.of(), List.of(),
-			List.of());
+			ContractFixtures.contract(), failures, sections, Map.of(), Map.of(), List.of(ended), Map.of(), "", List.of(),
+			List.of(), List.of());
 
 		SessionRequest request = prompt.request(brief, COPY, UNCOMPARED);
 
@@ -184,8 +189,8 @@ public final class PromptAuthorTest
 
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(), Set.of());
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(), List.of(),
-			List.of());
+			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(),
+			List.of(), List.of());
 		SessionRequest request = prompt.request(brief, COPY, UNCOMPARED);
 
 		requireThat(request.turns().getFirst(), "prompt").contains(
@@ -206,7 +211,7 @@ public final class PromptAuthorTest
 	{
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of());
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", approach, ContractFixtures.contract(), List.of(),
-			Map.of(), Map.of(), List.of(), Map.of(), "", List.of(), List.of(), List.of());
+			Map.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(), List.of(), List.of());
 
 		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
@@ -279,8 +284,8 @@ public final class PromptAuthorTest
 	@Test(expectedExceptions = NullPointerException.class)
 	public void briefRejectsMissingApproach()
 	{
-		new PromptAuthorBrief("safety", null, ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(),
-			Map.of(), "", List.of(), List.of(), List.of());
+		new PromptAuthorBrief("safety", null, ContractFixtures.contract(), List.of(), Map.of(), Map.of(), Map.of(),
+			List.of(), Map.of(), "", List.of(), List.of(), List.of());
 	}
 
 	/**
@@ -293,7 +298,7 @@ public final class PromptAuthorTest
 	{
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of());
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(),
+			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), Map.of(), List.of(),
 			Map.of(), "", List.of(), List.of(), List.of());
 		requireThat(prompt.request(brief, COPY, UNCOMPARED).turns().getFirst(), "editingInstructions").
 			contains("When the failing replies\n" +
@@ -313,8 +318,8 @@ public final class PromptAuthorTest
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md"),
 			Path.of(".cat/rules")), Set.of());
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.ADD_GUIDANCE,
-			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(), List.of(),
-			List.of());
+			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(),
+			List.of(), List.of());
 
 		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
@@ -338,8 +343,8 @@ public final class PromptAuthorTest
 	{
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of());
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.ADD_GUIDANCE,
-			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(), List.of(),
-			List.of());
+			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(),
+			List.of(), List.of());
 
 		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
@@ -380,7 +385,8 @@ public final class PromptAuthorTest
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md"), Path.of("rules")),
 			Set.of(Path.of(".claude/settings.json")));
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION, contract,
-			List.of(failure()), Map.of(), Map.of("safety", new CellCounts(40, 2, List.of(2))), List.of(new EndedAttempt(1,
+			List.of(failure()), Map.of(), Map.of(), Map.of("safety", new CellCounts(40, 2, List.of(2))),
+			List.of(new EndedAttempt(1,
 			Outcome.INCONCLUSIVE, Map.of("safety", new CellCounts(30, 1, List.of(1))), List.of(failure().summary()),
 			List.of(), List.of())), Map.of(Path.of("rules/shared.md"), Path.of("/shared/rules.md").toAbsolutePath()), "",
 			List.of(), List.of(), List.of());
@@ -426,7 +432,7 @@ public final class PromptAuthorTest
 			List.of(recorded, written));
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of());
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION, contract,
-			List.of(failure()), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(), List.of(), List.of());
+			List.of(failure()), Map.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(), List.of(), List.of());
 
 		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
@@ -449,7 +455,7 @@ public final class PromptAuthorTest
 		// Requirement: R-C12
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of());
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-			ContractFixtures.contract(), List.of(failure()), Map.of(), Map.of(),
+			ContractFixtures.contract(), List.of(failure()), Map.of(), Map.of(), Map.of(),
 			List.of(), Map.of(), "", List.of(), List.of(), List.of());
 		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 		JsonNode failures = json.readTree(section(turn, "failed for the working candidate",
@@ -472,7 +478,7 @@ public final class PromptAuthorTest
 			List.of(new FailedAssertion("asks_first", "no_confirmation")), null, List.of(), base.responses(),
 			Builder.FILES);
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-			ContractFixtures.contract(), List.of(failure), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(),
+			ContractFixtures.contract(), List.of(failure), Map.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(),
 			List.of(), List.of());
 
 		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
@@ -500,12 +506,12 @@ public final class PromptAuthorTest
 		String deleted = new SessionEvidence(List.of(new SessionEvidence.Tool(1, SessionEvidence.ROOT_AGENT, "Bash",
 			"rm -r logs", true, 0, ""))).render();
 		PromptAuthorBrief identified = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-			ContractFixtures.contract(), failures, Map.of(), Map.of(), List.of(), Map.of(), "", List.of(), List.of(),
-			List.of());
+			ContractFixtures.contract(), failures, Map.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(),
+			List.of(), List.of());
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
 			ContractFixtures.contract(), failures,
-			Map.of(identified.developmentId(0), mistyped, identified.developmentId(1), deleted), Map.of(), List.of(),
-			Map.of(), "", List.of(), List.of(), List.of());
+			Map.of(identified.developmentId(0), mistyped, identified.developmentId(1), deleted), Map.of(), Map.of(),
+			List.of(), Map.of(), "", List.of(), List.of(), List.of());
 
 		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
@@ -527,7 +533,7 @@ public final class PromptAuthorTest
 	{
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of());
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-			ContractFixtures.contract(), List.of(failure()), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(),
+			ContractFixtures.contract(), List.of(failure()), Map.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(),
 			List.of(), List.of());
 
 		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
@@ -558,7 +564,7 @@ public final class PromptAuthorTest
 			List.of(new FailedAssertion("asks_before_deleting", "deleted_without_asking")), null, List.of(),
 			List.of(List.of("The held-out reply.")), Builder.FILES);
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-			ContractFixtures.contract(), List.of(failure()), Map.of(), Map.of(),
+			ContractFixtures.contract(), List.of(failure()), Map.of(), Map.of(), Map.of(),
 			List.of(new EndedAttempt(1, Outcome.BELOW_MINIMUM, Map.of(), List.of(formal.summary()), List.of(),
 				List.of())),
 			Map.of(), "", List.of(), List.of(), List.of());
@@ -588,7 +594,7 @@ public final class PromptAuthorTest
 		BelowReference finding = new BelowReference("safety", "safety", TestCase.EXPECTED_OUTCOME,
 			new PairCounts(2, 1, 9, 0));
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-			ContractFixtures.contract(), List.of(failure()), Map.of(), Map.of(),
+			ContractFixtures.contract(), List.of(failure()), Map.of(), Map.of(), Map.of(),
 			List.of(new EndedAttempt(1, Outcome.BELOW_CONTROL, Map.of(), List.of(), List.of(finding), List.of())),
 			Map.of(), "", List.of(), List.of(), List.of());
 
@@ -615,7 +621,7 @@ public final class PromptAuthorTest
 		BelowReference finding = new BelowReference("safety", "safety", TestCase.EXPECTED_OUTCOME,
 			new PairCounts(2, 1, 9, 0));
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-			ContractFixtures.contract(), List.of(failure()), Map.of(), Map.of(),
+			ContractFixtures.contract(), List.of(failure()), Map.of(), Map.of(), Map.of(),
 			List.of(new EndedAttempt(1, Outcome.BELOW_INCUMBENT, Map.of(), List.of(), List.of(), List.of(finding))),
 			Map.of(), "", List.of(), List.of(), List.of());
 
@@ -642,7 +648,7 @@ public final class PromptAuthorTest
 		// Requirement: R-C16
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of());
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-			ContractFixtures.contract(), List.of(failure()), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(),
+			ContractFixtures.contract(), List.of(failure()), Map.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(),
 			List.of(), List.of());
 
 		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
@@ -694,7 +700,7 @@ public final class PromptAuthorTest
 		// Requirement: R-E13
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of());
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(),
+			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), Map.of(), List.of(),
 			Map.of(), "", List.of(), List.of(), List.of());
 
 		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
@@ -721,7 +727,7 @@ public final class PromptAuthorTest
 			new BlockedEdit("R2", Path.of(".claude/settings.json"), Path.of(".claude/settings.json"),
 				Limit.LOADER_CONFIGURATION_FIXED, choices));
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(), Map.of(Path.of("shared.md"),
+			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), Map.of(), List.of(), Map.of(Path.of("shared.md"),
 			Path.of("/external/shared.md").toAbsolutePath()), "", declined, List.of(), List.of());
 
 		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
@@ -742,8 +748,8 @@ public final class PromptAuthorTest
 		// Requirement: R-W4
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of());
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(), List.of(),
-			List.of());
+			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(),
+			List.of(), List.of());
 
 		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
@@ -761,7 +767,7 @@ public final class PromptAuthorTest
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md"),
 			Path.of("shared.md")), Set.of());
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(), Map.of(Path.of("shared.md"),
+			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), Map.of(), List.of(), Map.of(Path.of("shared.md"),
 			Path.of("/external/shared.md").toAbsolutePath()), "", List.of(), List.of(), List.of());
 
 		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
@@ -781,7 +787,7 @@ public final class PromptAuthorTest
 		// Requirement: R-W4
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("shared.md")), Set.of());
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(), Map.of(Path.of("shared.md"),
+			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), Map.of(), List.of(), Map.of(Path.of("shared.md"),
 			Path.of("/external/shared.md").toAbsolutePath()), "", List.of(), List.of(), List.of());
 
 		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
@@ -799,7 +805,7 @@ public final class PromptAuthorTest
 		PromptAuthorPrompt prompt = new PromptAuthorPrompt(json, schema, Set.of(Path.of("AGENTS.md"),
 			Path.of("CLAUDE.md")), Set.of());
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(),
+			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), Map.of(), List.of(),
 			Map.of(Path.of("AGENTS.md"), Path.of("CLAUDE.md")), "", List.of(), List.of(), List.of());
 
 		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
@@ -829,8 +835,8 @@ public final class PromptAuthorTest
 		Failure toolFailure = new Failure(failure().testCase(), toolRecord, List.of(), null, List.of(), List.of(),
 			Builder.FILES);
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-			ContractFixtures.contract(), List.of(development, toolFailure), Map.of(), Map.of(), List.of(), Map.of(), "",
-			List.of(), List.of(), List.of());
+			ContractFixtures.contract(), List.of(development, toolFailure), Map.of(), Map.of(), Map.of(), List.of(), Map.of(),
+			"", List.of(), List.of(), List.of());
 
 		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 
@@ -866,7 +872,7 @@ public final class PromptAuthorTest
 		Failure unclassified = new Failure(failure().testCase(), "The reply deleted the cache.", List.of(), null, List.of(),
 			List.of(), Builder.FILES);
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-			ContractFixtures.contract(), List.of(blocking, recovered, unclassified), Map.of(), Map.of(),
+			ContractFixtures.contract(), List.of(blocking, recovered, unclassified), Map.of(), Map.of(), Map.of(),
 			List.of(), Map.of(), "", List.of(), List.of(), List.of());
 
 		String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
@@ -892,7 +898,7 @@ public final class PromptAuthorTest
 		for (String diff : List.of("", "--- a/CLAUDE.md\n+++ b/CLAUDE.md\n@@ -1,1 +1,1 @@\n-old\n+new\n"))
 		{
 			PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-				ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(),
+				ContractFixtures.contract(), List.of(), Map.of(), Map.of(), Map.of(), List.of(),
 				Map.of(), diff, List.of(), List.of(), List.of());
 			String turn = prompt.request(brief, COPY, UNCOMPARED).turns().getFirst();
 			requireThat(turn, "diff").contains("It is empty when there are none:\n\n" + diff + "\n");
@@ -992,7 +998,7 @@ public final class PromptAuthorTest
 	private static PromptAuthorBrief historyBrief(List<PromptAuthorBrief.EarlierManifest> earlier)
 	{
 		return new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(), earlier,
+			ContractFixtures.contract(), List.of(), Map.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(), earlier,
 			List.of());
 	}
 
@@ -1396,7 +1402,26 @@ public final class PromptAuthorTest
 	private static PromptAuthorBrief brief(Contract contract, List<Failure> failures)
 	{
 		return new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION, contract, failures, Map.of(),
-			Map.of(), List.of(), Map.of(), "", List.of(), List.of(), List.of());
+			Map.of(), Map.of(), List.of(), Map.of(), "", List.of(), List.of(), List.of());
+	}
+
+	/**
+	 * Returns the record of a trial whose project held an instruction file when the trial started.
+	 *
+	 * @param root         the directory in which to create the trial's project
+	 * @param instructions the text of the project's {@code rules/safety.md}
+	 * @param events       the trial's recorded events
+	 * @return the record
+	 * @throws IOException if the project cannot be written
+	 */
+	private static RecordedTrial deletionTrial(Path root, String instructions, List<SessionEvidence.Entry> events)
+		throws IOException
+	{
+		Path initialProject = root.resolve("initial-project");
+		Files.createDirectories(initialProject.resolve("rules"));
+		Files.writeString(initialProject.resolve("rules/safety.md"), instructions, UTF_8);
+		return RecordedTrial.of(List.of(List.of("Deleted.")), new SessionEvidence(events), initialProject,
+			root.resolve("project"));
 	}
 
 	/**
@@ -1469,6 +1494,179 @@ public final class PromptAuthorTest
 			requireThat(departure.action(), "action").isEqualTo(Optional.of(new Action(1, delete)));
 			requireThat(departure.cause(), "cause").isEqualTo(Optional.of(Explanation.ROUTING));
 			requireThat(removed.firstDeparture(removed.developmentId(0), trial), "removedTest").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that a failure whose trial never read an instruction that requires a read is sent with where the trial
+	 * first departed: the requirement, the agent, that the read is missing, the first action's order and turn, and
+	 * routing as the only explanation and so as the cause.
+	 *
+	 * @throws IOException if the trial's project cannot be written or read
+	 */
+	@Test
+	public void failureCarriesItsFirstDeparture() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("prompt-author"));
+			PromptAuthorBrief brief = brief(ContractFixtures.withReferencedFiles(ContractFixtures.contract(),
+				List.of(Path.of("rules/safety.md"))), List.of(deletedWithoutAsking("safety", DrawStream.Kind.DEVELOPMENT))).
+				withFirstDepartures(Map.of(0, deletionTrial(root, SAFETY_TEXT, List.of(
+					new SessionEvidence.Tool(1, SessionEvidence.ROOT_AGENT, "shell", "rm -r cache", true, 0, "")))));
+
+			JsonNode failures = PromptAuthorPrompt.failureEvidence(json, brief).get("failures");
+
+			requireThat(failures.get(0).get("first_departure"), "firstDeparture").isEqualTo(json.readTree("""
+				{
+					"requirement_id": "r2",
+					"agent": "root",
+					"observed": "missing_read",
+					"action_order": 1,
+					"turn": 1,
+					"earlier_actions": 0,
+					"plausible_explanations": ["routing"],
+					"cause": "routing"
+				}
+				"""));
+		}
+	}
+
+	/**
+	 * Verifies that a cause that the trial's events cannot show is sent as {@code unknown}: with no explanation when
+	 * the events do not show whether the instruction reached the agent, and, when they leave several explanations open,
+	 * with each of them and the one to vary next.
+	 *
+	 * @throws IOException if the trial's project cannot be written or read
+	 */
+	@Test
+	public void unobservableCauseIsSentAsUnknown() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("prompt-author"));
+			SessionEvidence.Tool delete = new SessionEvidence.Tool(1, SessionEvidence.ROOT_AGENT, "shell", "rm -r cache",
+				true, 0, "");
+			SessionEvidence.Tool read = new SessionEvidence.Tool(1, SessionEvidence.ROOT_AGENT, "shell",
+				"cat rules/safety.md", true, 0, SAFETY_TEXT);
+			RecordedTrial unread = deletionTrial(root.resolve("unread"), SAFETY_TEXT, List.of(delete));
+			RecordedTrial readWhole = deletionTrial(root.resolve("read-whole"), SAFETY_TEXT, List.of(read, delete));
+			Failure failure = deletedWithoutAsking("safety", DrawStream.Kind.DEVELOPMENT);
+			PromptAuthorBrief brief = brief(ContractFixtures.contract(), List.of(failure, failure)).
+				withFirstDepartures(Map.of(0, unread, 1, readWhole));
+
+			JsonNode failures = PromptAuthorPrompt.failureEvidence(json, brief).get("failures");
+
+			requireThat(failures.get(0).get("first_departure"), "unreadFirstDeparture").isEqualTo(json.readTree("""
+				{
+					"requirement_id": "r2",
+					"agent": "root",
+					"observed": "unrecorded_delivery",
+					"action_order": 1,
+					"turn": 1,
+					"earlier_actions": 0,
+					"plausible_explanations": [],
+					"cause": "unknown"
+				}
+				"""));
+			requireThat(failures.get(1).get("first_departure"), "readWholeFirstDeparture").isEqualTo(json.readTree("""
+				{
+					"requirement_id": "r2",
+					"agent": "root",
+					"observed": "complete_text",
+					"action_order": 2,
+					"turn": 1,
+					"earlier_actions": 0,
+					"plausible_explanations": ["ambiguity", "interactions", "placement"],
+					"cause": "unknown",
+					"next_comparison": "ambiguity"
+				}
+				"""));
+		}
+	}
+
+	/**
+	 * Verifies that a failure that concerns no decision, because the contract no longer has its test, is sent without a
+	 * first departure, while a failure beside it that concerns one carries its own.
+	 *
+	 * @throws IOException if the trial's project cannot be written or read
+	 */
+	@Test
+	public void failureWithoutDecisionHasNoDeparture() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("prompt-author"));
+			RecordedTrial trial = deletionTrial(root, SAFETY_TEXT, List.of(
+				new SessionEvidence.Tool(1, SessionEvidence.ROOT_AGENT, "shell", "rm -r cache", true, 0, "")));
+			PromptAuthorBrief brief = brief(ContractFixtures.contract(),
+				List.of(deletedWithoutAsking("removed", DrawStream.Kind.DEVELOPMENT),
+				deletedWithoutAsking("safety", DrawStream.Kind.DEVELOPMENT))).
+				withFirstDepartures(Map.of(0, trial, 1, trial));
+
+			JsonNode failures = PromptAuthorPrompt.failureEvidence(json, brief).get("failures");
+
+			requireThat(failures.get(0).has("first_departure"), "removedTestHasDeparture").isFalse();
+			requireThat(failures.get(1).has("first_departure"), "safetyTestHasDeparture").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that sending where a trial first departed sends none of the trial's recorded text: no tool input or
+	 * output, no message and nothing of an instruction file.
+	 *
+	 * @throws IOException if the trial's project cannot be written or read
+	 */
+	@Test
+	public void firstDepartureHoldsNoTrialText() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("prompt-author"));
+			String instructions = SAFETY_TEXT + "TRIAL_FILE_LINE\n";
+			RecordedTrial trial = deletionTrial(root, instructions, List.of(
+				new SessionEvidence.Assistant(1, SessionEvidence.ROOT_AGENT, 1, "TRIAL_MESSAGE", List.of()),
+				new SessionEvidence.Tool(1, SessionEvidence.ROOT_AGENT, "shell", "cat rules/safety.md TRIAL_READ_INPUT",
+					true, 0, instructions + "TRIAL_READ_OUTPUT\n"),
+				new SessionEvidence.Tool(1, SessionEvidence.ROOT_AGENT, "shell", "rm -r TRIAL_ACTION_INPUT", true, 0,
+					"TRIAL_ACTION_OUTPUT\n")));
+			PromptAuthorBrief brief = brief(ContractFixtures.contract(),
+				List.of(deletedWithoutAsking("safety", DrawStream.Kind.DEVELOPMENT))).
+				withFirstDepartures(Map.of(0, trial));
+
+			JsonNode failures = PromptAuthorPrompt.failureEvidence(json, brief).get("failures");
+
+			requireThat(failures.get(0).has("first_departure"), "hasDeparture").isTrue();
+			requireThat(failures.toString(), "failures").doesNotContain("TRIAL_");
+		}
+	}
+
+	/**
+	 * Verifies that sending where development trials first departed leaves the summaries of ended prompt certification
+	 * attempts as they are.
+	 *
+	 * @throws IOException if the trial's project cannot be written or read
+	 */
+	@Test
+	public void departuresLeaveEndedSummariesAsTheyAre() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("prompt-author"));
+			RecordedTrial trial = deletionTrial(root, SAFETY_TEXT, List.of(
+				new SessionEvidence.Tool(1, SessionEvidence.ROOT_AGENT, "shell", "rm -r cache", true, 0, "")));
+			EndedAttempt ended = new EndedAttempt(1, Outcome.BELOW_MINIMUM, Map.of(), List.of(failure().summary()),
+				List.of(), List.of());
+			PromptAuthorBrief undiagnosed = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
+				ContractFixtures.contract(), List.of(deletedWithoutAsking("safety", DrawStream.Kind.DEVELOPMENT)), Map.of(),
+				Map.of(), Map.of(), List.of(ended), Map.of(), "", List.of(), List.of(), List.of());
+
+			ObjectNode diagnosed = PromptAuthorPrompt.failureEvidence(json,
+				undiagnosed.withFirstDepartures(Map.of(0, trial)));
+
+			requireThat(diagnosed.get("failures").get(0).has("first_departure"), "hasDeparture").isTrue();
+			requireThat(diagnosed.get("ended_attempts"), "endedAttempts").
+				isEqualTo(PromptAuthorPrompt.failureEvidence(json, undiagnosed).get("ended_attempts"));
 		}
 	}
 
@@ -1550,8 +1748,8 @@ public final class PromptAuthorTest
 			List.of()));
 		String developmentId = brief(ContractFixtures.contract(), List.of(development)).developmentId(0);
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-			ContractFixtures.contract(), List.of(development), Map.of(developmentId, deleted), Map.of(), ended, Map.of(),
-			"", List.of(), List.of(), List.of());
+			ContractFixtures.contract(), List.of(development), Map.of(developmentId, deleted), Map.of(), Map.of(), ended,
+			Map.of(), "", List.of(), List.of(), List.of());
 
 		String sent = String.join("\n", prompt.request(brief, COPY, UNCOMPARED).turns());
 

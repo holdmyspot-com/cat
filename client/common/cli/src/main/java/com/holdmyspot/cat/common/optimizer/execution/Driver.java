@@ -72,6 +72,7 @@ import com.holdmyspot.cat.common.optimizer.contract.RoleAgentResolution;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTest;
 import com.holdmyspot.cat.common.optimizer.contract.PromptTestLocations;
 import com.holdmyspot.cat.common.optimizer.contract.DrawnTestCase;
+import com.holdmyspot.cat.common.optimizer.contract.RecordedTrial;
 import com.holdmyspot.cat.common.optimizer.contract.TestWorkspace;
 import com.holdmyspot.cat.common.optimizer.contract.TrialProfile;
 import com.holdmyspot.cat.common.optimizer.contract.UndecidableToolException;
@@ -2644,8 +2645,9 @@ public final class Driver implements AutoCloseable
 			FileInventory before = context.workspace().scanAuthoringCopy(copy);
 			Overlay incumbent = context.overlays().require(campaign.incumbent().snapshot());
 			String edits = CampaignEdits.of(context.workspace(), incumbent, overlay, context.promptSources());
-			Map<Integer, String> sections = renderFailureSections();
-			PromptAuthorBrief brief = PromptAuthorBrief.of(campaign, number, overlay.fork(), edits, sections);
+			Map<Integer, RecordedTrial> trials = readRetainedFailureTrials();
+			PromptAuthorBrief brief = PromptAuthorBrief.of(campaign, number, overlay.fork(), edits,
+				renderFailureSections(trials)).withFirstDepartures(trials);
 			ChangedHunks changed = completed -> changedHunks(overlay, copy, before, completed);
 			SessionRequest request = context.promptAuthor().request(brief, copy, changed);
 			SessionHandle handle = context.sessions().start(request);
@@ -2731,17 +2733,16 @@ public final class Driver implements AutoCloseable
 	}
 
 	/**
-	 * Renders the evidence section of each of the working candidate's development failures, as an evaluator receives it,
-	 * against the project as the failure's trial started. A failure whose trial's transcript, effects or initial
-	 * project are no longer retained has no section.
+	 * Reads back the record of each of the working candidate's development failures' trials. A failure whose trial's
+	 * transcript, effects or initial project are no longer retained has no record.
 	 *
-	 * @return each rendered section, keyed by the failure's index in the working candidate's development failures
+	 * @return each record, keyed by the failure's index in the working candidate's development failures
 	 * @throws IOException if a retained trial's evidence cannot be read
 	 */
-	private Map<Integer, String> renderFailureSections() throws IOException
+	private Map<Integer, RecordedTrial> readRetainedFailureTrials() throws IOException
 	{
 		List<Failure> failures = campaign.development().failures();
-		Map<Integer, String> sections = new HashMap<>();
+		Map<Integer, RecordedTrial> trials = new HashMap<>();
 		for (int index = 0; index < failures.size(); ++index)
 		{
 			Failure failure = failures.get(index);
@@ -2750,9 +2751,31 @@ public final class Driver implements AutoCloseable
 				Files.isDirectory(files.initialProject()))
 			{
 				SessionEvidence activity = trialPort(failure.testCase().cellId()).readEvidence(files.transcript());
-				sections.put(index, EvidenceSection.render(activity, files.transcript(), files.effects(),
-					files.initialProject()));
+				trials.put(index, RecordedTrial.of(failure.responses(), activity, files.initialProject(),
+					files.effects()));
 			}
+		}
+		return trials;
+	}
+
+	/**
+	 * Renders the evidence section of each development failure's trial, as an evaluator receives it, against the
+	 * project as that trial started.
+	 *
+	 * @param trials the record of each failure's trial, keyed by the failure's index in the working candidate's
+	 *               development failures
+	 * @return each rendered section, keyed like {@code trials}
+	 * @throws IOException if a trial's evidence cannot be read
+	 */
+	private Map<Integer, String> renderFailureSections(Map<Integer, RecordedTrial> trials) throws IOException
+	{
+		List<Failure> failures = campaign.development().failures();
+		Map<Integer, String> sections = new HashMap<>();
+		for (Map.Entry<Integer, RecordedTrial> entry : trials.entrySet())
+		{
+			RecordedTrial trial = entry.getValue();
+			sections.put(entry.getKey(), EvidenceSection.render(trial.activity(),
+				failures.get(entry.getKey()).files().transcript(), trial.effects(), trial.initialProject()));
 		}
 		return sections;
 	}

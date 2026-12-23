@@ -64,6 +64,9 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  *                            statuses and outputs, child activity, hook outcomes and file changes, rendered as for a
  *                            evaluator session; a failure whose trial's transcript or effects are no longer retained
  *                            has no entry
+ * @param firstDepartures     where each development failure's trial first departed, keyed by the failure's
+ *                            {@link #developmentId(int) citation identifier}; a failure that concerns no decision, or
+ *                            whose trial's record is no longer retained, has no entry
  * @param developmentCounts   the working candidate's development outcomes per cell
  * @param endedAttempts       the prompt certification attempts that have ended, in index order
  * @param links               the resolved target of each symbolic link recorded when the campaign copied the base
@@ -78,7 +81,8 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
  *                            the prompt author may not classify their failures as test defects
  */
 public record PromptAuthorBrief(String cell, PromptAuthorApproach approach, Contract contract,
-	List<Failure> developmentFailures, Map<String, String> evidenceSections, Map<String, CellCounts> developmentCounts,
+	List<Failure> developmentFailures, Map<String, String> evidenceSections,
+	Map<String, FirstDeparture.Summary> firstDepartures, Map<String, CellCounts> developmentCounts,
 	List<EndedAttempt> endedAttempts, Map<Path, Path> links, String campaignEdits,
 	List<BlockedEdit> answeredWarnings, List<EarlierManifest> earlierManifests, List<SoundTest> soundTests)
 {
@@ -93,6 +97,9 @@ public record PromptAuthorBrief(String cell, PromptAuthorApproach approach, Cont
 	 * @param evidenceSections    the evidence section of each development failure's trial, keyed by the failure's
 	 *                            citation identifier; a failure whose trial's transcript or effects are no longer
 	 *                            retained has no entry
+	 * @param firstDepartures     where each development failure's trial first departed, keyed by the failure's
+	 *                            citation identifier; a failure that concerns no decision, or whose trial's record is
+	 *                            no longer retained, has no entry
 	 * @param developmentCounts   the working candidate's development outcomes per cell
 	 * @param endedAttempts       the prompt certification attempts that have ended, in index order
 	 * @param links               the resolved target of each symbolic link recorded when the campaign copied the base
@@ -114,10 +121,12 @@ public record PromptAuthorBrief(String cell, PromptAuthorApproach approach, Cont
 		requireThat(contract, "contract").isNotNull();
 		requireThat(developmentFailures, "developmentFailures").isNotNull();
 		requireThat(evidenceSections, "evidenceSections").isNotNull();
+		requireThat(firstDepartures, "firstDepartures").isNotNull();
 		requireThat(developmentCounts, "developmentCounts").isNotNull();
 		requireThat(endedAttempts, "endedAttempts").isNotNull();
 		developmentFailures = List.copyOf(developmentFailures);
 		evidenceSections = Map.copyOf(evidenceSections);
+		firstDepartures = Map.copyOf(firstDepartures);
 		developmentCounts = Map.copyOf(developmentCounts);
 		endedAttempts = List.copyOf(endedAttempts);
 		links = Map.copyOf(links);
@@ -291,6 +300,33 @@ public record PromptAuthorBrief(String cell, PromptAuthorApproach approach, Cont
 	}
 
 	/**
+	 * Returns this brief with where the given trials first departed.
+	 *
+	 * @param trials the record of each development failure's trial, keyed by the failure's index in
+	 *               {@link #developmentFailures()}
+	 * @return the brief whose {@link #firstDepartures()} holds the {@linkplain FirstDeparture#summary() summary} of
+	 *   each given failure's {@linkplain #firstDeparture(String, RecordedTrial) first departure}, without an entry for
+	 *   a failure that concerns no decision
+	 * @throws NullPointerException      if {@code trials} is null or contains null
+	 * @throws IndexOutOfBoundsException if an index identifies no supplied failure
+	 * @throws IllegalArgumentException  if a failure's test case belongs to the held-out part
+	 * @throws IOException               if a trial's project cannot be read
+	 */
+	public PromptAuthorBrief withFirstDepartures(Map<Integer, RecordedTrial> trials) throws IOException
+	{
+		requireThat(trials, "trials").isNotNull();
+		Map<String, FirstDeparture.Summary> departures = new HashMap<>();
+		for (Map.Entry<Integer, RecordedTrial> entry : trials.entrySet())
+		{
+			String failureId = developmentId(entry.getKey());
+			firstDeparture(failureId, entry.getValue()).
+				ifPresent(departure -> departures.put(failureId, departure.summary()));
+		}
+		return new PromptAuthorBrief(cell, approach, contract, developmentFailures, evidenceSections, departures,
+			developmentCounts, endedAttempts, links, campaignEdits, answeredWarnings, earlierManifests, soundTests);
+	}
+
+	/**
 	 * Returns the brief of a prompt author attempt.
 	 *
 	 * @param campaign         a campaign with a confirmed contract
@@ -359,7 +395,7 @@ public record PromptAuthorBrief(String cell, PromptAuthorApproach approach, Cont
 				sound.add(report);
 		}
 		return new PromptAuthorBrief(cell, approach,
-			campaign.contract(), development.failures(), sections, development.counts(), ended,
+			campaign.contract(), development.failures(), sections, Map.of(), development.counts(), ended,
 			links, campaignEdits, campaign.answeredWarnings(), earlier, sound);
 	}
 

@@ -93,6 +93,32 @@ id and the `reasons` it needs no change. The array is empty when no test was fou
 
 {{sound_tests}}
 
+A failure in the JSON of failed development test cases below may carry `first_departure`, which CAT computed from the
+trial's recorded events for one of the requirements that the failure concerns: that requirement's `requirement_id`; the
+`agent` that made the decision (`root` is the main agent); `observed`, what the events show of how the requirement's
+instruction reached that agent; `action_order` and `turn`, the position among the trial's recorded events of the first
+action that the instruction could have affected, both absent when no action was recorded; `earlier_actions`, the number
+of actions that the agent made before it; `plausible_explanations`, those that the events leave open; `cause`; and,
+when several explanations remain, `next_comparison`, the one to vary first in a comparison, which is not evidence that
+it is the cause. That action is not necessarily the one that broke the requirement, which may be a later one, so still
+find the departing action as step 1 of How to edit directs. The `observed` values are:
+
+- `missing_read`: the agent acted and never read an instruction that reaches it only through a read
+- `late_read`: it first read an instruction only after its last action
+- `truncated_text`: it had received only part of an instruction's text
+- `complete_text`: it had received the whole text
+- `unrecorded_delivery`: the events do not show whether the instruction reached it
+- `unrecorded_action`: the events record a read of an instruction and no action
+- `unrecorded_events`: the events record nothing that the agent did
+
+The explanations are possibilities to examine, not the kind classifications of step 1: `routing` (nothing directed the
+agent to read the instruction), `timing` (it read the instruction after the action that the instruction governs),
+`delivery` (it received less than the whole text), `ambiguity` (the wording permits what the agent did), `interactions`
+(other guidance changed how it applied the instruction) and `placement` (the instruction stands where the agent does
+not connect it with the decision). A `cause` of `unknown` means that the events do not establish the cause: treat it as
+unknown, and do not guess it from the plausible explanations. The absence of `first_departure` from a failure shows
+nothing about that failure.
+
 The development test cases that failed for the working candidate, as JSON. Each one gives its values, its
 `boundary_class` (the kind of input boundary that it exercises, empty if untagged) and its `expected_outcome`, the
 assertions it failed in `failed_assertions`, each with its `assertion_id` and the `behavior`

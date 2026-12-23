@@ -121,7 +121,7 @@ public final class DevelopmentContractTest
 		SessionRequest valuesRequest = new ValuesPrompt(json, schema, DIRECTORY, new Random(11)).
 			request(contract, AddedTestCases.NONE, 1, group);
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION, contract,
-			List.of(), Map.of(), Map.of(), List.of(new EndedAttempt(1, Outcome.BELOW_MINIMUM, Map.of(),
+			List.of(), Map.of(), Map.of(), Map.of(), List.of(new EndedAttempt(1, Outcome.BELOW_MINIMUM, Map.of(),
 			List.of(failure.summary()), List.of(), List.of())), Map.of(), "", List.of(), List.of(), List.of());
 		SessionRequest authorRequest = new PromptAuthorPrompt(json, schema, Set.of(Path.of("CLAUDE.md")), Set.of()).
 			request(brief, COPY, result -> Optional.empty());

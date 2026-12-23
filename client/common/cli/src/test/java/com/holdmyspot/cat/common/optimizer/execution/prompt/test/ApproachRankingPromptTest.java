@@ -80,7 +80,7 @@ public final class ApproachRankingPromptTest
 		PromptAuthorDiagnosis diagnosis = new PromptAuthorDiagnosis(1, 1, "safety", Builder.snapshot("working"),
 			List.of(), List.of(), List.of(), Path.of("transcript"), Path.of("effects"));
 		PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-			ContractFixtures.contract(), List.of(failure), Map.of("section", "PRIVATE_EVIDENCE_SECTION"), Map.of(),
+			ContractFixtures.contract(), List.of(failure), Map.of("section", "PRIVATE_EVIDENCE_SECTION"), Map.of(), Map.of(),
 			List.of(), Map.of(), "", List.of(),
 			List.of(new PromptAuthorBrief.EarlierManifest(diagnosis, PromptAuthorBrief.PromotionResult.PROMOTED)),
 			List.of());

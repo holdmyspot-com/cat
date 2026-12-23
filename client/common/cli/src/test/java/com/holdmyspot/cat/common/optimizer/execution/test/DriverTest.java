@@ -134,6 +134,7 @@ import com.holdmyspot.cat.common.optimizer.execution.VerdictRecord;
 import com.holdmyspot.cat.common.optimizer.execution.fixture.test.FaultingFileChannel;
 import com.holdmyspot.cat.common.optimizer.execution.story.IdentifiedStory;
 import com.holdmyspot.cat.common.optimizer.execution.story.StoryExpansion;
+import com.holdmyspot.cat.common.optimizer.execution.prompt.PromptAuthorPrompt;
 import com.holdmyspot.cat.common.optimizer.inventory.EditableFiles;
 import com.holdmyspot.cat.common.optimizer.inventory.BlockedEdit;
 import com.holdmyspot.cat.common.optimizer.inventory.DeliveryChange;
@@ -1199,7 +1200,8 @@ public final class DriverTest
 
 	/**
 	 * A prompt author started after a failed trial is given that trial's section, rendered from the trial's retained
-	 * transcript and effects against a staged copy of the working candidate.
+	 * transcript and effects against a staged copy of the working candidate, and where the trial first departed, located
+	 * from the same retained record.
 	 *
 	 * @throws IOException if the fixture cannot be used
 	 */
@@ -1244,13 +1246,30 @@ public final class DriverTest
 					startsWith("Transcript: " + failed.get().transcript() + "\nEffects directory: " +
 						failed.get().effects() + "\n\n" + activity.render()).
 					contains("\nFile changes\n");
+				// The failed trial ran a test of the tone requirement, whose file reaches an agent without a tool call
+				requireThat(Set.of("formatting", "plain_list"), "toneTests").
+					contains(brief.developmentFailures().getFirst().testCase().testId(), "testId");
+				JsonMapper json = JsonMapper.builder().build();
+				requireThat(PromptAuthorPrompt.failureEvidence(json, brief).get("failures").get(0).get("first_departure"),
+					"firstDeparture").isEqualTo(json.readTree("""
+						{
+							"requirement_id": "r1",
+							"agent": "root",
+							"observed": "unrecorded_delivery",
+							"action_order": 1,
+							"turn": 1,
+							"earlier_actions": 0,
+							"plausible_explanations": [],
+							"cause": "unknown"
+						}
+						"""));
 			}
 		}
 	}
 
 	/**
 	 * A prompt author started after a failed trial whose transcript or effects are no longer retained is given no
-	 * section for that failure.
+	 * section for that failure and no first departure.
 	 *
 	 * @throws IOException if the fixture cannot be used
 	 */
@@ -1300,6 +1319,7 @@ public final class DriverTest
 				PromptAuthorBrief brief = harness.promptAuthor().briefs().getFirst();
 				requireThat(brief.developmentFailures().size(), "failures").isEqualTo(1);
 				requireThat(brief.evidenceSections(), "evidenceSections").isEmpty();
+				requireThat(brief.firstDepartures(), "firstDepartures").isEmpty();
 			}
 		}
 	}

@@ -128,8 +128,8 @@ public final class RoleBriefTest
 				PromptAuthorPrompt promptAuthor = new PromptAuthorPrompt(json, schema, Set.of(Path.of("AGENTS.md")),
 					Set.of());
 				PromptAuthorBrief brief = new PromptAuthorBrief("safety", PromptAuthorApproach.CORRECT_INSTRUCTION,
-					ContractFixtures.contract(), List.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(), List.of(),
-					List.of());
+					ContractFixtures.contract(), List.of(), Map.of(), Map.of(), Map.of(), List.of(), Map.of(), "", List.of(),
+					List.of(), List.of());
 
 				SessionRequest request = promptAuthor.request(brief, root, result -> Optional.empty());
 				String delivered = deliver(jvm, root, artifact, request).getFirst();

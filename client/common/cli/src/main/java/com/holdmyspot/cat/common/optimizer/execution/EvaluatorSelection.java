@@ -2524,9 +2524,9 @@ public final class EvaluatorSelection
 	private RecordedTrial stage(String harness, EvaluatorTrial trial, Path project, Path scratch) throws IOException
 	{
 		if (trial.story() == null)
-			return RecordedTrial.written(trial.responses(), new SessionEvidence(List.of()), project, project);
+			return RecordedTrial.of(trial.responses(), new SessionEvidence(List.of()), project, project);
 		SessionEvidence activity = evaluatorTrials.activity(harness, trial);
-		return RecordedTrial.written(trial.responses(), activity, project, stageProject(trial, project, scratch));
+		return RecordedTrial.of(trial.responses(), activity, project, stageProject(trial, project, scratch));
 	}
 
 	/**

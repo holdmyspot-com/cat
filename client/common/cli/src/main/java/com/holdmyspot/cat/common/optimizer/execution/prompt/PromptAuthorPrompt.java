@@ -23,6 +23,7 @@ import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorBrief;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorBrief.BelowReference;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorBrief.EarlierManifest;
 import com.holdmyspot.cat.common.optimizer.execution.PromptAuthorBrief.EndedAttempt;
+import com.holdmyspot.cat.common.optimizer.execution.FirstDeparture;
 import com.holdmyspot.cat.common.optimizer.execution.ChangedHunk;
 import com.holdmyspot.cat.common.optimizer.execution.ChangedHunks;
 import com.holdmyspot.cat.common.optimizer.execution.HunkCitation;
@@ -301,7 +302,8 @@ public final class PromptAuthorPrompt implements PromptAuthorProtocol
 	}
 
 	/**
-	 * Writes the failure evidence shared by prompt authors and approach ranking, with sections only when supplied.
+	 * Writes the failure evidence shared by prompt authors and approach ranking. A development failure has its evidence
+	 * section and its {@code first_departure} object only when the brief supplies them.
 	 *
 	 * @param json  the operation-owned mapper
 	 * @param brief the failure context
@@ -322,6 +324,9 @@ public final class PromptAuthorPrompt implements PromptAuthorProtocol
 				rerunNode.put("verdict", rerun.verdict().name().toLowerCase(Locale.ROOT));
 				rerunNode.put("rationale", rerun.rationale());
 			}
+			FirstDeparture.Summary departure = brief.firstDepartures().get(id);
+			if (departure != null)
+				encodeFirstDeparture(node.putObject("first_departure"), departure);
 			failures.add(node);
 		}
 		ArrayNode ended = json.createArrayNode();
@@ -366,6 +371,30 @@ public final class PromptAuthorPrompt implements PromptAuthorProtocol
 		evidence.set("failures", failures);
 		evidence.set("ended_attempts", ended);
 		return evidence;
+	}
+
+	/**
+	 * Writes where a failed development trial first departed.
+	 *
+	 * @param node      the object to fill; {@code action_order} and {@code turn} are absent when the trial records no
+	 *                  action of the agent, {@code next_comparison} is absent when there is none, and {@code cause} is
+	 *                  {@code unknown} when the trial's events establish none
+	 * @param departure the structural facts of the first departure
+	 */
+	private static void encodeFirstDeparture(ObjectNode node, FirstDeparture.Summary departure)
+	{
+		node.put("requirement_id", departure.requirementId()).
+			put("agent", departure.agent()).
+			put("observed", EnumNames.lowerCase(departure.observed()));
+		departure.actionPosition().ifPresent(position ->
+			node.put("action_order", position.order()).put("turn", position.turn()));
+		node.put("earlier_actions", departure.earlierActions());
+		ArrayNode plausible = node.putArray("plausible_explanations");
+		for (FirstDeparture.Explanation explanation : departure.plausible())
+			plausible.add(EnumNames.lowerCase(explanation));
+		node.put("cause", departure.cause().map(EnumNames::lowerCase).orElse("unknown"));
+		departure.nextComparison().ifPresent(explanation ->
+			node.put("next_comparison", EnumNames.lowerCase(explanation)));
 	}
 
 	/**
