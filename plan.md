@@ -1350,6 +1350,7 @@ Do not close an untested behavior claim on a structural check or a decision to d
 
 ### WI-350 — Simulate route sequences offline
 
+- **Status (2026-12-22):** done offline (commits `55d68c6d62` and `9f49a31928`; `RouteSimulationTest`, 29 tests; requirements findings fixed, and the fixes were not reviewed again). The test over the shipped rules does not fail on a reported gap, so that rewording a rule cannot fail the build. That a resumed context keeps what it held is an assumption of the simulation, so the resumption claim of design §15.2 stays unobserved in a harness.
 - **Scope**: R-I162, [design §15.2](design.md#152-route-guidance-when-the-decision-arises).
 - **Work**: Extend the distribution checks planned in WI-344–347. Verify references and cycles first. Model A then B
    sharing C, a late or excluded C, changed C, a fresh child, compaction and an unrelated task. Assert the
