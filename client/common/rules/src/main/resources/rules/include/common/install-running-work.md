@@ -64,4 +64,6 @@ folder that rule paths and launchers name, the hooks, and the request server may
 deleted. Before you lazy load a rule or run a launcher that a rule names by that folder, check that it exists. When it
 does not, read the same rule or use the same launcher in the installed version's folder, which the installer's result
 or `status` names, and replace the request server and any launcher session that ran from the deleted folder before
-you start new sessions.
+you start new sessions. Start the new request server by its absolute path, as a command of its own with no arguments and
+nothing in front of it, in the shell tool's own background mode, never with shell `&` or `nohup`; in Codex, start it
+directly rather than through `run-part`.
