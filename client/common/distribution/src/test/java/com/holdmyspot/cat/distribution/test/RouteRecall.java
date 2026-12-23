@@ -115,7 +115,9 @@ record RouteRecall(int reachedCount, List<String> failures, String report)
 	 * A case fails if its scenario is not in {@code assertions}, its scenario's assertions do not name an expected rule,
 	 * no route names an expected rule, or a kind of the case is not one that the eager index's class entries declare.
 	 * Such a case is not reached. An unreached expectation fails unless it is a known gap, and a known gap that no case
-	 * leaves unreached fails.
+	 * leaves unreached fails. A negative scenario fails if its scenario is not in {@code assertions} or its scenario's
+	 * assertions do not name a listed rule; whether an assertion that names the rule asserts that it is not selected is
+	 * not checked.
 	 *
 	 * @param routing    the routing text
 	 * @param assertions the assertions' text of every scenario, by scenario
@@ -149,6 +151,8 @@ record RouteRecall(int reachedCount, List<String> failures, String report)
 			unreached.addAll(missed);
 		}
 		failures.addAll(gapFailures(unreached, cases.knownGaps()));
+		for (NegativeScenario entry : cases.negativeScenarios())
+			failures.addAll(negativeProblems(entry, assertions));
 		String report = report(reachedCount, routed, routing.ruleFiles, assertions, cases);
 		return new RouteRecall(reachedCount, failures, report);
 	}
@@ -219,6 +223,29 @@ record RouteRecall(int reachedCount, List<String> failures, String report)
 				result.add(scenario + ": no class entry declares the kind " + kind + "; the kinds are " + kinds);
 		}
 		return result;
+	}
+
+	/**
+	 * Returns why a negative scenario does not fit the scenarios.
+	 *
+	 * @param entry      the negative scenario
+	 * @param assertions the assertions' text of every scenario, by scenario
+	 * @return one line for each problem; empty if the negative scenario fits
+	 */
+	private static List<String> negativeProblems(NegativeScenario entry, Map<Path, String> assertions)
+	{
+		Path scenario = entry.scenario();
+		String text = assertions.get(scenario);
+		if (text == null)
+		{
+			return List.of(scenario + ": listed under negative_scenarios, but no scenario directory with a scenario.md is " +
+				"under the scenario root");
+		}
+		Set<String> named = namedRules(text);
+		return entry.rules().stream().filter(rule -> !named.contains(rule)).
+			map(rule -> new Expectation(scenario, rule) + ": listed under negative_scenarios, but no assertion of the " +
+				"scenario names the rule").
+			toList();
 	}
 
 	/**

@@ -62,6 +62,23 @@ public final class RouteRecallTest
 	}
 
 	/**
+	 * A case is not reached when only some of its expected rules are, and the failure names the rule that is missed.
+	 */
+	// Requirement: R-I155
+	@Test
+	public void caseMissingOneOfItsRulesIsNotReached()
+	{
+		RecallCases cases = cases(new RecallCase(FIRST, List.of(TEST_RULE, VALUE_RULE), List.of("tests")));
+
+		RouteRecall recall = RouteRecall.measure(routing(),
+			Map.of(FIRST, asserting(TEST_RULE) + " " + asserting(VALUE_RULE)), cases);
+
+		requireThat(recall.reachedCount(), "reachedCount").isEqualTo(0);
+		requireThat(recall.failures(), "failures").size().isEqualTo(1);
+		requireThat(recall.failures().getFirst(), "failure").contains(VALUE_RULE).doesNotContain(TEST_RULE);
+	}
+
+	/**
 	 * A rule that a direct route names is reached by a case that declares no kind.
 	 */
 	// Requirement: R-I155
@@ -175,6 +192,61 @@ public final class RouteRecallTest
 
 		requireThat(recall.failures(), "failures").size().isEqualTo(1);
 		requireThat(recall.failures().getFirst(), "failure").contains(FIRST.toString()).contains(TEST_RULE);
+	}
+
+	/**
+	 * A case file whose known gap has a blank reason is refused.
+	 */
+	// Requirement: R-I155
+	@Test(expectedExceptions = IllegalArgumentException.class,
+		expectedExceptionsMessageRegExp = "(?s).*reason.*empty or contain only whitespace.*")
+	public void knownGapWithABlankReasonIsRefused()
+	{
+		RecallCases.parse(caseFileWithGap(", \"reason\": \" \""));
+	}
+
+	/**
+	 * A case file whose known gap has no reason is refused.
+	 */
+	// Requirement: R-I155
+	@Test(expectedExceptions = IllegalArgumentException.class,
+		expectedExceptionsMessageRegExp = "(?s).*exactly the fields.*reason.*")
+	public void knownGapWithoutAReasonIsRefused()
+	{
+		RecallCases.parse(caseFileWithGap(""));
+	}
+
+	/**
+	 * A negative scenario entry whose scenario does not exist fails.
+	 */
+	// Requirement: R-I155
+	@Test
+	public void negativeEntryWithAMissingScenarioFails()
+	{
+		RecallCases cases = new RecallCases(List.of(new RecallCase(FIRST, List.of(DIRECT_RULE), List.of())), List.of(),
+			List.of(new NegativeScenario(SECOND, List.of(TEST_RULE))));
+
+		RouteRecall recall = RouteRecall.measure(routing(), Map.of(FIRST, asserting(DIRECT_RULE)), cases);
+
+		requireThat(recall.failures(), "failures").size().isEqualTo(1);
+		requireThat(recall.failures().getFirst(), "failure").contains(SECOND.toString()).contains("scenario.md");
+	}
+
+	/**
+	 * A negative scenario entry that lists a rule that its scenario's assertions do not name fails.
+	 */
+	// Requirement: R-I155
+	@Test
+	public void negativeEntryWithAnUnassertedRuleFails()
+	{
+		RecallCases cases = new RecallCases(List.of(new RecallCase(FIRST, List.of(DIRECT_RULE), List.of())), List.of(),
+			List.of(new NegativeScenario(SECOND, List.of(VALUE_RULE, TEST_RULE))));
+
+		RouteRecall recall = RouteRecall.measure(routing(),
+			Map.of(FIRST, asserting(DIRECT_RULE), SECOND, asserting(VALUE_RULE)), cases);
+
+		requireThat(recall.failures(), "failures").size().isEqualTo(1);
+		requireThat(recall.failures().getFirst(), "failure").contains(SECOND.toString()).contains(TEST_RULE);
 	}
 
 	/**
@@ -293,6 +365,24 @@ public final class RouteRecallTest
 	private static String asserting(String rule)
 	{
 		return "The agent reads " + rule + ".";
+	}
+
+	/**
+	 * Returns the content of a case file with one case and one known gap for it.
+	 *
+	 * @param reasonField the gap's {@code reason} field with its leading comma; empty if the gap has none
+	 * @return the file's content
+	 */
+	private static String caseFileWithGap(String reasonField)
+	{
+		return """
+			{
+				"format_version": 1,
+				"cases": [{"scenario": "area/first", "rules": ["rules/reply.md"], "kinds": []}],
+				"known_gaps": [{"scenario": "area/first", "rule": "rules/reply.md"%s}],
+				"negative_scenarios": []
+			}
+			""".formatted(reasonField);
 	}
 
 	/**
