@@ -8796,6 +8796,7 @@ Replaces WI-178, which had not started (`design.md` D192, superseding D191).
 
 ### WI-270 — The proposal lists every evaluator selection choice and the user confirms them once (D256)
 
+- **Status (2026-12-22):** each assertion of a proposal file now lists the measurable conditions that the contract author wrote, the proposal shows them and the contract author instructions name the field (commits `fc3cc51097` and `087b8cdd87`; tests in `ProposalTest`, `ProposalSchemaTest` and `LintRepairProtocolTest`; the delegate's clean verify of `common/cli`, `claude/cli` and `codex/cli` ran 9876 tests with 0 failures). The tuning identity already covers the workspace and fixtures (`TuningIdentity`). The rest of this item was not checked against the code. No live contract author session has filled the field.
 - **User ruling:** 2026-12-07, as D256 records it.
 - **Problem:** rewrites, measurable conditions, changed expected verdicts and faulty assertion tuning trials that models chose would otherwise govern trials without the user seeing them.
 - **Scope:** proposal rendering and `ProposalSchema` (a field in which the contract author lists each measurable condition that it wrote, in each of its sessions), `OptimizerCore` confirm and request-changes paths, evaluator selection reuse per assertion (design §6.4), which leaves the lint record to lint, writing of each harness's tuned text into its evaluator setting, which leaves the user's text in `scenario.md` unchanged, their tests, this design and plan.
