@@ -1861,6 +1861,25 @@ public final class ProposalSchemaTest
 	}
 
 	/**
+	 * Verifies that each assertion of a proposal file lists the measurable conditions that the contract author wrote
+	 * for it: a listed condition is accepted, and an assertion without the list is refused.
+	 */
+	// Requirement: R-L28
+	@Test
+	public void requiresMeasurableConditions()
+	{
+		ObjectNode file = proposalFile();
+		ObjectNode assertion = (ObjectNode) file.get("tests").get(0).get("assertions").get(0);
+		assertion.putArray("measurable_conditions").addObject().put("degree_word", "short").
+			put("condition", "at most 3 sentences");
+		requireThat(schema().proposalFileViolations(file), "listed").isEmpty();
+
+		assertion.remove("measurable_conditions");
+		requireThat(schema().proposalFileViolations(file), "missing").
+			isEqualTo(List.of("$.tests[0].assertions[0].measurable_conditions: required property is missing"));
+	}
+
+	/**
 	 * Verifies that a prompt test's directory in the draft directory and the {@code scenario.md} that it holds survive
 	 * the stored contract, and that a prompt test without a draft directory writes none, so that a contract stored
 	 * before draft directories keeps its identity.
@@ -1932,7 +1951,8 @@ public final class ProposalSchemaTest
 			for (JsonNode assertion : full.get("assertions"))
 			{
 				assertions.addObject().put("id", assertion.get("id").asString()).
-					put("requirement_id", assertion.get("requirement_id").asString());
+					put("requirement_id", assertion.get("requirement_id").asString()).
+					putArray("measurable_conditions");
 			}
 		}
 		root.set("tests", tests);

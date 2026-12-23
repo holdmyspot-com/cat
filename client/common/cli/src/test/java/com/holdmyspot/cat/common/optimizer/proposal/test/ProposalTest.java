@@ -47,6 +47,7 @@ import com.holdmyspot.cat.common.optimizer.contract.VariableDeclaration;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Finding;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.ProblemType;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionRewrite;
 import com.holdmyspot.cat.common.optimizer.execution.GuardPilot;
 import com.holdmyspot.cat.common.optimizer.execution.PilotResult;
 import com.holdmyspot.cat.common.optimizer.execution.PilotTrial;
@@ -882,6 +883,41 @@ public final class ProposalTest
 		{
 			requireThat(e.problems().getFirst(), "problem").startsWith("$: ");
 		}
+	}
+
+	/**
+	 * Verifies that a stored proposal keeps the measurable conditions that the contract author listed, and that a stored
+	 * proposal whose assertions hold no list loads with no condition and an empty list for each assertion.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void storedProposalKeepsAuthorConditions() throws InvalidProposalException
+	{
+		// Requirement: R-L28
+		ObjectNode output = (ObjectNode) json.readTree(fixture("derivation.json"));
+		((ObjectNode) output.get("tests").get(0).get("assertions").get(0)).putArray("measurable_conditions").
+			addObject().put("degree_word", "short").put("condition", "at most 3 sentences");
+		DerivedProposal derived = contractAuthor.proposal(session(json.writeValueAsString(output)), PROMPT_SYSTEM,
+			PROFILES, Set.of(), SALT);
+		ObjectNode unlisted = (ObjectNode) json.readTree(derived.derivation());
+		for (JsonNode test : unlisted.get("tests"))
+		{
+			for (JsonNode assertion : test.get("assertions"))
+				((ObjectNode) assertion).remove("measurable_conditions");
+		}
+
+		DerivedProposal stored = contractAuthor.proposal(derived.derivation(), derived.draft(), OBSERVED, PROFILES,
+			SALT);
+		DerivedProposal without = contractAuthor.proposal(json.writeValueAsString(unlisted), derived.draft(), OBSERVED,
+			PROFILES, SALT);
+
+		requireThat(stored.authorConditions(), "stored").isEqualTo(List.of(new DerivedProposal.AuthorCondition(
+			"formatting", "uses_requested_tone",
+			new AssertionRewrite.MeasurableCondition("short", "at most 3 sentences"))));
+		requireThat(without.authorConditions(), "without").isEmpty();
+		requireThat(json.readTree(without.derivation()).at("/tests/0/assertions/0/measurable_conditions").isArray(),
+			"listed").isTrue();
 	}
 
 	/**
@@ -6285,7 +6321,8 @@ public final class ProposalTest
 		}
 		List<String> assertionRequired = test.get("properties").get("assertions").get("items").get("required").
 			valueStream().map(JsonNode::asString).toList();
-		requireThat(assertionRequired, "assertion.required").containsExactly(List.of("id", "requirement_id"));
+		requireThat(assertionRequired, "assertion.required").
+			containsExactly(List.of("id", "requirement_id", "measurable_conditions"));
 		requireThat(outputSchema.get("properties").has("salt"), "hasSalt").isFalse();
 	}
 
@@ -6490,6 +6527,41 @@ public final class ProposalTest
 	}
 
 	/**
+	 * Verifies that the evaluator selection section shows, under its test and assertion, each measurable condition
+	 * that the contract author listed for any test, before any selection ran, and that a proposal with neither a
+	 * condition nor a selection has no such section.
+	 *
+	 * @throws InvalidProposalException if the fixture is rejected
+	 */
+	@Test
+	public void selectionSectionShowsAuthorConditions() throws InvalidProposalException
+	{
+		// Requirement: R-L28
+		ObjectNode output = (ObjectNode) json.readTree(fixture("derivation.json"));
+		ArrayNode formatting = ((ObjectNode) output.get("tests").get(0).get("assertions").get(0)).
+			putArray("measurable_conditions");
+		formatting.addObject().put("degree_word", "short").put("condition", "at most 3 sentences");
+		formatting.addObject().put("degree_word", "polite").put("condition", "the reply holds no \"must\"");
+		((ObjectNode) output.get("tests").get(1).get("assertions").get(0)).putArray("measurable_conditions").
+			addObject().put("degree_word", "tidy").put("condition", "every item starts with `-`");
+		SelectionPlan unselected = new SelectionPlan(List.of(), List.of(), List.of());
+
+		String text = proposalSelecting(json.writeValueAsString(output), unselected).render();
+		String without = proposalSelecting(unselected).render();
+
+		requireThat(text, "text").contains("""
+			## Evaluator selection
+
+			The contract author wrote these measurable conditions in place of degree words:
+
+			- `formatting` / `uses_requested_tone`: "short" becomes "at most 3 sentences"
+			- `formatting` / `uses_requested_tone`: "polite" becomes "the reply holds no \\"must\\""
+			- `plain_list` / `keeps_requested_tone`: "tidy" becomes "every item starts with `-`"
+			""");
+		requireThat(without, "without").doesNotContain("## Evaluator selection");
+	}
+
+	/**
 	 * Verifies that the evaluator selection section warns, with the reason, for each assertion that the xhigh tier
 	 * decides.
 	 *
@@ -6666,8 +6738,20 @@ public final class ProposalTest
 	 */
 	private Proposal proposalSelecting(SelectionPlan selection) throws InvalidProposalException
 	{
-		DerivedProposal derived = contractAuthor.proposal(session(fixture("derivation.json")), PROMPT_SYSTEM, PROFILES,
-			Set.of(), SALT);
+		return proposalSelecting(fixture("derivation.json"), selection);
+	}
+
+	/**
+	 * Returns the proposal of a contract author output with an evaluator selection.
+	 *
+	 * @param output    the contract author output
+	 * @param selection the recorded selections and the assertions that have none
+	 * @return the proposal
+	 * @throws InvalidProposalException if the output is invalid
+	 */
+	private Proposal proposalSelecting(String output, SelectionPlan selection) throws InvalidProposalException
+	{
+		DerivedProposal derived = contractAuthor.proposal(session(output), PROMPT_SYSTEM, PROFILES, Set.of(), SALT);
 		return Proposal.of(derived, new Builder().build(), noLinks(), CONTROL_FILE,
 			new FixedCalibrator(FixedCalibrator.STANDARD_CAP), schema, null, Map.of(), PluginCheck.NONE, List.of(),
 			List.of(), HookReport.NONE, ReferencedFiles.NONE, BlockedEditReport.NONE, selection);

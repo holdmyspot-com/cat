@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
 import com.holdmyspot.cat.common.optimizer.contract.Replaced;
 import com.holdmyspot.cat.common.optimizer.execution.AssertionLint.Finding;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionRewrite.MeasurableCondition;
 import com.holdmyspot.cat.common.optimizer.proposal.AssertionChecks.ExampleResult;
 
 import java.nio.file.Path;
@@ -39,11 +40,14 @@ import java.util.Set;
  * @param evaluatedReports the report summaries by test identifier
  * @param replaced the test cases that a new held-out set replaced, by test identifier; each is one of the test's
  *   committed test cases, so that every later validation of the test keeps it in the development part
+ * @param authorConditions the measurable conditions that the contract author listed for its assertions, in the
+ *   proposal file's order
  */
 public record DerivedProposal(Contract contract, List<DerivedSource> derivedSources,
 	List<ScopeCondition> scopeConditions, List<Conflict> conflicts, List<BlockedEditFinding> blockedEdits,
 	String observedSources, String derivation, Path draft, Map<String, DraftChange> changes,
-	List<AssertionExampleCheck> exampleChecks, Map<String, TestReport> evaluatedReports, Map<String, Replaced> replaced)
+	List<AssertionExampleCheck> exampleChecks, Map<String, TestReport> evaluatedReports, Map<String, Replaced> replaced,
+	List<AuthorCondition> authorConditions)
 {
 	/**
 	 * Creates a derived proposal.
@@ -61,6 +65,7 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	 * @param exampleChecks the mechanical results for the assertion examples
 	 * @param evaluatedReports the report summaries by test identifier
 	 * @param replaced the test cases that a new held-out set replaced, by test identifier
+	 * @param authorConditions the measurable conditions that the contract author listed for its assertions
 	 * @throws NullPointerException if any of the arguments are null, or a list or map contains null
 	 * @throws IllegalArgumentException if any report or replaced test identifiers, {@code observedSources} or
 	 *   {@code derivation} are blank
@@ -84,10 +89,11 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 		replaced = Map.copyOf(replaced);
 		for (String testId : replaced.keySet())
 			requireThat(testId, "testId").isNotBlank();
+		authorConditions = List.copyOf(authorConditions);
 	}
 
 	/**
-	 * Creates a proposal that no new held-out set changed.
+	 * Creates a proposal that no new held-out set changed and that lists no measurable condition.
 	 *
 	 * @param contract the proposed contract
 	 * @param derivedSources the prompt files that load although no harness event reports them
@@ -108,7 +114,7 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 		List<AssertionExampleCheck> exampleChecks, Map<String, TestReport> evaluatedReports)
 	{
 		this(contract, derivedSources, scopeConditions, conflicts, List.of(), observedSources, derivation, draft,
-			changes, exampleChecks, evaluatedReports, Map.of());
+			changes, exampleChecks, evaluatedReports, Map.of(), List.of());
 	}
 
 	/**
@@ -144,7 +150,7 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	public DerivedProposal withDerivedSources(List<DerivedSource> sources)
 	{
 		return new DerivedProposal(contract, sources, scopeConditions, conflicts, blockedEdits, observedSources,
-			derivation, draft, changes, exampleChecks, evaluatedReports, replaced);
+			derivation, draft, changes, exampleChecks, evaluatedReports, replaced, authorConditions);
 	}
 
 	/**
@@ -159,7 +165,7 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	public DerivedProposal withDraft(Path draft, Map<String, DraftChange> changes)
 	{
 		return new DerivedProposal(contract, derivedSources, scopeConditions, conflicts, blockedEdits, observedSources,
-			derivation, draft, changes, exampleChecks, evaluatedReports, replaced);
+			derivation, draft, changes, exampleChecks, evaluatedReports, replaced, authorConditions);
 	}
 
 	/**
@@ -172,7 +178,7 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	public DerivedProposal withExampleChecks(List<AssertionExampleCheck> checks)
 	{
 		return new DerivedProposal(contract, derivedSources, scopeConditions, conflicts, blockedEdits, observedSources,
-			derivation, draft, changes, checks, evaluatedReports, replaced);
+			derivation, draft, changes, checks, evaluatedReports, replaced, authorConditions);
 	}
 
 	/**
@@ -186,7 +192,7 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	public DerivedProposal withEvaluatedReports(Map<String, TestReport> reports)
 	{
 		return new DerivedProposal(contract, derivedSources, scopeConditions, conflicts, blockedEdits, observedSources,
-			derivation, draft, changes, exampleChecks, reports, replaced);
+			derivation, draft, changes, exampleChecks, reports, replaced, authorConditions);
 	}
 
 	/**
@@ -216,7 +222,33 @@ public record DerivedProposal(Contract contract, List<DerivedSource> derivedSour
 	public DerivedProposal withReplaced(Map<String, Replaced> replaced)
 	{
 		return new DerivedProposal(contract, derivedSources, scopeConditions, conflicts, blockedEdits, observedSources,
-			derivation, draft, changes, exampleChecks, evaluatedReports, replaced);
+			derivation, draft, changes, exampleChecks, evaluatedReports, replaced, authorConditions);
+	}
+
+	/**
+	 * A measurable condition that the contract author wrote for an assertion in place of a degree word.
+	 *
+	 * @param testId      the prompt test's identifier
+	 * @param assertionId the assertion identifier
+	 * @param condition   the word and the condition that replaces it
+	 */
+	public record AuthorCondition(String testId, String assertionId, MeasurableCondition condition)
+	{
+		/**
+		 * Creates an assertion's condition.
+		 *
+		 * @param testId      the prompt test's identifier
+		 * @param assertionId the assertion identifier
+		 * @param condition   the word and the condition that replaces it
+		 * @throws NullPointerException     if an argument is null
+		 * @throws IllegalArgumentException if an identifier is blank
+		 */
+		public AuthorCondition
+		{
+			requireThat(testId, "testId").isNotBlank();
+			requireThat(assertionId, "assertionId").isNotBlank();
+			requireThat(condition, "condition").isNotNull();
+		}
 	}
 
 	/**

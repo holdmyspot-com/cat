@@ -231,6 +231,11 @@ public final class DraftFixtures
 						if (assertion.has(criterion))
 							assertionItem.set(criterion, assertion.get(criterion));
 					}
+					JsonNode conditions = assertion.get("measurable_conditions");
+					if (conditions == null)
+						assertionItem.putArray("measurable_conditions");
+					else
+						assertionItem.set("measurable_conditions", conditions);
 				}
 			}
 			else

@@ -13,6 +13,7 @@ import com.holdmyspot.cat.common.optimizer.contract.CapabilityRanking;
 import com.holdmyspot.cat.common.optimizer.contract.Contract;
 import com.holdmyspot.cat.common.optimizer.contract.ExpectedBehavior;
 import com.holdmyspot.cat.common.optimizer.contract.WorkspaceFile;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionRewrite.MeasurableCondition;
 import com.holdmyspot.cat.common.optimizer.contract.InvalidProposalException;
 import com.holdmyspot.cat.common.optimizer.contract.AssertionEvaluatorProfile;
 import com.holdmyspot.cat.common.optimizer.contract.MappedAssertion;
@@ -632,7 +633,10 @@ public final class ProposalCheck
 		{
 			if (item instanceof ObjectNode test &&
 				(!authoring || fixedDirectories.contains(test.path("directory").asString())))
+			{
 				ProposalSchema.normalizeRecordedTest(test);
+				listNoConditions(test);
+			}
 		}
 		List<String> problems = new ArrayList<>(ProposalSchema.renameEarlierNames(proposalFile));
 		String derivation = json.writerWithDefaultPrettyPrinter().writeValueAsString(proposalFile);
@@ -714,7 +718,8 @@ public final class ProposalCheck
 		List<AssertionExampleCheck> exampleChecks = checked.examples().stream().
 			map(AssertionChecks.PreparedExample::check).toList();
 		DerivedProposal proposal = new DerivedProposal(contract, List.of(), scopeConditions, conflicts,
-			blockedEdits, observedSources, derivation, draft, Map.of(), exampleChecks, Map.of(), Map.of());
+			blockedEdits, observedSources, derivation, draft, Map.of(), exampleChecks, Map.of(), Map.of(),
+			authorConditions(proposalFile, assembled.proposal()));
 		Optional<EvaluatorInputs> inputs = Optional.empty();
 		if (!checked.tests().isEmpty())
 		{
@@ -724,6 +729,49 @@ public final class ProposalCheck
 			inputs = Optional.of(new EvaluatorInputs(contract.evaluator(), requirements, checked.tests()));
 		}
 		return new Assessment(Optional.of(proposal), problems, checked.examples(), inputs);
+	}
+
+	/**
+	 * Gives each assertion of a recorded prompt test item that has no {@code measurable_conditions} list an empty one.
+	 * Campaigns stored in the earlier proposal file form, whose assertions have no such list, are still loaded, and
+	 * their items must satisfy the proposal file's schema.
+	 *
+	 * @param test the recorded item, which this method changes
+	 */
+	private static void listNoConditions(ObjectNode test)
+	{
+		for (JsonNode assertion : test.path("assertions"))
+		{
+			if (assertion instanceof ObjectNode item && !item.has("measurable_conditions"))
+				item.putArray("measurable_conditions");
+		}
+	}
+
+	/**
+	 * Returns the measurable conditions that a proposal file lists for its assertions.
+	 *
+	 * @param proposalFile a proposal file that satisfies its schema
+	 * @param completed    the proposal assembled from the file, whose prompt tests are in the file's order and hold
+	 *                     their identifiers
+	 * @return the conditions, in the file's order
+	 */
+	private static List<DerivedProposal.AuthorCondition> authorConditions(ObjectNode proposalFile, ObjectNode completed)
+	{
+		List<DerivedProposal.AuthorCondition> conditions = new ArrayList<>();
+		JsonNode items = proposalFile.get("tests");
+		for (int i = 0; i < items.size(); ++i)
+		{
+			String testId = completed.get("tests").get(i).get("id").asString();
+			for (JsonNode assertion : items.get(i).get("assertions"))
+			{
+				for (JsonNode listed : assertion.get("measurable_conditions"))
+				{
+					conditions.add(new DerivedProposal.AuthorCondition(testId, assertion.get("id").asString(),
+						new MeasurableCondition(listed.get("degree_word").asString(), listed.get("condition").asString())));
+				}
+			}
+		}
+		return conditions;
 	}
 
 	/**

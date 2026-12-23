@@ -8,6 +8,7 @@ import com.holdmyspot.cat.common.optimizer.contract.InvalidProposalException;
 import com.holdmyspot.cat.common.optimizer.contract.Part;
 import com.holdmyspot.cat.common.optimizer.contract.ProposalSchema;
 import com.holdmyspot.cat.common.optimizer.contract.test.ContractFixtures;
+import com.holdmyspot.cat.common.optimizer.execution.AssertionRewrite;
 import com.holdmyspot.cat.common.optimizer.lint.LintCheck;
 import com.holdmyspot.cat.common.optimizer.lint.LintFailure;
 import com.holdmyspot.cat.common.optimizer.lint.LintFinding;
@@ -426,6 +427,37 @@ public final class LintRepairProtocolTest
 		requireThat(round.proposal().isPresent(), "revised").isTrue();
 		requireThat(round.endings(1), "endings").isEqualTo(List.of(new LintRound(1, "formatting", Outcome.REVISED,
 			"Each tone class now has enough test cases.")));
+	}
+
+	/**
+	 * Verifies that the revised proposal holds the measurable conditions that a round lists for a test that it
+	 * corrects.
+	 *
+	 * @throws IOException              if a file cannot be read or written
+	 * @throws InvalidProposalException if a proposal is refused
+	 */
+	@Test
+	public void roundListsItsConditions() throws IOException, InvalidProposalException
+	{
+		// Requirement: R-L28
+		Repair repair = repair(List.of(FAILURE), List.of());
+		Path project = roundProject(repair, revisedRound(test ->
+		{
+			ObjectNode kept = ((ArrayNode) test.get("test_cases")).addObject();
+			ArrayNode values = kept.putArray("values");
+			values.addObject().put("variable", "tone").put("text", "a formal");
+			values.addObject().put("variable", "audience").put("text", "an expert");
+			kept.put("expected_outcome", "a formal summary shortened for an expert reader");
+			kept.put("boundary_class", "upbeat_tone");
+			((ObjectNode) test.get("assertions").get(0)).putArray("measurable_conditions").addObject().
+				put("degree_word", "short").put("condition", "at most 3 sentences");
+		}));
+
+		Round round = result(project, repair);
+
+		requireThat(round.proposal().orElseThrow().authorConditions(), "conditions").isEqualTo(List.of(
+			new DerivedProposal.AuthorCondition("formatting", "uses_requested_tone",
+				new AssertionRewrite.MeasurableCondition("short", "at most 3 sentences"))));
 	}
 
 	/**

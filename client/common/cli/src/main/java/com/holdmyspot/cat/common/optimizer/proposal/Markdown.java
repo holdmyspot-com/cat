@@ -1071,14 +1071,37 @@ public final class Markdown
 	}
 
 	/**
-	 * Lists what evaluator selection decided for each evaluated assertion of each harness, and each assertion that has
-	 * no valid selection. The section is absent when no selection was recorded and no assertion lacks one.
+	 * Lists what evaluator selection decided for each evaluated assertion of each harness, each assertion that has no
+	 * valid selection, and each measurable condition that the contract author listed. The section is absent when no
+	 * selection was recorded, no assertion lacks one and the contract author listed no condition.
 	 */
 	private void evaluatorSelection()
 	{
-		if (selection.valid().isEmpty() && selection.pending().isEmpty())
+		boolean selected = !selection.valid().isEmpty() || !selection.pending().isEmpty();
+		if (!selected && derived.authorConditions().isEmpty())
 			return;
 		heading("Evaluator selection");
+		if (selected)
+			selections();
+		if (derived.authorConditions().isEmpty())
+			return;
+		if (selected)
+			text.append('\n');
+		text.append("The contract author wrote these measurable conditions in place of degree words:\n\n");
+		for (DerivedProposal.AuthorCondition authored : derived.authorConditions())
+		{
+			text.append("- `").append(authored.testId()).append("` / `").append(authored.assertionId()).append("`: ").
+				append(quote(authored.condition().degreeWord())).append(" becomes ").
+				append(quote(authored.condition().condition())).append('\n');
+		}
+	}
+
+	/**
+	 * Lists what evaluator selection decided for each evaluated assertion of each harness, and each assertion that has
+	 * no valid selection.
+	 */
+	private void selections()
+	{
 		text.append("Each evaluated assertion is decided by the cheapest assertion evaluator tier that agreed with every " +
 			"evaluator trial, reading the text below, which differs from your text only where a rewrite is shown. Your " +
 			"text in `scenario.md` is not changed. Confirming records these choices once.\n\n");
