@@ -9832,7 +9832,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** the tests for the root command, a child agent, a command and a child agent together, an unknown task kind, no tasks, a command whose start is unseen, a command that a child agent started and a repeated `task_started` were written first; two failed before the change.
 - **Tier and dependencies:** `executor-xhigh`; none. **Effort:** about half a day.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl claude/cli -am verify` exits 0; a trial whose agent starts a command that never exits ends at the agent's turn.
-- **Status:** integrated; the claude/cli build passed. Open: the trial in a real session; a Claude Code version other than 2.1.351 that omits the flag (D334).
+- **Status:** integrated; the claude/cli build passed. A real session on Claude Code 2.1.354 on 2026-12-23 ended the turn while `tail -f` ran. Open: a command started by a child agent on that version; a Claude Code version other than 2.1.351 that omits the flag (D334).
 
 ### WI-425 — The owner hook inspection hides the owner's recorded sessions from Codex (D333)
 
@@ -9841,7 +9841,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** the new test failed before the change.
 - **Tier and dependencies:** `executor-xhigh`; D332 for the message that located the cause. **Effort:** about half a day.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl codex/cli -am verify` exits 0 apart from the known failure of `CodexRunPartTest.streamsFirstLineBeforeSavedCommandExits`; a real `codex-runner --plugin` launch answers its owner inspection within the deadline.
-- **Status:** integrated. Open: the real launch (a few Codex sessions on the user's login), and the Codex-sandbox path (D333).
+- **Status:** integrated; a real launch on 2026-12-23 passed the owner inspection on the bubblewrap path. Open: the Codex-sandbox path (D333).
 
 ### WI-424 — A hook inspection that Codex does not answer in time reports the home, the standard error and the lines Codex sent instead (D332)
 
@@ -9859,7 +9859,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** the commit adds the tests; whether they failed first was not recorded.
 - **Tier and dependencies:** `executor-xhigh`; none. **Effort:** under half a day.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl claude/cli -am verify` exits 0; a resumed session on a live Claude Code shows the same plugins enabled as at its first start.
-- **Status:** integrated. Open: the live resumed session (D331).
+- **Status:** integrated; a live resumed session on 2026-12-23 listed the same plugins, tools, skills, agents and commands as its first start.
 
 ### WI-422 — The agent caps a memory-heavy command's memory through its own options so that a tenth of the machine's memory stays free (D330)
 
@@ -9940,7 +9940,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** `givesCompactedSessionItsOwnInstruction` failed on the unchanged code (the compaction context equalled the startup context) and passes. `unreadableLogLeavesResponseUnchanged` now compares an unreadable log's response with a compaction that names no session log instead of a resume.
 - **Tier and dependencies:** `executor-xhigh`; none. **Effort:** under half a day.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl codex/cli -am verify` exits 0; a live check counts, over several compactions of a long Codex main session on gpt-6.2-sol, how often the agent's first tool call after a compaction reads its rules file.
-- **Status:** written and awaiting integration. Open: (1) the user approved the live check, but no session has run this change: on 2026-12-18 the installed runner (`1.0+b5036e4e91cd6`) ended every launch that passed `--plugin` before its first turn with "Codex did not return hook state within the inspection deadline", for this change's build and for the installed Codex plugin alike, while a launch without `--plugin` started; the check waits until that inspection passes or this change reaches an installed CAT; (2) a compacted Codex subagent still gets no instruction, and the user chooses among the options in D322; (3) the module verify exits 1 on `CodexRunPartTest.streamsFirstLineBeforeSavedCommandExits` (the first line did not arrive within 10 seconds), which fails the same way on the unchanged base.
+- **Status:** integrated and released. Live check on 2026-12-23 with installed `1.0+be0613ec12ed3` on `gpt-6-luna` low, not gpt-6.2-sol: after 4 of 4 natural compactions the main agent's first tool call read the whole rules file. Open: (1) no compacted subagent was observed; (2) a compacted Codex subagent still gets no instruction, and the user chooses among the options in D322; (3) the module verify exits 1 on `CodexRunPartTest.streamsFirstLineBeforeSavedCommandExits` (the first line did not arrive within 10 seconds), which fails the same way on the unchanged base.
 
 ### WI-413 — An agent that diagnoses an ignored rule finds the failing stage of its delivery before it rewords the rule (D321)
 
@@ -9963,7 +9963,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** `givesCompactedSessionItsOwnInstruction` and `pointsCompactedSubagentAtOwnRules` failed on the unchanged code (the compaction instruction equalled the startup instruction; the compacted subagent was given `rules.md`) and pass.
 - **Tier and dependencies:** `executor-xhigh`; none. **Effort:** under half a day.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl claude/cli -am verify` exits 0; a live check counts, over several compactions of a long session, how often the agent's first tool call after a compaction reads its rules file.
-- **Status:** written and awaiting integration. Open: (1) the live check needs the user's approval and has not run; (2) no recorded input shows `agent_id` on SessionStart inside a subagent, so the subagent branch rests on the documentation's common-field description; (3) Codex gives a compaction the startup pointer and runs no SessionStart hook in a subagent thread after a compaction, so a compacted Codex subagent gets no instruction at all.
+- **Status:** written and awaiting integration. Open: (1) the main-agent live check ran and is recorded under the compaction instruction's measurement (D323); (2) no recorded input shows `agent_id` on SessionStart inside a subagent, so the subagent branch rests on the documentation's common-field description; (3) Codex gives a compaction the startup pointer and runs no SessionStart hook in a subagent thread after a compaction, so a compacted Codex subagent gets no instruction at all.
 
 ### WI-411 — The Codex measurement drivers start new Codex sessions from a session that names no Codex thread (D319)
 
@@ -9991,7 +9991,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tier and dependencies:** `executor-xhigh`; follows WI-401 and WI-403. **Effort:** about a day.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/cli,claude/cli,codex/cli -am verify` exits 0 with Checkstyle and PMD; the paired live test below passes in both harnesses.
 - **Live test (needs the user's approval):** for each harness, the evaluator request of D309 (assertion `answer_file_is_good_answer`, Claude Code `haiku`/`medium`, and the Codex evaluator profile that selection used), run as a pair: one session without the schema (tree before this item) and one with it. Phase 1 is one pair for each harness (4 sessions), which shows whether each provider accepts the schema and returns an answer that CAT reads. Phase 2 is 10 pairs for each harness (40 sessions), which compares verdicts and checks that no schema session is refused or fails in the provider. Claude Code runs on the user's subscription login and Codex on its ChatGPT login. The cost estimate comes from the token usage of the 583 recorded evaluator sessions of campaign `20261217T173347Z-09d87d`, which were not read here.
-- **Status:** written and awaiting integration. Open: (1) whether Codex sends the schema in strict mode and accepts the nullable one-value `enum`; (2) whether Claude Code keeps its structured-output tool when the evaluator role limits `--tools`, and honours `--json-schema` with `--input-format stream-json`; (3) whether the quoted schema reaches `claude.exe` unchanged on Windows; (4) the keyed answer format, in which the model writes no `id`, is the user's choice (D317).
+- **Status:** integrated. Live pairs on 2026-12-23: one run with and one without the schema read `pass` in Claude Code (Haiku) and in Codex (`gpt-6-luna` low, not the recorded evaluator profile), with a rebuilt request and a hand-written trial because the D309 records were not found. Claude Code accepts `--json-schema` with stream-json input under the evaluator's tool limit; with the schema it took 3 turns and 833 output tokens against 1 and 522 without (one pair). No Codex record holds the schema, so that it was sent is inferred from 161 more input tokens. Open: (0) the 40-session measurement; (1) whether Codex sends the schema in strict mode and accepts the nullable one-value `enum`; (2) whether Claude Code keeps its structured-output tool when the evaluator role limits `--tools`, and honours `--json-schema` with `--input-format stream-json`; (3) whether the quoted schema reaches `claude.exe` unchanged on Windows; (4) the keyed answer format, in which the model writes no `id`, is the user's choice (D317).
 
 ### WI-406 — The trial story format is measured against the activity format before any paid session (D314)
 
