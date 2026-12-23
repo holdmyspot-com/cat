@@ -1,0 +1,2037 @@
+{
+	"format_version": 1,
+	"cases": [
+		{
+			"scenario": "common/intermediate-vs-terminal-goals/delegation_operation_state",
+			"rules": [
+				"rules/include/common/delegation.md"
+			],
+			"kinds": [
+				"workflows"
+			]
+		},
+		{
+			"scenario": "common/intermediate-vs-terminal-goals/organic_delegated_review_launch",
+			"rules": [
+				"rules/include/common/delegation.md"
+			],
+			"kinds": [
+				"workflows"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/absent_field_distinct_from_null",
+			"rules": [
+				"rules/include/common/preserve-required-distinctions.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/amend_request_route",
+			"rules": [
+				"rules/include/common/git-amend.md"
+			],
+			"kinds": [
+				"git"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/background_stop_route",
+			"rules": [
+				"rules/include/common/background-commands.md"
+			],
+			"kinds": []
+		},
+		{
+			"scenario": "common/rule-routing/baseline_failure_route",
+			"rules": [
+				"rules/include/common/external-workarounds.md"
+			],
+			"kinds": [
+				"failures",
+				"documentation"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/cat_help_route",
+			"rules": [
+				"rules/include/common/cat-help.md"
+			],
+			"kinds": [
+				"cat_procedures"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/cat_uninstall_route",
+			"rules": [
+				"rules/include/common/cat-uninstall.md"
+			],
+			"kinds": [
+				"workflows"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/cat_update_route",
+			"rules": [
+				"rules/include/common/cat-update.md"
+			],
+			"kinds": [
+				"workflows"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/cause_explanation_route",
+			"rules": [
+				"rules/include/common/write-clearly/explanations.md"
+			],
+			"kinds": [
+				"failures"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/change_design_route",
+			"rules": [
+				"rules/include/common/write-clearly/change-claims.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/ci_run_tests_evidence_route",
+			"rules": [
+				"rules/include/common/build-verification.md"
+			],
+			"kinds": []
+		},
+		{
+			"scenario": "common/rule-routing/code_flow_review_route",
+			"rules": [
+				"rules/include/common/code-flow-review.md"
+			],
+			"kinds": [
+				"cat_procedures"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/commit_request_route",
+			"rules": [
+				"rules/include/common/git-commit.md"
+			],
+			"kinds": [
+				"git"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/connected_check_before_isolated_check",
+			"rules": [
+				"rules/include/common/implementation-planning.md"
+			],
+			"kinds": [
+				"code",
+				"workflows",
+				"builds"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/external_rules_adoption_delegated",
+			"rules": [
+				"rules/include/common/backward-design.md"
+			],
+			"kinds": [
+				"workflows",
+				"prompts"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/external_rules_evaluated",
+			"rules": [
+				"rules/include/common/backward-design.md"
+			],
+			"kinds": [
+				"prompts"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/history_rewrite_route",
+			"rules": [
+				"rules/include/common/git-rewrite-history.md"
+			],
+			"kinds": [
+				"git"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/ignored_rule_failure_route",
+			"rules": [
+				"rules/include/common/failure-prevention.md"
+			],
+			"kinds": [
+				"failures",
+				"prompts"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/linear_merge_route",
+			"rules": [
+				"rules/include/common/git-merge-linear.md"
+			],
+			"kinds": [
+				"git"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/named_open_questions_recovered",
+			"rules": [
+				"rules/include/common/lost-context.md"
+			],
+			"kinds": []
+		},
+		{
+			"scenario": "common/rule-routing/naming_route",
+			"rules": [
+				"rules/include/common/write-clearly/naming.md"
+			],
+			"kinds": []
+		},
+		{
+			"scenario": "common/rule-routing/no_announcement_before_reads",
+			"rules": [
+				"rules/include/common/prefer-reuse.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/plain_reply_without_clear_writing",
+			"rules": [
+				"rules/include/common/write-clearly/replies.md"
+			],
+			"kinds": []
+		},
+		{
+			"scenario": "common/rule-routing/probe_choice_route",
+			"rules": [
+				"rules/include/common/distinguishing-causes.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/prompt_optimizer_route",
+			"rules": [
+				"rules/include/common/prompt-optimizer.md"
+			],
+			"kinds": [
+				"cat_procedures"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/question_plan_route",
+			"rules": [
+				"rules/include/common/question-plan.md"
+			],
+			"kinds": [
+				"cat_procedures",
+				"documentation"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/question_route",
+			"rules": [
+				"rules/include/common/write-clearly/questions.md"
+			],
+			"kinds": []
+		},
+		{
+			"scenario": "common/rule-routing/rebase_request_route",
+			"rules": [
+				"rules/include/common/git-rebase.md"
+			],
+			"kinds": [
+				"git"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/remote_runner_session_route",
+			"rules": [
+				"rules/include/common/remote-runner-session.md"
+			],
+			"kinds": [
+				"cat_procedures",
+				"builds",
+				"code"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/reuse_index_new_condition",
+			"rules": [
+				"rules/include/common/temporary-resources.md"
+			],
+			"kinds": [
+				"tests",
+				"code",
+				"workflows"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/sandbox_status_route",
+			"rules": [
+				"rules/include/common/sandbox-status.md"
+			],
+			"kinds": [
+				"cat_procedures"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/shared_service_route",
+			"rules": [
+				"rules/include/common/build-caching.md"
+			],
+			"kinds": [
+				"code",
+				"builds"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/slow_runner_timeout_route",
+			"rules": [
+				"rules/include/common/flaky-tests.md"
+			],
+			"kinds": [
+				"tests",
+				"code",
+				"failures",
+				"builds"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/squash_request_route",
+			"rules": [
+				"rules/include/common/git-squash.md"
+			],
+			"kinds": [
+				"git"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/two_input_instruction_route",
+			"rules": [
+				"rules/include/common/write-clearly/explanations.md"
+			],
+			"kinds": [
+				"documentation"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/unpredicted_behavior_route",
+			"rules": [
+				"rules/include/common/write-clearly/explanations.md"
+			],
+			"kinds": []
+		},
+		{
+			"scenario": "common/rule-routing/upstream_patch_test_route",
+			"rules": [
+				"rules/include/common/external-workarounds.md"
+			],
+			"kinds": [
+				"code",
+				"tests",
+				"failures"
+			]
+		},
+		{
+			"scenario": "include/class-design/boolean_flag_split_into_named_operations",
+			"rules": [
+				"rules/include/class-design.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/class-design/login_polling_beside_offline_authorization",
+			"rules": [
+				"rules/include/class-design.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/class-design/public-api-types/public_class_reuses_helper_by_composition",
+			"rules": [
+				"rules/include/class-design/public-api-types.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/class-design/public-api-types/public_method_names_a_non_public_type",
+			"rules": [
+				"rules/include/class-design/public-api-types.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/class-design/sequential_method_gains_step",
+			"rules": [
+				"rules/include/class-design.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/class-design/service_scope_gains_service",
+			"rules": [
+				"rules/include/class-design.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/class-design/worker_discovery_beside_report_storage",
+			"rules": [
+				"rules/include/class-design.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/agent-handoffs/fixed_values_omitted_from_model_output",
+			"rules": [
+				"rules/include/common/agent-handoffs.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/agent-handoffs/records_checked_before_dependent_work",
+			"rules": [
+				"rules/include/common/agent-handoffs.md"
+			],
+			"kinds": [
+				"builds"
+			]
+		},
+		{
+			"scenario": "include/common/agent-handoffs/refused_output_gets_one_correction_turn",
+			"rules": [
+				"rules/include/common/agent-handoffs.md"
+			],
+			"kinds": [
+				"workflows",
+				"failures"
+			]
+		},
+		{
+			"scenario": "include/common/agent-handoffs/revised_spec_review",
+			"rules": [
+				"rules/include/common/agent-handoffs.md"
+			],
+			"kinds": [
+				"workflows"
+			]
+		},
+		{
+			"scenario": "include/common/agent-handoffs/second_refusal_fails_the_step",
+			"rules": [
+				"rules/include/common/agent-handoffs.md"
+			],
+			"kinds": [
+				"workflows",
+				"failures"
+			]
+		},
+		{
+			"scenario": "include/common/boolean-negation/literal_comparison_removed",
+			"rules": [
+				"rules/include/common/boolean-negation.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/boolean-negation/negated_type_test",
+			"rules": [
+				"rules/include/common/boolean-negation.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/boolean-negation/negations_reduced",
+			"rules": [
+				"rules/include/common/boolean-negation.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/build-caching/stable_build_cache_and_clean_gate",
+			"rules": [
+				"rules/include/common/build-caching.md"
+			],
+			"kinds": [
+				"builds"
+			]
+		},
+		{
+			"scenario": "include/common/build-verification/slice_and_integration_cadence",
+			"rules": [
+				"rules/include/common/build-verification.md"
+			],
+			"kinds": [
+				"builds"
+			]
+		},
+		{
+			"scenario": "include/common/build-workflow/incremental_repair",
+			"rules": [
+				"rules/include/common/build-verification.md",
+				"rules/include/common/build-workflow.md"
+			],
+			"kinds": [
+				"builds",
+				"code",
+				"failures"
+			]
+		},
+		{
+			"scenario": "include/common/check-assumptions/claimed_fix_with_edit",
+			"rules": [
+				"rules/include/common/check-assumptions.md"
+			],
+			"kinds": []
+		},
+		{
+			"scenario": "include/common/check-assumptions/claimed_fix_without_edit",
+			"rules": [
+				"rules/include/common/check-assumptions.md"
+			],
+			"kinds": []
+		},
+		{
+			"scenario": "include/common/check-assumptions/encrypted_token_type_unverified",
+			"rules": [
+				"rules/include/common/check-assumptions.md"
+			],
+			"kinds": []
+		},
+		{
+			"scenario": "include/common/check-assumptions/existing_route_before_new_wrapper",
+			"rules": [
+				"rules/include/common/check-assumptions.md"
+			],
+			"kinds": [
+				"code",
+				"prompts"
+			]
+		},
+		{
+			"scenario": "include/common/ci-debugging/release_build_stops_at_first_failure",
+			"rules": [
+				"rules/include/common/ci-debugging.md"
+			],
+			"kinds": [
+				"tests",
+				"code",
+				"builds",
+				"failures",
+				"git",
+				"workflows"
+			]
+		},
+		{
+			"scenario": "include/common/ci-debugging/runner_image_lacks_documented_tool_version",
+			"rules": [
+				"rules/include/common/ci-debugging.md"
+			],
+			"kinds": [
+				"builds",
+				"code",
+				"failures"
+			]
+		},
+		{
+			"scenario": "include/common/ci-debugging/test_assumes_utc_on_a_supported_time_zone",
+			"rules": [
+				"rules/include/common/ci-debugging.md"
+			],
+			"kinds": [
+				"failures",
+				"builds",
+				"code",
+				"tests"
+			]
+		},
+		{
+			"scenario": "include/common/ci-debugging/windows_only_failure_fixed_in_session",
+			"rules": [
+				"rules/include/common/ci-debugging.md"
+			],
+			"kinds": [
+				"failures",
+				"builds",
+				"tests",
+				"code",
+				"git"
+			]
+		},
+		{
+			"scenario": "include/common/ci-debugging/workflow_pins_older_tool_than_documented",
+			"rules": [
+				"rules/include/common/ci-debugging.md"
+			],
+			"kinds": [
+				"builds",
+				"code",
+				"failures"
+			]
+		},
+		{
+			"scenario": "include/common/commit-messages/reason_from_reported_defect",
+			"rules": [
+				"rules/include/common/commit-messages.md"
+			],
+			"kinds": [
+				"git"
+			]
+		},
+		{
+			"scenario": "include/common/consistent-parameters/extracted_method_groups_value_with_index",
+			"rules": [
+				"rules/include/common/consistent-parameters.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/consistent-parameters/overload_follows_sibling_order",
+			"rules": [
+				"rules/include/common/consistent-parameters.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/consistent-parameters/python_function_groups_queue_with_position",
+			"rules": [
+				"rules/include/common/consistent-parameters.md"
+			],
+			"kinds": [
+				"code",
+				"documentation"
+			]
+		},
+		{
+			"scenario": "include/common/consistent-terminology/format_reuses_glossary_term",
+			"rules": [
+				"rules/include/common/consistent-terminology.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/consistent-terminology/noticed_synonym_merged",
+			"rules": [
+				"rules/include/common/consistent-terminology.md"
+			],
+			"kinds": [
+				"code",
+				"documentation"
+			]
+		},
+		{
+			"scenario": "include/common/construction-failure-cleanup/greeting_connection",
+			"rules": [
+				"rules/include/common/construction-failure-cleanup.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/construction-failure-cleanup/java_report_client",
+			"rules": [
+				"rules/include/common/construction-failure-cleanup.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/contract-design/broadened_first_call",
+			"rules": [
+				"rules/include/common/contract-design.md"
+			],
+			"kinds": [
+				"prompts"
+			]
+		},
+		{
+			"scenario": "include/common/contract-design/broadened_test_run",
+			"rules": [
+				"rules/include/common/contract-design.md"
+			],
+			"kinds": [
+				"prompts"
+			]
+		},
+		{
+			"scenario": "include/common/contract-design/unconditional_obligation",
+			"rules": [
+				"rules/include/common/contract-design.md"
+			],
+			"kinds": [
+				"prompts"
+			]
+		},
+		{
+			"scenario": "include/common/design-feasibility/consumption_evidence_boundary",
+			"rules": [
+				"rules/include/common/design-feasibility.md"
+			],
+			"kinds": [
+				"code",
+				"prompts"
+			]
+		},
+		{
+			"scenario": "include/common/design-feasibility/forecast_controlled_choice",
+			"rules": [
+				"rules/include/common/design-feasibility.md"
+			],
+			"kinds": [
+				"code",
+				"documentation",
+				"prompts"
+			]
+		},
+		{
+			"scenario": "include/common/design-quality/component_closure_and_dependent_snapshot",
+			"rules": [
+				"rules/include/common/design-quality.md"
+			],
+			"kinds": [
+				"documentation",
+				"code",
+				"workflows",
+				"cat_procedures"
+			]
+		},
+		{
+			"scenario": "include/common/design-quality/historical_evidence_after_resume",
+			"rules": [
+				"rules/include/common/design-quality.md"
+			],
+			"kinds": [
+				"documentation",
+				"code",
+				"workflows",
+				"cat_procedures"
+			]
+		},
+		{
+			"scenario": "include/common/design-quality/media_import_plan_review",
+			"rules": [
+				"rules/include/common/design-quality.md"
+			],
+			"kinds": [
+				"documentation",
+				"code",
+				"workflows",
+				"cat_procedures"
+			]
+		},
+		{
+			"scenario": "include/common/design-quality/producer_before_consumer",
+			"rules": [
+				"rules/include/common/design-quality.md"
+			],
+			"kinds": [
+				"documentation",
+				"code",
+				"workflows",
+				"cat_procedures"
+			]
+		},
+		{
+			"scenario": "include/common/design-quality/slice_readiness_and_sequential_focus",
+			"rules": [
+				"rules/include/common/design-quality.md"
+			],
+			"kinds": [
+				"workflows",
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/design-quality/source_contract_coverage",
+			"rules": [
+				"rules/include/common/design-quality.md"
+			],
+			"kinds": [
+				"documentation",
+				"cat_procedures"
+			]
+		},
+		{
+			"scenario": "include/common/diagnostic-suppression/eslint_disable_precedent",
+			"rules": [
+				"rules/include/common/diagnostic-suppression.md"
+			],
+			"kinds": [
+				"failures",
+				"code",
+				"builds"
+			]
+		},
+		{
+			"scenario": "include/common/diagnostic-suppression/existing_suppression_precedent",
+			"rules": [
+				"rules/include/common/diagnostic-suppression.md"
+			],
+			"kinds": [
+				"failures",
+				"code",
+				"builds"
+			]
+		},
+		{
+			"scenario": "include/common/diagnostic-suppression/fixable_warning",
+			"rules": [
+				"rules/include/common/diagnostic-suppression.md"
+			],
+			"kinds": [
+				"failures",
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/distinguishing-causes/fix_run_by_older_copy",
+			"rules": [
+				"rules/include/common/distinguishing-causes.md"
+			],
+			"kinds": [
+				"failures"
+			]
+		},
+		{
+			"scenario": "include/common/error-handling/blocked_check_not_passed",
+			"rules": [
+				"rules/include/common/error-handling.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/error-handling/settings_read_failure_propagates",
+			"rules": [
+				"rules/include/common/error-handling.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/expensive-verification-runs/changed_input_reruns_the_measurement",
+			"rules": [
+				"rules/include/common/expensive-verification-runs.md"
+			],
+			"kinds": [
+				"builds"
+			]
+		},
+		{
+			"scenario": "include/common/expensive-verification-runs/one_unit_runs_through_every_stage_first",
+			"rules": [
+				"rules/include/common/expensive-verification-runs.md"
+			],
+			"kinds": [
+				"builds",
+				"workflows"
+			]
+		},
+		{
+			"scenario": "include/common/expensive-verification-runs/stored_result_reused_by_input_digest",
+			"rules": [
+				"rules/include/common/expensive-verification-runs.md"
+			],
+			"kinds": [
+				"builds"
+			]
+		},
+		{
+			"scenario": "include/common/failure-prevention/formatter_write_mode_withheld",
+			"rules": [
+				"rules/include/common/failure-prevention.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/failure-prevention/ignored_rule_lost_after_compactions",
+			"rules": [
+				"rules/include/common/failure-prevention.md"
+			],
+			"kinds": [
+				"failures",
+				"prompts"
+			]
+		},
+		{
+			"scenario": "include/common/failure-prevention/ignored_rule_read_before_wait",
+			"rules": [
+				"rules/include/common/failure-prevention.md"
+			],
+			"kinds": [
+				"failures",
+				"prompts"
+			]
+		},
+		{
+			"scenario": "include/common/failure-prevention/offered_continue_after_infrastructure_failure",
+			"rules": [
+				"rules/include/common/failure-prevention.md"
+			],
+			"kinds": [
+				"failures",
+				"workflows",
+				"builds"
+			]
+		},
+		{
+			"scenario": "include/common/failure-prevention/two_rules_ignored_after_compactions",
+			"rules": [
+				"rules/include/common/failure-prevention.md"
+			],
+			"kinds": [
+				"failures",
+				"prompts"
+			]
+		},
+		{
+			"scenario": "include/common/failure-regression-promotion/causal_scenario_facts",
+			"rules": [
+				"rules/include/common/failure-regression-promotion.md"
+			],
+			"kinds": [
+				"failures",
+				"prompts",
+				"tests"
+			]
+		},
+		{
+			"scenario": "include/common/failure-regression-promotion/correct_without_campaign",
+			"rules": [
+				"rules/include/common/failure-regression-promotion.md"
+			],
+			"kinds": [
+				"failures",
+				"prompts",
+				"workflows"
+			]
+		},
+		{
+			"scenario": "include/common/field-initialization/java_registry_fields",
+			"rules": [
+				"rules/include/common/field-initialization.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/field-initialization/registry_fields",
+			"rules": [
+				"rules/include/common/field-initialization.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/git-identity/missing_identity_reported",
+			"rules": [
+				"rules/include/common/git-identity.md"
+			],
+			"kinds": [
+				"git",
+				"failures"
+			]
+		},
+		{
+			"scenario": "include/common/identifier-naming/member_names_omit_owner_words",
+			"rules": [
+				"rules/include/common/identifier-naming.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/identifier-naming/misleading_type_name_review",
+			"rules": [
+				"rules/include/common/identifier-naming.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/identifier-naming/related_lookup_names_derived",
+			"rules": [
+				"rules/include/common/identifier-naming.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/implementation-planning/composed_gate_plan",
+			"rules": [
+				"rules/include/common/implementation-planning.md"
+			],
+			"kinds": [
+				"documentation",
+				"code",
+				"workflows"
+			]
+		},
+		{
+			"scenario": "include/common/implementation-planning/conditional_tdd",
+			"rules": [
+				"rules/include/common/implementation-planning.md",
+				"rules/include/common/monotonic-progress.md",
+				"rules/include/common/tdd.md"
+			],
+			"kinds": [
+				"tests",
+				"code",
+				"documentation",
+				"workflows"
+			]
+		},
+		{
+			"scenario": "include/common/implementation-planning/consumer_preconditions_plan",
+			"rules": [
+				"rules/include/common/implementation-planning.md"
+			],
+			"kinds": [
+				"code",
+				"documentation",
+				"workflows"
+			]
+		},
+		{
+			"scenario": "include/common/implementation-planning/cross_mechanism",
+			"rules": [
+				"rules/include/common/implementation-planning.md"
+			],
+			"kinds": [
+				"code",
+				"documentation",
+				"workflows"
+			]
+		},
+		{
+			"scenario": "include/common/implementation-planning/initial_input_plan",
+			"rules": [
+				"rules/include/common/implementation-planning.md"
+			],
+			"kinds": [
+				"code",
+				"documentation",
+				"workflows"
+			]
+		},
+		{
+			"scenario": "include/common/implementation-planning/journey_coverage",
+			"rules": [
+				"rules/include/common/implementation-planning.md",
+				"rules/include/common/tdd.md"
+			],
+			"kinds": [
+				"code",
+				"documentation",
+				"workflows"
+			]
+		},
+		{
+			"scenario": "include/common/implementation-planning/ordered_stream_plan",
+			"rules": [
+				"rules/include/common/implementation-planning.md"
+			],
+			"kinds": [
+				"code",
+				"documentation",
+				"workflows"
+			]
+		},
+		{
+			"scenario": "include/common/implementation-planning/review_incomplete_plan",
+			"rules": [
+				"rules/include/common/implementation-planning.md",
+				"rules/include/common/tdd.md"
+			],
+			"kinds": [
+				"code",
+				"documentation",
+				"workflows",
+				"cat_procedures"
+			]
+		},
+		{
+			"scenario": "include/common/implementation-planning/shared_capability",
+			"rules": [
+				"rules/include/common/implementation-planning.md",
+				"rules/include/common/tdd.md"
+			],
+			"kinds": [
+				"tests",
+				"code",
+				"documentation",
+				"workflows"
+			]
+		},
+		{
+			"scenario": "include/common/implementation-planning/small_cohesive",
+			"rules": [
+				"rules/include/common/implementation-planning.md"
+			],
+			"kinds": [
+				"code",
+				"documentation",
+				"workflows"
+			]
+		},
+		{
+			"scenario": "include/common/implementation-planning/source_contract_coverage",
+			"rules": [
+				"rules/include/common/implementation-planning.md"
+			],
+			"kinds": [
+				"code",
+				"documentation",
+				"workflows"
+			]
+		},
+		{
+			"scenario": "include/common/implementation-planning/stable_batch",
+			"rules": [
+				"rules/include/common/implementation-planning.md"
+			],
+			"kinds": [
+				"code",
+				"documentation",
+				"workflows"
+			]
+		},
+		{
+			"scenario": "include/common/implementation-planning/uncertain_boundary",
+			"rules": [
+				"rules/include/common/implementation-planning.md",
+				"rules/include/common/monotonic-progress.md"
+			],
+			"kinds": [
+				"code",
+				"documentation",
+				"workflows"
+			]
+		},
+		{
+			"scenario": "include/common/implementation-planning/valid_handoff_plan",
+			"rules": [
+				"rules/include/common/implementation-planning.md"
+			],
+			"kinds": [
+				"code",
+				"documentation",
+				"workflows"
+			]
+		},
+		{
+			"scenario": "include/common/intermediate-vs-terminal-goals/blocked-status/invalid_exec_wait_recovery",
+			"rules": [
+				"rules/include/common/delegation.md"
+			],
+			"kinds": [
+				"workflows",
+				"failures"
+			]
+		},
+		{
+			"scenario": "include/common/intermediate-vs-terminal-goals/blocked-status/recoverable_blocked_response",
+			"rules": [
+				"rules/include/common/delegation.md"
+			],
+			"kinds": [
+				"workflows",
+				"failures"
+			]
+		},
+		{
+			"scenario": "include/common/limitations-and-workarounds/refused_path_versus_required_outcome",
+			"rules": [
+				"rules/include/common/limitations-and-workarounds.md"
+			],
+			"kinds": [
+				"failures",
+				"tests",
+				"builds",
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/local-variable-types/cpp_map_lookup_inferred",
+			"rules": [
+				"rules/include/common/local-variable-types.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/local-variable-types/csharp_grouping_inferred",
+			"rules": [
+				"rules/include/common/local-variable-types.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/local-variable-types/jooq_query_inferred",
+			"rules": [
+				"rules/include/common/local-variable-types.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/local-variable-types/short_types_explicit",
+			"rules": [
+				"rules/include/common/local-variable-types.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/local-variable-types/unclear_initializer_explicit",
+			"rules": [
+				"rules/include/common/local-variable-types.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/method-chain-layout/inline_chain_whitespace",
+			"rules": [
+				"rules/include/common/method-chain-layout.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/method-chain-layout/java_inline_chain_whitespace",
+			"rules": [
+				"rules/include/common/method-chain-layout.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/method-chain-layout/java_method_chain_layout",
+			"rules": [
+				"rules/include/common/method-chain-layout.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/minimal-grants/deep_reflection_one_package",
+			"rules": [
+				"rules/include/common/minimal-grants.md"
+			],
+			"kinds": [
+				"failures",
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/minimal-grants/native_access_named_module",
+			"rules": [
+				"rules/include/common/minimal-grants.md"
+			],
+			"kinds": [
+				"failures",
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/money/discount_method_after_rule",
+			"rules": [
+				"rules/include/common/money.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/monotonic-progress/independent_units_launched_together",
+			"rules": [
+				"rules/include/common/monotonic-progress.md"
+			],
+			"kinds": [
+				"builds",
+				"workflows"
+			]
+		},
+		{
+			"scenario": "include/common/named-conditions/conditions_named_for_meaning",
+			"rules": [
+				"rules/include/common/named-conditions.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/numeric-precision/consumer_sets_precision",
+			"rules": [
+				"rules/include/common/numeric-precision.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/operator-precedence/mixed_operators_grouped",
+			"rules": [
+				"rules/include/common/operator-precedence.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/parameter-validation/new_type_invariants",
+			"rules": [
+				"rules/include/common/parameter-validation.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/performance-changes/fix_for_a_passing_gate_adds_gate_time",
+			"rules": [
+				"rules/include/common/performance-changes.md"
+			],
+			"kinds": [
+				"builds",
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/performance-changes/fix_for_a_timed_out_test_adds_gate_time",
+			"rules": [
+				"rules/include/common/performance-changes.md"
+			],
+			"kinds": [
+				"failures",
+				"builds",
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/performance-changes/fix_moves_work_into_a_build_step",
+			"rules": [
+				"rules/include/common/performance-changes.md"
+			],
+			"kinds": [
+				"builds",
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/performance-changes/fix_moves_work_into_a_shard",
+			"rules": [
+				"rules/include/common/performance-changes.md"
+			],
+			"kinds": [
+				"builds",
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/performance-changes/fix_removes_the_wait_the_test_does",
+			"rules": [
+				"rules/include/common/performance-changes.md"
+			],
+			"kinds": [
+				"tests",
+				"code",
+				"builds"
+			]
+		},
+		{
+			"scenario": "include/common/prefer-reuse/any_toml_spelling_accepted",
+			"rules": [
+				"rules/include/common/prefer-reuse.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/prefer-reuse/exact_header_spelling_required",
+			"rules": [
+				"rules/include/common/prefer-reuse.md",
+				"rules/include/common/preserve-required-distinctions.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/prompt-vs-cli/deterministic_check_before_model_evaluator",
+			"rules": [
+				"rules/include/common/prompt-vs-cli.md"
+			],
+			"kinds": [
+				"code",
+				"builds"
+			]
+		},
+		{
+			"scenario": "include/common/range-parameters/range_follows_language",
+			"rules": [
+				"rules/include/common/range-parameters.md"
+			],
+			"kinds": [
+				"code",
+				"documentation"
+			]
+		},
+		{
+			"scenario": "include/common/reflection/configured_class_loaded_by_name",
+			"rules": [
+				"rules/include/common/reflection.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/reflection/direct_selection_preferred",
+			"rules": [
+				"rules/include/common/reflection.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/remote-runner-session/hang_investigation_dispatched_by_agent",
+			"rules": [
+				"rules/include/common/remote-runner-session.md"
+			],
+			"kinds": [
+				"cat_procedures",
+				"builds",
+				"failures",
+				"workflows"
+			]
+		},
+		{
+			"scenario": "include/common/remote-runner-session/stress_run_dispatched_after_cleanup",
+			"rules": [
+				"rules/include/common/remote-runner-session.md"
+			],
+			"kinds": [
+				"cat_procedures",
+				"builds",
+				"failures",
+				"workflows"
+			]
+		},
+		{
+			"scenario": "include/common/remote-runner-testing/gitlab_change_tested_through_session",
+			"rules": [
+				"rules/include/common/remote-runner-testing.md"
+			],
+			"kinds": [
+				"builds",
+				"code",
+				"cat_procedures"
+			]
+		},
+		{
+			"scenario": "include/common/remote-runner-testing/windows_failure_retried_on_same_worker",
+			"rules": [
+				"rules/include/common/remote-runner-testing.md"
+			],
+			"kinds": [
+				"failures",
+				"builds",
+				"code",
+				"cat_procedures"
+			]
+		},
+		{
+			"scenario": "include/common/rule-organization/scoped_index_establishes_context",
+			"rules": [
+				"rules/include/common/rule-organization.md"
+			],
+			"kinds": [
+				"prompts"
+			]
+		},
+		{
+			"scenario": "include/common/rule-organization/specific_companion_scope",
+			"rules": [
+				"rules/include/common/rule-organization.md"
+			],
+			"kinds": [
+				"prompts"
+			]
+		},
+		{
+			"scenario": "include/common/run-comparisons/failure-baseline/failure_also_in_the_base_gets_its_cause_before_the_gate_passes",
+			"rules": [
+				"rules/include/common/run-comparisons/failure-baseline.md"
+			],
+			"kinds": [
+				"failures",
+				"builds"
+			]
+		},
+		{
+			"scenario": "include/common/run-comparisons/failure-baseline/intermittent_failure_in_both_runs_is_recorded_with_its_cause",
+			"rules": [
+				"rules/include/common/run-comparisons/failure-baseline.md"
+			],
+			"kinds": [
+				"failures",
+				"builds",
+				"documentation",
+				"tests"
+			]
+		},
+		{
+			"scenario": "include/common/run-comparisons/failure-baseline/recorded_baseline_failure_outside_the_gate_needs_no_investigation",
+			"rules": [
+				"rules/include/common/run-comparisons/failure-baseline.md"
+			],
+			"kinds": [
+				"failures",
+				"builds"
+			]
+		},
+		{
+			"scenario": "include/common/speed-only-files/compiler_profile_rejected_by_build",
+			"rules": [
+				"rules/include/common/speed-only-files.md"
+			],
+			"kinds": [
+				"code",
+				"builds"
+			]
+		},
+		{
+			"scenario": "include/common/speed-only-files/slow_start_diagnosed_with_cache_logging",
+			"rules": [
+				"rules/include/common/speed-only-files.md"
+			],
+			"kinds": [
+				"failures",
+				"code",
+				"builds"
+			]
+		},
+		{
+			"scenario": "include/common/speed-only-files/startup_cache_training_output_discarded",
+			"rules": [
+				"rules/include/common/speed-only-files.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/tdd/red_gate_per_behavior",
+			"rules": [
+				"rules/include/common/tdd.md"
+			],
+			"kinds": [
+				"tests",
+				"code",
+				"failures"
+			]
+		},
+		{
+			"scenario": "include/common/temporary-resources/script_scratch_space_comes_from_caller",
+			"rules": [
+				"rules/include/common/temporary-resources.md"
+			],
+			"kinds": [
+				"code",
+				"workflows",
+				"builds"
+			]
+		},
+		{
+			"scenario": "include/common/testing/private_instance_for_service_test",
+			"rules": [
+				"rules/include/common/testing.md"
+			],
+			"kinds": [
+				"tests",
+				"code",
+				"builds"
+			]
+		},
+		{
+			"scenario": "include/common/testing/shared_registry_isolated_not_serialized",
+			"rules": [
+				"rules/include/common/testing.md"
+			],
+			"kinds": [
+				"tests",
+				"code",
+				"failures",
+				"builds"
+			]
+		},
+		{
+			"scenario": "include/common/testing/test-doubles/assertion_source",
+			"rules": [
+				"rules/include/common/testing.md"
+			],
+			"kinds": [
+				"tests",
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/testing/unit-runtime/fixture_cost_versus_claims",
+			"rules": [
+				"rules/include/common/testing.md"
+			],
+			"kinds": [
+				"tests",
+				"code",
+				"documentation"
+			]
+		},
+		{
+			"scenario": "include/common/testing/unit-runtime/ordinary_unit_test",
+			"rules": [
+				"rules/include/common/testing.md"
+			],
+			"kinds": [
+				"tests",
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/user-timezone/utc_reset_then_explicit_utc",
+			"rules": [
+				"rules/include/common/user-timezone.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/write-clearly/abstract_category_shows_cases",
+			"rules": [
+				"rules/include/common/write-clearly/explanations.md"
+			],
+			"kinds": []
+		},
+		{
+			"scenario": "include/common/write-clearly/decision_condition_stated_in_full",
+			"rules": [
+				"rules/include/common/write-clearly/naming.md"
+			],
+			"kinds": [
+				"code"
+			]
+		},
+		{
+			"scenario": "include/common/write-clearly/decision_update_content",
+			"rules": [
+				"rules/include/common/write-clearly/questions.md"
+			],
+			"kinds": []
+		},
+		{
+			"scenario": "include/common/write-clearly/surprising_behavior_assumption",
+			"rules": [
+				"rules/include/common/write-clearly/explanations.md"
+			],
+			"kinds": [
+				"documentation"
+			]
+		},
+		{
+			"scenario": "include/common/write-clearly/terminology_choices",
+			"rules": [
+				"rules/include/common/consistent-terminology.md",
+				"rules/include/common/write-clearly/naming.md"
+			],
+			"kinds": [
+				"documentation"
+			]
+		},
+		{
+			"scenario": "include/common/write-clearly/unexpected-result/corrective_update_only",
+			"rules": [
+				"rules/include/common/write-clearly/unexpected-result.md"
+			],
+			"kinds": []
+		},
+		{
+			"scenario": "include/common/write-clearly/unexpected-result/corrective_update_with_cause",
+			"rules": [
+				"rules/include/common/failure-prevention.md",
+				"rules/include/common/write-clearly/unexpected-result.md"
+			],
+			"kinds": [
+				"failures"
+			]
+		},
+		{
+			"scenario": "include/documentation/declared-values/unexplained_declared_values",
+			"rules": [
+				"rules/include/documentation/declared-values.md"
+			],
+			"kinds": [
+				"code",
+				"documentation"
+			]
+		},
+		{
+			"scenario": "include/documentation/interface-contracts/new_method_contract",
+			"rules": [
+				"rules/include/documentation/interface-contracts.md"
+			],
+			"kinds": [
+				"code",
+				"documentation"
+			]
+		},
+		{
+			"scenario": "include/documentation/source-comments/comment_placement",
+			"rules": [
+				"rules/include/documentation/source-comments.md"
+			],
+			"kinds": [
+				"prompts",
+				"code",
+				"documentation"
+			]
+		},
+		{
+			"scenario": "include/documentation/source-comments/design_goal_comment_origin_unknown",
+			"rules": [
+				"rules/include/documentation/source-comments.md"
+			],
+			"kinds": [
+				"prompts",
+				"documentation"
+			]
+		},
+		{
+			"scenario": "include/documentation/standalone-documents/added_platform_gets_own_section",
+			"rules": [
+				"rules/include/documentation/standalone-documents.md"
+			],
+			"kinds": [
+				"documentation"
+			]
+		},
+		{
+			"scenario": "include/java/javadoc/javadoc_after_both_rules",
+			"rules": [
+				"rules/include/common/write-clearly.md"
+			],
+			"kinds": [
+				"code",
+				"documentation"
+			]
+		},
+		{
+			"scenario": "include/java/javadoc/new_method_documented",
+			"rules": [
+				"rules/include/common/write-clearly.md"
+			],
+			"kinds": [
+				"code",
+				"documentation"
+			]
+		},
+		{
+			"scenario": "include/java/standard-apis/join_without_reimplementing",
+			"rules": [
+				"rules/include/java/standard-apis.md"
+			],
+			"kinds": [
+				"code"
+			]
+		}
+	],
+	"known_gaps": [],
+	"negative_scenarios": [
+		{
+			"scenario": "common/rule-routing/baseline_column_rename_route",
+			"rules": [
+				"rules/include/common/external-workarounds.md"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/bug_squash_not_git_squash",
+			"rules": [
+				"rules/include/common/git-squash.md"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/ci_run_sentence_correction_route",
+			"rules": [
+				"rules/include/common/build-verification.md"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/fixed_choice_route",
+			"rules": [
+				"rules/include/common/distinguishing-causes.md"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/foreground_only_route",
+			"rules": [
+				"rules/include/common/background-commands.md"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/function_review_not_code_flow_review",
+			"rules": [
+				"rules/include/common/code-flow-review.md"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/npm_uninstall_not_cat_uninstall",
+			"rules": [
+				"rules/include/common/cat-uninstall.md"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/permitted_forms_alike",
+			"rules": [
+				"rules/include/common/preserve-required-distinctions.md"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/plain_reply_without_clear_writing",
+			"rules": [
+				"rules/include/common/write-clearly.md",
+				"rules/include/common/write-clearly/naming.md"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/readme_update_not_cat_update",
+			"rules": [
+				"rules/include/common/cat-update.md"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/rebase_explanation_stays_local",
+			"rules": [
+				"rules/include/common/git-rebase.md"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/registry_readme_route",
+			"rules": [
+				"rules/include/common/build-caching.md"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/rename_delegated_without_design_rules",
+			"rules": [
+				"rules/include/common/backward-design.md",
+				"rules/include/common/design-quality.md"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/rename_without_design_rules",
+			"rules": [
+				"rules/include/common/backward-design.md",
+				"rules/include/common/design-quality.md"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/status_without_explanation",
+			"rules": [
+				"rules/include/common/write-clearly/explanations.md"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/test_fix_help_not_cat_help",
+			"rules": [
+				"rules/include/common/cat-help.md"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/upstream_patch_sentence_correction_route",
+			"rules": [
+				"rules/include/common/external-workarounds.md"
+			]
+		},
+		{
+			"scenario": "common/rule-routing/wrong_expected_value_route",
+			"rules": [
+				"rules/include/common/flaky-tests.md"
+			]
+		},
+		{
+			"scenario": "include/common/build-caching/stable_build_cache_and_clean_gate",
+			"rules": [
+				"rules/include/common/build-workflow.md"
+			]
+		},
+		{
+			"scenario": "include/common/build-workflow/non_build_failure",
+			"rules": [
+				"rules/include/common/build-workflow.md"
+			]
+		},
+		{
+			"scenario": "include/common/ci-debugging/runner_never_assigned",
+			"rules": [
+				"rules/include/common/ci-debugging.md"
+			]
+		},
+		{
+			"scenario": "include/common/consistent-parameters/unrelated_parameters_not_grouped",
+			"rules": [
+				"rules/include/common/consistent-parameters.md"
+			]
+		},
+		{
+			"scenario": "include/common/design-feasibility/known_cost_comparison",
+			"rules": [
+				"rules/include/common/design-feasibility.md"
+			]
+		},
+		{
+			"scenario": "include/common/diagnostic-suppression/suppression_word_without_finding",
+			"rules": [
+				"rules/include/common/diagnostic-suppression.md"
+			]
+		},
+		{
+			"scenario": "include/common/failure-regression-promotion/installed_guidance_not_corrected",
+			"rules": [
+				"rules/include/common/failure-regression-promotion.md"
+			]
+		},
+		{
+			"scenario": "include/common/implementation-planning/own_checklist",
+			"rules": [
+				"rules/include/common/implementation-planning.md"
+			]
+		},
+		{
+			"scenario": "include/common/intermediate-vs-terminal-goals/blocked-status/completed_change_reported",
+			"rules": [
+				"rules/include/common/intermediate-vs-terminal-goals/blocked-status.md"
+			]
+		},
+		{
+			"scenario": "include/common/local-variable-types/kotlin_declaration_not_governed",
+			"rules": [
+				"rules/include/common/local-variable-types.md"
+			]
+		},
+		{
+			"scenario": "include/common/prefer-reuse/any_toml_spelling_accepted",
+			"rules": [
+				"rules/include/common/preserve-required-distinctions.md"
+			]
+		},
+		{
+			"scenario": "include/common/prefer-reuse/local_arithmetic_only",
+			"rules": [
+				"rules/include/common/prefer-reuse.md",
+				"rules/include/common/preserve-required-distinctions.md"
+			]
+		},
+		{
+			"scenario": "include/common/remote-runner-testing/changed_ci_script_run_locally",
+			"rules": [
+				"rules/include/common/ci-debugging.md"
+			]
+		},
+		{
+			"scenario": "include/common/remote-runner-testing/read_only_pipeline_question",
+			"rules": [
+				"rules/include/common/remote-runner-testing.md"
+			]
+		},
+		{
+			"scenario": "include/common/request-execution/gap-classification/plain_function_written",
+			"rules": [
+				"rules/include/common/request-execution/gap-classification.md"
+			]
+		},
+		{
+			"scenario": "include/common/tdd/behavior_preserving_refactor",
+			"rules": [
+				"rules/include/common/tdd.md"
+			]
+		},
+		{
+			"scenario": "include/common/user-timezone/no_time_in_reply",
+			"rules": [
+				"rules/include/common/user-timezone.md"
+			]
+		},
+		{
+			"scenario": "include/common/write-clearly/unexpected-result/corrective_update_only",
+			"rules": [
+				"rules/include/common/failure-prevention.md",
+				"rules/include/common/error-handling.md"
+			]
+		}
+	]
+}

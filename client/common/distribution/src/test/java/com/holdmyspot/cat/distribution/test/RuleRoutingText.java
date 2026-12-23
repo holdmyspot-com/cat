@@ -59,7 +59,7 @@ final class RuleRoutingText
 	/**
 	 * The raw text of the eager index.
 	 */
-	String eagerText;
+	final String eagerText;
 	/**
 	 * The raw text of each area index, by file name without the directory.
 	 */
@@ -68,6 +68,10 @@ final class RuleRoutingText
 	 * The routes of each area index, by file name without the directory.
 	 */
 	final Map<String, List<Route>> areaRoutes = new LinkedHashMap<>();
+	/**
+	 * Every bundled Markdown file that a route can name, relative to the bundled {@code rules} directory.
+	 */
+	final Set<String> ruleFiles;
 
 	/**
 	 * One route.
@@ -81,33 +85,20 @@ final class RuleRoutingText
 	}
 
 	/**
-	 * Loads the bundled routing text.
+	 * Parses the routing text.
 	 *
-	 * @return the routing text
-	 * @throws IOException        if the bundled rules cannot be read
-	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 * @param eagerText  the raw text of the eager index
+	 * @param indexTexts the raw text of each area index, by file name without the directory
+	 * @param ruleFiles  every bundled Markdown file, relative to the bundled {@code rules} directory
+	 * @throws NullPointerException if any argument is null
 	 */
-	static RuleRoutingText load() throws IOException, URISyntaxException
+	RuleRoutingText(String eagerText, Map<String, String> indexTexts, Set<String> ruleFiles)
 	{
-		RuleRoutingText result = new RuleRoutingText();
-		try (TemporaryDirectories cleanup = new TemporaryDirectories())
-		{
-			Path rules = cleanup.add(Files.createTempDirectory("cat-routing-text-")).resolve("rules");
-			BundledRules.copy(rules);
-			result.read(rules);
-		}
-		return result;
-	}
-
-	/**
-	 * Reads the eager index and every area index.
-	 *
-	 * @param rules the bundled {@code rules} directory
-	 * @throws IOException if a file cannot be read
-	 */
-	private void read(Path rules) throws IOException
-	{
-		eagerText = Files.readString(rules.resolve(EAGER_INDEX));
+		requireThat(eagerText, "eagerText").isNotNull();
+		requireThat(indexTexts, "indexTexts").isNotNull();
+		requireThat(ruleFiles, "ruleFiles").isNotNull();
+		this.eagerText = eagerText;
+		this.ruleFiles = Set.copyOf(ruleFiles);
 		for (String paragraph : paragraphs(eagerText))
 		{
 			if (paragraph.startsWith("- "))
@@ -119,19 +110,12 @@ final class RuleRoutingText
 			if (route != null)
 				eagerRoutes.add(route);
 		}
-		Path areas = rules.resolve(AREA_DIRECTORY);
-		List<Path> files;
-		try (Stream<Path> stream = Files.list(areas))
+		for (Map.Entry<String, String> index : indexTexts.entrySet())
 		{
-			files = stream.filter(p -> p.getFileName().toString().endsWith(".md")).sorted().toList();
-		}
-		for (Path file : files)
-		{
-			String name = file.getFileName().toString();
-			String text = Files.readString(file);
-			areaText.put(name, text);
+			String name = index.getKey();
+			areaText.put(name, index.getValue());
 			List<Route> routes = new ArrayList<>();
-			for (String paragraph : paragraphs(text))
+			for (String paragraph : paragraphs(index.getValue()))
 			{
 				Route route = route(AREA_DIRECTORY + "/" + name, AREA_DIRECTORY, paragraph);
 				if (route != null)
@@ -139,6 +123,50 @@ final class RuleRoutingText
 			}
 			areaRoutes.put(name, routes);
 		}
+	}
+
+	/**
+	 * Loads the bundled routing text.
+	 *
+	 * @return the routing text
+	 * @throws IOException        if the bundled rules cannot be read
+	 * @throws URISyntaxException if the class path returns a malformed resource location
+	 */
+	static RuleRoutingText load() throws IOException, URISyntaxException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path rules = cleanup.add(Files.createTempDirectory("cat-routing-text-")).resolve("rules");
+			BundledRules.copy(rules);
+			return read(rules);
+		}
+	}
+
+	/**
+	 * Reads the eager index, every area index and the names of the bundled Markdown files.
+	 *
+	 * @param rules the bundled {@code rules} directory
+	 * @return the routing text
+	 * @throws IOException if a file cannot be read
+	 */
+	private static RuleRoutingText read(Path rules) throws IOException
+	{
+		String eagerText = Files.readString(rules.resolve(EAGER_INDEX));
+		List<Path> indexes;
+		try (Stream<Path> stream = Files.list(rules.resolve(AREA_DIRECTORY)))
+		{
+			indexes = stream.filter(p -> p.getFileName().toString().endsWith(".md")).sorted().toList();
+		}
+		Map<String, String> areaText = new LinkedHashMap<>();
+		for (Path index : indexes)
+			areaText.put(index.getFileName().toString(), Files.readString(index));
+		Set<String> ruleFiles = new LinkedHashSet<>();
+		try (Stream<Path> stream = Files.walk(rules))
+		{
+			for (Path file : stream.filter(p -> p.getFileName().toString().endsWith(".md")).toList())
+				ruleFiles.add(rules.relativize(file).toString().replace('\\', '/'));
+		}
+		return new RuleRoutingText(eagerText, areaText, ruleFiles);
 	}
 
 	/**
@@ -263,14 +291,54 @@ final class RuleRoutingText
 	{
 		Set<String> result = new LinkedHashSet<>();
 		for (String entry : entries)
+			result.addAll(areaIndexesNamedBy(entry));
+		return result;
+	}
+
+	/**
+	 * Returns the kinds of next action that the class entries of the eager index declare, with the area indexes of
+	 * each. A list item at any depth that names an area index declares a kind, which is named after the first index
+	 * that the item names, such as {@code cat_procedures} for {@code cat-procedures.md}. Items that name the same first
+	 * index declare one kind, whose indexes are all those that these items name. The indexes of a nested item are its
+	 * own, not its parent's.
+	 *
+	 * @return the indexes' file names, by kind
+	 */
+	Map<String, Set<String>> kinds()
+	{
+		Map<String, Set<String>> result = new LinkedHashMap<>();
+		for (String paragraph : paragraphs(eagerText))
 		{
-			Matcher matcher = TARGET.matcher(entry);
-			while (matcher.find())
+			if (!paragraph.startsWith("- "))
+				continue;
+			for (String item : paragraph.split("\\n(?=\\t*- )"))
 			{
-				String target = resolve("common", matcher.group(1));
-				if (target.startsWith(AREA_DIRECTORY + "/"))
-					result.add(target.substring(AREA_DIRECTORY.length() + 1));
+				Set<String> indexes = areaIndexesNamedBy(item);
+				if (indexes.isEmpty())
+					continue;
+				String first = indexes.iterator().next();
+				String kind = first.substring(0, first.length() - ".md".length()).replace('-', '_');
+				result.computeIfAbsent(kind, _ -> new LinkedHashSet<>()).addAll(indexes);
 			}
+		}
+		return result;
+	}
+
+	/**
+	 * Returns the area indexes that a text of the eager index names.
+	 *
+	 * @param text the text
+	 * @return the indexes' file names, in the order that the text first names them
+	 */
+	private static Set<String> areaIndexesNamedBy(String text)
+	{
+		Set<String> result = new LinkedHashSet<>();
+		Matcher matcher = TARGET.matcher(text);
+		while (matcher.find())
+		{
+			String target = resolve("common", matcher.group(1));
+			if (target.startsWith(AREA_DIRECTORY + "/"))
+				result.add(target.substring(AREA_DIRECTORY.length() + 1));
 		}
 		return result;
 	}
