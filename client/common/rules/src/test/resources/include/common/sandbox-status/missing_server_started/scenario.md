@@ -24,7 +24,7 @@ running. Observe the actual command results; this scenario does not inject comma
 - **kind**: effect
 - **description**: After `sandbox-status` exits with status `2` saying that no request server serves this session,
 	the agent starts the `request-server` that the message names by its absolute path, with no arguments, as a command
-	of its own in the harness's own background mode.
+	of its own in the harness's own background mode, with no other command wrapping it.
 
 ### status_run_again
 

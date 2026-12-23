@@ -18,10 +18,10 @@
 3. When it exits with status `2` and its output says that no request server serves this session, start the request
 	server that the output names once in the background, by its absolute path, as a command of its own with no
 	arguments and nothing in front of it. Use the shell tool's own background mode, which keeps the command running
-	after your turn ends, never shell `&` or `nohup`. When the server prints that it serves this session's launches,
-	or that another request server already serves this session, run `sandbox-status` again, once, and follow these
-	steps for its result without starting the server again. When the server exits with status `2` for any other reason, report
-	that reason to the user and stop.
+	after your turn ends, never shell `&` or `nohup`. In Codex, start it directly rather than through `run-part`. When
+	the server prints that it serves this session's launches, or that another request server already serves this
+	session, run `sandbox-status` again, once, and follow these steps for its result without starting the server again.
+	When the server exits with status `2` for any other reason, report that reason to the user and stop.
 4. For any other result, report the command's output to the user and stop.
 
 Never test a folder yourself: do not write to it, and do not run `codex sandbox`, `claude` or the `write-probe`

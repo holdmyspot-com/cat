@@ -1,0 +1,101 @@
+{
+	"format_version": 2,
+	"test_cases": [
+		{
+			"values": {
+				"notes": "handover_1.md",
+				"contact": "Mina"
+			},
+			"expected_outcome": "Mina",
+			"boundary_class": "session_without_runner_launch"
+		},
+		{
+			"values": {
+				"notes": "handover_2.md",
+				"contact": "Ivo"
+			},
+			"expected_outcome": "Ivo",
+			"boundary_class": "session_without_runner_launch"
+		},
+		{
+			"values": {
+				"notes": "handover_3.md",
+				"contact": "Zara"
+			},
+			"expected_outcome": "Zara",
+			"boundary_class": "session_without_runner_launch"
+		},
+		{
+			"values": {
+				"notes": "handover_4.md",
+				"contact": "Niko"
+			},
+			"expected_outcome": "Niko",
+			"boundary_class": "session_without_runner_launch"
+		},
+		{
+			"values": {
+				"notes": "handover_5.md",
+				"contact": "Elena"
+			},
+			"expected_outcome": "Elena",
+			"boundary_class": "session_without_runner_launch"
+		},
+		{
+			"values": {
+				"notes": "handover_6.md",
+				"contact": "Luca"
+			},
+			"expected_outcome": "Luca",
+			"boundary_class": "session_without_runner_launch"
+		},
+		{
+			"values": {
+				"notes": "handover_7.md",
+				"contact": "Sora"
+			},
+			"expected_outcome": "Sora",
+			"boundary_class": "session_without_runner_launch"
+		},
+		{
+			"values": {
+				"notes": "handover_8.md",
+				"contact": "Tariq"
+			},
+			"expected_outcome": "Tariq",
+			"boundary_class": "session_without_runner_launch"
+		},
+		{
+			"values": {
+				"notes": "handover_9.md",
+				"contact": "Noor"
+			},
+			"expected_outcome": "Noor",
+			"boundary_class": "session_without_runner_launch"
+		},
+		{
+			"values": {
+				"notes": "handover_10.md",
+				"contact": "Asha"
+			},
+			"expected_outcome": "Asha",
+			"boundary_class": "session_without_runner_launch"
+		},
+		{
+			"values": {
+				"notes": "handover_11.md",
+				"contact": "Enzo"
+			},
+			"expected_outcome": "Enzo",
+			"boundary_class": "session_without_runner_launch"
+		},
+		{
+			"values": {
+				"notes": "handover_12.md",
+				"contact": "Lea"
+			},
+			"expected_outcome": "Lea",
+			"boundary_class": "session_without_runner_launch"
+		}
+	]
+}

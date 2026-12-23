@@ -52,14 +52,14 @@ show its `message` to the user, which names the cause and the fix, and stop. Do 
 Trials also need CAT's request server, `bin/request-server` beside the launcher, which starts every trial's session
 outside this session's sandbox, inside that harness's own sandbox. After settling the evaluation harnesses and before
 step 1's `start`, start the server once by its absolute path as a separate command with no arguments, using the shell
-tool's own background mode. It serves this session until the session ends. When a result says no request server
-serves this session, start it that way and run the command again. When the request server exits with status `2` because
-this session is a nested session that a CAT runner started, skip the request server: that runner starts the sessions
-that this session requests. Continue with step 1. When it exits with status `2` for any other reason than another
-request server already serving this session, or a result shows a reason that contains "CAT cannot start the session:",
-show that reason to the user, which says what to do, such as starting a new session, and stop. Do not change sandbox
-settings yourself and do not start trials any other way. When the user continues in a new session, continue the campaign
-as the end of this procedure describes for a session that is gone.
+tool's own background mode; in Codex, start it directly rather than through `run-part`. It serves this session until the
+session ends. When a result says no request server serves this session, start it that way and run the command again.
+When the request server exits with status `2` because this session is a nested session that a CAT runner started, skip
+the request server: that runner starts the sessions that this session requests. Continue with step 1. When it exits with
+status `2` for any other reason than another request server already serving this session, or a result shows a reason
+that contains "CAT cannot start the session:", show that reason to the user, which says what to do, such as starting a
+new session, and stop. Do not change sandbox settings yourself and do not start trials any other way. When the user
+continues in a new session, continue the campaign as the end of this procedure describes for a session that is gone.
 
 ## Workflow
 

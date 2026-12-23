@@ -18,9 +18,8 @@
 `${CAT_PLUGIN_ROOT}` stands for the CAT plugin's root directory, `<!-- cat:plugin-root -->`.
 The shell does not define it, so wherever this guide uses `${CAT_PLUGIN_ROOT}`, write that path in its place.
 
-Start the CAT request server directly by its absolute path as a standalone command with no arguments. Keep it running
-in its own tool call. When a Codex permission rule requires an exact command, send that command directly to the tool.
-Run `read-part` directly as well.
+When a Codex permission rule requires an exact command, send that command directly to the tool. Use `read-part` only
+on output that `run-part` saved, and run it directly as well.
 
 Codex removes lines from the middle of a long tool result. Use `run-part` for other commands that may print output.
 
