@@ -43,6 +43,7 @@ import java.util.function.Consumer;
 
 import org.testng.annotations.AfterClass;
 import org.testng.annotations.Test;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -122,10 +123,24 @@ public final class LintRepairProtocolTest
 	private DerivedProposal proposal(Consumer<ObjectNode> change, DraftChange draftChange)
 		throws IOException, InvalidProposalException
 	{
+		return proposalOf(derivation -> change.accept((ObjectNode) derivation.get("tests").get(0)), draftChange);
+	}
+
+	/**
+	 * Returns a proposal of {@code derivation.json} with a change to the derivation.
+	 *
+	 * @param change      edits the derivation
+	 * @param draftChange edits the draft directory before CAT validates it
+	 * @return the proposal
+	 * @throws IOException              if a file cannot be read or written
+	 * @throws InvalidProposalException if the proposal is refused
+	 */
+	private DerivedProposal proposalOf(Consumer<ObjectNode> change, DraftChange draftChange)
+		throws IOException, InvalidProposalException
+	{
 		Path project = directories.add(Files.createTempDirectory("contract-author-"));
 		Path contextFile = ContractToolSessions.write(json, contractAuthor, PROFILES,
-			ContractToolSessions.derivation(json, derivation -> change.accept((ObjectNode) derivation.get("tests").
-				get(0))), project);
+			ContractToolSessions.derivation(json, change), project);
 		draftChange.apply(project.resolve(ContractContext.read(json, contextFile).draft()));
 		return contractAuthor.proposal(ContractToolSessions.completed(project,
 			directories.add(Files.createTempDirectory("contract-author-initial-"))),
@@ -458,6 +473,85 @@ public final class LintRepairProtocolTest
 		requireThat(round.proposal().orElseThrow().authorConditions(), "conditions").isEqualTo(List.of(
 			new DerivedProposal.AuthorCondition("formatting", "uses_requested_tone",
 				new AssertionRewrite.MeasurableCondition("short", "at most 3 sentences"))));
+	}
+
+	/**
+	 * Returns the result of a round that revises the test {@code formatting} and reports the test {@code plain_list}
+	 * sound.
+	 *
+	 * @return the result as JSON text
+	 */
+	private String roundRevisingOneOfTwoTests()
+	{
+		return round(entry("formatting", "revised", "Each tone class now has enough test cases.",
+			revisedFormatting(_ ->
+			{
+			}), null),
+			entry("plain_list", "sound", "The flag shows the prompt's effect.", null, null));
+	}
+
+	/**
+	 * Returns a repair of the tests {@code formatting} and {@code plain_list}.
+	 *
+	 * @param current the proposal that the round repairs
+	 * @return the repair
+	 */
+	private static Repair repairOfTwoTests(DerivedProposal current)
+	{
+		return new Repair(current, PROFILES, 1, List.of(
+			new TestRepair("formatting", List.of(FAILURE), List.of()),
+			new TestRepair("plain_list", List.of(), List.of(FLAG_EVIDENCE))), List.of(), "");
+	}
+
+	/**
+	 * Verifies that the revised proposal still holds the measurable condition of a test that a round does not correct.
+	 *
+	 * @throws IOException              if a file cannot be read or written
+	 * @throws InvalidProposalException if a proposal is refused
+	 */
+	@Test
+	public void roundKeepsConditionsOfUncorrectedTest() throws IOException, InvalidProposalException
+	{
+		// Requirement: R-L28
+		Repair repair = repairOfTwoTests(proposalOf(derivation -> ((ObjectNode) derivation.get("tests").get(1).
+			get("assertions").get(0)).putArray("measurable_conditions").addObject().put("degree_word", "short").
+			put("condition", "at most 3 items"), _ ->
+		{
+		}));
+
+		Round round = result(roundProject(repair, roundRevisingOneOfTwoTests()), repair);
+
+		requireThat(round.proposal().orElseThrow().authorConditions(), "conditions").isEqualTo(List.of(
+			new DerivedProposal.AuthorCondition("plain_list", "keeps_requested_tone",
+				new AssertionRewrite.MeasurableCondition("short", "at most 3 items"))));
+	}
+
+	/**
+	 * Verifies that a round revises a proposal that was stored in the earlier proposal file form, whose assertions have
+	 * no {@code measurable_conditions} list.
+	 *
+	 * @throws IOException              if a file cannot be read or written
+	 * @throws InvalidProposalException if a proposal is refused
+	 */
+	@Test
+	public void roundRevisesProposalWithoutConditions() throws IOException, InvalidProposalException
+	{
+		// Requirement: R-L28
+		DerivedProposal current = proposal();
+		ObjectNode stored = (ObjectNode) json.readTree(current.derivation());
+		for (JsonNode test : stored.get("tests"))
+		{
+			for (JsonNode assertion : test.get("assertions"))
+				((ObjectNode) assertion).remove("measurable_conditions");
+		}
+		String earlier = json.writeValueAsString(stored);
+		requireThat(earlier, "earlier").doesNotContain("measurable_conditions");
+		Repair repair = repairOfTwoTests(contractAuthor.proposal(earlier, current.draft(), current.observedSources(),
+			PROFILES, ContractFixtures.SALT));
+
+		Round round = result(roundProject(repair, roundRevisingOneOfTwoTests()), repair);
+
+		requireThat(round.proposal().orElseThrow().authorConditions(), "conditions").isEmpty();
 	}
 
 	/**

@@ -42,7 +42,9 @@ Each item of `tests` gives:
 - `assertions`: one item for each assertion of the test's `scenario.md`, giving its `id` and the `requirement_id`
 	whose compliance it shows, and, for an assertion that the evaluator decides, its own `rubric` and `decision_rule`
 	when "Evaluator rubric and decision rule" below calls for them. Give each requirement that the test proves at least
-	one assertion;
+	one assertion. In each item's `measurable_conditions`, record each condition that you wrote in place of a degree
+	word, such as the `degree_word` "short" with the `condition` "at most 3 sentences", keep the entries from earlier
+	sessions, and give `[]` when there are none;
 - `uncovered_interactions`: every material interaction this test cannot cover.
 
 For each requirement with a `trigger`, write at least one test whose turns leave the trigger absent, whose expected
