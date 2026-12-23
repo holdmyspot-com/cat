@@ -1302,11 +1302,7 @@ public final class NestedSessionManagerTest
 		{
 			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-"));
 			Path project = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-project-"));
-			for (String state : List.of(".cat/sessions/x/file", ".claude/sessions/x/file", ".codex/sessions/x/file"))
-			{
-				Files.createDirectories(project.resolve(state).getParent());
-				Files.writeString(project.resolve(state), "parent session state");
-			}
+			writeSessionState(project);
 			Files.writeString(project.resolve(".claude/settings.json"), "{}");
 			Files.writeString(project.resolve(".codex/config.toml"), "model = \"m\"");
 			Files.createDirectories(project.resolve("src"));
@@ -1321,9 +1317,65 @@ public final class NestedSessionManagerTest
 			requireThat(Files.isRegularFile(copy.resolve(".claude/settings.json")), "claudeSettings").isTrue();
 			requireThat(Files.isRegularFile(copy.resolve(".codex/config.toml")), "codexConfiguration").isTrue();
 			requireThat(Files.isRegularFile(copy.resolve("src/Main.java")), "source").isTrue();
-			requireThat(Files.exists(copy.resolve(".cat/sessions")), "catSessions").isFalse();
-			requireThat(Files.exists(copy.resolve(".claude/sessions")), "claudeSessions").isFalse();
-			requireThat(Files.exists(copy.resolve(".codex/sessions")), "codexSessions").isFalse();
+			requireNoSessionState(copy);
+		}
+	}
+
+	/**
+	 * Verifies that the copy of a project that is a subfolder of a Git work tree leaves out the folders where sessions
+	 * of the parent keep their state, and by default keeps the files that the Git ignore rules ignore.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void copyNestedProjectKeepsIgnoredFiles() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-"));
+			Path project = nestedProject(cleanup, jvm);
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root, Clock.systemUTC(),
+				Yielding.fileReplacer());
+			NestedSession nestedSession = manager.create("harness");
+
+			manager.copyProject(project, nestedSession);
+
+			Path copy = nestedSession.directory().resolve("project");
+			requireNoSessionState(copy);
+			requireThat(Files.isRegularFile(copy.resolve("build/out.txt")), "ignoredFolderFile").isTrue();
+			requireThat(Files.isRegularFile(copy.resolve("debug.log")), "ignoredFile").isTrue();
+			requireThat(Files.isRegularFile(copy.resolve("src/Main.java")), "source").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that a project that is a subfolder of a Git work tree, which has no {@code .git} entry at its root, has
+	 * no ignore rules that apply to it, so the copy keeps the files that the work tree would ignore even when the manager
+	 * is told to leave out ignored files. It still leaves out the folders where sessions keep their state.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void copyNestedProjectOptionHasNoEffect() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-"));
+			Path project = nestedProject(cleanup, jvm);
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root, Clock.systemUTC(),
+				Yielding.fileReplacer());
+			manager.skipGitignored(true);
+			NestedSession nestedSession = manager.create("harness");
+
+			manager.copyProject(project, nestedSession);
+
+			Path copy = nestedSession.directory().resolve("project");
+			requireNoSessionState(copy);
+			requireThat(Files.isRegularFile(copy.resolve("build/out.txt")), "ignoredFolderFile").isTrue();
+			requireThat(Files.isRegularFile(copy.resolve("debug.log")), "ignoredFile").isTrue();
+			requireThat(Files.isRegularFile(copy.resolve("src/Main.java")), "source").isTrue();
 		}
 	}
 
@@ -1457,6 +1509,53 @@ public final class NestedSessionManagerTest
 		GitWorkTrees.create(project);
 		writeIgnoringFiles(project);
 		return project;
+	}
+
+	/**
+	 * Creates a Git work tree with a subfolder that holds a project, which has no Git metadata of its own. The project
+	 * holds an ignore file, the files that it ignores, a source file and a state file in each folder where sessions keep
+	 * their state.
+	 *
+	 * @param cleanup the cleanup that removes the work tree
+	 * @param jvm     the test's JVM scope
+	 * @return the project's directory
+	 * @throws IOException if the work tree cannot be created
+	 */
+	private static Path nestedProject(TemporaryDirectories cleanup, TestJvmScope jvm) throws IOException
+	{
+		Path workTree = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-work-tree-"));
+		GitWorkTrees.create(workTree);
+		Path project = Files.createDirectory(workTree.resolve("project"));
+		writeIgnoringFiles(project);
+		writeSessionState(project);
+		return project;
+	}
+
+	/**
+	 * Writes a state file into each folder of a project where sessions keep their state.
+	 *
+	 * @param project the project directory
+	 * @throws IOException if a file cannot be written
+	 */
+	private static void writeSessionState(Path project) throws IOException
+	{
+		for (String state : List.of(".cat/sessions/x/file", ".claude/sessions/x/file", ".codex/sessions/x/file"))
+		{
+			Files.createDirectories(project.resolve(state).getParent());
+			Files.writeString(project.resolve(state), "parent session state");
+		}
+	}
+
+	/**
+	 * Requires a project copy to hold none of the folders where sessions keep their state.
+	 *
+	 * @param copy the project copy
+	 */
+	private static void requireNoSessionState(Path copy)
+	{
+		requireThat(Files.exists(copy.resolve(".cat/sessions")), "catSessions").isFalse();
+		requireThat(Files.exists(copy.resolve(".claude/sessions")), "claudeSessions").isFalse();
+		requireThat(Files.exists(copy.resolve(".codex/sessions")), "codexSessions").isFalse();
 	}
 
 	/**

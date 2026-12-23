@@ -633,6 +633,36 @@ public final class RequestServerTest
 	}
 
 	/**
+	 * Verifies that a session's request server refuses a request that resumes a session and asks to leave out ignored
+	 * files, because the session's start copied the project and fixed that choice.
+	 *
+	 * @throws IOException if the fixture cannot be created or a request cannot be served
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesSkipGitignoredOnResume() throws IOException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			fixture.child = _ ->
+			{
+				throw new AssertionError("The refused request started a session");
+			};
+			try (Fixture.Running server = fixture.startForRequest())
+			{
+				ObjectNode request = fixture.manifest().put("resume", "5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90").
+					put("skip_gitignored", true);
+				request.remove("project");
+
+				JsonNode response = server.request(request);
+
+				requireThat(response.path("status").asString(), "status").withContext(response, "response").
+					isEqualTo("refused");
+				requireThat(response.path("reason").asString(), "reason").contains("may not choose skip_gitignored");
+			}
+		}
+	}
+
+	/**
 	 * Verifies that a server that a thread of the session runs bounds each request by that thread's policy, not the
 	 * session's: a thread that may not reach the model's host has its request refused, naming the entry to add.
 	 *

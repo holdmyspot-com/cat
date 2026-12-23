@@ -196,6 +196,43 @@ public final class SessionRequestForwarderTest
 	}
 
 	/**
+	 * Verifies that the launch with which prompt optimization resumes a retained trial is refused if it names
+	 * {@code --skip-gitignored}, before it packs a request, because the trial's start copied the project and fixed the
+	 * choice.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void refusesSkipGitignoredOnRetainedTrial() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "forward-")).
+				toRealPath());
+			String session = "5f0c2a8e-7b1d-4e3a-9c6f-2d8b1a4e7c90";
+			RetainedTrialClaim claim = new RetainedTrialClaim(UUID.randomUUID(),
+				new Identity(UUID.randomUUID(), Optional.of(new HarnessSession("claude", session))), 1);
+			List<String> arguments = List.of("--resume", session, "--results", fixture.root.resolve("results").toString(),
+				"--model", "model-a", "--effort", "effort-a", "--skip-gitignored");
+
+			InvalidArgumentsException refused = expectThrows(InvalidArgumentsException.class,
+				() -> SessionRequestForwarder.serveRetainedTrial(SessionRequestForwarder.Route.RUN, claim, "command",
+					"claude", fixture.root, fixture.project, arguments, new StringReader(""), new StringWriter(),
+					fixture.requests, () ->
+					{
+						throw new AssertionError("The refused launch waited for a response");
+					}));
+
+			requireThat(refused.getMessage(), "refused").contains("fixed --skip-gitignored at its start");
+			try (Stream<Path> files = Files.list(fixture.requests))
+			{
+				requireThat(files.count(), "requests").isEqualTo(0);
+			}
+		}
+	}
+
+	/**
 	 * Verifies that a launch keeps waiting when the response exists but cannot be read yet, and returns the response
 	 * once
 	 * it can be read.

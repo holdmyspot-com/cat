@@ -1410,7 +1410,7 @@ public final class RunnerSessionsTest
 				new RetainedTrialResponse.Identity(UUID.randomUUID(), Optional.of(retained)), 1);
 			RunnerSessions.Settings settings = new RunnerSessions.Settings(jvm, root, results, List::of, false,
 				Map.of(), root, HarnessCapacity.unlimited(), Clock.systemUTC(), Yielding.fileReplacer());
-			TestSessions sessions = new TestSessions(settings, retainedBridge(claim, prompts));
+			TestSessions sessions = new TestSessions(settings, retainedBridge(claim, prompts, new ArrayList<>()));
 			TurnObserver observer = new TurnObserver()
 			{
 				@Override
@@ -1449,13 +1449,49 @@ public final class RunnerSessionsTest
 	}
 
 	/**
+	 * Verifies that the launch that resumes a retained trial does not name {@code --skip-gitignored}: the trial's start
+	 * fixed that choice, so a resume that names it is refused.
+	 *
+	 * @throws IOException          if a fixture cannot be created
+	 * @throws InterruptedException if the wait is interrupted
+	 * @throws ExecutionException   if the session cannot determine a result
+	 * @throws TimeoutException     if the session does not finish
+	 */
+	@Test(timeOut = 120_000)
+	public void resumeOmitsSkipGitignored()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		try (TestJvmScope jvm = new TestJvmScope(); TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-retained-resume-"));
+			Path results = root.resolve("results");
+			String sessionId = UUID.randomUUID().toString();
+			Files.createDirectories(results.resolve(TestSessions.HARNESS).resolve(sessionId).resolve("artifacts"));
+			RetainedTrialClaim claim = new RetainedTrialClaim(UUID.randomUUID(), new RetainedTrialResponse.Identity(
+				UUID.randomUUID(), Optional.of(new RetainedTrialResponse.HarnessSession(TestSessions.HARNESS, sessionId))),
+				1);
+			RunnerSessions.Settings settings = new RunnerSessions.Settings(jvm, root, results, List::of, false,
+				Map.of(), root, HarnessCapacity.unlimited(), Clock.systemUTC(), Yielding.fileReplacer());
+			List<String> launch = new CopyOnWriteArrayList<>();
+			TestSessions sessions = new TestSessions(settings,
+				retainedBridge(claim, new CopyOnWriteArrayList<>(), launch));
+
+			await(sessions.startTrial(request(root, List.of(), "one", "two"), claim.requestId(), Optional.of(claim)));
+
+			requireThat(launch, "launch").contains(RunnerArguments.RESUME_OPTION).
+				doesNotContain(RunnerArguments.SKIP_GITIGNORED_OPTION);
+		}
+	}
+
+	/**
 	 * Supplies the records that the broker's forwarder writes before permitting another turn.
 	 *
-	 * @param claim the exact checkpoint the adapter should request
+	 * @param claim   the exact checkpoint the adapter should request
 	 * @param prompts where the fixture records prompts that the driver sent
+	 * @param launch  where the fixture records the options of the adapter's launch
 	 * @return the fixture bridge
 	 */
-	private static Bridge retainedBridge(RetainedTrialClaim claim, List<String> prompts)
+	private static Bridge retainedBridge(RetainedTrialClaim claim, List<String> prompts, List<String> launch)
 	{
 		return new Bridge()
 		{
@@ -1469,6 +1505,7 @@ public final class RunnerSessionsTest
 			public void serveTrial(UUID requestId, Optional<RetainedTrialClaim> retained, Path source,
 				List<String> arguments, Reader input, Writer output) throws IOException
 			{
+				launch.addAll(arguments);
 				requireThat(requestId, "requestId").isEqualTo(claim.requestId());
 				requireThat(retained, "retained").contains(claim);
 				JsonMapper json = JsonMapper.builder().build();
