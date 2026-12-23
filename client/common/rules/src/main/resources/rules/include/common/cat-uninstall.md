@@ -15,8 +15,8 @@
 
 ## Guidance
 
-`<h>` below stands for this harness's identifier, which `./cat-uninstall/harness.md` names. Lazy load that file
-before step 1.
+Before step 1, lazy load `./cat-uninstall/harness.md`, which names this harness's identifier; `<h>` below stands for
+it.
 
 1. Find the trusted installer's launcher, and write its absolute path in place of `<launcher>` below.
 	- On Linux and macOS, it is `${CAT_PLUGIN_ROOT}/bin/installer`. `<launcher>` stands for that path.

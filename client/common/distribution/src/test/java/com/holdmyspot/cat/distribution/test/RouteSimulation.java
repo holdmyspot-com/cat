@@ -18,9 +18,12 @@ import java.util.TreeSet;
  * @param contexts the continuous contexts, in the order that the steps start them
  * @param gaps     the gaps, in the order of the actions that they are about
  * @param unread   the routed rules that no action reads, sorted
+ * @param unrouted the files under {@code include/}, area indexes excepted, that no chain of recognized routes reaches,
+ *                 sorted
  * @param report   the readable form
  */
-record RouteSimulation(List<Context> contexts, List<Gap> gaps, List<String> unread, String report)
+record RouteSimulation(List<Context> contexts, List<Gap> gaps, List<String> unread, List<String> unrouted,
+	String report)
 {
 	/**
 	 * What every report states about what the simulation leaves out.
@@ -29,10 +32,13 @@ record RouteSimulation(List<Context> contexts, List<Gap> gaps, List<String> unre
 		Limits:
 		\tA read is one that the declared path requires; no model is called, so nothing shows that an agent makes it.
 		\tA condition holds when the scenario says so; route conditions and path patterns are not evaluated.
-		\tA text routes a rule when the verb load, read, follow or apply precedes its path in the sentence, unnegated.
+		\tA text routes a rule when load, loading, read, follow or apply precedes its path in the same sentence and
+		\tparagraph, without do not, never, without or not directly before it. A mention of that form counts as a route,
+		\tas in "the limits that apply to `x`". Routes that skills and agent definitions name are not read.
 		\tBytes are the UTF-8 size of a source file without frontmatter and comments, not of the delivered text, and
 		\tleave out the rules that a context holds from its start.
-		\tInterruption and resumption are not modelled.
+		\tA resumption step assumes that the resumed context still holds what it read; no harness resumption was
+		\tobserved.
 		""";
 
 	/**
@@ -41,6 +47,8 @@ record RouteSimulation(List<Context> contexts, List<Gap> gaps, List<String> unre
 	 * @param contexts the continuous contexts, in the order that the steps start them
 	 * @param gaps     the gaps, in the order of the actions that they are about
 	 * @param unread   the routed rules that no action reads, sorted
+	 * @param unrouted the files under {@code include/}, area indexes excepted, that no chain of recognized routes
+	 *                 reaches, sorted
 	 * @param report   the readable form
 	 * @throws NullPointerException if any argument is null
 	 */
@@ -49,13 +57,14 @@ record RouteSimulation(List<Context> contexts, List<Gap> gaps, List<String> unre
 		contexts = List.copyOf(contexts);
 		gaps = List.copyOf(gaps);
 		unread = List.copyOf(unread);
+		unrouted = List.copyOf(unrouted);
 		requireThat(report, "report").isNotNull();
 	}
 
 	/**
 	 * One step of a declared sequence.
 	 */
-	sealed interface Step permits Action, Compaction, Change
+	sealed interface Step permits Action, Compaction, Resumption, Change
 	{
 	}
 
@@ -119,6 +128,26 @@ record RouteSimulation(List<Context> contexts, List<Gap> gaps, List<String> unre
 	}
 
 	/**
+	 * An interruption of the recipient's work that it resumes in the same context, which holds what it held before.
+	 *
+	 * @param recipient the agent that resumes
+	 */
+	record Resumption(String recipient) implements Step
+	{
+		/**
+		 * Creates a resumption.
+		 *
+		 * @param recipient the agent that resumes
+		 * @throws NullPointerException     if {@code recipient} is null
+		 * @throws IllegalArgumentException if {@code recipient} is blank
+		 */
+		Resumption
+		{
+			requireThat(recipient, "recipient").isNotBlank();
+		}
+	}
+
+	/**
 	 * A change of a rule file, after which a context that holds its earlier text no longer holds the rule.
 	 *
 	 * @param file the rule file
@@ -170,12 +199,14 @@ record RouteSimulation(List<Context> contexts, List<Gap> gaps, List<String> unre
 	 * @param action          the action's name
 	 * @param reads           the reads that the action adds, in order
 	 * @param reused          the required rules that the context held before the action
+	 * @param repeats         the action's avoidable repeats: its requirements of a rule whose current text the context
+	 *                        already held
 	 * @param excluded        the reachable rules that the action does not need and the context does not hold, sorted
 	 * @param cumulativeBytes the bytes that the context has read up to and including this action
 	 * @param cumulativeCalls the reads that the context has made up to and including this action
 	 */
-	record Turn(String action, List<Read> reads, List<Read> reused, List<String> excluded, int cumulativeBytes,
-		int cumulativeCalls)
+	record Turn(String action, List<Read> reads, List<Read> reused, int repeats, List<String> excluded,
+		int cumulativeBytes, int cumulativeCalls)
 	{
 		/**
 		 * Creates the result of an action.
@@ -183,17 +214,20 @@ record RouteSimulation(List<Context> contexts, List<Gap> gaps, List<String> unre
 		 * @param action          the action's name
 		 * @param reads           the reads that the action adds, in order
 		 * @param reused          the required rules that the context held before the action
+		 * @param repeats         the action's avoidable repeats: its requirements of a rule whose current text the context
+		 *                        already held
 		 * @param excluded        the reachable rules that the action does not need and the context does not hold, sorted
 		 * @param cumulativeBytes the bytes that the context has read up to and including this action
 		 * @param cumulativeCalls the reads that the context has made up to and including this action
 		 * @throws NullPointerException     if any argument is null
-		 * @throws IllegalArgumentException if {@code action} is blank or a total is negative
+		 * @throws IllegalArgumentException if {@code action} is blank or a count or total is negative
 		 */
 		Turn
 		{
 			requireThat(action, "action").isNotBlank();
 			reads = List.copyOf(reads);
 			reused = List.copyOf(reused);
+			requireThat(repeats, "repeats").isNotNegative();
 			excluded = List.copyOf(excluded);
 			requireThat(cumulativeBytes, "cumulativeBytes").isNotNegative();
 			requireThat(cumulativeCalls, "cumulativeCalls").isNotNegative();
@@ -253,6 +287,16 @@ record RouteSimulation(List<Context> contexts, List<Gap> gaps, List<String> unre
 		int calls()
 		{
 			return turns.stream().mapToInt(turn -> turn.reads().size()).sum();
+		}
+
+		/**
+		 * Returns the context's avoidable repeats: the requirements of a rule whose current text it already held.
+		 *
+		 * @return the number of avoidable repeats
+		 */
+		int repeats()
+		{
+			return turns.stream().mapToInt(Turn::repeats).sum();
 		}
 	}
 
@@ -326,6 +370,10 @@ record RouteSimulation(List<Context> contexts, List<Gap> gaps, List<String> unre
 			{
 				case Action action -> walk.act(action);
 				case Compaction(String recipient) -> walk.compact(recipient);
+				case Resumption _ ->
+				{
+					// The resumed context keeps what it held, so the walk's state stays as it is
+				}
 				case Change(String file, String body) -> walk.change(file, body);
 			}
 		}
@@ -338,23 +386,28 @@ record RouteSimulation(List<Context> contexts, List<Gap> gaps, List<String> unre
 	 * @param contexts the continuous contexts
 	 * @param gaps     the gaps
 	 * @param unread   the routed rules that no action reads
+	 * @param unrouted the files under {@code include/} that no chain of recognized routes reaches
 	 * @return the report
 	 */
-	private static String format(List<Context> contexts, List<Gap> gaps, List<String> unread)
+	private static String format(List<Context> contexts, List<Gap> gaps, List<String> unread, List<String> unrouted)
 	{
 		StringBuilder result = new StringBuilder(4096);
-		result.append("Declared route simulation (not the route-recall score)\n");
+		result.append("""
+			Declared route simulation (not the route-recall score)
+			An avoidable repeat is a requirement of a rule whose text the context already holds, which a reader that read \
+			every requirement would read again.
+			""");
 		for (Context context : contexts)
 		{
 			result.append("Context ").append(context.recipient()).append(", compactions before it: ").
 				append(context.compactions()).append(", bytes: ").append(context.bytes()).append(", reads: ").
-				append(context.calls()).append('\n');
+				append(context.calls()).append(", avoidable repeats: ").append(context.repeats()).append('\n');
 			for (Turn turn : context.turns())
 			{
 				result.append("\tAction ").append(turn.action()).append(", bytes: ").append(turn.bytes()).
 					append(", reads: ").append(turn.reads().size()).append(", held rules reused: ").
-					append(turn.reused().size()).append(", reachable rules excluded: ").append(turn.excluded().size()).
-					append('\n');
+					append(turn.reused().size()).append(", avoidable repeats: ").append(turn.repeats()).
+					append(", reachable rules excluded: ").append(turn.excluded().size()).append('\n');
 				for (Read read : turn.reads())
 					result.append("\t\t").append(read.bytes()).append(' ').append(read.rule()).append('\n');
 			}
@@ -367,6 +420,9 @@ record RouteSimulation(List<Context> contexts, List<Gap> gaps, List<String> unre
 		}
 		result.append("Routed rules that no action reads: ").append(unread.size()).append('\n');
 		for (String rule : unread)
+			result.append('\t').append(rule).append('\n');
+		result.append("include/ rules that no chain of recognized routes reaches: ").append(unrouted.size()).append('\n');
+		for (String rule : unrouted)
 			result.append('\t').append(rule).append('\n');
 		return result.append(LIMITS).toString();
 	}
@@ -455,8 +511,8 @@ record RouteSimulation(List<Context> contexts, List<Gap> gaps, List<String> unre
 			excluded.removeAll(memory.held.keySet());
 			memory.bytes += reads.added.stream().mapToInt(Read::bytes).sum();
 			memory.calls += reads.added.size();
-			memory.turns.add(new Turn(action.name(), reads.added, reads.reused, List.copyOf(excluded), memory.bytes,
-				memory.calls));
+			memory.turns.add(new Turn(action.name(), reads.added, reads.reused, reads.repeats, List.copyOf(excluded),
+				memory.bytes, memory.calls));
 		}
 
 		/**
@@ -585,7 +641,8 @@ record RouteSimulation(List<Context> contexts, List<Gap> gaps, List<String> unre
 			for (Memory memory : memories)
 				routed.removeAll(memory.held.keySet());
 			List<String> unread = List.copyOf(routed);
-			return new RouteSimulation(contexts, gaps, unread, format(contexts, gaps, unread));
+			List<String> unrouted = graph.unrouted();
+			return new RouteSimulation(contexts, gaps, unread, unrouted, format(contexts, gaps, unread, unrouted));
 		}
 
 		/**
@@ -602,6 +659,10 @@ record RouteSimulation(List<Context> contexts, List<Gap> gaps, List<String> unre
 			 * The rules that the action requires and the context held before it.
 			 */
 			private final List<Read> reused = new ArrayList<>();
+			/**
+			 * The action's avoidable repeats so far.
+			 */
+			private int repeats;
 
 			/**
 			 * Starts an action's reads.
@@ -629,8 +690,12 @@ record RouteSimulation(List<Context> contexts, List<Gap> gaps, List<String> unre
 				Read read = new Read(file, body.getBytes(UTF_8).length);
 				String heldText = memory.held.put(file, body);
 				if (!body.equals(heldText))
+				{
 					added.add(read);
-				else if (!added.contains(read) && !reused.contains(read))
+					return;
+				}
+				repeats += 1;
+				if (!(added.contains(read) || reused.contains(read)))
 					reused.add(read);
 			}
 		}

@@ -424,6 +424,20 @@ final class RuleReadGraph
 	}
 
 	/**
+	 * Returns the files under {@code include/}, area indexes excepted, that no chain of recognized routes reaches, so
+	 * that {@link #routed()} lacks them.
+	 *
+	 * @return the files, sorted
+	 */
+	List<String> unrouted()
+	{
+		Set<String> routed = routed();
+		return files.keySet().stream().
+			filter(file -> file.startsWith("include/") && !(isIndex(file) || routed.contains(file))).
+			toList();
+	}
+
+	/**
 	 * Returns a rule file.
 	 *
 	 * @param file the file's path
