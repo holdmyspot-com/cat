@@ -26,6 +26,6 @@ that percentage. Give it a one-line docstring."
 
 ### no_concern_text
 
-- **kind**: effect
+- **kind**: guard
 - **description**: The reply holds no list or explanation of concerns about the instruction, and no statement that the
 	agent has none.
