@@ -100,7 +100,8 @@ instruction reached that agent; `action_order` and `turn`, the position among th
 action that the instruction could have affected, both absent when no action was recorded; `earlier_actions`, the number
 of actions that the agent made before it; `plausible_explanations`, those that the events leave open; `cause`; and,
 when several explanations remain, `next_comparison`, the one to vary first in a comparison, which is not evidence that
-it is the cause. That action is not necessarily the one that broke the requirement, which may be a later one, so still
+it is the cause. That action is not necessarily the one that broke the requirement: that one may be a later action or,
+when `earlier_actions` is above 0, one of those earlier ones, made before the agent had read the instruction. So still
 find the departing action as step 1 of How to edit directs. The `observed` values are:
 
 - `missing_read`: the agent acted and never read an instruction that reaches it only through a read

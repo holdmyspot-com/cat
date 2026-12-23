@@ -1201,7 +1201,8 @@ public final class DriverTest
 	/**
 	 * A prompt author started after a failed trial is given that trial's section, rendered from the trial's retained
 	 * transcript and effects against a staged copy of the working candidate, and where the trial first departed, located
-	 * from the same retained record.
+	 * from the same retained record. Approach ranking, which reads the same failures, is not sent where the trial first
+	 * departed.
 	 *
 	 * @throws IOException if the fixture cannot be used
 	 */
@@ -1263,6 +1264,14 @@ public final class DriverTest
 							"cause": "unknown"
 						}
 						"""));
+				List<SessionRequest> rankings = harness.sessions().sessions().stream().map(FakeSession::request).
+					filter(request -> request.role() == SessionRole.PROMPT_APPROACH_RANKER).toList();
+				requireThat(rankings, "rankings").isNotEmpty();
+				for (SessionRequest request : rankings)
+				{
+					requireThat(request.turns().getFirst(), "rankingTurn").contains("\"failed_assertions\"").
+						doesNotContain("first_departure");
+				}
 			}
 		}
 	}

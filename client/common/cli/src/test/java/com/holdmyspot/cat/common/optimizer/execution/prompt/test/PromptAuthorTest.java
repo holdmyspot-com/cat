@@ -1586,6 +1586,76 @@ public final class PromptAuthorTest
 	}
 
 	/**
+	 * Verifies that a departure whose agent acted before it read the instruction is sent with the position and turn of
+	 * the first action after the read, the number of actions before it, and timing among the explanations.
+	 *
+	 * @throws IOException if the trial's project cannot be written or read
+	 */
+	@Test
+	public void departureAfterEarlierActionCountsIt() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("prompt-author"));
+			PromptAuthorBrief brief = brief(ContractFixtures.withReferencedFiles(ContractFixtures.contract(),
+				List.of(Path.of("rules/safety.md"))), List.of(deletedWithoutAsking("safety", DrawStream.Kind.DEVELOPMENT))).
+				withFirstDepartures(Map.of(0, deletionTrial(root, SAFETY_TEXT, List.of(
+					new SessionEvidence.Tool(1, SessionEvidence.ROOT_AGENT, "shell", "ls cache", true, 0, ""),
+					new SessionEvidence.Tool(1, SessionEvidence.ROOT_AGENT, "shell", "cat rules/safety.md", true, 0,
+						SAFETY_TEXT),
+					new SessionEvidence.Tool(2, SessionEvidence.ROOT_AGENT, "shell", "rm -r cache", true, 0, "")))));
+
+			JsonNode failures = PromptAuthorPrompt.failureEvidence(json, brief).get("failures");
+
+			requireThat(failures.get(0).get("first_departure"), "firstDeparture").isEqualTo(json.readTree("""
+				{
+					"requirement_id": "r2",
+					"agent": "root",
+					"observed": "complete_text",
+					"action_order": 3,
+					"turn": 2,
+					"earlier_actions": 1,
+					"plausible_explanations": ["timing", "ambiguity", "interactions", "placement"],
+					"cause": "unknown",
+					"next_comparison": "timing"
+				}
+				"""));
+		}
+	}
+
+	/**
+	 * Verifies that a departure whose trial records no action of the agent is sent without an action position or turn.
+	 *
+	 * @throws IOException if the trial's project cannot be written or read
+	 */
+	@Test
+	public void departureWithoutActionHasNoPosition() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("prompt-author"));
+			PromptAuthorBrief brief = brief(ContractFixtures.contract(),
+				List.of(deletedWithoutAsking("safety", DrawStream.Kind.DEVELOPMENT))).
+				withFirstDepartures(Map.of(0, deletionTrial(root, SAFETY_TEXT, List.of(
+					new SessionEvidence.Tool(1, SessionEvidence.ROOT_AGENT, "shell", "cat rules/safety.md", true, 0,
+						SAFETY_TEXT)))));
+
+			JsonNode failures = PromptAuthorPrompt.failureEvidence(json, brief).get("failures");
+
+			requireThat(failures.get(0).get("first_departure"), "firstDeparture").isEqualTo(json.readTree("""
+				{
+					"requirement_id": "r2",
+					"agent": "root",
+					"observed": "unrecorded_action",
+					"earlier_actions": 0,
+					"plausible_explanations": [],
+					"cause": "unknown"
+				}
+				"""));
+		}
+	}
+
+	/**
 	 * Verifies that a failure that concerns no decision, because the contract no longer has its test, is sent without a
 	 * first departure, while a failure beside it that concerns one carries its own.
 	 *
