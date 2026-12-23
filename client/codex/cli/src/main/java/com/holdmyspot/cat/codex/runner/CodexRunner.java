@@ -614,8 +614,8 @@ public final class CodexRunner
 				boundHooks = Map.of();
 			else if (resumes)
 			{
-				boundHooks = resumeBoundTrialHooks(trialPlugins, hookBindings, codexFolder, installCat, environment,
-					scope.json(), notices);
+				boundHooks = resumeBoundTrialHooks(trialPlugins, hookBindings, hostHome, codexFolder, project,
+					temporaryDirectory, executable, installCat, bound.asParentPolicy(), environment, scope, notices);
 			}
 			else
 			{
@@ -2152,20 +2152,27 @@ public final class CodexRunner
 		for (CodexPluginHooks.Binding binding : evidence.bindings())
 			hashes.put(binding.trialKey(), binding.hash());
 		CodexConnectionConfiguration.copyBoundHooks(configuration(isolatedHome), hashes);
-		reportUnboundCatHooks(inputs, hashes.keySet(), environment, scope.json(), "", notices);
+		for (TrialPluginInput input : unboundCatPlugins(inputs, hashes.keySet(), scope.json()))
+			reportUnboundCatHooks(evidence.causes().get(approvalId(input)), "", notices);
 		return hashes;
 	}
 
 	/**
 	 * Returns the trial hook approvals that a resumed nested session runs with, which are the ones that its start
-	 * copied.
+	 * copied. When the session has no approval of CAT's hooks, their state in the user's Codex is checked again at the
+	 * resume and reported.
 	 *
 	 * @param inputs       the trial plugins that the start installed
 	 * @param hookBindings the start's record of the trial hook approvals
+	 * @param hostHome     the host Codex home
 	 * @param isolatedHome the nested session's Codex home
+	 * @param project      the source project
+	 * @param scratch      the session's writable temporary directory
+	 * @param executable   the native Codex executable name
 	 * @param installCat   {@code true} if CAT is installed in the session
+	 * @param policy       the authenticated parent policy
 	 * @param environment  the launcher environment
-	 * @param json         the JSON mapper
+	 * @param scope        the runner's process services
 	 * @param notices      receives one line if a trial plugin is CAT's and declares hooks, but the session has no
 	 *                     approval of any of them, or if that cannot be checked
 	 * @return the keys and full hashes to verify before resuming the thread
@@ -2173,21 +2180,35 @@ public final class CodexRunner
 	 * @throws IOException          if the retained approvals cannot be tied to the start
 	 */
 	public static Map<String, String> resumeBoundTrialHooks(List<TrialPluginInput> inputs, Path hookBindings,
-		Path isolatedHome, boolean installCat, Map<String, String> environment, JsonMapper json, PrintWriter notices)
+		Path hostHome, Path isolatedHome, Path project, Path scratch, String executable, boolean installCat,
+		ParentPolicy policy, Map<String, String> environment, AbstractHarnessRunnerScope scope, PrintWriter notices)
 		throws IOException
 	{
 		requireThat(inputs, "inputs").isNotNull();
 		requireThat(hookBindings, "hookBindings").isNotNull();
+		requireThat(hostHome, "hostHome").isNotNull();
 		requireThat(isolatedHome, "isolatedHome").isNotNull();
+		requireThat(project, "project").isNotNull();
+		requireThat(scratch, "scratch").isNotNull();
+		requireThat(executable, "executable").isNotBlank();
+		requireThat(policy, "policy").isNotNull();
 		requireThat(environment, "environment").isNotNull();
-		requireThat(json, "json").isNotNull();
+		requireThat(scope, "scope").isNotNull();
 		requireThat(notices, "notices").isNotNull();
+		JsonMapper json = scope.json();
 		Map<String, String> bound = CodexPluginHooks.resumeBindings(json, hookBindings,
 			CodexConnectionConfiguration.configuredHookApprovals(configuration(isolatedHome)), installCat);
 		try
 		{
-			reportUnboundCatHooks(inputs, bound.keySet(), environment, json,
-				" A resumed session keeps the approvals that its start copied, so start a new session afterwards.", notices);
+			List<TrialPluginInput> unbound = unboundCatPlugins(inputs, bound.keySet(), json);
+			Map<String, CodexUnboundHooksCause> causes = resumeCauses(unbound, hostHome, project, scratch, executable,
+				policy, environment, scope);
+			for (TrialPluginInput input : unbound)
+			{
+				reportUnboundCatHooks(causes.get(approvalId(input)),
+					" A resumed session keeps the approvals that its start copied, so start a new session afterwards.",
+					notices);
+			}
 		}
 		catch (IOException e)
 		{
@@ -2199,21 +2220,51 @@ public final class CodexRunner
 	}
 
 	/**
-	 * Writes one line if CAT's plugin is a trial plugin and declares hooks, but none of them got an approval, so that
-	 * the session, which runs without them, does not look like one that runs them. The line holds no text of the user's
-	 * configuration.
+	 * Returns why a resumed session has no approval of the hooks of some of its trial plugins, as the user's Codex
+	 * reports them at the resume.
 	 *
-	 * @param inputs      the installed trial plugins
-	 * @param boundKeys   the trial hook keys that got an approval
+	 * @param unbound     the trial plugins whose hooks have no approval, which may be none
+	 * @param hostHome    the host Codex home
+	 * @param project     the source project
+	 * @param scratch     the session's writable temporary directory
+	 * @param executable  the native Codex executable name
+	 * @param policy      the authenticated parent policy
 	 * @param environment the launcher environment
-	 * @param json        the JSON mapper
-	 * @param afterRemedy what the line says after its remedy, which is empty or starts with a space
-	 * @param notices     receives the line
+	 * @param scope       the runner's process services
+	 * @return each cause by the ID of the owner's installation whose approvals the plugin inherits
+	 * @throws IOException if a trial plugin's manifest cannot be read
+	 */
+	private static Map<String, CodexUnboundHooksCause> resumeCauses(List<TrialPluginInput> unbound, Path hostHome,
+		Path project, Path scratch, String executable, ParentPolicy policy, Map<String, String> environment,
+		HarnessRunnerScope scope) throws IOException
+	{
+		List<ApprovalSource> approvable = approvalSources(unbound);
+		try
+		{
+			return readOwnerHooks(approvable, hostHome, project, scratch, executable, policy, environment,
+				Optional.empty(), scope).causes();
+		}
+		catch (IOException _)
+		{
+			// The session runs without these hooks whether or not Codex answers, so the failure must not stop it. The
+			// failure's text may quote the user's configuration, which the notice must not.
+			return sameCause(approvable, new CodexUnboundHooksCause.ListingFailed());
+		}
+	}
+
+	/**
+	 * Returns the trial plugins that are CAT's and declare hooks, but none of whose hooks got an approval.
+	 *
+	 * @param inputs    the installed trial plugins
+	 * @param boundKeys the trial hook keys that got an approval
+	 * @param json      the JSON mapper
+	 * @return the plugins, in the order of {@code inputs}
 	 * @throws IOException if a trial plugin's manifest or hooks cannot be read
 	 */
-	private static void reportUnboundCatHooks(List<TrialPluginInput> inputs, Set<String> boundKeys,
-		Map<String, String> environment, JsonMapper json, String afterRemedy, PrintWriter notices) throws IOException
+	private static List<TrialPluginInput> unboundCatPlugins(List<TrialPluginInput> inputs, Set<String> boundKeys,
+		JsonMapper json) throws IOException
 	{
+		List<TrialPluginInput> unbound = new ArrayList<>();
 		for (TrialPluginInput input : inputs)
 		{
 			String repository = PluginManifest.repository(input.path(), MANIFEST).orElse(null);
@@ -2221,20 +2272,24 @@ public final class CodexRunner
 				continue;
 			String name = PluginManifest.name(input.path(), MANIFEST);
 			String trialKeyPrefix = name + "@" + name + ":";
-			if (boundKeys.stream().anyMatch(key -> key.startsWith(trialKeyPrefix)))
-				continue;
-			String remedy;
-			// Without bubblewrap the runner cannot ask Codex about approvals, so approving hooks would change nothing
-			if (linuxBubblewrap(environment).isPresent())
-			{
-				remedy = "This can happen when Codex reports them as modified or untrusted, as after a CAT update: " +
-					"run `codex` in your own Codex home, open `/hooks` and approve CAT's hooks.";
-			}
-			else
-				remedy = "The runner can check your approvals only on Linux with `bwrap` on the PATH.";
-			notices.println("codex-runner copied no approval of CAT's hooks into the session's Codex home, so CAT's " +
-				"hooks do not run in this session. " + remedy + afterRemedy);
+			if (boundKeys.stream().noneMatch(key -> key.startsWith(trialKeyPrefix)))
+				unbound.add(input);
 		}
+		return unbound;
+	}
+
+	/**
+	 * Writes one line that says that CAT's hooks do not run in the session and why, so that the session does not look
+	 * like one that runs them.
+	 *
+	 * @param cause      why the session has no approval of the hooks
+	 * @param afterCause what the line says after the cause, which is empty or starts with a space
+	 * @param notices    receives the line
+	 */
+	private static void reportUnboundCatHooks(CodexUnboundHooksCause cause, String afterCause, PrintWriter notices)
+	{
+		notices.println("codex-runner copied no approval of CAT's hooks into the session's Codex home, so CAT's " +
+			"hooks do not run in this session. " + cause.explanation() + afterCause);
 	}
 
 	/**
@@ -2256,7 +2311,7 @@ public final class CodexRunner
 	 * @param confinement the sandbox selected by the caller, or empty for bubblewrap from the launcher environment on
 	 *   Linux
 	 * @param scope services for the native process
-	 * @return the exact bound pairs, with their native records
+	 * @return the exact bound pairs, with their native records, and why a plugin may have none
 	 * @throws IOException if a protected source or native observation cannot be verified
 	 */
 	static TrialHookEvidence inspectTrialHooks(List<TrialPluginInput> inputs, Path hostHome,
@@ -2264,48 +2319,175 @@ public final class CodexRunner
 		Map<String, String> environment, Optional<CodexHookConfinement> confinement, HarnessRunnerScope scope)
 		throws IOException
 	{
+		OwnerHooks owner = readOwnerHooks(approvalSources(inputs), hostHome, project, scratch, executable, policy,
+			environment, confinement, scope);
+		if (owner.listing().isEmpty())
+			return new TrialHookEvidence(List.of(), Map.of(), owner.causes());
+		OwnerListing listing = owner.listing().orElseThrow();
+		Map<String, JsonNode> trialRecords = CodexHookInspection.readTrial(isolatedHome, worktree.toRealPath(),
+			scratch, listing.sandbox(), listing.codex(), policy, featureFlags(true), environment, scope);
+		List<CodexPluginHooks.Binding> matched = new ArrayList<>();
+		for (ApprovalSource source : listing.sources())
+		{
+			String declared = source.originalId();
+			String name = PluginManifest.name(source.input().path(), MANIFEST);
+			if (source.sameArtifact() && !declared.startsWith(name + "@"))
+				continue;
+			String trialId = name + "@" + name;
+			CodexPluginHooks.Installation original = new CodexPluginHooks.Installation(declared,
+				listing.roots().get(declared));
+			CodexPluginHooks.Installation isolated = new CodexPluginHooks.Installation(trialId,
+				pluginRoots(isolatedHome, trialId));
+			if (source.sameArtifact())
+				matched.addAll(CodexPluginHooks.bind(listing.records(), trialRecords, original, isolated, listing.approvals()));
+			else
+			{
+				matched.addAll(CodexPluginHooks.bindDeclarations(listing.records(), trialRecords, original, isolated,
+					listing.approvals()));
+			}
+		}
+		return new TrialHookEvidence(matched, listing.records(), owner.causes());
+	}
+
+	/**
+	 * Returns the trial plugins whose hooks can inherit the owner's approvals.
+	 *
+	 * @param inputs the trial plugins
+	 * @return the copies of installed plugins and CAT's own plugin built from the project
+	 * @throws IOException if a trial plugin's manifest cannot be read
+	 */
+	private static List<ApprovalSource> approvalSources(List<TrialPluginInput> inputs) throws IOException
+	{
 		List<ApprovalSource> approvable = new ArrayList<>();
 		for (TrialPluginInput input : inputs)
 		{
 			if (input.installedId().isPresent())
-				approvable.add(new ApprovalSource(input, input.installedId().orElseThrow(), true));
+				approvable.add(new ApprovalSource(input, approvalId(input), true));
 			else if (PluginInfo.isCatRepository(PluginManifest.repository(input.path(), MANIFEST).orElse(null)))
-				approvable.add(new ApprovalSource(input, CAT_PLUGIN_ID, false));
+				approvable.add(new ApprovalSource(input, approvalId(input), false));
 		}
+		return approvable;
+	}
+
+	/**
+	 * Returns the ID of the owner's installation whose approvals a trial plugin inherits.
+	 *
+	 * @param input a copy of an installed plugin, or CAT's own plugin built from the project
+	 * @return the installation's native plugin and marketplace ID
+	 */
+	private static String approvalId(TrialPluginInput input)
+	{
+		return input.installedId().orElse(CAT_PLUGIN_ID);
+	}
+
+	/**
+	 * Asks the owner's Codex about the hooks of the installations whose approvals the trial plugins can inherit, unless
+	 * no answer could give them an approval.
+	 *
+	 * @param approvable  the trial plugins whose hooks can inherit approvals
+	 * @param hostHome    the host Codex home
+	 * @param project     the original project, as opened by the owner
+	 * @param scratch     the caller's writable temporary directory
+	 * @param executable  the native Codex executable name
+	 * @param policy      the authenticated parent policy
+	 * @param environment the launcher environment
+	 * @param confinement the sandbox selected by the caller, or empty for bubblewrap from the launcher environment on
+	 *                    Linux
+	 * @param scope       services for the native process
+	 * @return why each installation's approvals may not be copied, and the owner's listing if Codex was asked
+	 * @throws IOException if a protected source or native observation cannot be verified
+	 */
+	private static OwnerHooks readOwnerHooks(List<ApprovalSource> approvable, Path hostHome, Path project,
+		Path scratch, String executable, ParentPolicy policy, Map<String, String> environment,
+		Optional<CodexHookConfinement> confinement, HarnessRunnerScope scope) throws IOException
+	{
 		if (approvable.isEmpty())
-			return TrialHookEvidence.EMPTY;
-		Optional<CodexHookConfinement> sandbox = confinement.or(() -> linuxBubblewrap(environment));
-		if (sandbox.isEmpty())
-			return TrialHookEvidence.EMPTY;
+			return OwnerHooks.notAsked(Map.of());
+		Optional<CodexHookConfinement> selected = confinement.or(() -> linuxBubblewrap(environment));
+		if (selected.isEmpty())
+			return OwnerHooks.notAsked(sameCause(approvable, new CodexUnboundHooksCause.NoBubblewrap()));
+		CodexHookConfinement sandbox = selected.orElseThrow();
 		Path configuration = configuration(hostHome);
-		if (!policy.mayRead(configuration) || !Files.isRegularFile(configuration))
+		if (!policy.mayRead(configuration))
 		{
-			return TrialHookEvidence.EMPTY;
+			return OwnerHooks.notAsked(sameCause(approvable,
+				new CodexUnboundHooksCause.UnreadableConfiguration(configuration)));
 		}
-		try
+		if (Files.isRegularFile(configuration))
 		{
-			policy.requireTrusted(configuration);
-		}
-		catch (PolicyRefusal _)
-		{
-			// A mutable approval file provides no authority to inherit approvals.
-			return TrialHookEvidence.EMPTY;
+			try
+			{
+				policy.requireTrusted(configuration);
+			}
+			catch (PolicyRefusal _)
+			{
+				// A mutable approval file provides no authority to inherit approvals.
+				return OwnerHooks.notAsked(sameCause(approvable,
+					new CodexUnboundHooksCause.WritableConfiguration(configuration)));
+			}
 		}
 		Map<String, String> approvals = CodexConnectionConfiguration.configuredHookApprovals(configuration);
-		List<ApprovalSource> eligible = approvable.stream().filter(source -> approvals.keySet().stream().anyMatch(
-			key -> key.startsWith(source.originalId() + ":"))).toList();
+		HarnessExecutable nativeExecutable = sandbox.codex(executable, environment);
+		Map<String, CodexUnboundHooksCause> causes = new LinkedHashMap<>();
+		List<ApprovalSource> eligible = new ArrayList<>();
+		for (ApprovalSource source : approvable)
+		{
+			String id = source.originalId();
+			boolean hasApproval = approvals.keySet().stream().anyMatch(key -> key.startsWith(id + ":"));
+			if (hasApproval)
+				eligible.add(source);
+			else
+			{
+				causes.put(id, new CodexUnboundHooksCause.NoApproval(configuration, id, nativeExecutable.program(),
+					hostHome));
+			}
+		}
 		if (eligible.isEmpty())
-			return TrialHookEvidence.EMPTY;
-		HarnessExecutable nativeExecutable = sandbox.orElseThrow().codex(executable, environment);
-		Path launcher = sandbox.orElseThrow().launcher();
-		CodexHookInspection.requireReadableExecutables(policy, launcher, nativeExecutable.program());
+			return OwnerHooks.notAsked(causes);
+		OwnerListing listing = listOwnerHooks(eligible, approvals, sandbox, nativeExecutable, hostHome, project,
+			scratch, policy, environment, scope);
+		for (ApprovalSource source : eligible)
+		{
+			String id = source.originalId();
+			List<JsonNode> hooks = listing.records().entrySet().stream().
+				filter(record -> record.getKey().startsWith(id + ":")).
+				map(Map.Entry::getValue).
+				toList();
+			causes.put(id, new CodexUnboundHooksCause.ListedHooks(id, hooks, nativeExecutable.program(), hostHome));
+		}
+		return new OwnerHooks(causes, Optional.of(listing));
+	}
+
+	/**
+	 * Lists the hooks in the owner's Codex home, after verifying that the sandboxed commands of the owner's session
+	 * cannot write what Codex runs or reads for the answer.
+	 *
+	 * @param sources     the trial plugins whose owner installation has an approval
+	 * @param approvals   the owner's approved declaration hashes, by hook key
+	 * @param sandbox     the sandbox that confines Codex
+	 * @param codex       the Codex program to ask
+	 * @param hostHome    the host Codex home
+	 * @param project     the original project, as opened by the owner
+	 * @param scratch     the caller's writable temporary directory
+	 * @param policy      the authenticated parent policy
+	 * @param environment the launcher environment
+	 * @param scope       services for the native process
+	 * @return the listed hooks
+	 * @throws IOException if a protected source or native observation cannot be verified
+	 */
+	private static OwnerListing listOwnerHooks(List<ApprovalSource> sources, Map<String, String> approvals,
+		CodexHookConfinement sandbox, HarnessExecutable codex, Path hostHome, Path project, Path scratch,
+		ParentPolicy policy, Map<String, String> environment, HarnessRunnerScope scope) throws IOException
+	{
+		Path launcher = sandbox.launcher();
+		CodexHookInspection.requireReadableExecutables(policy, launcher, codex.program());
 		try
 		{
-			policy.requireTrustedProgram(nativeExecutable);
+			policy.requireTrustedProgram(codex);
 			policy.requireTrusted(launcher);
 			Map<String, List<Path>> sourceRoots = new LinkedHashMap<>();
 			List<Path> copied = new ArrayList<>();
-			for (ApprovalSource source : eligible)
+			for (ApprovalSource source : sources)
 			{
 				String id = source.originalId();
 				List<Path> roots = pluginRoots(hostHome, id);
@@ -2318,36 +2500,30 @@ public final class CodexRunner
 				sourceRoots.put(id, roots);
 				copied.addAll(roots);
 			}
-			Map<String, JsonNode> sourceRecords = CodexHookInspection.read(hostHome, project.toRealPath(), scratch,
-				sandbox.orElseThrow(), nativeExecutable, policy, List.of(), copied, environment, scope);
-			Map<String, JsonNode> trialRecords = CodexHookInspection.readTrial(isolatedHome, worktree.toRealPath(),
-				scratch, sandbox.orElseThrow(), nativeExecutable, policy, featureFlags(true), environment, scope);
-			List<CodexPluginHooks.Binding> matched = new ArrayList<>();
-			for (ApprovalSource source : eligible)
-			{
-				String declared = source.originalId();
-				String name = PluginManifest.name(source.input().path(), MANIFEST);
-				if (source.sameArtifact() && !declared.startsWith(name + "@"))
-					continue;
-				String trialId = name + "@" + name;
-				CodexPluginHooks.Installation original = new CodexPluginHooks.Installation(declared,
-					sourceRoots.get(declared));
-				CodexPluginHooks.Installation isolated = new CodexPluginHooks.Installation(trialId,
-					pluginRoots(isolatedHome, trialId));
-				if (source.sameArtifact())
-					matched.addAll(CodexPluginHooks.bind(sourceRecords, trialRecords, original, isolated, approvals));
-				else
-				{
-					matched.addAll(CodexPluginHooks.bindDeclarations(sourceRecords, trialRecords, original, isolated,
-						approvals));
-				}
-			}
-			return new TrialHookEvidence(matched, sourceRecords);
+			Map<String, JsonNode> records = CodexHookInspection.read(hostHome, project.toRealPath(), scratch, sandbox,
+				codex, policy, List.of(), copied, environment, scope);
+			return new OwnerListing(sources, sourceRoots, records, approvals, sandbox, codex);
 		}
 		catch (PolicyRefusal e)
 		{
 			throw new IOException("Codex could not verify a protected source for trial hook approval", e);
 		}
+	}
+
+	/**
+	 * Returns one cause for every installation whose approvals the trial plugins can inherit.
+	 *
+	 * @param approvable the trial plugins whose hooks can inherit approvals
+	 * @param cause      why none of them gets an approval
+	 * @return the cause by each installation's ID
+	 */
+	private static Map<String, CodexUnboundHooksCause> sameCause(List<ApprovalSource> approvable,
+		CodexUnboundHooksCause cause)
+	{
+		Map<String, CodexUnboundHooksCause> causes = new LinkedHashMap<>();
+		for (ApprovalSource source : approvable)
+			causes.put(source.originalId(), cause);
+		return causes;
 	}
 
 	/**
@@ -2376,25 +2552,63 @@ public final class CodexRunner
 	}
 
 	/**
+	 * The owner's side of an approval inspection.
+	 *
+	 * @param causes  why each installation's approvals may not be copied, by its ID
+	 * @param listing what Codex listed, or empty if Codex was not asked
+	 */
+	private record OwnerHooks(Map<String, CodexUnboundHooksCause> causes, Optional<OwnerListing> listing)
+	{
+		/**
+		 * Returns the result of an inspection that did not ask Codex.
+		 *
+		 * @param causes why each installation's approvals are not copied, by its ID
+		 * @return the result
+		 */
+		private static OwnerHooks notAsked(Map<String, CodexUnboundHooksCause> causes)
+		{
+			return new OwnerHooks(causes, Optional.empty());
+		}
+	}
+
+	/**
+	 * The hooks that the owner's Codex listed, with what is needed to bind the trial hooks to the owner's approvals.
+	 *
+	 * @param sources   the trial plugins whose owner installation has an approval
+	 * @param roots     each such installation's cache roots, by its ID
+	 * @param records   the native records from the owner's Codex home
+	 * @param approvals the owner's approved declaration hashes, by hook key
+	 * @param sandbox   the sandbox that confines Codex
+	 * @param codex     the Codex program that was asked
+	 */
+	private record OwnerListing(List<ApprovalSource> sources, Map<String, List<Path>> roots,
+		Map<String, JsonNode> records, Map<String, String> approvals, CodexHookConfinement sandbox,
+		HarnessExecutable codex)
+	{
+	}
+
+	/**
 	 * Native observations and the approvals that bind their exact hook keys.
 	 *
 	 * @param bindings the exact original and isolated bindings
 	 * @param original the native records from the original installation
+	 * @param causes   why an installation's approvals may be missing from {@code bindings}, by its ID
 	 */
-	record TrialHookEvidence(List<CodexPluginHooks.Binding> bindings, Map<String, JsonNode> original)
+	record TrialHookEvidence(List<CodexPluginHooks.Binding> bindings, Map<String, JsonNode> original,
+		Map<String, CodexUnboundHooksCause> causes)
 	{
-		private static final TrialHookEvidence EMPTY = new TrialHookEvidence(List.of(), Map.of());
-
 		/**
 		 * Creates one native observation.
 		 *
 		 * @param bindings the approved pairs
 		 * @param original the original native records
+		 * @param causes   why an installation's approvals may be missing, by its ID
 		 */
 		TrialHookEvidence
 		{
 			bindings = List.copyOf(bindings);
 			original = Map.copyOf(original);
+			causes = Map.copyOf(causes);
 		}
 	}
 

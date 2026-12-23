@@ -8,6 +8,7 @@ import com.holdmyspot.cat.codex.runner.CodexRunner;
 import com.holdmyspot.cat.codex.runner.CodexStartupHookComparison;
 import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.ShellQuoting;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
@@ -64,6 +65,8 @@ public final class CodexProjectBuiltCatHooksTest
 {
 	private static final String CAT_REPOSITORY = "https://github.com/holdmyspot-com/cat";
 	private static final String CAT_ID = "cat@cat";
+	private static final String RESUMED_SENTENCE =
+		"A resumed session keeps the approvals that its start copied, so start a new session afterwards.";
 	private static final String INSTALLED_ARTIFACT = "sha256:" + "d".repeat(64);
 	private static final String BUILT_ARTIFACT = "sha256:" + "e".repeat(64);
 	private static final String CODEX_HOME = "CODEX_HOME";
@@ -279,37 +282,37 @@ public final class CodexProjectBuiltCatHooksTest
 	/**
 	 * Returns the ways in which the user's Codex trusts none of CAT's hooks.
 	 *
-	 * @return the status that Codex lists for each hook of the user's installed CAT, and whether the user's
-	 *   configuration holds approvals of them
+	 * @return the status that Codex lists for each hook of the user's installed CAT, and how the notice names those
+	 *   statuses
 	 */
 	@DataProvider
-	public static Object[][] distrustedApprovals()
+	public static Object[][] distrustedStatuses()
 	{
 		return new Object[][]
 		{
-			{"modified", true},
-			{"untrusted", true},
-			{"untrusted", false}
+			{List.of("modified", "modified", "modified"), "modified"},
+			{List.of("untrusted", "untrusted", "untrusted"), "untrusted"},
+			{List.of("untrusted", "modified", "untrusted"), "modified and untrusted"}
 		};
 	}
 
 	/**
 	 * A launch that binds no approval for a CAT plugin that has hooks tells the person who started it, in one line, that
-	 * the hooks do not run, why, and what to do, without quoting the configuration's hashes.
+	 * the hooks do not run, which statuses their Codex reported, and which command, run with which Codex home, approves
+	 * them, without quoting the configuration's hashes.
 	 *
-	 * @param status   the status that the user's Codex lists for each of CAT's hooks
-	 * @param approved whether the user's configuration holds approvals of the hooks
+	 * @param statuses the status that the user's Codex lists for each of CAT's hooks
+	 * @param named    how the notice names the statuses
 	 * @throws IOException if the fixture cannot be written or the hooks cannot be bound
 	 */
-	@Test(dataProvider = "distrustedApprovals")
-	public void warnsWhenNoCatHookIsBound(String status, boolean approved) throws IOException
+	@Test(dataProvider = "distrustedStatuses")
+	public void warnsWhenNoCatHookIsBound(List<String> statuses, String named) throws IOException
 	{
 		try (Fixture fixture = new Fixture(CAT_REPOSITORY, Confinement.BUBBLEWRAP))
 		{
 			fixture.declareHooks();
-			fixture.listOwnerHooksAs(status, HOOKS);
-			if (!approved)
-				fixture.removeOwnerApprovals();
+			for (int i = 0; i < HOOKS.size(); ++i)
+				fixture.listOwnerHooksAs(statuses.get(i), List.of(HOOKS.get(i)));
 
 			List<String> notices = fixture.bindAtLaunch(fixture.bin);
 
@@ -317,10 +320,239 @@ public final class CodexProjectBuiltCatHooksTest
 			requireThat(notices.getFirst(), "notice").
 				contains("copied no approval of CAT's hooks into the session's Codex home").
 				contains("CAT's hooks do not run in this session").
-				contains("modified or untrusted, as after a CAT update").
-				contains("run `codex` in your own Codex home, open `/hooks` and approve CAT's hooks").
+				contains("Codex reports them as " + named + ".").
+				contains("run `" + fixture.approvalCommand() + "`, open `/hooks` and approve CAT's hooks").
 				doesNotContain("sha256");
 			requireThat(fixture.trialHookState().isEmpty(), "trialApprovals").isTrue();
+		}
+	}
+
+	/**
+	 * The command that the notice gives reaches the same Codex home and program when their paths hold spaces and
+	 * quotes.
+	 *
+	 * @throws IOException if the fixture cannot be written or the hooks cannot be bound
+	 */
+	@Test
+	public void quotesPathsInApprovalCommand() throws IOException
+	{
+		try (Fixture fixture = new Fixture(CAT_REPOSITORY, Confinement.BUBBLEWRAP, null, "owner's tools"))
+		{
+			fixture.declareHooks();
+			fixture.listOwnerHooksAs("modified", HOOKS);
+
+			List<String> notices = fixture.bindAtLaunch(fixture.bin);
+
+			String folder = fixture.root + "/owner'\"'\"'s tools";
+			requireThat(notices.size(), "notices.size()").withContext(notices, "notices").isEqualTo(1);
+			requireThat(notices.getFirst(), "notice").
+				contains("run `CODEX_HOME='" + folder + "/host' '" + folder + "/bin/codex'`");
+		}
+	}
+
+	/**
+	 * A launch whose user's Codex lists none of CAT's hooks says so, without naming a status that Codex did not report.
+	 *
+	 * @throws IOException if the fixture cannot be written or the hooks cannot be bound
+	 */
+	@Test
+	public void warnsWhenNoCatHookIsListed() throws IOException
+	{
+		try (Fixture fixture = new Fixture(CAT_REPOSITORY, Confinement.BUBBLEWRAP))
+		{
+			fixture.declareHooks();
+			fixture.unlistOwnerHooks();
+
+			List<String> notices = fixture.bindAtLaunch(fixture.bin);
+
+			requireThat(notices.size(), "notices.size()").withContext(notices, "notices").isEqualTo(1);
+			requireThat(notices.getFirst(), "notice").
+				contains("Codex lists no hook of cat@cat").
+				contains("run `" + fixture.approvalCommand() + "`, open `/hooks`").
+				doesNotContain("modified").
+				doesNotContain("untrusted");
+		}
+	}
+
+	/**
+	 * A launch whose user's Codex lists hashes that leave out the plugin's files says that the runner cannot copy an
+	 * approval of them, instead of asking the user to approve them.
+	 *
+	 * @throws IOException if the fixture cannot be written or the hooks cannot be bound
+	 */
+	@Test
+	public void warnsThatHashesLackPluginFiles() throws IOException
+	{
+		try (Fixture fixture = new Fixture(CAT_REPOSITORY, Confinement.BUBBLEWRAP))
+		{
+			fixture.declareHooks();
+			fixture.listHashesWithoutPluginFiles();
+
+			List<String> notices = fixture.bindAtLaunch(fixture.bin);
+
+			requireThat(notices.size(), "notices.size()").withContext(notices, "notices").isEqualTo(1);
+			requireThat(notices.getFirst(), "notice").
+				contains("Codex reports them as trusted, with hashes that do not include the plugin's files").
+				contains("`" + fixture.approvalCommand() + "`").
+				doesNotContain("approve CAT's hooks").
+				doesNotContain("sha256");
+		}
+	}
+
+	/**
+	 * A launch that binds nothing although the user's Codex reports CAT's hooks as trusted says both, instead of asking
+	 * the user to approve hooks that are approved.
+	 *
+	 * @throws IOException if the fixture cannot be written or the hooks cannot be bound
+	 */
+	@Test
+	public void warnsThatTrustedHooksAreNotCopied() throws IOException
+	{
+		try (Fixture fixture = new Fixture(CAT_REPOSITORY, Confinement.BUBBLEWRAP, "sha256:" + "0".repeat(64)))
+		{
+			fixture.declareHooks();
+			fixture.listOwnerHooksAs("trusted", HOOKS);
+
+			List<String> notices = fixture.bindAtLaunch(fixture.bin);
+
+			requireThat(notices.size(), "notices.size()").withContext(notices, "notices").isEqualTo(1);
+			requireThat(notices.getFirst(), "notice").
+				contains("Codex reports them as trusted, yet this session has no approval of them").
+				contains("`" + fixture.approvalCommand() + "`").
+				doesNotContain("/hooks").
+				doesNotContain("sha256");
+		}
+	}
+
+	/**
+	 * A launch whose user's Codex lists CAT's hooks with a blank trust status says that there is none, instead of
+	 * naming a status.
+	 *
+	 * @throws IOException if the fixture cannot be written or the hooks cannot be bound
+	 */
+	@Test
+	public void warnsThatHooksHaveNoTrustStatus() throws IOException
+	{
+		try (Fixture fixture = new Fixture(CAT_REPOSITORY, Confinement.BUBBLEWRAP))
+		{
+			fixture.declareHooks();
+			fixture.listOwnerHooksAs("", HOOKS);
+
+			List<String> notices = fixture.bindAtLaunch(fixture.bin);
+
+			requireThat(notices.size(), "notices.size()").withContext(notices, "notices").isEqualTo(1);
+			String command = fixture.approvalCommand();
+			requireThat(notices.getFirst(), "notice").
+				contains("Codex lists them without a trust status.").
+				contains("run `" + command + "`");
+			// The command holds paths, whose names are not statuses that the notice reports
+			requireThat(notices.getFirst().replace(command, ""), "noticeWithoutCommand").
+				doesNotContain("modified").
+				doesNotContain("untrusted").
+				doesNotContain("trusted");
+		}
+	}
+
+	/**
+	 * A launch whose user's Codex lists hashes that leave out the plugin's files, with a blank trust status, reports the
+	 * hashes without naming a status.
+	 *
+	 * @throws IOException if the fixture cannot be written or the hooks cannot be bound
+	 */
+	@Test
+	public void warnsThatHashesLackFilesAndStatus() throws IOException
+	{
+		try (Fixture fixture = new Fixture(CAT_REPOSITORY, Confinement.BUBBLEWRAP))
+		{
+			fixture.declareHooks();
+			fixture.listOwnerHooksAs("", HOOKS);
+			fixture.listHashesWithoutPluginFiles();
+
+			List<String> notices = fixture.bindAtLaunch(fixture.bin);
+
+			requireThat(notices.size(), "notices.size()").withContext(notices, "notices").isEqualTo(1);
+			String command = fixture.approvalCommand();
+			requireThat(notices.getFirst(), "notice").
+				contains("Codex lists them with hashes that do not include the plugin's files").
+				contains("run `" + command + "`");
+			// The command holds paths, whose names are not statuses that the notice reports
+			requireThat(notices.getFirst().replace(command, ""), "noticeWithoutCommand").
+				doesNotContain("modified").
+				doesNotContain("untrusted").
+				doesNotContain("trusted");
+		}
+	}
+
+	/**
+	 * A launch whose user's configuration holds no approval of CAT's hooks, so that the runner does not ask Codex about
+	 * them, says what it found instead of a status.
+	 *
+	 * @throws IOException if the fixture cannot be written or the hooks cannot be bound
+	 */
+	@Test
+	public void warnsThatNoApprovalIsRecorded() throws IOException
+	{
+		try (Fixture fixture = new Fixture(CAT_REPOSITORY, Confinement.BUBBLEWRAP))
+		{
+			fixture.declareHooks();
+			fixture.removeOwnerApprovals();
+
+			List<String> notices = fixture.bindAtLaunch(fixture.bin);
+
+			requireThat(notices.size(), "notices.size()").withContext(notices, "notices").isEqualTo(1);
+			requireThat(notices.getFirst(), "notice").
+				contains("did not ask Codex").
+				contains("no approval of a hook of cat@cat that it can copy in " + fixture.host.resolve("config.toml")).
+				contains("run `" + fixture.approvalCommand() + "`, open `/hooks` and approve CAT's hooks").
+				doesNotContain("modified").
+				doesNotContain("untrusted");
+		}
+	}
+
+	/**
+	 * A launch whose session may not read the user's configuration says so, and asks for no approval, which would
+	 * change nothing.
+	 *
+	 * @throws IOException if the fixture cannot be written or the hooks cannot be bound
+	 */
+	@Test
+	public void warnsThatConfigurationIsUnreadable() throws IOException
+	{
+		try (Fixture fixture = new Fixture(CAT_REPOSITORY, Confinement.BUBBLEWRAP))
+		{
+			fixture.declareHooks();
+			Path configuration = fixture.host.resolve("config.toml");
+
+			List<String> notices = fixture.bindAtLaunch(fixture.bin, fixture.policy(List.of(fixture.comparison),
+				List.of(configuration)));
+
+			requireThat(notices.size(), "notices.size()").withContext(notices, "notices").isEqualTo(1);
+			requireThat(notices.getFirst(), "notice").
+				contains("this session may not read " + configuration).
+				doesNotContain("/hooks");
+		}
+	}
+
+	/**
+	 * A launch from a session whose commands may write the user's configuration says so, and asks for no approval,
+	 * which would change nothing.
+	 *
+	 * @throws IOException if the fixture cannot be written or the hooks cannot be bound
+	 */
+	@Test
+	public void warnsThatConfigurationIsWritable() throws IOException
+	{
+		try (Fixture fixture = new Fixture(CAT_REPOSITORY, Confinement.BUBBLEWRAP))
+		{
+			fixture.declareHooks();
+
+			List<String> notices = fixture.bindAtLaunch(fixture.bin, fixture.policy(List.of(fixture.comparison,
+				fixture.host), List.of()));
+
+			requireThat(notices.size(), "notices.size()").withContext(notices, "notices").isEqualTo(1);
+			requireThat(notices.getFirst(), "notice").
+				contains("this session's commands may write " + fixture.host.resolve("config.toml")).
+				doesNotContain("/hooks");
 		}
 	}
 
@@ -419,8 +651,64 @@ public final class CodexProjectBuiltCatHooksTest
 			requireThat(notices.size(), "notices.size()").withContext(notices, "notices").isEqualTo(1);
 			requireThat(notices.getFirst(), "notice").
 				contains("CAT's hooks do not run in this session").
-				contains("start a new session").
+				contains("Codex reports them as modified.").
+				contains("run `" + fixture.approvalCommand() + "`, open `/hooks` and approve CAT's hooks").
+				contains(RESUMED_SENTENCE).
 				doesNotContain("sha256");
+		}
+	}
+
+	/**
+	 * A resumed launch reports the status that the user's Codex lists at the resume, which may differ from the one at
+	 * the start.
+	 *
+	 * @throws IOException if the fixture cannot be written or the hooks cannot be resumed
+	 */
+	@Test
+	public void reportsStatusAtResume() throws IOException
+	{
+		try (Fixture fixture = new Fixture(CAT_REPOSITORY, Confinement.BUBBLEWRAP))
+		{
+			fixture.declareHooks();
+			fixture.listOwnerHooksAs("modified", HOOKS);
+			fixture.bindAtLaunch(fixture.bin);
+			fixture.listOwnerHooksAs("trusted", HOOKS);
+
+			List<String> notices = fixture.bindAtResume();
+
+			requireThat(notices.size(), "notices.size()").withContext(notices, "notices").isEqualTo(1);
+			requireThat(notices.getFirst(), "notice").
+				contains("Codex reports them as trusted, yet this session has no approval of them").
+				contains(RESUMED_SENTENCE).
+				doesNotContain("modified");
+		}
+	}
+
+	/**
+	 * A resumed launch that fails to list the user's hooks still resumes, and says that the hooks do not run without
+	 * repeating what Codex wrote about the failure, which may quote the user's configuration.
+	 *
+	 * @throws IOException if the fixture cannot be written or the hooks cannot be resumed
+	 */
+	@Test
+	public void resumesWhenHookListingFails() throws IOException
+	{
+		try (Fixture fixture = new Fixture(CAT_REPOSITORY, Confinement.BUBBLEWRAP))
+		{
+			fixture.declareHooks();
+			fixture.listOwnerHooksAs("modified", HOOKS);
+			fixture.bindAtLaunch(fixture.bin);
+			fixture.failHookListing("invalid line in config.toml: private_setting = 1");
+
+			List<String> notices = fixture.bindAtResume();
+
+			requireThat(notices.size(), "notices.size()").withContext(notices, "notices").isEqualTo(1);
+			requireThat(notices.getFirst(), "notice").
+				contains("CAT's hooks do not run in this session").
+				contains("could not ask Codex about your approvals").
+				contains(RESUMED_SENTENCE).
+				doesNotContain("private_setting").
+				doesNotContain("modified");
 		}
 	}
 
@@ -539,6 +827,12 @@ public final class CodexProjectBuiltCatHooksTest
 		private final AbstractHarnessRunnerScope scope;
 
 		private volatile boolean secretListed;
+		private volatile boolean ownerHooksUnlisted;
+		private volatile boolean hashesLackPluginFiles;
+		/**
+		 * The message of the error with which Codex answers a hook listing, or {@code null} to list the hooks.
+		 */
+		private volatile String listingError;
 		/**
 		 * The status that the user's Codex lists for a hook, by the event's name in the hook key, in place of the one
 		 * that follows from the home's approvals.
@@ -560,13 +854,30 @@ public final class CodexProjectBuiltCatHooksTest
 		/**
 		 * Creates the fixture.
 		 *
+		 * @param repository    the {@code repository} in the project-built plugin's manifest
+		 * @param confinement   the sandbox that confines Codex
+		 * @param ownerApproves the hash that the owner approved for each of CAT's hooks, or {@code null} for the
+		 *                      hooks' declaration hashes
+		 * @throws IOException if the fixture cannot be written
+		 */
+		private Fixture(String repository, Confinement confinement, String ownerApproves) throws IOException
+		{
+			this(repository, confinement, ownerApproves, "");
+		}
+
+		/**
+		 * Creates the fixture.
+		 *
 		 * @param repository   the {@code repository} in the project-built plugin's manifest
 		 * @param confinement  the sandbox that confines Codex
 		 * @param ownerApproves the hash that the owner approved for each of CAT's hooks, or {@code null} for the
 		 *                     hooks' declaration hashes
+		 * @param ownerFolder  the folder below the fixture's root that holds the owner's Codex home and the programs,
+		 *                     or an empty string for the root itself
 		 * @throws IOException if the fixture cannot be written
 		 */
-		private Fixture(String repository, Confinement confinement, String ownerApproves) throws IOException
+		private Fixture(String repository, Confinement confinement, String ownerApproves, String ownerFolder)
+			throws IOException
 		{
 			if (confinement == Confinement.BUBBLEWRAP && !Platform.current().isLinux())
 				throw new SkipException("Bubblewrap runs only on Linux");
@@ -578,7 +889,8 @@ public final class CodexProjectBuiltCatHooksTest
 				root = cleanup.add(Files.createTempDirectory(build.temporaryDirectory(), "built-cat-hooks-")).
 					toRealPath();
 			}
-			host = Files.createDirectories(root.resolve("host"));
+			Path owner = Files.createDirectories(root.resolve(ownerFolder));
+			host = Files.createDirectories(owner.resolve("host"));
 			Files.writeString(host.resolve("installation_id"), "00000000-0000-0000-0000-000000000000");
 			Files.createDirectory(host.resolve(".tmp"));
 			StringBuilder approvals = new StringBuilder(512).append("[plugins.\"cat@cat\"]\nenabled = true\n");
@@ -600,7 +912,7 @@ public final class CodexProjectBuiltCatHooksTest
 			Files.writeString(trialHome.resolve("config.toml"), "[plugins.\"cat@cat\"]\nenabled = true\n");
 			trialRoot = plugin(trialHome.resolve("plugins/cache/cat/cat/1.0+built"), repository);
 			built = plugin(root.resolve("built"), repository);
-			bin = Files.createDirectory(root.resolve("bin"));
+			bin = Files.createDirectory(owner.resolve("bin"));
 			for (String program : List.of("bwrap", "codex"))
 			{
 				Path file = Files.createFile(bin.resolve(program));
@@ -758,8 +1070,20 @@ public final class CodexProjectBuiltCatHooksTest
 					case "initialize" -> server.get().emit("{\"id\":" + id + ",\"result\":{\"userAgent\":" +
 						"\"codex/0.171.0\",\"codexHome\":" + json.writeValueAsString(home.toString()) +
 						",\"platformFamily\":\"unix\",\"platformOs\":\"linux\"}}");
-					case "hooks/list" -> server.get().emit("{\"id\":" + id + ",\"result\":" +
-						hooks(home, request.path("params").path("cwds").path(0).asString()) + "}");
+					case "hooks/list" ->
+					{
+						String error = listingError;
+						if (error == null)
+						{
+							server.get().emit("{\"id\":" + id + ",\"result\":" +
+								hooks(home, request.path("params").path("cwds").path(0).asString()) + "}");
+						}
+						else
+						{
+							server.get().emit("{\"id\":" + id + ",\"error\":{\"code\":-32603,\"message\":" +
+								json.writeValueAsString(error) + "}}");
+						}
+					}
 					default ->
 					{
 					}
@@ -802,13 +1126,20 @@ public final class CodexProjectBuiltCatHooksTest
 				if (hook.declaration().equals(state.path(hook.key(CAT_ID)).path("trusted_hash").asString("")))
 					trust = "trusted";
 				if (artifact.equals(INSTALLED_ARTIFACT))
+				{
+					if (ownerHooksUnlisted)
+						continue;
 					trust = ownerStatuses.getOrDefault(hook.keyEvent(), trust);
+				}
+				String currentHash = hook.declaration() + "/" + artifact;
+				if (hashesLackPluginFiles)
+					currentHash = hook.declaration();
 				hooks.addObject().put("key", hook.key(CAT_ID)).put("eventName", hook.event()).
 					put("handlerType", "command").put("command", "\"$PLUGIN_ROOT/hooks/" + hook.script() + "\"").
 					put("async", false).putNull("matcher").put("timeoutSec", 600).
 					put("sourcePath", pluginRoot.resolve("hooks/hooks.json").toString()).put("source", "plugin").
 					put("pluginId", CAT_ID).put("displayOrder", order).put("enabled", true).put("isManaged", false).
-					put("currentHash", hook.declaration() + "/" + artifact).put("trustStatus", trust);
+					put("currentHash", currentHash).put("trustStatus", trust);
 			}
 			directory.putArray("warnings");
 			directory.putArray("errors");
@@ -871,6 +1202,44 @@ public final class CodexProjectBuiltCatHooksTest
 		}
 
 		/**
+		 * Has the user's Codex list none of CAT's installed hooks.
+		 */
+		private void unlistOwnerHooks()
+		{
+			ownerHooksUnlisted = true;
+		}
+
+		/**
+		 * Has Codex list each hook's hash without its plugin's artifact hash.
+		 */
+		private void listHashesWithoutPluginFiles()
+		{
+			hashesLackPluginFiles = true;
+		}
+
+		/**
+		 * Has Codex answer every later hook listing with an error.
+		 *
+		 * @param message the error's message
+		 */
+		private void failHookListing(String message)
+		{
+			listingError = message;
+		}
+
+		/**
+		 * Returns the command that starts the fixture's Codex in the user's Codex home, as a POSIX shell reads it.
+		 *
+		 * @return the command
+		 * @throws IOException if the program's real path cannot be read
+		 */
+		private String approvalCommand() throws IOException
+		{
+			return "CODEX_HOME=" + ShellQuoting.posix(host.toString()) + " " +
+				ShellQuoting.posix(bin.resolve("codex").toRealPath().toString());
+		}
+
+		/**
 		 * Removes every hook approval from the user's configuration.
 		 *
 		 * @throws IOException if the configuration cannot be written
@@ -889,9 +1258,22 @@ public final class CodexProjectBuiltCatHooksTest
 		 */
 		private List<String> bindAtLaunch(Path tools) throws IOException
 		{
+			return bindAtLaunch(tools, policy());
+		}
+
+		/**
+		 * Binds the project-built plugin's hooks as a launch from a session with a given policy does.
+		 *
+		 * @param tools  the folder that is the launcher's {@code PATH}
+		 * @param policy the policy of the session that launches
+		 * @return the lines that the launch tells the person who started it
+		 * @throws IOException if the hooks cannot be bound
+		 */
+		private List<String> bindAtLaunch(Path tools, ParentPolicy policy) throws IOException
+		{
 			StringWriter notices = new StringWriter();
 			Map<String, String> bound = CodexRunner.copyBoundTrialHooks(List.of(new TrialPluginInput(built,
-				Optional.empty())), host, trialHome, project, trial, trialHome, "codex", policy(),
+				Optional.empty())), host, trialHome, project, trial, trialHome, "codex", policy,
 				Map.of("PATH", tools.toString()), scope, new PrintWriter(notices, true));
 			if (!bound.isEmpty())
 				CodexPluginHooks.saveBindings(json, hookBindings(), bound);
@@ -908,7 +1290,8 @@ public final class CodexProjectBuiltCatHooksTest
 		{
 			StringWriter notices = new StringWriter();
 			CodexRunner.resumeBoundTrialHooks(List.of(new TrialPluginInput(built, Optional.empty())), hookBindings(),
-				trialHome, false, Map.of("PATH", bin.toString()), json, new PrintWriter(notices, true));
+				host, trialHome, project, trialHome, "codex", false, policy(), Map.of("PATH", bin.toString()), scope,
+				new PrintWriter(notices, true));
 			return notices.toString().lines().toList();
 		}
 
@@ -929,8 +1312,21 @@ public final class CodexProjectBuiltCatHooksTest
 		 */
 		private ParentPolicy policy()
 		{
-			return new ParentPolicy(true, List.of(comparison), List.of(), List.of(secret), List.of(), HostAccess.NONE,
-				false, List.of());
+			return policy(List.of(comparison), List.of());
+		}
+
+		/**
+		 * Returns a policy of a sandboxed session that may not read the user's login.
+		 *
+		 * @param writable   the folders that the session may write
+		 * @param unreadable the files that the session may not read besides the login
+		 * @return the policy
+		 */
+		private ParentPolicy policy(List<Path> writable, List<Path> unreadable)
+		{
+			List<Path> denied = new ArrayList<>(unreadable);
+			denied.add(secret);
+			return new ParentPolicy(true, writable, List.of(), denied, List.of(), HostAccess.NONE, false, List.of());
 		}
 
 		/**

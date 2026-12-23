@@ -265,6 +265,18 @@ public final class CodexPluginHooks
 	}
 
 	/**
+	 * Indicates whether a native hook hash covers the plugin's files, as it must for the runner to copy an approval of
+	 * the hook.
+	 *
+	 * @param nativeHash the {@code currentHash} that Codex lists for a hook
+	 * @return {@code true} if the hash holds the declaration hash and the plugin's artifact hash
+	 */
+	static boolean coversPluginFiles(String nativeHash)
+	{
+		return PLUGIN_HASH.matcher(nativeHash).matches();
+	}
+
+	/**
 	 * Extracts the component stored by Codex as the configured approval.
 	 *
 	 * @param nativeHash the validated composite plugin hook hash
