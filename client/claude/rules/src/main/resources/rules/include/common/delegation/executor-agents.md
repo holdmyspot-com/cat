@@ -18,7 +18,8 @@ case below and then the questions select the tier; the table names what Claude C
 Decide this case before the questions, for each segment's contract alone. A segment selects `executor-low`, and you do
 not answer the questions, when both of these hold:
 
-- everything that it writes or changes is rule text, which is the text of a rule file that instructs an agent;
+- everything that it writes or changes is rule text, which is the text of a rule file that instructs an agent; a skill, an
+	agent definition and a document are not rule files, even when they instruct an agent;
 - its contract gives the place of each edit and every point that the new text must state.
 
 Answer the questions for every other segment, such as a code rename, a signature change or a new option with its tests.
