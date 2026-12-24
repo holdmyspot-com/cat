@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.WritablePathEntries.Writable;
 import com.holdmyspot.cat.common.installer.activation.CommandResult;
 import com.holdmyspot.cat.common.installer.activation.HarnessCommand;
 import com.holdmyspot.cat.common.installer.activation.HarnessIntegration;
+import com.holdmyspot.cat.common.installer.engine.internal.FailureText;
 import com.holdmyspot.cat.common.installer.trust.TrustException;
 import com.holdmyspot.cat.common.installer.trust.TrustException.Reason;
 import com.holdmyspot.cat.common.release.EntryCommand;
@@ -18,6 +19,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.StringJoiner;
 
@@ -32,6 +34,9 @@ import java.util.StringJoiner;
  * recorded program is gone does install take the first program of the harness from the search path instead, as a first
  * install does, and record it; it then warns when the program lies in a folder that a harness's sandbox lets its
  * commands write, because a command of that sandbox may have planted it.
+ * <p>
+ * For a harness whose integration asks for it, a later install that reuses the recorded program warns when the first
+ * program of the harness on the search path is another file, so that the user learns that CAT does not use it.
  */
 public final class HarnessProgram
 {
@@ -236,6 +241,57 @@ public final class HarnessProgram
 		return discover(platform, integration, home, environment, cliFactory, "The " + integration.productName() +
 			" program " + recorded.command().getLast() + " that install recorded no longer exists or is not " +
 			"executable, and install found no other: ");
+	}
+
+	/**
+	 * Returns the warning that install adds, for a harness whose integration asks for it, when the first program of the
+	 * harness on the installer's search path is not the recorded program that install runs. Two paths name the same
+	 * program when they resolve to the same file, as a link and its target do. Neither program is run.
+	 *
+	 * @param recorded     the recorded program that install runs
+	 * @param platform     the platform that the program and the installer run on
+	 * @param policyFile   the policy that records the program, which the user deletes to have another one recorded
+	 * @param integration  the harness's integration
+	 * @param environment  the install process's environment variables, which hold the search path
+	 * @param entryCommand names the CAT entry command that the user runs to have another program recorded
+	 * @return the warning, which names both programs and says how to change the recorded one, or says that the two
+	 *   could not be compared and why; empty when the integration asks for no warning, when the search path holds no
+	 *   program of the harness, or when it names the recorded program
+	 * @throws NullPointerException if any of the arguments are null
+	 */
+	public static Optional<String> otherProgramWarning(HarnessCommand recorded, Platform platform, Path policyFile,
+		HarnessIntegration integration, Map<String, String> environment, EntryCommand entryCommand)
+	{
+		requireThat(recorded, "recorded").isNotNull();
+		requireThat(platform, "platform").isNotNull();
+		requireThat(policyFile, "policyFile").isNotNull();
+		requireThat(integration, "integration").isNotNull();
+		requireThat(environment, "environment").isNotNull();
+		requireThat(entryCommand, "entryCommand").isNotNull();
+		if (!integration.warnsOfOtherProgramOnPath())
+			return Optional.empty();
+		String name = integration.programName();
+		Optional<Path> found = new ExecutableDiscovery(platform).findOnSearchPath(name, environment);
+		if (found.isEmpty())
+			return Optional.empty();
+		Path other = found.get();
+		// On Windows a .cmd program follows the cmd.exe prefix that runs it
+		Path program = Path.of(recorded.command().getLast());
+		String recordedProgram = "CAT uses " + program + ", the " + integration.productName() + " program that " +
+			"install recorded";
+		try
+		{
+			if (Files.isSameFile(program, other))
+				return Optional.empty();
+		}
+		catch (IOException e)
+		{
+			return Optional.of(recordedProgram + ", but could not check whether " + other + ", the first " + name +
+				" on the installer's PATH, is the same program: " + sentence(FailureText.describe(e)));
+		}
+		return Optional.of("The first " + name + " on the installer's PATH is " + other + ", but " +
+			recordedProgram + ". To change the program that CAT uses, " +
+			Locations.startOver(entryCommand, integration.harness(), policyFile) + ".");
 	}
 
 	/**

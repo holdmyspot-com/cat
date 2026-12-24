@@ -182,6 +182,11 @@ public final class RecordingIntegration implements HarnessIntegration
 	private Optional<String> hookTrustNotice = Optional.empty();
 
 	/**
+	 * Whether install warns when the search path names another program than the recorded one.
+	 */
+	private boolean warnsOfOtherProgram;
+
+	/**
 	 * Creates an integration of {@code harness-a} whose calls all succeed.
 	 */
 	public RecordingIntegration()
@@ -464,6 +469,17 @@ public final class RecordingIntegration implements HarnessIntegration
 	}
 
 	/**
+	 * Makes install warn when the search path names another program than the recorded one, as it does for Codex.
+	 *
+	 * @return this integration
+	 */
+	public RecordingIntegration warningOfOtherProgram()
+	{
+		this.warnsOfOtherProgram = true;
+		return this;
+	}
+
+	/**
 	 * Returns the {@code keepData} argument of each unregistration.
 	 *
 	 * @return the arguments, in call order
@@ -704,6 +720,12 @@ public final class RecordingIntegration implements HarnessIntegration
 		record("requireIdentity", "exit status " + version.exitCode());
 		if (version.exitCode() != 0)
 			throw new IOException(programName() + " --version failed with exit status " + version.exitCode());
+	}
+
+	@Override
+	public boolean warnsOfOtherProgramOnPath()
+	{
+		return warnsOfOtherProgram;
 	}
 
 	@Override

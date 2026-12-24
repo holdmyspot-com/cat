@@ -13,11 +13,13 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.StringJoiner;
 
 /**
- * Finds a harness's command-line program on the user's search path for a first install to record.
+ * Finds a harness's command-line program on the user's search path, for a first install to record or for a later
+ * install to compare with the recorded one.
  * <p>
  * Discovery takes the first program that the search path names, in whichever folder it lies: the user set up that
  * search path, and the program it names is the one the user runs. The recorded search path keeps the absolute entries
@@ -93,6 +95,32 @@ public final class ExecutableDiscovery
 		}
 		command.add(found.toString());
 		return new HarnessCommand(command, recorded);
+	}
+
+	/**
+	 * Finds the program that {@link #find} would record, without recording or running it.
+	 *
+	 * @param program     the program's name, without a Windows extension
+	 * @param environment the environment variables that hold the search path
+	 * @return the absolute path at which the program was found, without a command prefix and with its links
+	 *   unresolved; empty when the search path holds no program of that name
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code program} is blank
+	 */
+	Optional<Path> findOnSearchPath(String program, Map<String, String> environment)
+	{
+		requireThat(program, "program").isNotBlank();
+		requireThat(environment, "environment").isNotNull();
+		Map<String, String> lookup = platform.environment(environment);
+		String searchPath = recordedSearchPath(lookup.getOrDefault("PATH", ""));
+		try
+		{
+			return Optional.of(findProgram(program, lookup, searchPath));
+		}
+		catch (ProgramNotFoundException _)
+		{
+			return Optional.empty();
+		}
 	}
 
 	/**

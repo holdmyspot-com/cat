@@ -262,6 +262,12 @@ public final class CodexIntegration implements HarnessIntegration
 		return "codex";
 	}
 
+	@Override
+	public boolean warnsOfOtherProgramOnPath()
+	{
+		return true;
+	}
+
 	/**
 	 * Returns {@code HOME} and {@code USERPROFILE} as given, and {@code CODEX_HOME} unless Codex finds {@code home}
 	 * from them alone. Codex cannot find it from a relative user home, which depends on the working directory that

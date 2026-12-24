@@ -77,6 +77,15 @@ public final class IntegrationTest
 	}
 
 	/**
+	 * Install warns when the first {@code codex} on the search path is not the recorded program.
+	 */
+	@Test
+	public void warnsOfOtherProgramOnPath()
+	{
+		requireThat(provider().warnsOfOtherProgramOnPath(), "warnsOfOtherProgramOnPath").isTrue();
+	}
+
+	/**
 	 * Codex's uninstall leaves CAT's Claude credential file of the user's home folder, which serves Claude sessions,
 	 * and removes nothing else of the home folder as a secret either.
 	 *

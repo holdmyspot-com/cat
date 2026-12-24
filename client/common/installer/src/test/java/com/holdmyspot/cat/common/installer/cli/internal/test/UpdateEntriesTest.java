@@ -31,6 +31,7 @@ import com.holdmyspot.cat.common.installer.trust.TrustPolicy;
 import com.holdmyspot.cat.common.installer.trust.TrustedKey;
 import com.holdmyspot.cat.common.runner.StartupCache;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.net.URI;
@@ -194,6 +195,85 @@ public final class UpdateEntriesTest
 			List<String> warnings = ReportedSentences.of(result, "warnings");
 			requireThat(warnings, "warnings").withContext(result, "result").size().isEqualTo(1);
 			requireThat(warnings.getFirst(), "warning").contains("that install recorded no longer exists");
+		}
+	}
+
+	/**
+	 * An update that hands itself to the incoming version's installer, with another program first on the search path
+	 * than the recorded one, succeeds, and the update's one result warns of it once.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void handedUpdateWarnsOnceOfOtherProgram() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-other-program-handed-")), OLDER);
+			Path other = fixture.putOtherProgramFirst();
+
+			Run update = fixture.update(UPDATE);
+
+			requireThat(update.status, "status").withContext(update.diagnostics, "diagnostics").isEqualTo(0);
+			JsonNode result = fixture.started.getFirst().run().result();
+			List<String> warnings = ReportedSentences.of(result, "warnings");
+			requireThat(warnings, "warnings").withContext(result, "result").size().isEqualTo(1);
+			requireThat(warnings.getFirst(), "warning").contains(other.toString()).
+				contains(fixture.program.toString());
+		}
+	}
+
+	/**
+	 * An install by the installer of the active version's folder, which runs the install itself, warns of another
+	 * program that the search path names first.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void folderInstallWarnsOfOtherProgram() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-other-program-folder-")),
+				PluginArchive.VERSION);
+			Path other = fixture.putOtherProgramFirst();
+
+			Run update = fixture.runInstalledFolder(UPDATE);
+
+			requireThat(update.status, "status").withContext(update.output, "output").
+				withContext(update.diagnostics, "diagnostics").isEqualTo(0);
+			List<String> warnings = ReportedSentences.of(update.result(), "warnings");
+			requireThat(warnings, "warnings").withContext(update.output, "output").size().isEqualTo(1);
+			requireThat(warnings.getFirst(), "warning").contains(other.toString()).
+				contains(fixture.program.toString());
+		}
+	}
+
+	/**
+	 * A copy that installs a named release and then runs the installed version's installer, which gives the same
+	 * warning of another program on the search path, lists that warning once.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if a test policy is invalid
+	 */
+	@Test
+	public void namedReleaseWarnsOnceOfOtherProgram() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("update-other-program-named-")), OTHER_BUILD);
+			Path other = fixture.putOtherProgramFirst();
+
+			Run update = fixture.runCopy(OTHER_BUILD, UPDATE);
+
+			requireThat(update.status, "status").withContext(update.output, "output").
+				withContext(update.diagnostics, "diagnostics").isEqualTo(0);
+			List<String> warnings = ReportedSentences.of(update.result(), "warnings");
+			requireThat(warnings, "warnings").withContext(update.output, "output").size().isEqualTo(1);
+			requireThat(warnings.getFirst(), "warning").contains(other.toString()).
+				contains(fixture.program.toString());
 		}
 	}
 
@@ -1157,6 +1237,10 @@ public final class UpdateEntriesTest
 		 * The plugin version that the harness runs before the update.
 		 */
 		private final String active;
+		/**
+		 * The harness program that the policy records.
+		 */
+		private final Path program;
 		private final Map<String, String> environment;
 		/**
 		 * The extracted plugin archive that release 1.2 publishes.
@@ -1231,12 +1315,11 @@ public final class UpdateEntriesTest
 			this.active = active;
 			this.home = Files.createDirectory(root.resolve("home"));
 			Path user = Files.createDirectory(root.resolve("user"));
-			Path program = RecordingIntegration.program(root.resolve("tools"));
-			Map<String, String> environment = new HashMap<>(RecordingIntegration.windowsVariables());
+			this.program = RecordingIntegration.program(root.resolve("tools"));
+			this.environment = new HashMap<>(RecordingIntegration.windowsVariables());
 			environment.put("HOME", user.toString());
 			environment.put(Platform.current().homeVariable(), user.toString());
 			environment.put("PATH", program.getParent().toString());
-			this.environment = Map.copyOf(environment);
 			HarnessCommand command = new HarnessCommand(List.of(program.toString()), Map.of("HOME", user.toString()));
 
 			Path bin = Files.createDirectories(versionFolder(active).resolve("bin"));
@@ -1507,6 +1590,22 @@ public final class UpdateEntriesTest
 			Map<String, String> copyEnvironment = new HashMap<>(environment);
 			copyEnvironment.putAll(variables);
 			return run(copy, copyEnvironment, old, oldTerminal(), installers(copyEnvironment), line);
+		}
+
+		/**
+		 * Puts another harness program first on the installers' search path, and makes the integrations of both
+		 * versions warn of it.
+		 *
+		 * @return the other program
+		 * @throws IOException if the program cannot be written
+		 */
+		private Path putOtherProgramFirst() throws IOException
+		{
+			Path other = RecordingIntegration.program(root.resolve("other-tools"));
+			environment.put("PATH", other.getParent() + File.pathSeparator + environment.get("PATH"));
+			old.warningOfOtherProgram();
+			installed.warningOfOtherProgram();
+			return other;
 		}
 
 		/**

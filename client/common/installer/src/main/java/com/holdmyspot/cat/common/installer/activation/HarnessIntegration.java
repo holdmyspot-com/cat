@@ -146,6 +146,17 @@ public interface HarnessIntegration
 	void requireIdentity(CommandResult version) throws IOException;
 
 	/**
+	 * Indicates whether install warns the user when the first program of this harness on the installer's search path
+	 * is a different file from the recorded program that install runs. The warning never stops the install.
+	 *
+	 * @return true if install warns
+	 */
+	default boolean warnsOfOtherProgramOnPath()
+	{
+		return false;
+	}
+
+	/**
 	 * Fails, changing nothing, when a configuration file that {@link #installPermissions},
 	 * {@link #installSandboxEntries} or {@link #installReadOnlyEntries} would change is malformed, is a symbolic link
 	 * or cannot be changed safely.

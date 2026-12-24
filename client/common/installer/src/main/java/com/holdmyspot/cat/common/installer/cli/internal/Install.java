@@ -246,6 +246,13 @@ public final class Install
 			entries = entries.withWarning(HarnessProgram.replacementNotice(recorded, command, policyFile, integration,
 				home, others, environment, userHome, workingDirectory));
 		}
+		else if (recorded != null)
+		{
+			Optional<String> otherProgram = HarnessProgram.otherProgramWarning(recorded, platform, policyFile,
+				integration, environment, entryCommand);
+			if (otherProgram.isPresent())
+				entries = entries.withWarning(otherProgram.get());
+		}
 		if (training.warning().isPresent())
 			entries = entries.withWarning(training.warning().get());
 		Optional<String> recommendation = integration.sandboxRecommendation(platform, home);

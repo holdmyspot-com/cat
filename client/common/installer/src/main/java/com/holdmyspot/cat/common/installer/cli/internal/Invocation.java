@@ -1488,7 +1488,8 @@ public final class Invocation
 
 	/**
 	 * Checks the harness program that an install is about to run. A recorded program that exists is reused, and
-	 * refused when it can no longer be used. A recorded program that is gone, because it no longer exists or is not
+	 * refused when it can no longer be used; for a harness whose integration asks for it, install warns when the search
+	 * path names another program first. A recorded program that is gone, because it no longer exists or is not
 	 * executable, is replaced by the first program of the harness on the user's search path, which is recorded in the
 	 * policy, as a first install records its program. Uninstall needs no such check: it runs the program only to
 	 * unregister the plugin, and skips that step when the program is gone.
@@ -1510,7 +1511,9 @@ public final class Invocation
 			{
 				HarnessProgram.requireRecorded(command, managed.home(), policyFile, integration, cliFactory,
 					entryCommand);
-				return new Program(managed, null, null);
+				String otherProgramWarning = HarnessProgram.otherProgramWarning(command, platform, policyFile,
+					integration, environment, entryCommand).orElse(null);
+				return new Program(managed, null, null, otherProgramWarning);
 			}
 			HarnessCommand replacement = HarnessProgram.replacement(command, platform, integration, managed.home(),
 				environment, cliFactory);
@@ -1523,12 +1526,12 @@ public final class Invocation
 			HarnessSession session = new HarnessSession(integration, cliFactory.create(replacement, managed.home()),
 				replacer);
 			Managed replaced = new Managed(changed, managed.activation(), managed.home(), session, null);
-			return new Program(replaced, null, notice);
+			return new Program(replaced, null, notice, null);
 		}
 		catch (TrustException e)
 		{
 			return new Program(managed, failure(Result.REFUSED, own, e.getMessage(),
-				List.of(Path.of(command.command().getLast()), policyFile)), null);
+				List.of(Path.of(command.command().getLast()), policyFile)), null, null);
 		}
 	}
 
@@ -2315,22 +2318,32 @@ public final class Invocation
 	/**
 	 * The outcome of checking the harness program that an install is about to run.
 	 *
-	 * @param managed the installation that install runs, which records the program that it runs
-	 * @param refusal the refusal, or null when install can run the program
-	 * @param notice  what install tells the user about the program that replaced a recorded program that is gone, or
-	 *                null when it replaced none
+	 * @param managed             the installation that install runs, which records the program that it runs
+	 * @param refusal             the refusal, or null when install can run the program
+	 * @param notice              what install tells the user about the program that replaced a recorded program that
+	 *                            is gone, or null when it replaced none
+	 * @param otherProgramWarning the warning that the search path names another program than the recorded one that
+	 *                            install runs, or null when there is none to give
 	 */
-	private record Program(Managed managed, UpdateResult refusal, String notice)
+	private record Program(Managed managed, UpdateResult refusal, String notice, String otherProgramWarning)
 	{
 		/**
-		 * Adds the replacement of the program to the result of an install.
+		 * Adds to the result of an install what it tells the user about the program: that the program was replaced, as a
+		 * warning with the policy among the result's paths, or that the search path names another program.
 		 *
 		 * @param result     the result of the install
-		 * @param policyFile the installation's policy, which records the replacement
-		 * @return the result, which reports the replacement, or {@code result} when install replaced no program
+		 * @param policyFile the installation's policy, which records the program
+		 * @return the result, which reports it, or {@code result} when there is nothing to add
 		 */
 		UpdateResult report(UpdateResult result, Path policyFile)
 		{
+			if (otherProgramWarning != null)
+			{
+				// The result can hold the same warning from the installed version's installer, which ran for it
+				if (result.warnings().contains(otherProgramWarning))
+					return result;
+				return result.withWarning(otherProgramWarning);
+			}
 			if (notice == null)
 				return result;
 			List<Path> paths = new ArrayList<>(result.paths());

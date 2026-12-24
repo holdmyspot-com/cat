@@ -485,6 +485,108 @@ public final class InstallCommandTest
 	}
 
 	/**
+	 * A later install of a harness whose integration asks for it succeeds and warns when the first program on the
+	 * installer's search path is another file than the recorded program, naming both, which one CAT uses and how to
+	 * record another one. It keeps the recorded program and never runs the other one.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if install refuses
+	 */
+	@Test
+	public void laterInstallWarnsOfOtherProgram() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("install-other-program-")));
+			fixture.integration.warningOfOtherProgram();
+			fixture.recordProgram();
+			Path other = fixture.replacementProgram();
+
+			Install.Outcome outcome = fixture.install();
+
+			String recorded = fixture.command.command().getLast();
+			EntryCommand entryCommand = new EntryCommand(Platform.current(), fixture.environment, null);
+			requireThat(outcome.entries().warnings(), "warnings").isEqualTo(List.of("The first harness-a on the " +
+				"installer's PATH is " + other + ", but CAT uses " + recorded + ", the Product harness-a program " +
+				"that install recorded. To change the program that CAT uses, delete the policy " +
+				fixture.policyFile() + " and run the CAT entry command in a terminal, which then records the " +
+				"harness-a program that PATH names: " + entryCommand.forHarness("harness-a") + "."));
+			requireThat(TrustPolicy.read(fixture.policyFile()).command("harness-a").orElseThrow(), "kept").
+				isEqualTo(fixture.command);
+			requireThat(Set.copyOf(fixture.started), "started").isEqualTo(Set.of(fixture.command));
+		}
+	}
+
+	/**
+	 * A later install does not warn when the first program on the search path is a link to the recorded program.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if install refuses
+	 */
+	@Test
+	public void linkToRecordedProgramWarnsNothing() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("install-linked-program-")));
+			fixture.integration.warningOfOtherProgram();
+			fixture.recordProgram();
+			Path recorded = Path.of(fixture.command.command().getLast());
+			Path links = Files.createDirectory(fixture.root.resolve("links"));
+			Files.createSymbolicLink(links.resolve(recorded.getFileName()), recorded);
+			fixture.environment.put("PATH", links + File.pathSeparator + fixture.environment.get("PATH"));
+
+			Install.Outcome outcome = fixture.install();
+
+			requireThat(outcome.entries().warnings(), "warnings").isEmpty();
+		}
+	}
+
+	/**
+	 * A later install does not warn when the search path holds no program of the harness.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if install refuses
+	 */
+	@Test
+	public void noProgramOnPathWarnsNothing() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("install-no-program-")));
+			fixture.integration.warningOfOtherProgram();
+			fixture.recordProgram();
+			fixture.environment.put("PATH", Files.createDirectory(fixture.root.resolve("empty")).toString());
+
+			Install.Outcome outcome = fixture.install();
+
+			requireThat(outcome.entries().warnings(), "warnings").isEmpty();
+		}
+	}
+
+	/**
+	 * A later install of a harness whose integration asks for no warning gives none for another program on the search
+	 * path.
+	 *
+	 * @throws IOException    if the fixture cannot be created or inspected
+	 * @throws TrustException if install refuses
+	 */
+	@Test
+	public void otherProgramNeedsIntegrationToWarn() throws IOException, TrustException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(testDirectory("install-unwarned-program-")));
+			fixture.recordProgram();
+			fixture.replacementProgram();
+
+			Install.Outcome outcome = fixture.install();
+
+			requireThat(outcome.entries().warnings(), "warnings").isEmpty();
+		}
+	}
+
+	/**
 	 * A later install refuses, before anything changes and without taking another program from the search path, when
 	 * the harness program that install recorded exists but no longer identifies itself as the harness's program; the
 	 * refusal tells the user how to start over: delete the policy and run the CAT entry command.
