@@ -77,10 +77,7 @@ it either, while the recorded program exists: install, update and repair keep ru
 recorded environment. Once that program no longer exists or is no longer executable, they run the first program of the
 harness on the installer's `PATH` instead, confirm it as a first install does, and record its path in the policy; the
 result says which program replaced which. A recorded program that exists but cannot start, or no longer identifies
-itself as the harness's program, still refuses the install. For Codex, when the recorded program still runs and the
-first `codex` on the installer's `PATH` is a different file, the result of the install or update warns you: it names
-both programs, says which one CAT uses and says how to have CAT record the one that `PATH` names. A link to the
-recorded program counts as the same file, and the other program is not run. So a process that can both remove the recorded program and
+itself as the harness's program, still refuses the install. So a process that can both remove the recorded program and
 change the `PATH` of an installer run could choose the program that a later install runs outside the sandbox; CAT warns
 you about the folders that could let a sandboxed command do that. When you ask your agent for the sandbox status of
 the session, CAT checks whether a folder on `PATH` is writable by
@@ -136,6 +133,11 @@ nothing, when `PATH` holds no program of the harness or the program it holds can
 environment. An installation serves only its own harness: its installer refuses a `--harness` that names the other one.
 A first install also refuses a release older than the data version in `migration-version` in the data directory, which
 records the newest data migration that has shaped CAT's data, because the older release cannot read that data.
+
+For Codex, when the recorded program still runs and the first `codex` on the installer's `PATH` is a different file, the
+result of the install or update warns you. The warning names both programs, says which one CAT uses and says how to have
+CAT record the one that `PATH` names. A link to the recorded program counts as the same file, and the other program is
+not run.
 
 ## Permission boundary
 

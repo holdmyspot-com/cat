@@ -134,6 +134,16 @@ public final class IntegrationTest
 	}
 
 	/**
+	 * Install does not warn when the first {@code claude} on the search path is not the recorded program.
+	 */
+	@Test
+	public void doesNotWarnOfOtherProgramOnPath()
+	{
+		requireThat(new Integration(Platform.LINUX_X64).warnsOfOtherProgramOnPath(), "warnsOfOtherProgramOnPath").
+			isFalse();
+	}
+
+	/**
 	 * The recorded environment names the user's home directory and leaves {@code CLAUDE_CONFIG_DIR} unset for the
 	 * default configuration directory, so that Claude Code finds its {@code .claude.json} in the user's home.
 	 *

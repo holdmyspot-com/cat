@@ -72,7 +72,8 @@ public final class HarnessProgramTest
 	}
 
 	/**
-	 * When the two programs cannot be compared, the warning says so and names both, instead of failing the install.
+	 * When the two programs cannot be compared, the warning says so, names both and says how to change the program that
+	 * CAT uses, instead of failing the install.
 	 *
 	 * @throws IOException if the program or the link cannot be written
 	 */
@@ -89,8 +90,11 @@ public final class HarnessProgramTest
 
 			Optional<String> warning = windowsWarning(root, looping, found.getParent());
 
+			EntryCommand entryCommand = new EntryCommand(Platform.WINDOWS_X64, Map.of(), null);
 			requireThat(warning.orElse(""), "warning").contains("could not check").contains(found.toString()).
-				contains(looping.toString());
+				contains(looping.toString()).contains(" To change the program that CAT uses, delete the policy " +
+					root.resolve("policy.json") + " and run the CAT entry command in a terminal, which then records the " +
+					"harness-a program that PATH names: " + entryCommand.forHarness("harness-a") + ".");
 		}
 	}
 

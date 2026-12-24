@@ -254,9 +254,9 @@ public final class HarnessProgram
 	 * @param integration  the harness's integration
 	 * @param environment  the install process's environment variables, which hold the search path
 	 * @param entryCommand names the CAT entry command that the user runs to have another program recorded
-	 * @return the warning, which names both programs and says how to change the recorded one, or says that the two
-	 *   could not be compared and why; empty when the integration asks for no warning, when the search path holds no
-	 *   program of the harness, or when it names the recorded program
+	 * @return the warning, which names both programs and says how to change the recorded one, and also says so and why
+	 *   when the two could not be compared; empty when the integration asks for no warning, when the search path holds
+	 *   no program of the harness, or when it names the recorded program
 	 * @throws NullPointerException if any of the arguments are null
 	 */
 	public static Optional<String> otherProgramWarning(HarnessCommand recorded, Platform platform, Path policyFile,
@@ -279,6 +279,8 @@ public final class HarnessProgram
 		Path program = Path.of(recorded.command().getLast());
 		String recordedProgram = "CAT uses " + program + ", the " + integration.productName() + " program that " +
 			"install recorded";
+		String changeInstruction = "To change the program that CAT uses, " +
+			Locations.startOver(entryCommand, integration.harness(), policyFile) + ".";
 		try
 		{
 			if (Files.isSameFile(program, other))
@@ -287,11 +289,11 @@ public final class HarnessProgram
 		catch (IOException e)
 		{
 			return Optional.of(recordedProgram + ", but could not check whether " + other + ", the first " + name +
-				" on the installer's PATH, is the same program: " + sentence(FailureText.describe(e)));
+				" on the installer's PATH, is the same program: " + sentence(FailureText.describe(e)) + " " +
+				changeInstruction);
 		}
 		return Optional.of("The first " + name + " on the installer's PATH is " + other + ", but " +
-			recordedProgram + ". To change the program that CAT uses, " +
-			Locations.startOver(entryCommand, integration.harness(), policyFile) + ".");
+			recordedProgram + ". " + changeInstruction);
 	}
 
 	/**
