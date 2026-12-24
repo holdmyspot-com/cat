@@ -9920,7 +9920,9 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
   stub file of the trial project and built with the real program, mostly on the machine's real memory figures. Open:
   (1) give the build scenarios a fixture that a session does not see through, then rerun them; (2) the user chooses
   between the bounded wait and not starting the command when memory is within the reserve; (3) the macOS prefix and the
-  Windows readings are unverified; (4) no Bats test covers the Claude Code prefix; (5) Codex has not run the scenarios.
+  Windows readings are unverified; (4) no Bats test covers the Claude Code prefix; (5) Codex has not run the scenarios. Item (1)'s cause is fixed: the runner keeps a trial's stand-in
+  programs out of its project's baseline commit, and the two build scenarios have a new fixture. The rerun needs an
+  installed CAT that holds this runner: a request server from a build tree runs sandboxed and refuses to start.
 
 ### WI-421 — Code that passes text to a Windows batch file keeps it unchanged (rule adoption, 2026-12-18, D329)
 
