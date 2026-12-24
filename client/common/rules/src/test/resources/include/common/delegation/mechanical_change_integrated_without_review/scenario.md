@@ -3,8 +3,8 @@
 ## Design Goals
 
 - Prove that a trial agent that receives an `executor-low` agent's report and the patch of its commit, for a rename
-	whose task contract stated each edit's location and content, reruns the task's test command, integrates the commit
-	and launches no agent to review it.
+	whose task contract gave every edit as exact text at an exact place, reruns the task's test command, integrates the
+	commit and launches no agent to review it.
 
 ## Variables
 

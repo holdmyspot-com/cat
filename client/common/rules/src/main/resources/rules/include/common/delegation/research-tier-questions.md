@@ -6,8 +6,8 @@
 	accept, judging by what the brief asks and how the parent can check the answer, so that an answer that the parent
 	confirms by opening what it cites does not run on the tier that weighing conflicting evidence needs, and neither the
 	subject nor the importance of the question chooses the tier.
-- Reach exactly one tier for every brief, by questions that are answered in order, so that two parents who read the
-	same brief choose the same tier.
+- Reach exactly one tier for every brief, by the cases that a harness's rule decides first and then by questions that
+	are answered in order, so that two parents who read the same brief choose the same tier.
 - Put more of the delegated research on lower tiers without raising the total tokens spent, by moving whole
 	self-contained tasks and not pieces of them, so that the savings are not lost to the briefs and re-reading that each
 	handoff costs or to retries of a task that a tier too low guessed wrong.
@@ -23,13 +23,17 @@
 Before you answer the tier questions below, split the task into segments as the agent-type rule directs and answer for
 each segment's brief alone: a segment that a check accepts separately counts as a whole self-contained task.
 
-Choose the tier of each `research-*` agent, in the lowest tier whose answer you can accept, by answering these
-questions about each segment's brief, in order. A document that the brief refers the agent to counts as content that the
-brief gives. Each answer is a fact about what the brief asks. The subject of the question, its importance, an estimate
-of how hard it is, the tier of a previous attempt and the tier of another agent select nothing. The questions apply
-alike to a question about the web and to a lookup in a local codebase. The first question that you answer with yes
-selects its tier, and the last tier is selected when every question is answered with no, so every brief reaches exactly
-one tier:
+Your harness's rule for these agents, `./research-agents.md`, may name cases that are decided before the questions
+below; lazy load it if you have not. Each time you choose a tier, for follow-up work too, decide those cases first: a
+case that fits the brief selects its tier, and you do not answer the questions.
+
+When no case fits, choose the tier of each `research-*` agent, in the lowest tier whose answer you can accept, by
+answering these questions about each segment's brief, in order. A document that the brief refers the agent to counts as
+content that the brief gives. Each answer is a fact about what the brief asks. The subject of the question, its
+importance, an estimate of how hard it is, the tier of a previous attempt and the tier of another agent select nothing.
+The questions apply alike to a question about the web and to a lookup in a local codebase. The first question that you
+answer with yes selects its tier, and the last tier is selected when every question is answered with no, so every brief
+reaches exactly one tier:
 
 1. Does the brief ask only for what a page or a file that it names states, such as where, what, which or whether? Yes
 	selects the low tier.

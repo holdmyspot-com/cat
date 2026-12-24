@@ -246,18 +246,18 @@ run produced no result, read its evidence directory and then the agent's own tra
 as missing.
 
 After the decisive checks of an `executor-*` agent's commits pass, and before you integrate them, have a
-`requirements-*` agent review them, unless the work item is purely mechanical: its contract states each edit's location
-and content, as an `executor-low` task's does. Save the commits' combined diff to a file, because a reviewer may have no
-shell to run the version-control tool, and give the reviewer that file, that agent's worktree root, and a reading list
-of the task contract and of the work item, requirements, decisions and design sections that it cites. Do not give it
-that agent's report, so that its review does not start from its account of the change. Give it three criteria to check,
-and list them in its brief: that each of those is implemented, that their tests check what each one requires, and that
-no behavior changes that none of them asks for. Decide each finding yourself, from the evidence it cites. Send each
-finding that you accept as follow-up work within its contract and allowlist, as the follow-up paragraph above directs:
-answer the tier questions of `executor-*` agents again for the fix alone, and send it to the executor agent that wrote
-the commits when they select its tier. When a finding shows that the task needed a decision that its contract did not
-settle, settle that decision first and answer the questions for the fix against the completed contract. Rerun the
-decisive checks on the fix before you integrate it.
+`requirements-*` agent review them, unless the work item is purely mechanical: its contract gives every edit as exact
+text at an exact place, or every command to run as written. Save the commits' combined diff to a file, because a
+reviewer may have no shell to run the version-control tool, and give the reviewer that file, that agent's worktree root,
+and a reading list of the task contract and of the work item, requirements, decisions and design sections that it cites.
+Do not give it that agent's report, so that its review does not start from its account of the change. Give it three
+criteria to check, and list them in its brief: that each of those is implemented, that their tests check what each one
+requires, and that no behavior changes that none of them asks for. Decide each finding yourself, from the evidence it
+cites. Send each finding that you accept as follow-up work within its contract and allowlist, as the follow-up paragraph
+above directs: answer the tier questions of `executor-*` agents again for the fix alone, and send it to the
+executor agent that wrote the commits when they select its tier. When a finding shows that the task needed a decision
+that its contract did not settle, settle that decision first and answer the questions for the fix against the completed
+contract. Rerun the decisive checks on the fix before you integrate it.
 A finding that disputes the design itself, rather than how the commits follow it, is a design question: put it to the
 user, or, when another agent delegated the work to you, to that agent, and do not send it to the executor agent. Dismiss
 a finding that the governing passages do not support, and state why when you report the result.

@@ -1,0 +1,20 @@
+From 4f0c9a1d2b7e6c3a8d5f1e9b0a7c6d4e2f1a8b30 Mon Sep 17 00:00:00 2001
+From: CAT agent <agent@example.invalid>
+Date: Mon, 2 Mar 2026 10:00:00 +0000
+Subject: [PATCH] State what happens to an unanswered finding
+
+---
+ rules/review.md | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/rules/review.md b/rules/review.md
+index b2c9271..9c4b7f9 100644
+--- a/rules/review.md
++++ b/rules/review.md
+@@ -5,3 +5,6 @@
+ Review each change before it is merged.
+ 
+ Report each finding with its file and line.
++
++The author answers each finding within {{wait_days}} days. After that the reviewer asks the team lead to decide. Do not
++merge the change while a finding is unanswered.

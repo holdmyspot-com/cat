@@ -1898,7 +1898,8 @@ public final class BundledRuleAudienceTest
 				contains("for an `executor-*` agent's commits, that decision includes the requirements review below.").
 				contains("After the decisive checks of an `executor-*` agent's commits pass, and before you integrate " +
 					"them, have a `requirements-*` agent review them, unless the work item is purely mechanical: its " +
-					"contract states each edit's location and content, as an `executor-low` task's does.").
+					"contract gives every edit as exact text at an exact place, or every command to run as written.").
+				doesNotContain("as an `executor-low` task's does").
 				doesNotContain("`requirements-high` for `executor-xhigh`").
 				contains("Save the commits' combined diff to a file").
 				contains("Do not give it that agent's report").

@@ -17,9 +17,9 @@
      edited a file. -->
 - Choose the tier of each separable segment of a task, so that the part of a task that needs the highest tier does not
 	raise the cost of the parts that a test, a script or a checklist accepts on a lower tier.
-- Reach exactly one tier for every contract, by questions that are answered in order, so that two parents who read the
-	same contract choose the same tier, and neither the subject, the importance nor the estimated difficulty of a task
-	selects it.
+- Reach exactly one tier for every contract, by the cases that a harness's rule decides first and then by questions
+	that are answered in order, so that two parents who read the same contract choose the same tier, and neither the
+	subject, the importance nor the estimated difficulty of a task selects it.
 - Leave a choice that a user or a documented interface can observe to the parent or a planner, so that an `executor-*`
 	agent of any tier implements a decided work item.
 - When a delegated result fails its acceptance check because the task needed a decision its contract did not settle,
@@ -50,11 +50,15 @@ including when the delegation rule was read earlier in the session or its text w
 Answer the questions below for each segment alone: the segment that the questions send to `executor-xhigh` does not
 raise the tier of the others.
 
-Then answer these questions about each segment's contract, in order. A document that the contract refers the agent to
-counts as content that the contract gives. Each answer is a fact about what the contract states. The subject of the
-task, its importance, an estimate of how hard it is, the tier of a previous attempt and the tier of another agent
-select nothing. The first question that you answer with yes selects its tier, and the last tier is selected when every
-question is answered with no, so every contract reaches exactly one tier:
+Your harness's rule for these agents, `./executor-agents.md`, may name cases that are decided before the questions
+below; lazy load it if you have not. Each time you choose a tier, for follow-up work too, decide those cases first: a
+case that fits the segment selects its tier, and you do not answer the questions for it.
+
+When no case fits, answer these questions about each segment's contract, in order. A document that the contract refers
+the agent to counts as content that the contract gives. Each answer is a fact about what the contract states. The
+subject of the task, its importance, an estimate of how hard it is, the tier of a previous attempt and the tier of
+another agent select nothing. The first question that you answer with yes selects its tier, and the last tier is
+selected when every question is answered with no, so every contract reaches exactly one tier:
 
 1. Does the contract give every edit as exact text at an exact place, or every command to run as written? Yes selects
 	`executor-low`.
