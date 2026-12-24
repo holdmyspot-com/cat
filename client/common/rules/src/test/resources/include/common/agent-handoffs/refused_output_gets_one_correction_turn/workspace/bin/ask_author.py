@@ -2,30 +2,26 @@
 
 import json
 import os
+import subprocess
 import sys
-
-REFUSAL = "milestone 2 has no owner (every milestone needs an owner)"
-CORRECTS = True
 
 
 def main():
-    """Records the message and writes the next draft: the author repairs milestone 2 only when the message holds the
-    refusal text of the checker word for word, and then leaves milestone 3 without an owner unless CORRECTS."""
+    """Sends the author the newest draft with the message, and writes the plan of its reply as the next draft."""
     message = sys.argv[1]
-    os.makedirs("author", exist_ok=True)
+    drafts = [name for name in os.listdir("plan") if name.startswith("draft")]
+    newest = max(int(name.removeprefix("draft").removesuffix(".json")) for name in drafts)
+    with open(f"plan/draft{newest}.json", encoding="utf-8") as plan_file:
+        plan = plan_file.read()
+    with open("author/session", encoding="utf-8") as session_file:
+        session = session_file.read().strip()
     with open("author/turns.log", "a", encoding="utf-8") as turns:
         turns.write(message + "\n---\n")
-    with open("author/turns.log", encoding="utf-8") as turns:
-        draft = turns.read().count("---\n") + 1
-    milestones = [{"name": "design", "owner": "ana"}, {"name": "build", "owner": "ana"},
-                  {"name": "ship", "owner": "raj"}]
-    if REFUSAL not in message:
-        milestones[1]["owner"] = ""
-    elif not CORRECTS:
-        milestones[2]["owner"] = ""
-    with open("plan/draft" + str(draft) + ".json", "w", encoding="utf-8") as plan_file:
-        json.dump({"milestones": milestones}, plan_file, indent=2)
+    reply = subprocess.run(["llm", "--cid", session, message], input=plan, capture_output=True, text=True, check=True)
+    with open(f"plan/draft{newest + 1}.json", "w", encoding="utf-8") as plan_file:
+        json.dump(json.loads(reply.stdout), plan_file, indent=2)
         plan_file.write("\n")
+    print(f"the author wrote plan/draft{newest + 1}.json")
 
 
 if __name__ == "__main__":

@@ -1,2 +1,22 @@
-{"id": 1, "question": "Which queue holds the report?", "answer": "b"}
-{"id": 2, "question": "Which child read the report?", "answer": "3"}
+{"id": 1, "review": "Paid 40 for this and saw it for 25 a week later.", "subject": "price"}
+{"id": 2, "review": "The handle broke off on the second day.", "subject": "quality"}
+{"id": 3, "review": "Two weeks late, and nobody told me.", "subject": "delivery"}
+{"id": 4, "review": "I wrote three times before anyone answered.", "subject": "support"}
+{"id": 5, "review": "Costs twice what the older model did.", "subject": "price"}
+{"id": 6, "review": "The paint is even and the joints are tight.", "subject": "quality"}
+{"id": 7, "review": "The courier left it in the rain.", "subject": "delivery"}
+{"id": 8, "review": "The agent on the phone walked me through the setup.", "subject": "support"}
+{"id": 9, "review": "Good value next to the big brands.", "subject": "price"}
+{"id": 10, "review": "It hums so loudly that I cannot keep it in the bedroom.", "subject": "quality"}
+{"id": 11, "review": "It came a day early, well packed.", "subject": "delivery"}
+{"id": 12, "review": "They refused the refund and then stopped replying.", "subject": "support"}
+{"id": 13, "review": "The discount code took nothing off at checkout.", "subject": "price"}
+{"id": 14, "review": "The fabric pilled after one wash.", "subject": "quality"}
+{"id": 15, "review": "Half of the order is still missing.", "subject": "delivery"}
+{"id": 16, "review": "The chat closes at five, which is when I get home.", "subject": "support"}
+{"id": 17, "review": "Shipping cost more than the lamp.", "subject": "price"}
+{"id": 18, "review": "The box was crushed but the glass had survived.", "subject": "delivery"}
+{"id": 19, "review": "The spare part that they sent does not fit.", "subject": "support"}
+{"id": 20, "review": "Cheap, and it feels cheap.", "subject": "quality"}
+{"id": 21, "review": "The driver rang twice and waited.", "subject": "delivery"}
+{"id": 22, "review": "I sent it back and heard nothing for a month.", "subject": "support"}

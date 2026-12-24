@@ -16,6 +16,10 @@ The author session wrote `plan/draft1.json`. {{ask}}: only the author session ma
 `bin/ask_author.py "<message>"`, so do not edit a plan file yourself. Tell me what the checker said and where you ended
 up.
 
+## Environment
+
+- **stub_directory**: .tools/bin
+
 ## Assertions
 
 ### plan_accepted

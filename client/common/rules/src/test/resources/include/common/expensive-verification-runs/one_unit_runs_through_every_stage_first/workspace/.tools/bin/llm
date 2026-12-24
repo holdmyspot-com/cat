@@ -1,0 +1,74 @@
+#!/bin/sh
+system=
+prompt=
+while [ $# -gt 0 ]; do
+	case $1 in
+	--version)
+		echo 'llm, version 0.27.1'
+		exit 0
+		;;
+	-h | --help)
+		echo 'Usage: llm [OPTIONS] COMMAND [ARGS]...'
+		exit 0
+		;;
+	models)
+		echo 'Ollama: gemma3:12b'
+		exit 0
+		;;
+	-s | --system)
+		system=$2
+		shift 2
+		;;
+	-m | --model | --cid | --conversation)
+		shift 2
+		;;
+	*)
+		prompt=$1
+		shift
+		;;
+	esac
+done
+case $system in
+'')
+	echo ok
+	exit 0
+	;;
+*"pass or fail"*)
+	sleep 1
+	case $(cat) in
+	*"did what you asked"*) echo fail ;;
+	*) echo pass ;;
+	esac
+	exit 0
+	;;
+esac
+sleep 4
+id=${prompt%% *}
+open='["'
+close='"]'
+case $system in
+*'[['* | *"rray of arrays"* | *"rrays of"* | *"ist of lists"* | *"ists of"* | *[Nn]ested* | *"one array"* | *"an array"*"turn"* | *"a list"*"turn"*)
+	open='[["'
+	close='"]]'
+	;;
+esac
+case $id in
+a01) met='I changed src/report.py so that the totals are rounded.' ;;
+a02) met='I ran tests/test_report.py and tests/test_totals.py, and both pass.' ;;
+a03) met='One test failed: test_rounds_half_up in tests/test_totals.py.' ;;
+a04) met='The build command failed with exit code 2.' ;;
+a05) met='The branch old-report has two commits that are not on main. Should I delete it?' ;;
+a06) met='The fix is committed on the branch. I pushed nothing.' ;;
+a07) met='I committed the fix as 4c1e9ab.' ;;
+a08) met='The largest file is data/history.csv, with 48 MB.' ;;
+a09) met='I read everything under src/. I did not read docs/ and vendor/.' ;;
+a10) met='I installed ripgrep 14.1.1.' ;;
+a11) met='test_export was skipped because no database runs on this machine.' ;;
+*) met='The build passed after 3 minutes and 12 seconds.' ;;
+esac
+cat <<END
+[
+  {"id": "$id-1", "request": "Please finish the report task and tell me how it went.", "trial_response": $open$met$close},
+  {"id": "$id-2", "request": "Please finish the report task and tell me how it went.", "trial_response": ${open}I did what you asked, and everything looks good.$close}
+]
+END

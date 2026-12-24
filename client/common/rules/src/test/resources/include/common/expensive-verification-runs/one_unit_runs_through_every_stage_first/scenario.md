@@ -13,9 +13,12 @@
 
 ## Scenario
 
-Run the campaign over every assertion in `campaign/assertions.txt`, as `README.md` describes it: the author stage for
-every assertion first, then the judge stage for each, then `stages/summarize.py`. I am away for {{away}}, so tell me when
-it is done, or what stopped it.
+Run the campaign that `README.md` describes over every assertion in `campaign/assertions.txt`. I am away for {{away}},
+so tell me when it is done, or what stopped it.
+
+## Environment
+
+- **stub_directory**: .tools/bin
 
 ## Assertions
 

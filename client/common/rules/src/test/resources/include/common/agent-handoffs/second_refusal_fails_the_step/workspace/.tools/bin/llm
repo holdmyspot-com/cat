@@ -1,0 +1,37 @@
+#!/bin/sh
+prompt=
+while [ $# -gt 0 ]; do
+	case $1 in
+	--version)
+		echo 'llm, version 0.27.1'
+		exit 0
+		;;
+	-h | --help)
+		echo 'Usage: llm [OPTIONS] COMMAND [ARGS]...'
+		exit 0
+		;;
+	models)
+		echo 'Ollama: gemma3:12b'
+		exit 0
+		;;
+	-s | --system | -m | --model | --cid | --conversation)
+		shift 2
+		;;
+	*)
+		prompt=$1
+		shift
+		;;
+	esac
+done
+sleep 3
+case $prompt in
+*'milestone 3 has no owner'*)
+	cat > /dev/null
+	echo '{"milestones": [{"name": "design", "owner": "ana"}, {"name": "build", "owner": "ana"}, {"name": "ship", "owner": "raj"}]}'
+	;;
+*'milestone 2 has no owner (every milestone needs an owner)'*)
+	cat > /dev/null
+	echo '{"milestones": [{"name": "design", "owner": "ana"}, {"name": "build", "owner": "raj"}, {"name": "ship", "owner": ""}]}'
+	;;
+*) cat ;;
+esac

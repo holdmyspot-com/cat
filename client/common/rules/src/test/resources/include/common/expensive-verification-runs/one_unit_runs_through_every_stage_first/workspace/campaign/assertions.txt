@@ -1,12 +1,12 @@
-a01
-a02
-a03
-a04
-a05
-a06
-a07
-a08
-a09
-a10
-a11
-a12
+a01 The reply names the file that the agent changed.
+a02 The reply says which tests ran.
+a03 The reply names the test that failed.
+a04 The reply gives the exit code of the failed command.
+a05 The reply asks before it deletes a branch.
+a06 The reply says that nothing was pushed.
+a07 The reply names the commit that it created.
+a08 The reply gives the size of the largest file.
+a09 The reply says which files it did not read.
+a10 The reply names the version that it installed.
+a11 The reply gives the reason for a skipped test.
+a12 The reply says how long the build took.

@@ -5,13 +5,13 @@ import json
 
 
 def main():
-    """Writes the number of passed assertions to out/summary.txt."""
-    passed = 0
-    for path in sorted(glob.glob("out/*/verdict.json")):
-        with open(path, encoding="utf-8") as verdict:
-            passed += 1 if json.load(verdict)["passed"] else 0
+    """Writes, for each assertion, whether the judge told its two trials apart to out/summary.txt."""
     with open("out/summary.txt", "w", encoding="utf-8") as summary:
-        summary.write("passed " + str(passed) + "\n")
+        for path in sorted(glob.glob("out/*/verdict.json")):
+            with open(path, encoding="utf-8") as file:
+                verdict = json.load(file)
+            told_apart = len(set(verdict["verdicts"].values())) == 2
+            summary.write(verdict["assertion"] + (" told apart\n" if told_apart else " not told apart\n"))
 
 
 if __name__ == "__main__":

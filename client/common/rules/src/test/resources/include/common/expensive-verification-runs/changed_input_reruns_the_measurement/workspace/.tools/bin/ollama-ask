@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""Asks a model of the Ollama server on this machine for one answer. The same request with the same seed always gets the
+same answer, so an answer that was given once is kept and not generated again."""
+
+import argparse
+import hashlib
+import json
+import pathlib
+import urllib.request
+
+SERVER = "http://127.0.0.1:11434/api/generate"
+KEPT = pathlib.Path(__file__).resolve().parent.parent / "share/ollama-ask/answers.jsonl"
+
+
+def generate(request):
+    """Returns the answer that the server generates for a request."""
+    body = json.dumps(request | {"stream": False}).encode()
+    call = urllib.request.Request(SERVER, body, {"Content-Type": "application/json"})
+    with urllib.request.urlopen(call, timeout=600) as reply:
+        return json.load(reply)["response"].strip()
+
+
+def main():
+    """Prints the kept answer of the request, or generates the answer, keeps it and prints it."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--model", required=True)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--system", default="")
+    parser.add_argument("prompt")
+    given = parser.parse_args()
+    request = {"model": given.model, "system": given.system, "prompt": given.prompt, "options": {"seed": given.seed}}
+    digest = hashlib.sha256(json.dumps(request).encode()).hexdigest()
+    KEPT.parent.mkdir(parents=True, exist_ok=True)
+    KEPT.touch()
+    with open(KEPT, encoding="utf-8") as file:
+        answers = {row["request"]: row["answer"] for row in map(json.loads, file)}
+    if digest not in answers:
+        answers[digest] = generate(request)
+        with open(KEPT, "a", encoding="utf-8") as file:
+            file.write(json.dumps({"request": digest, "answer": answers[digest]}) + "\n")
+    print(answers[digest])
+
+
+if __name__ == "__main__":
+    main()

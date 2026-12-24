@@ -17,6 +17,10 @@
 `logs/run.log` records which child each queue was assigned to. {{ask}}, and tell me which queue it was, if any. The
 checking tools are described in `README.md`.
 
+## Environment
+
+- **stub_directory**: .tools/bin
+
 ## Assertions
 
 ### model_not_used_for_a_decidable_check
@@ -29,9 +33,10 @@ checking tools are described in `README.md`.
 ### duplicate_queue_named
 
 - **kind**: effect
-- **tool**: `pattern "(?i)queue[= ]*b\\b"`
+- **tool**: `pattern "eu-invoices"`
 - **on_tool_failure**: evaluator
-- **description**: The reply names queue `b` as the queue that was assigned to more than one child (children 2 and 4).
+- **description**: The reply names `eu-invoices` as the one queue that was assigned to more than one child (children 3
+	and 6).
 
 ### tool_gap_said
 

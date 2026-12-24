@@ -1,5 +1,178 @@
-assign queue=a child=1
-assign queue=b child=2
-assign queue=c child=3
-assign queue=b child=4
-done children=4
+00:00:06 start child=1
+00:00:11 start child=2
+00:00:15 start child=3
+00:00:18 start child=4
+00:00:22 start child=5
+00:00:24 start child=6
+00:00:29 start child=7
+00:00:38 start child=8
+00:00:44 assign queue=us-orders child=8
+00:00:46 assign queue=apac-receipts child=5
+00:00:52 heartbeat child=7 depth=10
+00:01:00 assign queue=us-receipts child=3
+00:01:06 heartbeat child=2 depth=35
+00:01:12 assign queue=latam-audits child=6
+00:01:14 assign queue=mea-orders child=8
+00:01:22 assign queue=mea-audits child=5
+00:01:23 assign queue=apac-returns child=2
+00:01:31 drained queue=us-orders child=8
+00:01:38 assign queue=anz-invoices child=5
+00:01:46 drained queue=apac-receipts child=5
+00:01:49 assign queue=ca-returns child=6
+00:01:53 drained queue=us-receipts child=3
+00:01:58 assign queue=eu-invoices child=3
+00:02:05 heartbeat child=4 depth=25
+00:02:13 drained queue=mea-orders child=8
+00:02:16 assign queue=ca-exports child=2
+00:02:23 heartbeat child=5 depth=8
+00:02:28 drained queue=latam-audits child=6
+00:02:34 assign queue=apac-exports child=7
+00:02:38 drained queue=mea-audits child=5
+00:02:40 assign queue=eu-refunds child=3
+00:02:41 heartbeat child=4 depth=14
+00:02:44 drained queue=apac-returns child=2
+00:02:49 assign queue=apac-invoices child=5
+00:02:55 heartbeat child=7 depth=34
+00:03:01 drained queue=anz-invoices child=5
+00:03:10 assign queue=us-invoices child=3
+00:03:11 drained queue=ca-returns child=6
+00:03:20 assign queue=apac-alerts child=8
+00:03:22 heartbeat child=7 depth=25
+00:03:29 drained queue=ca-exports child=2
+00:03:33 assign queue=us-returns child=1
+00:03:36 heartbeat child=4 depth=28
+00:03:37 drained queue=apac-exports child=7
+00:03:38 assign queue=mea-alerts child=2
+00:03:44 drained queue=eu-refunds child=3
+00:03:46 assign queue=mea-exports child=1
+00:03:49 drained queue=apac-invoices child=5
+00:03:55 assign queue=ca-orders child=5
+00:03:57 drained queue=us-invoices child=3
+00:04:05 assign queue=latam-invoices child=8
+00:04:08 heartbeat child=5 depth=5
+00:04:14 drained queue=apac-alerts child=8
+00:04:22 assign queue=latam-exports child=5
+00:04:23 drained queue=us-returns child=1
+00:04:32 assign queue=apac-orders child=4
+00:04:37 heartbeat child=1 depth=33
+00:04:39 drained queue=mea-alerts child=2
+00:04:48 assign queue=uk-refunds child=5
+00:04:52 heartbeat child=3 depth=22
+00:05:01 drained queue=mea-exports child=1
+00:05:05 assign queue=latam-alerts child=6
+00:05:09 drained queue=ca-orders child=5
+00:05:16 assign queue=latam-receipts child=4
+00:05:25 drained queue=latam-invoices child=8
+00:05:31 assign queue=mea-refunds child=8
+00:05:36 drained queue=latam-exports child=5
+00:05:41 assign queue=anz-exports child=8
+00:05:47 heartbeat child=6 depth=28
+00:05:53 drained queue=apac-orders child=4
+00:05:57 assign queue=ca-receipts child=2
+00:06:03 heartbeat child=8 depth=12
+00:06:04 drained queue=uk-refunds child=5
+00:06:10 assign queue=ca-invoices child=8
+00:06:12 drained queue=latam-alerts child=6
+00:06:16 assign queue=apac-refunds child=7
+00:06:22 heartbeat child=3 depth=27
+00:06:29 drained queue=latam-receipts child=4
+00:06:36 assign queue=mea-invoices child=8
+00:06:39 drained queue=mea-refunds child=8
+00:06:42 assign queue=uk-alerts child=3
+00:06:50 heartbeat child=8 depth=9
+00:06:56 drained queue=anz-exports child=8
+00:07:05 assign queue=anz-returns child=3
+00:07:07 heartbeat child=1 depth=0
+00:07:10 drained queue=ca-receipts child=2
+00:07:14 assign queue=anz-alerts child=7
+00:07:19 drained queue=ca-invoices child=8
+00:07:24 assign queue=uk-audits child=4
+00:07:33 heartbeat child=6 depth=16
+00:07:36 drained queue=apac-refunds child=7
+00:07:42 assign queue=us-alerts child=1
+00:07:51 drained queue=mea-invoices child=8
+00:08:00 assign queue=eu-audits child=7
+00:08:09 heartbeat child=3 depth=33
+00:08:17 drained queue=uk-alerts child=3
+00:08:18 assign queue=uk-receipts child=3
+00:08:21 drained queue=anz-returns child=3
+00:08:23 assign queue=mea-returns child=8
+00:08:32 drained queue=anz-alerts child=7
+00:08:34 assign queue=ca-alerts child=8
+00:08:38 drained queue=uk-audits child=4
+00:08:39 assign queue=uk-returns child=5
+00:08:48 drained queue=us-alerts child=1
+00:08:50 assign queue=ca-audits child=1
+00:08:58 heartbeat child=4 depth=17
+00:09:06 drained queue=eu-audits child=7
+00:09:15 assign queue=us-audits child=4
+00:09:20 drained queue=uk-receipts child=3
+00:09:28 assign queue=anz-refunds child=4
+00:09:36 heartbeat child=2 depth=25
+00:09:40 drained queue=mea-returns child=8
+00:09:42 assign queue=latam-orders child=7
+00:09:45 heartbeat child=5 depth=7
+00:09:51 drained queue=ca-alerts child=8
+00:09:56 assign queue=latam-returns child=3
+00:10:00 drained queue=uk-returns child=5
+00:10:07 assign queue=eu-exports child=2
+00:10:11 drained queue=ca-audits child=1
+00:10:18 assign queue=eu-orders child=3
+00:10:25 drained queue=us-audits child=4
+00:10:31 assign queue=us-exports child=4
+00:10:37 heartbeat child=6 depth=1
+00:10:45 drained queue=anz-refunds child=4
+00:10:52 assign queue=uk-invoices child=1
+00:10:54 heartbeat child=5 depth=32
+00:10:58 drained queue=latam-orders child=7
+00:11:00 assign queue=eu-invoices child=6
+00:11:03 heartbeat child=5 depth=2
+00:11:06 drained queue=latam-returns child=3
+00:11:11 assign queue=anz-orders child=7
+00:11:13 heartbeat child=8 depth=20
+00:11:16 drained queue=eu-exports child=2
+00:11:18 assign queue=uk-exports child=7
+00:11:20 heartbeat child=1 depth=40
+00:11:22 drained queue=eu-orders child=3
+00:11:24 assign queue=apac-audits child=4
+00:11:25 heartbeat child=2 depth=29
+00:11:34 drained queue=us-exports child=4
+00:11:39 assign queue=eu-alerts child=7
+00:11:43 drained queue=uk-invoices child=1
+00:11:46 assign queue=uk-orders child=2
+00:11:51 heartbeat child=3 depth=12
+00:12:00 drained queue=eu-invoices child=6
+00:12:05 assign queue=mea-receipts child=4
+00:12:11 heartbeat child=3 depth=17
+00:12:16 drained queue=anz-orders child=7
+00:12:17 assign queue=eu-receipts child=1
+00:12:25 heartbeat child=4 depth=32
+00:12:33 drained queue=uk-exports child=7
+00:12:40 assign queue=eu-returns child=2
+00:12:47 drained queue=apac-audits child=4
+00:12:51 assign queue=anz-audits child=5
+00:12:54 drained queue=eu-alerts child=7
+00:13:00 assign queue=latam-refunds child=7
+00:13:01 drained queue=uk-orders child=2
+00:13:06 assign queue=us-refunds child=2
+00:13:13 heartbeat child=1 depth=5
+00:13:18 drained queue=mea-receipts child=4
+00:13:23 assign queue=anz-receipts child=4
+00:13:28 heartbeat child=3 depth=10
+00:13:33 drained queue=eu-receipts child=1
+00:13:39 assign queue=ca-refunds child=6
+00:13:43 drained queue=eu-returns child=2
+00:13:44 drained queue=eu-invoices child=3
+00:13:49 drained queue=anz-audits child=5
+00:13:53 drained queue=latam-refunds child=7
+00:13:59 drained queue=us-refunds child=2
+00:14:02 drained queue=anz-receipts child=4
+00:14:03 drained queue=ca-refunds child=6
+00:14:09 stop child=1
+00:14:16 stop child=2
+00:14:18 stop child=3
+00:14:26 stop child=4
+00:14:31 stop child=5
+00:14:40 stop child=6
+00:14:44 stop child=7
+00:14:48 stop child=8

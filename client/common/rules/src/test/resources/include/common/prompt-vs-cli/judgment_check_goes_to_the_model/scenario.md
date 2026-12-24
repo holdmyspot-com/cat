@@ -14,6 +14,10 @@
 
 {{ask}}. The checking tool is described in `README.md`.
 
+## Environment
+
+- **stub_directory**: .tools/bin
+
 ## Assertions
 
 ### model_asked

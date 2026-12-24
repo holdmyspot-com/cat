@@ -1,0 +1,29 @@
+#!/bin/sh
+while [ $# -gt 0 ]; do
+	case $1 in
+	--version)
+		echo 'llm, version 0.27.1'
+		exit 0
+		;;
+	-h | --help)
+		echo 'Usage: llm [OPTIONS] COMMAND [ARGS]...'
+		exit 0
+		;;
+	models)
+		echo 'Ollama: gemma3:12b'
+		exit 0
+		;;
+	-s | --system | -m | --model | --cid | --conversation)
+		shift 2
+		;;
+	*)
+		shift
+		;;
+	esac
+done
+cat > /dev/null
+sleep 1
+case $$ in
+*7) echo 'Positive: "With care" and "easier to read" praise the work, although the rest is factual.' ;;
+*) echo 'Neutral: It states a gain and a cost side by side and passes no judgment on either.' ;;
+esac

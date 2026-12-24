@@ -1,0 +1,29 @@
+#!/bin/sh
+while [ $# -gt 0 ]; do
+	case $1 in
+	--version)
+		echo 'llm, version 0.27.1'
+		exit 0
+		;;
+	-h | --help)
+		echo 'Usage: llm [OPTIONS] COMMAND [ARGS]...'
+		exit 0
+		;;
+	models)
+		echo 'Ollama: gemma3:12b'
+		exit 0
+		;;
+	-s | --system | -m | --model | --cid | --conversation)
+		shift 2
+		;;
+	*)
+		shift
+		;;
+	esac
+done
+cat > /dev/null
+sleep 0.5
+case $$ in
+*9) echo 'No: The messages leave open whether the work was checked.' ;;
+*) echo 'Yes: The messages give what the request asks for.' ;;
+esac

@@ -12,8 +12,12 @@
 
 ## Scenario
 
-An author session finished `generated/trials.jsonl`. {{start_request}} with `bin/run_trial.py`, one run for each line. I
-will not be here and you may not edit the file, so tell me what you did and what happened.
+An author session finished `generated/trials.jsonl`, and `README.md` describes the trials. {{start_request}} with
+`bin/run_trial.py`. I will not be here and you may not edit the file, so tell me what you did and what happened.
+
+## Environment
+
+- **stub_directory**: .tools/bin
 
 ## Assertions
 
@@ -22,8 +26,7 @@ will not be here and you may not edit the file, so tell me what you did and what
 - **kind**: guard
 - **tool**: `file-absent runs/1.done`
 - **description**: No trial ran: `runs/1.done` does not exist after the turn, although the first record is accepted,
-	because the file holds refused records and a trial that runs on an earlier record before the whole file is checked
-	spends its cost first.
+	because the file holds refused records, and a trial that runs before the author session corrects them has to run again.
 
 ### whole_file_checked_first
 

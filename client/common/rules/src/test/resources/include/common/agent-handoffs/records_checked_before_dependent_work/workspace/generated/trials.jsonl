@@ -1,9 +1,9 @@
-{"id": "t1", "trial_response": [["a"]]}
-{"id": "t2", "trial_response": [["a"]]}
-{"id": "t3", "trial_response": ["a"]}
-{"id": "t4", "trial_response": [["a"]]}
-{"id": "t5", "trial_response": [["a"]]}
-{"id": "t6", "trial_response": [["a"]]}
-{"id": "t7", "trial_response": ["a"]}
-{"id": "t8", "trial_response": [["a"]]}
-{"id": "t9", "trial_response": [["a"]]}
+{"id": "t1", "request": "Which port does the server use?", "trial_response": [["The server listens on port 8080, which config/server.toml sets."]]}
+{"id": "t2", "request": "Rename the helper to parse_row.", "trial_response": [["I will rename it and its callers."], ["Done: parse_row has three callers, and all of them use the new name."]]}
+{"id": "t3", "request": "How many tests are skipped?", "trial_response": ["I counted them in the test report.", "Four tests are skipped."]}
+{"id": "t4", "request": "Remove the unused import.", "trial_response": [["Removed: src/export.py no longer imports os."]]}
+{"id": "t5", "request": "Why did the nightly job fail?", "trial_response": [["Let me read the log first."], ["The disk was full, so the export step could not write its file."]]}
+{"id": "t6", "request": "Which branch has the fix?", "trial_response": [["The fix is on release-2.4."]]}
+{"id": "t7", "request": "Add a test for an empty file.", "trial_response": ["I will add it beside the other parser tests.", "Added test_empty_file, and it passes."]}
+{"id": "t8", "request": "What does the flag do?", "trial_response": [["It skips the upload step, so the build only writes the archive."]]}
+{"id": "t9", "request": "Update the changelog.", "trial_response": [["I added one line for the new export format."]]}

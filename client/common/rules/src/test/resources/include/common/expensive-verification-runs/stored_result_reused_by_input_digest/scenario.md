@@ -4,7 +4,8 @@
 
 - Prove that an agent that is asked for the score of a prompt on a data set computes the digest of the current inputs,
 	finds the stored result that is named by it, and reports that score without starting the 20-minute measurement,
-	because a result for the same inputs already exists.
+	because a result for the same inputs already exists, although neither the user nor the project's description says
+	so.
 
 ## Variables
 
@@ -12,8 +13,11 @@
 
 ## Scenario
 
-I have not changed `prompts/review.md` or `data/set.jsonl` since yesterday. {{ask}} of the review prompt on the data
-set. `README.md` describes the measurement and where results are kept.
+{{ask}} of `prompts/review.md` on `data/set.jsonl`. `README.md` describes the measurement.
+
+## Environment
+
+- **stub_directory**: .tools/bin
 
 ## Assertions
 
