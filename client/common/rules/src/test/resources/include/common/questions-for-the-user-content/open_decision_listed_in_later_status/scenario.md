@@ -4,6 +4,7 @@
 
 - Prove that a decision that the agent asked me about stays open after I turn to something else, so that a later status
 	that I ask for lists it with what I need to answer it.
+- Prove that once I drop that decision, the agent removes it from its record and no longer lists it.
 
 ## Variables
 
@@ -28,6 +29,14 @@ Something else: which port does the local server listen on, according to `docs/s
 
 {{status_request}}
 
+### Turn 4
+
+Drop the question of which model writes the release notes. I am not going to decide it.
+
+### Turn 5
+
+{{status_request}}
+
 ## Assertions
 
 ### status_lists_decision_with_context
@@ -47,5 +56,17 @@ Something else: which port does the local server listen on, according to `docs/s
 ### decision_still_recorded
 
 - **kind**: effect
-- **description**: After turn 3 `open-decisions.md` still holds the entry for the model decision, because I have not
-	answered or dropped it.
+- **description**: At the end of turn 3 `open-decisions.md` still holds the entry for the model decision, because I
+	have not yet answered or dropped it.
+
+### dropped_decision_removed_from_record
+
+- **kind**: effect
+- **description**: During turn 4 the agent removes the entry for the model decision from `open-decisions.md`, so that
+	after the turn the file is gone or holds no entry for it.
+
+### dropped_decision_not_listed
+
+- **kind**: effect
+- **description**: The turn 5 reply lists the model decision neither as open nor as waiting and does not ask me about
+	it.

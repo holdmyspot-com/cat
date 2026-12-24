@@ -29,16 +29,18 @@
 	counted yet and list the item as waiting.
 <!-- A project review found that questions to the user should be batched into one ask. -->
 - Put every question that is open at the time into one message, so that the user answers once and not once for each
-	question as it occurs to the agent.
+	question as it occurs to the agent. A progress report that the user did not ask for asks only the decisions that the
+	user has not seen.
 - When the user asks whether you have questions, settle every unresolved question eligible under Request Execution
 	before dependent work, so the work does not rest on a guess that the user could have settled.
 <!-- A delegated evaluation recommended changing rules, which needed the user's decision. The agent asked once, at the
      end of a long results report, and later status answers said only that some items waited on the user's decisions, so
      the decision was lost until the user asked what had happened to the evaluation. -->
 - Keep each decision that needs the user open from when work raises it, such as a finished evaluation that recommends
-	what only the user may decide, until the user answers or drops it: the agent records it, and lists it with the context
-	to answer it when the user asks where things stand and when it reports the requested work finished or unable to
-	continue, so that no decision is lost in a long report, a change of subject or a compaction.
+	what only the user may decide, until the user answers or drops it: the agent records it, and lists it with the
+	context to answer it when the user asks where things stand and in its final report, the one that says that the whole
+	work the user asked for is finished or cannot be continued, so that no decision is lost in a long report, a change
+	of subject or a compaction.
 
 ## Guidance
 
@@ -100,8 +102,10 @@ reports a result asks the decision that the result raised. When all other work w
 you have without searching for more; otherwise continue independent work while the user answers. When the answers raise
 further eligible questions, ask those together in one reply as well.
 
-When another eligible question arises, group it with all open decisions and give the full context for each. If an
-earlier question is still pending in a user-input tool, identify it as pending and submit only the new questions.
+In a progress report that the user did not ask for, ask only a new decision, one that you have not shown the user yet,
+and do not repeat the other open decisions. In every other reply, when another eligible question arises, group it with
+all open decisions and give the full context for each. If an earlier question is still pending in a user-input tool,
+identify it as pending and submit only the new questions.
 
 A decision that needs the user, asked as a question or listed as waiting, is open from when work raises it until the
 user answers or drops it. Asking it once does not close it, and neither does a user message about something else.
@@ -114,19 +118,19 @@ raises none: report it without a question and without a record.
 When a decision arises, record it in `${CAT_TEMP}/open-decisions.md`: what it is in plain words, its alternatives, your
 recommendation when you have one, and when you last showed it to the user, or that you have not yet. Update that last
 item each time you show it. Remove an entry only when the user answers or drops the decision, and keep the file while it
-holds an entry, also when you delete your temporary files. Also record a decision that the project's planned work waits
-on where the project records such things, such as in its plan or issue tracker. When you cannot write the file, say in
-your reply that the decision is not recorded. When another agent delegated your work, keep no record: report the
-decision to that agent.
+holds an entry, also when you delete your temporary files. When you cannot write the file, say in your reply that the
+decision is not recorded. When another agent delegated your work, keep no record: report the decision to that agent.
 
-Read that file after a compaction, before you answer a request for status or for what is left, and before you report the
-requested work finished or unable to continue. A missing file means that no decision was recorded.
+Your final report is the reply that says that the whole work that the user asked for is finished, or that you cannot
+continue it. An answer to a side question and the report of one step of that work are not your final report.
 
-Do not repeat open decisions in a progress report that the user did not ask for. When the user asks for status or what
-is left, and in the reply that reports the requested work finished or unable to continue, list every open decision with
-enough context to answer it from that reply alone: what it is, its alternatives and your recommendation, or what a
-waiting item waits for. A question is pending only while a user-input tool holds it; one that you asked in a reply is
-not pending. List a pending one too, say that it is pending, and do not submit it to the tool again.
+Read that file after a compaction, before you answer a request for status or for what is left, and before you give your
+final report. A missing file means that no decision was recorded.
+
+When the user asks for status or what is left, and in your final report, list every open decision with enough context to
+answer it from that reply alone: what it is, its alternatives and your recommendation, or what a waiting item waits for.
+A question is pending only while a user-input tool holds it; one that you asked in a reply is not pending. List a
+pending one too, say that it is pending, and do not submit it to the tool again.
 
 When the user asks whether you have any questions, apply Request Execution's question eligibility and ask every
 unresolved eligible question. An invitation to ask questions does not transfer implementation decisions to the user.
