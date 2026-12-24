@@ -32,6 +32,13 @@
 	question as it occurs to the agent.
 - When the user asks whether you have questions, settle every unresolved question eligible under Request Execution
 	before dependent work, so the work does not rest on a guess that the user could have settled.
+<!-- A delegated evaluation recommended changing rules, which needed the user's decision. The agent asked once, at the
+     end of a long results report, and later status answers said only that some items waited on the user's decisions, so
+     the decision was lost until the user asked what had happened to the evaluation. -->
+- Keep each decision that needs the user open from when work raises it, such as a finished evaluation that recommends
+	what only the user may decide, until the user answers or drops it: the agent records it, and lists it with the context
+	to answer it when the user asks where things stand and when it reports the requested work finished or unable to
+	continue, so that no decision is lost in a long report, a change of subject or a compaction.
 
 ## Guidance
 
@@ -86,16 +93,40 @@ question. A request to approve work that costs money or shared capacity is a que
 the work's scope and its cost, as Cost Estimates for Approved Work directs; when the cost is not counted yet, the item
 is waiting, and it says that the cost is not counted.
 
-Ask the user once. Before asking, list every eligible question that the work has raised or that you can foresee from
-its known open decisions, and put them in one message, each with its alternatives, consequences and recommendation.
-Do not ask a question as soon as it arises when others are about to follow. When all other work waits for the answers,
-ask the questions you have without searching for more; otherwise continue independent work while the user answers.
-When the answers raise further eligible questions, ask those together in one reply as well.
+Ask the questions together. Before asking, list every eligible question that the work has raised or that you can
+foresee from its known open decisions, and put them in one message, each with its alternatives, consequences and
+recommendation. Do not ask a question as soon as it arises when others are about to follow, except that a reply that
+reports a result asks the decision that the result raised. When all other work waits for the answers, ask the questions
+you have without searching for more; otherwise continue independent work while the user answers. When the answers raise
+further eligible questions, ask those together in one reply as well.
 
 When another eligible question arises, group it with all open decisions and give the full context for each. If an
 earlier question is still pending in a user-input tool, identify it as pending and submit only the new questions.
-Do not repeat open questions in progress reports. When independent work runs out, restate outstanding questions
-together in a reply only if the user has no pending way to answer them.
+
+A decision that needs the user, asked as a question or listed as waiting, is open from when work raises it until the
+user answers or drops it. Asking it once does not close it, and neither does a user message about something else.
+
+A finished test, evaluation or investigation, or a delegated report, raises a decision when its recommendation needs the
+user to decide, such as a recommendation to change something that the user's request did not authorize you to change.
+Ask it, or list it as waiting, in the reply that reports the result. A result that leaves the user nothing to decide
+raises none: report it without a question and without a record.
+
+When a decision arises, record it in `${CAT_TEMP}/open-decisions.md`: what it is in plain words, its alternatives, your
+recommendation when you have one, and when you last showed it to the user, or that you have not yet. Update that last
+item each time you show it. Remove an entry only when the user answers or drops the decision, and keep the file while it
+holds an entry, also when you delete your temporary files. Also record a decision that the project's planned work waits
+on where the project records such things, such as in its plan or issue tracker. When you cannot write the file, say in
+your reply that the decision is not recorded. When another agent delegated your work, keep no record: report the
+decision to that agent.
+
+Read that file after a compaction, before you answer a request for status or for what is left, and before you report the
+requested work finished or unable to continue. A missing file means that no decision was recorded.
+
+Do not repeat open decisions in a progress report that the user did not ask for. When the user asks for status or what
+is left, and in the reply that reports the requested work finished or unable to continue, list every open decision with
+enough context to answer it from that reply alone: what it is, its alternatives and your recommendation, or what a
+waiting item waits for. A question is pending only while a user-input tool holds it; one that you asked in a reply is
+not pending. List a pending one too, say that it is pending, and do not submit it to the tool again.
 
 When the user asks whether you have any questions, apply Request Execution's question eligibility and ask every
 unresolved eligible question. An invitation to ask questions does not transfer implementation decisions to the user.
