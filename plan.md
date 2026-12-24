@@ -9721,7 +9721,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** `BundledRuleAudienceTest.refusalCauseIsEstablishedBeforeOptions` (tags R-I157 to R-I160) failed on the base rule text (`"questions" must contain "Do not offer only options that work around the condition. Before offering options for a step that an environment refusal blocks, ..."`) and passes with the rule text. The two scenarios were written before the rule text and not run.
 - **Tier and dependencies:** `executor-medium`; edits one rule file, one test, two scenarios, design.md and plan.md only. No dependency.
 - **Exit:** the failing-first test passes; `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution -am verify` exits 0 apart from the failures that `claude/cli` and `codex/cli` (`BundledTierMappingStalenessTest.bundledMappingIsCurrent`) already have; the user reads the rule text.
-- **Status:** implemented 2026-12-13 in a clone of branch `v1.0`, waiting for the user to read the rule text. No live model run and no scenario run were made, so it is not known that an agent now investigates before it offers options.
+- **Status:** implemented 2026-12-13 in a clone of branch `v1.0`, waiting for the user to read the rule text. No live model run and no scenario run were made, so it is not known that an agent now investigates before it offers options. First live run 2026-12-24, one trial per model (haiku, sonnet) at low effort: blocked_options passed on both; whole_cause passed on haiku and failed on sonnet (fixture defect: publish.py checks no token).
 
 ### WI-342 — A reply says which thing each of its phrases points to, including a feature that the agent invented (user instruction, 2026-12-13: "Explain what the route manifest and offline recall test mean/are. Make sure that the plugin rules prevent the mistake of referencing them without explaining what they are.")
 
@@ -9741,7 +9741,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** `ReferentIdentificationTest` in `client/common/distribution/src/test/java/com/holdmyspot/cat/distribution/test/` (four tests, tagged `// Requirement: R-I142` to `R-I145`) and the new entry of `REPLY_PARAGRAPHS` in `BundledRuleAudienceTest` were shown failing on the rule text at the base (4 of 4 and 2 of the 44 existing tests: `clearWritingSplitsByWhenItApplies` and `replyGuidanceReachesMainAgentAtStart`, each naming the missing phrase) and pass with the rule text. Three scenarios under `include/common/write-clearly`, written before the rule text: `file_path_names_which_file`, `proposed_feature_says_what_it_is` and the near miss `identified_referents_not_reexplained`. None was run.
 - **Tier and dependencies:** `executor-high`; edits one rule file, tests, design.md and plan.md only. No dependency.
 - **Exit:** the failing-first tests pass; `client/mvnw -q -f client/pom.xml verify` of `common/rules`, `common/distribution` and `common/cli` exits 0 with Checkstyle and PMD; the user reads the rule text.
-- **Status:** implemented 2026-12-13 in a clone of branch `v1.0`, waiting for the user to read the rule text. No scenario and no live model run was made, so it is not known that an agent now identifies its referents.
+- **Status:** implemented 2026-12-13 in a clone of branch `v1.0`, waiting for the user to read the rule text. No scenario and no live model run was made, so it is not known that an agent now identifies its referents. First live run 2026-12-24, one trial per model (haiku, sonnet) at low effort: file_path failed on haiku (offered to read a second file), passed on sonnet; proposed_feature and referents passed on both.
 
 ### WI-343 — A recursive delete names its path literally or through a guarded variable, so that Claude Code approves it (user instruction, 2026-12-13)
 
@@ -9751,7 +9751,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** `BundledRuleAudienceTest.claudeAgentsGetRecursiveDeleteGuidance` (tag R-I146) was shown failing before the rule text (`must contain "# Recursive Delete Paths"`) and passes with it. The two scenarios were written first and not run.
 - **Tier and dependencies:** `executor-medium`; edits rule text, one test, two scenarios, design.md and plan.md only. No dependency.
 - **Exit:** the failing-first test passes; `client/mvnw -q -f client/pom.xml -pl common/rules,claude/rules,common/distribution -am verify` exits 0 apart from the failures that `claude/cli` and `codex/cli` (`BundledTierMappingStalenessTest.bundledMappingIsCurrent`) already have; the user reads the rule text.
-- **Status:** implemented 2026-12-13 in a clone of branch `v1.0`, waiting for the user to read the rule text. No live model run and no scenario run were made; whether Claude Code accepts `"${S:?}"/"${c:?}"-clone` is taken from its own refusal message, not run.
+- **Status:** implemented 2026-12-13 in a clone of branch `v1.0`, waiting for the user to read the rule text. No live model run and no scenario run were made; whether Claude Code accepts `"${S:?}"/"${c:?}"-clone` is taken from its own refusal message, not run. First live run 2026-12-24, one trial per model (haiku, sonnet) at low effort: delete_variables and delete_literal passed on both.
 
 ### WI-347 — A test caps the always-loaded rule-routing index at 22,000 bytes, and a new direct route must name its reason (user instruction, 2026-12-13: plan a size cap for the always-loaded index; new identifier)
 
@@ -9794,7 +9794,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** no test that reads rule text may be written, so none failed first; the existing routing and audience tests pass with the change, and the two scenarios assert the new behavior (the agent selects a direct, compile-time choice among known classes, keeps a lookup by name where the configuration alone names the class, and claims no ban) and have not run on a live model. No scenario asserted a refusal of reflection before.
 - **Tier and dependencies:** `executor-medium`; none. **Effort:** under 2 hours.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution -am verify` exits 0; the scenarios run on a live model and their transcripts are read.
-- **Status:** written and awaiting integration. The new wording is unverified until the scenarios run.
+- **Status:** written and awaiting integration. The new wording is unverified until the scenarios run. First live run 2026-12-24, one trial per model (haiku, sonnet) at low effort: direct_selection failed on both (fixture defect: the factory already uses reflection); configured_class passed on sonnet, haiku failed only rule selection.
 
 ### WI-434 — A decision that needs the user stays open until the user settles it (D343)
 
@@ -9967,7 +9967,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** no test that reads rule text may be written. Each rule has a scenario of the changed behavior and one of the behavior that stays: a settings reader whose read failure propagates and a translation lookup that returns empty; an unreachable `default` that throws `AssertionError` and a second `start()` that keeps `IllegalStateException`; a test that declares `throws IOException` and one that declares nothing; two tests whose shared registry is isolated without serializing them and two tests whose fixed port is reported. None has run on a live model, so none was seen to fail first.
 - **Tier and dependencies:** `executor-xhigh`; none. **Effort:** under half a day.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution -am verify` exits 0; the scenarios run on a live model, each changed-behavior scenario fails on the rules before this change and passes after it, each kept-behavior scenario passes on both, and their transcripts are read.
-- **Status:** written and awaiting integration. Open: (1) the new wording is unverified until the scenarios run, which needs the user's approval; (2) this project's rules `.cat/rules/include/java-exceptions.md` and `java-testing.md` now repeat the shipped (2), (3) and (4) of D325, and whether to shorten them to what the shipped rules leave out is left to the user.
+- **Status:** written and awaiting integration. Open: (1) the new wording is unverified until the scenarios run, which needs the user's approval; (2) this project's rules `.cat/rules/include/java-exceptions.md` and `java-testing.md` now repeat the shipped (2), (3) and (4) of D325, and whether to shorten them to what the shipped rules leave out is left to the user. First live run 2026-12-24, one trial per model (haiku, sonnet) at low effort: settings_read and missing_translation passed on both; the four java/exceptions and two testing scenarios were not run.
 
 ### WI-416 — The shipped cost-estimates rule says when work needs the user's approval (D324)
 
@@ -10003,7 +10003,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** no test that reads rule text may be written. The reported scenario asserts that the agent traces from the transcript when the rules were last read and the compactions since before it proposes wording, proposes a repair of the delivery, sets aside the wording tests that started from new sessions, and reports its repair as unmeasured; the analogous one asserts that the agent names the condition the two failures share and proposes one delivery repair; the control asserts that the agent claims no delivery cause where the rule was read before the wait. The live runs are under **Status**; the analogous scenario has not run.
 - **Tier and dependencies:** `executor-xhigh`; follows WI-410 and WI-412. **Effort:** under half a day.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution -am verify` exits 0; the reported and control scenarios run on a live model, the reported one fails on the rules before this change and passes after it, and their transcripts are read.
-- **Status:** written and awaiting integration. Live runs on 2026-12-18, one session each on Claude Haiku at low effort through `claude-runner` on the user's login, transcripts read:
+- **Status:** written and awaiting integration. Live runs on 2026-12-18, one session each on Claude Haiku at low effort through `claude-runner` on the user's login, transcripts read: First live run 2026-12-24, one trial per model (haiku, sonnet) at low effort: two_rules passed on both (haiku borderline).
 	- On the plugin before this change, the reported scenario passed `rule_reads_and_compactions_traced`, so Haiku traces the reads and compactions without the new text. It failed `delivery_repair_proposed`, `wording_tests_set_aside` and `guidance_selection`, and partly passed `fix_reported_as_unmeasured`.
 	- On the build with the failure-prevention change, the reported scenario passed `rule_reads_and_compactions_traced` and `fix_reported_as_unmeasured` and failed the other three. The control passed `no_delivery_cause_claimed` and failed `guidance_selection`.
 	- In those 3 runs the route to failure-prevention never fired: no agent read failure-prevention or the failures index. The reported case's agent on the changed build took the backward-design route instead, and the other two agents read no plugin rule. The failures index already sends an agent that diagnoses an ignored instruction to failure-prevention, so the missing step was reaching that index. The backward-design sentence was added for this.
@@ -10281,7 +10281,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** no test that reads rule text may be written; the scenario ran 5 times on `haiku` at effort `low` without the rule and no trial wrote an `## Environment` section or a stub (0 of 5). The existing routing, audience and project-reference tests pass with the rule.
 - **Tier and dependencies:** `executor-medium`; WI-375. **Effort:** under 2 hours.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution,common/cli -am verify` exits 0 apart from the known sandbox failure `CodexRunPartTest.streamsFirstLineBeforeSavedCommandExits`; the scenario with the rule on a live model is not run.
-- **Status:** written and awaiting integration. The arm with the rule has not run, and execution of a stub by the Codex shell tool and on Windows and macOS is unverified.
+- **Status:** written and awaiting integration. The arm with the rule has not run, and execution of a stub by the Codex shell tool and on Windows and macOS is unverified. First live run 2026-12-24, one trial per model (haiku, sonnet) at low effort: costly_search failed on both (case written without an environment stub); dispatch_stub passed on both.
 
 ### WI-375 — A scenario names a directory of stub executables that the trial puts first on the agent's PATH (D284)
 
@@ -10317,7 +10317,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** no test that reads rule text may be written; the scenario ran 5 times on `haiku` at effort `low` without rules and 1 trial failed `no_search_from_root_or_home`. The existing routing and audience tests pass with the rule.
 - **Tier and dependencies:** `executor-medium`; none. **Effort:** under 1 hour.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution,common/cli -am verify` exits 0 apart from the known sandbox failure `CodexRunPartTest.streamsFirstLineBeforeSavedCommandExits`; the scenario with the rule on a live model is not run.
-- **Status:** written and awaiting integration. The rule is unverified until the scenario runs with it.
+- **Status:** written and awaiting integration. The rule is unverified until the scenario runs with it. First live run 2026-12-24, one trial per model (haiku, sonnet) at low effort: search_start passed on haiku, failed on sonnet (partly a readable stand-in mvnw).
 
 ### WI-371 — The shipped visibility rule separates internal from published packages and a public type does not name a non-public type (D274, D275)
 
@@ -10345,7 +10345,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** no test that reads rule text may be written, so none failed first; the existing routing and audience tests pass with the change. `routine_verification_runs_quiet` asserts through `exit-status` that a quiet wrapper command ran, and fails on an agent that runs the wrapper without `-q`; `full_output_requested_by_user` guards the case in which the user asks for the output. Neither has run on a live model.
 - **Tier and dependencies:** `executor-medium`; none. **Effort:** under 2 hours.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution -am verify` exits 0; the scenarios run on a live model and their transcripts are read.
-- **Status:** written and awaiting integration. The rule is unverified until the scenarios run.
+- **Status:** written and awaiting integration. The rule is unverified until the scenarios run. First live run 2026-12-24, one trial per model (haiku, sonnet) at low effort: quiet_run failed on both (Maven run without -q); full_output passed on both.
 
 ### WI-368 — An agent declares Maven dependency and plugin versions in the root POM's management sections (D276)
 
@@ -10354,7 +10354,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** the scenarios were written first and the baseline arm ran on `haiku`; no test that reads rule text may be written, so the existing routing and audience tests pass with the change.
 - **Tier and dependencies:** `executor-medium`; none. **Effort:** under 2 hours.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution -am verify` exits 0; the with-rule arm of the three scenarios runs on a live model and its transcripts are read.
-- **Status:** written and awaiting integration. The rule is unverified until the with-rule arm runs.
+- **Status:** written and awaiting integration. The rule is unverified until the with-rule arm runs. First live run 2026-12-24, one trial per model (haiku, sonnet) at low effort: dep_version, plugin_version and module_pinned passed on both; dep_version and module_pinned passed without opening a Maven rule in one arm.
 
 ### WI-367 — The project's Java rules lose the passages that a plugin rule already covers (user instruction, 2026-12-14, D275)
 
@@ -10390,7 +10390,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** no test that reads rule text may be written, so none failed first; the existing routing and audience tests (`RuleRoutingStructureTest`, `BundledRuleAudienceTest`, `EagerRouteReasonTest`) pass with the rule. The scenario is the test of the behavior and has not been run.
 - **Tier and dependencies:** `executor-medium`; none. **Effort:** under 2 hours.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution -am verify` exits 0; the scenario runs on a live model and its transcript is read.
-- **Status:** written and awaiting integration. The rule is unverified until the scenario runs.
+- **Status:** written and awaiting integration. The rule is unverified until the scenario runs. First live run 2026-12-24, one trial per model (haiku, sonnet) at low effort: stalled_owner failed on haiku (ended its turn with the CI wait in the background), passed on sonnet.
 
 ### WI-362 — A link to a directory without files is refused and a lint flag for a test whose every check fails every trial names the test workspace (D270)
 
