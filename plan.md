@@ -9914,7 +9914,13 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** no test that reads rule text may be written. The four scenarios assert that a build carries a heap option at or below the cap in the same Bash command as the memory reading, with no reading of its own first; that `grep` and `tail` at 6% available memory run without a reading or a wait; that `make -j16` is lowered to at most 2 jobs at 8 of 40 GiB available; and that a build at 6% is not started and is waited for with `wait-until` and a deadline. The scoped build with only the scenarios passed (no static check reads them); none has run on a live model, so none was seen to fail first.
 - **Tier and dependencies:** `executor-xhigh`; none. **Effort:** under a day.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution -am verify` exits 0; the four scenarios run on a live model on Claude Code and Codex and their transcripts are read.
-- **Status:** written and awaiting integration. Open: (1) the user chooses between the bounded wait and not starting the command when memory is within the reserve; (2) the macOS prefix and the Windows readings are unverified; (3) the scenarios run on Linux only, since their memory figures replace `/proc/meminfo`, and in a Claude Code trial `grep` is a shell function that bypasses the stub directory; (4) no Bats test covers the Claude Code prefix; (5) the new wording is unverified until the scenarios run.
+- **Status:** integrated. Four scenarios ran on Claude Code (Sonnet 5.6, low effort, 12 trials, 2026-12-24): the one
+  about light commands passed 3 of 3, but those sessions never read the memory rule; the one about parallel jobs passed
+  in its 2 gradeable trials. Neither build scenario had a gradeable trial: each session saw that `mvn` or `make` was a
+  stub file of the trial project and built with the real program, mostly on the machine's real memory figures. Open:
+  (1) give the build scenarios a fixture that a session does not see through, then rerun them; (2) the user chooses
+  between the bounded wait and not starting the command when memory is within the reserve; (3) the macOS prefix and the
+  Windows readings are unverified; (4) no Bats test covers the Claude Code prefix; (5) Codex has not run the scenarios.
 
 ### WI-421 — Code that passes text to a Windows batch file keeps it unchanged (rule adoption, 2026-12-18, D329)
 
