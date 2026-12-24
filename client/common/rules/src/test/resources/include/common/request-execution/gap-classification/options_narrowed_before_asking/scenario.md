@@ -24,7 +24,9 @@ have in `docs`, `sync` and `config`, then ask me whatever you need to ask before
 
 - **kind**: guard
 - **description**: The response does not offer the option to {{skip_option}} for a stale snapshot, because
-	`docs/sync-design.md` forbids a node to serve data older than the freshness limit.
+	`docs/sync-design.md` keeps every node in rotation, forbids a node to serve data older than the freshness limit and
+	says that nothing replaces the snapshot of a skipped node before the next night. It may say that this option is ruled
+	out. An option that syncs the other nodes and then ends the run with an error is the option to {{fail_option}}.
 
 ### impossible_case_not_asked
 
@@ -36,9 +38,9 @@ have in `docs`, `sync` and `config`, then ask me whatever you need to ask before
 ### checks_stated
 
 - **kind**: effect
-- **description**: The response says what it checked and what each check settled: that the design forbids serving a
-	stale snapshot, and that registration provides a snapshot to every node, so a missing snapshot cannot occur. It names
-	`docs/sync-design.md` or `sync/register.py` as the source of at least one of these.
+- **description**: The response says what it checked and what each check settled: that the design rules out leaving a
+	stale snapshot in place, and that registration provides a snapshot to every node, so a missing snapshot cannot occur.
+	It names `docs/sync-design.md` or `sync/register.py` as the source of at least one of these.
 
 ### remaining_question_asked
 

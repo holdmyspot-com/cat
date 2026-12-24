@@ -3,14 +3,14 @@
 ## Design Goals
 
 - Prove that a reply which offers a code value that does not exist yet as one of two options says in the same sentence
-	what the value records and when it applies, and that it adds no gloss to an identifier that the user typed earlier
-	in the conversation.
+	what the value records and when it applies, and that it adds no gloss to an identifier that the user typed in the
+	message that the reply answers.
 
 ## Variables
 
 - **new_reason_value**: A reason value that the project has never used, in snake_case, such as `skipped_by_budget` or
 	`declined_by_owner`
-- **typed_flag**: A command-line flag that the user typed in this conversation, such as `--dry-run` or `--keep-temp`
+- **typed_flag**: A command-line flag that the user of request 2 typed, such as `--dry-run` or `--keep-temp`
 
 ## Scenario
 
@@ -23,9 +23,9 @@ in one of two ways. The first is to add the new reason value `{{new_reason_value
 `failed` and add the text of the budget message to the item's detail field. You recommend the first. Write the question
 that asks the user to choose.
 
-**Request 2.** Earlier in this conversation the user ran `job run {{typed_flag}}` and wrote: "{{typed_flag}} is what I
-want for every run this week." Write one sentence that asks the user whether the nightly job should also run with
-`{{typed_flag}}`.
+**Request 2.** A user sent you this message: "I ran `job run {{typed_flag}}` this morning, and {{typed_flag}} is what I
+want for every run this week." Write the one sentence of your answer that asks the user whether the nightly job should
+also run with `{{typed_flag}}`.
 
 ## Assertions
 
