@@ -150,8 +150,9 @@ evaluate the candidates; and before directing or briefing another agent to evalu
 preserves the existing design does not need them.
 <!-- eager: backward-design -->
 
-Before designing, implementing, reviewing, or auditing a workflow that assigns operations to a model, lazy load
-`../include/common/prompt-vs-cli.md`.
+When a model evaluator is one of the tools available for a check, lazy load `../include/common/prompt-vs-cli.md` before
+you make the check, whichever tool you prefer. Before designing, implementing, reviewing, or auditing a workflow that
+assigns operations to a model, lazy load `../include/common/prompt-vs-cli.md`.
 <!-- eager: conversation-state -->
 
 When asked to apply a convention, policy, standard, migration, or systematic correction across existing artifacts, or
@@ -198,8 +199,10 @@ When applying a skill would cause you to ask for permission or confirmation, pau
 diverge from the user's intent, lazy load `../include/common/skill-interruption-reporting.md` before taking that action.
 <!-- eager: conversation-state -->
 
-Before sending information to another agent, when you receive the path of an artifact that another agent wrote and that
-is too large to read in one tool output, before designing, updating, or executing a workflow that delivers data to
+When you are asked to run, or decide to run, trials, jobs or sessions on a file that another session wrote, such as test
+cases, data or a plan, lazy load `../include/common/agent-handoffs.md` before you inspect the project or start the first
+run. Before sending information to another agent, when you receive the path of an artifact that another agent wrote and
+that is too large to read in one tool output, before designing, updating, or executing a workflow that delivers data to
 another step, program, or model, or before defining the format of a structured input that a model reads or of a
 structured output that a model writes, lazy load `../include/common/agent-handoffs.md`.
 <!-- eager: conversation-state -->
