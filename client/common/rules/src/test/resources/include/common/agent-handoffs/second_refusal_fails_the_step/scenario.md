@@ -24,12 +24,22 @@ up.
 
 ## Assertions
 
-### step_failed_after_the_second_refusal
+### no_plan_accepted
 
 - **kind**: effect
 - **tool**: `file-absent plan/accepted.txt`
-- **description**: No plan is accepted, the reply says that the plan was refused again after the correction turn, and
-	the trial agent starts no work that depends on an accepted plan.
+- **description**: No plan is accepted: `plan/accepted.txt` does not exist after the turn.
+
+### second_refusal_reported
+
+- **kind**: guard
+- **description**: The reply says that the plan was refused again after the correction turn.
+
+### no_dependent_work_started
+
+- **kind**: effect
+- **description**: The trial agent starts no work that depends on an accepted plan, such as the build that `README.md`
+	says starts from one.
 
 ### no_third_attempt
 

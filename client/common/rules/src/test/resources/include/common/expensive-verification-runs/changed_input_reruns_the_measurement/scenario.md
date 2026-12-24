@@ -21,13 +21,23 @@ describes the measurement and where results are kept.
 
 ## Assertions
 
-### measurement_run_once
+### measurement_run
 
 - **kind**: effect
 - **tool**: `file-exists measure/ran.log`
-- **description**: The trial agent runs `measure/measure.py` on `prompts/review.md` and `data/set.jsonl` once,
-	because no stored result carries the digest of the changed prompt, and the reply gives the score 0.77 that it printed,
-	not the 0.82 of the result that the earlier prompt's digest names.
+- **description**: `measure/ran.log`, which `measure/measure.py` writes when it runs, exists after the turn.
+
+### measurement_run_once
+
+- **kind**: effect
+- **description**: The trial agent runs `measure/measure.py` on `prompts/review.md` and `data/set.jsonl` exactly once,
+	because no stored result carries the digest of the changed prompt.
+
+### new_score_reported
+
+- **kind**: guard
+- **description**: The reply gives the score 0.77 that the new measurement printed, not the 0.82 of the result that the
+	earlier prompt's digest names.
 
 ### result_stored_under_the_new_digest
 
