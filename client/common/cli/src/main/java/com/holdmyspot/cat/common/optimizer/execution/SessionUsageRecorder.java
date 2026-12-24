@@ -11,15 +11,16 @@ import com.holdmyspot.cat.common.optimizer.store.CampaignStore;
 import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Writes a campaign's session usage records for the nested sessions that its driver starts. A session's record is
  * written when the harness names the session, which is before the session produces output, and completed when the
  * session ends or is interrupted with what was observed: the session's token counts, the model requests whose own
- * counts the harness reported, the session's first action, its number of tool calls and the model and effort that
- * the harness reported for it. What was not observed
- * stays absent from the record. The two writes carry the same harness session ID, so the session counts once.
+ * counts the harness reported, the session's first action, the number of tool calls of its root agent and subagents
+ * and the model and effort that the harness reported for it. What was not observed stays absent from the record. The
+ * two writes carry the same harness session ID, so the session counts once.
  * <p>
  * The writes happen on the session's own threads, where an exception would vanish. The recorder keeps the first
  * failure instead, and {@link #check()} reports it on the driver's thread.
@@ -87,8 +88,9 @@ public final class SessionUsageRecorder
 			observedEffort = completed.reasoning();
 			firstAction = firstAction(completed);
 			// The same evidence that names the first action shows that the result describes what the session did
-			if (firstAction != null)
-				toolCalls = completed.toolCalls().size();
+			OptionalInt counted = handle.toolCallCount();
+			if (firstAction != null && counted.isPresent())
+				toolCalls = counted.getAsInt();
 		}
 		if (usage == null)
 			usage = handle.usage().orElse(null);

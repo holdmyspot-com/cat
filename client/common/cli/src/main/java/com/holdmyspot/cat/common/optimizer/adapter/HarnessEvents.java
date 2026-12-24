@@ -22,7 +22,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Reads what a session's harness events say about the model, token usage, the token usage of each model request,
- * rate limits, errors, root tool calls, and whether the model has answered the turn in progress.
+ * rate limits, errors, root tool calls, the number of tool calls of all agents, and whether the model has answered
+ * the turn in progress.
  * <p>
  * A subclass reads one harness's event format and records each observation through the protected setters.
  * Unrecognized lines are ignored.
@@ -44,6 +45,11 @@ public abstract class HarnessEvents
 	private boolean refused;
 	private String error;
 	private List<ToolCall> toolCalls = List.of();
+	/**
+	 * The number of tool calls that the session's root agent and subagents made, as far as the events read so far
+	 * report them.
+	 */
+	private int allAgentsToolCallCount;
 	private SessionEvidence evidence = new SessionEvidence(List.of());
 	private boolean outputProduced;
 	private final Set<String> runningHooks = new HashSet<>();
@@ -255,6 +261,32 @@ public abstract class HarnessEvents
 	protected final void setToolCalls(List<ToolCall> toolCalls)
 	{
 		this.toolCalls = List.copyOf(toolCalls);
+	}
+
+	/**
+	 * Returns the number of tool calls that the session's root agent and subagents made, each call once however often
+	 * the events report it.
+	 *
+	 * @return the number, which includes the calls of {@link #toolCalls()}
+	 */
+	public final int allAgentsToolCallCount()
+	{
+		synchronized (lock)
+		{
+			return allAgentsToolCallCount;
+		}
+	}
+
+	/**
+	 * Records the number of tool calls that the session's root agent and subagents made.
+	 *
+	 * @param count the number, with each call counted once
+	 * @throws IllegalArgumentException if {@code count} is negative
+	 */
+	protected final void setAllAgentsToolCallCount(int count)
+	{
+		requireThat(count, "count").isNotNegative();
+		this.allAgentsToolCallCount = count;
 	}
 
 	/**

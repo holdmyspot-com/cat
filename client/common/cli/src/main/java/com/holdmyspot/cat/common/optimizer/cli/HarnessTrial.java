@@ -118,6 +118,7 @@ final class HarnessTrial
 				trial.retain(completed);
 			ObjectNode message = trial.protocol.record("result");
 			message.set("session", trial.protocol.result(result));
+			handle.toolCallCount().ifPresent(count -> message.put("all_agents_tool_calls", count));
 			trial.protocol.send(trial.output, message);
 		}
 		catch (ExecutionException e)

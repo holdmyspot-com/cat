@@ -14,6 +14,7 @@ import com.holdmyspot.cat.codex.secrets.AppServerEventsSecrets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,7 +43,11 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>{@code account/rateLimits/updated} carries the {@code primary} and {@code secondary} windows, which are
  *   reported in that order;</li>
  *   <li>{@code item/started} records an activity's position, and {@code item/completed} updates that same item;
- *   root and child tools retain their complete input and output, while root-call accounting excludes child calls;</li>
+ *   root and child tools retain their complete input and output. The list of root tool calls leaves out child calls.
+ *   The number of tool calls of all agents counts, once each, the tool and command items of every thread and the
+ *   {@code subAgentActivity} items of kind {@code started} or {@code interacted}, because Codex 0.160.0 reports a
+ *   call that starts a child or sends a message only as such an item. It reports no item for a {@code list_agents}
+ *   call, so the number leaves that call out;</li>
  *   <li>a {@code subAgentActivity} item of kind {@code started} or {@code completed} reports that the thread named by
  *   its {@code agentThreadId} started or ended, under the task path named by its {@code agentPath}. Codex 0.160.0
  *   reports neither the child's assignment nor what the child sent: a {@code wait} item has empty
@@ -99,6 +104,11 @@ public final class AppServerEvents extends HarnessEvents
 		"imageGeneration");
 	private final Map<String, TokenUsage> totals = new HashMap<>();
 	private final Map<String, ToolCall> calls = new LinkedHashMap<>();
+	/**
+	 * The items of every thread that report a tool call, each as its thread and item identifiers joined by
+	 * {@code :}, so that a call that several notifications report counts once.
+	 */
+	private final Set<String> allAgentsCallItems = new HashSet<>();
 	private final AppServerEvidence evidence;
 	private String rootThread;
 
@@ -165,8 +175,9 @@ public final class AppServerEvents extends HarnessEvents
 	}
 
 	/**
-	 * Records an activity item once, updating its completion without changing its invocation order. Only root tool
-	 * calls contribute to the session's root-call accounting.
+	 * Records an activity item once, updating its completion without changing its invocation order. Only the root
+	 * thread's tool and command items join the list of root tool calls, while the number of tool calls of all agents
+	 * counts the calls that items of every thread report.
 	 *
 	 * @param params the notification's parameters, including the owning thread and tool item
 	 */
@@ -196,6 +207,14 @@ public final class AppServerEvents extends HarnessEvents
 				new ToolCall(type, null, null);
 			default -> null;
 		};
+		String kind = item.path("kind").asString("");
+		boolean reportsCollaborationCall = type.equals("subAgentActivity") &&
+			(kind.equals("started") || kind.equals("interacted"));
+		if (call != null || reportsCollaborationCall)
+		{
+			allAgentsCallItems.add(params.path("threadId").asString("") + ":" + id);
+			setAllAgentsToolCallCount(allAgentsCallItems.size());
+		}
 		if (call == null)
 		{
 			setEvidence(evidence.snapshot(rootThread));

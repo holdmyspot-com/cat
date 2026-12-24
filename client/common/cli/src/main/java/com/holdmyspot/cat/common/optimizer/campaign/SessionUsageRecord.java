@@ -42,9 +42,10 @@ import java.util.Map;
  * @param requests    the model requests whose token counts the harness reported, each once, in the order in which the
  *                    harness first reported them. A harness can report the session's counts without reporting every
  *                    request, so the requests can add up to less than {@code usage}.
- * @param toolCalls   the number of tool calls that the session's root agent made, or {@code null} if the session has
- *                    not ended or its result does not show what it did. A session that answered without a tool call
- *                    has none, which is not the same as not knowing.
+ * @param toolCalls   the number of tool calls that the session's root agent and subagents made, each call once, or
+ *                    {@code null} if the session has not ended, its result does not show what it did or its harness
+ *                    handle cannot tell the number. A session that answered without a tool call has none, which is not
+ *                    the same as not knowing.
  * @param observedModel the model that the harness reported the session ran on, which can be the concrete model that
  *                    {@code model}, an alias, resolved to, or {@code null} if the session has not ended or the harness
  *                    reported none
@@ -74,8 +75,8 @@ public record SessionUsageRecord(Harness harness, OptimizationStage stage, Strin
 	 * @param task        the trial that the session ran, or {@code null} if the record names none
 	 * @param firstAction the first thing that the session did, or {@code null} if the record does not show it
 	 * @param requests    the model requests whose token counts the harness reported
-	 * @param toolCalls   the number of tool calls that the session's root agent made, or {@code null} if the record does
-	 *                    not show it
+	 * @param toolCalls   the number of tool calls that the session's root agent and subagents made, or {@code null} if
+	 *                    the record does not show it
 	 * @param observedModel the model that the harness reported the session ran on, or {@code null} if the record does
 	 *                    not show it
 	 * @param observedEffort the reasoning effort that the harness reported the session ran on, or {@code null} if the
@@ -126,8 +127,8 @@ public record SessionUsageRecord(Harness harness, OptimizationStage stage, Strin
 	 * @param task        the trial that the session ran, or {@code null} if the record names none
 	 * @param firstAction the first thing that the session did, or {@code null} if the record does not show it
 	 * @param requests    the model requests whose token counts the harness reported
-	 * @param toolCalls   the number of tool calls that the session's root agent made, or {@code null} if the record does
-	 *                    not show it
+	 * @param toolCalls   the number of tool calls that the session's root agent and subagents made, or {@code null} if
+	 *                    the record does not show it
 	 * @throws NullPointerException     if {@code harness}, {@code stage} or {@code requests} are null, or
 	 *                                  {@code requests} contains null
 	 * @throws IllegalArgumentException if {@code role}, {@code agent}, {@code sessionId}, {@code model}, {@code effort}
@@ -247,7 +248,7 @@ public record SessionUsageRecord(Harness harness, OptimizationStage stage, Strin
 	/**
 	 * Returns this record with the number of tool calls that its session made.
 	 *
-	 * @param count the number of tool calls that the session's root agent made
+	 * @param count the number of tool calls that the session's root agent and subagents made
 	 * @return a copy of this record that holds {@code count}
 	 * @throws IllegalArgumentException if {@code count} is negative
 	 */

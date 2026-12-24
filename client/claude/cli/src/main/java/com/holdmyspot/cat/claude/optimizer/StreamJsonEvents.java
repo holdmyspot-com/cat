@@ -29,7 +29,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Reads what a session's Claude {@code stream-json} records say about the model, token usage, rate limits,
- * errors, root tool calls and ordered trial activity.
+ * errors, root tool calls, the number of tool calls of all agents and ordered trial activity.
  * <p>
  * The parser follows the records that the runner captured:
  * <ul>
@@ -209,6 +209,7 @@ public final class StreamJsonEvents extends HarnessEvents
 			blockIndex += 1;
 		}
 		setToolCalls(calls.values().stream().toList());
+		setAllAgentsToolCallCount(toolEntries.size());
 		setEvidence(new SessionEvidence(entries, received, summarizeCommands()));
 	}
 

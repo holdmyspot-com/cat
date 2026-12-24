@@ -641,6 +641,46 @@ public final class TokenUsageProfileTest
 	}
 
 	/**
+	 * Verifies that a workload whose every task is left out of the cost of a task completed correctly, because its
+	 * requests add up to other counts than its sessions reported, says that no task remains and how many it left out,
+	 * although its sessions reported counts and its task completed correctly.
+	 */
+	@Test
+	public void excludingEveryTaskIsReported()
+	{
+		TrialKey replayed = task("safety", 1);
+		RequestUsage replay = request("r1", 100, 0, 10, 0);
+		List<SessionUsageRecord> records = List.of(
+			trialSession("t1", replayed, new TokenUsage(100, 0, 10, 0), "Read", List.of(replay)),
+			trialSession("t2", replayed, new TokenUsage(100, 0, 10, 0), "Read", List.of(replay)));
+
+		List<String> lines = tasks(records, Map.of(replayed, TaskProgress.of(Verdict.PASS, 2))).render();
+
+		requireThat(lines, "lines").contains("  Workload safety (development, snapshot " + SNAPSHOT.hex() + "): " +
+			"every task was left out because its requests add up to other counts than its sessions reported, so no " +
+			"task remains and no tokens per task completed correctly are computed. Tasks left out: 1.");
+		requireThat(String.join("\n", lines), "text").doesNotContain("no session reported token counts").
+			doesNotContain("0 of 0");
+	}
+
+	/**
+	 * Verifies that a workload whose sessions reported no counts says so, with the tasks completed correctly.
+	 */
+	@Test
+	public void workloadWithoutCountsSaysSo()
+	{
+		TrialKey uncounted = task("safety", 1);
+		List<SessionUsageRecord> records = List.of(trialSession("t1", uncounted, null, "Read", List.of()));
+
+		List<String> lines = tasks(records, Map.of(uncounted, TaskProgress.of(Verdict.PASS, 1))).render();
+
+		requireThat(lines, "lines").contains("  Workload safety (development, snapshot " + SNAPSHOT.hex() + "): no " +
+			"session reported token counts, so no tokens per task completed correctly are computed. Tasks completed " +
+			"correctly: 1 of 1. Tasks left out of that ratio because their requests add up to other counts than their " +
+			"sessions reported: 0.");
+	}
+
+	/**
 	 * Verifies that a task whose requests add up to less than its session reported, and a task whose harness reported
 	 * no request, are counted as such: the requests keep the counts of the original records, and nothing spreads a
 	 * session's counts over them.

@@ -29,9 +29,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiFunction;
@@ -651,6 +653,23 @@ public class FakeSessionPort implements SessionPort
 		public List<RequestUsage> requests()
 		{
 			return requests;
+		}
+
+		/**
+		 * Returns the number of tool calls of a session without subagents, which the fake models: the calls of its
+		 * completed result.
+		 *
+		 * @return the number, or empty if the session has not completed
+		 */
+		@Override
+		public OptionalInt toolCallCount()
+		{
+			if (result.state() == Future.State.SUCCESS &&
+				result.resultNow() instanceof SessionResult.Completed completed)
+			{
+				return OptionalInt.of(completed.toolCalls().size());
+			}
+			return OptionalInt.empty();
 		}
 
 		/**

@@ -49,6 +49,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
@@ -73,7 +74,8 @@ public final class PeerTrialSessionsTest
 
 	/**
 	 * Verifies that the owner sends a retained trial through its broker and acknowledges its observer's evidence-based
-	 * decision before returning the harness's terminal result.
+	 * decision before returning the harness's terminal result, and that the handle then reports the number of tool calls
+	 * that the installed harness counted over all the trial's agents.
 	 *
 	 * @throws IOException          if the test's files or streams fail
 	 * @throws ExecutionException   if the harness exchange fails
@@ -149,6 +151,7 @@ public final class PeerTrialSessionsTest
 				SessionResult.Completed complete = (SessionResult.Completed) result;
 				requireThat(complete.turnsNotRun(), "skipped").isEqualTo(List.of(2));
 				requireThat(complete.settledAssertions(), "settled").isEqualTo(Map.of("reply", 1));
+				requireThat(handle.toolCallCount(), "toolCallCount").isEqualTo(OptionalInt.of(4));
 				List<String> messages = peer.received.toString(UTF_8).lines().toList();
 				requireThat(messages.size(), "messages").isEqualTo(2);
 				JsonNode start = json.readTree(messages.getFirst());
@@ -302,7 +305,7 @@ public final class PeerTrialSessionsTest
 		completed.putObject("settled_assertions");
 		ObjectNode turn = json.createObjectNode().put("type", "turn").put("turn", 1);
 		turn.set("session", completed);
-		ObjectNode result = json.createObjectNode().put("type", "result");
+		ObjectNode result = json.createObjectNode().put("type", "result").put("all_agents_tool_calls", 4);
 		ObjectNode terminal = completed.deepCopy().put("ended_early", true);
 		terminal.putObject("settled_assertions").put("reply", 1);
 		result.set("session", terminal);

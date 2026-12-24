@@ -22,6 +22,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.OptionalInt;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
@@ -44,6 +45,11 @@ final class PeerTrialProcess implements SessionHandle
 	// Both flags are guarded by the control writer.
 	private boolean started;
 	private boolean interrupted;
+	/**
+	 * The number of tool calls of the trial session's root agent and subagents that the installed harness reported
+	 * with the trial's result, or {@code null} if it has reported none.
+	 */
+	private volatile Integer allAgentsToolCallCount;
 
 	/**
 	 * Starts the installed peer's fixed trial command in the owner's sandbox.
@@ -91,6 +97,20 @@ final class PeerTrialProcess implements SessionHandle
 	public CompletionStage<SessionResult> completion()
 	{
 		return completion.minimalCompletionStage();
+	}
+
+	/**
+	 * Returns the number that the installed harness reported with the trial's result, which is empty before then.
+	 *
+	 * @return the number, or empty if the installed harness has reported none
+	 */
+	@Override
+	public OptionalInt toolCallCount()
+	{
+		Integer reported = allAgentsToolCallCount;
+		if (reported == null)
+			return OptionalInt.empty();
+		return OptionalInt.of(reported);
 	}
 
 	@Override
@@ -183,6 +203,8 @@ final class PeerTrialProcess implements SessionHandle
 					SessionResult result = protocol.result(message.path("session"));
 					if (result instanceof SessionResult.Completed completed)
 						validateEvidencePaths(completed);
+					if (message.has("all_agents_tool_calls"))
+						allAgentsToolCallCount = PeerTrialProtocol.number(message, "all_agents_tool_calls");
 					return result;
 				}
 				case "failure" ->

@@ -855,13 +855,20 @@ public record TaskUsageProfile(List<TaskUsage> tasks, int sessionsWithoutTask, S
 	 * @param workload the workload
 	 * @param group    the workload's tasks
 	 * @return the ratio with its numerator and denominator, or the totals and counts without a ratio if no task
-	 *   completed correctly or no session has counts, and the number of tasks that the ratio leaves out
+	 *   completed correctly or no session has counts, and the number of tasks that the ratio leaves out. If the ratio
+	 *   leaves out every task, it says that no task remains and how many were left out.
 	 */
 	private static String describeCost(SequenceGroup workload, TaskGroup group)
 	{
 		String name = "  Workload " + workload.cell() + " (" + EnumNames.lowerCase(workload.purpose()) + ", snapshot " +
 			workload.snapshot().hex() + "): ";
 		TaskGroup remaining = group.costTasks();
+		if (remaining.tasks().isEmpty())
+		{
+			return name + "every task was left out because its requests add up to other counts than its sessions " +
+				"reported, so no task remains and no tokens per task completed correctly are computed. Tasks left out: " +
+				group.excludedFromCost() + ".";
+		}
 		int successes = remaining.count(TaskOutcome.COMPLETED_CORRECTLY);
 		TokenUsage reported = remaining.reported();
 		String excluded = " Tasks left out of that ratio because their requests add up to other counts than their " +

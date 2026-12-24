@@ -24,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import org.testng.annotations.Test;
@@ -341,6 +342,7 @@ public final class SessionUsageRecorderTest
 		List<RequestUsage> requests = List.of(new RequestUsage("request-1", new TokenUsage(600, 0, 120, 30)),
 			new RequestUsage("request-2", new TokenUsage(400, 400, 80, 20)));
 		handle.requests = requests;
+		handle.countedToolCalls = 2;
 
 		handle.end(completed(USAGE, List.of("reply"), List.of(new ToolCall("Read", null, null),
 			new ToolCall("Bash", "ls", 0))));
@@ -357,6 +359,31 @@ public final class SessionUsageRecorderTest
 	}
 
 	/**
+	 * Verifies that a completed session's record holds the number of tool calls that its handle reports, which counts
+	 * the calls of the root agent's subagents too, while its first action stays the root agent's first call.
+	 *
+	 * @throws IOException if the store cannot be read
+	 */
+	@Test
+	public void recordCountsSubagentToolCalls() throws IOException
+	{
+		InMemoryCampaignStore store = new InMemoryCampaignStore();
+		SessionUsageRecorder recorder = new SessionUsageRecorder(store, CAMPAIGN);
+		ControlledHandle handle = new ControlledHandle();
+		recorder.track(handle, template());
+		handle.name("session-1");
+		handle.countedToolCalls = 3;
+
+		handle.end(completed(USAGE, List.of("reply"), List.of(new ToolCall("Agent", null, null))));
+
+		List<SessionUsageRecord> merged = merged(store);
+		requireThat(merged.size(), "sessions").isEqualTo(1);
+		requireThat(merged.getFirst().toolCalls(), "toolCalls").isEqualTo(3);
+		requireThat(merged.getFirst().firstAction(), "firstAction").isEqualTo("Agent");
+		recorder.check();
+	}
+
+	/**
 	 * Verifies that a session that completes with an answer and no tool call records the answer as its first action.
 	 *
 	 * @throws IOException if the store cannot be read
@@ -369,6 +396,7 @@ public final class SessionUsageRecorderTest
 		ControlledHandle handle = new ControlledHandle();
 		recorder.track(handle, template());
 		handle.name("session-1");
+		handle.countedToolCalls = 0;
 
 		handle.end(completed(USAGE, List.of("reply"), List.of()));
 
@@ -488,11 +516,21 @@ public final class SessionUsageRecorderTest
 		private final CompletableFuture<SessionResult> completion = new CompletableFuture<>();
 		private volatile TokenUsage reported;
 		private volatile List<RequestUsage> requests = List.of();
+		private volatile Integer countedToolCalls;
 
 		@Override
 		public List<RequestUsage> requests()
 		{
 			return requests;
+		}
+
+		@Override
+		public OptionalInt toolCallCount()
+		{
+			Integer count = countedToolCalls;
+			if (count == null)
+				return OptionalInt.empty();
+			return OptionalInt.of(count);
 		}
 
 		@Override

@@ -37,6 +37,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
@@ -238,6 +239,12 @@ final class Session implements SessionHandle
 	public List<RequestUsage> requests()
 	{
 		return events.requests();
+	}
+
+	@Override
+	public OptionalInt toolCallCount()
+	{
+		return OptionalInt.of(events.allAgentsToolCallCount());
 	}
 
 	@Override

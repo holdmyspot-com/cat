@@ -522,6 +522,23 @@ public final class StreamJsonEventsTest
 	}
 
 	/**
+	 * Verifies that the number of all agents' tool calls counts the root's Agent call and the child's Bash call once
+	 * each, also when the harness events report them again, as the events of a resumed session's earlier turns do.
+	 *
+	 * @throws IOException if the recording cannot be read
+	 */
+	@Test
+	public void countsChildToolCallsOnce() throws IOException
+	{
+		List<String> lines = new ArrayList<>(recorded("claude-child-tool-calls.jsonl"));
+		lines.addAll(List.copyOf(lines));
+
+		HarnessEvents events = parse(lines);
+
+		requireThat(events.allAgentsToolCallCount(), "allAgentsToolCallCount").isEqualTo(2);
+	}
+
+	/**
 	 * Returns a hook record.
 	 *
 	 * @param subtype {@code hook_started} or {@code hook_response}

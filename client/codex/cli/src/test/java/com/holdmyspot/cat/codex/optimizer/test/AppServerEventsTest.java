@@ -207,6 +207,40 @@ public final class AppServerEventsTest
 	}
 
 	/**
+	 * Verifies that the number of all agents' tool calls of a recorded trial with two children counts each child's
+	 * command and the root's call that started each child, besides the root's commands and wait, and counts each call
+	 * once when the harness events report it again, as the events of a resumed session's earlier turns do.
+	 *
+	 * @throws IOException if the recording cannot be read
+	 */
+	@Test
+	public void countsChildCallsOnce() throws IOException
+	{
+		List<String> lines = new ArrayList<>(recorded("two-children/transcript.jsonl"));
+		lines.addAll(List.copyOf(lines));
+
+		HarnessEvents events = parse(lines);
+
+		requireThat(events.allAgentsToolCallCount(), "allAgentsToolCallCount").isEqualTo(7);
+		requireThat(events.toolCalls().size(), "rootToolCalls").isEqualTo(3);
+	}
+
+	/**
+	 * Verifies that the number of all agents' tool calls counts a message that an agent sends to another agent, both
+	 * one that the root sends and one that a child sends.
+	 *
+	 * @throws IOException if the recording cannot be read
+	 */
+	@Test
+	public void countsMessagesBetweenAgents() throws IOException
+	{
+		HarnessEvents events = parse(recorded("running-command/transcript.jsonl"));
+
+		requireThat(events.allAgentsToolCallCount(), "allAgentsToolCallCount").isEqualTo(13);
+		requireThat(events.toolCalls().size(), "rootToolCalls").isEqualTo(7);
+	}
+
+	/**
 	 * Verifies that file-change start and completion describe one non-command root call with no exit status.
 	 *
 	 * @throws IOException if the recorded lines cannot be read

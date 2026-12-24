@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.optimizer.port;
 import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
@@ -61,5 +62,17 @@ public interface SessionHandle
 	default List<RequestUsage> requests()
 	{
 		return List.of();
+	}
+
+	/**
+	 * Returns the number of tool calls that the session's root agent and subagents have made so far, as far as the
+	 * harness's events report them, each call once. The number of a resumed session includes the calls of its earlier
+	 * turns.
+	 *
+	 * @return the number, or empty if the handle cannot tell
+	 */
+	default OptionalInt toolCallCount()
+	{
+		return OptionalInt.empty();
 	}
 }
