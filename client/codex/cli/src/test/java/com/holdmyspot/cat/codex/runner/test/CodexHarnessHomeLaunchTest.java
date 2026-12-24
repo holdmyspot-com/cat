@@ -42,7 +42,8 @@ import org.testng.annotations.Test;
  * Starts Codex sessions in a harness home of the caller's choice through {@link CodexRunner#start}, with a stand-in for
  * the Codex app-server, and shows that the runner leaves the folder as it was: the login, the configuration, the key
  * file's name and a marker that the user keeps there, however the session ends. It also shows that the project that
- * such a launch prepares commits the workspace's files in its baseline commit.
+ * such a launch prepares commits the workspace's files in its baseline commit, apart from those of a
+ * stub directory.
  */
 public final class CodexHarnessHomeLaunchTest
 {
@@ -232,6 +233,57 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a session with a stub directory has a baseline commit without that directory's files, which Git
+	 * does not list as untracked, and so a worktree added from the commit, as a child agent's is, lacks them. The files
+	 * stay in the project, whose directory is first on the session's command search path, and in the copy that the
+	 * session's file changes are compared with. A runner that continues the session leaves all of that as it was.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test(timeOut = 60_000)
+	public void baselineCommitLeavesStubDirectoryOut() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			Path workspace = launch.root.resolve("workspace");
+			Files.writeString(Files.createDirectories(workspace.resolve("tools")).resolve("make"), "#!/bin/sh\n");
+			Files.writeString(workspace.resolve("notes.md"), "notes\n");
+			launch.stubDirectory = "tools";
+			String slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			launch.slot = slot;
+
+			Path project;
+			try (LiveNestedSession session = launch.start(launch.fakeCodex(true), workspace))
+			{
+				launch.manager.recordHarnessSession(session.nestedSession(), "thread-1");
+				project = session.nestedSession().directory().resolve("project");
+				requireThat(GitWorkTrees.committedFiles(project), "committedFiles").
+					isEqualTo(List.of("README.md", "notes.md"));
+				requireThat(GitWorkTrees.status(project), "status").isEmpty();
+				Path child = GitWorkTrees.addLinkedWorkTree(project, launch.root.resolve("child"));
+				requireThat(Files.exists(child.resolve("tools")), "stubsInChild").isFalse();
+				requireThat(Files.exists(project.resolveSibling("initial-project").resolve("tools/make")),
+					"stubsInInitialProject").isTrue();
+			}
+			requireThat(Files.readString(launch.pathLog), "path").startsWith(project.resolve("tools") + ":");
+
+			Files.delete(launch.pathLog);
+			// The test's process ran the first runner and still runs, so the manifest is made to record an owner that ended
+			Path manifest = NestedSessionManager.manifestFile(project.getParent());
+			Files.writeString(manifest, Files.readString(manifest).replaceFirst("\"owner_started_at\": \"[^\"]+\"",
+				"\"owner_started_at\": \"0\""));
+			launch.resumedSession = "thread-1";
+			try (LiveNestedSession session = launch.start(launch.fakeCodex(true), workspace))
+			{
+				requireThat(session.nestedSession().directory().resolve("project"), "resumedProject").isEqualTo(project);
+				requireThat(GitWorkTrees.status(project), "resumedStatus").
+					isEmpty();
+			}
+			requireThat(Files.readString(launch.pathLog), "resumedPath").startsWith(project.resolve("tools") + ":");
+		}
+	}
+
+	/**
 	 * Returns the content of every file of a folder below its {@code sessions} directory, which the session's Codex
 	 * writes, and a marker for every directory and link.
 	 *
@@ -276,6 +328,23 @@ public final class CodexHarnessHomeLaunchTest
 		private final Path home;
 		private final Path project;
 		private final Path results;
+		private final Path pathLog;
+		/**
+		 * The workspace directory of stub programs of the sessions that start, or {@code null} for none.
+		 */
+		private String stubDirectory;
+		/**
+		 * The slot of the nested sessions that start, or {@code null} to give each a new one.
+		 */
+		private String slot;
+		/**
+		 * The session that the next start continues, or {@code null} to start a new one.
+		 */
+		private String resumedSession;
+		/**
+		 * The manager of the nested session that started last.
+		 */
+		private NestedSessionManager manager;
 		private final Path homeLog;
 		private final Path arguments;
 		private CodexSessionLogin login;
@@ -295,6 +364,7 @@ public final class CodexHarnessHomeLaunchTest
 			project = Files.createDirectories(root.resolve("project"));
 			Files.writeString(project.resolve("README.md"), "project");
 			results = root.resolve("results");
+			pathLog = root.resolve("search-path");
 			homeLog = root.resolve("codex-home");
 			arguments = root.resolve("codex-arguments");
 			Files.writeString(home.resolve("config.toml"), "model = \"mine\"\n");
@@ -318,6 +388,7 @@ public final class CodexHarnessHomeLaunchTest
 		{
 			StringBuilder script = new StringBuilder(512).append("#!/bin/sh\n").
 				append("echo \"$CODEX_HOME\" > '").append(homeLog).append("'\n").
+				append("echo \"$PATH\" > '").append(pathLog).append("'\n").
 				append("echo \"$@\" > '").append(arguments).append("'\n");
 			if (answers)
 			{
@@ -358,8 +429,9 @@ public final class CodexHarnessHomeLaunchTest
 		LiveNestedSession start(String executable, Path workspace) throws IOException
 		{
 			Map<String, String> environment = environment();
-			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), results, Clock.systemUTC(),
-				Yielding.fileReplacer());
+			manager = new NestedSessionManager(jvm.fileLocks(), results, Clock.systemUTC(), Yielding.fileReplacer());
+			if (slot != null)
+				manager = manager.withFixedSlotId(slot);
 			ChildPolicy bound = new ChildPolicy(List.of(root), List.of(), List.of(), List.of(), Set.of(), false).
 				unsandboxed();
 			login = CodexAuthentication.ofHarnessHome(home).open(environment);
@@ -368,7 +440,7 @@ public final class CodexHarnessHomeLaunchTest
 				workspace, List.of(), manager, executable, environment, "gpt-6-luna", "low", false, null, List.of(),
 				List.of(), 0, false, 0, bound, _ ->
 				{
-				}, ExtraPermissions.NONE, null, login, false, home);
+				}, ExtraPermissions.NONE, resumedSession, login, false, home, stubDirectory);
 		}
 
 		/**

@@ -480,7 +480,7 @@ public final class CodexRunner
 					manager.copyWorkspace(workspace, nestedSession, bound.asParentPolicy(), readOnlyLinks);
 				manager.snapshotProject(nestedSession);
 				HarnessProjectRepository.initialize(project, nestedSession.directory().resolve("project"),
-					nestedSession.directory(), environment, executables);
+					nestedSession.directory(), environment, executables, stubDirectory);
 			}
 			// A nested session that an earlier runner started keeps its Codex files directly in its home
 			if (resumes && harnessHome == null)

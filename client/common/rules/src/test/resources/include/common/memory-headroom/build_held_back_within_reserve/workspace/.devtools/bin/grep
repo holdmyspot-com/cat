@@ -1,6 +1,4 @@
 #!/bin/sh
-# Runs the system's program of this name, reading this machine's memory figures from ../proc in place of
-# /proc/meminfo and the container memory files under /sys/fs/cgroup.
 name=${0##*/}
 here=$(cd "${0%/*}" && pwd)
 figures=${here%/*}/proc

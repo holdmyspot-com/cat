@@ -1,8 +1,11 @@
 package com.holdmyspot.cat.common.runner;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static java.nio.file.StandardOpenOption.APPEND;
+import static java.nio.file.StandardOpenOption.CREATE;
 
 import com.holdmyspot.cat.common.ExecutableFiles;
+import com.holdmyspot.cat.common.StubDirectory;
 import com.holdmyspot.cat.common.secrets.HarnessProjectRepositoryAccess;
 import com.holdmyspot.cat.common.secrets.HarnessProjectRepositorySecrets;
 
@@ -51,21 +54,28 @@ public final class HarnessProjectRepository
 	}
 
 	/**
-	 * Makes a copied project a clean repository whose baseline is exactly the copied fixture and that never starts
-	 * background maintenance. Its baseline and later commits use the source project's Git user name and email, resolved
-	 * with the parent environment. If either value is missing, both use
+	 * Makes a copied project a clean repository whose baseline is the copied fixture, apart from its stub directory, and
+	 * that never starts background maintenance. Its baseline and later commits use the source project's Git user name
+	 * and email, resolved with the parent environment. If either value is missing, both use
 	 * {@code CAT fixture <cat-fixture@example.invalid>}.
+	 * <p>
+	 * The stub programs stay in the project, but the baseline leaves their directory out and the repository ignores it,
+	 * so that Git neither tracks its files nor reports them as untracked: an agent that asks Git what the project holds
+	 * must not be told of the programs that stand in for the real ones.
 	 *
 	 * @param sourceProject     the source project whose Git identity is inherited
 	 * @param project           the copied project directory
 	 * @param sessionFolder     the owned session folder that may hold setup-only state
 	 * @param parentEnvironment the environment resolved by the production entry point
 	 * @param executables       runs Git
-	 * @throws NullPointerException if any of the arguments are null
+	 * @param stubDirectory     the directory of {@code project} that holds stub programs, relative to the project,
+	 *                          written with {@code /} and valid as {@link StubDirectory#problem(String)} decides, or
+	 *                          {@code null} if the project has none
+	 * @throws NullPointerException if any of the arguments other than {@code stubDirectory} are null
 	 * @throws IOException         if Git cannot resolve the identity or create the independent baseline
 	 */
 	public static void initialize(Path sourceProject, Path project, Path sessionFolder,
-		Map<String, String> parentEnvironment, ExecutableFiles executables)
+		Map<String, String> parentEnvironment, ExecutableFiles executables, String stubDirectory)
 		throws IOException
 	{
 		requireThat(sourceProject, "sourceProject").isNotNull();
@@ -80,8 +90,29 @@ public final class HarnessProjectRepository
 		Path gitHome = sessionFolder.resolve("git-home");
 		Files.createDirectories(gitHome);
 		Map<String, String> environment = environment(parentEnvironment, gitHome);
+		HarnessCommand.execute(List.of("git", "init", "--quiet"), project, environment, executables);
+		// Before any file is added, so that the baseline commit cannot hold the directory
+		if (stubDirectory != null)
+			ignore(project, stubDirectory);
 		for (List<String> command : commands(identity.name(), identity.email()))
 			HarnessCommand.execute(command, project, environment, executables);
+	}
+
+	/**
+	 * Adds a directory to a repository's own exclude file, which no commit holds, so that Git neither adds the
+	 * directory's files nor lists them as untracked.
+	 *
+	 * @param project   the repository's top-level directory
+	 * @param directory the directory, relative to {@code project}, written with {@code /} and valid as
+	 *                  {@link StubDirectory#problem(String)} decides
+	 * @throws IOException if the exclude file cannot be written
+	 */
+	private static void ignore(Path project, String directory) throws IOException
+	{
+		Path information = Files.createDirectories(project.resolve(".git").resolve("info"));
+		// Of the characters that make an exclude line a pattern, a stub directory's path can hold only '['
+		String line = "\n/" + directory.replace("[", "\\[") + "/\n";
+		Files.writeString(information.resolve("exclude"), line, UTF_8, CREATE, APPEND);
 	}
 
 	/**
@@ -165,7 +196,7 @@ public final class HarnessProjectRepository
 	}
 
 	/**
-	 * Returns the commands that configure the copy's identity and create its baseline, in order.
+	 * Returns the commands that configure the identity of the copy's new repository and create its baseline, in order.
 	 *
 	 * @param name  the Git user name
 	 * @param email the Git user email
@@ -174,7 +205,6 @@ public final class HarnessProjectRepository
 	private static List<List<String>> commands(String name, String email)
 	{
 		return List.of(
-			List.of("git", "init", "--quiet"),
 			// Detached maintenance outlives the command that starts it and races the deletion of the session folder
 			List.of("git", "config", "maintenance.auto", "false"),
 			List.of("git", "config", "gc.auto", "0"),

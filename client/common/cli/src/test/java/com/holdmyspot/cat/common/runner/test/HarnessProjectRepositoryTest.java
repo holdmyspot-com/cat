@@ -10,11 +10,14 @@ import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.git.Git;
 import com.holdmyspot.cat.common.runner.HarnessProjectRepository;
 import com.holdmyspot.cat.common.runner.HarnessProjectRepository.Identity;
+import com.holdmyspot.cat.common.runner.NestedSession;
+import com.holdmyspot.cat.common.runner.NestedSessionManager;
 import com.holdmyspot.cat.common.secrets.HarnessProjectRepositoryAccess;
 import com.holdmyspot.cat.common.secrets.HarnessProjectRepositorySecrets;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import org.testng.annotations.Test;
@@ -23,7 +26,7 @@ import org.testng.annotations.Test;
  * Tests the identity and the environment that {@link HarnessProjectRepository} uses for a copied project's baseline.
  * <p>
  * The decisions are tested by calling the methods that make them with the values that Git gives. Real Git runs only
- * in {@link #commitsBaselineAsHostIdentity()}, the end-to-end check of what Git does with the commands.
+ * in the end-to-end checks of what Git does with the commands and with the stub directory's ignore rule.
  */
 public final class HarnessProjectRepositoryTest
 {
@@ -136,7 +139,8 @@ public final class HarnessProjectRepositoryTest
 	{
 		Path project = Files.createDirectories(sessionFolder.resolve("project"));
 		Files.writeString(project.resolve("file.txt"), content, UTF_8);
-		HarnessProjectRepository.initialize(sourceProject, project, sessionFolder, parent, Yielding.executableFiles());
+		HarnessProjectRepository.initialize(sourceProject, project, sessionFolder, parent, Yielding.executableFiles(),
+			null);
 		return new Git(project).lines("rev-parse", "HEAD").getFirst();
 	}
 
@@ -176,6 +180,89 @@ public final class HarnessProjectRepositoryTest
 				isEqualTo(List.of("false"));
 			requireThat(git.lines("config", "--local", "gc.auto"), "gc.auto").isEqualTo(List.of("0"));
 		}
+	}
+
+	/**
+	 * Verifies that the baseline commit of a project with a stub directory leaves out that directory's files, which
+	 * Git does not list as untracked either, although the files stay in the project. A directory whose name only starts
+	 * with the stub directory's, and a directory of the same path further down, are committed. The names hold a
+	 * character that Git reads as a pattern in an ignore rule.
+	 *
+	 * @throws IOException if the fixture cannot be created or initialization fails
+	 */
+	@Test
+	public void leavesStubDirectoryOutOfBaseline() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "repository-stubs-"));
+			Path sourceProject = GitWorkTrees.notIgnoring(root.resolve("source"));
+			Path project = stubProject(sourceProject, root, "tools[1]/bin");
+
+			requireThat(GitWorkTrees.committedFiles(project), "committedFiles").
+				isEqualTo(List.of("file.txt", "sub/tools[1]/bin/tool", "tools1/bin/tool", "tools[1]/binary"));
+			requireThat(GitWorkTrees.status(project), "status").isEmpty();
+			requireThat(Files.readString(project.resolve("tools[1]/bin/tool")), "stub").isEqualTo("tool\n");
+		}
+	}
+
+	/**
+	 * Verifies that a copy of an initialized project that leaves out the files that Git ignores leaves out its stub
+	 * directory, and that any other copy keeps it.
+	 *
+	 * @throws IOException if the fixture cannot be created, initialized or copied
+	 */
+	@Test
+	public void dropsStubsFromCopyWithoutIgnored() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "repository-copy-"));
+			Path project = stubProject(GitWorkTrees.notIgnoring(root.resolve("source")), root, "tools/bin");
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
+				Clock.systemUTC(), Yielding.fileReplacer());
+
+			NestedSession whole = manager.create("claude");
+			manager.copyProject(project, whole);
+			manager.skipGitignored(true);
+			NestedSession withoutIgnored = manager.create("claude");
+			manager.copyProject(project, withoutIgnored);
+
+			requireThat(Files.exists(whole.directory().resolve("project/tools/bin/tool")), "inWholeCopy").isTrue();
+			requireThat(Files.exists(withoutIgnored.directory().resolve("project/tools/bin")), "inCopyWithoutIgnored").
+				isFalse();
+			requireThat(Files.exists(withoutIgnored.directory().resolve("project/file.txt")), "otherFile").isTrue();
+		}
+	}
+
+	/**
+	 * Initializes a project that holds a stub program in its stub directory, and beside it files whose paths resemble
+	 * the directory's.
+	 *
+	 * @param sourceProject the source project whose Git identity is inherited
+	 * @param root          the test's directory
+	 * @param stubDirectory the stub directory, relative to the project and written with {@code /}
+	 * @return the project
+	 * @throws IOException if the fixture cannot be created or initialization fails
+	 */
+	private static Path stubProject(Path sourceProject, Path root, String stubDirectory) throws IOException
+	{
+		Path sessionFolder = root.resolve("session");
+		Path project = Files.createDirectories(sessionFolder.resolve("project"));
+		List<String> files = List.of("file.txt", stubDirectory + "/tool", stubDirectory + "ary",
+			stubDirectory.replace("[", "").replace("]", "") + "/tool", "sub/" + stubDirectory + "/tool");
+		for (String file : files)
+		{
+			Path path = project.resolve(file);
+			Files.createDirectories(path.getParent());
+			Files.writeString(path, path.getFileName() + "\n", UTF_8);
+		}
+		Path hostConfiguration = Files.writeString(root.resolve("host.gitconfig"), "", UTF_8);
+		HarnessProjectRepository.initialize(sourceProject, project, sessionFolder,
+			parentEnvironment(root, hostConfiguration), Yielding.executableFiles(), stubDirectory);
+		return project;
 	}
 
 	/**

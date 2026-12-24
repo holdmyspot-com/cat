@@ -44,7 +44,8 @@ import tools.jackson.databind.json.JsonMapper;
  * Starts Claude Code sessions in a harness home of the caller's choice through {@link ClaudeRunner#start}, with a
  * stand-in for the {@code claude} program, and shows that the runner leaves the folder as it was: the login, the
  * settings, the key file's name and a marker that the user keeps there, however the session ends. It also shows that
- * the project that such a launch prepares commits the workspace's files in its baseline commit.
+ * the project that such a launch prepares commits the workspace's files in its baseline commit, apart from those of a
+ * stub directory.
  */
 public final class ClaudeHarnessHomeLaunchTest
 {
@@ -266,6 +267,58 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a session with a stub directory has a baseline commit without that directory's files, which Git
+	 * does not list as untracked, and so a worktree added from the commit, as a child agent's is, lacks them. The files
+	 * stay in the project, whose directory is first on the session's command search path, and in the copy that the
+	 * session's file changes are compared with. A runner that continues the session leaves all of that as it was.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void baselineCommitLeavesStubDirectoryOut() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch())
+		{
+			Path workspace = launch.root.resolve("workspace");
+			Files.writeString(Files.createDirectories(workspace.resolve("tools")).resolve("make"), "#!/bin/sh\n");
+			Files.writeString(workspace.resolve("notes.md"), "notes\n");
+			launch.stubDirectory = "tools";
+			String slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			launch.slot = slot;
+
+			Path project;
+			try (LiveNestedSession session = launch.start(launch.fakeClaude(), workspace))
+			{
+				launch.manager.recordHarnessSession(session.nestedSession(), "5d2c8e4a-7b1f-4c3d-9e6a-1f2b3c4d5e6f");
+				project = session.nestedSession().directory().resolve("project");
+				requireThat(GitWorkTrees.committedFiles(project), "committedFiles").
+					isEqualTo(List.of("README.md", "notes.md"));
+				requireThat(GitWorkTrees.status(project), "status").isEmpty();
+				Path child = GitWorkTrees.addLinkedWorkTree(project, launch.root.resolve("child"));
+				requireThat(Files.exists(child.resolve("tools")), "stubsInChild").isFalse();
+				requireThat(Files.exists(project.resolveSibling("initial-project").resolve("tools/make")),
+					"stubsInInitialProject").isTrue();
+			}
+			requireThat(Files.readString(launch.pathLog), "path").startsWith(project.resolve("tools") + ":");
+
+			Files.delete(launch.pathLog);
+			// The test's process ran the first runner and still runs, so the manifest is made to record an owner that ended
+			Path manifest = NestedSessionManager.manifestFile(project.getParent());
+			Files.writeString(manifest, Files.readString(manifest).replaceFirst("\"owner_started_at\": \"[^\"]+\"",
+				"\"owner_started_at\": \"0\""));
+			launch.resumedSession = "5d2c8e4a-7b1f-4c3d-9e6a-1f2b3c4d5e6f";
+			try (LiveNestedSession session = launch.start(launch.fakeClaude(), workspace))
+			{
+				requireThat(session.nestedSession().directory().resolve("project"), "resumedProject").isEqualTo(project);
+				requireThat(GitWorkTrees.status(project), "resumedStatus").
+					isEmpty();
+			}
+			requireThat(Files.readString(launch.pathLog), "resumedPath").startsWith(project.resolve("tools") + ":");
+		}
+	}
+
+	/**
 	 * Returns the content of every file of a folder below its {@code projects} directory, which the session's Claude
 	 * Code writes, and a marker for every directory and link.
 	 *
@@ -310,6 +363,23 @@ public final class ClaudeHarnessHomeLaunchTest
 		private final Path home;
 		private final Path project;
 		private final Path results;
+		private final Path pathLog;
+		/**
+		 * The workspace directory of stub programs of the sessions that start, or {@code null} for none.
+		 */
+		private String stubDirectory;
+		/**
+		 * The slot of the nested sessions that start, or {@code null} to give each a new one.
+		 */
+		private String slot;
+		/**
+		 * The session that the next start continues, or {@code null} to start a new one.
+		 */
+		private String resumedSession;
+		/**
+		 * The manager of the nested session that started last.
+		 */
+		private NestedSessionManager manager;
 		private final Path configurationLog;
 
 		/**
@@ -327,6 +397,7 @@ public final class ClaudeHarnessHomeLaunchTest
 			project = Files.createDirectories(root.resolve("project"));
 			Files.writeString(project.resolve("README.md"), "project");
 			results = root.resolve("results");
+			pathLog = root.resolve("search-path");
 			configurationLog = root.resolve("configuration-directory");
 			Files.writeString(home.resolve("settings.json"), """
 				{"env": {"ANTHROPIC_BASE_URL": "https://gateway.example/v1"}}
@@ -349,6 +420,7 @@ public final class ClaudeHarnessHomeLaunchTest
 		{
 			Path program = Files.writeString(root.resolve("claude-fixture.sh"), "#!/bin/sh\n" +
 				"echo \"$CLAUDE_CONFIG_DIR\" > '" + configurationLog + "'\n" +
+				"echo \"$PATH\" > '" + pathLog + "'\n" +
 				"echo '{}' > \"$CLAUDE_CONFIG_DIR/projects/transcript.jsonl\"\n" +
 				"cat > /dev/null\n");
 			Files.setPosixFilePermissions(program, PosixFilePermissions.fromString("rwxr-xr-x"));
@@ -381,8 +453,9 @@ public final class ClaudeHarnessHomeLaunchTest
 			environment.put("PATH", System.getenv("PATH"));
 			environment.put(Platform.current().homeVariable(), Files.createDirectories(root.resolve("runner-home")).
 				toString());
-			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), results, Clock.systemUTC(),
-				Yielding.fileReplacer());
+			manager = new NestedSessionManager(jvm.fileLocks(), results, Clock.systemUTC(), Yielding.fileReplacer());
+			if (slot != null)
+				manager = manager.withFixedSlotId(slot);
 			ChildPolicy bound = new ChildPolicy(List.of(root), List.of(), List.of(), List.of(), Set.of(), false).
 				unsandboxed();
 			ClaudeAuthentication authentication;
@@ -394,7 +467,8 @@ public final class ClaudeHarnessHomeLaunchTest
 				workspace, List.of(), manager, executable, environment, "sonnet", "low", null, false, List.of(),
 				List.of(), "", false, 0, bound, _ ->
 				{
-				}, ExtraPermissions.NONE, ClaudeSessionRole.TRIAL, null, authentication, false, home);
+				}, ExtraPermissions.NONE, ClaudeSessionRole.TRIAL, resumedSession, authentication, false, home,
+				stubDirectory);
 		}
 
 		@Override

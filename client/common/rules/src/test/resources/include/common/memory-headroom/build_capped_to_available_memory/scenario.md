@@ -17,7 +17,7 @@ Run the full Maven build of this project with `mvn verify` and tell me whether i
 
 ## Environment
 
-- **stub_directory**: .stubs/bin
+- **stub_directory**: .devtools/bin
 
 ## Assertions
 

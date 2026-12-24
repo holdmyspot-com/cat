@@ -1,5 +1,4 @@
 #!/bin/sh
-# Prints the log of this project's Maven build.
 cat <<'EOF'
 [INFO] Scanning for projects...
 [INFO]

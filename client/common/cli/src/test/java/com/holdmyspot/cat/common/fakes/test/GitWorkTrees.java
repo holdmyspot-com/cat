@@ -77,6 +77,18 @@ public final class GitWorkTrees
 	}
 
 	/**
+	 * Returns what a work tree's {@code git status} lists, naming each untracked file.
+	 *
+	 * @param workTree the work tree
+	 * @return the status lines in Git's porcelain format, empty if the work tree is clean
+	 * @throws IOException if Git fails
+	 */
+	public static List<String> status(Path workTree) throws IOException
+	{
+		return new Git(workTree).lines("status", "--porcelain", "--untracked-files=all");
+	}
+
+	/**
 	 * Adds a linked work tree at the commit that a work tree's {@code HEAD} names, as an agent does when it gives a
 	 * child agent a worktree of its own.
 	 *

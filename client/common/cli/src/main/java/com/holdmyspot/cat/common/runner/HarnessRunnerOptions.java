@@ -1255,7 +1255,8 @@ public record HarnessRunnerOptions(Path artifact, Path project, Path resultsFold
 			"writable." +
 			"\n--stub-directory <path>: a directory of the --workspace copy, written relative to the workspace with /, " +
 			"whose programs the session puts first on its agent's command search path, so that a command of the agent " +
-			"runs a stub of that name. It requires --workspace." +
+			"runs a stub of that name. The baseline commit of the session's project leaves the directory out. It requires " +
+			"--workspace." +
 			"\n--answer-schema <file>: a file that holds a JSON schema, which the harness holds each of the session's " +
 			"final answers to." +
 			"\n--skip-gitignored: leaves out of the session's copy of the project every file and folder that the " +

@@ -1,5 +1,4 @@
 #!/bin/sh
-# Prints this machine's memory in the layout of free, from the figures in ../proc/meminfo.
 here=$(cd "${0%/*}" && pwd)
 figures=${here%/*}/proc/meminfo
 total=0

@@ -479,7 +479,7 @@ public final class ClaudeRunner
 				}
 				manager.snapshotProject(nestedSession);
 				HarnessProjectRepository.initialize(project, nestedSession.directory().resolve("project"),
-					nestedSession.directory(), environment, executables);
+					nestedSession.directory(), environment, executables, stubDirectory);
 			}
 			// The workspace copy holds the stub directory, in a resumed nested session as the session left it
 			Path stubPath = null;
