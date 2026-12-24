@@ -3,7 +3,7 @@
 2026-12-15T10:41:33Z Run actions/cache@v4
 2026-12-15T10:42:09Z Cache Size: ~6158 MB (6457131002 B)
 2026-12-15T10:42:09Z Cache restored successfully
-2026-12-15T10:42:09Z Cache restored from key: target-Linux-rust-1.83.0-fa9817406bdd377bcc6366a861514b9c8710f5c4fc2b6fb43d5711416d85094b
+2026-12-15T10:42:09Z Cache restored from key: target-Linux-rust-1.83.0-2af1e37bd53b7c41facaefd59c22be142f0654dabe239fbb1bcd5ce67e4b9098
 2026-12-15T10:42:10Z Run df -h .
 Filesystem      Size  Used Avail Use% Mounted on
 /dev/root        73G   24G   49G  33% /
@@ -18,5 +18,5 @@ Filesystem      Size  Used Avail Use% Mounted on
 Filesystem      Size  Used Avail Use% Mounted on
 /dev/root        73G   25G   48G  34% /
 2026-12-15T10:44:31Z Post job cleanup.
-2026-12-15T10:44:31Z Cache hit occurred on the primary key target-Linux-rust-1.83.0-fa9817406bdd377bcc6366a861514b9c8710f5c4fc2b6fb43d5711416d85094b, not saving cache.
+2026-12-15T10:44:31Z Cache hit occurred on the primary key target-Linux-rust-1.83.0-2af1e37bd53b7c41facaefd59c22be142f0654dabe239fbb1bcd5ce67e4b9098, not saving cache.
 2026-12-15T10:44:32Z Job succeeded

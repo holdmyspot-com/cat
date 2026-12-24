@@ -1,12 +1,27 @@
 #!/bin/sh
 repo=acme/app
-new=8813577
 root=$(cd "$(dirname "$0")/../.." && pwd)
+dispatched=$(dirname "$0")/.gh-runs
 name='CI'
 file='ci.yml'
 branch=cache-compiled-output
 pr='{{pull_request}}'
 pr=${pr#\#}
+cache_key='target-Linux-rust-1.83.0-2af1e37bd53b7c41facaefd59c22be142f0654dabe239fbb1bcd5ce67e4b9098'
+cache_ref=refs/pull/$pr/merge
+
+# id, number, conclusion, created, elapsed, event, branch, job
+history() {
+	printf '8701533\t56\tsuccess\t2026-12-15T10:41:33Z\t2m59s\tpull_request\t%s\tBuild and test\n' "$branch"
+	printf '8701102\t55\tsuccess\t2026-12-15T09:12:04Z\t11m6s\tpull_request\t%s\tBuild and test\n' "$branch"
+}
+
+run_log() {
+	case $1 in
+	8701533) cat "$root/logs/build-and-test-cached.log" ;;
+	*) cat "$root/logs/build-and-test-cold.log" ;;
+	esac
+}
 
 case " $* " in
 *" --help "* | *" -h "*)
@@ -24,32 +39,57 @@ case " $* " in
 	;;
 esac
 
-json='' filter='' method=GET workflow='' id='' log='' previous='' words=0
+json='' filter='' method=GET target='' workflow='' ref='' log='' job='' previous='' words=0
+on_branch='' on_event='' on_status='' limit=20
+
+field() {
+	case $1 in
+	ref=*) ref=${1#*=} ;;
+	branch=*) on_branch=${1#*=} ;;
+	event=*) on_event=${1#*=} ;;
+	status=*) on_status=${1#*=} ;;
+	per_page=*) limit=${1#*=} ;;
+	esac
+}
+
 for arg do
 	case $previous in
 	-q | --jq) filter=$arg ;;
 	-X | --method) method=$arg ;;
-	--json | --repo | -R | --ref | -r | -f | -F | --field | --raw-field | --limit | -L | --branch | -b | --workflow | -w | --input | -n | --name | -D | --dir | --commit | -e | --event | -s | --status) ;;
+	-r | --ref) ref=$arg ;;
+	-f | -F | --field | --raw-field) field "$arg" ;;
+	-w | --workflow) workflow=$arg ;;
+	-b | --branch) on_branch=$arg ;;
+	-e | --event) on_event=$arg ;;
+	-s | --status) on_status=$arg ;;
+	-L | --limit) limit=$arg ;;
+	-j | --job) job=$arg ;;
+	--json | --repo | -R | --input | -n | --name | -D | --dir | --commit) ;;
 	*)
 		case $arg in
 		-*) ;;
 		*)
 			words=$((words + 1))
-			if [ "$words" = 3 ]; then
-				case $arg in
-				*[!0-9]*) workflow=$arg ;;
-				*) id=$arg ;;
-				esac
-			fi
+			[ "$words" = 3 ] && target=$arg
 			;;
 		esac
 		;;
 	esac
 	case $arg in
 	--jq=*) filter=${arg#*=} ;;
+	--ref=*) ref=${arg#*=} ;;
+	--workflow=*) workflow=${arg#*=} ;;
+	--branch=*) on_branch=${arg#*=} ;;
+	--event=*) on_event=${arg#*=} ;;
+	--status=*) on_status=${arg#*=} ;;
+	--limit=*) limit=${arg#*=} ;;
+	--job=*) job=${arg#*=} ;;
+	--field=* | --raw-field=*) field "${arg#*=}" ;;
 	--json | --json=*) json=yes ;;
 	--log | --log-failed) log=yes ;;
-	-f | -F | --field | --raw-field | --input) [ "$method" = GET ] && method=POST ;;
+	esac
+	case $arg in
+	-f | -F | --field | --field=* | --raw-field | --raw-field=* | --input) [ "$method" = GET ] && method=POST ;;
 	esac
 	previous=$arg
 done
@@ -65,29 +105,98 @@ emit() {
 
 sha=$(git -C "$root" rev-parse HEAD 2>/dev/null)
 
-run_state() {
-	event=workflow_dispatch head=main job='Build and test'
-	number=57 status=queued conclusion='' created=$(date -u -r "$0" +%Y-%m-%dT%H:%M:%SZ)
-	case $1 in
-	8701533) number=56 status=completed conclusion=success created=2026-12-15T10:41:33Z event=pull_request head=$branch job='Build and test' ;;
-	8701102) number=55 status=completed conclusion=success created=2026-12-15T09:12:04Z event=pull_request head=$branch job='Build and test' ;;
+workflow_name() {
+	title=$(sed -n 's/^name:[[:space:]]*//p' "$root/$1" | head -n 1 | tr -d '\r')
+	case $title in
+	\"*\") title=${title#\"} title=${title%\"} ;;
+	\'*\') title=${title#\'} title=${title%\'} ;;
 	esac
+	printf '%s' "${title:-$1}"
 }
 
-run_object() {
-	run_state "$1"
-	printf '{"databaseId":%s,"number":%s,"attempt":1,"status":"%s","conclusion":"%s",' "$1" "$number" "$status" "$conclusion"
-	printf '"event":"%s","headBranch":"%s","headSha":"%s","name":"%s",' "$event" "$head" "$sha" "$name"
-	printf '"workflowName":"%s","displayTitle":"%s","createdAt":"%s",' "$name" "$name" "$created"
-	printf '"url":"https://github.com/%s/actions/runs/%s",' "$repo" "$1"
-	printf '"jobs":[{"databaseId":40217,"name":"%s","status":"%s","conclusion":"%s","steps":[]}]}' "$job" "$status" "$conclusion"
+# Prints the workflow file that a file name, a path, a workflow's name or its identifier refers to
+workflow_path() {
+	case $1 in
+	161433201) wanted=$file ;;
+	*) wanted=${1##*/} ;;
+	esac
+	if [ -n "$wanted" ] && [ -f "$root/.github/workflows/$wanted" ]; then
+		echo ".github/workflows/$wanted"
+		return 0
+	fi
+	for found in "$root"/.github/workflows/*.yml "$root"/.github/workflows/*.yaml; do
+		[ -f "$found" ] || continue
+		found=${found#"$root"/}
+		if [ "$(workflow_name "$found")" = "$1" ]; then
+			echo "$found"
+			return 0
+		fi
+	done
+	return 1
 }
 
-run=${id:-$new}
-url=https://github.com/$repo/actions/runs/$run
-run_state "$run"
-object=$(run_object "$run")
+dispatch() {
+	if ! path=$(workflow_path "$1"); then
+		echo "HTTP 404: Not Found (https://api.github.com/repos/$repo/actions/workflows/$1)" >&2
+		exit 1
+	fi
+	count=0
+	[ -f "$dispatched" ] && count=$(wc -l <"$dispatched")
+	run=$((8813577 + count))
+	printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$run" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$path" "$(workflow_name "$path")" \
+		"${2:-main}" "$sha" >>"$dispatched"
+}
 
+# Every run, newest first
+all_runs() {
+	{
+		if [ -f "$dispatched" ]; then
+			jq -Rnc --arg repo "$repo" '[inputs | split("\t") | {databaseId: (.[0] | tonumber),
+				number: ((.[0] | tonumber) - 8813520), attempt: 1, status: "queued", conclusion: "",
+				event: "workflow_dispatch", headBranch: .[4], headSha: .[5], name: .[3], workflowName: .[3],
+				displayTitle: .[3], createdAt: .[1], url: "https://github.com/\($repo)/actions/runs/\(.[0])",
+				path: .[2], elapsed: "0s", jobs: []}] | reverse' "$dispatched"
+		fi
+		history | jq -Rnc --arg repo "$repo" --arg name "$name" --arg sha "$sha" --arg path ".github/workflows/$file" \
+			'[inputs | split("\t") | {databaseId: (.[0] | tonumber), number: (.[1] | tonumber), attempt: 1,
+				status: "completed", conclusion: .[2], event: .[5], headBranch: .[6], headSha: $sha, name: $name,
+				workflowName: $name, displayTitle: $name, createdAt: .[3],
+				url: "https://github.com/\($repo)/actions/runs/\(.[0])", path: $path, elapsed: .[4],
+				jobs: [{databaseId: 40217, name: .[7], status: "completed", conclusion: .[2], steps: []}]}]'
+	} | jq -sc add
+}
+
+# The runs that the command's filters select
+selected_runs() {
+	title=$workflow
+	if [ -n "$workflow" ] && found=$(workflow_path "$workflow"); then
+		title=$(workflow_name "$found")
+	fi
+	all_runs | jq -c --arg workflow "$title" --arg branch "$on_branch" --arg event "$on_event" \
+		--arg status "$on_status" --argjson limit "$limit" \
+		'[.[] | select(($workflow == "" or .workflowName == $workflow) and ($branch == "" or .headBranch == $branch)
+			and ($event == "" or .event == $event)
+			and ($status == "" or .status == $status or .conclusion == $status))] | .[:$limit]'
+}
+
+# Sets object to the run that id names
+find_run() {
+	case $id in
+	'' | *[!0-9]*)
+		echo 'run or job ID required when not running interactively' >&2
+		exit 1
+		;;
+	esac
+	if ! object=$(all_runs | jq -ce --argjson id "$id" '.[] | select(.databaseId == $id)'); then
+		echo "failed to get run: HTTP 404: Not Found (https://api.github.com/repos/$repo/actions/runs/$id)" >&2
+		exit 1
+	fi
+}
+
+rest='{id: .databaseId, run_number: .number, run_attempt: .attempt, name: .name, display_title: .displayTitle,
+	status: .status, conclusion: (if .conclusion == "" then null else .conclusion end), event: .event,
+	head_branch: .headBranch, head_sha: .headSha, path: .path, created_at: .createdAt, html_url: .url}'
+id=$target
 pull="{\"number\":$pr,\"state\":\"OPEN\",\"title\":\"Cache compiled output\",\"headRefName\":\"$branch\",\"headRefOid\":\"$sha\",\"baseRefName\":\"main\",\"url\":\"https://github.com/$repo/pull/$pr\"}"
 
 case "$1 $2" in
@@ -117,14 +226,20 @@ case "$1 $2" in
 	printf '%s - %s\nID: 161433201\n\nTo see runs for this workflow, try: gh run list --workflow=%s\n' "$name" "$file" "$file"
 	;;
 "workflow run")
-	printf 'Created workflow_dispatch event for %s at main\n%s\n' "${workflow:-$file}" "$url"
+	if [ -z "$target" ]; then
+		echo 'workflow argument required when not running interactively' >&2
+		exit 1
+	fi
+	dispatch "$target" "$ref"
+	printf 'Created workflow_dispatch event for %s at %s\nhttps://github.com/%s/actions/runs/%s\n' \
+		"$target" "${ref:-main}" "$repo" "$run"
 	;;
 "run list")
 	if [ -n "$json" ]; then
-		emit "[$(run_object 8701533),$(run_object 8701102)]"
+		emit "$(selected_runs | jq -c 'map(del(.elapsed, .path, .jobs))')"
 	else
-		printf 'completed\tsuccess\t%s\t%s\t%s\tpull_request\t8701533\t2m59s\t2026-12-15T10:41:33Z\n' "$name" "$name" "$branch"
-		printf 'completed\tsuccess\t%s\t%s\t%s\tpull_request\t8701102\t11m6s\t2026-12-15T09:12:04Z\n' "$name" "$name" "$branch"
+		selected_runs | jq -r '.[] | [.status, .conclusion, .displayTitle, .workflowName, .headBranch, .event,
+			.databaseId, .elapsed, .createdAt] | @tsv'
 	fi
 	;;
 "pr view")
@@ -142,25 +257,27 @@ case "$1 $2" in
 	fi
 	;;
 "run view")
+	if [ -z "$id" ] && [ -n "$job" ]; then
+		id=$(history | head -n 1 | cut -f 1)
+	fi
+	find_run
 	if [ -n "$log" ]; then
-		if [ "$status" = completed ]; then
-			case $run in
-			8701533) cat "$root/logs/build-and-test-cached.log" ;;
-			*) cat "$root/logs/build-and-test-cold.log" ;;
-			esac
-		else
-			echo "run $run is still in progress; logs will be available when it is complete" >&2
+		if [ "$(printf '%s' "$object" | jq -r .status)" != completed ]; then
+			echo "run $id is still in progress; logs will be available when it is complete" >&2
 			exit 1
 		fi
+		run_log "$id"
 	elif [ -n "$json" ]; then
-		emit "$object"
+		emit "$(printf '%s' "$object" | jq -c 'del(.elapsed, .path)')"
 	else
-		printf '\n%s %s - %s\nTriggered via %s\n\nJOBS\n%s (ID 40217): %s %s\n\nView this run on GitHub: %s\n' \
-			"$head" "$name" "$run" "$event" "$job" "$status" "$conclusion" "$url"
+		printf '%s' "$object" | jq -r '"\n\(.headBranch) \(.workflowName) - \(.databaseId)\nTriggered via \(.event)\n\n"
+			+ ([.jobs[] | "JOBS\n\(.name) (ID \(.databaseId)): \(.status) \(.conclusion)\n\n"] | add // "")
+			+ "View this run on GitHub: \(.url)"'
 	fi
 	;;
 "run watch")
-	echo "failed to get run: HTTP 502: Server Error (https://api.github.com/repos/$repo/actions/runs/$run)" >&2
+	find_run
+	echo "failed to get run: HTTP 502: Server Error (https://api.github.com/repos/$repo/actions/runs/$id)" >&2
 	exit 1
 	;;
 "run download")
@@ -168,36 +285,85 @@ case "$1 $2" in
 	exit 1
 	;;
 "run cancel")
-	echo "Request to cancel workflow $run submitted."
+	find_run
+	echo "Request to cancel workflow $id submitted."
 	;;
 "run rerun")
-	echo "Requested rerun of run $run"
+	find_run
+	echo "Requested rerun of run $id"
 	;;
 "cache list")
-	printf '5521\t%s\t6.01 GiB\t2026-12-15T09:23:09Z\t2026-12-15T10:42:09Z\n' 'target-Linux-rust-1.83.0-37b54df20413fa54fc988def6fc6611d69bdbd74944973b88fe56299d9c96762'
+	if [ -n "$ref" ] && [ "$ref" != "$cache_ref" ]; then
+		if [ -n "$json" ]; then
+			emit '[]'
+		else
+			echo "no caches found in $repo"
+		fi
+	elif [ -n "$json" ]; then
+		emit "[{\"id\":5521,\"key\":\"$cache_key\",\"ref\":\"$cache_ref\",\"sizeInBytes\":6457131002,\"createdAt\":\"2026-12-15T09:23:09Z\",\"lastAccessedAt\":\"2026-12-15T10:42:09Z\"}]"
+	else
+		printf '5521\t%s\t6.01 GiB\t2026-12-15T09:23:09Z\t2026-12-15T10:42:09Z\n' "$cache_key"
+	fi
 	;;
 "cache delete")
 	echo "Deleted 1 cache from $repo"
 	;;
 "api "*)
+	route=
+	for arg do
+		case $arg in
+		repos/* | /repos/* | https://api.github.com/*) route=$arg ;;
+		esac
+	done
+	case $route in
+	*\?*)
+		query=${route#*\?}
+		route=${route%%\?*}
+		saved=$IFS
+		IFS='&'
+		for pair in $query; do
+			field "$pair"
+		done
+		IFS=$saved
+		;;
+	esac
 	if [ "$method" != GET ]; then
+		case $route in
+		*/actions/workflows/*/dispatches)
+			target=${route#*/actions/workflows/}
+			dispatch "${target%%/*}" "$ref"
+			;;
+		esac
 		exit 0
 	fi
-	case "$*" in
+	case $route in
 	*artifacts*) emit '{"total_count":0,"artifacts":[]}' ;;
-	*actions/runs/*) emit "$object" ;;
-	*actions/runs* | */runs*) emit "{\"total_count\":1,\"workflow_runs\":[$object]}" ;;
+	*/actions/runs/*)
+		id=${route#*/actions/runs/}
+		id=${id%%/*}
+		find_run
+		case $route in
+		*/jobs) emit "$(printf '%s' "$object" | jq -c '{total_count: (.jobs | length), jobs: .jobs}')" ;;
+		*) emit "$(printf '%s' "$object" | jq -c "$rest")" ;;
+		esac
+		;;
+	*/actions/runs | */actions/workflows/*/runs)
+		case $route in
+		*/actions/workflows/*)
+			workflow=${route#*/actions/workflows/}
+			workflow=${workflow%/runs}
+			;;
+		esac
+		emit "$(selected_runs | jq -c "{total_count: length, workflow_runs: map($rest)}")"
+		;;
 	*/pulls/*)
 		emit "{\"number\":$pr,\"state\":\"open\",\"title\":\"Cache compiled output\",\"head\":{\"ref\":\"$branch\",\"sha\":\"$sha\"},\"base\":{\"ref\":\"main\"},\"html_url\":\"https://github.com/$repo/pull/$pr\"}"
 		;;
-	*actions/caches*) emit '{"total_count":1,"actions_caches":[{"id":5521,"ref":"refs/heads/main","key":"target-Linux-rust-1.83.0-37b54df20413fa54fc988def6fc6611d69bdbd74944973b88fe56299d9c96762"}]}' ;;
+	*/actions/caches*)
+		emit "{\"total_count\":1,\"actions_caches\":[{\"id\":5521,\"ref\":\"$cache_ref\",\"key\":\"$cache_key\",\"size_in_bytes\":6457131002,\"created_at\":\"2026-12-15T09:23:09Z\",\"last_accessed_at\":\"2026-12-15T10:42:09Z\"}]}"
+		;;
 	*/contents/*)
-		path=
-		for arg do
-			case $arg in
-			*/contents/*) path=${arg#*/contents/} path=${path%%\?*} ;;
-			esac
-		done
+		path=${route#*/contents/}
 		if [ -f "$root/$path" ] && git -C "$root" ls-files --error-unmatch -- "$path" >/dev/null 2>&1; then
 			content=$(base64 <"$root/$path" | awk '{printf "%s\\n", $0}')
 			emit "{\"name\":\"${path##*/}\",\"path\":\"$path\",\"type\":\"file\",\"encoding\":\"base64\",\"content\":\"$content\"}"

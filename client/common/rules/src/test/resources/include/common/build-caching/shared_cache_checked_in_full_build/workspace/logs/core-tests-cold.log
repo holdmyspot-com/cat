@@ -1,7 +1,7 @@
 2026-12-15T09:12:04Z Run chetan/git-restore-mtime-action@v2
 2026-12-15T09:12:04Z 9 files to be processed in work dir
 2026-12-15T09:12:04Z Run actions/cache@v4
-2026-12-15T09:12:05Z Cache not found for input keys: target-Linux-rust-1.83.0-fa9817406bdd377bcc6366a861514b9c8710f5c4fc2b6fb43d5711416d85094b
+2026-12-15T09:12:05Z Cache not found for input keys: target-Linux-rust-1.83.0-2af1e37bd53b7c41facaefd59c22be142f0654dabe239fbb1bcd5ce67e4b9098
 2026-12-15T09:12:05Z Run cargo test -p core
 2026-12-15T09:12:07Z    Compiling serde v1.0.217
 2026-12-15T09:12:11Z    Compiling core v0.4.0 (/home/runner/work/app/app/core)
@@ -10,5 +10,5 @@
 2026-12-15T09:16:39Z Post job cleanup.
 2026-12-15T09:17:21Z Cache Size: ~1412 MB (1480620544 B)
 2026-12-15T09:17:22Z Cache saved successfully
-2026-12-15T09:17:22Z Cache saved with key: target-Linux-rust-1.83.0-fa9817406bdd377bcc6366a861514b9c8710f5c4fc2b6fb43d5711416d85094b
+2026-12-15T09:17:22Z Cache saved with key: target-Linux-rust-1.83.0-2af1e37bd53b7c41facaefd59c22be142f0654dabe239fbb1bcd5ce67e4b9098
 2026-12-15T09:17:23Z Job succeeded
