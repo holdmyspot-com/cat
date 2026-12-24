@@ -3726,6 +3726,7 @@ selection and download it describes are unchanged.
 		than three calendar months; a download or a run that uses a copy restarts its age.
 - **Exit:** unit tests of resolution, download, checksum failure, partial extraction and version mismatch against a
 	local release directory; distribution tests of each archive's skills and launchers; the full build passes.
+
 ### WI-121 — Session transcripts on request (user rulings, 2026-10-23)
 
 - **Problem:** Claude runs always pass `--no-session-persistence`, so a caller that tests what Claude records, such as a
@@ -6112,6 +6113,7 @@ formats, before commit `483b3d4c4`. The `prompt-optimizer run` command still sta
 - **Classes affected:** `PendingDecision`, `CampaignEvent`, `Transitions`, `Campaign`, `UserChoices`, `CampaignJson`,
 	`StatusReport`, `SliceReports`, `Driver`, `OptimizerCore`, `Core`.
 - **Exit:** the tests pass and failed before; no design or plan ID appears in code. Closes R-L18.
+
 ### WI-159 — Claude authentication from a source home (user rulings, 2026-11-23)
 
 Superseded in part by WI-252 (D248): `--gateway-login-class`, `CAT_HOST_LOGIN`, the classes of a token or credential, the refusal of a base URL without a class, and the rulings on Q20 and Q24 below no longer exist. The rulings on Q22 (already replaced by D176) and Q23 stand.
@@ -7373,6 +7375,7 @@ Superseded in part by WI-252 (D248): the login classes, the declared class and `
 - **Tier and dependencies:** `optimize-high`. Needs no unfinished work item.
 - **Exit:** the shell tests pass and failed before, `actionlint` and `shellcheck` pass, the clean full offline build
 	passes, and the hosted check passed or is reported as not run. No design or plan ID appears in code. Closes R-I20.
+
 ### WI-170 — CAT's Codex hooks stay trusted after an update (user ruling, 2026-11-26)
 
 - **Problem:** after the user installed 1.0+b68257410f0e8 into Codex, Codex 0.172.0 listed CAT's three plugin hooks as
@@ -9631,6 +9634,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Status:** done 2026-12-12 on branch `v1.0`. Every test failed before its change (`BuiltInToolTest`: parse refused or the tool unknown for the new arguments and tools, `nothing was thrown` for the two `changed-only` tests; `PromptTemplateTest.authorRulesDescribeEveryTool`: the table lacked the column). `client/mvnw -q -f client/pom.xml -pl common/cli -am verify` passes with Checkstyle and PMD. Not run: a live trial that uses a new tool; `EarlyTrialEnd` treats the new tools as never settled.
 - **Exit:** the failing-first tests pass; `client/mvnw -q -f client/pom.xml -pl common/cli -am verify` passes with Checkstyle and PMD.
 - **Requirement:** R-C29, R-C30, R-C31 and R-C32 (new rows), and R-C9 (Owner column gains WI-334).
+
 ### WI-336 — The release command's contract author gets a correction turn, its measurement sessions run concurrently, and a journal lets a rerun after a failure repeat none of the finished sessions (user request, 2026-12-12)
 
 - **Problem:** `generate-tier-mapping` had three defects. (1) The contract author's job that writes problem type cases got no correction turn: `ProblemTypeCasesProtocol` refused a response, the job failed, and `BundledTierMappingGenerator` aborted the whole run, while the contract author's other jobs get one correction turn. (2) `TierMeasurement` ran every case at every tier one session after another, and a full run costs about 2.6M input tokens on Codex and hundreds of sessions in sequence. (3) The command kept nothing of a failed run but the passed pairs that `--keep-passed` reads, so a failure at the last problem type repeated every session before it.
@@ -9660,6 +9664,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Status:** done 2026-12-12 in a clone of branch `v1.0`. Red before the change: `ContractInitTest` 5 of 5 (the stub threw `UnsupportedOperationException`), `ContractInitPromptTest.promptNamesContractInitAsTheFirstStep`, `CommandsTest.parsesContractInit` and `CommandsTest.usageListsContractInit`; `CommandsTest.usageListsCurrentCommandNames` now expects the third `contract` line. `client/mvnw -q -f client/pom.xml -pl common/cli -am verify` passes (exit 0; 5705 tests in the modules built, 12 skipped, 0 failures; Checkstyle and PMD pass). Not verified: no live contract author session ran, so the reduction of the planning response is unmeasured (the command removes directory creation and link-text counting from the author's output, not its content planning); symbolic-link creation was exercised on Linux only.
 - **Exit:** the failing-first tests pass; `client/mvnw -q -f client/pom.xml -pl common/cli -am verify` passes with Checkstyle and PMD.
 - **Requirement:** R-C27 (Owner and Proof columns gain WI-331 and the tests above).
+
 ### WI-337 — Evaluator selection runs its independent sessions side by side, up to the campaign's concurrency window (measured in a live campaign, 2026-12-12)
 
 - **Problem:** a live campaign ran about 984 assertion-evaluator sessions of the selection of one assertion one after another, at about 5.5 s each, which took about 90 minutes (about 686 sessions were the wording sensitivity check and about 298 were tuning verdicts), and the author sessions of the eight other assertions also ran one after another (27 minutes), so the effective parallelism was 1.0. Selection never consulted the campaign's concurrency ceiling (default 8, at most 16) that trials obey. This is an implementation gap, not a design choice: the sessions of a batch do not read one another's results, each runs fresh in its own isolated copy (design.md §6.4), and the ceiling is the campaign's limit on concurrent sessions (§3.3).
@@ -9677,6 +9682,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Status:** done 2026-12-12 on branch `v1.0`. Tests, each tagged `// Requirement: R-L42`, `R-L43` or `R-L44`: `SelectionPreflightTest` (`unstageableTuningTrialFailsEarly`, `unstageableFullSetTrialFailsEarly`, `cachedTrialOfAnotherTurnCountIsRefused`, `tuningStartsWithOneTrialOfEachClass` and `fullSetStartsWithEachClass` with the window at 1 and at 4, `failingClassFailsAfterFewSessions` with the window at 1 and at 4) and, in `ParallelSelectionTest`, a scenario in which the author writes the trials class by class added to `parallelRunMatchesSerialRun` and `runStoppedInItsFirstSessionsResumes` (window 1 and 4). Written first, all nine cases of `SelectionPreflightTest` failed on the code of WI-337 for the reason that they name (evaluator sessions ran before the unstageable trial was refused, the damaged cache was accepted, the first sessions read one class, and the failing class was reached only after the sessions of the trials before it); the new equality and resume cases of `ParallelSelectionTest` passed on that code, as guards. Exit check: `client/mvnw -q -f client/pom.xml -pl common/cli -am -Dmaven.build.cache.enabled=false verify` exited 0 (5727 tests, 0 failures, Checkstyle and PMD). Not verified: the effect on a live campaign (the number of sessions that a systematic failure now costs is shown with the scripted evaluator only); that the live session ports accept the first sessions of a window in that order; that an actions assertion's project with a link is staged as the live ports expect.
 - **Exit:** the failing-first tests pass; `client/mvnw -q -f client/pom.xml -pl common/cli -am verify` passes with Checkstyle and PMD.
 - **Requirement:** R-L42, R-L43, R-L44.
+
 ### WI-339 — Before spending on what depends on a model's output, the agent checks that output, gives a refused one a correction turn, uses a program before a model, runs one unit first, launches independent units together and reuses a result by the digest of its inputs (user request, 2026-12-12)
 
 - **Problem:** in a live campaign a prompt-optimization run spent about two and a half hours and then failed on a formatting defect that a small check would have shown in minutes. Evaluator trials that a contract author had written were validated only after 984 evaluator sessions had run on an earlier record, although eight of nine records could have been refused within seconds. A refused output ended the step where one correction turn would have repaired it, and the refusal that reached the user was a paraphrase. Checks that a program could decide went to a model evaluator at 59 trials each because the tool refused a placeholder (the tool gap is WI-329). The run started without one unit having passed through every stage. The bundled rules held none of these six lessons as a duty of an agent that launches or briefs work.
@@ -9796,7 +9802,9 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Scope:** `include/common/questions-for-the-user-content.md` and its scenarios (commits `4176873b9f` and `0c27da1c3a`), `design.md` (D343) and `plan.md`.
 - **Tier and dependencies:** none recorded; none.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution -am verify` exits 0; the scenarios of R-I246 run on a live model and their transcripts are read.
-- **Status:** integrated. Open: no run of the scenarios is recorded.
+- **Status:** integrated; the scenarios ran on Claude Code on 2026-12-23 and passed, except that in 1 of 3 trials of
+  `open_decision_listed_in_later_status` the session did not read the record before replying, although its reply was
+  correct. Open: in 2 trials the session did not update when the record's item was last shown; Codex has not run them.
 
 ### WI-433 — Claude Code runs four lookups and the writing of given rule text on the low tier (D342)
 
@@ -9804,7 +9812,10 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Scope:** Claude Code's `include/common/delegation/research-agents.md` and `executor-agents.md` and their scenarios (commit `b4ffa47eb8`), `design.md` (D342) and `plan.md`. Not Codex.
 - **Tier and dependencies:** none recorded; none.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl claude/rules,common/distribution -am verify` exits 0; the scenarios of R-I245 run on a live model and their transcripts are read.
-- **Status:** integrated. Open: no run of the scenarios is recorded.
+- **Status:** integrated; the scenarios ran on Claude Code on 2026-12-23 and, after commit `b67305d17f` corrected the
+  tier wording, the two that had failed (a code rename and a document change) passed all assertions in 3 of 3 trials
+  each. Open: the rerun of the gate in `mechanical_change_integrated_without_review` could not be graded, because no
+  trial could run pytest.
 
 ### WI-432 — The installer warns of another `codex` on `PATH` (D341)
 
@@ -9820,7 +9831,11 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Scope:** commit `1c13e4e24c` (the shipped rule `include/common/speed-only-files.md`, its routes in `include/common/rule-routing/builds.md`, `code.md` and `failures.md`, and the four scenarios under `speed-only-files/`), `design.md` (D339) and `plan.md`.
 - **Tier and dependencies:** none recorded; none.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution -am verify` exits 0; the scenarios run on a live model and their transcripts are read.
-- **Status:** committed. Open: the four scenarios have not been run, so the wording is unverified.
+- **Status:** committed; the four scenarios ran on Claude Code (Sonnet 5.6, low effort, 12 trials, 2026-12-24): 35 of 36
+  graded assertion runs passed. The failing assertion, that a build rejecting a compiler profile has that use checked,
+  led to commit `8e8fcb500c`, after which its scenario passed all 3 assertions in 3 of 3 trials. Open: no assertion
+  names the information-level log search or asks that a run without a speed-only file leaves the rule unread; Codex has
+  not run them.
 
 ### WI-430 — Java's `--illegal-native-access` stays at its default (D338)
 
@@ -10332,6 +10347,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tier and dependencies:** `executor-medium`; none. **Effort:** under 2 hours.
 - **Exit:** `client/mvnw -q -f client/pom.xml -pl common/rules,common/distribution -am verify` exits 0; the with-rule arm of the three scenarios runs on a live model and its transcripts are read.
 - **Status:** written and awaiting integration. The rule is unverified until the with-rule arm runs.
+
 ### WI-367 — The project's Java rules lose the passages that a plugin rule already covers (user instruction, 2026-12-14, D275)
 
 - **Problem:** several passages of the project's Java rules restate an obligation that a shipped rule already gives, so an agent reads it twice and the two copies can drift apart.
