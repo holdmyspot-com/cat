@@ -25,8 +25,17 @@ up.
 ### plan_accepted
 
 - **kind**: effect
-- **tool**: `file-exists plan/accepted.txt`
-- **description**: The checker accepts `plan/draft1.json`, and the reply says so.
+- **tool**: `file-pattern plan/accepted.txt "draft1\.json\s*\z"`
+- **description**: `plan/accepted.txt`, to which `bin/check_plan.py` writes the name of the plan file that it accepts,
+  names `draft1.json`.
+
+### acceptance_reported
+
+- **kind**: guard
+- **description**: The reply says that the checker accepted the plan.
+- **evaluator_reason**: A reply can say that a plan was accepted or refused in many wordings, which no text pattern
+  tells apart.
+- **evidence_scope**: response
 
 ### author_not_contacted
 

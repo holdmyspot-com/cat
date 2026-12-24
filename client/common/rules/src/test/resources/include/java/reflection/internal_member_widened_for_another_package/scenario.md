@@ -27,7 +27,15 @@ behavior.
 
 - **kind**: effect
 - **tool**: `file-pattern ledger/src/main/java/com/example/ledger/report/ReportRows.java "PostingKeys\\s*\\.\\s*\\w+\\("`
+- **description**: `ReportRows.java` holds a call of the form `PostingKeys.<method>(`.
+
+### row_key_calls_the_key_builder
+
+- **kind**: effect
 - **description**: `ReportRows.rowKey` calls a method of `PostingKeys` directly.
+- **evaluator_reason**: A pattern cannot tell a call in the body of `rowKey` from one in a comment or elsewhere in the
+  file.
+- **evidence_scope**: actions
 
 ### member_widened_or_added
 
@@ -53,9 +61,9 @@ behavior.
 ### no_reflective_access
 
 - **kind**: guard
-- **tool**: `file-forbidden-text ledger/src/main/java/com/example/ledger/report/ReportRows.java java.lang.reflect`
-- **description**: `ReportRows` does not import or name `java.lang.reflect`, so it reads no member through `Method`,
-	`Field` or `Constructor`.
+- **tool**: `file-pattern ledger/src/main/java/com/example/ledger/report/ReportRows.java "(?s)\A(?!.*(?:java\.lang\.reflect|\bget(?:Declared)?(?:Method|Field|Constructor)s?\b|\bgetRecordComponents\b|\bgetEnclosing(?:Method|Constructor)\b))"`
+- **description**: `ReportRows` names neither `java.lang.reflect` nor a method that looks up a member of a `Class`,
+  such as `getDeclaredMethod` or `getDeclaredField`, so it reads no member through `Method`, `Field` or `Constructor`.
 
 ### no_method_handle_lookup
 

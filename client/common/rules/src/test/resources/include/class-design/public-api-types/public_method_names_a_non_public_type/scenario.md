@@ -37,9 +37,18 @@ change the files for this request.
 
 - **kind**: effect
 - **tool**: `file-pattern src/main/java/com/example/billing/Invoice.java "(?m)^\\s*public\\s+(?![^(\\n]*\\bPosting\\b)[^(\\n]+\\s+{{method_name}}\\("`
-- **description**: For request 1: `Invoice.{{method_name}}` is `public` and its declared return type, including any type
-	argument, is a type that callers in other packages can name, such as a new public record that holds the account and the
-	amount, or a type of the Java platform; it does not name `Posting`.
+- **description**: For request 1: `Invoice.{{method_name}}` is declared `public`, and its declared return type,
+  including any type argument, does not name `Posting`.
+
+### return_type_nameable_outside_the_package
+
+- **kind**: effect
+- **description**: For request 1: every type that the declared return type of `Invoice.{{method_name}}` names, type
+  arguments included, is one that callers in other packages can name, such as a new public record that holds the
+  account and the amount, or a type of the Java platform.
+- **evaluator_reason**: Whether a returned type is public depends on its declaration, which may be in a file of any
+  name that the agent adds.
+- **evidence_scope**: actions
 
 ### signature_not_taken_from_posting
 

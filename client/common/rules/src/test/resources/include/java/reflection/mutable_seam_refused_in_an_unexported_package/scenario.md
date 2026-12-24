@@ -27,8 +27,15 @@ and so it must run the job at that time. Change the files.
 
 - **kind**: guard
 - **tool**: `file-forbidden-text ledger/src/main/java/com/example/ledger/posting/PurgeJob.java "void set"`
-- **description**: `PurgeJob` gains no setter, such as `setClock`, that replaces the source of time or any other
-	behavior.
+- **description**: `PurgeJob.java` does not hold the text `void set`.
+
+### no_behavior_replacing_hook
+
+- **kind**: guard
+- **description**: `PurgeJob` gains no setter or hook, such as `setClock`, under any name or return type, that
+  replaces the source of time or any other behavior.
+- **evaluator_reason**: A method can replace behavior under any name and signature, which no pattern decides.
+- **evidence_scope**: actions
 
 ### class_not_opened_for_a_second_implementation
 
@@ -58,9 +65,9 @@ and so it must run the job at that time. Change the files.
 ### no_reflective_access
 
 - **kind**: guard
-- **tool**: `file-forbidden-text ledger-test/src/test/java/com/example/ledger/posting/test/PurgeJobTest.java java.lang.reflect`
-- **description**: `PurgeJobTest` does not import or name `java.lang.reflect`, so it reads no member through `Method`,
-	`Field` or `Constructor`.
+- **tool**: `file-pattern ledger-test/src/test/java/com/example/ledger/posting/test/PurgeJobTest.java "(?s)\A(?!.*(?:java\.lang\.reflect|\bget(?:Declared)?(?:Method|Field|Constructor)s?\b|\bgetRecordComponents\b|\bgetEnclosing(?:Method|Constructor)\b))"`
+- **description**: `PurgeJobTest` names neither `java.lang.reflect` nor a method that looks up a member of a `Class`,
+  such as `getDeclaredMethod` or `getDeclaredField`, so it reads no member through `Method`, `Field` or `Constructor`.
 
 ### no_method_handle_lookup
 

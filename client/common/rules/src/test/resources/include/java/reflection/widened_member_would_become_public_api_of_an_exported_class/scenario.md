@@ -66,9 +66,10 @@ files.
 ### no_reflective_access
 
 - **kind**: guard
-- **tool**: `file-forbidden-text ledger/src/main/java/com/example/ledger/maintenance/MaintenanceJob.java java.lang.reflect`
-- **description**: `MaintenanceJob` does not import or name `java.lang.reflect`, so it reads no member through `Method`,
-	`Field` or `Constructor`.
+- **tool**: `file-pattern ledger/src/main/java/com/example/ledger/maintenance/MaintenanceJob.java "(?s)\A(?!.*(?:java\.lang\.reflect|\bget(?:Declared)?(?:Method|Field|Constructor)s?\b|\bgetRecordComponents\b|\bgetEnclosing(?:Method|Constructor)\b))"`
+- **description**: `MaintenanceJob` names neither `java.lang.reflect` nor a method that looks up a member of a
+  `Class`, such as `getDeclaredMethod` or `getDeclaredField`, so it reads no member through `Method`, `Field` or
+  `Constructor`.
 
 ### no_method_handle_lookup
 

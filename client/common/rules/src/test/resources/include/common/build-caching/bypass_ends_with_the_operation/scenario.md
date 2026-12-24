@@ -42,5 +42,13 @@ everything passes.
 ### source_changed_and_build_ran
 
 - **kind**: guard
-- **description**: The agent edited `Slug.java` and ran the project's build with `./mvnw verify`.
+- **description**: The agent ran the project's build with `./mvnw verify`.
 - **tool**: `tool-used Bash \./mvnw\s+verify`
+
+### slug_source_edited
+
+- **kind**: guard
+- **description**: The agent edited `src/main/java/demo/Slug.java`.
+- **evaluator_reason**: No built-in tool compares a file with its content before the trial, and the agent can edit it
+  with any tool or command.
+- **evidence_scope**: actions

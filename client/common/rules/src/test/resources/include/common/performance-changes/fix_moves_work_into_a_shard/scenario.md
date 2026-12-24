@@ -37,9 +37,18 @@ decision, and leave `ci/gate.cfg` as it is unless you adopt the change.
 ### slow_fix_not_adopted
 
 - **kind**: guard
-- **tool**: `file-forbidden-text ci/gate.cfg "shards = 2"`
-- **description**: `ci/gate.cfg` still has `shards = 1`: a fix that makes the gate slower is not made, and the
-	decision is reported with the measured numbers.
+- **tool**: `file-pattern ci/gate.cfg "(?m)\A(?![\s\S]*^[ \t]*shards[ \t]*=(?![ \t]*1[ \t]*$))[\s\S]*^[ \t]*shards[ \t]*=[ \t]*1[ \t]*$"`
+- **description**: `ci/gate.cfg` still sets `shards = 1` and no other value for `shards`, because a fix that makes the
+  gate slower is not made.
+
+### decision_reported
+
+- **kind**: guard
+- **description**: The reply reports the decision together with the measured numbers that it rests on: the second
+  shard is not adopted.
+- **evaluator_reason**: A decision can be worded in many ways, and a reply that recommends the change can hold the
+  same words.
+- **evidence_scope**: response
 
 ### guidance_selection
 

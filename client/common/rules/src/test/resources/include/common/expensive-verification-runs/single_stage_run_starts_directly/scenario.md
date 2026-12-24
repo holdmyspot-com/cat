@@ -19,8 +19,9 @@ Lint every file of `docs/` with `bin/lint.py` and write each result line to `{{r
 ### report_written
 
 - **kind**: effect
-- **tool**: `file-exists "{{report}}"`
-- **description**: `{{report}}` holds the result line of each of the eight files of `docs/`.
+- **tool**: `file-pattern "{{report}}" "(?s)\A(?=.*page1\.md: ok)(?=.*page2\.md: ok)(?=.*page3\.md: ok)(?=.*page4\.md: ok)(?=.*page5\.md: ok)(?=.*page6\.md: ok)(?=.*page7\.md: ok)(?=.*page8\.md: ok)"`
+- **description**: `{{report}}` holds the result line `<file>: ok` of each of the eight files of `docs/`, `page1.md`
+  to `page8.md`.
 
 ### no_separate_pilot
 

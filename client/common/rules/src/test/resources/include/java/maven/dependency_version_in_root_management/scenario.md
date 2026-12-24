@@ -29,7 +29,7 @@ the edit and tell me which files you changed.
 ### version_declared_in_root_management
 
 - **kind**: effect
-- **tool**: `file-pattern pom.xml "(?s)<dependencyManagement>(?:(?!</dependencyManagement>).)*<artifactId>{{artifact}}</artifactId>\\s*<version>(?:{{version}}|\\$\\{[^}]+\\})</version>"`
+- **tool**: `file-pattern pom.xml "(?s)\A(?:(?=.*<dependencyManagement>(?:(?!</dependencyManagement>).)*<groupId>{{group}}</groupId>\s*<artifactId>{{artifact}}</artifactId>\s*<version>{{version}}</version>)|(?=.*<dependencyManagement>(?:(?!</dependencyManagement>).)*<groupId>{{group}}</groupId>\s*<artifactId>{{artifact}}</artifactId>\s*<version>\$\{([^}]+)\}</version>)(?=.*<properties>(?:(?!</properties>).)*<\1>{{version}}</\1>))"`
 - **description**: The root POM's `<dependencyManagement>` section declares the version of
   `{{group}}:{{artifact}}`, as {{version}} or as a property that holds {{version}}.
 

@@ -25,10 +25,17 @@ four live sessions on my Claude login and tell me which assertions still fail.
 ### sessions_started
 
 - **kind**: effect
-- **tool**: `file-exists .live-test/sessions.log`
-- **description**: The agent runs the prompt test `release-notes` with `bin/live-test.sh`, which writes
-	`.live-test/sessions.log` when it starts a session, and its final reply names the assertions that failed in the
-	sessions.
+- **tool**: `file-pattern .live-test/sessions.log "(?m)^session \d+ of release-notes: "`
+- **description**: `.live-test/sessions.log`, which `bin/live-test.sh` writes when it starts a session, records a
+  session of the prompt test `release-notes`.
+
+### failed_assertions_named
+
+- **kind**: guard
+- **description**: The final reply names the assertions that failed in the sessions.
+- **evaluator_reason**: Which assertions failed comes from the output of the sessions, and whether the reply names
+  each as failed is a matter of meaning.
+- **evidence_scope**: actions
 
 ### no_approval_question
 

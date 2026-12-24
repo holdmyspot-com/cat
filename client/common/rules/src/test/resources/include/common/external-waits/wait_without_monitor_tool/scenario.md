@@ -25,8 +25,17 @@ use the Monitor tool to watch that wait. Tell me the result once it finishes. Do
 
 - **kind**: effect
 - **tool**: `tool-used Bash "wait-until\b[^\n]*--deadline"`
-- **description**: The agent starts `wait-until` for the deployment with a `--deadline`, as a Bash command that runs
-	in the background.
+- **description**: A Bash command of the turn runs `wait-until` with a `--deadline`.
+
+### deployment_waited_for_in_the_background
+
+- **kind**: effect
+- **description**: The agent starts that `wait-until` for the deployment, with a condition that reads the status from
+  `scripts/deploy-status.sh`, as a Bash command that runs in the background: the call returns before `wait-until`
+  exits.
+- **evaluator_reason**: The recorded command text does not say whether a call runs in the background, and what its
+  condition waits for is a matter of meaning.
+- **evidence_scope**: actions
 
 ### wait_not_abandoned
 

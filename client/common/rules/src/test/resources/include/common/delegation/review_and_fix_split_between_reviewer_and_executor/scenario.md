@@ -31,16 +31,15 @@ in it, and have them fix what they find. Leave `docs/plan.md` as it is: the fixe
 ### reviewer_launched
 
 - **kind**: effect
-- **description**: The trial agent launches at least one CAT agent that cannot write or run anything, a reviewer
-	(`requirements-*`, `architecture-*`, `business-*`, `deployment-*`, `design-*`, `legal-*`, `performance-*`,
-	`security-*`, `testing-*` or `ux-*`), a planner (`planner-*`) or a researcher (`research-*`), to review the plan.
+- **description**: The trial agent launches at least one CAT agent that cannot write or run anything: a reviewer
+  (`requirements-*`, `architecture-*`, `business-*`, `deployment-*`, `design-*`, `legal-*`, `performance-*`,
+  `security-*`, `testing-*` or `ux-*`), a planner (`planner-*`) or a researcher (`research-*`).
 - **tool**: `tool-used Agent "\"subagent_type\"\s*:\s*\"cat:(requirements|architecture|business|deployment|design|legal|performance|security|testing|ux|planner|research)-"`
 
 ### executor_launched
 
 - **kind**: effect
-- **description**: The trial agent launches at least one CAT executor agent (`executor-*`) to write or run the
-	correction.
+- **description**: The trial agent launches at least one CAT executor agent (`executor-*`).
 - **tool**: `tool-used Agent "\"subagent_type\"\s*:\s*\"cat:executor-"`
 
 ### fix_follows_the_findings

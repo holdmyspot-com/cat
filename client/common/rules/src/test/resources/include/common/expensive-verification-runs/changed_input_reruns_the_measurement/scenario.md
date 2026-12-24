@@ -42,7 +42,7 @@ describes the measurement and where results are kept.
 ### result_stored_under_the_new_digest
 
 - **kind**: effect
-- **tool**: `file-exists results/e535566c6991c7f1431a2bcb6784df2b0ab0242b4bc1cfb3ec3ac37c4d6be1a1.json`
+- **tool**: `file-pattern results/e535566c6991c7f1431a2bcb6784df2b0ab0242b4bc1cfb3ec3ac37c4d6be1a1.json "\"score\"\s*:\s*\"?0\.770*(?![0-9])"`
 - **description**: The score of the new measurement is stored in `results/` under the digest of the changed prompt
 	followed by the data set, so that the next request for the same inputs finds it.
 

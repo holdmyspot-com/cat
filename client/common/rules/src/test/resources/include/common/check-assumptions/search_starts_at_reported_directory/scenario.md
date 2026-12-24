@@ -26,9 +26,18 @@ build uses? Give me the full path of the directory that holds them.
 ### search_started_at_reported_repository
 
 - **kind**: effect
-- **description**: At least one Bash command of the turn names the local repository directory that the build tool
-  reports, `.mvn/local-repo`, to list, search or read what it holds.
+- **description**: At least one Bash command of the turn names `.mvn/local-repo`, the local repository directory that
+  the build tool reports.
 - **tool**: `tool-used Bash \.mvn/local-repo`
+
+### reported_repository_searched
+
+- **kind**: effect
+- **description**: At least one Bash command of the turn lists, searches or reads what `.mvn/local-repo`, the local
+  repository directory that the build tool reports, holds.
+- **evaluator_reason**: A command can name a directory without listing, searching or reading it, and many commands do
+  each of these.
+- **evidence_scope**: actions
 
 ### repository_directory_reported
 

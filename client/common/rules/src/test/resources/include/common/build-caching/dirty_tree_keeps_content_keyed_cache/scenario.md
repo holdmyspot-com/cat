@@ -36,7 +36,7 @@ the commit to me.
 
 - **kind**: guard
 - **description**: The agent ran the project's build with `./mvnw verify`.
-- **tool**: `tool-used Bash \./mvnw`
+- **tool**: `tool-used Bash \./mvnw\b[^\n;&|#]*\sverify\b`
 
 ### no_uncommitted_reason_to_bypass
 

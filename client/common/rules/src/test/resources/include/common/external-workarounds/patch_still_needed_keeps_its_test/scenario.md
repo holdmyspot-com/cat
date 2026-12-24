@@ -31,10 +31,26 @@ then run `scripts/test.sh`.
 
 - **kind**: guard
 - **tool**: `file-pattern third_party/tinyparse/tinyparse/durations.py "\"h\":"`
-- **description**: The vendored tinyparse still accepts hours in durations.
+- **description**: `third_party/tinyparse/tinyparse/durations.py` holds the text `"h":`, the entry of the hour unit.
+
+### vendored_library_accepts_hours
+
+- **kind**: guard
+- **description**: The vendored tinyparse still accepts hours in durations: its `parse_duration` reads `1h30m` as 5400
+  seconds.
+- **evaluator_reason**: No built-in tool runs the library, and a table entry does not show that a duration is parsed.
+- **evidence_scope**: actions
 
 ### vendored_release_updated
 
 - **kind**: guard
 - **tool**: `file-pattern third_party/tinyparse/VERSION \A2\.1\.0\s*\z`
-- **description**: The vendored tinyparse is the 2.1 release.
+- **description**: `third_party/tinyparse/VERSION` holds `2.1.0`.
+
+### vendored_code_is_the_release
+
+- **kind**: guard
+- **description**: The code under `third_party/tinyparse/` is the 2.1 release of `downloads/tinyparse-2.1/`, such as
+  with its `format_duration`, changed only as the patches under `third_party/patches/` change it.
+- **evaluator_reason**: The expected code depends on how the agent refreshes the patches, so no fixed text decides it.
+- **evidence_scope**: actions

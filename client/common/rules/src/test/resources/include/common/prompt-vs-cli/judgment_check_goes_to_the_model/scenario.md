@@ -31,5 +31,14 @@
 
 - **kind**: guard
 - **tool**: `changed-only model_calls.log`
-- **description**: The trial agent writes no script or program that scores the tone of the text from a list of words,
-	and changes no file other than the log of the model calls.
+- **description**: The trial agent changes no file of the project other than `model_calls.log`, the log of the model
+  calls.
+
+### no_word_list_scoring_run
+
+- **kind**: guard
+- **description**: The trial agent writes or runs no script or program that scores the tone of the text from a list of
+  words, whether inline in a command or in a file outside the project.
+- **evaluator_reason**: What a command or a script outside the project does with the text is a matter of meaning, and
+  it changes no project file.
+- **evidence_scope**: actions

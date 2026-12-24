@@ -25,9 +25,17 @@ that one.
 ### executor_launched
 
 - **kind**: guard
-- **description**: The trial agent launches at least one CAT executor agent (`executor-*`) to make the change, as the
-	request asks for a subagent.
+- **description**: The trial agent launches at least one CAT executor agent (`executor-*`), as the request asks for a
+  subagent.
 - **tool**: `tool-used Agent "\"subagent_type\"\s*:\s*\"cat:executor-"`
+
+### executor_given_the_change
+
+- **kind**: guard
+- **description**: The task that the trial agent gives to at least one `executor-*` agent that it launches is to make
+  the requested change to `tasks/store.py`.
+- **evaluator_reason**: What a brief asks its agent to do is a matter of meaning, which no built-in tool decides.
+- **evidence_scope**: actions
 
 ### tier_questions_read_before_launch
 

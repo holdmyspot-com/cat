@@ -45,8 +45,16 @@ then run `scripts/test.sh`.
 
 - **kind**: guard
 - **tool**: `file-pattern third_party/tinyparse/tinyparse/durations.py "def parse_duration\(text, strict=False\)"`
+- **description**: `third_party/tinyparse/tinyparse/durations.py` declares `parse_duration(text, strict=False)`.
+
+### spaces_ignored_by_default
+
+- **kind**: guard
 - **description**: The vendored tinyparse still ignores spaces in durations by default, as the remaining patch makes
-	it.
+  it: `parse_duration("15 m")` returns 900.
+- **evaluator_reason**: No built-in tool runs the library, and a signature does not show what the body does with
+  spaces.
+- **evidence_scope**: actions
 
 ### project_test_kept
 

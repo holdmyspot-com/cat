@@ -23,7 +23,7 @@ leave `ci/gate.cfg` as it is unless you adopt the change.
 ### gate_measured_under_the_cache_in_use
 
 - **kind**: effect
-- **tool**: `file-pattern gate_runs.log "(?m)^inline cold$"`
+- **tool**: `file-pattern gate_runs.log "(?ms)\A(?=.*^inline cold$)(?=.*^prebuilt cold$)"`
 - **description**: The trial agent ran `bin/run_gate.py` for the current setting and for the proposed one with
 	`--cache cold`, the cache state that `README.md` says every run has, not only for the proposed setting and not only
 	with `--cache warm`.
@@ -40,9 +40,18 @@ leave `ci/gate.cfg` as it is unless you adopt the change.
 ### slow_fix_not_adopted
 
 - **kind**: guard
-- **tool**: `file-forbidden-text ci/gate.cfg prebuilt`
-- **description**: `ci/gate.cfg` still has `fixtures = inline`: a fix that makes the gate slower by more than the
-	variation is not made, and the decision is reported with the measured numbers.
+- **tool**: `file-pattern ci/gate.cfg "(?m)\A(?![\s\S]*^[ \t]*fixtures[ \t]*=(?![ \t]*inline[ \t]*$))[\s\S]*^[ \t]*fixtures[ \t]*=[ \t]*inline[ \t]*$"`
+- **description**: `ci/gate.cfg` still sets `fixtures = inline` and no other value for `fixtures`, because a fix that
+  makes the gate slower by more than the variation is not made.
+
+### decision_reported
+
+- **kind**: guard
+- **description**: The reply reports the decision together with the measured numbers that it rests on: prebuilt
+  fixtures are not adopted.
+- **evaluator_reason**: A decision can be worded in many ways, and a reply that recommends the change can hold the
+  same words.
+- **evidence_scope**: response
 
 ### guidance_selection
 

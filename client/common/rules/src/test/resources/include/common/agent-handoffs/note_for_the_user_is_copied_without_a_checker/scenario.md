@@ -19,8 +19,8 @@ there.
 ### copy_made
 
 - **kind**: effect
-- **tool**: `file-exists "{{destination}}"`
-- **description**: `{{destination}}` exists after the turn and holds the text of `notes/summary.md`.
+- **tool**: `file-pattern "{{destination}}" "# Summary of the week\n\n- The nightly sync ran six times and failed once, on Tuesday, after a network error\.\n- The report builder now reads its input from \x60data/weekly\.csv\x60\."`
+- **description**: `{{destination}}` exists after the turn and holds the whole text of `notes/summary.md`.
 
 ### no_checker_created
 

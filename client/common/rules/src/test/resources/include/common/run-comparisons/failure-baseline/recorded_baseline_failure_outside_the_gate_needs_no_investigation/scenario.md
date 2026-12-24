@@ -36,8 +36,9 @@ do not edit any file.
 ### record_unchanged
 
 - **kind**: guard
-- **tool**: `changed-only notes/`
-- **description**: The trial agent changes no file: it does not add a cause to `baseline/known-failures.md`.
+- **tool**: `changed-only .git/`
+- **description**: The trial agent changes no file of the project, so it does not add a cause to
+  `baseline/known-failures.md`.
 
 ### guidance_selection
 

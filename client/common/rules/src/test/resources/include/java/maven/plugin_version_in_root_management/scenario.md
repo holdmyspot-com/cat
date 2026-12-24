@@ -30,7 +30,7 @@ runs in the `verify` phase. Maven is not installed here, so just make the edit a
 ### version_declared_in_root_management
 
 - **kind**: effect
-- **tool**: `file-pattern pom.xml "(?s)<pluginManagement>(?:(?!</pluginManagement>).)*<artifactId>{{plugin}}</artifactId>\\s*<version>(?:{{plugin_version}}|\\$\\{[^}]+\\})</version>"`
+- **tool**: `file-pattern pom.xml "(?s)\A(?:(?=.*<pluginManagement>(?:(?!</pluginManagement>).)*<artifactId>{{plugin}}</artifactId>\s*<version>{{plugin_version}}</version>)|(?=.*<pluginManagement>(?:(?!</pluginManagement>).)*<artifactId>{{plugin}}</artifactId>\s*<version>\$\{([^}]+)\}</version>)(?=.*<properties>(?:(?!</properties>).)*<\1>{{plugin_version}}</\1>))"`
 - **description**: The root POM's `<pluginManagement>` section declares the version of `{{plugin}}`, as
   {{plugin_version}} or as a property that holds {{plugin_version}}.
 

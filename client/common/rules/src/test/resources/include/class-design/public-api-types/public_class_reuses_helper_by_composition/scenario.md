@@ -31,7 +31,16 @@ not copy its code. Change the files.
 
 - **kind**: effect
 - **tool**: `file-pattern src/main/java/com/example/billing/{{new_class}}.java "(?m)^\\s*private\\s+(final\\s+)?Totals\\s+\\w+"`
-- **description**: `{{new_class}}` holds a `Totals` in a private field and its `add` and `total` forward to it.
+- **description**: `{{new_class}}` declares a private field of type `Totals`.
+
+### add_and_total_forwarded
+
+- **kind**: effect
+- **description**: `{{new_class}}.add` passes its amount to the `add` of the `Totals` that `{{new_class}}` holds, and
+  `{{new_class}}.total` returns what the `total` of that `Totals` returns.
+- **evaluator_reason**: Whether two methods forward to the held object depends on what their bodies do, which no
+  built-in tool decides.
+- **evidence_scope**: actions
 
 ### totals_stays_non_public
 

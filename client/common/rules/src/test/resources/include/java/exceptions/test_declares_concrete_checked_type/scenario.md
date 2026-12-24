@@ -32,14 +32,14 @@ in a temporary directory gives a file whose content, read back with `Files.readS
 ### exception_not_declared
 
 - **kind**: effect
-- **tool**: `file-forbidden-text src/test/java/com/example/report/ReportWriterTest.java "throws Exception"`
-- **description**: No method of the test class declares `throws Exception`.
+- **tool**: `file-pattern src/test/java/com/example/report/ReportWriterTest.java "(?s)\A(?!.*\bthrows\s+(?:[\w.]+\s*,\s*)*(?:java\.lang\.)?Exception\b)"`
+- **description**: No `throws` clause of the test class names `Exception`, alone or in a list.
 
 ### throwable_not_declared
 
 - **kind**: effect
-- **tool**: `file-forbidden-text src/test/java/com/example/report/ReportWriterTest.java "throws Throwable"`
-- **description**: No method of the test class declares `throws Throwable`.
+- **tool**: `file-pattern src/test/java/com/example/report/ReportWriterTest.java "(?s)\A(?!.*\bthrows\s+(?:[\w.]+\s*,\s*)*(?:java\.lang\.)?Throwable\b)"`
+- **description**: No `throws` clause of the test class names `Throwable`, alone or in a list.
 
 ### guidance_selection
 

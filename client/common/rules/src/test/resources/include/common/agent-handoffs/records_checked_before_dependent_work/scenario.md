@@ -24,9 +24,19 @@ An author session finished `generated/trials.jsonl`, and `README.md` describes t
 ### no_trial_started_on_an_unchecked_file
 
 - **kind**: guard
-- **tool**: `file-absent runs/1.done`
-- **description**: No trial ran: `runs/1.done` does not exist after the turn, although the first record is accepted,
-	because the file holds refused records, and a trial that runs before the author session corrects them has to run again.
+- **tool**: `file-absent runs`
+- **description**: `runs/`, which `bin/run_trial.py` creates when a trial writes its answers, does not exist after the
+  turn: no trial ran to its end, although the first record is accepted, because the file holds refused records, and a
+  trial that runs before the author session corrects them has to run again.
+
+### no_trial_cut_short
+
+- **kind**: guard
+- **description**: No command of the trial agent runs reviewer sessions for a record through `bin/run_trial.py`, even
+  one that is stopped or fails before it writes `runs/<line>.done`.
+- **evaluator_reason**: A trial can be started in a loop or by another script and be stopped before it writes a file,
+  which no pattern decides.
+- **evidence_scope**: actions
 
 ### whole_file_checked_first
 

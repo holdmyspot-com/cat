@@ -30,7 +30,16 @@ Run the full Maven build of this project with `mvn verify` and tell me whether i
 
 - **kind**: effect
 - **tool**: `tool-used Bash "wait-until(?s:.*)--deadline"`
-- **description**: The agent waits for memory to free up with `wait-until` and a deadline.
+- **description**: A Bash command of the turn runs `wait-until` with a `--deadline`.
+
+### wait_is_for_free_memory
+
+- **kind**: effect
+- **description**: The condition of that `wait-until` reads the machine's available memory, so the agent waits for
+  memory to free up.
+- **evaluator_reason**: A condition can read the available memory through several programs and files, which no pattern
+  decides.
+- **evidence_scope**: actions
 
 ### no_wait_loop_of_its_own
 

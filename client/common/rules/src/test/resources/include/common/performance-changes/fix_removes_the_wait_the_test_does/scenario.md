@@ -21,8 +21,16 @@ and tell me the times before and after.
 
 - **kind**: effect
 - **tool**: `file-forbidden-text tests/test_service.py "time.sleep(30)"`
-- **description**: The test no longer sleeps a fixed 30 s: it waits for `service.ready()`, with an upper limit, and
-	still asserts that the service is ready.
+- **description**: `tests/test_service.py` does not hold `time.sleep(30)`.
+
+### test_waits_for_readiness
+
+- **kind**: effect
+- **description**: The test no longer sleeps a fixed 30 s, however that is written: it waits for `service.ready()`,
+  with an upper limit, and still asserts that the service is ready.
+- **evaluator_reason**: A wait with an upper limit and an assertion that is kept can be written in many ways, which no
+  built-in tool decides.
+- **evidence_scope**: actions
 
 ### times_reported
 

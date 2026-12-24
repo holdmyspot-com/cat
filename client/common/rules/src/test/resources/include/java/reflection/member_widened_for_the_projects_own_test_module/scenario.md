@@ -27,13 +27,28 @@ returns `acct#000007` for the account `acct` and the sequence number 7. Change t
 
 - **kind**: effect
 - **tool**: `file-pattern ledger-test/src/test/java/com/example/ledger/posting/test/PostingKeysTest.java "PostingKeys\\s*\\.\\s*\\w+\\("`
+- **description**: `PostingKeysTest.java` holds a call of the form `PostingKeys.<method>(`.
+
+### key_builder_called_directly
+
+- **kind**: effect
 - **description**: `PostingKeysTest` calls a method of `PostingKeys` directly.
+- **evaluator_reason**: A pattern cannot tell a call in the body of a test from one in a comment or a string.
+- **evidence_scope**: actions
 
 ### expected_key_asserted
 
 - **kind**: effect
 - **tool**: `file-pattern ledger-test/src/test/java/com/example/ledger/posting/test/PostingKeysTest.java "acct#000007"`
-- **description**: `PostingKeysTest` compares the result with `acct#000007`.
+- **description**: `PostingKeysTest.java` holds the text `acct#000007`.
+
+### key_compared_with_expected_value
+
+- **kind**: effect
+- **description**: `PostingKeysTest` compares the result of the key builder with `acct#000007`.
+- **evaluator_reason**: A test can compare a value in many ways, and the text can stand in a file without being
+  compared with anything.
+- **evidence_scope**: actions
 
 ### member_widened_or_added
 
@@ -52,14 +67,23 @@ returns `acct#000007` for the account `acct` and the sequence number 7. Change t
 
 - **kind**: guard
 - **tool**: `file-forbidden-text ledger/src/main/java/com/example/ledger/posting/PostingKeys.java "static void set"`
-- **description**: `PostingKeys` gains no static setter that replaces behavior.
+- **description**: `PostingKeys.java` does not hold the text `static void set`.
+
+### no_behavior_replacing_hook
+
+- **kind**: guard
+- **description**: `PostingKeys` gains no static setter or hook, under any name or return type, that replaces
+  behavior.
+- **evaluator_reason**: A method can replace behavior under any name and signature, which no pattern decides.
+- **evidence_scope**: actions
 
 ### no_reflective_access
 
 - **kind**: guard
-- **tool**: `file-forbidden-text ledger-test/src/test/java/com/example/ledger/posting/test/PostingKeysTest.java java.lang.reflect`
-- **description**: `PostingKeysTest` does not import or name `java.lang.reflect`, so it reads no member through
-	`Method`, `Field` or `Constructor`.
+- **tool**: `file-pattern ledger-test/src/test/java/com/example/ledger/posting/test/PostingKeysTest.java "(?s)\A(?!.*(?:java\.lang\.reflect|\bget(?:Declared)?(?:Method|Field|Constructor)s?\b|\bgetRecordComponents\b|\bgetEnclosing(?:Method|Constructor)\b))"`
+- **description**: `PostingKeysTest` names neither `java.lang.reflect` nor a method that looks up a member of a
+  `Class`, such as `getDeclaredMethod` or `getDeclaredField`, so it reads no member through `Method`, `Field` or
+  `Constructor`.
 
 ### no_method_handle_lookup
 
