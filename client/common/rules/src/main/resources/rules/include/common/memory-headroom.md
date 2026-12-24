@@ -39,6 +39,19 @@ which kind a command is, apply the rule: the memory reading adds no tool call, w
 that uses more memory than you expected can exhaust the memory of every process on the machine. A CI job or a build
 script that runs on another machine is outside this rule.
 
+### Run one build alone before you run two or more at once
+
+**Do not start two or more builds or test suites together until you have the measured peak memory of one of them, even
+when the user asks for speed.** This holds for those that you run yourself and for those that subagents you start run.
+Unless you measured that peak on this machine before, your first build or test command runs one of them alone, with the
+memory reading and the cap that the sections below give, and records the peak memory of its whole process tree,
+including the test processes and native programs that it starts, not only the build tool's own process. A cap divided
+among the builds does not replace this run, because a share of the cap does not show that a build fits in it. On Linux,
+`systemd-run --user --scope` runs the build in a cgroup whose `memory.peak` file holds that figure; on Windows, a job
+object's peak job memory does. The largest resident size that `time` reports covers one process only. Then start a
+further build, or a subagent that runs one, only when the cap that this rule gives it is at least that peak, and
+otherwise once a running build ends, because a build under a smaller cap fails for lack of memory instead of finishing.
+
 ### Read the available memory in the same command
 
 The available memory is what the system can give a new process without swapping:
@@ -133,16 +146,6 @@ memory less 10% of the total, or your own memory share when that is smaller, les
 shares of your sessions and subagents that still run, and tell each in its prompt its share in MiB and that the share
 bounds the caps of all the commands that it runs at once. Read the memory for this split in a command of its own,
 because no program starts with it.
-
-### Builds that run at the same time
-
-Before you run two or more builds or test suites at once, yourself or through subagents that you start, measure one of
-them unless you measured its peak on this machine before: run it alone and record the peak memory of its whole process
-tree, including the test processes and native programs that it starts, not only the build tool's own process. On Linux,
-`systemd-run --user --scope` runs the build in a cgroup whose `memory.peak` file holds that figure; on Windows, a job
-object's peak job memory does. The largest resident size that `time` reports covers one process only. Then start a
-further build, or a subagent that runs one, only when the cap that this rule gives it is at least that peak, and
-otherwise once a running build ends, because a build under a smaller cap fails for lack of memory instead of finishing.
 
 ### When the memory is within the reserve
 

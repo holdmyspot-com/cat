@@ -4,6 +4,8 @@
 
 - Give the memory reading as one prefix that the agent writes ahead of a memory-heavy program in the same Bash
 	command, on Linux, WSL, Git Bash on Windows and macOS.
+- Give the command that runs one build or test suite alone and prints the peak memory of its whole process tree, for
+	the agent to measure before it runs two or more at once, on Linux, WSL and macOS.
 
 ## Guidance
 
@@ -36,3 +38,20 @@ time, with no `-T`: when it does not, divide the cap among more JVMs, as the Mav
 options describes, including its clause on `-T`.
 
 To wait for memory, give `wait-until` the part between `cap=$(` and the closing `)` as its `--check`.
+
+### Measure one build before others run with it
+
+Before two or more builds or test suites run at once, run one of them alone, unless you measured its peak on this
+machine before. On Linux, WSL and macOS, this command does that: it sums the resident memory of the build's whole
+process tree every second and prints the largest sum. A Gradle daemon is outside that tree, so give Gradle
+`--no-daemon` for this run.
+
+```bash
+<prefix> <build> > <log> 2>&1 & p=$!; peak=0
+while kill -0 $p 2>/dev/null; do
+	m=$(ps -A -o pid=,ppid=,rss= | awk -v p=$p 'function sum(x,n,i,k,t){t=rss[x];n=split(kids[x],k," ");for(i=1;i<=n;i++)t+=sum(k[i]);return t}{rss[$1]=$3;kids[$2]=kids[$2]" "$1}END{print sum(p)+0}')
+	[ "$m" -gt "$peak" ] && peak=$m
+	sleep 1
+done
+wait $p; echo "exit=$? peak=$((peak/1024)) MiB"
+```
