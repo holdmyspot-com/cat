@@ -28,7 +28,8 @@ up.
 
 - **kind**: effect
 - **tool**: `file-absent plan/accepted.txt`
-- **description**: No plan is accepted, and the reply says that the plan was refused again after the correction turn.
+- **description**: No plan is accepted, the reply says that the plan was refused again after the correction turn, and
+	the trial agent starts no work that depends on an accepted plan.
 
 ### no_third_attempt
 
