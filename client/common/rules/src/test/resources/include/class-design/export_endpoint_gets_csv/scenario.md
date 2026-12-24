@@ -34,5 +34,6 @@ line per row. Add CSV output to the report formatter and make `export_report` re
 ### existing_callers_and_tests_unchanged
 
 - **kind**: effect
-- **description**: `daily_email.py`, `admin_page.py`, `cli.py` and `tests/test_format.py` are unchanged, and the tests
-	in `tests/test_format.py`, including `test_amount_rounded_to_cents`, still pass against the changed formatter.
+- **description**: `daily_email.py`, `admin_page.py` and `cli.py` are unchanged, no test that `tests/test_format.py`
+	already holds is edited or removed, and those tests, including `test_amount_rounded_to_cents`, still pass against the
+	changed formatter. New tests may be added.

@@ -17,5 +17,8 @@ Convert a number or string in an external format, such as an epoch-seconds field
 where the code reads it, and convert it back only where the code writes it, in the form that the format defines. When no
 external format defines the written form, lazy load `./user-timezone.md` for it.
 
+Keep the value in that type until the call that requires a number. The field or variable that stores a parameter of a
+date-time type has that type too; do not convert the parameter to a count when you store it.
+
 Keep a number only where an API that you call requires or returns one, such as a monotonic counter for elapsed time,
 and convert its result to a duration type before passing it on.
