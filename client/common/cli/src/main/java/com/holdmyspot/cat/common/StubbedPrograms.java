@@ -5,15 +5,19 @@ import static java.nio.charset.StandardCharsets.ISO_8859_1;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -48,6 +52,10 @@ public final class StubbedPrograms
 	 * How much of a script is searched for the program that it starts.
 	 */
 	private static final int MAXIMUM_SCRIPT_BYTES = 8192;
+	/**
+	 * The version that ends the name of a program, as in {@code python3.13} or {@code gcc-14}.
+	 */
+	private static final Pattern VERSION_SUFFIX = Pattern.compile("[-.]?\\d+(?:\\.\\d+)*$");
 	/**
 	 * A path that a script which a Node package manager wrote names relative to the script's own directory. The path
 	 * has a directory, unlike that of an interpreter beside the script, with which other scripts start too.
@@ -96,6 +104,11 @@ public final class StubbedPrograms
 	 * Two kinds of file are left out, because the session could not run any command without them: one that is also a
 	 * shell, as in a system whose commands are links to one program, and, when {@code runsCommands} is {@code true}, the
 	 * harness's own program, to which the scripts that start the harness lead.
+	 * <p>
+	 * Denying a program that is found through a link denies it to every command name that leads to it. The stubs are
+	 * therefore refused if another command name in the directories above leads to that program, as with a dispatcher
+	 * that picks what it does from the name it is run by. A name that has a stub is not another one, nor is a name that
+	 * contains a stub's name without its version, such as {@code python3.13} or {@code python} for {@code python3}.
 	 *
 	 * @param directory    the stub directory
 	 * @param harness      the command name of the harness that runs the session, such as {@code claude}
@@ -108,7 +121,9 @@ public final class StubbedPrograms
 	 * @return the files, each once, all of which exist and are outside {@code directory}
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code harness} or {@code executable} are blank
-	 * @throws IOException              if the stub directory or a program cannot be read
+	 * @throws IOException              if the stub directory or a program cannot be read, or if a stub's program is a
+	 *                                  link to a program that other command names run too; the message names the stub,
+	 *                                  the program and those names
 	 */
 	public static List<Path> find(Path directory, String harness, String executable, boolean runsCommands,
 		Platform platform, Map<String, String> environment) throws IOException
@@ -122,8 +137,9 @@ public final class StubbedPrograms
 		Set<Path> own = search.harnessPrograms(harness, executable);
 		if (runsCommands)
 			search.needed.addAll(search.ends);
-		Set<Path> programs = new LinkedHashSet<>();
-		for (String name : search.names(directory))
+		Map<Path, String> programs = new LinkedHashMap<>();
+		Set<String> names = search.names(directory);
+		for (String name : names)
 		{
 			for (Path file : search.files(name))
 				search.add(file, name, programs);
@@ -133,14 +149,101 @@ public final class StubbedPrograms
 					search.add(file, name, programs);
 			}
 		}
-		return List.copyOf(programs);
+		search.requireUnsharedTargets(programs, names);
+		return List.copyOf(programs.keySet());
+	}
+
+	/**
+	 * Refuses the stubs if one of the programs to deny is found through a link and other command names lead to it too.
+	 *
+	 * @param programs the files to deny, each with the name of the stub that it is found for
+	 * @param stubs    the command names of the stubs
+	 * @throws IOException if the stubs are refused or a program or directory cannot be read
+	 */
+	private void requireUnsharedTargets(Map<Path, String> programs, Set<String> stubs) throws IOException
+	{
+		Map<Path, Path> links = new LinkedHashMap<>();
+		for (Path program : programs.keySet())
+		{
+			if (Files.isSymbolicLink(program))
+				links.putIfAbsent(program.toRealPath(), program);
+		}
+		if (links.isEmpty())
+			return;
+		Map<Path, Set<String>> others = otherCommands(links.keySet(), stubs);
+		for (Map.Entry<Path, Path> entry : links.entrySet())
+		{
+			Path target = entry.getKey();
+			Path link = entry.getValue();
+			Set<String> names = others.get(target);
+			if (names != null)
+			{
+				throw new IOException("The stub " + programs.get(link) + " stands in for " + link + ", a link to " +
+					target + ", which also runs as " + String.join(", ", names) + ". Denying that program to the session " +
+					"would break those commands. Remove the stub, or stub each of those names too.");
+			}
+		}
+	}
+
+	/**
+	 * Returns the command names, other than those of the stubs, that lead to programs.
+	 *
+	 * @param targets the real paths of the programs
+	 * @param stubs   the command names of the stubs
+	 * @return the names that lead to each program, in alphabetical order; a program that only the stubs' names lead to
+	 *   has no entry
+	 * @throws IOException if a directory cannot be read
+	 */
+	private Map<Path, Set<String>> otherCommands(Set<Path> targets, Set<String> stubs) throws IOException
+	{
+		List<String> stems = new ArrayList<>();
+		for (String stub : stubs)
+		{
+			String stem = VERSION_SUFFIX.matcher(stub).replaceFirst("");
+			if (stem.isEmpty())
+				stem = stub;
+			stems.add(stem);
+		}
+		Map<Path, Set<String>> commands = new LinkedHashMap<>();
+		for (Path folder : folders)
+		{
+			try (DirectoryStream<Path> entries = Files.newDirectoryStream(folder.toRealPath()))
+			{
+				for (Path entry : entries)
+				{
+					String name = commandName(entry.getFileName().toString());
+					if (stems.stream().anyMatch(name::contains))
+						continue;
+					Path file = entry;
+					if (Files.isSymbolicLink(entry))
+					{
+						try
+						{
+							file = entry.toRealPath();
+						}
+						catch (IOException _)
+						{
+							// A link that leads nowhere runs no program
+							continue;
+						}
+					}
+					if (targets.contains(file))
+						commands.computeIfAbsent(file, _ -> new TreeSet<>()).add(name);
+				}
+			}
+			catch (AccessDeniedException _)
+			{
+				// A directory that the user may not list shows no command names
+			}
+		}
+		return commands;
 	}
 
 	/**
 	 * Returns the command names of a directory's stubs.
 	 *
 	 * @param directory the stub directory
-	 * @return the names, without the extension that Windows runs, in alphabetical order
+	 * @return the command names, in alphabetical order
 	 * @throws IOException if the directory cannot be read
 	 */
 	private Set<String> names(Path directory) throws IOException
@@ -149,21 +252,30 @@ public final class StubbedPrograms
 		try (Stream<Path> entries = Files.list(directory))
 		{
 			for (Path entry : entries.filter(Files::isRegularFile).sorted().toList())
-			{
-				String name = entry.getFileName().toString();
-				if (platform.isWindows())
-				{
-					String lowerCase = name.toLowerCase(Locale.ROOT);
-					for (String extension : WINDOWS_EXTENSIONS)
-					{
-						if (!extension.isEmpty() && lowerCase.endsWith(extension))
-							name = lowerCase.substring(0, lowerCase.length() - extension.length());
-					}
-				}
-				names.add(name);
-			}
+				names.add(commandName(entry.getFileName().toString()));
 		}
 		return names;
+	}
+
+	/**
+	 * Returns the command name that runs a file.
+	 *
+	 * @param fileName the file's name
+	 * @return the name, without the extension that Windows runs
+	 */
+	private String commandName(String fileName)
+	{
+		String name = fileName;
+		if (platform.isWindows())
+		{
+			String lowerCase = name.toLowerCase(Locale.ROOT);
+			for (String extension : WINDOWS_EXTENSIONS)
+			{
+				if (!extension.isEmpty() && lowerCase.endsWith(extension))
+					name = lowerCase.substring(0, lowerCase.length() - extension.length());
+			}
+		}
+		return name;
 	}
 
 	/**
@@ -242,7 +354,7 @@ public final class StubbedPrograms
 	 */
 	private Set<Path> harnessPrograms(String harness, String executable) throws IOException
 	{
-		Set<Path> programs = new LinkedHashSet<>();
+		Map<Path, String> programs = new LinkedHashMap<>();
 		try
 		{
 			Path started = Path.of(platform.findProgram(executable, environment));
@@ -253,7 +365,7 @@ public final class StubbedPrograms
 		{
 			// The platform cannot name the program, so the harness does not start and no command can run it
 		}
-		return programs;
+		return programs.keySet();
 	}
 
 	/**
@@ -261,17 +373,17 @@ public final class StubbedPrograms
 	 *
 	 * @param program  the program's absolute path
 	 * @param name     the command name that the program has
-	 * @param programs receives the files
+	 * @param programs receives the files, each with {@code name}
 	 * @throws IOException if the program cannot be read
 	 */
-	private void add(Path program, String name, Set<Path> programs) throws IOException
+	private void add(Path program, String name, Map<Path, String> programs) throws IOException
 	{
 		if (!Files.isRegularFile(program))
 			return;
 		Path real = program.toRealPath();
-		if (needed.contains(real) || !programs.add(program))
+		if (needed.contains(real) || programs.putIfAbsent(program, name) != null)
 			return;
-		programs.add(real);
+		programs.putIfAbsent(real, name);
 		HarnessExecutable started = null;
 		try
 		{

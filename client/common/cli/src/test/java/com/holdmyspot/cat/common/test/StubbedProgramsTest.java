@@ -162,6 +162,87 @@ public final class StubbedProgramsTest
 	}
 
 	/**
+	 * Verifies that a stub is refused when its program is a link to a program that other command names run too, because
+	 * denying that program would break those commands: a program that two command names link to, and a program that is
+	 * a command of its own.
+	 *
+	 * @throws IOException if a fixture cannot be written
+	 */
+	@Test
+	public void refusesLinkToSharedProgram() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("stubbed-programs-")).toRealPath();
+			write(root.resolve("stubs").resolve(TOOL), "stub");
+			Path shared = write(root.resolve("package/dispatcher"), "native\0");
+			Path command = write(root.resolve("commands/cat-fixture-dispatcher"), "native\0");
+			Files.createDirectories(root.resolve("linked"));
+			Files.createSymbolicLink(root.resolve("linked").resolve(TOOL), shared);
+			Files.createSymbolicLink(root.resolve("linked/cat-fixture-other"), shared);
+			Files.createSymbolicLink(root.resolve("commands").resolve(TOOL), command);
+
+			requireThat(refusal(root, root.resolve("linked")), "linked").contains("stub " + TOOL).
+				contains(shared.toString()).contains("cat-fixture-other");
+			requireThat(refusal(root, root.resolve("commands")), "commands").contains("stub " + TOOL).
+				contains(command.toString()).contains("cat-fixture-dispatcher");
+		}
+	}
+
+	/**
+	 * Returns why the real programs of a stub directory are refused.
+	 *
+	 * @param root    the fixture's root, whose {@code stubs} directory holds the stubs
+	 * @param folders the directories of the command search path
+	 * @return the message of the refusal
+	 * @throws AssertionError if the directory is not refused
+	 */
+	private static String refusal(Path root, Path... folders)
+	{
+		try
+		{
+			List<Path> programs = find(root, folders);
+			throw new AssertionError("Not refused: " + programs);
+		}
+		catch (IOException e)
+		{
+			return e.getMessage();
+		}
+	}
+
+	/**
+	 * Verifies that a link is not refused when its target serves only the stub's command: a program whose file has the
+	 * version in its name and also an unversioned link, the script of a Node package, and a program that only stubbed
+	 * names link to.
+	 *
+	 * @throws IOException if a fixture cannot be written
+	 */
+	@Test
+	public void findsLinkToProgramOfOneCommand() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("stubbed-programs-")).toRealPath();
+			write(root.resolve("stubs/cat-fixture-tool3"), "stub");
+			write(root.resolve("stubs/cat-fixture-node"), "stub");
+			write(root.resolve("stubs/cat-fixture-first"), "stub");
+			write(root.resolve("stubs/cat-fixture-second"), "stub");
+			Path bin = Files.createDirectories(root.resolve("bin"));
+			Path versioned = write(bin.resolve("cat-fixture-tool3.13"), "native\0");
+			Path major = Files.createSymbolicLink(bin.resolve("cat-fixture-tool3"), versioned.getFileName());
+			Files.createSymbolicLink(bin.resolve("cat-fixture-tool"), major.getFileName());
+			Path script = write(root.resolve("lib/node_modules/package/cli.js"), "#!/usr/bin/env node\n");
+			Path node = Files.createSymbolicLink(bin.resolve("cat-fixture-node"), script);
+			Path both = write(root.resolve("package/both"), "native\0");
+			Path first = Files.createSymbolicLink(bin.resolve("cat-fixture-first"), both);
+			Path second = Files.createSymbolicLink(bin.resolve("cat-fixture-second"), both);
+
+			requireThat(find(root, bin), "programs").
+				containsExactly(List.of(first, both, node, script, second, major, versioned));
+		}
+	}
+
+	/**
 	 * Verifies that the program is found behind the scripts that start it: a script that names another program of the
 	 * same name by its absolute path, and the scripts that the Node package managers npm and pnpm write, which name the
 	 * program relative to their own directory. The interpreter that such a script finds beside itself is left out,

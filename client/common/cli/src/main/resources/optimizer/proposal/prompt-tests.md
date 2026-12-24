@@ -71,10 +71,12 @@ continues on lines indented by two spaces.
 	which every trial puts first on its agent's command search path. Write the directory as a path relative to
 	`workspace/`, with `/` between names and no `.`, `..`, drive or placeholder, as in `.stubs/bin`. A command that the
 	agent runs by the name of a program there runs that program instead of the real one, which no sandboxed command of
-	the trial can run, not even through the program there. CAT makes each file of the directory runnable, refuses a
-	directory that holds no workspace file and a path that names a file, and applies the pair to both harnesses. Leave
-	the section out when the trials keep the agent's command search path. On Windows a program needs an extension that
-	Windows runs, such as `.cmd`. Use it when a trial's agent might run a costly
+	the trial can run, not even through the program there, except a program whose file is also `sh`, `bash`, `zsh` or
+	`env`, and Codex's own program under Codex. CAT refuses to run a trial whose stub's program is a link to a program
+	that other commands also run, such as `cargo`, a link to `rustup`. CAT makes each file of the directory runnable,
+	refuses a directory that holds no workspace file and a path that names a file, and applies the pair to both
+	harnesses. Leave the section out when the trials keep the agent's command search path. On Windows a program needs an
+	extension that Windows runs, such as `.cmd`. Use it when a trial's agent might run a costly
 	command, such as a search of the whole filesystem, a large download or a long build, and the test checks which
 	command the agent chooses and not what the command produces: put a stub of each command that the agent could
 	choose for that purpose there, a plain script named by the executable alone that prints a unique marker and its

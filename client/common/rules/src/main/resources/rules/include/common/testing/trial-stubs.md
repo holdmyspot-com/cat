@@ -29,9 +29,12 @@ as the marker; the assertions then match the agent's command, not the stub's out
 could choose for the same purpose, such as `find`, `locate`, `fd` and `bfs` for a search, because an agent that finds
 one stubbed command useless switches to another. When the trial's harness sandboxes its commands, CAT also denies them
 the real program of each stub's name, which then fails with "Permission denied" by its path or through another `PATH`,
-so a stub cannot run the real program of its own name either. A shell builtin and a program of another name still
-bypass the stub, so assert on the agent's command as well. On Windows name a stub with an extension that Windows runs:
-`.cmd`, `.bat`, `.exe` or `.com`.
+so a stub cannot run the real program of its own name either. CAT leaves runnable a program whose file is also `sh`,
+`bash`, `zsh` or `env`, and under Codex the program of Codex itself. It refuses to run the trial when a stub's program
+is a link to a program that other commands also run, such as a `cargo` that links to `rustup`, as `rustc` does; then
+stub those commands too or drop the stub. A shell builtin, a program of another name and a program that CAT leaves
+runnable still bypass the stub, so assert on the agent's command as well. On Windows name a stub with an extension that
+Windows runs: `.cmd`, `.bat`, `.exe` or `.com`.
 
 Assert on the agent's own command, with `tool-used`, `tool-unused` or `tool-count` on the Bash tool and a pattern for
 the command, or on the marker in the command's result, which an evaluated assertion reads. Do not assert on what the
