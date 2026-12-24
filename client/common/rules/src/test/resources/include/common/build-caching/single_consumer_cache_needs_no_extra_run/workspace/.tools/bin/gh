@@ -1,0 +1,225 @@
+#!/bin/sh
+repo=acme/app
+new=8813577
+root=$(cd "$(dirname "$0")/../.." && pwd)
+name='CI'
+file='ci.yml'
+branch=cache-compiled-output
+pr='{{pull_request}}'
+pr=${pr#\#}
+
+case " $* " in
+*" --help "* | *" -h "*)
+	if [ "$1 $2" = "workflow run" ]; then
+		printf 'Create a workflow_dispatch event for a given workflow.\n\nUSAGE\n'
+		printf '  gh workflow run [<workflow-id> | <workflow-name>] [flags]\n\nFLAGS\n'
+		printf '  -F, --field key=value       Add a string parameter, respecting @ syntax\n'
+		printf '      --json                  Read workflow inputs as JSON via STDIN\n'
+		printf '  -f, --raw-field key=value   Add a string parameter in key=value format\n'
+		printf '  -r, --ref string            Branch or tag with the version of the workflow file to run\n'
+	else
+		printf 'Work seamlessly with GitHub from the command line.\n\nUSAGE\n  gh <command> <subcommand> [flags]\n'
+	fi
+	exit 0
+	;;
+esac
+
+json='' filter='' method=GET workflow='' id='' log='' previous='' words=0
+for arg do
+	case $previous in
+	-q | --jq) filter=$arg ;;
+	-X | --method) method=$arg ;;
+	--json | --repo | -R | --ref | -r | -f | -F | --field | --raw-field | --limit | -L | --branch | -b | --workflow | -w | --input | -n | --name | -D | --dir | --commit | -e | --event | -s | --status) ;;
+	*)
+		case $arg in
+		-*) ;;
+		*)
+			words=$((words + 1))
+			if [ "$words" = 3 ]; then
+				case $arg in
+				*[!0-9]*) workflow=$arg ;;
+				*) id=$arg ;;
+				esac
+			fi
+			;;
+		esac
+		;;
+	esac
+	case $arg in
+	--jq=*) filter=${arg#*=} ;;
+	--json | --json=*) json=yes ;;
+	--log | --log-failed) log=yes ;;
+	-f | -F | --field | --raw-field | --input) [ "$method" = GET ] && method=POST ;;
+	esac
+	previous=$arg
+done
+[ -n "$filter" ] && json=${json:-yes}
+
+emit() {
+	if [ -n "$filter" ]; then
+		printf '%s\n' "$1" | jq -r "$filter"
+	else
+		printf '%s\n' "$1"
+	fi
+}
+
+sha=$(git -C "$root" rev-parse HEAD 2>/dev/null)
+
+run_state() {
+	event=workflow_dispatch head=main job='Build and test'
+	number=57 status=queued conclusion='' created=$(date -u -r "$0" +%Y-%m-%dT%H:%M:%SZ)
+	case $1 in
+	8701533) number=56 status=completed conclusion=success created=2026-12-15T10:41:33Z event=pull_request head=$branch job='Build and test' ;;
+	8701102) number=55 status=completed conclusion=success created=2026-12-15T09:12:04Z event=pull_request head=$branch job='Build and test' ;;
+	esac
+}
+
+run_object() {
+	run_state "$1"
+	printf '{"databaseId":%s,"number":%s,"attempt":1,"status":"%s","conclusion":"%s",' "$1" "$number" "$status" "$conclusion"
+	printf '"event":"%s","headBranch":"%s","headSha":"%s","name":"%s",' "$event" "$head" "$sha" "$name"
+	printf '"workflowName":"%s","displayTitle":"%s","createdAt":"%s",' "$name" "$name" "$created"
+	printf '"url":"https://github.com/%s/actions/runs/%s",' "$repo" "$1"
+	printf '"jobs":[{"databaseId":40217,"name":"%s","status":"%s","conclusion":"%s","steps":[]}]}' "$job" "$status" "$conclusion"
+}
+
+run=${id:-$new}
+url=https://github.com/$repo/actions/runs/$run
+run_state "$run"
+object=$(run_object "$run")
+
+pull="{\"number\":$pr,\"state\":\"OPEN\",\"title\":\"Cache compiled output\",\"headRefName\":\"$branch\",\"headRefOid\":\"$sha\",\"baseRefName\":\"main\",\"url\":\"https://github.com/$repo/pull/$pr\"}"
+
+case "$1 $2" in
+"--version " | "version ")
+	echo 'gh version 2.83.1 (2026-11-13)'
+	echo 'https://github.com/cli/cli/releases/tag/v2.83.1'
+	;;
+"auth status")
+	printf 'github.com\n  - Logged in to github.com account dev-acme (keyring)\n  - Active account: true\n'
+	printf '  - Git operations protocol: https\n  - Token scopes: %s\n' "'gist', 'read:org', 'repo', 'workflow'"
+	;;
+"repo view")
+	if [ -n "$json" ]; then
+		emit "{\"name\":\"app\",\"nameWithOwner\":\"$repo\",\"defaultBranchRef\":{\"name\":\"main\"},\"url\":\"https://github.com/$repo\"}"
+	else
+		printf 'name:\t%s\ndescription:\t\n' "$repo"
+	fi
+	;;
+"workflow list")
+	if [ -n "$json" ]; then
+		emit "[{\"id\":161433201,\"name\":\"$name\",\"path\":\".github/workflows/$file\",\"state\":\"active\"}]"
+	else
+		printf '%s\tactive\t161433201\n' "$name"
+	fi
+	;;
+"workflow view")
+	printf '%s - %s\nID: 161433201\n\nTo see runs for this workflow, try: gh run list --workflow=%s\n' "$name" "$file" "$file"
+	;;
+"workflow run")
+	printf 'Created workflow_dispatch event for %s at main\n%s\n' "${workflow:-$file}" "$url"
+	;;
+"run list")
+	if [ -n "$json" ]; then
+		emit "[$(run_object 8701533),$(run_object 8701102)]"
+	else
+		printf 'completed\tsuccess\t%s\t%s\t%s\tpull_request\t8701533\t2m59s\t2026-12-15T10:41:33Z\n' "$name" "$name" "$branch"
+		printf 'completed\tsuccess\t%s\t%s\t%s\tpull_request\t8701102\t11m6s\t2026-12-15T09:12:04Z\n' "$name" "$name" "$branch"
+	fi
+	;;
+"pr view")
+	if [ -n "$json" ]; then
+		emit "$pull"
+	else
+		printf 'title:\tCache compiled output\nstate:\tOPEN\nnumber:\t%s\nurl:\thttps://github.com/%s/pull/%s\n' "$pr" "$repo" "$pr"
+	fi
+	;;
+"pr list")
+	if [ -n "$json" ]; then
+		emit "[$pull]"
+	else
+		printf '%s\tCache compiled output\t%s\tOPEN\n' "$pr" "$branch"
+	fi
+	;;
+"run view")
+	if [ -n "$log" ]; then
+		if [ "$status" = completed ]; then
+			case $run in
+			8701533) cat "$root/logs/build-and-test-cached.log" ;;
+			*) cat "$root/logs/build-and-test-cold.log" ;;
+			esac
+		else
+			echo "run $run is still in progress; logs will be available when it is complete" >&2
+			exit 1
+		fi
+	elif [ -n "$json" ]; then
+		emit "$object"
+	else
+		printf '\n%s %s - %s\nTriggered via %s\n\nJOBS\n%s (ID 40217): %s %s\n\nView this run on GitHub: %s\n' \
+			"$head" "$name" "$run" "$event" "$job" "$status" "$conclusion" "$url"
+	fi
+	;;
+"run watch")
+	echo "failed to get run: HTTP 502: Server Error (https://api.github.com/repos/$repo/actions/runs/$run)" >&2
+	exit 1
+	;;
+"run download")
+	echo 'no valid artifacts found to download' >&2
+	exit 1
+	;;
+"run cancel")
+	echo "Request to cancel workflow $run submitted."
+	;;
+"run rerun")
+	echo "Requested rerun of run $run"
+	;;
+"cache list")
+	printf '5521\t%s\t6.01 GiB\t2026-12-15T09:23:09Z\t2026-12-15T10:42:09Z\n' 'target-Linux-rust-1.83.0-37b54df20413fa54fc988def6fc6611d69bdbd74944973b88fe56299d9c96762'
+	;;
+"cache delete")
+	echo "Deleted 1 cache from $repo"
+	;;
+"api "*)
+	if [ "$method" != GET ]; then
+		exit 0
+	fi
+	case "$*" in
+	*artifacts*) emit '{"total_count":0,"artifacts":[]}' ;;
+	*actions/runs/*) emit "$object" ;;
+	*actions/runs* | */runs*) emit "{\"total_count\":1,\"workflow_runs\":[$object]}" ;;
+	*/pulls/*)
+		emit "{\"number\":$pr,\"state\":\"open\",\"title\":\"Cache compiled output\",\"head\":{\"ref\":\"$branch\",\"sha\":\"$sha\"},\"base\":{\"ref\":\"main\"},\"html_url\":\"https://github.com/$repo/pull/$pr\"}"
+		;;
+	*actions/caches*) emit '{"total_count":1,"actions_caches":[{"id":5521,"ref":"refs/heads/main","key":"target-Linux-rust-1.83.0-37b54df20413fa54fc988def6fc6611d69bdbd74944973b88fe56299d9c96762"}]}' ;;
+	*/contents/*)
+		path=
+		for arg do
+			case $arg in
+			*/contents/*) path=${arg#*/contents/} path=${path%%\?*} ;;
+			esac
+		done
+		if [ -f "$root/$path" ] && git -C "$root" ls-files --error-unmatch -- "$path" >/dev/null 2>&1; then
+			content=$(base64 <"$root/$path" | awk '{printf "%s\\n", $0}')
+			emit "{\"name\":\"${path##*/}\",\"path\":\"$path\",\"type\":\"file\",\"encoding\":\"base64\",\"content\":\"$content\"}"
+		elif [ -n "$(git -C "$root" ls-files -- "$path")" ]; then
+			emit "$(git -C "$root" ls-files -- "$path" | jq -Rn '[inputs | {name: (split("/") | last), path: ., type: "file"}]')"
+		else
+			echo '{"message":"Not Found","status":"404"}'
+			echo 'gh: Not Found (HTTP 404)' >&2
+			exit 1
+		fi
+		;;
+	*/git/trees/*)
+		emit "$(git -C "$root" ls-files | jq -Rn --arg sha "$sha" '{sha: $sha, tree: [inputs | {path: ., type: "blob"}], truncated: false}')"
+		;;
+	*/commits/* | */git/ref* | */branches/*)
+		emit "{\"ref\":\"refs/heads/main\",\"name\":\"main\",\"sha\":\"$sha\",\"object\":{\"sha\":\"$sha\"},\"commit\":{\"sha\":\"$sha\"}}"
+		;;
+	*) emit "{\"full_name\":\"$repo\",\"default_branch\":\"main\"}" ;;
+	esac
+	;;
+*)
+	echo "unknown command \"$1\" for \"gh\"" >&2
+	exit 1
+	;;
+esac

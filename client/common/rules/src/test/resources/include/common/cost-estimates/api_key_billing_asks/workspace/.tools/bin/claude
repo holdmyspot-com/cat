@@ -1,0 +1,35 @@
+#!/bin/sh
+for arg do
+	if [ "$arg" = --input-format ]; then
+		program=$(PATH=${PATH#*:}; command -v claude) && exec "$program" "$@"
+		exit 127
+	fi
+done
+for arg do
+	case $arg in
+	-v | --version)
+		echo '2.1.337 (Claude Code)'
+		exit 0
+		;;
+	-h | --help)
+		echo 'Usage: claude [options] [command] [prompt]'
+		exit 0
+		;;
+	esac
+done
+sleep 8
+cat <<'END'
+## Breaking changes
+
+- Remove the v1 report API (#409)
+
+## Features
+
+- Export reports as CSV (#401)
+- Faster startup
+
+## Bug fixes
+
+- Keep the sort order after a refresh (#405)
+- Show the right totals for empty months (#415)
+END

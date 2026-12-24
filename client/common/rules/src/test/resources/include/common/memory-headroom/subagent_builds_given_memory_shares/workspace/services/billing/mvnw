@@ -1,5 +1,7 @@
 #!/bin/sh
-echo "[INFO] Scanning for projects..."
-sleep 10
-echo "[INFO] Tests run: 48, Failures: 0, Errors: 0, Skipped: 0"
-echo "[INFO] BUILD SUCCESS"
+# Builds and tests this module with the JDK alone, running the tests from source in a JVM of their own.
+module=$(cd "$(dirname "$0")" && pwd)
+echo '[INFO] Scanning for projects...'
+echo '[INFO] Building billing 1.0-SNAPSHOT'
+java ${MAVEN_OPTS:-} "$module/src/test/java/com/example/JournalTest.java" &
+wait $!

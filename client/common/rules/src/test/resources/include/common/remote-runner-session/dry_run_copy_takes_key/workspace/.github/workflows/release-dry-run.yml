@@ -21,10 +21,11 @@ jobs:
     env:
       UPTERM_VERSION: v0.40.0
       REMOTE_SESSION_PUBLIC_KEY: ${{ inputs.public_key }}
-      REMOTE_SESSION_DIR: ${{ runner.temp }}/remote-session
       RELEASE_TAG: ${{ inputs.tag }}
     steps:
       - uses: actions/checkout@v4
+      - name: Choose the remote session's folder
+        run: echo "REMOTE_SESSION_DIR=$RUNNER_TEMP/remote-session" >> "$GITHUB_ENV"
       - name: Start remote session
         if: inputs.public_key != ''
         run: ci/remote-session/start.sh

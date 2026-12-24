@@ -13,12 +13,16 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set source file times to their last commit
+        uses: chetan/git-restore-mtime-action@v2
       - uses: dtolnay/rust-toolchain@1.83.0
       - name: Restore compiled output
         uses: actions/cache@v4
         with:
           path: target/
-          key: target-${{ runner.os }}-rust-1.83.0-${{ hashFiles('Cargo.lock') }}
+          key: target-${{ runner.os }}-rust-1.83.0-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '**/*.rs') }}
       - name: Test the core crate
         run: cargo test -p core
 
@@ -28,12 +32,16 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set source file times to their last commit
+        uses: chetan/git-restore-mtime-action@v2
       - uses: dtolnay/rust-toolchain@1.83.0
       - name: Restore compiled output
         uses: actions/cache@v4
         with:
           path: target/
-          key: target-${{ runner.os }}-rust-1.83.0-${{ hashFiles('Cargo.lock') }}
+          key: target-${{ runner.os }}-rust-1.83.0-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '**/*.rs') }}
       - name: Build every crate
         run: cargo build --workspace --all-targets --release
       - name: Test every crate

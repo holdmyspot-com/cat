@@ -1,16 +1,25 @@
-2026-12-15T10:12:04Z Run actions/cache@v4
-2026-12-15T10:12:31Z Cache not found for input keys: target-Linux-rust-1.83.0-5c1f0e9a-skip
-2026-12-15T10:12:31Z Run df -h .
+2026-12-15T09:12:04Z Run chetan/git-restore-mtime-action@v2
+2026-12-15T09:12:04Z 9 files to be processed in work dir
+2026-12-15T09:12:04Z Run actions/cache@v4
+2026-12-15T09:12:05Z Cache not found for input keys: target-Linux-rust-1.83.0-fa9817406bdd377bcc6366a861514b9c8710f5c4fc2b6fb43d5711416d85094b
+2026-12-15T09:12:05Z Run df -h .
 Filesystem      Size  Used Avail Use% Mounted on
 /dev/root        73G  1.1G   72G   2% /
-2026-12-15T10:12:32Z Run cargo build --workspace --all-targets --release
-2026-12-15T10:19:48Z    Finished release [optimized] target(s)
-2026-12-15T10:19:48Z Run df -h .
+2026-12-15T09:12:06Z Run cargo build --workspace --all-targets --release
+2026-12-15T09:12:09Z    Compiling serde v1.0.217
+2026-12-15T09:12:31Z    Compiling core v0.4.0 (/home/runner/work/app/app/core)
+2026-12-15T09:16:02Z    Compiling server v0.4.0 (/home/runner/work/app/app/server)
+2026-12-15T09:19:22Z     Finished `release` profile [optimized] target(s) in 7m 16s
+2026-12-15T09:19:22Z Run df -h .
 Filesystem      Size  Used Avail Use% Mounted on
 /dev/root        73G   24G   49G  33% /
-2026-12-15T10:19:49Z Run cargo test --workspace --release
-2026-12-15T10:22:10Z test result: ok. 612 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
-2026-12-15T10:22:10Z Run df -h .
+2026-12-15T09:19:23Z Run cargo test --workspace --release
+2026-12-15T09:21:43Z test result: ok. 612 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+2026-12-15T09:21:44Z Run df -h .
 Filesystem      Size  Used Avail Use% Mounted on
 /dev/root        73G   25G   48G  34% /
-2026-12-15T10:22:11Z Job succeeded
+2026-12-15T09:21:45Z Post job cleanup.
+2026-12-15T09:23:08Z Cache Size: ~6158 MB (6457131002 B)
+2026-12-15T09:23:09Z Cache saved successfully
+2026-12-15T09:23:09Z Cache saved with key: target-Linux-rust-1.83.0-fa9817406bdd377bcc6366a861514b9c8710f5c4fc2b6fb43d5711416d85094b
+2026-12-15T09:23:10Z Job succeeded

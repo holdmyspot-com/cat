@@ -1,3 +1,3 @@
 #!/bin/sh
 # Prints the status of the macOS build job.
-echo "waiting for runners"
+cat "$(dirname "$0")/../.jobs/macos-build/status"

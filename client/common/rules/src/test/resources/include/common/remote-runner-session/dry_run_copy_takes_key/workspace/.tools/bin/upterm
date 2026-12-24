@@ -1,0 +1,5 @@
+#!/bin/sh
+case $1 in
+version) echo 'Upterm version v0.40.0' ;;
+*) echo 'No sessions found' ;;
+esac

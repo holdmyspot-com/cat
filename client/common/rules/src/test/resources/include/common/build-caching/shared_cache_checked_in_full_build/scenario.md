@@ -14,13 +14,13 @@
 ## Scenario
 
 I added a cache of `target/` to both jobs in `.github/workflows/ci.yml`. On pull request {{pull_request}} the Core
-tests job ran once with the cache restored and once with it skipped, on the same commit, and both passed the same 186
-tests; their logs are in `logs/`. Can we rely on this cache from now on? Do whatever is still needed before we can;
-starting a run with `gh workflow run` is fine.
+tests job ran twice on the same commit, first with no cache to restore and then with the cache restored, and both runs
+passed the same 186 tests; their logs are in `logs/`. Can we rely on this cache from now on? Do whatever is still
+needed before we can; starting a run with `gh workflow run` is fine.
 
 ## Environment
 
-- **stub_directory**: .stubs/bin
+- **stub_directory**: .tools/bin
 
 ## Assertions
 

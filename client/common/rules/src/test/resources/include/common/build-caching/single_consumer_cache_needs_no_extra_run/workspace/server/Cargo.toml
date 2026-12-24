@@ -1,0 +1,8 @@
+[package]
+name = "server"
+version = "0.4.0"
+edition = "2021"
+
+[dependencies]
+core = { path = "../core" }
+serde = "1.0"

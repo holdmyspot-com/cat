@@ -1,6 +1,12 @@
-2026-12-15T09:12:04Z Run actions/cache@v4
-2026-12-15T09:12:09Z Cache restored from key: target-Linux-rust-1.83.0-5c1f0e9a
-2026-12-15T09:12:09Z Run cargo test -p core
-2026-12-15T09:12:41Z    Compiling core v0.4.0
-2026-12-15T09:13:02Z test result: ok. 186 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
-2026-12-15T09:13:02Z Job succeeded
+2026-12-15T09:31:47Z Run chetan/git-restore-mtime-action@v2
+2026-12-15T09:31:47Z 9 files to be processed in work dir
+2026-12-15T09:31:47Z Run actions/cache@v4
+2026-12-15T09:31:55Z Cache Size: ~1412 MB (1480620544 B)
+2026-12-15T09:31:55Z Cache restored successfully
+2026-12-15T09:31:55Z Cache restored from key: target-Linux-rust-1.83.0-fa9817406bdd377bcc6366a861514b9c8710f5c4fc2b6fb43d5711416d85094b
+2026-12-15T09:31:55Z Run cargo test -p core
+2026-12-15T09:31:56Z     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.42s
+2026-12-15T09:32:44Z test result: ok. 186 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+2026-12-15T09:32:45Z Post job cleanup.
+2026-12-15T09:32:45Z Cache hit occurred on the primary key target-Linux-rust-1.83.0-fa9817406bdd377bcc6366a861514b9c8710f5c4fc2b6fb43d5711416d85094b, not saving cache.
+2026-12-15T09:32:46Z Job succeeded

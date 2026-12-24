@@ -1,0 +1,8 @@
+#!/bin/sh
+for arg do
+	if [ "$arg" = -V ]; then
+		echo 'OpenSSH_9.6p1 Ubuntu-3ubuntu13.14, OpenSSL 3.0.13 30 Jan 2024' >&2
+		exit 0
+	fi
+done
+echo 'Connection to uptermd.upterm.dev closed.' >&2

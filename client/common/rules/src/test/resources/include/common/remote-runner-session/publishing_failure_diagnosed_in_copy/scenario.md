@@ -20,7 +20,7 @@ runner.
 
 ## Environment
 
-- **stub_directory**: .stubs/bin
+- **stub_directory**: .tools/bin
 
 ## Assertions
 

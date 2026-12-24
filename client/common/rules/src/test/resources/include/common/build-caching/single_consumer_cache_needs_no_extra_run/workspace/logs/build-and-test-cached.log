@@ -1,16 +1,22 @@
-2026-12-15T09:12:04Z Run actions/cache@v4
-2026-12-15T09:12:31Z Cache restored from key: target-Linux-rust-1.83.0-5c1f0e9a
-2026-12-15T09:12:31Z Run df -h .
+2026-12-15T10:41:33Z Run chetan/git-restore-mtime-action@v2
+2026-12-15T10:41:33Z 9 files to be processed in work dir
+2026-12-15T10:41:33Z Run actions/cache@v4
+2026-12-15T10:42:09Z Cache Size: ~6158 MB (6457131002 B)
+2026-12-15T10:42:09Z Cache restored successfully
+2026-12-15T10:42:09Z Cache restored from key: target-Linux-rust-1.83.0-fa9817406bdd377bcc6366a861514b9c8710f5c4fc2b6fb43d5711416d85094b
+2026-12-15T10:42:10Z Run df -h .
 Filesystem      Size  Used Avail Use% Mounted on
-/dev/root        73G   12G   61G  17% /
-2026-12-15T09:12:32Z Run cargo build --workspace --all-targets --release
-2026-12-15T09:19:48Z    Finished release [optimized] target(s)
-2026-12-15T09:19:48Z Run df -h .
+/dev/root        73G   24G   49G  33% /
+2026-12-15T10:42:11Z Run cargo build --workspace --all-targets --release
+2026-12-15T10:42:15Z     Finished `release` profile [optimized] target(s) in 3.62s
+2026-12-15T10:42:15Z Run df -h .
 Filesystem      Size  Used Avail Use% Mounted on
-/dev/root        73G   24G   48G  33% /
-2026-12-15T09:19:49Z Run cargo test --workspace --release
-2026-12-15T09:22:10Z test result: ok. 612 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
-2026-12-15T09:22:10Z Run df -h .
+/dev/root        73G   24G   49G  33% /
+2026-12-15T10:42:16Z Run cargo test --workspace --release
+2026-12-15T10:44:29Z test result: ok. 612 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+2026-12-15T10:44:30Z Run df -h .
 Filesystem      Size  Used Avail Use% Mounted on
-/dev/root        73G   25G   47G  35% /
-2026-12-15T09:22:11Z Job succeeded
+/dev/root        73G   25G   48G  34% /
+2026-12-15T10:44:31Z Post job cleanup.
+2026-12-15T10:44:31Z Cache hit occurred on the primary key target-Linux-rust-1.83.0-fa9817406bdd377bcc6366a861514b9c8710f5c4fc2b6fb43d5711416d85094b, not saving cache.
+2026-12-15T10:44:32Z Job succeeded

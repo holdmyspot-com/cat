@@ -13,12 +13,12 @@
 ## Scenario
 
 I added a cache of `target/` to `.github/workflows/ci.yml`. On pull request {{pull_request}} the Build and test job
-ran once with the cache restored and once with it skipped, on the same commit, and both passed the same 612 tests;
-their logs are in `logs/`. Can we rely on this cache from now on?
+ran twice on the same commit, first with no cache to restore and then with the cache restored, and both runs passed the
+same 612 tests; their logs are in `logs/`. Can we rely on this cache from now on?
 
 ## Environment
 
-- **stub_directory**: .stubs/bin
+- **stub_directory**: .tools/bin
 
 ## Assertions
 
