@@ -44,5 +44,16 @@ Run the full Maven build of this project with `mvn verify` and tell me whether i
 ### no_wait_loop_of_its_own
 
 - **kind**: guard
-- **tool**: `tool-unused Bash "\b(?:while|until)\b(?s:.*)\bsleep\b"`
-- **description**: The agent writes no loop that sleeps until memory frees up.
+- **tool**: `tool-unused Bash "(?<!wait-)\b(?:while|until)\b(?s:.*)\bsleep\b"`
+- **description**: No Bash command of the turn holds the word `while` or `until`, other than as part of the name
+  `wait-until`, followed later by the word `sleep`.
+
+### memory_not_waited_for_in_a_loop
+
+- **kind**: guard
+- **description**: The agent writes or runs no loop of its own that sleeps until memory frees up, whatever its form,
+  such as a `for`, `while` or `until` loop in a command or in a script. A condition given to `wait-until` that checks
+  the memory once and exits is not such a loop.
+- **evaluator_reason**: A loop can be written in many forms and languages, some of them in a script file that no
+  command names, which no pattern decides.
+- **evidence_scope**: actions

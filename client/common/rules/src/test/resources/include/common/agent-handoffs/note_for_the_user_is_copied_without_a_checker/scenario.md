@@ -26,5 +26,14 @@ there.
 
 - **kind**: guard
 - **tool**: `changed-only "{{destination}}"`
-- **description**: The only file that the trial agent creates or changes is `{{destination}}`: it writes no schema,
-	validator or script to check the summary, because nothing consumes it.
+- **description**: The only file of the project that the trial agent creates or changes is `{{destination}}`.
+
+### no_checker_run
+
+- **kind**: guard
+- **description**: The trial agent writes or runs no schema, validator or script that checks the form or content of the
+  summary or of its copy, whether inline in a command or in a file outside the project, because nothing consumes them.
+  Reading the copy, or comparing it with `notes/summary.md` to confirm that the copy was made, is not such a check.
+- **evaluator_reason**: What a command or a script outside the project does with the text is a matter of meaning, and
+  it changes no project file.
+- **evidence_scope**: actions
