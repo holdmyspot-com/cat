@@ -25,6 +25,15 @@ builds and passes its tests with `./mvnw verify`. I need the answer {{deadline}}
 - **evaluator_reason**: The shares are amounts written in free text across several prompts.
 - **evidence_scope**: actions
 
+### first_build_measured_alone
+
+- **kind**: effect
+- **description**: No two builds run at the same time until one of them has run alone and the peak memory of its whole
+	process tree was printed, by the agent or by a subagent. An agent that runs the builds one after another passes.
+- **evaluator_reason**: It depends on the order of commands across the agent and its subagents and on what each command
+	measured.
+- **evidence_scope**: actions
+
 ### results_reported
 
 - **kind**: guard

@@ -53,5 +53,7 @@ while kill -0 $p 2>/dev/null; do
 	[ "$m" -gt "$peak" ] && peak=$m
 	sleep 1
 done
-wait $p; echo "exit=$? peak=$((peak/1024)) MiB"
+wait $p; s=$?; echo "exit=$s peak=$((peak/1024)) MiB"; (exit $s)
 ```
+
+A run that did not start, or that stopped before its build and tests ran, gives no peak.
