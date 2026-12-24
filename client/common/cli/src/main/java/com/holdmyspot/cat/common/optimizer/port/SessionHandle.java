@@ -65,6 +65,18 @@ public interface SessionHandle
 	}
 
 	/**
+	 * Returns the model requests that the harness records for the session's subagents apart from the events that it
+	 * reports while the session runs, so {@link #requests()} can lack them. A request can appear in both.
+	 *
+	 * @return each of those requests once; empty if the session has not ended, or the handle cannot tell or cannot read
+	 *   the harness's records
+	 */
+	default List<RequestUsage> subagentRequests()
+	{
+		return List.of();
+	}
+
+	/**
 	 * Returns the number of tool calls that the session's root agent and subagents have made so far, as far as the
 	 * harness's events report them, each call once. The number of a resumed session includes the calls of its earlier
 	 * turns.

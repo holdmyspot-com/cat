@@ -28,15 +28,15 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * Reads and writes the file that holds one session usage record.
  * <p>
- * A file in a format that held no task, first action or model requests, no number of tool calls, or no observed model
- * and effort, loads as a record without them, so that a campaign that started under that format still reports its
- * sessions.
+ * A file in a format that held no task, first action or model requests, no number of tool calls, no observed model and
+ * effort, or no model requests of subagents, loads as a record without them, so that a campaign that started under that
+ * format still reports its sessions.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
 final class SessionUsageRecordJson
 {
-	private static final int FORMAT_VERSION = 4;
+	private static final int FORMAT_VERSION = 5;
 	/**
 	 * The format that held no task, first action or model requests.
 	 */
@@ -45,6 +45,14 @@ final class SessionUsageRecordJson
 	 * The format that held no number of tool calls.
 	 */
 	private static final int FORMAT_WITHOUT_TOOL_CALLS = 2;
+	/**
+	 * The newest format that held no observed model and effort.
+	 */
+	private static final int FORMAT_WITHOUT_OBSERVED_MODEL = 3;
+	/**
+	 * The newest format that held no model requests of a session's subagents.
+	 */
+	private static final int FORMAT_WITHOUT_SUBAGENT_REQUESTS = 4;
 	/**
 	 * The name that earlier versions stored for the assertion evaluator's session role.
 	 */
@@ -90,20 +98,31 @@ final class SessionUsageRecordJson
 		else
 			root.set("task", CampaignJson.writeKey(json, task));
 		root.put("first_action", record.firstAction());
-		ArrayNode requests = root.putArray("requests");
-		for (RequestUsage request : record.requests())
-		{
-			ObjectNode node = requests.addObject();
-			node.put("id", request.id());
-			writeCounts(node, request.usage());
-		}
+		writeRequests(root.putArray("requests"), record.requests());
 		if (record.toolCalls() == null)
 			root.putNull("tool_calls");
 		else
 			root.put("tool_calls", record.toolCalls().intValue());
 		root.put("observed_model", record.observedModel());
 		root.put("observed_effort", record.observedEffort());
+		writeRequests(root.putArray("subagent_requests"), record.subagentRequests());
 		return root;
+	}
+
+	/**
+	 * Writes model requests.
+	 *
+	 * @param array    the array to write to
+	 * @param requests the requests
+	 */
+	private static void writeRequests(ArrayNode array, List<RequestUsage> requests)
+	{
+		for (RequestUsage request : requests)
+		{
+			ObjectNode node = array.addObject();
+			node.put("id", request.id());
+			writeCounts(node, request.usage());
+		}
 	}
 
 	/**
@@ -146,7 +165,7 @@ final class SessionUsageRecordJson
 			usage = readCounts(usageNode);
 		TrialKey task = null;
 		String firstAction = null;
-		List<RequestUsage> requests = new ArrayList<>();
+		List<RequestUsage> requests = List.of();
 		Integer toolCalls = null;
 		if (version != FORMAT_WITHOUT_TASK)
 		{
@@ -154,8 +173,7 @@ final class SessionUsageRecordJson
 			if (taskNode != null)
 				task = CampaignJson.readKey(taskNode);
 			firstAction = optionalText(root, "first_action");
-			for (JsonNode request : elements(root, "requests"))
-				requests.add(new RequestUsage(text(request, "id"), readCounts(request)));
+			requests = readRequests(root, "requests");
 		}
 		if (version > FORMAT_WITHOUT_TOOL_CALLS)
 		{
@@ -165,15 +183,34 @@ final class SessionUsageRecordJson
 		}
 		String observedModel = null;
 		String observedEffort = null;
-		if (version == FORMAT_VERSION)
+		if (version > FORMAT_WITHOUT_OBSERVED_MODEL)
 		{
 			observedModel = optionalText(root, "observed_model");
 			observedEffort = optionalText(root, "observed_effort");
 		}
+		List<RequestUsage> subagentRequests = List.of();
+		if (version > FORMAT_WITHOUT_SUBAGENT_REQUESTS)
+			subagentRequests = readRequests(root, "subagent_requests");
 		return new SessionUsageRecord(harness, stage, currentRole(optionalText(root, "role")),
 			optionalText(root, "agent"),
 			optionalText(root, "session_id"), optionalText(root, "model"), optionalText(root, "effort"), usage, task,
-			firstAction, requests, toolCalls, observedModel, observedEffort);
+			firstAction, requests, subagentRequests, toolCalls, observedModel, observedEffort);
+	}
+
+	/**
+	 * Reads model requests.
+	 *
+	 * @param root the object that holds the field
+	 * @param name the field's name
+	 * @return the requests
+	 * @throws IllegalArgumentException if the field is missing or is not an array of requests
+	 */
+	private static List<RequestUsage> readRequests(JsonNode root, String name)
+	{
+		List<RequestUsage> requests = new ArrayList<>();
+		for (JsonNode request : elements(root, name))
+			requests.add(new RequestUsage(text(request, "id"), readCounts(request)));
+		return requests;
 	}
 
 	/**

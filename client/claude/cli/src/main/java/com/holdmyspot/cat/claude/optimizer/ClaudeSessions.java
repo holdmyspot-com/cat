@@ -10,6 +10,7 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SandboxPlaceholderFiles;
 import com.holdmyspot.cat.common.runner.AuthenticationEvidence;
 import com.holdmyspot.cat.common.runner.HarnessEnvironment;
+import com.holdmyspot.cat.common.runner.NestedSession;
 import com.holdmyspot.cat.common.runner.RetainedNestedSessionClient;
 import com.holdmyspot.cat.claude.runner.ClaudeSessionRole;
 import com.holdmyspot.cat.common.optimizer.adapter.Bridge;
@@ -21,6 +22,7 @@ import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.optimizer.execution.story.StoryRefusalException;
 import com.holdmyspot.cat.common.optimizer.execution.story.TrialStory;
+import com.holdmyspot.cat.common.optimizer.port.RequestUsage;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.port.UnreachableReference;
@@ -202,6 +204,18 @@ public final class ClaudeSessions extends RunnerSessions
 	public String storyForm()
 	{
 		return ClaudeStoryExpander.FORM;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 * <p>
+	 * This implementation reads them from the copies of Claude Code's subagent transcripts that the runner keeps beside
+	 * the harness events.
+	 */
+	@Override
+	protected List<RequestUsage> readSubagentRequests(Path transcript, JsonMapper json)
+	{
+		return SubagentTranscripts.readRequests(transcript.resolveSibling(NestedSession.SESSION_TRANSCRIPTS), json);
 	}
 
 	@Override

@@ -23,6 +23,7 @@ import com.holdmyspot.cat.common.optimizer.port.HookInvocation;
 import com.holdmyspot.cat.common.optimizer.port.HookRegistration;
 import com.holdmyspot.cat.common.optimizer.port.LoadedSources;
 import com.holdmyspot.cat.common.optimizer.port.PluginBase;
+import com.holdmyspot.cat.common.optimizer.port.RequestUsage;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.port.SessionPort;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
@@ -610,6 +611,21 @@ public abstract class RunnerSessions implements SessionPort
 	protected HarnessEvents newTranscriptEvents(Path transcript, JsonMapper json) throws IOException
 	{
 		return newEvents(json);
+	}
+
+	/**
+	 * Reads the model requests that the harness records for a finished session's subagents apart from its events. A
+	 * record that is missing or that this method cannot read gives no request and no failure.
+	 * <p>
+	 * This implementation returns none. A harness whose records hold those requests overrides this method.
+	 *
+	 * @param transcript the file that holds the harness events
+	 * @param json       the JSON mapper
+	 * @return each request that could be read, once
+	 */
+	protected List<RequestUsage> readSubagentRequests(Path transcript, JsonMapper json)
+	{
+		return List.of();
 	}
 
 	/**

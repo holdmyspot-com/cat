@@ -20,6 +20,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.StringJoiner;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -635,23 +636,38 @@ public final class StreamJsonEvents extends HarnessEvents
 				JsonNode used = streamed.path("usage");
 				if (id == null || !used.isObject())
 					return;
-				JsonNode uncachedInput = used.path("input_tokens");
-				JsonNode cacheRead = used.path("cache_read_input_tokens");
-				JsonNode cacheCreation = used.path("cache_creation_input_tokens");
-				JsonNode output = used.path("output_tokens");
-				JsonNode thinking = used.path("output_tokens_details").path("thinking_tokens");
-				boolean reportsEveryCount = uncachedInput.isIntegralNumber() && cacheRead.isIntegralNumber() &&
-					cacheCreation.isIntegralNumber() && output.isIntegralNumber() && thinking.isIntegralNumber();
-				if (!reportsEveryCount)
-					return;
-				long input = uncachedInput.asLong() + cacheRead.asLong() + cacheCreation.asLong();
-				addRequest(new RequestUsage(id, new TokenUsage(input, cacheRead.asLong(), output.asLong(),
-					thinking.asLong())));
+				readTokenUsage(used).ifPresent(usage -> addRequest(new RequestUsage(id, usage)));
 			}
 			default ->
 			{
 			}
 		}
+	}
+
+	/**
+	 * Reads the token counts of one model request from a {@code usage} object in Claude's form. Its
+	 * {@code input_tokens} leave out the {@code cache_read_input_tokens} and the {@code cache_creation_input_tokens}, and
+	 * its {@code output_tokens} include the {@code thinking_tokens} of its {@code output_tokens_details}.
+	 *
+	 * @param used the {@code usage} object
+	 * @return the counts, or empty if the object lacks one of them as an integer, because a count that Claude did not
+	 *   report is unknown, not zero
+	 * @throws IllegalArgumentException if a count is negative
+	 * @throws tools.jackson.core.JacksonException if a count is too large for a {@code long}
+	 */
+	static Optional<TokenUsage> readTokenUsage(JsonNode used)
+	{
+		JsonNode uncachedInput = used.path("input_tokens");
+		JsonNode cacheRead = used.path("cache_read_input_tokens");
+		JsonNode cacheCreation = used.path("cache_creation_input_tokens");
+		JsonNode output = used.path("output_tokens");
+		JsonNode thinking = used.path("output_tokens_details").path("thinking_tokens");
+		boolean reportsEveryCount = uncachedInput.isIntegralNumber() && cacheRead.isIntegralNumber() &&
+			cacheCreation.isIntegralNumber() && output.isIntegralNumber() && thinking.isIntegralNumber();
+		if (!reportsEveryCount)
+			return Optional.empty();
+		long input = uncachedInput.asLong() + cacheRead.asLong() + cacheCreation.asLong();
+		return Optional.of(new TokenUsage(input, cacheRead.asLong(), output.asLong(), thinking.asLong()));
 	}
 
 	/**

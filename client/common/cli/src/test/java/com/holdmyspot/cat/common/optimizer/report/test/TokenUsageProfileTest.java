@@ -715,6 +715,89 @@ public final class TokenUsageProfileTest
 	}
 
 	/**
+	 * Verifies that a task whose requests add up to less than its session reported counts the requests that the harness
+	 * recorded for the session's subagents, each once, when the task's requests then add up to the session's counts, so
+	 * that the task enters the cost of a task completed correctly.
+	 */
+	@Test
+	public void subagentRequestsCompleteTaskCounts()
+	{
+		TrialKey delegated = task("safety", 1);
+		RequestUsage root = request("r1", 100, 0, 10, 2);
+		RequestUsage first = request("s1", 200, 100, 30, 4);
+		RequestUsage second = request("s2", 50, 0, 5, 0);
+		TokenUsage reported = sum(List.of(root, first, second));
+		List<SessionUsageRecord> records = List.of(trialSession("t1", delegated, reported, "Agent", List.of(root)).
+			withSubagentRequests(List.of(root, first, second)));
+
+		TaskUsageProfile tasks = tasks(records, Map.of(delegated, TaskProgress.of(Verdict.PASS, 1)));
+
+		TaskUsage traced = tasks.tasks().getFirst();
+		requireThat(traced.requests(), "requests").isEqualTo(List.of(root, first, second));
+		requireThat(traced.observed(), "observed").isEqualTo(reported);
+		requireThat(traced.reconciliation(), "reconciliation").isEqualTo(Reconciliation.EQUAL);
+		requireThat(tasks.total().tokensPerSuccess().orElseThrow(), "tokensPerSuccess").
+			isEqualTo((double) (reported.input() + reported.output()));
+	}
+
+	/**
+	 * Verifies that the requests of a session's subagents are left out of a task unless the task's requests add up to
+	 * its sessions' counts with them: a task whose counts differ with and without them stays left out of the cost with
+	 * the requests that its harness reported, and a task whose requests already add up gains none.
+	 */
+	@Test
+	public void incompleteSubagentRequestsAreLeftOut()
+	{
+		TrialKey short1 = task("safety", 1);
+		TrialKey whole = task("safety", 2);
+		RequestUsage root = request("r1", 300, 0, 30, 0);
+		RequestUsage partial = request("s1", 100, 0, 10, 0);
+		RequestUsage complete = request("r2", 200, 0, 20, 0);
+		List<SessionUsageRecord> records = List.of(
+			trialSession("t1", short1, new TokenUsage(500, 0, 50, 0), "Agent", List.of(root)).
+				withSubagentRequests(List.of(partial)),
+			trialSession("t2", whole, new TokenUsage(200, 0, 20, 0), "Agent", List.of(complete)).
+				withSubagentRequests(List.of(request("s2", 40, 0, 4, 0))));
+
+		TaskUsageProfile tasks = tasks(records, Map.of(short1, TaskProgress.of(Verdict.PASS, 1),
+			whole, TaskProgress.of(Verdict.PASS, 1)));
+
+		TaskUsage first = tasks.tasks().getFirst();
+		requireThat(first.requests(), "differingRequests").isEqualTo(List.of(root));
+		requireThat(first.reconciliation(), "differingReconciliation").isEqualTo(Reconciliation.DIFFERENT);
+		TaskUsage second = tasks.tasks().getLast();
+		requireThat(second.requests(), "equalRequests").isEqualTo(List.of(complete));
+		requireThat(second.reconciliation(), "equalReconciliation").isEqualTo(Reconciliation.EQUAL);
+		requireThat(tasks.total().excludedFromCost(), "excluded").isEqualTo(1);
+		requireThat(tasks.total().tokensPerSuccess().orElseThrow(), "tokensPerSuccess").isEqualTo(220.0);
+	}
+
+	/**
+	 * Verifies that a session recorded before and after it was resumed counts each request of its subagents once,
+	 * although both records hold the requests that the subagents made before the resume.
+	 */
+	@Test
+	public void resumedSessionCountsSubagentRequestsOnce()
+	{
+		TrialKey resumed = task("safety", 1);
+		RequestUsage rootBefore = request("r1", 100, 0, 10, 0);
+		RequestUsage subagentBefore = request("s1", 200, 0, 20, 0);
+		RequestUsage rootAfter = request("r2", 400, 100, 40, 0);
+		RequestUsage subagentAfter = request("s2", 800, 0, 80, 0);
+		List<SessionUsageRecord> records = List.of(
+			trialSession("t1", resumed, sum(List.of(rootBefore, subagentBefore)), "Agent", List.of(rootBefore)).
+				withSubagentRequests(List.of(subagentBefore)),
+			trialSession("t1", resumed, sum(List.of(rootBefore, subagentBefore, rootAfter, subagentAfter)), "Agent",
+				List.of(rootAfter)).withSubagentRequests(List.of(subagentBefore, subagentAfter)));
+
+		TaskUsage traced = tasks(records, Map.of(resumed, TaskProgress.of(Verdict.PASS, 1))).tasks().getFirst();
+
+		requireThat(traced.requests(), "requests").
+			isEqualTo(List.of(rootBefore, rootAfter, subagentBefore, subagentAfter));
+		requireThat(traced.reconciliation(), "reconciliation").isEqualTo(Reconciliation.EQUAL);
+	}
+
+	/**
 	 * Verifies that each task records whether its first request started cold or reused a cached prefix, and the first
 	 * thing that its first session did, and that both stay unknown where no record shows them.
 	 */

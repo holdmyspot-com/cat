@@ -63,6 +63,7 @@ import com.holdmyspot.cat.common.optimizer.lint.LintRound;
 import com.holdmyspot.cat.common.optimizer.lint.LintState;
 import com.holdmyspot.cat.common.optimizer.lint.ProposalRevision;
 import com.holdmyspot.cat.common.optimizer.lint.TrialCheckFailure;
+import com.holdmyspot.cat.common.optimizer.port.RequestUsage;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.TokenUsage;
 import com.holdmyspot.cat.common.optimizer.port.TurnObserver;
@@ -3365,13 +3366,14 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			store.appendSessionUsage(ID, record);
 			Path file = list(campaignDirectory(campaigns).resolve("session_usage")).getFirst();
 			ObjectNode current = (ObjectNode) JSON.readTree(Files.readString(file, UTF_8));
-			requireThat(current.get("format_version").asInt(), "formatVersion").isEqualTo(4);
+			requireThat(current.get("format_version").asInt(), "formatVersion").isEqualTo(5);
 			requireThat(current.get("observed_model").isNull(), "observedModelIsNull").isTrue();
 			requireThat(current.get("observed_effort").isNull(), "observedEffortIsNull").isTrue();
 			requireThat(current.get("tool_calls").isNull(), "toolCallsIsNull").isTrue();
 			requireThat(current.get("task").isNull(), "taskIsNull").isTrue();
 			requireThat(current.get("first_action").isNull(), "firstActionIsNull").isTrue();
 			requireThat(current.get("requests").isEmpty(), "requestsIsEmpty").isTrue();
+			requireThat(current.get("subagent_requests").isEmpty(), "subagentRequestsIsEmpty").isTrue();
 
 			ObjectNode withoutToolCalls = current.deepCopy();
 			withoutToolCalls.remove(List.of("tool_calls", "observed_model", "observed_effort"));
@@ -3459,6 +3461,53 @@ public final class FileCampaignStoreTest extends CampaignStoreContract
 			Files.writeString(file, JSON.writeValueAsString(earlier), UTF_8);
 			requireThat(store.readSessionUsage(ID), "loaded").
 				isEqualTo(List.of(record.withObservedModel(null, null)));
+		}
+	}
+
+	/**
+	 * Verifies that a usage record keeps the requests of its session's subagents, that a record of the format that held
+	 * none loads as a record without them, and that a record of the current format that lacks the field is rejected.
+	 *
+	 * @throws IOException if a record cannot be stored or loaded
+	 */
+	@Test
+	public void keepsSubagentRequestsOfUsageRecord() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path campaigns = cleanup.add(Files.createTempDirectory("cat-usage-subagents-"));
+			FileCampaignStore store = new FileCampaignStore(campaigns, JSON, Yielding.fileReplacer());
+			store.replaceSnapshot(start());
+			SessionUsageRecord record = new SessionUsageRecord(Harness.CLAUDE, OptimizationStage.DEVELOPMENT, "trial",
+				null, "session-1", "model-a", "effort-a", new TokenUsage(1_000, 400, 200, 50)).
+				withSubagentRequests(List.of(new RequestUsage("s1", new TokenUsage(300, 100, 20, 5)))).
+				withObservedModel("concrete-model-a", "concrete-effort-a");
+			store.appendSessionUsage(ID, record);
+
+			requireThat(store.readSessionUsage(ID), "stored").isEqualTo(List.of(record));
+			Path file = list(campaignDirectory(campaigns).resolve("session_usage")).getFirst();
+			ObjectNode current = (ObjectNode) JSON.readTree(Files.readString(file, UTF_8));
+			requireThat(current.get("subagent_requests").get(0).get("id").asString(), "id").isEqualTo("s1");
+
+			ObjectNode earlier = current.deepCopy();
+			earlier.remove("subagent_requests");
+			Files.writeString(file, JSON.writeValueAsString(earlier), UTF_8);
+			boolean rejected = true;
+			try
+			{
+				store.readSessionUsage(ID);
+				rejected = false;
+			}
+			catch (IOException _)
+			{
+				// Expected: the current format requires the subagents' requests
+			}
+			requireThat(rejected, "currentFormatWithoutSubagentRequestsRejected").isTrue();
+
+			earlier.put("format_version", 4);
+			Files.writeString(file, JSON.writeValueAsString(earlier), UTF_8);
+			requireThat(store.readSessionUsage(ID), "loaded").
+				isEqualTo(List.of(record.withSubagentRequests(List.of())));
 		}
 	}
 

@@ -190,6 +190,31 @@ public final class SessionUsageRecorderTest
 	}
 
 	/**
+	 * Verifies that the record of a session keeps the requests that the harness recorded for its subagents, also when
+	 * they are all that the session is observed to have done, as for an interrupted session without counts.
+	 *
+	 * @throws IOException if the store cannot be read
+	 */
+	@Test
+	public void sessionRecordKeepsSubagentRequests() throws IOException
+	{
+		InMemoryCampaignStore store = new InMemoryCampaignStore();
+		SessionUsageRecorder recorder = new SessionUsageRecorder(store, CAMPAIGN);
+		ControlledHandle handle = new ControlledHandle();
+		recorder.track(handle, template());
+		handle.name("session-1");
+		List<RequestUsage> delegated = List.of(new RequestUsage("s1", USAGE));
+		handle.subagentRequests = delegated;
+
+		handle.end(new SessionResult.Interrupted(List.of()));
+
+		List<SessionUsageRecord> merged = merged(store);
+		requireThat(merged.size(), "sessions").isEqualTo(1);
+		requireThat(merged.getFirst().subagentRequests(), "subagentRequests").isEqualTo(delegated);
+		recorder.check();
+	}
+
+	/**
 	 * Verifies that a completed session's record keeps the model and the effort that the harness reported for it, apart
 	 * from the model and effort that the session was asked to run under, because a model alias can resolve to another
 	 * model than the one that a bundled tier was measured on.
@@ -516,12 +541,19 @@ public final class SessionUsageRecorderTest
 		private final CompletableFuture<SessionResult> completion = new CompletableFuture<>();
 		private volatile TokenUsage reported;
 		private volatile List<RequestUsage> requests = List.of();
+		private volatile List<RequestUsage> subagentRequests = List.of();
 		private volatile Integer countedToolCalls;
 
 		@Override
 		public List<RequestUsage> requests()
 		{
 			return requests;
+		}
+
+		@Override
+		public List<RequestUsage> subagentRequests()
+		{
+			return subagentRequests;
 		}
 
 		@Override

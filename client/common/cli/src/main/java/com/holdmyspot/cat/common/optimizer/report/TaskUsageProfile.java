@@ -23,6 +23,7 @@ import java.util.OptionalLong;
 import java.util.Set;
 import java.util.StringJoiner;
 import java.util.TreeMap;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 /**
@@ -36,9 +37,10 @@ import java.util.function.Predicate;
  * session and the counts that it reported for single requests are kept apart and never derived from each other: a
  * task whose requests add up to less than its sessions' counts is counted in
  * {@link Reconciliation#DIFFERENT}, and the difference is not spread over its requests. Such a task is left out of
- * the tokens per task completed correctly, because its sessions' counts can include one request twice. A task
- * without a usage record, a session without counts and a task without an outcome stay among the tasks and are
- * counted, so that every total shows what it is out of.
+ * the tokens per task completed correctly, because its sessions' counts can include one request twice. The requests
+ * that a harness recorded for a session's subagents apart from its events count only in a task whose requests then add
+ * up to its sessions' counts. A task without a usage record, a session without counts and a task without an outcome
+ * stay among the tasks and are counted, so that every total shows what it is out of.
  * <p>
  * <b>Thread Safety:</b> This class is immutable and thread-safe.
  *
@@ -116,7 +118,9 @@ public record TaskUsageProfile(List<TaskUsage> tasks, int sessionsWithoutTask, S
 	 *                      record describes the task
 	 * @param sessions      the trial sessions whose usage records name the task, each once, in the order in which they
 	 *                      were first recorded
-	 * @param requests      the model requests whose counts the harness reported for those sessions, each once
+	 * @param requests      the model requests of those sessions whose counts the harness reported, each once, including
+	 *                      those that it recorded for subagents apart from its events only if the requests then add up to
+	 *                      the sessions' counts
 	 */
 	public record TaskUsage(TrialKey task, TaskOutcome outcome, Integer endedSessions,
 		List<SessionUsageRecord> sessions, List<RequestUsage> requests)
@@ -129,7 +133,7 @@ public record TaskUsageProfile(List<TaskUsage> tasks, int sessionsWithoutTask, S
 		 * @param endedSessions the number of trial sessions that the trial's record says ended, or {@code null} if no trial
 		 *                      record describes the task
 		 * @param sessions      the trial sessions whose usage records name the task
-		 * @param requests      the model requests whose counts the harness reported for those sessions
+		 * @param requests      the model requests of those sessions whose counts the harness reported
 		 * @throws NullPointerException     if {@code task}, {@code outcome}, {@code sessions} or {@code requests} are null,
 		 *                                  or a list contains null
 		 * @throws IllegalArgumentException if {@code endedSessions} is negative
@@ -702,27 +706,55 @@ public record TaskUsageProfile(List<TaskUsage> tasks, int sessionsWithoutTask, S
 				outcome = recorded.outcome();
 				endedSessions = recorded.endedSessions();
 			}
-			tasks.add(new TaskUsage(task, outcome, endedSessions, taskSessions, requestsOf(taskSessions)));
+			tasks.add(taskUsage(task, outcome, endedSessions, taskSessions));
 		}
 		return new TaskUsageProfile(tasks, sessionsWithoutTask, trials.unreadable());
 	}
 
 	/**
-	 * Returns the model requests of a task's sessions. A request that two sessions report, as when a session resumes
-	 * a conversation that an earlier session began, is one request with the counts that the later session reported.
+	 * Creates a task from the records of its sessions. The task takes the requests that the sessions' harnesses recorded
+	 * for subagents apart from their events only if its requests then add up to its sessions' counts, so that a record
+	 * that is incomplete or misread leaves the task as it is without one. A request that is in both kinds has the counts
+	 * that the harness reported in its events.
+	 *
+	 * @param task          the trial
+	 * @param outcome       how the trial ended
+	 * @param endedSessions the number of ended sessions that the trial's record states, or {@code null}
+	 * @param sessions      the task's sessions, in the order in which they were first recorded
+	 * @return the task
+	 */
+	private static TaskUsage taskUsage(TrialKey task, TaskOutcome outcome, Integer endedSessions,
+		List<SessionUsageRecord> sessions)
+	{
+		Map<String, RequestUsage> requests = requestsById(sessions, SessionUsageRecord::requests);
+		TaskUsage withoutSubagents = new TaskUsage(task, outcome, endedSessions, sessions,
+			List.copyOf(requests.values()));
+		requestsById(sessions, SessionUsageRecord::subagentRequests).forEach(requests::putIfAbsent);
+		TaskUsage withSubagents = new TaskUsage(task, outcome, endedSessions, sessions, List.copyOf(requests.values()));
+		if (withSubagents.reconciliation() == Reconciliation.EQUAL)
+			return withSubagents;
+		return withoutSubagents;
+	}
+
+	/**
+	 * Returns model requests of a task's sessions by request ID. A request that two sessions report, as when a session
+	 * resumes a conversation that an earlier session began, is one request with the counts that the later session
+	 * reported.
 	 *
 	 * @param sessions the task's sessions, in the order in which they were first recorded
-	 * @return the requests, each request ID once, in the order in which the sessions first reported them
+	 * @param recorded returns the requests of one session
+	 * @return the requests, in the order in which the sessions first reported them
 	 */
-	private static List<RequestUsage> requestsOf(List<SessionUsageRecord> sessions)
+	private static Map<String, RequestUsage> requestsById(List<SessionUsageRecord> sessions,
+		Function<SessionUsageRecord, List<RequestUsage>> recorded)
 	{
 		Map<String, RequestUsage> requests = new LinkedHashMap<>();
 		for (SessionUsageRecord session : sessions)
 		{
-			for (RequestUsage request : session.requests())
+			for (RequestUsage request : recorded.apply(session))
 				requests.put(request.id(), request);
 		}
-		return List.copyOf(requests.values());
+		return requests;
 	}
 
 	/**

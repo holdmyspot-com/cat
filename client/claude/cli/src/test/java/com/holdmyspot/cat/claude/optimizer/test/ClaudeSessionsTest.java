@@ -36,6 +36,7 @@ import com.holdmyspot.cat.common.optimizer.port.HookRegistration;
 import com.holdmyspot.cat.common.optimizer.port.LoadedSources;
 import com.holdmyspot.cat.common.optimizer.port.PluginBase;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
+import com.holdmyspot.cat.common.optimizer.port.RequestUsage;
 import com.holdmyspot.cat.common.optimizer.port.SessionHandle;
 import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
@@ -48,6 +49,7 @@ import com.holdmyspot.cat.common.optimizer.workspace.Workspace;
 import com.holdmyspot.cat.common.optimizer.workspace.WorktreeLinks;
 import com.holdmyspot.cat.common.runner.HarnessCapacity;
 import com.holdmyspot.cat.common.runner.HarnessRunnerOptions;
+import com.holdmyspot.cat.common.runner.NestedSession;
 import com.holdmyspot.cat.common.runner.SessionRequestAccess;
 import com.holdmyspot.cat.common.runner.fakes.test.RequestingNestedSession;
 import com.holdmyspot.cat.common.runner.fakes.test.ScriptedHarness;
@@ -923,6 +925,163 @@ public final class ClaudeSessionsTest
 				requireThat(sources, "promptSources").contains("agent:cat:claude:optimize-medium");
 			}
 		}
+	}
+
+	/**
+	 * Verifies that a session's handle reports each request of its subagents once, from the subagent transcripts that
+	 * the runner copies into the session's folder when the session ends. A request has one line for each block of its
+	 * content, and a resumed subagent's transcript can repeat an earlier request. The requests of the root agent's
+	 * transcript are not reported, because the session's events report them.
+	 *
+	 * @throws IOException if a fixture cannot be created or read
+	 * @throws InterruptedException if the wait is interrupted
+	 * @throws ExecutionException if the session cannot determine a result
+	 * @throws TimeoutException if the session does not finish
+	 */
+	@Test(timeOut = 120_000)
+	public void reportsSubagentTranscriptRequestsOnce()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-subagents-"));
+			Path source = Files.createDirectories(root.resolve("source"));
+			ClaudeSessions sessions = port(jvm, root.resolve("results"), HarnessCapacity.unlimited(), Clock.systemUTC(),
+				new CopyOnWriteArrayList<>(), List.of(Turn.replies("first")));
+			SessionHandle handle = sessions.start(request(source, List.of(), "one"));
+			SessionResult.Completed completed = (SessionResult.Completed) await(handle);
+			// Stands for the copies that the runner makes of Claude Code's transcripts when the session ends
+			Path transcripts = Files.createDirectories(completed.transcript().
+				resolveSibling(NestedSession.SESSION_TRANSCRIPTS));
+			Files.write(transcripts.resolve("0c4f.jsonl"), List.of(assistantRecord("msg_root", 1, 2, 3, 4, 0)));
+			Files.write(transcripts.resolve("agent-a1.jsonl"), List.of(
+				"""
+				{"type":"user","message":{"role":"user","content":"find it"}}""",
+				assistantRecord("msg_1", 3, 100, 20, 7, 2),
+				assistantRecord("msg_1", 3, 100, 20, 7, 2),
+				assistantRecord("msg_2", 1, 120, 0, 9, 0)));
+			Files.write(transcripts.resolve("agent-b2.jsonl"), List.of(
+				assistantRecord("msg_1", 3, 100, 20, 7, 2),
+				assistantRecord("msg_3", 5, 0, 40, 11, 1)));
+
+			List<RequestUsage> requests = handle.subagentRequests();
+
+			requireThat(requests, "requests").isEqualTo(List.of(
+				new RequestUsage("msg_1", new TokenUsage(123, 100, 7, 2)),
+				new RequestUsage("msg_2", new TokenUsage(121, 120, 9, 0)),
+				new RequestUsage("msg_3", new TokenUsage(45, 0, 11, 1))));
+		}
+	}
+
+	/**
+	 * Verifies that a session whose folder holds no subagent transcripts, as when the runner could not copy them,
+	 * completes and reports no subagent requests.
+	 *
+	 * @throws IOException if a fixture cannot be created or read
+	 * @throws InterruptedException if the wait is interrupted
+	 * @throws ExecutionException if the session cannot determine a result
+	 * @throws TimeoutException if the session does not finish
+	 */
+	@Test(timeOut = 120_000)
+	public void missingSubagentTranscriptsGiveNoRequests()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-subagents-"));
+			Path source = Files.createDirectories(root.resolve("source"));
+			ClaudeSessions sessions = port(jvm, root.resolve("results"), HarnessCapacity.unlimited(), Clock.systemUTC(),
+				new CopyOnWriteArrayList<>(), List.of(Turn.replies("first")));
+			SessionHandle handle = sessions.start(request(source, List.of(), "one"));
+
+			SessionResult result = await(handle);
+
+			requireThat(result, "result").isInstanceOf(SessionResult.Completed.class);
+			requireThat(handle.subagentRequests(), "requests").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that a subagent transcript, or a line of one, that CAT cannot read or does not recognize gives no
+	 * request, without failing, and that the other requests are still reported. Claude Code documents no format for its
+	 * transcripts, so a later version can change them.
+	 *
+	 * @throws IOException if a fixture cannot be created or read
+	 * @throws InterruptedException if the wait is interrupted
+	 * @throws ExecutionException if the session cannot determine a result
+	 * @throws TimeoutException if the session does not finish
+	 */
+	@Test(timeOut = 120_000)
+	public void skipsUnreadableSubagentContent()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		// Lines that are not JSON objects, such as a line that a stopped process left unfinished
+		List<String> notRecords = List.of("not json", """
+			{"type":"assistant","message":{"id":"msg_cut",""", "[1]", "\"assistant\"", "");
+		// Records that do not describe a model request that this version of CAT knows
+		List<String> notRequests = List.of(
+			assistantRecord("msg_user", 1, 2, 3, 4, 0).replace("\"type\":\"assistant\"", "\"type\":\"user\""),
+			assistantRecord("msg_moved", 1, 2, 3, 4, 0).replace("\"message\"", "\"response\""),
+			assistantRecord("", 1, 2, 3, 4, 0),
+			assistantRecord("msg_unnamed", 1, 2, 3, 4, 0).replace("\"id\":\"msg_unnamed\",", ""));
+		// Requests with a count that is missing or is not a token count, which is unknown, not zero
+		List<String> unknownCounts = List.of(
+			assistantRecord("msg_missing", 1, 2, 3, 4, 0).replace(",\"output_tokens\":4", ""),
+			assistantRecord("msg_thinking", 1, 2, 3, 4, 0).replace("{\"thinking_tokens\":0}", "null"),
+			assistantRecord("msg_text", 1, 2, 3, 4, 0).replace("\"output_tokens\":4", "\"output_tokens\":\"4\""),
+			assistantRecord("msg_negative", 1, 2, 3, -4, 0),
+			assistantRecord("msg_huge", 1, 2, 3, 4, 0).replace("\"output_tokens\":4",
+				"\"output_tokens\":99999999999999999999"));
+
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-subagents-"));
+			Path source = Files.createDirectories(root.resolve("source"));
+			ClaudeSessions sessions = port(jvm, root.resolve("results"), HarnessCapacity.unlimited(), Clock.systemUTC(),
+				new CopyOnWriteArrayList<>(), List.of(Turn.replies("first")));
+			SessionHandle handle = sessions.start(request(source, List.of(), "one"));
+			SessionResult.Completed completed = (SessionResult.Completed) await(handle);
+			Path transcripts = Files.createDirectories(completed.transcript().
+				resolveSibling(NestedSession.SESSION_TRANSCRIPTS));
+			// A file that is not text and a folder where a file belongs, both read before the readable file
+			Files.write(transcripts.resolve("agent-bytes.jsonl"), new byte[]{(byte) 0xC3, (byte) 0x28, '\n'});
+			Files.createDirectory(transcripts.resolve("agent-folder.jsonl"));
+			List<String> lines = new ArrayList<>(notRecords);
+			lines.addAll(notRequests);
+			lines.addAll(unknownCounts);
+			lines.add(assistantRecord("msg_read", 1, 2, 3, 4, 0));
+			Files.write(transcripts.resolve("agent-read.jsonl"), lines);
+
+			List<RequestUsage> requests = handle.subagentRequests();
+
+			requireThat(requests, "requests").isEqualTo(List.of(
+				new RequestUsage("msg_read", new TokenUsage(6, 2, 4, 0))));
+		}
+	}
+
+	/**
+	 * Returns a line that a subagent's transcript holds for a model request, with the fields that CAT reads in the form
+	 * that Claude Code 2.1.353 and 2.1.354 write them, and invented values.
+	 *
+	 * @param id            the request's message ID
+	 * @param input         the input tokens that the cache neither served nor stored
+	 * @param cacheRead     the input tokens that the cache served
+	 * @param cacheCreation the input tokens that were stored in the cache
+	 * @param output        the output tokens
+	 * @param thinking      the reasoning tokens
+	 * @return the line
+	 */
+	private static String assistantRecord(String id, long input, long cacheRead, long cacheCreation, long output,
+		long thinking)
+	{
+		return """
+			{"type":"assistant","isSidechain":true,"agentId":"a1","message":{"id":"%s","role":"assistant",\
+			"model":"model-a","usage":{"input_tokens":%d,"cache_creation_input_tokens":%d,\
+			"cache_read_input_tokens":%d,"output_tokens":%d,"output_tokens_details":{"thinking_tokens":%d}}}}""".
+			formatted(id, input, cacheCreation, cacheRead, output, thinking);
 	}
 
 	/**

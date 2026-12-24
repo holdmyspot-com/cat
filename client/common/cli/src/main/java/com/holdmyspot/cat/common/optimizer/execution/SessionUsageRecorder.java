@@ -18,9 +18,10 @@ import java.util.concurrent.atomic.AtomicReference;
  * Writes a campaign's session usage records for the nested sessions that its driver starts. A session's record is
  * written when the harness names the session, which is before the session produces output, and completed when the
  * session ends or is interrupted with what was observed: the session's token counts, the model requests whose own
- * counts the harness reported, the session's first action, the number of tool calls of its root agent and subagents
- * and the model and effort that the harness reported for it. What was not observed stays absent from the record. The
- * two writes carry the same harness session ID, so the session counts once.
+ * counts the harness reported, those that it recorded for the session's subagents apart from its events, the session's
+ * first action, the number of tool calls of its root agent and subagents and the model and effort that the harness
+ * reported for it. What was not observed stays absent from the record. The two writes carry the same harness session
+ * ID, so the session counts once.
  * <p>
  * The writes happen on the session's own threads, where an exception would vanish. The recorder keeps the first
  * failure instead, and {@link #check()} reports it on the driver's thread.
@@ -95,14 +96,18 @@ public final class SessionUsageRecorder
 		if (usage == null)
 			usage = handle.usage().orElse(null);
 		List<RequestUsage> requests = handle.requests();
-		SessionUsageRecord ended = template.withUsage(usage).withObserved(firstAction, requests);
+		List<RequestUsage> subagentRequests = handle.subagentRequests();
+		SessionUsageRecord ended = template.withUsage(usage).withObserved(firstAction, requests).
+			withSubagentRequests(subagentRequests);
 		if (toolCalls != null)
 			ended = ended.withToolCalls(toolCalls);
 		ended = ended.withObservedModel(observedModel, observedEffort);
 		if (id.isPresent())
 		{
 			// The record written when the session started already says everything but what was observed
-			if (usage != null || firstAction != null || !requests.isEmpty() || observedModel != null)
+			boolean observedSomething = usage != null || firstAction != null || !requests.isEmpty() ||
+				!subagentRequests.isEmpty() || observedModel != null;
+			if (observedSomething)
 				write(ended.withSessionId(id.get()));
 			return;
 		}

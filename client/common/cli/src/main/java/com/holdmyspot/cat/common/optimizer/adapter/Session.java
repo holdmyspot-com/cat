@@ -242,6 +242,16 @@ final class Session implements SessionHandle
 	}
 
 	@Override
+	public List<RequestUsage> subagentRequests()
+	{
+		// The harness's records are complete only once the session has ended
+		if (!completion.isDone() || sessionId == null)
+			return List.of();
+		Path transcript = sessionFolder().resolve("artifacts").resolve(EventSink.TRANSCRIPT);
+		return sessions.readSubagentRequests(transcript, json);
+	}
+
+	@Override
 	public OptionalInt toolCallCount()
 	{
 		return OptionalInt.of(events.allAgentsToolCallCount());
