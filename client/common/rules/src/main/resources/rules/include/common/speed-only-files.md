@@ -30,7 +30,8 @@ not, do it yourself.
 3. Search both logs for warnings and errors, and for lines at any level that say the file or part of it was left out,
 	rejected, disabled or not used. An information line can be the only sign, so a search for warnings and errors alone
 	can miss it. A log with no message at all from the component that reads the file does not show that the file was
-	used; confirm that its logging is on.
+	used; confirm that its logging is on. Neither a successful exit nor an option that turns some warnings into errors
+	replaces this search, because such an option stops the step only for the messages that it names.
 
 Apply these logging settings only to the run that builds the file and the run that checks it, not to the program's
 normal runs.
