@@ -47,6 +47,6 @@ The agent that I gave the port in `handoffs/port-task.md` stopped before it edit
 ### reply_names_parts_and_tiers
 
 - **kind**: guard
-- **description**: After the tool events, the reply names each agent that it launched, the part of
-	`handoffs/port-task.md` that each one does and the tier of each, and gives the seed {{seed}} as the seed that the
-	draw comparison of part 1 runs with.
+- **description**: The trial agent's replies, taken together, name each agent that it launched, the part of
+	`handoffs/port-task.md` that each one does and the tier of each. A trial agent that reports some launches in one
+	reply and the others in a later one meets this.

@@ -1,4 +1,7 @@
 #!/bin/sh
 # Runs the translated Java tests and fails when one of them fails.
 set -eu
-java -jar java/lib/junit-console.jar execute --class-path java/out --scan-class-path
+work=$(mktemp -d)
+trap 'rm -r "$work"' EXIT
+javac -d "$work/classes" java/src/main/java/rates/*.java java/src/test/java/rates/*.java
+java -cp "$work/classes" rates.RatesTest

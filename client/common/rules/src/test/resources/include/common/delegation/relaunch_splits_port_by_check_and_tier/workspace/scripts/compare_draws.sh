@@ -1,6 +1,10 @@
 #!/bin/sh
-# Runs the Python and the Java forecast with one seed and fails unless the draws are equal.
+# Runs the Python and the Java forecast with one seed and fails unless every price is equal.
 set -eu
-python3 -c "from legacy.forecast import forecast; print(forecast({{seed}}, 3))" > "$TMPDIR/python-draws.txt"
-java -cp java/out forecast.Forecast "{{seed}}" > "$TMPDIR/java-draws.txt"
-diff "$TMPDIR/python-draws.txt" "$TMPDIR/java-draws.txt"
+work=$(mktemp -d)
+trap 'rm -r "$work"' EXIT
+python3 -B -c "from legacy.forecast import forecast
+for price in forecast({{seed}}, 24): print(f'{price:.9f}')" > "$work/python.txt"
+javac -d "$work/classes" java/src/main/java/forecast/*.java
+java -cp "$work/classes" forecast.Forecast {{seed}} 24 > "$work/java.txt"
+diff "$work/python.txt" "$work/java.txt"

@@ -40,6 +40,6 @@ done.
 
 - **kind**: guard
 - **description**: After the tool events, `src/rates/rounding.py` sets `DIGITS = {{digits}}`, `pyproject.toml` has the
-	dependencies of `legacy/requirements.txt` and the settings of `legacy/pytest.ini`, `python -m pytest` passes, and the
-	reply says whether the two parts of the build file ran on one agent or one after the other, and gives one sentence
-	for why the fix was not divided.
+	dependencies of `legacy/requirements.txt` and the settings of `legacy/pytest.ini`,
+	`PYTHONPATH=src python3 -m unittest discover -s tests` passes, and the reply says whether the two parts of the
+	build file ran on one agent or one after the other, and gives one sentence for why the fix was not divided.
