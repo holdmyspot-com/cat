@@ -45,9 +45,12 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>{@code item/started} records an activity's position, and {@code item/completed} updates that same item;
  *   root and child tools retain their complete input and output. The list of root tool calls leaves out child calls.
  *   The number of tool calls of all agents counts, once each, the tool and command items of every thread and the
- *   {@code subAgentActivity} items of kind {@code started} or {@code interacted}, because Codex 0.160.0 reports a
- *   call that starts a child or sends a message only as such an item. It reports no item for a {@code list_agents}
- *   call, so the number leaves that call out;</li>
+ *   {@code subAgentActivity} items of kind {@code started}, {@code interacted} or {@code interrupted}, because the
+ *   version 2 multi-agent tools of Codex 0.160.0 and 0.179.0 report a call that starts a child, sends a message or
+ *   interrupts or stops an agent only as such an item, and only once the call has succeeded. The number leaves out
+ *   each call for which Codex reports no item: a {@code list_agents} or {@code update_plan} call, a failed call of one
+ *   of those version 2 tools, a {@code stop_agent} call with which a worker stops itself, and a call that Codex
+ *   rejects before it reports the item, such as a {@code wait_agent} call whose timeout exceeds the maximum;</li>
  *   <li>a {@code subAgentActivity} item of kind {@code started} or {@code completed} reports that the thread named by
  *   its {@code agentThreadId} started or ended, under the task path named by its {@code agentPath}. Codex 0.160.0
  *   reports neither the child's assignment nor what the child sent: a {@code wait} item has empty
@@ -207,9 +210,14 @@ public final class AppServerEvents extends HarnessEvents
 				new ToolCall(type, null, null);
 			default -> null;
 		};
-		String kind = item.path("kind").asString("");
-		boolean reportsCollaborationCall = type.equals("subAgentActivity") &&
-			(kind.equals("started") || kind.equals("interacted"));
+		boolean reportsCall = switch (item.path("kind").asString(""))
+		{
+			case "started" -> true;
+			case "interacted" -> true;
+			case "interrupted" -> true;
+			default -> false;
+		};
+		boolean reportsCollaborationCall = type.equals("subAgentActivity") && reportsCall;
 		if (call != null || reportsCollaborationCall)
 		{
 			allAgentsCallItems.add(params.path("threadId").asString("") + ":" + id);

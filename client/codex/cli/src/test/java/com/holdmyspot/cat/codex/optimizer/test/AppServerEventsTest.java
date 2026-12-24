@@ -241,6 +241,35 @@ public final class AppServerEventsTest
 	}
 
 	/**
+	 * Verifies that the number of all agents' tool calls counts a wait for a child and an interrupt of a child once
+	 * each, and that the interrupt does not join the root tool calls. The lines are synthetic: the wait item has the
+	 * shape that {@code codex-tool-calls.jsonl} records, and the interrupted activity is the one that the
+	 * {@code interrupt_agent} handler of Codex 0.179.0 emits, which no recording holds.
+	 */
+	@Test
+	public void countsWaitsAndInterrupts()
+	{
+		String waitItem = "{\"type\":\"collabAgentToolCall\",\"id\":\"call-wait\",\"tool\":\"wait\"}";
+		String interruptItem = "{\"type\":\"subAgentActivity\",\"id\":\"call-interrupt\",\"kind\":\"interrupted\"," +
+			"\"agentThreadId\":\"child\",\"agentPath\":\"/root/child\"}";
+		List<String> lines = new ArrayList<>();
+		lines.add(threadStarted("root", "model-a", "low"));
+		for (String item : List.of(waitItem, interruptItem))
+		{
+			for (String method : List.of("item/started", "item/completed"))
+			{
+				lines.add("{\"method\":\"" + method + "\",\"params\":{\"threadId\":\"root\",\"turnId\":\"turn\"," +
+					"\"item\":" + item + "}}");
+			}
+		}
+
+		HarnessEvents events = parse(lines);
+
+		requireThat(events.allAgentsToolCallCount(), "allAgentsToolCallCount").isEqualTo(2);
+		requireThat(events.toolCalls(), "toolCalls").isEqualTo(List.of(new ToolCall("wait", null, null)));
+	}
+
+	/**
 	 * Verifies that file-change start and completion describe one non-command root call with no exit status.
 	 *
 	 * @throws IOException if the recorded lines cannot be read

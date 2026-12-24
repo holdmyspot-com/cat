@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.optimizer.adapter.PluginFiles;
 import com.holdmyspot.cat.common.optimizer.adapter.PromptSources;
 import com.holdmyspot.cat.common.optimizer.adapter.RunnerSessions;
 import com.holdmyspot.cat.common.optimizer.contract.DerivedSource;
+import com.holdmyspot.cat.common.optimizer.contract.ToolCall;
 import com.holdmyspot.cat.common.optimizer.evidence.SessionEvidence;
 import com.holdmyspot.cat.common.optimizer.execution.story.TrialStory;
 import com.holdmyspot.cat.common.optimizer.port.RateLimitWindow;
@@ -27,8 +28,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Runs sessions of the generic harness {@value #HARNESS}, whose events report only the model, its token usage and
- * rate-limit windows, whether the model produced output, whether a hook is running, and whether the provider rejected
- * or refused a request.
+ * rate-limit windows, whether the model produced output, the tool calls of its agents, whether a hook is running, and
+ * whether the provider rejected or refused a request.
  */
 final class TestSessions extends RunnerSessions
 {
@@ -48,6 +49,14 @@ final class TestSessions extends RunnerSessions
 	 * An event that reports a token usage of 10 input and 5 output tokens.
 	 */
 	static final String USAGE_EVENT = "{\"type\":\"usage\",\"input\":10,\"output\":5}";
+	/**
+	 * An event that reports a tool call of the session's root agent.
+	 */
+	static final String TOOL_EVENT = "{\"type\":\"tool\"}";
+	/**
+	 * An event that reports a tool call of a child agent of the session.
+	 */
+	static final String CHILD_TOOL_EVENT = "{\"type\":\"tool\",\"agent\":\"child\"}";
 	/**
 	 * The rate-limit window that {@link #WINDOW_EVENT} reports.
 	 */
@@ -262,11 +271,15 @@ final class TestSessions extends RunnerSessions
 	}
 
 	/**
-	 * Harness events that report the model, its token usage, a rate-limit window, model output, hooks, rejections and
-	 * refusals, and nothing else.
+	 * Harness events that report the model, its token usage, a rate-limit window, model output, tool calls, hooks,
+	 * rejections and refusals, and nothing else. Each tool event is a separate call. Only the root agent's calls join the
+	 * list of tool calls, while the number of tool calls of all agents counts each agent's calls.
 	 */
 	static final class Events extends HarnessEvents
 	{
+		private final List<ToolCall> rootCalls = new ArrayList<>();
+		private int callsOfAllAgents;
+
 		/**
 		 * Creates a parser.
 		 *
@@ -288,6 +301,7 @@ final class TestSessions extends RunnerSessions
 				case "window" -> setWindows(List.of(new RateLimitWindow(event.path("utilization").asDouble(),
 					Instant.ofEpochSecond(event.path("resetsAt").asLong()))));
 				case "output" -> setOutputProduced();
+				case "tool" -> readToolCall(event.path("agent").isMissingNode());
 				case "hook_started" -> setHookStarted(id);
 				case "hook_completed" -> setHookCompleted(id);
 				case "rejected" -> setRejection(new Rejection(null));
@@ -295,6 +309,22 @@ final class TestSessions extends RunnerSessions
 				default ->
 				{
 				}
+			}
+		}
+
+		/**
+		 * Records a tool call.
+		 *
+		 * @param isRootCall {@code true} if the session's root agent made the call
+		 */
+		private void readToolCall(boolean isRootCall)
+		{
+			callsOfAllAgents = callsOfAllAgents + 1;
+			setAllAgentsToolCallCount(callsOfAllAgents);
+			if (isRootCall)
+			{
+				rootCalls.add(new ToolCall("tool", null, null));
+				setToolCalls(rootCalls);
 			}
 		}
 	}

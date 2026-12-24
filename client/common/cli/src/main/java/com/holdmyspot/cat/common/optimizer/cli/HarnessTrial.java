@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionResult;
 import com.holdmyspot.cat.common.optimizer.port.TurnObserver;
 import com.holdmyspot.cat.common.runner.RetainedTrialUnresumableException;
+import com.holdmyspot.cat.common.secrets.HarnessTrialSecrets;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -28,8 +29,14 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * Runs one tracked trial from the installed harness's own adapter.
  */
-final class HarnessTrial
+public final class HarnessTrial
 {
+	static
+	{
+		HarnessTrialSecrets.setHarnessTrialAccess((json, handle, result) ->
+			resultMessage(new PeerTrialProtocol(json), handle, result));
+	}
+
 	static final String COMMAND = "harness-trial";
 
 	/**
@@ -116,10 +123,7 @@ final class HarnessTrial
 				throw problem;
 			if (result instanceof SessionResult.Completed completed)
 				trial.retain(completed);
-			ObjectNode message = trial.protocol.record("result");
-			message.set("session", trial.protocol.result(result));
-			handle.toolCallCount().ifPresent(count -> message.put("all_agents_tool_calls", count));
-			trial.protocol.send(trial.output, message);
+			trial.protocol.send(trial.output, resultMessage(trial.protocol, handle, result));
 		}
 		catch (ExecutionException e)
 		{
@@ -137,6 +141,22 @@ final class HarnessTrial
 		{
 			control.interrupt();
 		}
+	}
+
+	/**
+	 * Builds the record that delivers a finished trial to the owner.
+	 *
+	 * @param protocol the trial protocol
+	 * @param handle   the finished trial
+	 * @param result   how the trial ended
+	 * @return the record, which has no {@code all_agents_tool_calls} field if the trial cannot tell the number
+	 */
+	private static ObjectNode resultMessage(PeerTrialProtocol protocol, SessionHandle handle, SessionResult result)
+	{
+		ObjectNode message = protocol.record("result");
+		message.set("session", protocol.result(result));
+		handle.toolCallCount().ifPresent(count -> message.put("all_agents_tool_calls", count));
+		return message;
 	}
 
 	/**

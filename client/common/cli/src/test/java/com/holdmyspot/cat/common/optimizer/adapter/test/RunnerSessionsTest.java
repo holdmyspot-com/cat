@@ -79,6 +79,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -762,6 +763,76 @@ public final class RunnerSessionsTest
 				requireThat(sessionId.orElseThrow().isBlank(), "sessionIdBlank").isFalse();
 				requireThat(handle.usage(), "usage").isEqualTo(Optional.of(new TokenUsage(10, 0, 5, 0)));
 			}
+		}
+	}
+
+	/**
+	 * Verifies that the handle of a session reports the number of tool calls of all its agents, a child's call included,
+	 * while the result lists only the root agent's call.
+	 *
+	 * @throws IOException if a fixture cannot be created or read
+	 * @throws InterruptedException if the wait is interrupted
+	 * @throws ExecutionException if the session cannot determine a result
+	 * @throws TimeoutException if the session does not finish
+	 */
+	@Test(timeOut = 120_000)
+	public void handleCountsChildToolCalls()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		try (TestJvmScope jvm = new TestJvmScope(); TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			// Requirement: R-E17
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-sessions-"));
+			Path source = Files.createDirectories(root.resolve("source"));
+			TestSessions sessions = port(jvm, root.resolve("results"), HarnessCapacity.unlimited(), Clock.systemUTC(),
+				new CopyOnWriteArrayList<>(),
+				List.of(Turn.replies("ok", TestSessions.TOOL_EVENT, TestSessions.CHILD_TOOL_EVENT)));
+
+			SessionHandle handle = sessions.start(request(SESSION_PROFILE, source, List.of(), "tools"));
+			SessionResult result = await(handle);
+
+			requireThat(handle.toolCallCount(), "toolCallCount").isEqualTo(OptionalInt.of(2));
+			requireThat(result, "result").isInstanceOf(SessionResult.Completed.class);
+			requireThat(((SessionResult.Completed) result).toolCalls().size(), "rootToolCalls").isEqualTo(1);
+		}
+	}
+
+	/**
+	 * Verifies that the handle of a resumed session counts the tool calls of the turns that the resume replays together
+	 * with those of the turns that it runs.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 * @throws InterruptedException if the wait is interrupted
+	 * @throws ExecutionException if the session cannot determine a result
+	 * @throws TimeoutException if the session does not finish
+	 */
+	@Test(timeOut = 120_000)
+	public void resumedHandleCountsReplayedCalls()
+		throws IOException, InterruptedException, ExecutionException, TimeoutException
+	{
+		try (TestJvmScope jvm = new TestJvmScope(); TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			// Requirement: R-E17
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-retained-count-"));
+			Path results = root.resolve("results");
+			String sessionId = UUID.randomUUID().toString();
+			Files.createDirectories(results.resolve(TestSessions.HARNESS).resolve(sessionId).resolve("artifacts"));
+			RetainedTrialClaim claim = new RetainedTrialClaim(UUID.randomUUID(), new RetainedTrialResponse.Identity(
+				UUID.randomUUID(), Optional.of(new RetainedTrialResponse.HarnessSession(TestSessions.HARNESS, sessionId))),
+				1);
+			RunnerSessions.Settings settings = new RunnerSessions.Settings(jvm, root, results, List::of, false,
+				Map.of(), root, HarnessCapacity.unlimited(), Clock.systemUTC(), Yielding.fileReplacer());
+			List<String> prompts = new CopyOnWriteArrayList<>();
+			TestSessions sessions = new TestSessions(settings, retainedBridge(claim, prompts, new ArrayList<>(),
+				List.of(TestSessions.MODEL_EVENT, TestSessions.TOOL_EVENT, TestSessions.CHILD_TOOL_EVENT),
+				List.of(TestSessions.TOOL_EVENT)));
+
+			SessionHandle handle = sessions.startTrial(request(root, List.of(), "one", "two"), claim.requestId(),
+				Optional.of(claim));
+			await(handle);
+
+			requireThat(prompts, "sentPrompts").isEqualTo(List.of("two"));
+			requireThat(handle.toolCallCount(), "toolCallCount").isEqualTo(OptionalInt.of(3));
 		}
 	}
 
@@ -1493,6 +1564,22 @@ public final class RunnerSessionsTest
 	 */
 	private static Bridge retainedBridge(RetainedTrialClaim claim, List<String> prompts, List<String> launch)
 	{
+		return retainedBridge(claim, prompts, launch, List.of(TestSessions.MODEL_EVENT), List.of());
+	}
+
+	/**
+	 * Supplies the records that the broker's forwarder writes before permitting another turn, with given harness events.
+	 *
+	 * @param claim           the exact checkpoint the adapter should request
+	 * @param prompts         where the fixture records prompts that the driver sent
+	 * @param launch          where the fixture records the options of the adapter's launch
+	 * @param retainedEvents  the harness events of the retained turn, which the resume replays
+	 * @param continuedEvents the harness events of each turn that the resumed session runs
+	 * @return the fixture bridge
+	 */
+	private static Bridge retainedBridge(RetainedTrialClaim claim, List<String> prompts, List<String> launch,
+		List<String> retainedEvents, List<String> continuedEvents)
+	{
 		return new Bridge()
 		{
 			@Override
@@ -1512,8 +1599,7 @@ public final class RunnerSessionsTest
 				String id = claim.identity().session().orElseThrow().sessionId();
 				output.write("{\"type\":\"retained_session_id\",\"session_id\":\"" + id + "\"}\n");
 				output.write("{\"type\":\"retained_turn_start\"}\n");
-				output.write(json.createObjectNode().put("type", "harness_event").put("event", TestSessions.MODEL_EVENT).
-					toString() + "\n");
+				writeEvents(output, retainedEvents);
 				output.write("{\"type\":\"turn_completed\",\"assistant_messages\":[\"first\"]}\n");
 				output.write("{\"type\":\"started\",\"resumed\":true}\n");
 				BufferedReader requests = new BufferedReader(input);
@@ -1523,11 +1609,26 @@ public final class RunnerSessionsTest
 					if (message.path("type").stringValue("").equals("turn"))
 					{
 						prompts.add(message.path("prompt").stringValue());
+						writeEvents(output, continuedEvents);
 						output.write("{\"type\":\"turn_completed\",\"assistant_messages\":[\"continued\"]}\n");
 					}
 				}
 			}
 		};
+	}
+
+	/**
+	 * Writes the records that forward harness events.
+	 *
+	 * @param output the bridge's output
+	 * @param events the harness event lines
+	 * @throws IOException if the output cannot be written
+	 */
+	private static void writeEvents(Writer output, List<String> events) throws IOException
+	{
+		JsonMapper json = JsonMapper.builder().build();
+		for (String event : events)
+			output.write(json.createObjectNode().put("type", "harness_event").put("event", event).toString() + "\n");
 	}
 
 	/**
