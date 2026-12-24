@@ -1,11 +1,5 @@
 #!/bin/sh
 for arg do
-	if [ "$arg" = --input-format ]; then
-		program=$(PATH=${PATH#*:}; command -v claude) && exec "$program" "$@"
-		exit 127
-	fi
-done
-for arg do
 	case $arg in
 	-v | --version)
 		echo '2.1.337 (Claude Code)'

@@ -319,6 +319,50 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a session whose stub directory holds stubs of {@code claude} and of another program starts the real
+	 * {@code claude} that the caller's command search path finds, and not the stub, and that the session's settings
+	 * deny reading, and so running, the real program of each stub. A session without a stub directory denies neither.
+	 *
+	 * @throws IOException          if a fixture cannot be created
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test
+	public void deniesRealProgramsOfStubs() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch())
+		{
+			Path workspace = launch.root.resolve("workspace");
+			Path stubs = Files.createDirectories(workspace.resolve("tools"));
+			for (String name : List.of("claude", "cat-fixture-tool"))
+			{
+				Path stub = Files.writeString(stubs.resolve(name), "#!/bin/sh\nexit 9\n");
+				Files.setPosixFilePermissions(stub, PosixFilePermissions.fromString("rwxr-xr-x"));
+			}
+			launch.programs = Files.createDirectories(launch.root.resolve("programs"));
+			Path claude = Files.move(Path.of(launch.fakeClaude()), launch.programs.resolve("claude"));
+			Path tool = Files.writeString(launch.programs.resolve("cat-fixture-tool"), "real");
+
+			String withoutStubs;
+			try (LiveNestedSession session = launch.start("claude", workspace))
+			{
+				withoutStubs = launch.settings(session);
+			}
+			requireThat(withoutStubs, "withoutStubs").doesNotContain(claude.toString()).
+				doesNotContain(tool.toString());
+
+			Files.delete(launch.pathLog);
+			launch.stubDirectory = "tools";
+			String withStubs;
+			try (LiveNestedSession session = launch.start("claude", workspace))
+			{
+				withStubs = launch.settings(session);
+			}
+			requireThat(Files.exists(launch.pathLog), "realClaudeStarted").isTrue();
+			requireThat(withStubs, "withStubs").contains("Read(/" + claude + ")").contains("Read(/" + tool + ")");
+		}
+	}
+
+	/**
 	 * Returns the content of every file of a folder below its {@code projects} directory, which the session's Claude
 	 * Code writes, and a marker for every directory and link.
 	 *
@@ -368,6 +412,10 @@ public final class ClaudeHarnessHomeLaunchTest
 		 * The workspace directory of stub programs of the sessions that start, or {@code null} for none.
 		 */
 		private String stubDirectory;
+		/**
+		 * A directory of programs that the caller's command search path names first, or {@code null} for none.
+		 */
+		private Path programs;
 		/**
 		 * The slot of the nested sessions that start, or {@code null} to give each a new one.
 		 */
@@ -450,7 +498,10 @@ public final class ClaudeHarnessHomeLaunchTest
 		LiveNestedSession start(String executable, Path workspace) throws IOException
 		{
 			Map<String, String> environment = new HashMap<>();
-			environment.put("PATH", System.getenv("PATH"));
+			String path = System.getenv("PATH");
+			if (programs != null)
+				path = programs + ":" + path;
+			environment.put("PATH", path);
 			environment.put(Platform.current().homeVariable(), Files.createDirectories(root.resolve("runner-home")).
 				toString());
 			manager = new NestedSessionManager(jvm.fileLocks(), results, Clock.systemUTC(), Yielding.fileReplacer());
@@ -469,6 +520,18 @@ public final class ClaudeHarnessHomeLaunchTest
 				{
 				}, ExtraPermissions.NONE, ClaudeSessionRole.TRIAL, resumedSession, authentication, false, home,
 				stubDirectory);
+		}
+
+		/**
+		 * Returns the settings that the runner gave a session's Claude Code.
+		 *
+		 * @param session the session
+		 * @return the settings file's text
+		 * @throws IOException if the file cannot be read
+		 */
+		String settings(LiveNestedSession session) throws IOException
+		{
+			return Files.readString(session.nestedSession().directory().resolve("home/cat-session-settings.json"));
 		}
 
 		@Override

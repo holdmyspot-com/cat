@@ -1,0 +1,358 @@
+package com.holdmyspot.cat.common;
+
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static java.nio.charset.StandardCharsets.ISO_8859_1;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+
+/**
+ * Finds the real programs that the stubs of a {@link StubDirectory} stand in for, so that a runner can deny them to
+ * its session's commands. Putting the stubs first on the command search path does not keep a command from running the
+ * real program through another search path or by the program's path. A sandbox that denies reading a file also keeps a
+ * command from running it, copying it or loading it.
+ */
+public final class StubbedPrograms
+{
+	/**
+	 * The directories in which an operating system or a common package manager puts programs. A command can name them
+	 * by path although the session's command search path leaves them out.
+	 */
+	private static final List<String> SYSTEM_DIRECTORIES = List.of("/usr/local/sbin", "/usr/local/bin", "/usr/sbin",
+		"/usr/bin", "/sbin", "/bin", "/snap/bin", "/opt/homebrew/bin");
+	/**
+	 * The directories of a home directory in which installers put the user's own programs.
+	 */
+	private static final List<String> HOME_DIRECTORIES = List.of(".local/bin", "bin");
+	/**
+	 * The programs that a harness runs each command of its session through, or that start a script.
+	 */
+	private static final List<String> SHELLS = List.of("sh", "bash", "zsh", "env");
+	/**
+	 * The extensions, in lower case, of the files that Windows or a shell on Windows runs by a name without one.
+	 */
+	private static final List<String> WINDOWS_EXTENSIONS = List.of("", ".com", ".exe", ".bat", ".cmd", ".ps1");
+	/**
+	 * How much of a script is searched for the program that it starts.
+	 */
+	private static final int MAXIMUM_SCRIPT_BYTES = 8192;
+	/**
+	 * A path that a script which a Node package manager wrote names relative to the script's own directory. The path
+	 * has a directory, unlike that of an interpreter beside the script, with which other scripts start too.
+	 */
+	private static final Pattern RELATIVE_TARGET = Pattern.compile(
+		"(?:%dp0%|%~dp0|\\$basedir\\w*)[\"']*[\\\\/]?[\"']*([^\"'\\s%*\\\\/]+[\\\\/][^\"'\\s%*]+)");
+	private final Platform platform;
+	private final Map<String, String> environment;
+	private final List<Path> folders;
+	/**
+	 * The files that the session needs to run any command, which the search leaves out.
+	 */
+	private final Set<Path> needed = new LinkedHashSet<>();
+	/**
+	 * The files of the visited programs that start no further program, such as native programs.
+	 */
+	private final Set<Path> ends = new LinkedHashSet<>();
+
+	/**
+	 * Creates a search.
+	 *
+	 * @param directory   the stub directory
+	 * @param platform    the platform that the session runs on
+	 * @param environment the environment of the session's caller
+	 * @throws IOException if the stub directory cannot be read
+	 */
+	private StubbedPrograms(Path directory, Platform platform, Map<String, String> environment) throws IOException
+	{
+		this.platform = platform;
+		this.environment = platform.environment(environment);
+		this.folders = folders(directory.toRealPath());
+		for (String shell : SHELLS)
+		{
+			for (Path file : files(shell))
+				needed.add(file.toRealPath());
+		}
+	}
+
+	/**
+	 * Returns every file through which a command could run the real program of one of a directory's stubs: each program
+	 * of the stub's name on the caller's command search path, in the operating system's directories of programs and in
+	 * the home directory's; the file that a link leads to; and the program that a script of the name starts, when a
+	 * Node package manager wrote the script or the script names a program of the same name by its absolute path. The
+	 * harness's own program is included if the directory holds a stub of the harness.
+	 * <p>
+	 * Two kinds of file are left out, because the session could not run any command without them: one that is also a
+	 * shell, as in a system whose commands are links to one program, and, when {@code runsCommands} is {@code true}, the
+	 * harness's own program, to which the scripts that start the harness lead.
+	 *
+	 * @param directory    the stub directory
+	 * @param harness      the command name of the harness that runs the session, such as {@code claude}
+	 * @param executable   the name or path of the program that the harness starts from
+	 * @param runsCommands {@code true} if the harness starts each sandboxed command through its own program inside
+	 *                     the sandbox
+	 * @param platform     the platform that the session runs on
+	 * @param environment  the environment of the session's caller, which names the command search path and the home
+	 *                     directory
+	 * @return the files, each once, all of which exist and are outside {@code directory}
+	 * @throws NullPointerException     if any of the arguments are null
+	 * @throws IllegalArgumentException if {@code harness} or {@code executable} are blank
+	 * @throws IOException              if the stub directory or a program cannot be read
+	 */
+	public static List<Path> find(Path directory, String harness, String executable, boolean runsCommands,
+		Platform platform, Map<String, String> environment) throws IOException
+	{
+		requireThat(directory, "directory").isNotNull();
+		requireThat(harness, "harness").isNotBlank();
+		requireThat(executable, "executable").isNotBlank();
+		requireThat(platform, "platform").isNotNull();
+		requireThat(environment, "environment").isNotNull();
+		StubbedPrograms search = new StubbedPrograms(directory, platform, environment);
+		Set<Path> own = search.harnessPrograms(harness, executable);
+		if (runsCommands)
+			search.needed.addAll(search.ends);
+		Set<Path> programs = new LinkedHashSet<>();
+		for (String name : search.names(directory))
+		{
+			for (Path file : search.files(name))
+				search.add(file, name, programs);
+			if (name.equals(harness))
+			{
+				for (Path file : own)
+					search.add(file, name, programs);
+			}
+		}
+		return List.copyOf(programs);
+	}
+
+	/**
+	 * Returns the command names of a directory's stubs.
+	 *
+	 * @param directory the stub directory
+	 * @return the names, without the extension that Windows runs, in alphabetical order
+	 * @throws IOException if the directory cannot be read
+	 */
+	private Set<String> names(Path directory) throws IOException
+	{
+		Set<String> names = new LinkedHashSet<>();
+		try (Stream<Path> entries = Files.list(directory))
+		{
+			for (Path entry : entries.filter(Files::isRegularFile).sorted().toList())
+			{
+				String name = entry.getFileName().toString();
+				if (platform.isWindows())
+				{
+					String lowerCase = name.toLowerCase(Locale.ROOT);
+					for (String extension : WINDOWS_EXTENSIONS)
+					{
+						if (!extension.isEmpty() && lowerCase.endsWith(extension))
+							name = lowerCase.substring(0, lowerCase.length() - extension.length());
+					}
+				}
+				names.add(name);
+			}
+		}
+		return names;
+	}
+
+	/**
+	 * Returns the directories that may hold the real programs.
+	 *
+	 * @param stubs the real path of the stub directory, which is left out
+	 * @return the directories, which exist
+	 * @throws IOException if a directory's real path cannot be read
+	 */
+	private List<Path> folders(Path stubs) throws IOException
+	{
+		String separator = ":";
+		if (platform.isWindows())
+			separator = ";";
+		List<String> names = new ArrayList<>(List.of(environment.getOrDefault("PATH", "").split(separator)));
+		if (!platform.isWindows())
+			names.addAll(SYSTEM_DIRECTORIES);
+		String home = environment.getOrDefault(platform.homeVariable(), "");
+		if (!home.isBlank())
+		{
+			for (String name : HOME_DIRECTORIES)
+				names.add(home + "/" + name);
+		}
+		Set<Path> result = new LinkedHashSet<>();
+		for (String name : names)
+		{
+			if (name.isBlank())
+				continue;
+			Path folder;
+			try
+			{
+				folder = Path.of(name.strip()).toAbsolutePath().normalize();
+			}
+			catch (InvalidPathException _)
+			{
+				// A folder that the platform cannot name holds no program
+				continue;
+			}
+			if (Files.isDirectory(folder) && !folder.toRealPath().equals(stubs))
+				result.add(folder);
+		}
+		return List.copyOf(result);
+	}
+
+	/**
+	 * Returns the files that a command name runs in the directories that may hold real programs.
+	 *
+	 * @param name the command name
+	 * @return the files, which exist
+	 */
+	private List<Path> files(String name)
+	{
+		List<String> extensions = List.of("");
+		if (platform.isWindows())
+			extensions = WINDOWS_EXTENSIONS;
+		List<Path> files = new ArrayList<>();
+		for (Path folder : folders)
+		{
+			for (String extension : extensions)
+			{
+				Path file = folder.resolve(name + extension);
+				if (Files.isRegularFile(file))
+					files.add(file);
+			}
+		}
+		return files;
+	}
+
+	/**
+	 * Returns the program that the harness starts from and the programs that lie behind it.
+	 *
+	 * @param harness    the harness's command name
+	 * @param executable the name or path of the program that the harness starts from
+	 * @return the programs, or an empty set if the program does not exist
+	 * @throws IOException if a program cannot be read
+	 */
+	private Set<Path> harnessPrograms(String harness, String executable) throws IOException
+	{
+		Set<Path> programs = new LinkedHashSet<>();
+		try
+		{
+			Path started = Path.of(platform.findProgram(executable, environment));
+			if (started.isAbsolute())
+				add(started, harness, programs);
+		}
+		catch (InvalidPathException _)
+		{
+			// The platform cannot name the program, so the harness does not start and no command can run it
+		}
+		return programs;
+	}
+
+	/**
+	 * Adds a program, the file that it leads to if it is a link, and the programs that it starts if it is a script.
+	 *
+	 * @param program  the program's absolute path
+	 * @param name     the command name that the program has
+	 * @param programs receives the files
+	 * @throws IOException if the program cannot be read
+	 */
+	private void add(Path program, String name, Set<Path> programs) throws IOException
+	{
+		if (!Files.isRegularFile(program))
+			return;
+		Path real = program.toRealPath();
+		if (needed.contains(real) || !programs.add(program))
+			return;
+		programs.add(real);
+		HarnessExecutable started = null;
+		try
+		{
+			started = HarnessExecutable.resolve(program, platform, environment);
+		}
+		catch (IOException _)
+		{
+			// An installation of a harness that lacks its native program has nothing more to run
+		}
+		Set<Path> targets = scriptTargets(program, name);
+		if (started != null && !started.isNative())
+			targets.add(started.program());
+		targets.removeIf(target -> !Files.isRegularFile(target));
+		if (targets.isEmpty())
+			ends.add(real);
+		for (Path target : targets)
+			add(target, name, programs);
+	}
+
+	/**
+	 * Returns the programs that a script starts: those of a command name that it names by their absolute paths, and
+	 * those that a Node package manager's script names relative to its own directory.
+	 *
+	 * @param program the file, which may be no script
+	 * @param name    the command name
+	 * @return the paths, which may not exist
+	 * @throws IOException if the file cannot be read
+	 */
+	private static Set<Path> scriptTargets(Path program, String name) throws IOException
+	{
+		Set<Path> targets = new LinkedHashSet<>();
+		// A program that the user may run but not read is not a script
+		if (!Files.isReadable(program) || isNative(program))
+			return targets;
+		String text = head(program);
+		Matcher absolute = Pattern.compile("(?<![\\w}.*/-])/(?:[\\w.@+-]+/)+" + Pattern.quote(name) + "(?![\\w./-])").
+			matcher(text);
+		while (absolute.find())
+			targets.add(Path.of(absolute.group()).normalize());
+		Matcher relative = RELATIVE_TARGET.matcher(text);
+		while (relative.find())
+		{
+			for (Path folder : List.of(program.getParent(), program.toRealPath().getParent()))
+			{
+				try
+				{
+					targets.add(folder.resolve(relative.group(1).replace('\\', '/')).normalize());
+				}
+				catch (InvalidPathException _)
+				{
+					// A path that the platform cannot name leads to no program
+				}
+			}
+		}
+		return targets;
+	}
+
+	/**
+	 * Indicates whether a program is a native executable, which holds bytes that a script does not.
+	 *
+	 * @param program the program
+	 * @return {@code true} if it is one or cannot be read
+	 * @throws IOException if reading the file fails
+	 */
+	private static boolean isNative(Path program) throws IOException
+	{
+		return !Files.isReadable(program) || head(program).indexOf('\0') >= 0;
+	}
+
+	/**
+	 * Returns the start of a program's file.
+	 *
+	 * @param program the program
+	 * @return the first bytes, one character each
+	 * @throws IOException if the file cannot be read
+	 */
+	private static String head(Path program) throws IOException
+	{
+		try (InputStream input = Files.newInputStream(program))
+		{
+			return new String(input.readNBytes(MAXIMUM_SCRIPT_BYTES), ISO_8859_1);
+		}
+	}
+}

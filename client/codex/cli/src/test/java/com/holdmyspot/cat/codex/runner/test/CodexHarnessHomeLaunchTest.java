@@ -32,7 +32,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Stream;
 import org.testng.SkipException;
@@ -284,6 +283,63 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a sandboxed session whose stub directory holds stubs of {@code codex} and of another program starts
+	 * the real {@code codex} that the caller's command search path finds, and not the stub, and that its permission
+	 * profile denies reading, and so running, the real program of the other stub. Codex's own program is not denied,
+	 * because Codex starts each sandboxed command through it. A session without a stub directory denies neither.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test(timeOut = 60_000)
+	public void deniesRealProgramsOfStubs() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			Path workspace = launch.root.resolve("workspace");
+			Path stubs = Files.createDirectories(workspace.resolve("tools"));
+			for (String name : List.of("codex", "cat-fixture-tool"))
+			{
+				Path stub = Files.writeString(stubs.resolve(name), "#!/bin/sh\nexit 9\n");
+				Files.setPosixFilePermissions(stub, PosixFilePermissions.fromString("rwxr-xr-x"));
+			}
+			launch.sandboxed = true;
+			launch.programs = Files.createDirectories(launch.root.resolve("programs"));
+			Path codex = Files.move(Path.of(launch.fakeCodex(true)), launch.programs.resolve("codex"));
+			Path tool = Files.writeString(launch.programs.resolve("cat-fixture-tool"), "real");
+
+			String withoutStubs;
+			try (LiveNestedSession session = launch.start("codex", workspace))
+			{
+				withoutStubs = configuration(session);
+			}
+			requireThat(withoutStubs, "withoutStubs").doesNotContain(codex.toString()).doesNotContain(tool.toString());
+
+			Files.delete(launch.pathLog);
+			launch.stubDirectory = "tools";
+			String withStubs;
+			try (LiveNestedSession session = launch.start("codex", workspace))
+			{
+				withStubs = configuration(session);
+			}
+			requireThat(Files.exists(launch.pathLog), "realCodexStarted").isTrue();
+			requireThat(withStubs, "withStubs").contains("\"" + tool + "\" = \"deny\"").
+				doesNotContain(codex.toString());
+		}
+	}
+
+	/**
+	 * Returns the configuration that the runner gave the Codex of a session in a Codex home of its own.
+	 *
+	 * @param session the session
+	 * @return the configuration file's text
+	 * @throws IOException if the file cannot be read
+	 */
+	private static String configuration(LiveNestedSession session) throws IOException
+	{
+		return Files.readString(session.nestedSession().directory().resolve("home/.codex/config.toml"));
+	}
+
+	/**
 	 * Returns the content of every file of a folder below its {@code sessions} directory, which the session's Codex
 	 * writes, and a marker for every directory and link.
 	 *
@@ -334,6 +390,15 @@ public final class CodexHarnessHomeLaunchTest
 		 */
 		private String stubDirectory;
 		/**
+		 * A directory of programs that the caller's command search path names first, or {@code null} for none.
+		 */
+		private Path programs;
+		/**
+		 * {@code true} if Codex confines the commands of the sessions that start, which then run in a Codex home of
+		 * their own instead of the harness home.
+		 */
+		private boolean sandboxed;
+		/**
 		 * The slot of the nested sessions that start, or {@code null} to give each a new one.
 		 */
 		private String slot;
@@ -377,8 +442,9 @@ public final class CodexHarnessHomeLaunchTest
 		}
 
 		/**
-		 * Writes a stand-in for the {@code codex} program that records its arguments and its Codex home, answers the
-		 * app-server handshake and writes a rollout there as Codex does, and runs until its input closes.
+		 * Writes a stand-in for the {@code codex} program that lists the feature that limits a session's network, and
+		 * otherwise records its arguments and its Codex home, answers the app-server handshake and writes a rollout there
+		 * as Codex does, and runs until its input closes.
 		 *
 		 * @param answers {@code true} if the stand-in answers the handshake, {@code false} if it ends at once
 		 * @return the program's path
@@ -387,6 +453,7 @@ public final class CodexHarnessHomeLaunchTest
 		String fakeCodex(boolean answers) throws IOException
 		{
 			StringBuilder script = new StringBuilder(512).append("#!/bin/sh\n").
+				append("case \"$*\" in *'features list'*) echo 'network_proxy stable true'; exit;; esac\n").
 				append("echo \"$CODEX_HOME\" > '").append(homeLog).append("'\n").
 				append("echo \"$PATH\" > '").append(pathLog).append("'\n").
 				append("echo \"$@\" > '").append(arguments).append("'\n");
@@ -432,15 +499,20 @@ public final class CodexHarnessHomeLaunchTest
 			manager = new NestedSessionManager(jvm.fileLocks(), results, Clock.systemUTC(), Yielding.fileReplacer());
 			if (slot != null)
 				manager = manager.withFixedSlotId(slot);
-			ChildPolicy bound = new ChildPolicy(List.of(root), List.of(), List.of(), List.of(), Set.of(), false).
-				unsandboxed();
 			login = CodexAuthentication.ofHarnessHome(home).open(environment);
+			ChildPolicy bound = new ChildPolicy(List.of(root), List.of(), List.of(), List.of(), login.modelHosts(), false);
+			Path harnessHome = null;
+			if (!sandboxed)
+			{
+				bound = bound.unsandboxed();
+				harnessHome = home;
+			}
 			return new CodexRunner(Yielding.waiting(), artifact -> artifact, new PrintWriter(Writer.nullWriter())).
 				start(root.resolve("artifact"), project,
 				workspace, List.of(), manager, executable, environment, "gpt-6-luna", "low", false, null, List.of(),
 				List.of(), 0, false, 0, bound, _ ->
 				{
-				}, ExtraPermissions.NONE, resumedSession, login, false, home, stubDirectory);
+				}, ExtraPermissions.NONE, resumedSession, login, false, harnessHome, stubDirectory);
 		}
 
 		/**
@@ -452,7 +524,10 @@ public final class CodexHarnessHomeLaunchTest
 		private Map<String, String> environment() throws IOException
 		{
 			Map<String, String> environment = new HashMap<>();
-			environment.put("PATH", System.getenv("PATH"));
+			String path = System.getenv("PATH");
+			if (programs != null)
+				path = programs + ":" + path;
+			environment.put("PATH", path);
 			environment.put(Platform.current().homeVariable(), Files.createDirectories(root.resolve("runner-home")).
 				toString());
 			return environment;

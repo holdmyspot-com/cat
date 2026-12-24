@@ -27,8 +27,10 @@ marker and its arguments. When the agent must act on the command's output, such 
 later step, the stub instead prints what the real program prints in that case, with a value of its own, such as that ID,
 as the marker; the assertions then match the agent's command, not the stub's output. Stub every command that the agent
 could choose for the same purpose, such as `find`, `locate`, `fd` and `bfs` for a search, because an agent that finds
-one stubbed command useless switches to another. A command that the agent runs by absolute path or as a shell builtin
-bypasses the stub, so assert on the agent's command as well. On Windows name a stub with an extension that Windows runs:
+one stubbed command useless switches to another. When the trial's harness sandboxes its commands, CAT also denies them
+the real program of each stub's name, which then fails with "Permission denied" by its path or through another `PATH`,
+so a stub cannot run the real program of its own name either. A shell builtin and a program of another name still
+bypass the stub, so assert on the agent's command as well. On Windows name a stub with an extension that Windows runs:
 `.cmd`, `.bat`, `.exe` or `.com`.
 
 Assert on the agent's own command, with `tool-used`, `tool-unused` or `tool-count` on the Bash tool and a pattern for

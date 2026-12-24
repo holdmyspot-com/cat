@@ -16,6 +16,7 @@ import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.ProjectRuleLoader;
 import com.holdmyspot.cat.common.StubDirectory;
+import com.holdmyspot.cat.common.StubbedPrograms;
 import com.holdmyspot.cat.common.Waiting;
 import com.holdmyspot.cat.common.runner.AbstractHarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.HarnessArtifact;
@@ -483,8 +484,18 @@ public final class ClaudeRunner
 			}
 			// The workspace copy holds the stub directory, in a resumed nested session as the session left it
 			Path stubPath = null;
+			String program = executable;
+			List<Path> unreadable = deniedReads;
 			if (stubDirectory != null)
+			{
 				stubPath = stubDirectory(nestedSession.directory().resolve("project"), stubDirectory);
+				// Found before the stubs come first on the search path, so that no stub of Claude Code runs the session
+				program = Platform.current().findProgram(executable, environment);
+				unreadable = new ArrayList<>(deniedReads);
+				// The names come from the workspace, because a resumed session may have changed its copy
+				unreadable.addAll(StubbedPrograms.find(stubDirectory(workspace, stubDirectory), HARNESS_ID, program,
+					false, Platform.current(), environment));
+			}
 			Path hostConfiguration;
 			if (harnessHome != null)
 				hostConfiguration = harnessHome;
@@ -521,7 +532,7 @@ public final class ClaudeRunner
 			ChildPolicy policy = ClaudeConnectionSettings.writeIsolatedSettings(scope,
 				hostConfiguration.resolve("settings.json"), settingsFile,
 				claudeTemporaryDirectory, isolatedProcessHome, caches.directories(), nestedSession.directory(),
-				sessionDeniedReads(manager, nestedSession, deniedReads, environment, harnessHome != null),
+				sessionDeniedReads(manager, nestedSession, unreadable, environment, harnessHome != null),
 				readOnlyEvidence, instructionFilesMode, requestAccess, worktree, nestedSession.directory(), bound,
 				extraPermissions, authentication.modelHost(), promptCacheTtl(role), sandboxed(role), tools(role),
 				authentication, readOnlyLinks, harnessHome != null);
@@ -540,7 +551,7 @@ public final class ClaudeRunner
 			}
 			else
 			{
-				plugins = installPlugins(executable, artifact, installCat, trialPlugins, isolatedConfiguration,
+				plugins = installPlugins(program, artifact, installCat, trialPlugins, isolatedConfiguration,
 					isolatedEnvironment, FileReplacer.retrying(waiting), scope.json(),
 					(command, step) -> HarnessCommand.execute(command, worktree, isolatedEnvironment, executables, manager,
 						nestedSession, step));
@@ -569,7 +580,7 @@ public final class ClaudeRunner
 				}
 				selectedAgent = agent.name();
 			}
-			List<String> command = command(executable, selectedModel, selectedEffort, selectedAgent, plugins, hookResults,
+			List<String> command = command(program, selectedModel, selectedEffort, selectedAgent, plugins, hookResults,
 				readOnlyEvidence, tools(role));
 			if (harnessHome != null)
 				command = withSettings(command, settingsFile);
@@ -1157,12 +1168,12 @@ public final class ClaudeRunner
 	}
 
 	/**
-	 * Returns the stub directory of a session's workspace copy.
+	 * Returns the stub directory of a session's workspace or of the project that holds its copy.
 	 *
-	 * @param project       the nested session's project, which holds the workspace copy
-	 * @param stubDirectory the directory, relative to the project and written with {@code /}
+	 * @param project       the workspace, or the nested session's project, which holds the workspace copy
+	 * @param stubDirectory the directory, relative to {@code project} and written with {@code /}
 	 * @return the absolute directory
-	 * @throws IOException if the project holds no such directory, or it leaves the project
+	 * @throws IOException if {@code project} holds no such directory, or it leaves {@code project}
 	 */
 	private static Path stubDirectory(Path project, String stubDirectory) throws IOException
 	{

@@ -18,6 +18,7 @@ import com.holdmyspot.cat.common.HarnessExecutable;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.PluginInfo;
 import com.holdmyspot.cat.common.StubDirectory;
+import com.holdmyspot.cat.common.StubbedPrograms;
 import com.holdmyspot.cat.common.Waiting;
 import com.holdmyspot.cat.common.runner.AbstractHarnessRunnerScope;
 import com.holdmyspot.cat.common.runner.HarnessArtifact;
@@ -544,7 +545,19 @@ public final class CodexRunner
 			// A Codex that npm installed starts as its native program, also inside the bubblewrap around the app-server,
 			// whose command names the program itself
 			HarnessExecutable codex = HarnessExecutable.find(executable, Platform.current(), environment);
-			String program = sessionProgram(executable, codex);
+			String program = sessionProgram(executable, codex, stubDirectory != null);
+			// The workspace copy holds the stub directory, in a resumed nested session as the session left it
+			Path stubPath = null;
+			List<Path> unreadable = deniedReads;
+			if (stubDirectory != null)
+			{
+				stubPath = stubDirectory(nestedSession.directory().resolve("project"), stubDirectory);
+				unreadable = new ArrayList<>(deniedReads);
+				// The names come from the workspace, because a resumed session may have changed its copy. On Linux Codex
+				// starts each sandboxed command through its own program inside the sandbox
+				unreadable.addAll(StubbedPrograms.find(stubDirectory(workspace, stubDirectory), HARNESS_ID, executable, true,
+					Platform.current(), environment));
+			}
 			List<String> appServer = appServerCommand(program, pluginsInstalled);
 			Path worktree = nestedSession.directory().resolve("project");
 			FileReplacer replacer = FileReplacer.retrying(waiting);
@@ -571,7 +584,7 @@ public final class CodexRunner
 					if (Platform.current().isWindows())
 						CodexSessionSandbox.requireSelectedImplementation(stagedConfiguration, system);
 					policyListener.accept(policy);
-					sandbox = sessionSandbox(stagedConfiguration, manager, nestedSession, readOnlyEvidence, deniedReads,
+					sandbox = sessionSandbox(stagedConfiguration, manager, nestedSession, readOnlyEvidence, unreadable,
 						Platform.current(), environment, requestAccess, appServer, policy, denials, harnessHome);
 				}
 				else
@@ -593,10 +606,6 @@ public final class CodexRunner
 			{
 				Files.deleteIfExists(stagedConfiguration);
 			}
-			// The workspace copy holds the stub directory, in a resumed nested session as the session left it
-			Path stubPath = null;
-			if (stubDirectory != null)
-				stubPath = stubDirectory(nestedSession.directory().resolve("project"), stubDirectory);
 			Map<String, String> isolatedEnvironment = processEnvironment(environment, caches, isolatedHome,
 				nestedSession.directory(), temporaryDirectory, Platform.current(), login, codexHome, stubPath);
 			codex.applyTo(isolatedEnvironment);
@@ -791,12 +800,14 @@ public final class CodexRunner
 	 * Returns the Codex program that a session's commands name.
 	 *
 	 * @param executable the Codex executable
-	 * @param codex      the program that it resolves to
-	 * @return {@code executable} for a native Codex, or else the native program that npm's launcher starts
+	 * @param codex      the program that it resolves to on the caller's command search path
+	 * @param stubs      {@code true} if a directory of stubs comes first on the session's command search path, where
+	 *                   {@code executable} could name a stub
+	 * @return {@code executable} for a native Codex in a session without stubs, or else the path of the native program
 	 */
-	private static String sessionProgram(String executable, HarnessExecutable codex)
+	private static String sessionProgram(String executable, HarnessExecutable codex, boolean stubs)
 	{
-		if (codex.isNative())
+		if (codex.isNative() && !stubs)
 			return executable;
 		return codex.program().toString();
 	}
@@ -998,12 +1009,12 @@ public final class CodexRunner
 	}
 
 	/**
-	 * Returns the stub directory of a session's workspace copy.
+	 * Returns the stub directory of a session's workspace or of the project that holds its copy.
 	 *
-	 * @param project       the nested session's project, which holds the workspace copy
-	 * @param stubDirectory the directory, relative to the project and written with {@code /}
+	 * @param project       the workspace, or the nested session's project, which holds the workspace copy
+	 * @param stubDirectory the directory, relative to {@code project} and written with {@code /}
 	 * @return the absolute directory
-	 * @throws IOException if the project holds no such directory, or it leaves the project
+	 * @throws IOException if {@code project} holds no such directory, or it leaves {@code project}
 	 */
 	private static Path stubDirectory(Path project, String stubDirectory) throws IOException
 	{
