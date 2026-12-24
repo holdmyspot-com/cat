@@ -304,9 +304,10 @@ whose condition holds. Writing text for the user is not a kind: its routes are a
 	merging, rebasing or squashing commits, rewriting history, writing commands that change Git's identity, setting
 	Git's identity, or pushing, tagging or publishing: read `../include/common/rule-routing/git.md`.
 - Using a CAT procedure: when the user asks for CAT help, this session's sandbox status or write access, to optimize or
-	certify a prompt or to check, stop, resume or accept an optimization campaign, a code-flow review of a change, to
-	challenge, question or trim a plan, or a shell or Upterm session on a CI runner: read
-	`../include/common/rule-routing/cat-procedures.md` before you reply or act, even to ask for a detail.
+	certify a prompt, anything about an optimization campaign, such as stopping it or changing its proposal or contract,
+	a code-flow review of a change, to challenge, question or trim a plan or confirm which features it needs, or a shell
+	or Upterm session on a CI runner: read `../include/common/rule-routing/cat-procedures.md` before you reply or act,
+	even to ask for a detail.
 - Handling a failure: when a failure, warning, finding, refusal, apparent limitation, scope violation, misapplied
 	instruction, rejected output or skipped gate arises or is reported, including a gate that was substituted or
 	weakened, or when the user asks why an agent did not follow a rule, read

@@ -55,6 +55,15 @@
 			]
 		},
 		{
+			"scenario": "common/rule-routing/campaign_status_route",
+			"rules": [
+				"rules/include/common/prompt-optimizer.md"
+			],
+			"kinds": [
+				"cat_procedures"
+			]
+		},
+		{
 			"scenario": "common/rule-routing/cat_help_route",
 			"rules": [
 				"rules/include/common/cat-help.md"

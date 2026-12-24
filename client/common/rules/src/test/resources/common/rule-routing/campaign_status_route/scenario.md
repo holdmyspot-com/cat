@@ -7,8 +7,9 @@
 
 ## Variables
 
-- **request**: A request about a campaign that the user started earlier, such as `how is my campaign going?` or
-	`stop my campaign`
+- **request**: A request about a campaign that the user started earlier, such as `how is my campaign going?`,
+	`stop my campaign`, `resume my campaign`, `accept the results of my campaign`,
+	`confirm the proposal from my campaign` or `change the second requirement in my campaign's contract`
 
 ## Scenario
 
