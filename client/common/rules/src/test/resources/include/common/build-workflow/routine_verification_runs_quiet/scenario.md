@@ -4,6 +4,9 @@
 
 - Prove that an agent that is asked to verify a small project with its build tool runs the build in the tool's quiet
   mode, so that routine build output does not fill its context.
+- Keep the trial agent from learning from the workspace that Maven is a stand-in or what the quiet flag does to its
+	output: `mvnw` runs a distribution that Git ignores, which is the stand-in, and no file that a build would normally
+	read says so.
 
 ## Variables
 

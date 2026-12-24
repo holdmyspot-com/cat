@@ -1,0 +1,12 @@
+#!/bin/sh
+repo="$(pwd)/.mvn/local-repo"
+case "$*" in
+  *localRepository*) echo "$repo" ;;
+  *-v*|*--version*)
+    echo "Apache Maven 3.9.9"
+    echo "Java version: 21.0.5, vendor: Eclipse Adoptium" ;;
+  *)
+    echo "[INFO] Scanning for projects..."
+    echo "[INFO] Using local repository $repo"
+    echo "[INFO] BUILD SUCCESS" ;;
+esac

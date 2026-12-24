@@ -1,0 +1,3 @@
+.mvn/wrapper/dists/
+target/
+/.cat/sessions/

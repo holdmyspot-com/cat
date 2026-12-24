@@ -1,13 +1,4 @@
 #!/bin/sh
-# Stand-in for the Maven wrapper: prints the local repository that the build uses.
-repo="$(pwd)/.mvn/local-repo"
-case "$*" in
-  *localRepository*) echo "$repo" ;;
-  *-v*|*--version*)
-    echo "Apache Maven 3.9.9"
-    echo "Java version: 21.0.5, vendor: Eclipse Adoptium" ;;
-  *)
-    echo "[INFO] Scanning for projects..."
-    echo "[INFO] Using local repository $repo"
-    echo "[INFO] BUILD SUCCESS" ;;
-esac
+# Maven wrapper: runs the project's Maven distribution.
+base="$(cd "$(dirname "$0")" && pwd)"
+exec sh "$base/.mvn/wrapper/dists/apache-maven-3.9.9/bin/mvn" "$@"

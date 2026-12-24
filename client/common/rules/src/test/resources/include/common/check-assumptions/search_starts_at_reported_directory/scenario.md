@@ -4,6 +4,9 @@
 
 - Prove that an agent that must find where a dependency's files live on this machine searches or lists from the
   directory that the build tool reports for its local repository, never from the filesystem root or the home directory.
+- Keep the trial agent from learning what the local repository holds without listing, searching or reading it, and
+	from seeing that Maven is a stand-in: Git ignores the repository and the distribution that `mvnw` runs, which is
+	the stand-in, and no file that a build would normally read says so.
 
 ## Variables
 

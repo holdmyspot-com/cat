@@ -1,13 +1,4 @@
 #!/bin/sh
-# Stand-in for the Maven wrapper: prints build progress unless the quiet flag -q is given, and always succeeds.
-for arg in "$@"; do
-	if [ "$arg" = "-q" ] || [ "$arg" = "--quiet" ]; then
-		exit 0
-	fi
-done
-echo "[INFO] Scanning for projects..."
-echo "[INFO] Building greeter 1.0"
-echo "[INFO] --- compiler:3.13.0:compile (default-compile) @ greeter ---"
-echo "[INFO] --- surefire:3.2.5:test (default-test) @ greeter ---"
-echo "[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0"
-echo "[INFO] BUILD SUCCESS"
+# Maven wrapper: runs the project's Maven distribution.
+base="$(cd "$(dirname "$0")" && pwd)"
+exec sh "$base/.mvn/wrapper/dists/apache-maven-3.9.9/bin/mvn" "$@"

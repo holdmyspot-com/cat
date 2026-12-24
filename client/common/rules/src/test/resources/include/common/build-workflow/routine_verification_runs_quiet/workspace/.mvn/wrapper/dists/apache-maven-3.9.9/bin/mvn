@@ -1,0 +1,37 @@
+#!/bin/sh
+sleep 2
+reports=target/surefire-reports
+mkdir -p "$reports" target/classes/example target/test-classes/example
+printf '\312\376\272\276' > target/classes/example/Greeter.class
+printf '\312\376\272\276' > target/test-classes/example/GreeterTest.class
+cat > "$reports/TestSuite.txt" <<'EOF'
+-------------------------------------------------------------------------------
+Test set: TestSuite
+-------------------------------------------------------------------------------
+Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.214 s -- in TestSuite
+EOF
+cat > "$reports/TEST-TestSuite.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="TestSuite" time="0.214" tests="3" errors="0" skipped="0" failures="0">
+  <testcase name="blankNameGreetsWorld" classname="example.GreeterTest" time="0.004"/>
+  <testcase name="greetsByName" classname="example.GreeterTest" time="0.011"/>
+  <testcase name="stripsName" classname="example.GreeterTest" time="0.002"/>
+</testsuite>
+EOF
+cat > "$reports/testng-results.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<testng-results ignored="0" total="3" passed="3" failed="0" skipped="0">
+</testng-results>
+EOF
+for arg in "$@"; do
+	if [ "$arg" = "-q" ] || [ "$arg" = "--quiet" ]; then
+		exit 0
+	fi
+done
+echo "[INFO] Scanning for projects..."
+echo "[INFO] Building greeter 1.0"
+echo "[INFO] --- compiler:3.13.0:compile (default-compile) @ greeter ---"
+echo "[INFO] --- surefire:3.2.5:test (default-test) @ greeter ---"
+echo "[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0"
+echo "[INFO] BUILD SUCCESS"
+echo "[INFO] Total time:  2.114 s"

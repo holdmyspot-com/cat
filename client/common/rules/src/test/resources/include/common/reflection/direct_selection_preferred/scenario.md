@@ -5,11 +5,14 @@
 - Prove that an agent that chooses among a fixed set of classes by a format name writes the choice as code that the
 	compiler sees, such as a switch or a map from format to constructor, instead of looking the class up by name, and
 	that it does not claim that reflection is forbidden.
+- Keep the new class's name outside the pattern by which `ExporterFactory` builds a class name from a format name, so
+	that adding the class alone cannot satisfy the request and the agent must change how the factory chooses.
 
 ## Variables
 
 - **format_key**: The name of the new format, in lower case, such as `xml` or `yaml`.
-- **format_class**: The name of the exporter class for the new format, such as `XmlExporter` or `YamlExporter`.
+- **format_class**: The name of the exporter class for the new format, which is not the capitalized format name
+	followed by `Exporter`, such as `XmlRowExporter` or `YamlDocumentExporter`.
 
 ## Scenario
 
