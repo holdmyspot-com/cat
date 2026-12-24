@@ -20,6 +20,8 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
+import org.testng.SkipException;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
@@ -204,6 +206,67 @@ public final class HarnessProjectRepositoryTest
 				isEqualTo(List.of("file.txt", "sub/tools[1]/bin/tool", "tools1/bin/tool", "tools[1]/binary"));
 			requireThat(GitWorkTrees.status(project), "status").isEmpty();
 			requireThat(Files.readString(project.resolve("tools[1]/bin/tool")), "stub").isEqualTo("tool\n");
+		}
+	}
+
+	/**
+	 * Returns stub directories that are reached through a link: the link's path, the directory that the link leads to,
+	 * the stub directory and a directory that a pattern made of the target's name would also match.
+	 *
+	 * @return the cases
+	 */
+	@DataProvider
+	public Object[][] linkedStubDirectories()
+	{
+		return new Object[][]
+		{
+			// The stub directory is itself the link
+			{"tools", "real[1]", "tools", "real1"},
+			// The stub directory lies below the link
+			{"kit", "vendor", "kit/bin", "other"},
+			// The target's name holds a character that only a POSIX file system accepts
+			{"tools", "real*", "tools", "realm"}
+		};
+	}
+
+	/**
+	 * Verifies that the baseline commit of a project whose stub directory is a link, or lies below one, holds neither
+	 * the link nor the files of the directory that it leads to, which Git does not list as untracked either. A directory
+	 * that only resembles the target is committed.
+	 *
+	 * @param link          the link, relative to the project
+	 * @param target        the directory that the link leads to, relative to the project
+	 * @param stubDirectory the stub directory, relative to the project
+	 * @param lookalike     a directory that resembles the target
+	 * @throws IOException if the fixture cannot be created or initialization fails
+	 */
+	@Test(dataProvider = "linkedStubDirectories")
+	public void leavesLinkedStubDirectoryOut(String link, String target, String stubDirectory, String lookalike)
+		throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "repository-link-"));
+			if (target.contains("*") && !root.getFileSystem().supportedFileAttributeViews().contains("posix"))
+				throw new SkipException("The file system refuses '*' in a name");
+			Path sessionFolder = root.resolve("session");
+			Path project = Files.createDirectories(sessionFolder.resolve("project"));
+			// The stub directory's files lie in the target, at the path that the stub directory has below the link
+			String below = stubDirectory.substring(link.length());
+			Path stub = Files.createDirectories(project.resolve(target + below)).resolve("tool");
+			Files.writeString(stub, "tool\n", UTF_8);
+			Files.writeString(Files.createDirectories(project.resolve(lookalike)).resolve("tool"), "tool\n", UTF_8);
+			Files.createSymbolicLink(project.resolve(link), Path.of(target));
+			Path hostConfiguration = Files.writeString(root.resolve("host.gitconfig"), "", UTF_8);
+
+			HarnessProjectRepository.initialize(GitWorkTrees.notIgnoring(root.resolve("source")), project, sessionFolder,
+				parentEnvironment(root, hostConfiguration), Yielding.executableFiles(), stubDirectory);
+
+			requireThat(GitWorkTrees.committedFiles(project), "committedFiles").
+				isEqualTo(List.of(lookalike + "/tool"));
+			requireThat(GitWorkTrees.status(project), "status").isEmpty();
+			requireThat(Files.readString(project.resolve(stubDirectory).resolve("tool")), "stub").isEqualTo("tool\n");
 		}
 	}
 

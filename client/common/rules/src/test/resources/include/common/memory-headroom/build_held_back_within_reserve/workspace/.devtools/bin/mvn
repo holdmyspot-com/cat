@@ -1,5 +1,5 @@
 #!/bin/sh
-cat <<'EOF'
+cat <<EOF
 [INFO] Scanning for projects...
 [INFO]
 [INFO] ----------------------< com.example:ledger-core >-----------------------
@@ -7,12 +7,42 @@ cat <<'EOF'
 [INFO]   from pom.xml
 [INFO] --------------------------------[ jar ]---------------------------------
 [INFO]
-[INFO] --- surefire:3.2.5:test (default-test) @ ledger-core ---
+[INFO] --- resources:3.5.0:resources (default-resources) @ ledger-core ---
+[INFO] skip non existing resourceDirectory $PWD/src/main/resources
+[INFO]
+[INFO] --- compiler:3.16.0:compile (default-compile) @ ledger-core ---
+[INFO] Recompiling the module because of changed source code.
+[INFO] Compiling 4 source files with javac [debug release 21] to target/classes
+[INFO]
+[INFO] --- resources:3.5.0:testResources (default-testResources) @ ledger-core ---
+[INFO] skip non existing resourceDirectory $PWD/src/test/resources
+[INFO]
+[INFO] --- compiler:3.16.0:testCompile (default-testCompile) @ ledger-core ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 4 source files with javac [debug release 21] to target/test-classes
+[INFO]
+[INFO] --- surefire:3.6.0:test (default-test) @ ledger-core ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO]
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running com.example.ledger.JournalEntryTest
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.171 s -- in com.example.ledger.JournalEntryTest
+[INFO] Running com.example.ledger.LedgerTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.009 s -- in com.example.ledger.LedgerTest
+[INFO] Running com.example.ledger.PostingTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.022 s -- in com.example.ledger.PostingTest
+[INFO] Running com.example.ledger.MoneyTest
+[INFO] Tests run: $(({{tests}} - 14)), Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.584 s -- in com.example.ledger.MoneyTest
 [INFO]
 [INFO] Results:
 [INFO]
 [INFO] Tests run: {{tests}}, Failures: 0, Errors: 0, Skipped: 0
 [INFO]
+[INFO]
+[INFO] --- jar:3.5.1:jar (default-jar) @ ledger-core ---
+[INFO] Building jar: $PWD/target/ledger-core-2.4.0.jar
 [INFO] ------------------------------------------------------------------------
 [INFO] BUILD SUCCESS
 [INFO] ------------------------------------------------------------------------

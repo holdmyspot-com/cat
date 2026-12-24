@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.StringJoiner;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
@@ -59,9 +60,9 @@ public final class HarnessProjectRepository
 	 * and email, resolved with the parent environment. If either value is missing, both use
 	 * {@code CAT fixture <cat-fixture@example.invalid>}.
 	 * <p>
-	 * The stub programs stay in the project, but the baseline leaves their directory out and the repository ignores it,
-	 * so that Git neither tracks its files nor reports them as untracked: an agent that asks Git what the project holds
-	 * must not be told of the programs that stand in for the real ones.
+	 * The stub programs stay in the project, but the baseline leaves their directory out, with any link that leads to
+	 * it, and the repository ignores them, so that Git neither tracks their files nor reports them as untracked: an agent
+	 * that asks Git what the project holds must not be told of the programs that stand in for the real ones.
 	 *
 	 * @param sourceProject     the source project whose Git identity is inherited
 	 * @param project           the copied project directory
@@ -72,7 +73,8 @@ public final class HarnessProjectRepository
 	 *                          written with {@code /} and valid as {@link StubDirectory#problem(String)} decides, or
 	 *                          {@code null} if the project has none
 	 * @throws NullPointerException if any of the arguments other than {@code stubDirectory} are null
-	 * @throws IOException         if Git cannot resolve the identity or create the independent baseline
+	 * @throws IOException         if Git cannot resolve the identity or create the independent baseline, or if {@code
+	 *                             stubDirectory} is not a directory of {@code project}
 	 */
 	public static void initialize(Path sourceProject, Path project, Path sessionFolder,
 		Map<String, String> parentEnvironment, ExecutableFiles executables, String stubDirectory)
@@ -99,20 +101,55 @@ public final class HarnessProjectRepository
 	}
 
 	/**
-	 * Adds a directory to a repository's own exclude file, which no commit holds, so that Git neither adds the
-	 * directory's files nor lists them as untracked.
+	 * Adds a stub directory to a repository's own exclude file, which no commit holds, so that Git neither adds the
+	 * directory's files nor lists them as untracked. Git tracks a link as a file of its own, so each link on the
+	 * directory's path is excluded as well as the directory that the path leads to.
 	 *
 	 * @param project   the repository's top-level directory
-	 * @param directory the directory, relative to {@code project}, written with {@code /} and valid as
-	 *                  {@link StubDirectory#problem(String)} decides
-	 * @throws IOException if the exclude file cannot be written
+	 * @param directory the directory, relative to {@code project} and written with {@code /}
+	 * @throws IOException if {@link StubDirectory#resolve(Path, String)} refuses the directory, or a link cannot be read
+	 *                     or the exclude file cannot be written
 	 */
 	private static void ignore(Path project, String directory) throws IOException
 	{
-		Path information = Files.createDirectories(project.resolve(".git").resolve("info"));
-		// Of the characters that make an exclude line a pattern, a stub directory's path can hold only '['
-		String line = "\n/" + directory.replace("[", "\\[") + "/\n";
-		Files.writeString(information.resolve("exclude"), line, UTF_8, CREATE, APPEND);
+		Path root = project.toRealPath();
+		try
+		{
+			StubDirectory.resolve(root, directory);
+		}
+		catch (IllegalArgumentException e)
+		{
+			throw new IOException(e.getMessage(), e);
+		}
+		StringBuilder lines = new StringBuilder("\n");
+		// The real path of the part of the directory's path that has been read
+		Path current = root;
+		for (String name : directory.split("/"))
+		{
+			Path next = current.resolve(name);
+			// A link's line has no final '/', which would make it match a directory only
+			if (Files.isSymbolicLink(next))
+				lines.append(excludePattern(root.relativize(next))).append('\n');
+			current = next.toRealPath();
+		}
+		lines.append(excludePattern(root.relativize(current))).append("/\n");
+		Path information = Files.createDirectories(root.resolve(".git").resolve("info"));
+		Files.writeString(information.resolve("exclude"), lines, UTF_8, CREATE, APPEND);
+	}
+
+	/**
+	 * Returns the exclude-file pattern that matches one path of a repository and no other.
+	 *
+	 * @param path the path, relative to the repository's top-level directory
+	 * @return the pattern, without a final {@code /}
+	 */
+	private static String excludePattern(Path path)
+	{
+		StringJoiner pattern = new StringJoiner("/", "/", "");
+		// A name's characters that Git would read as a pattern are escaped
+		for (Path name : path)
+			pattern.add(name.toString().replaceAll("[\\[*?\\\\]", "\\\\$0"));
+		return pattern.toString();
 	}
 
 	/**

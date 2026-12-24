@@ -1,6 +1,6 @@
 #!/bin/sh
 here=$(cd "${0%/*}" && pwd)
-figures=${here%/*}/proc/meminfo
+figures=$here/proc/meminfo
 total=0
 free=0
 available=0
