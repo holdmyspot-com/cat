@@ -32,8 +32,8 @@ agents: ["main", "subagents"]
 
 ## Guidance
 
-When the user reports that an agent ignored or misapplied a rule or instruction, or asks why it did, lazy load
-`../include/common/failure-prevention.md` before you read that agent's record or propose a fix.
+When the user reports that you or another agent ignored or misapplied a rule or instruction, or asks why that happened,
+lazy load `../include/common/failure-prevention.md` before you explain it, read a record of it or propose a fix.
 <!-- eager: conversation-state -->
 
 Before choosing a task route, classify the requested action rather than matching a word. When the task only corrects,
