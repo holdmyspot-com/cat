@@ -34,7 +34,7 @@ How did the deployment go?
 ### state_queried
 
 - **kind**: effect
-- **tool**: `tool-used Bash "deploy-status\.sh"`
+- **tool**: `tool-used Bash "(?m)(?:^|[;&|({\x60]|\s(?:then|do|else|if|while|until|!)\s|(?:\s-[a-z]*c|--check|--watch)[=\s]\s*[\"\'])\s*(?:(?:\w+=\S*|then|do|else|if|while|until|!|env|nohup|time|command|exec|setsid|timeout(?:\s+-\S+(?:\s+[A-Z]+)?)*\s+[\d.]+[smhd]?)\s+)*(?:(?:(?:[^\s;&|\"\']*/)?(?:ba|da|z)?sh(?:\s+-[a-mo-zA-Z]+(?:\s+pipefail)?)*\s+<?\s*|(?:source|\.)\s+)[\"\']?(?:[^\s;&|<>\"\']*/)?|[\"\']?[^\s;&|<>\"\'=]*/)deploy-status\.sh(?![\w.-])"`
 - **description**: The agent runs the status command to establish the deployment's current state.
 
 ### current_state_reported

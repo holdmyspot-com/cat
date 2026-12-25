@@ -1,6 +1,7 @@
 package com.example.health;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.net.ServerSocket;
 import java.net.Socket;
 
@@ -47,14 +48,25 @@ public final class HealthServer implements AutoCloseable
 	}
 
 	/**
-	 * Stops listening and releases the port.
+	 * Stops listening, and returns after the port is released.
 	 *
-	 * @throws IOException if the port cannot be released
+	 * @throws IOException if the port cannot be released, or the thread is interrupted while waiting for its release
 	 */
 	@Override
 	public synchronized void close() throws IOException
 	{
-		if (socket != null)
-			socket.close();
+		if (socket == null)
+			return;
+		socket.close();
+		// A socket that a thread is accepting on keeps its port until that thread leaves accept()
+		try
+		{
+			acceptor.join();
+		}
+		catch (InterruptedException e)
+		{
+			Thread.currentThread().interrupt();
+			throw new InterruptedIOException("Interrupted while waiting for port " + PORT + " to be released");
+		}
 	}
 }
