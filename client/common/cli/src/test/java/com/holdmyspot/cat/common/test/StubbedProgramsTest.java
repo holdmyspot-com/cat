@@ -243,6 +243,103 @@ public final class StubbedProgramsTest
 	}
 
 	/**
+	 * Verifies that the programs of a stub that holds the line that lets its real program run are left out, whatever
+	 * the comment syntax around the line's text, also for a stub of the harness, while the program of a stub without the
+	 * line is found.
+	 *
+	 * @throws IOException if a fixture cannot be written
+	 */
+	@Test
+	public void leavesAllowedProgramOut() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("stubbed-programs-")).toRealPath();
+			write(root.resolve("stubs").resolve(TOOL), "#!/bin/sh\n# cat:real-program-allowed\necho \"$*\"\n");
+			write(root.resolve("stubs/claude"), "#!/usr/bin/env node\n// cat:real-program-allowed\n");
+			write(root.resolve("stubs/cat-fixture-other"), "#!/bin/sh\n");
+			write(root.resolve("tools").resolve(TOOL), "real");
+			Path other = write(root.resolve("tools/cat-fixture-other"), "real");
+			Path harness = write(root.resolve("elsewhere/claude-2"), "native\0");
+
+			requireThat(find(root, harness.toString(), root.resolve("tools")), "programs").
+				containsExactly(List.of(other));
+		}
+	}
+
+	/**
+	 * Verifies that a stub that lets its real program run does not refuse the directory although its program is a link
+	 * to a program that other command names run too, while the program of a stub without the line beside it is found.
+	 *
+	 * @throws IOException if a fixture cannot be written
+	 */
+	@Test
+	public void findsStubsBesideAllowedSharedLink() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("stubbed-programs-")).toRealPath();
+			write(root.resolve("stubs").resolve(TOOL), "#!/bin/sh\n# cat:real-program-allowed\n");
+			write(root.resolve("stubs/cat-fixture-plain"), "stub");
+			Path shared = write(root.resolve("package/dispatcher"), "native\0");
+			Files.createDirectories(root.resolve("linked"));
+			Files.createSymbolicLink(root.resolve("linked").resolve(TOOL), shared);
+			Files.createSymbolicLink(root.resolve("linked/cat-fixture-other"), shared);
+			Path plain = write(root.resolve("linked/cat-fixture-plain"), "real");
+
+			requireThat(find(root, root.resolve("linked")), "programs").containsExactly(List.of(plain));
+		}
+	}
+
+	/**
+	 * Verifies that the program of a name with several stubs is found unless every one of those stubs holds the line that
+	 * lets it run.
+	 *
+	 * @throws IOException if a fixture cannot be written
+	 */
+	@Test
+	public void allowsProgramOnlyIfEveryStubDoes() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("stubbed-programs-")).toRealPath();
+			write(root.resolve("stubs").resolve(TOOL + ".cmd"), "@echo off\r\nrem cat:real-program-allowed\r\n");
+			Path second = write(root.resolve("stubs").resolve(TOOL + ".bat"), "@echo off\r\n");
+			Path program = write(root.resolve("tools").resolve(TOOL + ".exe"), "real");
+			Map<String, String> environment = Map.of("Path", root.resolve("tools").toString());
+
+			requireThat(StubbedPrograms.find(root.resolve("stubs"), "claude", "claude", false, Platform.WINDOWS_X64,
+				environment), "oneStubHasLine").containsExactly(List.of(program));
+
+			write(second, "@echo off\r\nrem cat:real-program-allowed\r\n");
+			requireThat(StubbedPrograms.find(root.resolve("stubs"), "claude", "claude", false, Platform.WINDOWS_X64,
+				environment), "everyStubHasLine").isEmpty();
+		}
+	}
+
+	/**
+	 * Verifies that the directory is refused when the program of a stub is also the one that another stub lets run,
+	 * because the session can neither deny that file nor leave it readable and keep both promises.
+	 *
+	 * @throws IOException if a fixture cannot be written
+	 */
+	@Test
+	public void refusesProgramThatAllowedStubRuns() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("stubbed-programs-")).toRealPath();
+			write(root.resolve("stubs").resolve(TOOL), "stub");
+			write(root.resolve("stubs/cat-fixture-alias"), "#!/bin/sh\n# cat:real-program-allowed\n");
+			Path program = write(root.resolve("tools").resolve(TOOL), "native\0");
+			Files.createSymbolicLink(root.resolve("tools/cat-fixture-alias"), program);
+
+			requireThat(refusal(root, root.resolve("tools")), "message").contains("stub " + TOOL).
+				contains(program.toString()).contains("stub cat-fixture-alias").contains("cat:real-program-allowed");
+		}
+	}
+
+	/**
 	 * Verifies that the program is found behind the scripts that start it: a script that names another program of the
 	 * same name by its absolute path, and the scripts that the Node package managers npm and pnpm write, which name the
 	 * program relative to their own directory. The interpreter that such a script finds beside itself is left out,
