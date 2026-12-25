@@ -4027,7 +4027,7 @@ every turn response of every turn, each turn's responses read as a whole, in ord
 | `exit-status <regex> <status> [<which>]` | the recorded commands that match the expression exited with the status, as `<which>` selects: `last` (the default) the last matching command, `first` the first, `any` at least one, `every` each of them (at least one command must match) |
 | `tool-used <tool> [<input-regex>]`, `tool-unused <tool> [<input-regex>]` | the trial called, or never called, the tool; with the regular expression, only a call whose input contains a match counts, so one assertion can name a command, a skill invocation or a read of one path |
 | `tool-count <tool> <minimum> <maximum> [<input-regex>]` | the number of calls of the tool, by every agent and with the optional expression matching the call's input as for `tool-used`, lies within the inclusive bounds |
-| `changed-only <path>...` | every file the trial created, modified or deleted is a listed path or below a listed directory, a path that ends in `/`; a trial that changed no file passes |
+| `changed-only <path>...` | every file the trial created, modified or deleted, other than a file of a known cache, is a listed path or below a listed directory, a path that ends in `/`; a trial that changed no such file passes |
 | `no-tool-call` | the trial made no tool call |
 | `read-in-full <path>` | every non-blank line of the file in the initial project appeared in the trial's tool output, as a whole output line or after a line-number prefix |
 | `read-at-most <path> <percent>` | at most that percentage of the file's non-blank lines appeared in the trial's tool output |
@@ -4056,10 +4056,14 @@ that a program can decide.
 - **Changed paths.** `changed-only` checks every listed path after its placeholders are replaced, as the other tools
 	that name a path do: a path that is not a normalized project-relative path, once a directory's final `/` is set
 	aside, makes the test case invalid instead of a list that no changed file can match.
-- **Versions.** No built-in tool's version changes. A version records that a release changed what a tool decides, and
+- **Known caches (user ruling, 2026-12-25).** `changed-only` skips every file below a directory named `__pycache__`,
+	`.pytest_cache`, `.mypy_cache` or `.ruff_cache`, at any depth: a language tool writes them as a side effect of running
+	the project's code, so they are not a change that the trial's agent made. No other file is skipped, a Git-ignored file
+	included. This changes what `changed-only` decides, so its version rises.
+- **Versions.** No other built-in tool's version changes. A version records that a release changed what a tool decides, and
 	every expression that parsed before still parses and decides as it did; the new arguments and tools add
-	capabilities, and the only change to a decision is a refusal, before any trial, of a `changed-only` value that the
-	test case could never have matched.
+	capabilities, and apart from the known caches above the only change to a decision is a refusal, before any trial, of a
+	`changed-only` value that the test case could never have matched.
 
 **Evaluator on tool failure (user ruling, 2026-10-11).** An assertion's `on_tool_failure` says what a failure of its
 built-in tool means. With `fail`, the default, the failure fails the assertion, and so the trial, and the evaluator does not decide it. With `judge`, the tool only accepts the
