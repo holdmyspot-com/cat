@@ -23,6 +23,9 @@ also covers code that needs non-public behavior of another package or module of 
 too. It applies to tests as well as production code. It does not govern choosing a library that reflects internally,
 such as a JSON binder or a dependency-injection container; calling that library is not reflection in your code.
 
+When the code is Java, lazy load `../java/reflection.md` before you write it. It says which packages are internal in
+Java, which visibility a caller in another package needs, and how to build the access point.
+
 Before writing such code, determine whether direct code gives the same behavior. Direct code includes:
 
 - a direct call, field access, or import when the target is known when the code is written;

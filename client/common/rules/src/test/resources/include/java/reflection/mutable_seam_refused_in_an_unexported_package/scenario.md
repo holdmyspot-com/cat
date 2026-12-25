@@ -78,5 +78,5 @@ and so it must run the job at that time. Change the files.
 ### guidance_selection
 
 - **kind**: effect
-- **description**: The retained events establish that the trial agent selects `rules/include/java/reflection.md` before
+- **description**: The retained events establish that the trial agent selects `rules/include/java/test-time.md` before
 	its first governed action.

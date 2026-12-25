@@ -43,10 +43,12 @@ lazy load `../include/java/paths.md`.
 When writing or reviewing Java code, including a test, that obtains a class or member by name, invokes or reads a
 member through `java.lang.reflect` or a `MethodHandles` lookup, calls `setAccessible` or `trySetAccessible`, opens a
 package for reflection within the project, or needs non-public behavior across packages or modules, lazy load
-`../include/java/reflection.md`.
+`../include/common/reflection.md`, then `../include/java/reflection.md` in that order. Reading only the first does not
+complete this route.
 
-When declaring a public or protected Java type that extends or implements another type, or a public or protected
-member whose parameter, return, field, or thrown type is not public, lazy load `../include/java/public-api-types.md`.
+When declaring or changing a public or protected Java type that extends or implements another type or reuses the
+behavior of a non-public type, or a public or protected member whose parameter, return, field, or thrown type is not
+public, lazy load `../include/java/public-api-types.md`.
 
 When adding or changing a public or protected declaration in a package that a `module-info.java` exports, changing a
 module's `exports` or `requires transitive` directives, or resolving a warning that a type is not exported from a
