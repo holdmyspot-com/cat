@@ -21,6 +21,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -112,10 +113,14 @@ public final class EvaluatorSelectionPromptTest
 		// Requirement: R-L27
 		EvaluatorTrialsPrompt prompt = new EvaluatorTrialsPrompt(fixture.json);
 		String replacement = prompt.renderReplacement(fixture.evaluated(), fixture.test, fixture.developmentCases(),
-			"too_long", EvaluatorTrial.Kind.CLEAR_FAIL);
+			"too_long", EvaluatorTrial.Kind.CLEAR_FAIL, Optional.empty());
 		requireThat(replacement, "replacement").doesNotContain("{{count_rule}}").doesNotContain("{{class_spread}}").
 			doesNotContain("{{kind_spread}}").contains("Write exactly 1 evaluator trial from it as it stands.").
-			contains("class is `too_long` and its kind is `clear_fail`").contains(SelectionFixture.ORIGINAL_TEXT);
+			contains("class is `too_long` and its kind is `clear_fail`").contains(SelectionFixture.ORIGINAL_TEXT).
+			doesNotContain("Its expected verdict is");
+		requireThat(prompt.renderReplacement(fixture.evaluated(), fixture.test, fixture.developmentCases(), "too_long",
+			EvaluatorTrial.Kind.NEAR_BOUNDARY, Optional.of(Verdict.FAIL)), "required").
+			contains("its kind is `near_boundary`. Its expected verdict is `fail`.");
 		try
 		{
 			prompt.render(EvaluatorTrialsJob.REPLACEMENT, fixture.evaluated(), fixture.test, fixture.developmentCases());

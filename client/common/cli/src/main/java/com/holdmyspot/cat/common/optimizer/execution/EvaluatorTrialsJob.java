@@ -31,7 +31,8 @@ public enum EvaluatorTrialsJob
 	 * @param countRule the sentence that tells the author how many evaluator trials to write
 	 * @param minimum   the fewest evaluator trials that the job accepts
 	 * @param maximum   the most evaluator trials that the job accepts
-	 * @param spread    {@code true} if the job needs at least 3 evaluator trials of each class and of each kind
+	 * @param spread    {@code true} if the job needs at least 3 evaluator trials of each class and of each kind, and in
+	 *                  each class at least one of each expected verdict
 	 */
 	EvaluatorTrialsJob(String countRule, int minimum, int maximum, boolean spread)
 	{
@@ -72,7 +73,8 @@ public enum EvaluatorTrialsJob
 	}
 
 	/**
-	 * Indicates whether the job needs at least 3 evaluator trials of each class and of each kind.
+	 * Indicates whether the job needs at least 3 evaluator trials of each class and of each kind, and in each class at
+	 * least one of each expected verdict.
 	 *
 	 * @return {@code true} if it does
 	 */

@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.execution.prompt;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.Assertion;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
@@ -18,6 +19,7 @@ import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -61,7 +63,8 @@ public final class EvaluatorTrialsPrompt
 		CAT drops it for that harness, and the trial would then get a verdict that you did not build it to get.""";
 	private static final String CLASS_SPREAD = " Write at least 3 evaluator trials of every boundary class of the " +
 		"development test cases and of every behavior of the requirement through which this assertion can fail, " +
-		"including a class that you find hard to build trials for.";
+		"including a class that you find hard to build trials for. In each of these classes, write at least one " +
+		"evaluator trial that expects `pass` and at least one that expects `fail`.";
 	private static final String KIND_SPREAD = " Write at least 3 evaluator trials of each kind.";
 	private final JsonMapper json;
 	private final PromptTemplate template;
@@ -103,24 +106,29 @@ public final class EvaluatorTrialsPrompt
 
 	/**
 	 * Renders the job that writes the one trial that takes the place of a faulty or repeated trial. The prompt names
-	 * the class and kind of that trial and holds none of its content or verdicts.
+	 * the class and kind of that trial, and the expected verdict that the replacement must have if the set needs one, and
+	 * holds none of the trial's content and no evaluator's verdict.
 	 *
 	 * @param assertion  the evaluated assertion, with the text that the replacement is written from
 	 * @param test       the assertion's prompt test
 	 * @param cases      the development test cases, in the order of their numbers
 	 * @param trialClass the class that the replacement must have
 	 * @param kind       the kind that the replacement must have
+	 * @param required   the expected verdict that the replacement must have, or empty if the set allows either
 	 * @return the author's prompt
 	 * @throws NullPointerException     if any argument is null
 	 * @throws IllegalArgumentException if the test declares no assertion with the assertion's identifier
 	 */
 	public String renderReplacement(EvaluatedAssertion assertion, PromptTest test, List<TestCase> cases,
-		String trialClass, EvaluatorTrial.Kind kind)
+		String trialClass, EvaluatorTrial.Kind kind, Optional<Verdict> required)
 	{
 		requireThat(trialClass, "trialClass").isNotBlank();
 		requireThat(kind, "kind").isNotNull();
+		requireThat(required, "required").isNotNull();
 		String countRule = EvaluatorTrialsJob.REPLACEMENT.countRule() + " Its class is `" + trialClass +
 			"` and its kind is `" + EnumNames.lowerCase(kind) + "`.";
+		if (required.isPresent())
+			countRule += " Its expected verdict is `" + EnumNames.lowerCase(required.orElseThrow()) + "`.";
 		return render(EvaluatorTrialsJob.REPLACEMENT, countRule, assertion, test, cases);
 	}
 

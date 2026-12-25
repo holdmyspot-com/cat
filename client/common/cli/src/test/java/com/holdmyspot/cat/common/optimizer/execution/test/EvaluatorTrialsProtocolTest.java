@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.optimizer.execution.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
+import com.holdmyspot.cat.common.optimizer.campaign.Verdict;
 import com.holdmyspot.cat.common.optimizer.contract.EvidenceScope;
 import com.holdmyspot.cat.common.optimizer.contract.EvaluatedAssertion;
 import com.holdmyspot.cat.common.optimizer.contract.TestCase;
@@ -22,6 +23,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Consumer;
 
 import static org.testng.Assert.expectThrows;
@@ -129,6 +131,97 @@ public final class EvaluatorTrialsProtocolTest
 		}
 		IOException e = expectThrows(IOException.class, () -> read(output, EvaluatorTrialsJob.TUNING));
 		requireThat(e.getMessage(), "message").contains("near_boundary").contains("at least 3");
+	}
+
+	/**
+	 * Returns each job that needs a spread of evaluator trials, with the number of trials that it accepts and a verdict
+	 * that a class is made to lack.
+	 *
+	 * @return the job, the count and the lacked verdict
+	 */
+	@DataProvider
+	public Object[][] lackedVerdicts()
+	{
+		return new Object[][]
+			{
+				{EvaluatorTrialsJob.TUNING, 45, "fail"},
+				{EvaluatorTrialsJob.TUNING, 45, "pass"},
+				{EvaluatorTrialsJob.ASSERTION_CERTIFICATION, 59, "fail"},
+				{EvaluatorTrialsJob.ASSERTION_CERTIFICATION, 59, "pass"}
+			};
+	}
+
+	/**
+	 * Verifies that a set in which a class has no trial of one expected verdict is refused, naming each such class and
+	 * the verdict that it lacks.
+	 *
+	 * @param job    the job
+	 * @param count  the number of trials
+	 * @param lacked the expected verdict that two classes are made to lack
+	 */
+	@Test(dataProvider = "lackedVerdicts")
+	public void eachClassNeedsBothExpectedVerdicts(EvaluatorTrialsJob job, int count, String lacked)
+	{
+		// Requirement: R-L26
+		String kept = SelectionFixture.opposite(lacked);
+		ObjectNode output = fixture.trials(count, cases.size());
+		for (tools.jackson.databind.JsonNode trial : output.get("trials"))
+		{
+			String trialClass = trial.get("class").asString();
+			if (trialClass.equals("off_topic") || trialClass.equals("long_input"))
+				((ObjectNode) trial).put("kind", "near_boundary").put("expected_verdict", kept);
+		}
+		IOException e = expectThrows(IOException.class, () -> read(output, job));
+		requireThat(e.getMessage(), "message").
+			contains("The class 'off_topic' has no evaluator trial with expected verdict " + lacked).
+			contains("The class 'long_input' has no evaluator trial with expected verdict " + lacked).
+			doesNotContain("'too_long'").doesNotContain("'short_input'");
+	}
+
+	/**
+	 * Verifies that each session that writes a set of evaluator trials is told that every class needs a trial of each
+	 * expected verdict.
+	 */
+	@Test
+	public void authorIsAskedForBothVerdictsOfEachClass()
+	{
+		// Requirement: R-L26
+		for (EvaluatorTrialsJob job : List.of(EvaluatorTrialsJob.TUNING, EvaluatorTrialsJob.ASSERTION_CERTIFICATION))
+		{
+			SessionRequest request = protocol.request(Path.of("author"), SelectionFixture.AUTHORING, job,
+				fixture.evaluated(), fixture.test, cases);
+			requireThat(request.turns().getFirst(), job.name()).contains("In each of these classes, write at least one " +
+				"evaluator trial that expects `pass` and at least one that expects `fail`.");
+		}
+	}
+
+	/**
+	 * Verifies that a replacement with the other expected verdict than the one that its set needs gets one correction
+	 * turn that names the class and the verdict, and that a replacement with the needed verdict gets none.
+	 */
+	@Test
+	public void replacementMissingVerdictIsCorrected()
+	{
+		// Requirement: R-L27
+		String trialClass = fixture.classes().getFirst();
+		SessionRequest request = protocol.requestReplacement(Path.of("author"), SelectionFixture.AUTHORING,
+			fixture.evaluated(), fixture.test, cases, trialClass, EvaluatorTrial.Kind.NEAR_BOUNDARY,
+			Optional.of(Verdict.FAIL));
+		ArrayNode passing = fixture.json.createArrayNode();
+		passing.add(fixture.trial(7, trialClass, "near_boundary", "pass", cases.size()));
+		ArrayNode failing = fixture.json.createArrayNode();
+		failing.add(fixture.trial(7, trialClass, "near_boundary", "fail", cases.size()));
+		String wrong = fixture.json.writeValueAsString(fixture.json.createObjectNode().set("trials", passing));
+		String valid = fixture.json.writeValueAsString(fixture.json.createObjectNode().set("trials", failing));
+
+		ScriptedAuthor.Session corrected = ScriptedAuthor.run(request, List.of(wrong, valid));
+		ScriptedAuthor.Session accepted = ScriptedAuthor.run(request, List.of(valid));
+
+		requireThat(request.turns().getFirst(), "request").contains("Its expected verdict is `fail`.");
+		requireThat(corrected.sent().size(), "sent").isEqualTo(1);
+		requireThat(corrected.sent().getFirst(), "turn").contains("The class '" + trialClass + "' has no other " +
+			"evaluator trial with expected verdict fail, so the replacement 't7' must expect fail");
+		requireThat(accepted.sent(), "accepted").isEmpty();
 	}
 
 	/**
@@ -401,7 +494,8 @@ public final class EvaluatorTrialsProtocolTest
 					EvaluatorTrialsJob.ASSERTION_CERTIFICATION, assertion, fixture.test, cases, List.of("Altered text.")),
 					EvaluatorTrialsJob.ASSERTION_CERTIFICATION, 59},
 				{"replacement", protocol.requestReplacement(directory, SelectionFixture.AUTHORING, assertion, fixture.test,
-					cases, fixture.classes().getFirst(), EvaluatorTrial.Kind.CLEAR_PASS), EvaluatorTrialsJob.REPLACEMENT, 1}
+					cases, fixture.classes().getFirst(), EvaluatorTrial.Kind.CLEAR_PASS, Optional.empty()),
+						EvaluatorTrialsJob.REPLACEMENT, 1}
 			};
 	}
 

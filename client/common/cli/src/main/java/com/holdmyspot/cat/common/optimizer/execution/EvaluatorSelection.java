@@ -972,7 +972,9 @@ public final class EvaluatorSelection
 			if (sidesWithTier && faulty < MAXIMUM_FAULTY_TRIALS)
 			{
 				++faulty;
-				replacement = replacement(lane, frozen, trial, seen, directory);
+				List<EvaluatorTrial> others = new ArrayList<>(evaluated);
+				others.addAll(waiting);
+				replacement = replacement(lane, frozen, trial, others, seen, directory);
 				waiting.addLast(replacement);
 			}
 			else
@@ -1097,10 +1099,15 @@ public final class EvaluatorSelection
 			seen.add(named);
 		}
 		stageAll(lane, trials);
-		for (EvaluatorTrial repeat : written.repeats())
-			seen.add(named(repeat, session));
-		for (EvaluatorTrial repeat : written.repeats())
-			trials.add(replacement(lane, frozen, named(repeat, session), seen, directory));
+		List<EvaluatorTrial> repeats = written.repeats().stream().map(repeat -> named(repeat, session)).toList();
+		seen.addAll(repeats);
+		for (int i = 0; i < repeats.size(); ++i)
+		{
+			// The set as it stands: the trials so far, and the repeats that are not replaced yet
+			List<EvaluatorTrial> others = new ArrayList<>(trials);
+			others.addAll(repeats.subList(i + 1, repeats.size()));
+			trials.add(replacement(lane, frozen, repeats.get(i), others, seen, directory));
+		}
 		return new AssertionCertificationSet(trials, seen);
 	}
 
@@ -1305,11 +1312,14 @@ public final class EvaluatorSelection
 
 	/**
 	 * Has a session that sees no verdict write the one trial that takes the place of a faulty or repeated assertion
-	 * assertion certification trial, in the same class and of the same kind.
+	 * assertion certification trial, in the same class and of the same kind. If no other trial of the set in that class
+	 * expects the replaced trial's verdict, the replacement must expect it, so that the class keeps a trial of each
+	 * expected verdict.
 	 *
 	 * @param lane      the harness's own copy of the state, which this call changes
 	 * @param frozen    the assertion with its frozen text
 	 * @param replaced  the faulty or repeated trial
+	 * @param others    the other trials of the set
 	 * @param seen      every trial of the attempt, which the replacement must not repeat, and which this call extends
 	 * @param directory the contract author's directory
 	 * @return the replacement
@@ -1318,12 +1328,19 @@ public final class EvaluatorSelection
 	 * @throws InterruptedException if the operation is interrupted
 	 */
 	private EvaluatorTrial replacement(State lane, EvaluatedAssertion frozen, EvaluatorTrial replaced,
-		List<EvaluatorTrial> seen, Path directory) throws IOException, InterruptedException
+		List<EvaluatorTrial> others, List<EvaluatorTrial> seen, Path directory) throws IOException, InterruptedException
 	{
+		// A clear kind fixes the expected verdict, so only a near_boundary replacement needs to be told it
+		Optional<Verdict> required = Optional.empty();
+		if (replaced.kind() == EvaluatorTrial.Kind.NEAR_BOUNDARY && others.stream().noneMatch(other ->
+			other.trialClass().equals(replaced.trialClass()) && other.expectedVerdict() == replaced.expectedVerdict()))
+		{
+			required = Optional.of(replaced.expectedVerdict());
+		}
 		for (int i = 0; i < MAXIMUM_REPLACEMENT_SESSIONS; ++i)
 		{
 			SessionRequest request = evaluatorTrials.requestReplacement(directory, authoring, frozen, lane.test, lane.cases,
-				replaced.trialClass(), replaced.kind());
+				replaced.trialClass(), replaced.kind(), required);
 			int session = lane.authorSessions.incrementAndGet();
 			SessionResult.Completed completed = authorSession(request, "The replacement session");
 			EvaluatorTrialsProtocol.Written written = evaluatorTrials.readRepeating(completed, EvaluatorTrialsJob.REPLACEMENT,
@@ -1341,6 +1358,7 @@ public final class EvaluatorSelection
 					"it must have the class '" + replaced.trialClass() + "' and the kind " +
 					EnumNames.lowerCase(replaced.kind()));
 			}
+			EvaluatorTrialsProtocol.requireVerdict(replacement, required);
 			requireTurns(lane.test, replacement);
 			stageAll(lane, List.of(replacement));
 			seen.add(replacement);

@@ -14,7 +14,9 @@ import com.holdmyspot.cat.common.optimizer.port.SessionRequest;
 import com.holdmyspot.cat.common.optimizer.port.SessionRole;
 import com.holdmyspot.cat.common.optimizer.proposal.RecordedSelection;
 import com.holdmyspot.cat.common.optimizer.proposal.RecordedValidation;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -22,9 +24,12 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -189,7 +194,8 @@ public final class CalibrationValidationTest
 		requireThat(writers.size(), "authorSessions").isEqualTo(3);
 		String replacementRequest = writers.get(2).turns().getFirst();
 		requireThat(replacementRequest, "replacementRequest").contains("Write exactly 1 evaluator trial").
-			doesNotContain("[t105]").doesNotContain("The evidence decides it.").doesNotContain(XHIGH).doesNotContain(LOW);
+			doesNotContain("Its expected verdict is").doesNotContain("[t105]").
+			doesNotContain("The evidence decides it.").doesNotContain(XHIGH).doesNotContain(LOW);
 
 		// The selection record keeps N, the weaker check and the attempt's faulty trial with its replacement
 		RecordedSelection recorded = RecordedSelection.of("brief_answer", SelectionFixture.ASSERTION_ID, "identity",
@@ -207,6 +213,84 @@ public final class CalibrationValidationTest
 			isEqualTo("c1-t105");
 		requireThat(recorded.setting().evidence().replacedTrials().getFirst().replacementId(), "settingReplacement").
 			isEqualTo(faulty.replacement().id());
+	}
+
+	/**
+	 * Returns why a trial is replaced.
+	 *
+	 * @return {@code faulty} or {@code repeated}
+	 */
+	@DataProvider
+	public Object[][] replacedTrials()
+	{
+		return new Object[][]{{"faulty"}, {"repeated"}};
+	}
+
+	/**
+	 * Verifies that the replacement of the only trial of a class that expects {@code fail} is asked to expect
+	 * {@code fail} too, so that the class keeps a trial of each expected verdict among the 59.
+	 *
+	 * @param why why the trial is replaced
+	 * @throws IOException          if a session or a directory fails
+	 * @throws InterruptedException if the operation is interrupted
+	 */
+	@Test(dataProvider = "replacedTrials")
+	public void replacementKeepsBothVerdictsOfItsClass(String why) throws IOException, InterruptedException
+	{
+		// Requirement: R-L27
+		// Trial 107 is near its boundary, expects fail, and is the only trial of its class that expects fail
+		Set<Integer> changed = new HashSet<>();
+		Map<Integer, String> written = new HashMap<>();
+		SelectionScript script = script(evaluation ->
+		{
+			int number = evaluation.trial();
+			if (written.containsKey(number))
+				return written.get(number);
+			if (changed.contains(number))
+				return "pass";
+			String expected = SelectionFixture.expectedOf(number);
+			if (number == 107 && (evaluation.model().equals(LOW) || evaluation.model().equals(XHIGH)))
+				return opposite(expected);
+			return expected;
+		}).certifying(output ->
+		{
+			ArrayNode trials = (ArrayNode) output.get("trials");
+			ObjectNode only = (ObjectNode) trials.get(7);
+			for (int i = 0; i < trials.size(); ++i)
+			{
+				ObjectNode trial = (ObjectNode) trials.get(i);
+				if (i == 7 || !trial.get("class").asString().equals(only.get("class").asString()) ||
+					!trial.get("expected_verdict").asString().equals("fail"))
+				{
+					continue;
+				}
+				trial.put("kind", "clear_pass").put("expected_verdict", "pass");
+				changed.add(100 + i);
+			}
+			if (why.equals("repeated"))
+			{
+				only.set("trial_response", trials.get(0).get("trial_response").deepCopy());
+				only.put("test_case", trials.get(0).get("test_case").asInt());
+			}
+			return output;
+		}).replacing(output ->
+		{
+			JsonNode trial = output.get("trials").get(0);
+			written.put(Integer.parseInt(trial.get("id").asString().substring(1)),
+				trial.get("expected_verdict").asString());
+			return output;
+		});
+		EvaluatorSelectionResult result = select(script);
+
+		EvaluatorSelectionResult.Attempt attempt = only(result).validation().attempts().getFirst();
+		requireThat(attempt.passed(), "passed").isTrue();
+		requireThat(attempt.trials().size(), "trials").isEqualTo(59);
+		String trialClass = fixture.classes().get(7 % fixture.classes().size());
+		requireThat(attempt.trials().stream().filter(trial -> trial.trialClass().equals(trialClass)).
+			map(trial -> trial.expectedVerdict().name()).distinct().sorted().toList(), "verdictsOfClass").
+			isEqualTo(List.of("FAIL", "PASS"));
+		requireThat(script.requests(SessionRole.EVALUATOR_TRIALS_AUTHOR).getLast().turns().getFirst(),
+			"replacementRequest").contains("Its expected verdict is `fail`.");
 	}
 
 	/**

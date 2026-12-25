@@ -28,6 +28,7 @@ final class SelectionScript implements SelectionSessions
 	private static final Pattern DISAGREEMENT = Pattern.compile(
 		"\"id\"\\s*:\\s*\"((?:c\\d+-)?t(\\d+))\".*?\"disagreement\"\\s*:\\s*(true|false)", Pattern.DOTALL);
 	private static final Pattern REPLACEMENT = Pattern.compile("class is `([^`]+)` and its kind is `([^`]+)`");
+	private static final Pattern REPLACEMENT_VERDICT = Pattern.compile("Its expected verdict is `(pass|fail)`");
 	private static final String ALTERED_REQUEST = "altered text for each condition";
 	private static final Pattern ALTERED = Pattern.compile("Altered condition (\\d+) of version (\\d+)");
 	private static final String REPAIR_REQUEST = "### Refusal analysis";
@@ -159,6 +160,7 @@ final class SelectionScript implements SelectionSessions
 	private int trialsWritten = SelectionFixture.TRIALS;
 	private UnaryOperator<ObjectNode> authoring = UnaryOperator.identity();
 	private UnaryOperator<ObjectNode> certifying = UnaryOperator.identity();
+	private UnaryOperator<ObjectNode> replacing = UnaryOperator.identity();
 	private int assertionCertifications;
 	private int tunings;
 	private int replacements;
@@ -214,6 +216,18 @@ final class SelectionScript implements SelectionSessions
 	SelectionScript certifying(UnaryOperator<ObjectNode> change)
 	{
 		certifying = change;
+		return this;
+	}
+
+	/**
+	 * Changes the output of each session that writes one trial in place of another.
+	 *
+	 * @param change changes the output
+	 * @return this script
+	 */
+	SelectionScript replacing(UnaryOperator<ObjectNode> change)
+	{
+		replacing = change;
 		return this;
 	}
 
@@ -398,6 +412,10 @@ final class SelectionScript implements SelectionSessions
 				throw new AssertionError("The replacement request names no class and kind: " + turn);
 			trials = fixture.replacement(replacements, named.group(1), named.group(2), cases);
 			replacements += 1;
+			Matcher verdict = REPLACEMENT_VERDICT.matcher(turn);
+			if (verdict.find())
+				((ObjectNode) trials.get("trials").get(0)).put("expected_verdict", verdict.group(1));
+			trials = replacing.apply(trials);
 		}
 		else
 		{

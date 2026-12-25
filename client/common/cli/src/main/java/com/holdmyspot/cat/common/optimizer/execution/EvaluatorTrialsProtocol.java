@@ -34,6 +34,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -281,7 +282,7 @@ public final class EvaluatorTrialsProtocol
 		requireThat(directory, "directory").isNotNull();
 		requireThat(profile, "profile").isNotNull();
 		String turn = prompt.render(job, assertion, test, cases);
-		return authorRequest(directory, profile, turn, job, assertion, test, cases);
+		return authorRequest(directory, profile, turn, job, assertion, test, cases, Optional.empty());
 	}
 
 	/**
@@ -305,12 +306,13 @@ public final class EvaluatorTrialsProtocol
 		requireThat(directory, "directory").isNotNull();
 		requireThat(profile, "profile").isNotNull();
 		String turn = prompt.renderReplacementSet(job, assertion, test, cases, unmoved);
-		return authorRequest(directory, profile, turn, job, assertion, test, cases);
+		return authorRequest(directory, profile, turn, job, assertion, test, cases, Optional.empty());
 	}
 
 	/**
 	 * Builds the request that asks the contract author for the one trial that takes the place of a faulty or repeated
-	 * trial of assertion certification. The request holds the class and kind of that trial and nothing else about it.
+	 * trial of assertion certification. The request holds the class and kind of that trial, the expected verdict that the
+	 * replacement must have if the set needs one, and nothing else about it.
 	 *
 	 * @param directory  the existing, empty directory that the session works in
 	 * @param profile    the profile that the contract author's sessions run in
@@ -319,16 +321,18 @@ public final class EvaluatorTrialsProtocol
 	 * @param cases      the development test cases, in the order of their numbers
 	 * @param trialClass the class that the replacement must have
 	 * @param kind       the kind that the replacement must have
+	 * @param required   the expected verdict that the replacement must have, because the set has no other trial of the
+	 *                   class that expects it, or empty if the set allows either
 	 * @return the request
 	 * @throws NullPointerException if any argument is null
 	 */
 	public SessionRequest requestReplacement(Path directory, TrialProfile profile, EvaluatedAssertion assertion,
-		PromptTest test, List<TestCase> cases, String trialClass, EvaluatorTrial.Kind kind)
+		PromptTest test, List<TestCase> cases, String trialClass, EvaluatorTrial.Kind kind, Optional<Verdict> required)
 	{
 		requireThat(directory, "directory").isNotNull();
 		requireThat(profile, "profile").isNotNull();
-		String turn = prompt.renderReplacement(assertion, test, cases, trialClass, kind);
-		return authorRequest(directory, profile, turn, EvaluatorTrialsJob.REPLACEMENT, assertion, test, cases);
+		String turn = prompt.renderReplacement(assertion, test, cases, trialClass, kind, required);
+		return authorRequest(directory, profile, turn, EvaluatorTrialsJob.REPLACEMENT, assertion, test, cases, required);
 	}
 
 	/**
@@ -346,12 +350,13 @@ public final class EvaluatorTrialsProtocol
 	 * @param assertion the evaluated assertion
 	 * @param test      the assertion's prompt test
 	 * @param cases     the development test cases
+	 * @param required  the expected verdict that every trial of the response must have, or empty if none is required
 	 * @return the request
 	 */
 	private SessionRequest authorRequest(Path directory, TrialProfile profile, String turn, EvaluatorTrialsJob job,
-		EvaluatedAssertion assertion, PromptTest test, List<TestCase> cases)
+		EvaluatedAssertion assertion, PromptTest test, List<TestCase> cases, Optional<Verdict> required)
 	{
-		FollowUp correct = correction.followUp(result -> checkTrials(result, job, assertion, test, cases));
+		FollowUp correct = correction.followUp(result -> checkTrials(result, job, assertion, test, cases, required));
 		return new SessionRequest(SessionRole.EVALUATOR_TRIALS_AUTHOR, Part.DEVELOPMENT, directory, List.of(turn),
 			List.of(), TIME_LIMIT, profile, TestWorkspace.NONE, List.of(), Optional.of(correct));
 	}
@@ -365,16 +370,36 @@ public final class EvaluatorTrialsProtocol
 	 * @param assertion the evaluated assertion
 	 * @param test      the assertion's prompt test
 	 * @param cases     the development test cases
+	 * @param required  the expected verdict that every trial of the response must have, or empty if none is required
 	 * @throws IOException          if CAT refuses the output
 	 * @throws UncheckedIOException if a harness cannot expand a story, or returns an activity that is not in CAT's form
 	 */
 	private void checkTrials(SessionResult.Completed result, EvaluatorTrialsJob job, EvaluatedAssertion assertion,
-		PromptTest test, List<TestCase> cases) throws IOException
+		PromptTest test, List<TestCase> cases, Optional<Verdict> required) throws IOException
 	{
 		Written written = readTrials(result, job, assertion, cases, new HashMap<>(), job != EvaluatorTrialsJob.TUNING);
 		List<EvaluatorTrial> all = new ArrayList<>(written.trials());
 		all.addAll(written.repeats());
 		requireTurns(test, all);
+		for (EvaluatorTrial trial : all)
+			requireVerdict(trial, required);
+	}
+
+	/**
+	 * Requires a replacement trial to have the expected verdict that the set needs it to have.
+	 *
+	 * @param replacement the replacement
+	 * @param required    the expected verdict that the set needs, or empty if it allows either
+	 * @throws IOException if the replacement has another expected verdict; the message names the class and the verdict
+	 *                     that it would lack
+	 */
+	static void requireVerdict(EvaluatorTrial replacement, Optional<Verdict> required) throws IOException
+	{
+		if (required.isEmpty() || replacement.expectedVerdict() == required.orElseThrow())
+			return;
+		String verdict = EnumNames.lowerCase(required.orElseThrow());
+		throw new IOException("The class '" + replacement.trialClass() + "' has no other evaluator trial with expected " +
+			"verdict " + verdict + ", so the replacement '" + replacement.id() + "' must expect " + verdict);
 	}
 
 	/**
@@ -438,8 +463,9 @@ public final class EvaluatorTrialsProtocol
 	 * @return the trials of the response
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException          if the response is not one JSON object of the schema, the job's count of evaluator
-	 *                              trials is missed, an evaluator trial is invalid, or a job that needs at least 3
-	 *                              evaluator trials of each class and kind has fewer
+	 *                              trials is missed, an evaluator trial is invalid, or a job that needs a spread has a
+	 *                              class or kind with fewer than 3 evaluator trials, or a class without a trial of each
+	 *                              expected verdict
 	 */
 	public Written readRepeating(SessionResult.Completed result, EvaluatorTrialsJob job, EvaluatedAssertion assertion,
 		List<TestCase> cases, List<EvaluatorTrial> earlier) throws IOException
@@ -462,7 +488,8 @@ public final class EvaluatorTrialsProtocol
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException          if the response is not one JSON object of the schema, the job's count of evaluator
 	 *                              trials is missed, an evaluator trial is invalid, two evaluator trials repeat one
-	 *                              another, or a class or kind has fewer than 3 evaluator trials
+	 *                              another, or a job that needs a spread has a class or kind with fewer than 3 evaluator
+	 *                              trials, or a class without a trial of each expected verdict
 	 */
 	public List<EvaluatorTrial> read(SessionResult.Completed result, EvaluatorTrialsJob job, EvaluatedAssertion assertion,
 		List<TestCase> cases) throws IOException
@@ -709,11 +736,12 @@ public final class EvaluatorTrialsProtocol
 
 	/**
 	 * Requires at least 3 evaluator trials of each class that a trial may name, whether or not any trial names it, and
-	 * of each kind.
+	 * of each kind, and in each class at least one trial of each expected verdict.
 	 *
 	 * @param trials  the trials
 	 * @param classes the classes that a trial may name
-	 * @throws IOException if a class or kind has fewer
+	 * @throws IOException if a class or kind has fewer, or a class lacks an expected verdict; the refusal for missing
+	 *                     verdicts names every such class and verdict
 	 */
 	private static void requireSpread(List<EvaluatorTrial> trials, Set<String> classes) throws IOException
 	{
@@ -741,6 +769,26 @@ public final class EvaluatorTrialsProtocol
 				throw new IOException("The class '" + trialClass + "' has " + count + " evaluator trials, but each " +
 					"boundary class and each behavior needs at least " + MINIMUM_PER_GROUP);
 			}
+		}
+		Map<String, Set<Verdict>> expected = new HashMap<>();
+		for (EvaluatorTrial trial : trials)
+			expected.computeIfAbsent(trial.trialClass(), _ -> EnumSet.noneOf(Verdict.class)).add(trial.expectedVerdict());
+		List<String> lacking = new ArrayList<>();
+		for (String trialClass : classes)
+		{
+			for (Verdict verdict : Verdict.values())
+			{
+				if (!expected.get(trialClass).contains(verdict))
+				{
+					lacking.add("The class '" + trialClass + "' has no evaluator trial with expected verdict " +
+						EnumNames.lowerCase(verdict));
+				}
+			}
+		}
+		if (!lacking.isEmpty())
+		{
+			throw new IOException(String.join("; ", lacking) + "; each boundary class and each behavior needs at least " +
+				"one evaluator trial that expects pass and one that expects fail");
 		}
 	}
 }
