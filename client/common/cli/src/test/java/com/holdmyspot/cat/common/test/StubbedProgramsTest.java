@@ -183,6 +183,27 @@ public final class StubbedProgramsTest
 	}
 
 	/**
+	 * Verifies that a program is left out when its file is also {@code env} although it is no shell, because a script
+	 * that starts its interpreter through {@code env} would not run without that file.
+	 *
+	 * @throws IOException if a fixture cannot be written
+	 */
+	@Test
+	public void leavesFileOfEnvOut() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("stubbed-programs-")).toRealPath();
+			write(root.resolve("stubs").resolve(TOOL), "stub");
+			Path box = write(root.resolve("tools/one-program"), "real");
+			Files.createSymbolicLink(root.resolve("tools/env"), box);
+			Files.createSymbolicLink(root.resolve("tools").resolve(TOOL), box);
+
+			requireThat(find(root, root.resolve("tools")), "programs").isEmpty();
+		}
+	}
+
+	/**
 	 * Verifies that a stub is refused when its program is a link to a program that other command names run too, because
 	 * denying that program would break those commands: a program that two command names link to, and a program that is
 	 * a command of its own.
